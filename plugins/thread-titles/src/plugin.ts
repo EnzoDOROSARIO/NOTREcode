@@ -2,34 +2,40 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { modelsRecommend } from '@notrecode/models/contracts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { modelsInvoke, modelsRecommend } from '@notrecode/models/contracts'
 import { messagesList, messagesSend, ThreadArchived, threadsGet, threadsRename, ThreadTitles, threadsTree } from '@notrecode/threads/contracts'
-import { Cause, Effect, Stream } from 'effect'
+import { Cause, Effect } from 'effect'
 import { agentNamedTitles } from './agent-named.ts'
 import { type ThreadTitlesConfig, titlesAutomatically } from './config.ts'
-import { firstExchangeMessages, firstExchangeOf, textOf } from './exchange.ts'
+import { readCurrentTitleContext } from './context.ts'
 import {
   operations,
   type RetitleSkip,
+  ThreadTitleAlreadyRunning,
   ThreadTitleModelNotChosen,
   ThreadTitleRefused,
+  ThreadTitleRenamedMeanwhile,
   ThreadTitleUnavailable,
   type ThreadTitleSuggestion,
   threadsGenerateTitle,
   threadsRetitle,
   threadsSuggestTitle,
 } from './contracts.ts'
-import { readTitle, titlePrompt, titleSystem } from './prompt.ts'
+import { firstExchangeMessages, firstExchangeOf, textOf } from './exchange.ts'
+import { callTitleModel, type TitleRoute } from './model.ts'
+import { readTitle, regenerateTitlePrompt, regenerateTitleSystem, titlePrompt, titleSystem } from './prompt.ts'
 
 const defaultMaxOutputTokens = 200
+/** A title answer longer than this is prose, not a title: refused and the old title kept. */
+const maxTitleAnswerChars = 120
 
 const suggestionOf = (config: ThreadTitlesConfig) => {
-  /** The caller's model, the configured one, else the cheapest this installation can call. */
-  const modelFor = (kernel: KernelShape, requested: string | undefined) =>
+  /** The caller's model, the configured route, else the cheapest API model this installation can call. */
+  const routeFor = (kernel: KernelShape, requested: string | undefined) =>
     Effect.gen(function* () {
-      if (requested !== undefined) return requested
-      if (config.model !== undefined) return config.model.model
+      if (requested !== undefined) return { model: requested, account: null, effort: null } satisfies TitleRoute
+      if (config.model !== undefined) return config.model satisfies TitleRoute
       const recommendation = yield* kernel.invoke(modelsRecommend, {})
       if (!recommendation.usable || recommendation.recommended === null)
         return yield* new ThreadTitleUnavailable({
@@ -37,12 +43,25 @@ const suggestionOf = (config: ThreadTitlesConfig) => {
           hint: `Add an account (\`notre accounts add\`), or name a model in Settings › Plugins › Generated titles. ${recommendation.reason}`,
         })
 
-      return recommendation.recommended
+      return { model: recommendation.recommended, account: null, effort: null } satisfies TitleRoute
     })
 
-  return (input: typeof threadsSuggestTitle.input.Type) =>
+  const requestFor = (kernel: KernelShape, input: typeof threadsSuggestTitle.input.Type) =>
     Effect.gen(function* () {
-      const kernel = yield* Kernel
+      if (input.source === 'current-thread') {
+        const thread = yield* kernel.invoke(threadsGet, { thread: input.thread })
+        const conversation = yield* readCurrentTitleContext(kernel, thread.id)
+        if (conversation === '')
+          return yield* new ThreadTitleUnavailable({
+            message: `thread ${thread.id} has no messages to name it from`,
+            hint: 'Send the thread a message, then ask for a title again.',
+          })
+        return {
+          system: regenerateTitleSystem,
+          prompt: regenerateTitlePrompt({ currentTitle: thread.title, conversation }),
+          maxOutputTokens: config.maxOutputTokens ?? defaultMaxOutputTokens,
+        }
+      }
       const page = yield* kernel.invoke(messagesList, { thread: input.thread, order: 'asc', limit: firstExchangeMessages })
       const exchange = firstExchangeOf(page.messages)
       if (exchange === undefined)
@@ -50,40 +69,44 @@ const suggestionOf = (config: ThreadTitlesConfig) => {
           message: `thread ${input.thread} has no message from a person to name it from`,
           hint: 'Send the thread its first message, then ask for a title again.',
         })
-      const model = yield* modelFor(kernel, input.model)
-      const parts = yield* kernel
-        .stream(modelsInvoke, {
-          model,
-          system: titleSystem,
-          messages: [
-            {
-              role: 'user',
-              content: titlePrompt({
-                prompt: textOf(exchange.prompt),
-                answer: exchange.answer === undefined || exchange.answer.id === exchange.prompt.id ? '' : textOf(exchange.answer),
-              }),
-            },
-          ],
-          maxOutputTokens: config.maxOutputTokens ?? defaultMaxOutputTokens,
-        })
-        .pipe(Stream.runCollect)
-      const answer = parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
-      const read = readTitle(answer)
-      const finish = parts.find(part => part._tag === 'Finish')
-      if (read === '' || finish === undefined)
+
+      return {
+        system: titleSystem,
+        prompt: titlePrompt({
+          prompt: textOf(exchange.prompt),
+          answer: exchange.answer === undefined || exchange.answer.id === exchange.prompt.id ? '' : textOf(exchange.answer),
+        }),
+        maxOutputTokens: config.maxOutputTokens ?? defaultMaxOutputTokens,
+      }
+    })
+
+  return (input: typeof threadsSuggestTitle.input.Type) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const route = yield* routeFor(kernel, input.model)
+      const request = yield* requestFor(kernel, input)
+      const answer = yield* callTitleModel(kernel, route, request)
+      const read = readTitle(answer.text)
+      if (read === '')
         return yield* new ThreadTitleRefused({
-          answer: answer.slice(0, 200),
-          message: `the title model ${model} answered no title`,
-          hint: 'Retry once; if it happens again, name another model in Settings › Plugins › Generated titles.',
+          answer: answer.text.slice(0, 200),
+          message: `the title model ${answer.model} answered no title`,
+          hint: 'Retry once; if it happens again, name another model in Settings › Generated titles.',
+        })
+      if (read.length > maxTitleAnswerChars)
+        return yield* new ThreadTitleRefused({
+          answer: answer.text.slice(0, 200),
+          message: `the title model ${answer.model} answered a text too long for a title (${read.length} characters)`,
+          hint: 'Retry once; if it happens again, name another model in Settings › Generated titles.',
         })
 
       return {
         title: ThreadTitles.fromMessage(read),
         suggestedBy: 'thread-titles/model',
-        model: finish.model,
-        costMicros: finish.costMicros,
+        model: answer.model,
+        costMicros: answer.costMicros,
       } satisfies ThreadTitleSuggestion
-    }).pipe(Effect.withSpan('thread title suggest'))
+    }).pipe(Effect.withSpan('thread title suggest', { attributes: { source: input.source ?? 'first-exchange' } }))
 }
 
 /** Whether `threadId` hangs under its parent as a subagent's own thread (a CLI subagent's mirror or a delegation). */
@@ -94,33 +117,65 @@ const subagentThreadOf = (kernel: KernelShape, threadId: string) =>
   )
 
 /** Generates and applies a new title for a thread with the chosen title route, on request. */
-const generateTitle = (config: ThreadTitlesConfig) => (input: typeof threadsGenerateTitle.input.Type) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const thread = yield* kernel.invoke(threadsGet, { thread: input.thread })
-    if (thread.archivedAt !== null)
-      return yield* new ThreadArchived({ thread: thread.id, hint: 'archived threads are read-only; `threads.unarchive` restores it' })
-    if (config.model === undefined)
-      return yield* new ThreadTitleModelNotChosen({
-        message: `no title model is chosen for thread ${thread.id}`,
-        hint: 'Choose a model in Settings › Generated titles, or set `thread-titles.model`.',
-      })
-    const configured = config.model.model
-    const suggestion = yield* kernel
-      .invoke(threadsSuggestTitle, { thread: thread.id })
-      .pipe(Effect.catchTag('ModelError', error => Effect.fail(new ThreadTitleUnavailable({ message: error.message, hint: error.hint }))))
-    if (suggestion.title === thread.title)
-      return { thread: thread.id, title: thread.title, previousTitle: thread.title, outcome: 'unchanged' as const, model: suggestion.model ?? configured }
-    const renamed = yield* kernel.invoke(threadsRename, { thread: thread.id, title: suggestion.title })
+const generateTitle = (config: ThreadTitlesConfig, running: Set<string>) => (input: typeof threadsGenerateTitle.input.Type) =>
+  Effect.suspend(() =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const thread = yield* kernel.invoke(threadsGet, { thread: input.thread })
+      if (running.has(thread.id))
+        return yield* new ThreadTitleAlreadyRunning({
+          message: `a title is already being generated for thread ${thread.id}`,
+          hint: 'Wait for that title to finish, then ask again if it is still not right.',
+        })
+      running.add(thread.id)
+      const body = Effect.gen(function* () {
+        if (thread.archivedAt !== null)
+          return yield* new ThreadArchived({ thread: thread.id, hint: 'archived threads are read-only; `threads.unarchive` restores it' })
+        if (config.model === undefined)
+          return yield* new ThreadTitleModelNotChosen({
+            message: `no title model is chosen for thread ${thread.id}`,
+            hint: 'Choose a model in Settings › Generated titles, or set `thread-titles.model`.',
+          })
+        const configured = config.model.model
+        const suggestion = yield* kernel
+          .invoke(threadsSuggestTitle, { thread: thread.id, source: 'current-thread' })
+          .pipe(
+            Effect.catchTag('ModelError', error =>
+              Effect.fail(new ThreadTitleUnavailable({ message: `the title model ${configured} could not answer: ${error.message}`, hint: error.hint })),
+            ),
+          )
+        const model = suggestion.model ?? configured
+        if (suggestion.title === thread.title)
+          return {
+            thread: thread.id,
+            title: thread.title,
+            previousTitle: thread.title,
+            outcome: 'unchanged' as const,
+            model,
+          }
+        const renamed = yield* kernel.invoke(threadsRename, { thread: thread.id, title: suggestion.title, expectedTitle: thread.title }).pipe(
+          Effect.catchTag('ThreadTitleChanged', error =>
+            Effect.fail(
+              new ThreadTitleRenamedMeanwhile({
+                message: `thread ${thread.id} is titled “${error.title}” now, not “${thread.title}”: the title generated meanwhile was not written`,
+                hint: 'The thread keeps the title it has now; ask for a new title again if you still want one.',
+              }),
+            ),
+          ),
+        )
 
-    return {
-      thread: renamed.id,
-      title: renamed.title,
-      previousTitle: thread.title,
-      outcome: 'renamed' as const,
-      model: suggestion.model ?? configured,
-    }
-  }).pipe(Effect.withSpan('thread title generate', { attributes: { thread: input.thread } }))
+        return {
+          thread: renamed.id,
+          title: renamed.title,
+          previousTitle: thread.title,
+          outcome: 'renamed' as const,
+          model,
+        }
+      }).pipe(Effect.withSpan('thread title generate', { attributes: { thread: thread.id } }))
+
+      return yield* body.pipe(Effect.ensuring(Effect.sync(() => running.delete(thread.id))))
+    }),
+  )
 
 /**
  * Retitles a thread once, after its first answer: a thread a person started (no fork or import), or a subagent's thread
@@ -132,6 +187,7 @@ const retitle = (input: typeof threadsRetitle.input.Type) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsGet, { thread: input.thread })
     const kept = (skipped: RetitleSkip) => ({ title: thread.title, renamed: false, skipped })
+    if (thread.temporary === true) return kept('not-started-by-a-person')
     if (thread.forkedFrom !== null || thread.importedFrom !== null) return kept('not-started-by-a-person')
     const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'asc', limit: firstExchangeMessages })
     const exchange = firstExchangeOf(page.messages)
@@ -145,60 +201,62 @@ const retitle = (input: typeof threadsRetitle.input.Type) =>
     if (!unnamed) return kept('named')
     const suggestion = yield* kernel.invoke(threadsSuggestTitle, { thread: thread.id })
     if (suggestion.title === thread.title) return kept('same-title')
-    const current = yield* kernel.invoke(threadsGet, { thread: thread.id })
-    if (current.title !== thread.title) return { title: current.title, renamed: false, skipped: 'renamed-meanwhile' as const }
-    const renamed = yield* kernel.invoke(threadsRename, { thread: thread.id, title: suggestion.title })
+    const renamed = yield* kernel
+      .invoke(threadsRename, { thread: thread.id, title: suggestion.title, expectedTitle: thread.title })
+      .pipe(Effect.catchTag('ThreadTitleChanged', error => Effect.succeed({ same: error } as const)))
+    if ('same' in renamed) return { title: renamed.same.title, renamed: false, skipped: 'renamed-meanwhile' as const }
 
     return { title: renamed.title, renamed: true, skipped: null }
   }).pipe(Effect.withSpan('thread title retitle', { attributes: { thread: input.thread } }))
 
 /**
- * Generated thread titles (DSH's `dsh-session-title`, first-prompt cadence): after a thread's first answer, a short title
- * from `threads.suggestTitle` replaces the one its first message gave it. Off by default — each title spends a model call
- * — so until it is enabled a thread keeps the first-message title every surface gives it.
+ * Generated thread titles: on by default, idle until a title model is chosen (or automatic titles are on): no model
+ * call or agent brief on its own then.
  */
 export const threadTitlesPlugin = (config: ThreadTitlesConfig = {}) =>
   definePlugin({
     id: 'thread-titles',
     version: '0.1.0',
     operations,
-    setup: Effect.succeed([
-      // Both automatic verbs spend a model call on the plugin's own cadence; neither belongs in an agent's tool list.
-      whenLoaded(
-        exposeTools({
-          name: 'thread-titles',
-          entries: [
-            { _tag: 'Tool', operation: threadsGenerateTitle.id },
-            {
-              _tag: 'Internal',
-              operation: threadsSuggestTitle.id,
-              reason: 'the title hook and the thread header ask for it; a model spend a person starts, never an agent tool',
-            },
-            { _tag: 'Internal', operation: threadsRetitle.id, reason: 'the messages.send observer renames a thread after its first answer' },
-          ],
-        }),
-      ),
-      contribute(threadsSuggestTitle).impl({ name: 'model', strength: 'default', run: suggestionOf(config) }),
-      contribute(threadsRetitle).impl({ name: 'first-answer', strength: 'default', run: retitle }),
-      contribute(threadsGenerateTitle).impl({ name: 'title-model', strength: 'default', run: generateTitle(config) }),
-      // No title model on this installation: the answering agent names the thread instead, as it names a subagent.
-      ...agentNamedTitles(config),
-      contribute(messagesSend).observe({
-        name: 'title-after-first-answer',
-        tap: event => {
-          if (event._tag !== 'Succeeded' || !titlesAutomatically(config)) return Effect.void
-          const message = event.output
-          if (message.author.kind !== 'agent' || message.seq > firstExchangeMessages || textOf(message) === '') return Effect.void
-          return Kernel.pipe(
-            Effect.flatMap(kernel => kernel.invoke(threadsRetitle, { thread: message.thread, answer: message.id })),
-            Effect.asVoid,
-            Effect.catchCause(cause =>
-              Effect.logWarning(
-                `thread ${message.thread} keeps its first-message title: ${Cause.pretty(cause)}; rename it from the thread list, or check the title model in Settings › Plugins › Generated titles`,
+    setup: Effect.sync(() => {
+      const running = new Set<string>()
+      return [
+        whenLoaded(
+          exposeTools({
+            name: 'thread-titles',
+            entries: [
+              { _tag: 'Tool', operation: threadsGenerateTitle.id },
+              {
+                _tag: 'Internal',
+                operation: threadsSuggestTitle.id,
+                reason: 'the title hook and the thread header ask for it; a model spend a person starts, never an agent tool',
+              },
+              { _tag: 'Internal', operation: threadsRetitle.id, reason: 'the messages.send observer renames a thread after its first answer' },
+            ],
+          }),
+        ),
+        contribute(threadsSuggestTitle).impl({ name: 'model', strength: 'default', run: suggestionOf(config) }),
+        contribute(threadsRetitle).impl({ name: 'first-answer', strength: 'default', run: retitle }),
+        contribute(threadsGenerateTitle).impl({ name: 'title-model', strength: 'default', run: generateTitle(config, running) }),
+        // No title model on this installation: the answering agent names the thread instead, as it names a subagent.
+        ...agentNamedTitles(config),
+        contribute(messagesSend).observe({
+          name: 'title-after-first-answer',
+          tap: event => {
+            if (event._tag !== 'Succeeded' || !titlesAutomatically(config)) return Effect.void
+            const message = event.output
+            if (message.author.kind !== 'agent' || message.seq > firstExchangeMessages || textOf(message) === '') return Effect.void
+            return Kernel.pipe(
+              Effect.flatMap(kernel => kernel.invoke(threadsRetitle, { thread: message.thread, answer: message.id })),
+              Effect.asVoid,
+              Effect.catchCause(cause =>
+                Effect.logWarning(
+                  `thread ${message.thread} keeps its first-message title: ${Cause.pretty(cause)}; rename it from the thread list, or check the title model in Settings › Plugins › Generated titles`,
+                ),
               ),
-            ),
-          )
-        },
-      }),
-    ]),
+            )
+          },
+        }),
+      ]
+    }),
   })

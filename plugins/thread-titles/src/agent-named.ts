@@ -54,6 +54,7 @@ const needsAgentTitle = (config: ThreadTitlesConfig, settled: Settled, threadId:
     if (!titlesAutomatically(config)) return false
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsGet, { thread: threadId })
+    if (thread.temporary === true) return false
     if (thread.forkedFrom !== null || thread.importedFrom !== null || thread.createdBy.kind !== 'human') return false
     if (settled.get(thread.id) === thread.title) return false
     const [first] = (yield* kernel.invoke(messagesList, { thread: thread.id, order: 'asc', limit: 1 })).messages
