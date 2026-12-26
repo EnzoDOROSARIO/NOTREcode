@@ -165,7 +165,7 @@ const styles = {
   status: css.class({ fontSize: 'xs', color: 'fg-muted', fontFamily: 'mono', flex: 'none', overflowWrap: 'anywhere' }),
   stats: css.class({ marginLeft: 'auto', fontSize: 'sm', color: 'fg-muted', flex: 'none' }),
   /** A phone has no room beside the status: the size reads as the title's second line, past the fold control. */
-  reviewSize: css.class({ phone: { flex: '1 1 100%', lineHeight: 'snug', $raw: { marginLeft: '50px', marginTop: '-14px' } } }),
+  reviewSize: css.class({ phone: { flex: '1 1 100%', lineHeight: 'snug', marginLeft: 6, marginTop: -1.5 } }),
   actions: css.class({
     display: 'flex',
     alignItems: 'center',
