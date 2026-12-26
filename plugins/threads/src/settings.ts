@@ -68,6 +68,10 @@ export const ThreadsConfig = Schema.Struct({
     description: 'Tint a new page with its project’s hue behind the composer. Default false.',
     default: false,
   }),
+  projectTiles: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Draw the recent projects of the New page’s project picker as large picture tiles instead of rows. Default false.',
+    default: false,
+  }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type
 
