@@ -70,6 +70,17 @@ describe('threads’ phoneLanding option', () => {
   })
 })
 
+describe('threads’ phoneHeader option', () => {
+  it('describes phoneHeader as title by default and project as the other choice', () => {
+    assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({}), {})
+    assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({ phoneHeader: 'title' }), { phoneHeader: 'title' })
+    assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({ phoneHeader: 'project' }), { phoneHeader: 'project' })
+    assert.throws(() => Schema.decodeUnknownSync(ThreadsConfig)({ phoneHeader: 'wide' }))
+    const document = JSON.stringify(Schema.toJsonSchemaDocument(ThreadsConfig))
+    assert.include(document, 'Default title')
+  })
+})
+
 describe('threads’ listDisplay option', () => {
   it('describes listDisplay as an optional struct of optional switches, every field left out keeping today’s list', () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({}), {})

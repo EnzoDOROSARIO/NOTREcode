@@ -48,6 +48,7 @@ const zen: ReadonlyArray<PackPlugin> = [
       },
       searchOpensIn: 'screen',
       quickActions: ['new-thread'],
+      threadMarks: 'list',
     },
   },
   {
@@ -58,6 +59,7 @@ const zen: ReadonlyArray<PackPlugin> = [
       newPageTint: true,
       projectTiles: true,
       phoneLanding: false,
+      phoneHeader: 'project',
       listDisplay: { dense: false, creators: false, projectIcon: true },
     },
   },
