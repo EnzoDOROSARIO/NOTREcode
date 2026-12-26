@@ -151,6 +151,21 @@ describe('workstream.asks.capture from a thread', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
   )
 
+  it.effect('takes no ask from one answered card, however many sentences its question has', () =>
+    Effect.gen(function* () {
+      const { kernel, root, thread, post } = yield* setup
+      const question =
+        'Some backups are removed on purpose: you delete one, or the disk is full. May the nightly job make them again? Today it does so without asking. With "ask me first" you get a card that says which one. Backups after a crash need no card. Nothing changes until you answer.'
+      const answers = [given({ question, header: 'Removed backups', selected: ['Leave it as it is'] })]
+      yield* post(answersMessage(answers), alice)
+      const read = yield* kernel.invoke(workstreamAsksCapture, { root, thread, apply: true }).pipe(withInvocation(alice))
+      const text = QuestionAnswers.text(answers)
+      assert.isTrue(text.startsWith('[answer] Question invented-question (“Some backups'))
+      const passed = yield* kernel.invoke(workstreamAsksCapture, { root, messages: [{ seq: 90, text }], apply: true }).pipe(withInvocation(alice))
+      assert.deepStrictEqual([read.proposed, read.written, passed.proposed, passed.written], [[], [], [], []])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
+  )
+
   it.effect('reads every message after the cursor and says which were answered', () =>
     Effect.gen(function* () {
       const { kernel, root, thread, post } = yield* setup
