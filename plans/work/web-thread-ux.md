@@ -864,3 +864,5 @@ From ask 30mcfkkc. Reasons: [plans/31-deferred.md](../31-deferred.md#files-hande
 - [ ] Download all files of one card as a zip (ask 30mcfkkc) ^z7pa88fd
 - [ ] Place a delivered file inside a NOTREui card with `File(id)` (ask pk64rw79) ^f8wcardn
 - [ ] Decide what deleting a thread does to its delivered files (ask 30mcfkkc) ^de7thrd9
+- [x] “for popover we should use the triangle thing” and “idk what that 1 is for” (26 Dec 10:20). Proof: `context-strip-hover.system.test.ts` red on the old code (run 7d2d3624a1866af6), green on the new (278a453674e3b5c4). ^tr9ng7ex
+- [ ] Safe triangle gaps in `@effect/ui-kit`, found beside tr9ng7ex: `Popover` with `openOnHover` has only a close delay, and a `PreviewCard` with several triggers switches at once when another one is crossed. Waits for a surface that shows it to a person; starts again with an upstream report or an exported safe area. ^kt4safe7

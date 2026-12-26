@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -383,6 +384,7 @@ describe('the timeline layer', () => {
       s.expect(Locator.attr('data-annotations', 'mark-popover')).toHaveCount(1)
       s.expect(Locator.attr('data-annotation-comment', '')).toHaveText('comment 2')
       s.fire(Locator.attr('data-annotation-pin', '2'), 'mouseleave')
+      s.subscription(Subscription.keyOf('pin-linger', 'a2'), LayerMessage.ClosedHover())
       s.expect(Locator.attr('data-annotations', 'mark-popover')).toBeAbsent()
       s.click(Locator.attr('data-annotation-pin', '1'))
       s.fire(Locator.attr('data-annotation-pin', '1'), 'mouseleave')

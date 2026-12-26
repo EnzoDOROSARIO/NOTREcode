@@ -132,7 +132,12 @@ export const IslandEvents = UiSchema.TaggedEnum({
    * The item gives the row the elements the card is placed by: `row-<id>`, its button `select-<id>`, `data-row-hover`;
    * with the host's `rowKey` param (a list about projects) each id is `<id>@<rowKey>`, as the host keys a nested row.
    */
-  RowHovered: { phase: Schema.Literals(['on', 'changed', 'off']), row: Schema.Record(Schema.String, Schema.Json) },
+  RowHovered: {
+    phase: Schema.Literals(['on', 'changed', 'off']),
+    row: Schema.Record(Schema.String, Schema.Json),
+    /** Where the mouse left the row (`off`), so the host's card holds while the mouse is on its way there. */
+    at: Schema.optionalKey(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
+  },
   /**
    * A right click, the menu key or a phone's long press on such a row: the host opens its own row menu for that thread.
    * `id` carries the same `@<rowKey>` suffix when the host handed one.

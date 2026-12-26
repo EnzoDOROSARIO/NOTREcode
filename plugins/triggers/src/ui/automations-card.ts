@@ -8,7 +8,7 @@ import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
-import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
+import { HoverIntent, hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Effect, Queue, Schema, Stream } from 'effect'
@@ -42,7 +42,7 @@ export const AutomationsCardMessage = UiSchema.TaggedEnum({
   HoverCapable: { yes: Schema.Boolean },
   Pointed: { id: Schema.String },
   Focused: { id: Schema.String },
-  Left: { id: Schema.String },
+  Left: { id: Schema.String, at: LeftAt },
   Rested: { id: Schema.String },
   ClosedCard: {},
 })
@@ -279,7 +279,7 @@ export const AutomationsCardNoDeps = Def.make({
     HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
     Pointed: ($, { id }) => ($.model.canHover ? $.evolve({ hover: hoverIntent.pointed($.model.hover, id) }) : $),
     Focused: ($, { id }) => $.evolve({ hover: hoverIntent.focused(id) }),
-    Left: ($, { id }) => $.evolve({ hover: hoverIntent.left($.model.hover, id) }),
+    Left: ($, { id, at }) => $.evolve({ hover: hoverIntent.left($.model.hover, id, at) }),
     Rested: ($, { id }) => $.evolve({ hover: hoverIntent.rested($.model.hover, id) }),
     ClosedCard: $ => $.evolve({ hover: hoverIntent.closed() }),
   },
@@ -289,9 +289,10 @@ export const AutomationsCardNoDeps = Def.make({
     ...hoverIntent.subscriptions({
       key: 'automation',
       state: model.hover,
+      card: '[data-automation-card]',
       rested: id => AutomationsCardMessage.Rested({ id }),
       closed: () => AutomationsCardMessage.ClosedCard(),
-      off: { item: id => `[data-automation="${CSS.escape(id)}"]`, left: id => AutomationsCardMessage.Left({ id }) },
+      off: { item: id => `[data-automation="${CSS.escape(id)}"]`, left: id => AutomationsCardMessage.Left({ id, at: null }) },
     }),
   ],
   view: (h, model) => {
@@ -316,7 +317,7 @@ export const AutomationsCardNoDeps = Def.make({
         .attr('data-automation', trigger.id)
         .attr('data-enabled', String(trigger.enabled))
         .on('mouseenter', AutomationsCardMessage.Pointed({ id: trigger.id }))
-        .on('mouseleave', AutomationsCardMessage.Left({ id: trigger.id }))
+        .on('mouseleave', payload => AutomationsCardMessage.Left({ id: trigger.id, at: hoverIntent.at(payload) }))
         .children(
           h.button
             .attr('type', 'button')
@@ -325,7 +326,7 @@ export const AutomationsCardNoDeps = Def.make({
             .attr('data-automation-open', trigger.id)
             .on('click', AutomationsCardMessage.Opened({ triggerId: trigger.id }))
             .on('focus', ({ focusVisible }) => (focusVisible ? AutomationsCardMessage.Focused({ id: trigger.id }) : undefined))
-            .on('blur', () => AutomationsCardMessage.Left({ id: trigger.id }))
+            .on('blur', () => AutomationsCardMessage.Left({ id: trigger.id, at: null }))
             .on('keydown', ({ key }) => (key === 'Escape' ? AutomationsCardMessage.ClosedCard() : undefined))
             .children(
               h.span.class(classes(iconMasks.clock, styles.glyph)).attr('aria-hidden', 'true'),
@@ -405,7 +406,11 @@ export const AutomationsCardNoDeps = Def.make({
           collisionPadding: 8,
           positionMethod: 'fixed',
         },
-        onEmit: { RequestedOpen: () => undefined, RequestedClose: () => AutomationsCardMessage.ClosedCard(), Settled: () => undefined },
+        onEmit: {
+          RequestedOpen: () => undefined,
+          RequestedClose: ({ reason }) => (hoverIntent.owns(reason) ? undefined : AutomationsCardMessage.ClosedCard()),
+          Settled: () => undefined,
+        },
         view: card =>
           h.div.attr('data-part', 'automation-card-host').children(
             card.portal(h.div)?.children(
@@ -413,6 +418,8 @@ export const AutomationsCardNoDeps = Def.make({
                 card
                   .popup(h.div.class(hoverCard.popup))
                   .attr('data-automation-card', hovered.id)
+                  .on('mouseenter', AutomationsCardMessage.Pointed({ id: hovered.id }))
+                  .on('mouseleave', payload => AutomationsCardMessage.Left({ id: hovered.id, at: hoverIntent.at(payload) }))
                   .children(
                     h.div.class(hoverCard.head).children(h.span.class(classes(hoverCard.title, styles.cardTitle)).children(hovered.title)),
                     ...AutomationLines.of({ trigger: hovered, fires: model.fires, now: model.now }).map(line =>

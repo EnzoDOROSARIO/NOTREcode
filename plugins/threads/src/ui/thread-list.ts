@@ -40,7 +40,7 @@ import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Ui } from '@notrecode/web-plugin/parts'
 import { providerIcon, routeIcons } from '@notrecode/web-plugin/provider-icon'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
-import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
+import { HoverIntent, hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
 import { HoveredRow } from '@notrecode/web-plugin/hovered-row'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -412,7 +412,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The pointer or keyboard focus rested on a row. */
   PointedRow: { thread: Schema.String },
   /** The pointer or keyboard focus left a row. */
-  LeftRow: { thread: Schema.String },
+  LeftRow: { thread: Schema.String, at: LeftAt },
   /** The row rested long enough for its hover card to open. */
   RestedOnRow: { thread: Schema.String },
   /** The row's hover card closes after a short linger once the pointer left. */
@@ -539,7 +539,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The item under an opened row (`thread.row.children`) said which subagent threads it draws now. */
   ChildrenDrawn: { parent: Schema.String, ids: Schema.Array(Schema.String) },
   /** The pointer or keyboard focus came onto a row that item draws, its words moved, or it left: the list's one card. */
-  HoveredChild: { phase: Schema.Literals(['on', 'changed', 'off']), row: HoveredRow },
+  HoveredChild: { phase: Schema.Literals(['on', 'changed', 'off']), row: HoveredRow, at: LeftAt },
 })
 export type ThreadListMessage = typeof ThreadListMessage.Type
 
@@ -3749,9 +3749,10 @@ const makeThreadList = (compact: boolean) =>
       ...hoverIntent.subscriptions({
         key: 'row',
         state: $.model.hover,
+        card: '[data-row-card]',
         rested: thread => ThreadListMessage.RestedOnRow({ thread }),
         closed: () => ThreadListMessage.ClosedRowCard(),
-        off: { item: thread => `[data-row-hover="${CSS.escape(thread)}"]`, left: thread => ThreadListMessage.LeftRow({ thread }) },
+        off: { item: thread => `[data-row-hover="${CSS.escape(thread)}"]`, left: thread => ThreadListMessage.LeftRow({ thread, at: null }) },
       }),
       cardThread($.model) !== '' && ThreadRow.hostOf(cardThread($.model)) === ''
         ? Subscription.make(
@@ -4320,12 +4321,12 @@ const makeThreadList = (compact: boolean) =>
       LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
       HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
       PointedRow: ($, { thread }) => (!$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ hover: hoverIntent.pointed($.model.hover, thread) })),
-      HoveredChild: ($, { phase, row }) => {
+      HoveredChild: ($, { phase, row, at }) => {
         if (!$.model.canHover || $.model.compact) return $.evolve({})
-        if (phase === 'off') return $.evolve({ hover: hoverIntent.left($.model.hover, row.id) })
+        if (phase === 'off') return $.evolve({ hover: hoverIntent.left($.model.hover, row.id, at) })
         return $.evolve({ hoveredChild: row, ...(phase === 'on' ? { hover: hoverIntent.pointed($.model.hover, row.id) } : {}) })
       },
-      LeftRow: ($, { thread }) => $.evolve({ hover: hoverIntent.left($.model.hover, thread) }),
+      LeftRow: ($, { thread, at }) => $.evolve({ hover: hoverIntent.left($.model.hover, thread, at) }),
       RestedOnRow: ($, { thread }) => $.evolve({ hover: hoverIntent.rested($.model.hover, thread) }),
       ClosedRowCard: $ => $.evolve({ hover: hoverIntent.closed() }),
       LoadedRowUsage: ($, { thread, usage }) => $.evolve({ rowUsage: { ...$.model.rowUsage, [thread]: usage } }),
@@ -5038,7 +5039,9 @@ const makeThreadList = (compact: boolean) =>
             if (event._tag === 'RowsDrawn') return ThreadListMessage.ChildrenDrawn({ parent: threadId, ids: event.ids })
             if (event._tag === 'RowHovered')
               return Option.getOrUndefined(
-                Option.map(Schema.decodeUnknownOption(HoveredRow)(event.row), row => ThreadListMessage.HoveredChild({ phase: event.phase, row })),
+                Option.map(Schema.decodeUnknownOption(HoveredRow)(event.row), row =>
+                  ThreadListMessage.HoveredChild({ phase: event.phase, row, at: event.at ?? null }),
+                ),
               )
             if (event._tag === 'RowMenuAsked')
               return knownThreads(model).some(each => each.id === threadIdOfRowKey(event.id))
@@ -6073,7 +6076,7 @@ const makeThreadList = (compact: boolean) =>
           },
           onEmit: {
             RequestedOpen: () => undefined,
-            RequestedClose: () => ThreadListMessage.ClosedRowCard(),
+            RequestedClose: ({ reason }) => (hoverIntent.owns(reason) ? undefined : ThreadListMessage.ClosedRowCard()),
             Settled: () => undefined,
           },
           view: card =>
@@ -6083,6 +6086,8 @@ const makeThreadList = (compact: boolean) =>
                   card
                     .popup(h.div.class(classes(hoverCard.popup, styles.rowCard)))
                     .attr('data-row-card', id)
+                    .on('mouseenter', ThreadListMessage.PointedRow({ thread: rowKey }))
+                    .on('mouseleave', payload => ThreadListMessage.LeftRow({ thread: rowKey, at: hoverIntent.at(payload) }))
                     .children(...cardBody(id, thread, live)),
                 ),
               ),
@@ -6158,7 +6163,7 @@ const makeThreadList = (compact: boolean) =>
             .class(styles.select)
             .attr('aria-current', rowKey === activeRowKey ? 'page' : undefined)
             .on('focus', ({ focusVisible }) => (focusVisible ? ThreadListMessage.PointedRow({ thread: rowKey }) : undefined))
-            .on('blur', () => ThreadListMessage.LeftRow({ thread: rowKey }))
+            .on('blur', () => ThreadListMessage.LeftRow({ thread: rowKey, at: null }))
             .on('click', payload => {
               const intent = Link.intent(payload)
               // Cmd/Ctrl-click opens a background tab, Shift-click a split beside; a plain click is Enter/Space on the row
@@ -6393,7 +6398,7 @@ const makeThreadList = (compact: boolean) =>
               .class(classes(styles.rowMain, parent === undefined ? false : styles.elbow))
               .attr('data-row-hover', rowKey)
               .on('mouseenter', ThreadListMessage.PointedRow({ thread: rowKey }))
-              .on('mouseleave', ThreadListMessage.LeftRow({ thread: rowKey }))
+              .on('mouseleave', payload => ThreadListMessage.LeftRow({ thread: rowKey, at: hoverIntent.at(payload) }))
               .children(
                 // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
                 // inside a label so the whole square beside the title picks the row instead of the 22 px box alone.

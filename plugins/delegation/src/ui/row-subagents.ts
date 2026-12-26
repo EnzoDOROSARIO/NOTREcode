@@ -4,6 +4,7 @@ import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { makeRowKey, IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
+import { hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
 import { HoveredRow } from '@notrecode/web-plugin/hovered-row'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
@@ -46,7 +47,7 @@ export const RowSubagentsMessage = UiSchema.TaggedEnum({
   Pressed: { id: Schema.String },
   /** The pointer or keyboard focus came onto a line, or left it. */
   Pointed: { id: Schema.String },
-  Left: { id: Schema.String },
+  Left: { id: Schema.String, at: LeftAt },
   MenuAsked: { id: Schema.String, x: Schema.Number, y: Schema.Number },
 })
 
@@ -210,9 +211,9 @@ export const RowSubagentsNoDeps = Def.make({
       const pointed = hovered(row, $.model.rowKey)
       return $.evolve({ pointed }).emit(IslandEvents.RowHovered({ phase: 'on', row: pointed }))
     },
-    Left: ($, { id }) =>
+    Left: ($, { id, at }) =>
       $.model.pointed?.id === suffixed(id, $.model.rowKey)
-        ? $.evolve({ pointed: null }).emit(IslandEvents.RowHovered({ phase: 'off', row: $.model.pointed }))
+        ? $.evolve({ pointed: null }).emit(IslandEvents.RowHovered({ phase: 'off', row: $.model.pointed, ...(at === null ? {} : { at }) }))
         : $.evolve({}),
     MenuAsked: ($, { id, x, y }) => $.emit(IslandEvents.RowMenuAsked({ id: suffixed(id, $.model.rowKey), x, y })),
   },
@@ -239,7 +240,7 @@ export const RowSubagentsNoDeps = Def.make({
               // A phone's long press asks for the menu too (the shell's `row-press.ts`). Work with no thread has no actions.
               .attr('data-press-menu', row.threadId === null ? undefined : '')
               .on('mouseenter', RowSubagentsMessage.Pointed({ id: rowId(row) }))
-              .on('mouseleave', RowSubagentsMessage.Left({ id: rowId(row) }))
+              .on('mouseleave', payload => RowSubagentsMessage.Left({ id: rowId(row), at: hoverIntent.at(payload) }))
               .on('contextmenu', ({ x, y }) => (row.threadId === null ? undefined : RowSubagentsMessage.MenuAsked({ id: row.threadId, x, y })), {
                 preventDefault: true,
               })
@@ -256,7 +257,7 @@ export const RowSubagentsNoDeps = Def.make({
                   )
                   .on('click', RowSubagentsMessage.Pressed({ id: row.id }))
                   .on('focus', ({ focusVisible }) => (focusVisible ? RowSubagentsMessage.Pointed({ id: rowId(row) }) : undefined))
-                  .on('blur', RowSubagentsMessage.Left({ id: rowId(row) }))
+                  .on('blur', RowSubagentsMessage.Left({ id: rowId(row), at: null }))
                   .children(
                     h.span.class(row.waitingOn === undefined ? styles.running : styles.waiting).attr('aria-hidden', 'true'),
                     h.span.class(truncate).children(

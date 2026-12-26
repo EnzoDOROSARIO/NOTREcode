@@ -7,7 +7,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { classes, truncate } from './design.ts'
 import { FocusedThread } from './focused-thread.ts'
 import { hoverCard } from './hover-card.ts'
-import { HoverIntent, hoverIntent } from './hover-intent.ts'
+import { HoverIntent, hoverIntent, LeftAt } from './hover-intent.ts'
 import { IslandEvents, type IslandModule } from './island.ts'
 import { queryAnswers } from './query-answers.ts'
 import { WaitingLine } from './waiting-line.ts'
@@ -23,7 +23,7 @@ export const StatusItemMessage = UiSchema.TaggedEnum({
   Answered: { text: Schema.NullOr(Schema.String), rows: Schema.Array(Schema.String) },
   Pressed: {},
   Pointed: {},
-  Left: {},
+  Left: { at: LeftAt },
   Rested: {},
   ClosedCard: {},
 })
@@ -92,6 +92,7 @@ export const statusItemComponent = (item: StatusItem) =>
         ...hoverIntent.subscriptions({
           key: 'status-card',
           state: $.model.card,
+          card: `[data-status-card="${item.plugin}.${item.id}"]`,
           rested: () => StatusItemMessage.Rested(),
           closed: () => StatusItemMessage.ClosedCard(),
         }),
@@ -103,7 +104,7 @@ export const statusItemComponent = (item: StatusItem) =>
             ? $
             : $.emit(IslandEvents.RunCommand({ command: item.command.command.replace(/^page\./u, ''), input: item.command.input })),
         Pointed: $ => $.evolve({ card: card => hoverIntent.pointed(card, cardId) }),
-        Left: $ => $.evolve({ card: card => hoverIntent.left(card, cardId) }),
+        Left: ($, { at }) => $.evolve({ card: card => hoverIntent.left(card, cardId, at) }),
         Rested: $ => $.evolve({ card: card => hoverIntent.rested(card, cardId) }),
         ClosedCard: $ => $.evolve({ card: () => hoverIntent.closed() }),
       },
@@ -118,9 +119,9 @@ export const statusItemComponent = (item: StatusItem) =>
         if (item.lines === undefined) return toned.attr('data-tip', item.title).children(model.text)
         const chip = toned
           .on('mouseenter', StatusItemMessage.Pointed())
-          .on('mouseleave', StatusItemMessage.Left())
+          .on('mouseleave', payload => StatusItemMessage.Left({ at: hoverIntent.at(payload) }))
           .on('focus', ({ focusVisible }) => (focusVisible ? StatusItemMessage.Pointed() : undefined))
-          .on('blur', () => StatusItemMessage.Left())
+          .on('blur', () => StatusItemMessage.Left({ at: null }))
           .children(model.text)
         const PreviewCard = hoverIntent.previewCard()
         if (PreviewCard === undefined) return h.span.children(chip)
@@ -137,7 +138,11 @@ export const statusItemComponent = (item: StatusItem) =>
               collisionPadding: 8,
               positionMethod: 'fixed',
             },
-            onEmit: { RequestedOpen: () => undefined, RequestedClose: () => StatusItemMessage.ClosedCard(), Settled: () => undefined },
+            onEmit: {
+              RequestedOpen: () => undefined,
+              RequestedClose: ({ reason }) => (hoverIntent.owns(reason) ? undefined : StatusItemMessage.ClosedCard()),
+              Settled: () => undefined,
+            },
             view: card =>
               h.div.children(
                 card.portal(h.div)?.children(
@@ -146,7 +151,7 @@ export const statusItemComponent = (item: StatusItem) =>
                       .popup(h.div.class(classes(hoverCard.popup, styles.card)))
                       .attr('data-status-card', id)
                       .on('mouseenter', StatusItemMessage.Pointed())
-                      .on('mouseleave', StatusItemMessage.Left())
+                      .on('mouseleave', payload => StatusItemMessage.Left({ at: hoverIntent.at(payload) }))
                       .children(
                         h.div.class(hoverCard.head).children(h.span.class(hoverCard.title).children(item.title)),
                         ...model.rows.map(row =>

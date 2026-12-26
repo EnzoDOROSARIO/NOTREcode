@@ -8,7 +8,7 @@ import { uiContextCards, uiContextCardsChanges } from '@notrecode/runtime-contra
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
-import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
+import { HoverIntent, hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
@@ -129,7 +129,7 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   /** The folded strip: keyboard focus came onto a card's icon, which floats its card at once. */
   FocusedStrip: { card: Schema.String },
   /** The folded strip: the pointer left a card's icon and its floating card. */
-  LeftStrip: { card: Schema.String },
+  LeftStrip: { card: Schema.String, at: LeftAt },
   /** The folded strip: the pointer stayed on a card's icon long enough to float its card. */
   RestedOnStrip: { card: Schema.String },
   /** The folded strip: nothing pointed at the floating card for its linger, so it closes. */
@@ -2143,7 +2143,7 @@ const stripIconView = (
     .class(styles.stripSlot)
     .attr('data-part', 'context-strip-slot')
     .attr('data-strip-slot', card.id)
-    .on('mouseleave', ContextColumnMessage.LeftStrip({ card: card.id }))
+    .on('mouseleave', payload => ContextColumnMessage.LeftStrip({ card: card.id, at: hoverIntent.at(payload) }))
     .children(
       h.button
         .attr('type', 'button')
@@ -2164,6 +2164,7 @@ const stripIconView = (
         h.div
           .class(classes(hoverCard.popup, styles.peek))
           .attr('data-part', 'context-peek')
+          .attr('data-context-peek', options.id)
           .on('mouseenter', ContextColumnMessage.PointedStrip({ card: card.id }))
           .attr('role', 'dialog')
           .attr('aria-label', card.title)
@@ -2509,6 +2510,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       ...hoverIntent.subscriptions({
         key: 'peek',
         state: $.model.peek,
+        card: `[data-context-peek=${JSON.stringify(`context-${$.props.panel}`)}]`,
         rested: card => ContextColumnMessage.RestedOnStrip({ card }),
         closed: () => ContextColumnMessage.ClosedPeek(),
       }),
@@ -2566,7 +2568,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     },
     PointedStrip: ($, { card }) => $.evolve({ peek: hoverIntent.pointed($.model.peek, card) }),
     FocusedStrip: ($, { card }) => $.evolve({ peek: hoverIntent.focused(card) }),
-    LeftStrip: ($, { card }) => $.evolve({ peek: hoverIntent.left($.model.peek, card) }),
+    LeftStrip: ($, { card, at }) => $.evolve({ peek: hoverIntent.left($.model.peek, card, at) }),
     RestedOnStrip: ($, { card }) => $.evolve({ peek: hoverIntent.rested($.model.peek, card) }),
     ClosedPeek: $ => $.evolve({ peek: hoverIntent.closed() }),
     // Pinned open on the card pressed: unfolded, then the column shown.

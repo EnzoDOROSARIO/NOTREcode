@@ -7,6 +7,7 @@ import { inlineError } from '@notrecode/web-plugin/design'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { DraftAnnotations } from '@notrecode/web-plugin/draft-annotations'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { HoverIntent, hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
 import { Effect, Match, Schema, Stream } from 'effect'
 import { annotationList, commentField, FocusField } from './annotation-list.ts'
 import { annotationIcons } from './icons.ts'
@@ -43,7 +44,10 @@ export const LayerMessage = UiSchema.TaggedEnum({
   Saved: {},
   Cancelled: {},
   Hovered: { id: Schema.String },
-  Left: {},
+  Left: { id: Schema.String, at: LeftAt },
+  /** The hover intent's own two answers: the pin the mouse gave up for, and a popover nothing points at any more. */
+  Rested: { id: Schema.String },
+  ClosedHover: {},
   PressedPin: { id: Schema.String },
   Dismissed: {},
   Edited: { id: Schema.String },
@@ -131,6 +135,8 @@ const LayerModel = Schema.Struct({
   comment: Schema.String,
   pins: Schema.Array(Pin),
   active: Schema.NullOr(Active),
+  /** The pin the mouse is on, and the one whose popover it opened, by their first draft's id. */
+  hover: HoverIntent,
   reveal: Schema.NullOr(Reveal),
   error: Schema.String,
   /** The drafts watch was refused: this person may not annotate here (a viewer, a guest), so no Annotate. */
@@ -278,7 +284,20 @@ const followPin = (active: typeof Active.Type | null, placed: Extract<SurfaceRep
   return pin === undefined ? null : { ...active, anchor: anchorOf(pin) }
 }
 
+/** The hover intent while the mouse holds the popover open; one a press keeps, or none, is not its to move or close. */
+const hoverOf = (model: typeof LayerModel.Type): HoverIntent => (model.active === null || model.active.pinned ? hoverIntent.idle : model.hover)
+
 const LayerDef = Html.component({ name: 'AnnotationsLayer', model: LayerModel, message: LayerMessage, events: IslandEvents })
+
+type LayerStep<R, L> = Component.Step<typeof LayerModel.Type, LayerMessage, typeof IslandEvents.Type, R, L>
+
+/** Shows the popover of the pin the hover intent has open. */
+const opening = <R, L>($: LayerStep<R, L>, hover: HoverIntent) => {
+  const pin = pinOf($.model.pins, hover.open)
+  if (pin === undefined) return $.evolve({})
+  if (pinOf([pin], $.model.active?.ids[0]) !== undefined) return $.evolve({ hover })
+  return $.evolve({ hover, active: { ids: pin.ids, anchor: anchorOf(pin), pinned: false, editing: null } })
+}
 
 export const AnnotationsLayerNoDeps = LayerDef.make({
   init: $ =>
@@ -290,11 +309,21 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       comment: '',
       pins: [],
       active: null,
+      hover: hoverIntent.idle,
       reveal: null,
       error: '',
       closed: false,
     }),
-  subscriptions: () => [Subscription.make('drafts', watched)],
+  subscriptions: ({ model }) => [
+    Subscription.make('drafts', watched),
+    ...hoverIntent.subscriptions({
+      key: 'pin',
+      state: hoverOf(model),
+      card: '[data-annotations="mark-popover"]',
+      rested: id => LayerMessage.Rested({ id }),
+      closed: () => LayerMessage.ClosedHover(),
+    }),
+  ],
   update: {
     Watched: ($, { threadId, event }) => {
       if (event._tag === 'Reveal') return $.evolve({ threadId, reveal: { at: event.at, text: event.annotation.text, messageId: event.annotation.messageId } })
@@ -339,10 +368,12 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
     Cancelled: $ => $.evolve({ composing: false, comment: '', selection: null }),
     Hovered: ($, { id }) => {
       if ($.model.active?.pinned === true) return $.evolve({})
-      const pin = pinOf($.model.pins, id)
-      return pin === undefined ? $.evolve({}) : $.evolve({ active: { ids: pin.ids, anchor: anchorOf(pin), pinned: false, editing: null } })
+      const hover = hoverOf($.model)
+      return opening($, hover.open === '' ? hoverIntent.focused(id) : hoverIntent.pointed(hover, id))
     },
-    Left: $ => ($.model.active === null || $.model.active.pinned ? $.evolve({}) : $.evolve({ active: null })),
+    Left: ($, { id, at }) => $.evolve({ hover: hoverIntent.left(hoverOf($.model), id, at) }),
+    Rested: ($, { id }) => opening($, hoverIntent.rested(hoverOf($.model), id)),
+    ClosedHover: $ => $.evolve({ hover: hoverIntent.closed(), ...($.model.active?.pinned === true ? {} : { active: null }) }),
     PressedPin: ($, { id }) => {
       const pin = pinOf($.model.pins, id)
       if (pin === undefined) return $.evolve({})
@@ -461,7 +492,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
         .class(styles.popover)
         .style(popoverPlace(active.anchor))
         .on('mouseenter', LayerMessage.Hovered({ id: first.id }))
-        .on('mouseleave', LayerMessage.Left())
+        .on('mouseleave', payload => LayerMessage.Left({ id: first.id, at: hoverIntent.at(payload) }))
         .children(
           annotationList(h, {
             annotations: shown,
@@ -498,7 +529,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
           // A wide label moves over the margin's edge into the column rather than out of the pane.
           .style({ left: px(pin.left), top: px((pin.top + pin.bottom) / 2 - Pins.size / 2), translate: `min(0px, calc(${px(pin.room)} - 100%)) 0` })
           .on('mouseenter', LayerMessage.Hovered({ id: first.id }))
-          .on('mouseleave', LayerMessage.Left())
+          .on('mouseleave', payload => LayerMessage.Left({ id: first.id, at: hoverIntent.at(payload) }))
           .on('click', LayerMessage.PressedPin({ id: first.id }))
           .children(state !== 'failed' ? label : numbers.length > 1 ? `${label}!` : '!')
       )

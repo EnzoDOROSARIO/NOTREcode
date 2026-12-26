@@ -9,6 +9,7 @@ import { settingsFix } from '@notrecode/web-plugin/settings-fix'
 import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { closeGlyph } from '@notrecode/web-plugin/dialog-chrome'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { HoverIntent, hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
@@ -92,6 +93,10 @@ export const PickerMessage = UiSchema.TaggedEnum({
   PressedKey: { key: Schema.String },
   Picked: { key: Schema.String },
   Hovered: { key: Schema.String },
+  /** The mouse left a row; the next three are what its hover intent decides: a row to show, or none it still heads for. */
+  LeftRow: { key: Schema.String, at: LeftAt },
+  SettledOnRow: { key: Schema.String },
+  SettledOffRows: {},
   PickedEffort: { effort: Schema.String },
   /** An account chip: run the shown model on that account (a spent one asks once more first). */
   PickedAccount: { key: Schema.String, account: Schema.String },
@@ -125,6 +130,8 @@ const PickerModel = Schema.Struct({
   catalogError: Schema.String,
   /** The row the keys highlight; empty means the picked one, else the first available one. */
   active: Schema.String,
+  /** The row under the mouse, and whether it only crosses it on its way to the shown row's details. */
+  hover: HoverIntent,
   reveal: Schema.String,
   query: Schema.String,
   chains: FallbackChains,
@@ -1004,6 +1011,7 @@ const opened = <R, L>($: PickerStep<R, L>) => {
     catalogError: '',
     query: '',
     active: '',
+    hover: hoverIntent.idle,
     reveal: cached === undefined ? '' : listed({ ...$.model, catalog: cached }).active,
     addingFallbackTo: '',
     error: '',
@@ -1011,6 +1019,13 @@ const opened = <R, L>($: PickerStep<R, L>) => {
   }).run(LoadCatalog.make({ host: hostOf($.model.facts.threadId), read: false, readModels: $.model.readModels }), LoadDetails.make())
   return touchScreen() ? next : next.run(HtmlCommand.focus(PickerSearch, () => PickerMessage.Focused()))
 }
+
+/** The hover intent with the row the details show as its open one: keys and the search move that row too. */
+const hoverOf = (model: PickerModel): HoverIntent => ({ ...model.hover, open: model.active })
+
+/** Shows the details of the row the hover intent has open; the same row keeps what the pane asks (Use anyway?). */
+const showing = <R, L>($: PickerStep<R, L>, hover: HoverIntent) =>
+  hover.open === $.model.active || hover.open === '' ? $.evolve({ hover }) : $.evolve({ hover, confirmSpent: '', reveal: '', active: hover.open })
 
 /** Closes the picker: the caret back on the chip. */
 const closedPicker = <R, L>($: PickerStep<R, L>) =>
@@ -1029,6 +1044,7 @@ export const PickerNoDeps = PickerDef.make({
       loading: cached === undefined,
       catalogError: '',
       active: '',
+      hover: hoverIntent.idle,
       reveal: '',
       query: '',
       chains: [],
@@ -1050,6 +1066,16 @@ export const PickerNoDeps = PickerDef.make({
     $.props.target === undefined ? Subscription.make('requests', $.model.facts.threadId, watchRequests) : false,
     $.model.open ? Subscription.make('fix', watchFix) : false,
     $.model.open ? Subscription.make('open', $.model.facts.anchor, announceOpen) : false,
+    // The rows between the mouse and the details never switch them on the way (Amazon's menu aim).
+    ...($.model.open && $.model.hover.from !== null
+      ? hoverIntent.subscriptions({
+          key: 'row',
+          state: hoverOf($.model),
+          card: '#picker-details',
+          rested: key => PickerMessage.SettledOnRow({ key }),
+          closed: () => PickerMessage.SettledOffRows(),
+        })
+      : []),
   ],
   update: {
     GotFacts: ($, { facts }) => {
@@ -1103,7 +1129,14 @@ export const PickerNoDeps = PickerDef.make({
       return $.evolve({ chains, addingFallbackTo: '', error: '' }).run(SaveChains.make({ chains }))
     },
     // A touch screen fires mouseenter on the tapped row: only a real pointer moves the details pane.
-    Hovered: ($, { key }) => (key === $.model.active || touchScreen() ? $ : $.evolve({ confirmSpent: '', reveal: '', active: key })),
+    Hovered: ($, { key }) => {
+      if (touchScreen()) return $
+      return showing($, $.model.active === '' ? hoverIntent.focused(key) : hoverIntent.pointed(hoverOf($.model), key))
+    },
+    // A phone's details sit inside the list: there is no pane to head for.
+    LeftRow: ($, { key, at }) => (phoneScreen() ? $ : $.evolve({ hover: hoverIntent.left(hoverOf($.model), key, at) })),
+    SettledOnRow: ($, { key }) => showing($, hoverIntent.rested(hoverOf($.model), key)),
+    SettledOffRows: $ => $.evolve({ hover: hoverIntent.closed() }),
     PickedAccount: ($, { key, account }) => {
       if (account === anyAccount) return $.evolve({ confirmSpent: '' }).run(RanPick.make({ key, effort: null, account }))
       const payer = listed($.model)
@@ -1226,6 +1259,7 @@ export const PickerNoDeps = PickerDef.make({
         .disabled(!row.available)
         .on('click', PickerMessage.Picked({ key: row.key }))
         .on('mouseenter', PickerMessage.Hovered({ key: row.key }))
+        .on('mouseleave', payload => PickerMessage.LeftRow({ key: row.key, at: hoverIntent.at(payload) }))
         .children(
           h.span.class(styles.mark).children(providerIcon(h, { agent: row.agentId, provider: row.provider, model: row.model })),
           h.span.class(classes(styles.rowName, truncate)).children(row.label),

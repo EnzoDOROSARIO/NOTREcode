@@ -5,7 +5,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
-import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
+import { HoverIntent, hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { statusChip } from '@notrecode/web-plugin/status-chip'
 import { toasts } from '@notrecode/web-plugin/toast'
@@ -181,7 +181,7 @@ const cardId = 'hot'
 const HotIndicatorProps = Schema.Struct({ hot: HotUpdate, connection: Schema.String })
 export const HotIndicatorMessage = UiSchema.TaggedEnum({
   Pointed: {},
-  Left: {},
+  Left: { at: LeftAt },
   Rested: {},
   ClosedCard: {},
   Focused: {},
@@ -389,6 +389,7 @@ export const HotIndicator = HotIndicatorDef.make({
       ...hoverIntent.subscriptions({
         key: 'hot',
         state: $.model.card,
+        card: '[data-hot-card]',
         rested: () => HotIndicatorMessage.Rested(),
         closed: () => HotIndicatorMessage.ClosedCard(),
       }),
@@ -407,7 +408,7 @@ export const HotIndicator = HotIndicatorDef.make({
   },
   update: {
     Pointed: $ => $.evolve({ card: card => hoverIntent.pointed(card, cardId) }),
-    Left: $ => $.evolve({ card: card => hoverIntent.left(card, cardId) }),
+    Left: ($, { at }) => $.evolve({ card: card => hoverIntent.left(card, cardId, at) }),
     Rested: $ => $.evolve({ card: card => hoverIntent.rested(card, cardId) }),
     // Every close clears the press: the next card opens as one a press did not open.
     ClosedCard: $ => $.evolve({ card: () => hoverIntent.closed(), byPress: false }),
@@ -451,7 +452,7 @@ export const HotIndicator = HotIndicatorDef.make({
             },
             onEmit: {
               RequestedOpen: () => undefined,
-              RequestedClose: () => HotIndicatorMessage.ClosedCard(),
+              RequestedClose: ({ reason }) => (hoverIntent.owns(reason) ? undefined : HotIndicatorMessage.ClosedCard()),
               Settled: () => undefined,
             },
             view: preview =>
@@ -462,7 +463,7 @@ export const HotIndicator = HotIndicatorDef.make({
                       .popup(h.div.class(hoverCard.popup))
                       .attr('data-hot-card', '')
                       .on('mouseenter', HotIndicatorMessage.Pointed())
-                      .on('mouseleave', HotIndicatorMessage.Left())
+                      .on('mouseleave', payload => HotIndicatorMessage.Left({ at: hoverIntent.at(payload) }))
                       .children(...cardBody(h, hot, connection)),
                   ),
                 ),
@@ -487,7 +488,7 @@ export const HotIndicator = HotIndicatorDef.make({
             .attr('aria-expanded', String(active))
             .class(classes(statusChip.chip, styles.item))
             .on('mouseenter', HotIndicatorMessage.Pointed())
-            .on('mouseleave', HotIndicatorMessage.Left())
+            .on('mouseleave', payload => HotIndicatorMessage.Left({ at: hoverIntent.at(payload) }))
             .on('focus', () => HotIndicatorMessage.Focused())
             .on('click', HotIndicatorMessage.Pressed())
             // Enter and Space are the button's own click, which lands as one press: only Escape is the item's to read here.
