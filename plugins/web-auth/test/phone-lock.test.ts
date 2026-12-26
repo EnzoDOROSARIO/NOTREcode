@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { makeKernel } from '@notrecode/kernel/kernel'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { makeMembersPlugin } from '@notrecode/members'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
@@ -23,6 +24,7 @@ import {
   webSessions,
   webTailnet,
 } from '../src/contracts.ts'
+import { threadsPlugin } from '../../threads/src/plugin.ts'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { WebSessions } from '../src/resolver.ts'
 
@@ -58,7 +60,9 @@ const scenario = (title: string, body: (kernel: KernelShape, credentials: Creden
       const filename = path.join(yield* fs.makeTempDirectoryScoped(), 'web-auth.db')
       yield* TestClock.setTime(1_900_000_000_000)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([
+        const kernel = yield* makeKernelWithBus([
+          threadsPlugin,
+          makeMembersPlugin({ owners: ['owner'] }),
           webAuthPlugin({ owner: { participantId: 'owner' }, ownerParticipant: owner.participant, tailnetLogins: ['owner@example.com'] }),
         ])
         yield* body(kernel, yield* WebSessions.fromSql({ sql: yield* SqlClient.SqlClient }))
@@ -198,14 +202,16 @@ describe('phone lock', () => {
       yield* TestClock.adjust('2 minutes')
       assert.isFalse((yield* kernel.invoke(webPinStatus, other)).configured)
 
-      const link = yield* kernel.invoke(webGuestLogin, {
-        prefix: 'guest:inv_1',
-        ceiling: '@guest',
-        maxUses: 1,
-        ttlSeconds: 600,
-        thread: 'thread-1',
-        origin: `https://${host}`,
-      })
+      const link = yield* kernel
+        .invoke(webGuestLogin, {
+          prefix: 'guest:inv_1',
+          ceiling: '@guest',
+          maxUses: 1,
+          ttlSeconds: 600,
+          thread: 'thread-1',
+          origin: `https://${host}`,
+        })
+        .pipe(withInvocation(owner))
       const code = link.link.slice(link.link.indexOf('#login=') + '#login='.length)
       const guest = yield* kernel.invoke(webRedeem, { code, host, userAgent: iphone })
       assert.isFalse((yield* kernel.invoke(webPinStatus, { token: guest.token, host })).offered)

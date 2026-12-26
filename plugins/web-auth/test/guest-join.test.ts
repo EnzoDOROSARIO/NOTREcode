@@ -57,10 +57,10 @@ const scenario = (title: string, body: (kernel: KernelShape, sql: SqlClient.SqlC
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-/** A named person's link on a thread of `root`'s; deciding on it reads who may share that thread. */
-const namedLink = (kernel: KernelShape, approval = true) =>
+/** A named person's link on a thread of `root`'s, or on `shared`; deciding on it reads who may share that thread. */
+const namedLink = (kernel: KernelShape, approval = true, shared?: string) =>
   Effect.gen(function* () {
-    const thread = yield* kernel.invoke(threadsCreate, { title: 'Shared' })
+    const thread = shared === undefined ? yield* kernel.invoke(threadsCreate, { title: 'Shared' }) : { id: shared }
     const link = yield* kernel.invoke(webGuestLogin, {
       prefix,
       ceiling: '@guest',
@@ -145,13 +145,14 @@ describe('a named link waits for its sharer', () => {
 
   scenario('a denial and a ten-minute silence both reach the page, naming the sharer', kernel =>
     Effect.gen(function* () {
-      const denied = yield* waitingOf(kernel, codeOf((yield* namedLink(kernel)).link))
+      const first = yield* namedLink(kernel)
+      const denied = yield* waitingOf(kernel, codeOf(first.link))
       yield* decide(kernel, denied.matchCode, 'deny')
       assert.deepStrictEqual(yield* poll(kernel, denied.requestId), { _tag: 'Denied', sharer: 'Sam' })
       assert.strictEqual((yield* Effect.flip(decide(kernel, denied.matchCode, 'approve'))).message, `no browser is waiting with ${denied.matchCode}`)
 
       yield* kernel.invoke(webGuestRevoke, { prefix }).pipe(withInvocation(root))
-      const silent = yield* waitingOf(kernel, codeOf((yield* namedLink(kernel)).link))
+      const silent = yield* waitingOf(kernel, codeOf((yield* namedLink(kernel, true, first.thread)).link))
       yield* TestClock.adjust('10 minutes')
       assert.deepStrictEqual(yield* poll(kernel, silent.requestId), { _tag: 'Expired', sharer: 'Sam' })
       assert.isTrue((yield* Effect.exit(decide(kernel, silent.matchCode, 'approve')))._tag === 'Failure', 'an expired join cannot be approved')

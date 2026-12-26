@@ -509,7 +509,7 @@ export const webGuestLogin = defineOperation({
   id: 'web.guestLogin',
   kind: 'mutation',
   description:
-    "Mint a browser invitation link for one thread's guests: each use signs in the next guest:<inviteId>:<n> session, capped by maxUses, expiring, and the session credential carries the @guest ceiling. The invites plugin calls it; the code is stored only as a hash. Runs only when the user asked.",
+    "Mint a browser invitation link for one thread's guests: each use signs in the next guest:<inviteId>:<n> session, capped by maxUses, expiring, and the session credential carries the @guest ceiling. It answers only a caller who may share that thread; the invites plugin calls it; the code is stored only as a hash. Runs only when the user asked.",
   input: Schema.Struct({
     /** `guest:<inviteId>`: the participant prefix this invitation's sessions take. */
     prefix: GuestPrefix,
@@ -546,7 +546,7 @@ export const webGuestSessions = defineOperation({
   id: 'web.guestSessions',
   kind: 'query',
   description:
-    'The browser sessions one invitation minted, by its guest prefix, or those of up to 500 invitations at once by `prefixes`: who, when it first signed in and when it was last seen, revoked or not. Never a token, a code or an address. The invites plugin reads it.',
+    'The browser sessions one invitation minted, by its guest prefix, or those of up to 500 invitations at once by `prefixes`: who, when it first signed in and when it was last seen, revoked or not. Never a token, a code or an address. It answers only for invitations whose thread the caller may share; the invites plugin reads it.',
   input: Schema.Struct({
     prefix: Schema.optionalKey(GuestPrefix),
     prefixes: Schema.optionalKey(Schema.Array(GuestPrefix).check(Schema.isMaxLength(500))),
@@ -560,7 +560,7 @@ export const webGuestRevoke = defineOperation({
   id: 'web.guestRevoke',
   kind: 'mutation',
   description:
-    "End every browser session and unused link of one invitation's guests: their next call is refused by the transport, so a revoked guest keeps nothing. The invites plugin calls it after unsharing the thread. Runs only when the user asked.",
+    "End every browser session and unused link of one invitation's guests: their next call is refused by the transport, so a revoked guest keeps nothing. It answers only a caller who may share the invitation's thread; the invites plugin calls it after unsharing the thread. Runs only when the user asked.",
   input: Schema.Struct({ prefix: GuestPrefix }),
   output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int }),
   error: WebFailure,
@@ -570,7 +570,7 @@ export const webGuestRemove = defineOperation({
   id: 'web.guestRemove',
   kind: 'mutation',
   description:
-    "End one guest of an invitation and keep its link live for the others: that guest's next call is refused, and its browser cannot sign in with the same link again. The invites plugin calls it after checking the manage right. Runs only when the user asked.",
+    "End one guest of an invitation and keep its link live for the others: that guest's next call is refused, and its browser cannot sign in with the same link again. It answers only a caller who may share the invitation's thread; the invites plugin calls it. Runs only when the user asked.",
   input: Schema.Struct({
     prefix: GuestPrefix,
     /** The guest to remove, `<prefix>:<n>` as `web.guestSessions` lists it. */
@@ -596,7 +596,7 @@ export const webGuestRequests = defineOperation({
   id: 'web.guestRequests',
   kind: 'query',
   description:
-    'The browsers waiting for their sharer on named invitation links, by guest prefix: the match code, a device summary and the expiry. Never a request id or an address. The invites plugin reads it.',
+    'The browsers waiting for their sharer on named invitation links, by guest prefix: the match code, a device summary and the expiry. Never a request id or an address. It answers only for invitations whose thread the caller may share; the invites plugin reads it.',
   input: Schema.Struct({ prefixes: Schema.Array(GuestPrefix).check(Schema.isMaxLength(500)) }),
   output: Schema.Struct({ requests: Schema.Array(GuestJoin) }),
   error: WebFailure,

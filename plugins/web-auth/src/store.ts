@@ -5,6 +5,7 @@ import { type AccessRequest, AccessRequestRole, WebFailure, WebGuestSession, Web
 import { deviceOf, isPhone } from './device.ts'
 import { makePhonePinStore, phonePinMigration, type PhoneSession } from './phone-pin-store.ts'
 import { guestJoinHostMigration, guestJoinsMigration } from './guest-joins.ts'
+import { guestLinksMigration } from './guest-links.ts'
 
 /**
  * The ledger key these tables were created under while sign-in lived in web-app: an installation that already has them
@@ -201,6 +202,7 @@ export const migrations: ReadonlyArray<Migration> = [
     ),
   },
   phonePinMigration,
+  guestLinksMigration,
 ]
 
 const PasskeyRow = Schema.Struct({

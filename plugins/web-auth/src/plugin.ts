@@ -64,7 +64,8 @@ import { makePasskeys } from './passkey.ts'
 import { makePhonePins } from './phone-pin.ts'
 import { deviceOf } from './device.ts'
 import { makeGuestJoinStore } from './guest-joins.ts'
-import { callerMayShare } from './thread-sharer.ts'
+import { makeGuestLinkStore } from './guest-links.ts'
+import { callerIsOwner, callerMayShare, callersLinks } from './thread-sharer.ts'
 import { type Consumed, makeWebStore, migrationLedger, migrations } from './store.ts'
 import {
   accessRequestsPanel,
@@ -569,6 +570,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       // The idle window and device lifetime live in the store, so the list and the resolver agree on when a session ends.
       const store = makeWebStore(sql, { idleHours: settings.sessionIdleHours, deviceDays: settings.deviceDays })
       const joins = makeGuestJoinStore(sql)
+      const links = makeGuestLinkStore(sql)
+      const mayUseLink = (prefix: string) => Effect.map(Effect.flatMap(links.read([prefix]), callersLinks), mine => mine.has(prefix))
       const { digest, random } = yield* WebSessions.crypto
       const now = options.now ?? Clock.currentTimeMillis
       const notreCommand = options.notreCommand ?? 'notre'
@@ -1056,8 +1059,15 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         readonly sharer?: string | undefined
       }) =>
         Effect.gen(function* () {
+          if (!((yield* callerMayShare(input.thread)) || (yield* callerIsOwner)))
+            return yield* failure(
+              'only someone who may share this thread mints a link to it',
+              'Ask whoever shared the thread to invite them (`notre invites create`).',
+            )
           const at = yield* now
           const resolved = yield* originOf(input)
+          if ((yield* links.record({ prefix: input.prefix, thread: input.thread })) !== input.thread)
+            return yield* failure('this invitation belongs to another thread', 'Create an invitation for this thread (`notre invites create`).')
           const expiresAt = at + input.ttlSeconds * 1000
           const code = yield* randomToken(32)
           yield* store.pruneLogins(at)
@@ -1084,17 +1094,40 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           return { link, expiresAt, warnings: [...resolved.warnings] }
         }).pipe(Effect.withSpan('web guest login'))
 
-      /** One prefix or a page of them, read in one call; a prefix named twice answers once. */
+      /**
+       * One prefix or a page of them, read in one call; a prefix named twice answers once. A page leaves out what the caller
+       * may not share; the one `prefix` is refused instead, so nobody reads "no guest yet" out of an answer they may not have.
+       */
       const listGuestSessions = (input: { readonly prefix?: string; readonly prefixes?: ReadonlyArray<string> }) =>
-        Effect.map(
-          Effect.forEach([...new Set([...(input.prefix === undefined ? [] : [input.prefix]), ...(input.prefixes ?? [])])], store.guestSessions),
-          pages => ({ sessions: pages.flat() }),
-        ).pipe(Effect.withSpan('web guest sessions'))
+        Effect.gen(function* () {
+          const asked = [...new Set([...(input.prefix === undefined ? [] : [input.prefix]), ...(input.prefixes ?? [])])]
+          const mine = yield* callersLinks(yield* links.read(asked))
+          if (input.prefix !== undefined && !mine.has(input.prefix))
+            return yield* failure(
+              'only someone who may share this thread sees who joined its invitation',
+              'Ask whoever shared the thread, or list your own invitations with `notre invites list`.',
+            )
+          const pages = yield* Effect.forEach(
+            asked.filter(prefix => mine.has(prefix)),
+            store.guestSessions,
+          )
+
+          return { sessions: pages.flat() }
+        }).pipe(Effect.withSpan('web guest sessions'))
 
       const revokeGuests = (input: { readonly prefix: string }) =>
-        Effect.flatMap(now, at => Effect.tap(store.revokeGuests({ prefix: input.prefix, at }), () => joins.revoke({ prefix: input.prefix, at }))).pipe(
-          Effect.withSpan('web guest revoke'),
-        )
+        Effect.gen(function* () {
+          if (!(yield* mayUseLink(input.prefix)))
+            return yield* failure(
+              'only someone who may share this thread ends its invitation',
+              'Ask whoever shared the thread to revoke it (`notre invites revoke`).',
+            )
+          const at = yield* now
+          const ended = yield* store.revokeGuests({ prefix: input.prefix, at })
+          yield* joins.revoke({ prefix: input.prefix, at })
+
+          return ended
+        }).pipe(Effect.withSpan('web guest revoke'))
 
       /** One guest of an invitation, never another invitation's: the participant must sit on the prefix's own boundary. */
       const removeOneGuest = (input: { readonly prefix: string; readonly participant: string }) =>
@@ -1103,7 +1136,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             `no guest ${input.participant} on ${input.prefix}`,
             'List who joined with `notre invites list`, then remove one of those guests.',
           )
-          if (!input.participant.startsWith(`${input.prefix}:`)) return yield* noGuest
+          if (!input.participant.startsWith(`${input.prefix}:`) || !(yield* mayUseLink(input.prefix))) return yield* noGuest
           const sessions = yield* store.removeGuest({ participant: input.participant, at: yield* now })
           if (sessions === null) return yield* noGuest
 
@@ -1111,9 +1144,11 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         }).pipe(Effect.withSpan('web guest remove'))
 
       const listGuestRequests = (input: { readonly prefixes: ReadonlyArray<string> }) =>
-        Effect.flatMap(now, at => Effect.map(joins.pending({ prefixes: input.prefixes, at }), requests => ({ requests }))).pipe(
-          Effect.withSpan('web guest requests'),
-        )
+        Effect.gen(function* () {
+          const mine = yield* callersLinks(yield* links.read(input.prefixes))
+
+          return { requests: yield* joins.pending({ prefixes: [...mine], at: yield* now }) }
+        }).pipe(Effect.withSpan('web guest requests'))
 
       const decideGuest = (input: { readonly prefix: string; readonly id: string; readonly decision: 'approve' | 'deny' }) =>
         Effect.gen(function* () {
@@ -1474,6 +1509,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             )
           const admitted = yield* admit({ thread: asked.thread, role, name: asked.name, expiresAt: asked.expiresAt + settings.sessionDays * dayMillis })
           const participant = { id: admitted.participant, kind: 'human' as const }
+          // No link was minted for this guest, so its invitation is filed under the thread here.
+          yield* links.record({ prefix: admitted.participant.slice(0, admitted.participant.lastIndexOf(':')), thread: asked.thread })
           const decided = yield* store.approveAccessRequest({ id, participant, sessionDays: settings.sessionDays, ceiling: '@guest', at })
           if (!decided.approved) {
             // Someone decided first: the guest admitted for nobody is removed again, best effort.

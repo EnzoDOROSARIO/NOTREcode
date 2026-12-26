@@ -24,7 +24,8 @@ const aliceToken = 'alice-token-h4'
 const ownerToken = 'owner-token-h4'
 const alice = human('alice', { correlationId: 'corr-h4-alice' })
 const owner = human('owner', { correlationId: 'corr-h4-owner' })
-const root = human('root', { correlationId: 'corr-h4-root' })
+/** The person at this machine, who owns every installation: they share the thread and mint its link. */
+const local = human('local', { correlationId: 'corr-h4-local' })
 
 /** One invitation's guests, and the thread it shares: the members rule scopes the thread, the ceiling the operations. */
 const guestPrefix = 'guest:inv_h4'
@@ -91,8 +92,8 @@ const modeOf = (answer: { readonly body: string }) => Schema.decodeUnknownSync(M
 const invitation = (options: { readonly origin: string }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const invited = yield* kernel.invoke(threadsCreate, { title: 'Invited' }).pipe(withInvocation(root))
-    yield* kernel.invoke(threadsShare, { thread: invited.id, with: `${guestPrefix}:*`, rights: ['read', 'queue'] }).pipe(withInvocation(root))
+    const invited = yield* kernel.invoke(threadsCreate, { title: 'Invited' }).pipe(withInvocation(local))
+    yield* kernel.invoke(threadsShare, { thread: invited.id, with: `${guestPrefix}:*`, rights: ['read', 'queue'] }).pipe(withInvocation(local))
     const minted = yield* kernel
       .invoke(webGuestLogin, {
         prefix: guestPrefix,
@@ -102,7 +103,7 @@ const invitation = (options: { readonly origin: string }) =>
         thread: invited.id,
         origin: options.origin,
       })
-      .pipe(withInvocation(root))
+      .pipe(withInvocation(local))
 
     return { invited, minted }
   })
@@ -155,7 +156,7 @@ describe('a browser guest on a real notre serve', () => {
             const kernel = yield* Kernel
             const running = Option.getOrThrow((yield* Runtime).server)
             const { invited, minted } = yield* invitation({ origin: running.url })
-            const other = yield* kernel.invoke(threadsCreate, { title: 'Elsewhere' }).pipe(withInvocation(root))
+            const other = yield* kernel.invoke(threadsCreate, { title: 'Elsewhere' }).pipe(withInvocation(local))
             const session = yield* redeem({ url: running.url, code: codeOf(minted.link) })
 
             yield* Effect.scoped(

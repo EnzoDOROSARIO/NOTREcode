@@ -2,7 +2,8 @@ import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { makeKernel } from '@notrecode/kernel/kernel'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { makeMembersPlugin } from '@notrecode/members'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
@@ -10,6 +11,7 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
 import { webAccessRequests, webApproveAccess, webGuestLogin, webGuestRemove, webLogin, webRevoke, webSessions } from '../src/contracts.ts'
+import { threadsPlugin } from '../../threads/src/plugin.ts'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { webAuthRoute } from '../src/route.ts'
 
@@ -64,7 +66,7 @@ const scenario = (title: string, body: (served: Served) => Effect.Effect<void, u
         const path = yield* Path.Path
         const database = path.join(yield* fs.makeTempDirectoryScoped(), 'web-auth.db')
         yield* Effect.gen(function* () {
-          const kernel = yield* makeKernel([webAuthPlugin()])
+          const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['alice'] }), webAuthPlugin()])
           const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
           yield* server.serve(webAuthRoute({ kernel }))
           const client = yield* HttpClient.HttpClient

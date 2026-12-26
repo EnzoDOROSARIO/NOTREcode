@@ -69,7 +69,8 @@ timer, Signed-in browsers and Phone lock, Pair a phone and Access requests.
   refused before it waits; a request with no thread is the installation sign-in it always was.
 - `web.guestLogin` / `web.guestSessions` / `web.guestRevoke` / `web.guestRemove` are the `invites` plugin's plumbing, Internal (no group, no
   tool): an invitation's link signs in numbered guests (`guest:<inviteId>:<n>`), each session carrying the `@guest`
-  ceiling, so a browser joiner reaches only the one thread its invitation shared and only that operation family.
+  ceiling, so a browser joiner reaches only the one thread its invitation shared and only that operation family. Each asks
+  whether the caller may share the invitation's thread, which `web_guest_links` keeps after the link itself is used up.
 - `web.participantRevoke` is the `members` plugin's plumbing, Internal: once `members.remove` leaves a person in no
   organization or project, it ends their browser sessions and unused login links and revokes their passkeys. The
   installation owner is never signed out; a retried `members.remove` runs it again.
@@ -196,7 +197,7 @@ browser in `web_guest_joins`, storing only the SHA-256 of the request id. The pa
 sharer approves (a `@guest` session on that thread, minted at the poll), denies, or ten minutes pass; a second browser on
 the link gets `This link was already used — ask <sharer> for a new one`. `<origin>/join` takes a six-character code
 (`web.guestCode`, stored as a hash next to the link, 15 minutes, one use) and signs in at once; five wrong codes from one
-address, or a burst from everywhere, answer 429. Deciding a waiting browser and minting a code both ask
+address, or a burst from everywhere, answer 429. Minting a link, listing or deciding who waits, listing or ending guests and minting a code all ask
 members whether the caller may share that thread (`src/thread-sharer.ts`) and refuse without a yes, also while members is off. The sharer's rows read the browser only as `Safari on iPhone` (`src/device.ts`);
 the raw user agent and the address stay in the store, as an access request's do. Nothing runs while nobody waits: no timer, expiry is read at the next poll.
 
