@@ -307,6 +307,12 @@
       "reason": "One browser driver with the sidecar process that hosts it; the protocol file is the wire between the two halves of one concern."
     },
     {
+      "plugin": "plugins/browser-use",
+      "verdict": "keep",
+      "concerns": ["the person's rules over a Chrome session", "thread card"],
+      "reason": "Seventeen named actions over one program (`browse`), all through the same check of site, stop and yes; that check is the plugin, and an action outside it would be a way around it. The driver is one small file, and the card draws the one session the check keeps."
+    },
+    {
       "plugin": "plugins/best-of",
       "verdict": "keep",
       "concerns": ["batch of attempts", "evidence ranking"],

@@ -99,6 +99,7 @@ import {
   threadsFacts,
   threadsMark,
   threadsMarkAllRead,
+  threadsPersonWaits,
   threadsPlacementFacts,
   threadsReadable,
 } from './facts-contracts.ts'
@@ -471,6 +472,7 @@ export const makePortableThreadsPlugin = (
       threadsCounts,
       threadsCountsWatch,
       threadsCountsChanges,
+      threadsPersonWaits,
       threadsPlacementFacts,
       threadsReadable,
       threadsAtWork,
@@ -1063,6 +1065,7 @@ export const makePortableThreadsPlugin = (
               }),
             ),
         }),
+        contribute(threadsPersonWaits).impl({ name: 'none', strength: 'default', run: () => Stream.empty }),
         contribute(threadsPlacementFacts).impl({
           name: 'sqlite',
           strength: 'default',

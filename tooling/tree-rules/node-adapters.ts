@@ -83,6 +83,9 @@ export const adapters: ReadonlyArray<string> = [
   // The archive's gzip level: the Web `CompressionStream` ignores `level` in Node (measured: the same bytes at 1, 6 and 9),
   // and no Effect service compresses. Loaded lazily, so a host with no zlib keeps the Web encoder and its default.
   "plugins/backup/src/compression.ts: import('node:zlib",
+  // The fake `browse` answers what the real one printed, from the page a test writes, and records what it was asked: a plain
+  // child script with no Effect runtime in its process.
+  "plugins/browser-use/test/fixtures/fake-browse.mjs: from 'node:fs",
   // The disk scan's child reads folders synchronously: one Effect per file costs several times the read, and Effect's
   // `FileSystem` has no synchronous call. Only that child loads it.
   "plugins/disk/src/folder-sync.ts: from 'node:fs",

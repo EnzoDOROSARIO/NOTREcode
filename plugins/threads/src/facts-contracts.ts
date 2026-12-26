@@ -215,6 +215,22 @@ export const threadsCountsChanges = defineOperation({
   error: ReadError,
 })
 
+/**
+ * A plugin's own question can hold a turn that goes on running (an agent waits for a yes on the owner's browser): no run
+ * says so, and a thread list would go on reading the turn as working.
+ */
+export const threadsPersonWaits = defineOperation({
+  id: 'threads.personWaits',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    'Each thread whose running turn waits for a person on a question of a plugin: the ones that wait when it opens, then one element as each starts or stops waiting. A thread list follows it to move the row at once. The threads plugin knows none; a plugin that asks merges its own in. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ threadId: Schema.String, waits: Schema.Boolean }),
+  onGenerationChange: 'restart',
+  error: ReadError,
+})
+
 /** Puts the caller's place at the end of every thread they have unread (the Unread preset's Mark all read); others' places stay. */
 export const threadsMarkAllRead = defineOperation({
   id: 'threads.markAllRead',

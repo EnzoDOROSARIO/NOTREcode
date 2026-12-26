@@ -32,6 +32,7 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     skillbenchLive: 'state',
     terminalFollow: 'state',
     threadsCountsWatch: 'state',
+    threadsPersonWaits: 'state',
     threadsWatch: 'state',
     triggersWatch: 'state',
     usageWatchThread: 'state',

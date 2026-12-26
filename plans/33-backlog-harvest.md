@@ -531,19 +531,19 @@ Every excluded item has a one-line reason, so nothing is skipped silently. The l
 
 ### B. Already dropped or rejected by notrecode (11)
 
-| Backlog id | DSH ref  | Item                                                              | Reason                                                                                                                                             |
-| ---------- | -------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `b:25bp`   | dsh#497  | Compare the editor with modern-monaco and the native file preview | dropped: plans/23-dshfiles-review.md `editor` row: REJECT (editor)                                                                                 |
-| `b:2qtx`   | dsh#ftr2 | Activity timeline as low-noise agent inbox (Delta inspiration)    | dropped: plans/31-deferred.md:522 Activity panel removed, not merged into Inbox; Delta reviewed plans/15-inspiration.md:264 (DL1-DL11)             |
-| `b:74f8`   | dsh#523  | agent-desktop for desktop app control                             | dropped: plans/15-inspiration.md BR19 REJECT (OS accessibility tree: lcu, bytebot, cua, agent-desktop)                                             |
-| `b:dk8f`   | dsh#dx1k | Lazy Host halves for panel plugins                                | dropped: plans/dropped/architecture.md row 'Lazy plugin activation' (owner 2026-12-08, verification/bench/lazy-builtins)                           |
-| `b:fx0f`   | dsh#50   | Foldkit rewrite                                                   | dropped: plans/09-decisions.md:35-36 Frontend DECIDED Effect UI (Foldkit superseded)                                                               |
-| `b:kbj9`   | dsh#106  | Show Claude extra billing current/cap                             | dropped: VISION.md line 309 ✗ toggling extra usage rejected; status bar account chips VISION.md line 404 ✓                                         |
-| `b:nmq9`   | dsh#ccdj | Audit log screen with volume brush, saved views, export           | dropped: plans/31-deferred.md:522 DECIDED remove the Activity panel kind (same decision as vqvw)                                                   |
-| `b:qn4y`   | dsh#10   | Computer use                                                      | dropped: plans/22-dsh-ports.md:152 "Deliberately skipped: ... computer use (agent-browser covers web checks)"; plans/15-inspiration.md BR19 REJECT |
-| `b:sk02`   | dsh#fpwv | Load panel Host bundle on first use via facade                    | dropped: plans/dropped/architecture.md row 'Lazy plugin activation'                                                                                |
-| `b:t45c`   | dsh#35   | agentsview as plugin                                              | dropped: plans/23-dshfiles-review.md:135 agentsview REJECT (covered: sessions)                                                                     |
-| `b:vqvw`   | dsh#580  | Audit-log flow with charts in the activity timeline               | dropped: plans/31-deferred.md:522 DECIDED remove the Activity panel kind; activity.list stays                                                      |
+| Backlog id | DSH ref  | Item                                                              | Reason                                                                                                                                 |
+| ---------- | -------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `b:25bp`   | dsh#497  | Compare the editor with modern-monaco and the native file preview | dropped: plans/23-dshfiles-review.md `editor` row: REJECT (editor)                                                                     |
+| `b:2qtx`   | dsh#ftr2 | Activity timeline as low-noise agent inbox (Delta inspiration)    | dropped: plans/31-deferred.md:522 Activity panel removed, not merged into Inbox; Delta reviewed plans/15-inspiration.md:264 (DL1-DL11) |
+| `b:74f8`   | dsh#523  | agent-desktop for desktop app control                             | later: plans/15-inspiration.md BR19                                                                                                    |
+| `b:dk8f`   | dsh#dx1k | Lazy Host halves for panel plugins                                | dropped: plans/dropped/architecture.md row 'Lazy plugin activation' (owner 2026-12-08, verification/bench/lazy-builtins)               |
+| `b:fx0f`   | dsh#50   | Foldkit rewrite                                                   | dropped: plans/09-decisions.md:35-36 Frontend DECIDED Effect UI (Foldkit superseded)                                                   |
+| `b:kbj9`   | dsh#106  | Show Claude extra billing current/cap                             | dropped: VISION.md line 309 ✗ toggling extra usage rejected; status bar account chips VISION.md line 404 ✓                             |
+| `b:nmq9`   | dsh#ccdj | Audit log screen with volume brush, saved views, export           | dropped: plans/31-deferred.md:522 DECIDED remove the Activity panel kind (same decision as vqvw)                                       |
+| `b:qn4y`   | dsh#10   | Computer use                                                      | later: plans/15-inspiration.md BR19 (desktop apps); the browser part is `plugins/browser-use`                                          |
+| `b:sk02`   | dsh#fpwv | Load panel Host bundle on first use via facade                    | dropped: plans/dropped/architecture.md row 'Lazy plugin activation'                                                                    |
+| `b:t45c`   | dsh#35   | agentsview as plugin                                              | dropped: plans/23-dshfiles-review.md:135 agentsview REJECT (covered: sessions)                                                         |
+| `b:vqvw`   | dsh#580  | Audit-log flow with charts in the activity timeline               | dropped: plans/31-deferred.md:522 DECIDED remove the Activity panel kind; activity.list stays                                          |
 
 ### C. Not applicable to notrecode (305)
 

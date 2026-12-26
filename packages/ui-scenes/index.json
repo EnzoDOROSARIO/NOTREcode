@@ -8814,6 +8814,177 @@
     ]
   },
   {
+    "plugin": "browser-use",
+    "file": "plugins/browser-use/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "browser-use-empty",
+        "label": "A thread that never used Chrome",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chrome.session",
+            "reply": {
+              "ok": true,
+              "output": {
+                "session": {
+                  "_tag": "None"
+                }
+              }
+            }
+          }
+        ],
+        "drawsNothing": "a thread that does not use Chrome shows no card"
+      },
+      {
+        "id": "browser-use-loading",
+        "label": "The thread’s use of Chrome is still being read",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [],
+        "drawsNothing": "the card waits for what the agent does"
+      },
+      {
+        "id": "browser-use-error",
+        "label": "The thread’s use of Chrome could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chrome.session",
+            "reply": {
+              "ok": false,
+              "error": "the server did not answer"
+            }
+          }
+        ],
+        "drawsNothing": "with no known use of Chrome there is nothing to stop"
+      },
+      {
+        "id": "browser-use-first-question",
+        "label": "The agent asks to use Chrome",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chrome.session",
+            "reply": {
+              "ok": true,
+              "output": {
+                "session": {
+                  "_tag": "Asking",
+                  "id": 1,
+                  "question": "May the agent of “Order the spare parts” use your Chrome, signed in as you, on https://shop.example? It starts with https://shop.example/cart"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "browser-use-button-phone",
+        "label": "The agent asks before a button",
+        "state": "populated",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "chrome.session",
+            "reply": {
+              "ok": true,
+              "output": {
+                "session": {
+                  "_tag": "Asking",
+                  "id": 2,
+                  "question": "Click “button \"Place order\"” on “Your cart” (https://shop.example/cart)?"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "browser-use-acting",
+        "label": "The agent uses Chrome",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chrome.session",
+            "reply": {
+              "ok": true,
+              "output": {
+                "session": {
+                  "_tag": "Acting"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "browser-use-handed-over",
+        "label": "The tab is the owner’s for one step",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chrome.session",
+            "reply": {
+              "ok": true,
+              "output": {
+                "session": {
+                  "_tag": "HandedOver",
+                  "reason": "Sign in to the shop."
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "browser-use-stopped",
+        "label": "Stopped by the button on the card",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chrome.session",
+            "reply": {
+              "ok": true,
+              "output": {
+                "session": {
+                  "_tag": "Ended",
+                  "reason": "you pressed Stop it now"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "browser-use-stopped-phone",
+        "label": "Stopped by Cancel in Chrome",
+        "state": "populated",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "chrome.session",
+            "reply": {
+              "ok": true,
+              "output": {
+                "session": {
+                  "_tag": "Ended",
+                  "reason": "you pressed Cancel in Chrome"
+                }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "budgets",
     "file": "plugins/budgets/ui/scenes.ts",
     "scenes": [

@@ -33,6 +33,7 @@
     "@notrecode/backup": "workspace:*",
     "@notrecode/best-of": "workspace:*",
     "@notrecode/branch-map": "workspace:*",
+    "@notrecode/browser-use": "workspace:*",
     "@notrecode/bubblify": "workspace:*",
     "@notrecode/budgets": "workspace:*",
     "@notrecode/catch-up": "workspace:*",

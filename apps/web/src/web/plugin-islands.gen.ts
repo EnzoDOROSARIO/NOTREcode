@@ -40,6 +40,7 @@ export const pluginIslands = {
   '@notrecode/backup/ui/backup': () => import('@notrecode/backup/ui/backup'),
   '@notrecode/best-of/ui/best-of': () => import('@notrecode/best-of/ui/best-of'),
   '@notrecode/branch-map/ui/branch-map': () => import('@notrecode/branch-map/ui/branch-map'),
+  '@notrecode/browser-use/ui/session-card': () => import('@notrecode/browser-use/ui/session-card'),
   '@notrecode/bubblify/ui/apps': () => import('@notrecode/bubblify/ui/apps'),
   '@notrecode/bubblify/ui/bubbles': () => import('@notrecode/bubblify/ui/bubbles'),
   '@notrecode/bubblify/ui/chip': () => import('@notrecode/bubblify/ui/chip'),

@@ -47,6 +47,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"workflows","enabled":true,"conditional":false,"people":false,"operations":["workflows.run"]},
   {"id":"swarm","enabled":false,"conditional":false,"people":false,"operations":["swarm.*"]},
   {"id":"agent-browser","enabled":false,"conditional":false,"people":false,"operations":["browser.*"]},
+  {"id":"browser-use","enabled":false,"conditional":false,"people":false,"operations":["chrome.*"]},
   {"id":"integration-queue","enabled":true,"conditional":false,"people":false,"operations":["integrations.*","landing.*"]},
   {"id":"cache","enabled":false,"conditional":false,"people":false,"operations":["cache.*"]},
   {"id":"agent-mail","enabled":true,"conditional":false,"people":false,"operations":["agents.send","agents.read","agents.mail","agents.mail.watch"]},

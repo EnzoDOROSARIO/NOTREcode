@@ -144,6 +144,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 43. ◐ A command an agent runs with its own shell tool starts at once: NOTREcode's guard adds about 15 ms to it instead of about 75, and refuses exactly what it refused before, also while the server restarts. missing: a pattern that matches no file still fails the command in a Codex turn.
 44. ◐ An agent can ask for a change to what agents may do instead of being refused: another saved agent on a thread, the default one, a change to a saved agent, or a higher limit on a budget that cannot reach paid credit. The card shows who asks, what holds now and what would hold after; a yes makes exactly that one change and gives no standing right. Rights and changes lists what was allowed, and a person can take a change back there. Extra usage and API credit can never be asked for. missing: the card was not yet used with the real Codex.
 
+44. ◐ Agents use the person's own Chrome, with their sign-ins, on the sites they list: asked before the first page and each button, and stopped by one press until the person says go on. missing: a run on the owner's own Chrome and on macOS; control of other desktop apps is not built.
+
 ## 4. Tools and code intelligence
 
 1. ◐ File tools (read, write, edit, patch, find, search) and a shell. Writes, edits and the shell stay in the thread's workspace; a read also reaches the folders `tools.readRoots` names (the home folder by default, never its hidden top folders or a .env file), so an image or a file of another project shows in the thread by its absolute path. missing: a write outside the workspace.

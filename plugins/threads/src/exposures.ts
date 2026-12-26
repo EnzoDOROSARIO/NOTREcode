@@ -403,6 +403,12 @@ export const entries: ReadonlyArray<Exposure> = [
     reason: 'subscription: internal to threads.countsWatch, which merges the changes that move the counts',
   },
 
+  {
+    _tag: 'Internal',
+    operation: 'threads.personWaits',
+    reason: 'subscription: the thread list moves a row at once when a plugin’s question holds its turn; threads.facts is the exposed read',
+  },
+
   { _tag: 'Internal', operation: 'threads.link', reason: 'lineage seam: delegation and handoff record a thread’s parent; threads.tree is the exposed read' },
 
   {

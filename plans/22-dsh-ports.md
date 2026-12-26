@@ -150,7 +150,7 @@ the turn summary landed. Re-check a row against main before starting it: some ma
 Deliberately skipped: a fast-mode flag beside effort (`model-effort-picker`'s: the owner does not use fast mode — "i dont
 want to use the fast mode tho", ask00038 — so every Claude profile this installation writes says `fastMode: false`
 instead, and `cli.claude.fastMode` is the one switch that allows it back), a whiteboard per project (spaces pages cover
-shared notes), voice input (the OS keyboard dictates), computer use (`agent-browser` covers web checks), office kits,
+shared notes), voice input (the OS keyboard dictates), computer use of desktop apps (now plans/15-inspiration.md BR19), office kits,
 plain-git worktrees (until a git-only project needs them), message thumbs feedback (`self-improve` signals instead), a
 public tunnel wizard (relay and portals cover reach), and DSH internals (frame layout, input triggers, request messages,
 shared streams, resource packs).
