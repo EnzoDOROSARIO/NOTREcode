@@ -592,7 +592,7 @@ export const threadsKeepForForks = defineOperation({
   id: 'threads.keepForForks',
   kind: 'mutation',
   description:
-    'Asks every plugin to copy what it keeps for messages of a thread that is being deleted to the ids the same messages have in a fork. `threads.purge` calls it before any message goes.',
+    'Asks every plugin to copy what it keeps for messages of a thread that is being deleted to the ids the same messages have in a fork. Runs only when `threads.purge` asks, before any message goes.',
   input: Schema.Struct({
     copies: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String })).check(Schema.isMaxLength(maxForkCopies)),
   }),

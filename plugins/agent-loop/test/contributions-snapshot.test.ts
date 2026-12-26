@@ -93,6 +93,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'agent.queue.resume impl native strength=default',
         'agent.queue.transfer impl native strength=default',
         '(when loaded) finalize agent-loop-failed-turn',
+        '(when loaded) finalize agent-loop-mention-snapshots',
         '(when loaded) finalize agent-loop-state',
         '(when loaded) finalize agent-loop-attention',
         '(when loaded) finalize agent-loop-at-work',

@@ -407,6 +407,19 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'threads.keepForForks',
+    reason:
+      'Internal to `threads.purge`: each plugin copies what the forks still need before a message goes; threads.purgeable is the exposed read of what they would lose',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'threads.purged',
+    reason: 'Internal to the reads of a fork, which follow a deleted thread to where it began; threads.get on the fork is the exposed read',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'threads.placementFacts',
     reason:
       'Internal to `threads.counts`: every unarchived thread’s placement facts in one read per plugin; threads.counts and threads.facts are the exposed reads',
