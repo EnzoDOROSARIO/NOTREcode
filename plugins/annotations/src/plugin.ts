@@ -74,9 +74,9 @@ export const annotationsPlugin = () =>
 
       /**
        * The annotations the caller already sent, derived from the thread's messages through `messages.list` as the
-       * caller, so the thread's own access rules decide it. A reply is the first later agent message, and is left null
-       * whenever another person came between or that agent message's step had not read this message (its turn was still
-       * queued): a wrong link is worse than none.
+       * caller, so the thread's own access rules decide it. A reply is the first later agent message with words whose step had
+       * read this message (a turn already running when it was queued had not), and is left null whenever another person came
+       * between: a wrong link is worse than none.
        */
       const sent = Effect.fn('annotations sent')(function* (request: typeof annotationsSent.input.Type) {
         const invocation = yield* CurrentInvocation
@@ -123,16 +123,13 @@ export const annotationsPlugin = () =>
               const quotes = Quotes.of(message.parts)
               if (quotes.length === 0) return undefined
               const found = yield* MessagePages.upTo(readPage, {
-                query: { thread: request.threadId, order: 'asc' },
+                query: { thread: request.threadId, order: 'asc', limit: 8 },
                 after: message.seq,
                 atMost: 800,
-                until: later => later.author.kind === 'agent' || later.author.id !== caller,
+                until: later => (later.author.kind === 'agent' ? excerptOf(later) !== '' && readThrough(later, message.seq) : later.author.id !== caller),
               })
               const answer = Option.getOrUndefined(found.found)
-              const reply =
-                answer === undefined || answer.author.kind !== 'agent' || !readThrough(answer, message.seq)
-                  ? null
-                  : { messageId: answer.id, excerpt: excerptOf(answer) }
+              const reply = answer === undefined || answer.author.kind !== 'agent' ? null : { messageId: answer.id, excerpt: excerptOf(answer) }
 
               return {
                 messageId: message.id,

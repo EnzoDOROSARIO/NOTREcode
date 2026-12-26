@@ -515,6 +515,7 @@ describe('annotations', () => {
           const late = yield* kernel.invoke(annotationsSent, { threadId: thread.id }).pipe(as('alice'))
           assert.lengthOf(late.items, 2)
           assert.include(late.items[1]?.reply?.excerpt ?? '', 'Three times')
+          assert.include(late.items[0]?.reply?.excerpt ?? '', 'Three times', 'the first step that read it, not the one that had not')
         }),
       )
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
