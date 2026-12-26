@@ -27,6 +27,7 @@ One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects a
 | ZM15 | Project picture | `PREFERRED` (_lead_) | One picture sheet in threads, used by Bubblify and the project page. |
 | ZM16 | Phone project chip | `PREFERRED` (_lead_) | Zen turns Bubblify's phone chip off, because the bar's Projects place chooses projects. |
 | ZM17 | Machines | `PREFERRED` (_lead_) | "Runs on" shows free slots and memory for everyone, "?" when a machine does not say. The council would keep the numbers behind a tap; the approved mockup shows them, so they stay. |
+| ZM18 | Project picture on a row | `DECIDED` (owner, 2026-12-26: "oui") | The project's picture leads each thread's row by default, outside zen too; two letters when it has none. Rows under a project's own header do not repeat it. Display turns it off. |
 
 The council (Opus and Flash; no Astra account here) read ZM8 to ZM12 and ZM14 to ZM17 on 2026-12-26 and kept the rows it is not named in.
 
@@ -51,4 +52,8 @@ The council (Opus and Flash; no Astra account here) read ZM8 to ZM12 and ZM14 to
 | E3, E5, E6, E7, E8 | handoff to an account, quota ring, limit card, machines, New page heading | built |
 | A5, A6 | Search screen, tiles | built |
 | B7 | large recent-project tiles in the New page's project picker | built |
+| Z1 to Z8 | defects the running instance showed: review waits in Needs you, the limit card, live settings, narrow viewer, phone heads | built |
+| Z9, Z10 | leaving keeps what was edited since; turning on says it changes every device | built |
+| Z11, Z12 | calm thread list, a thread's phone head with a way back and its project | built |
+| Z13 | picture on a row by default (ZM18); a missing remote is said quietly | built |
 | Z | the `zen` preset, end-to-end proof, screenshots, visual council | last |
