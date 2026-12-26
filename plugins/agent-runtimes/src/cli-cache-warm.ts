@@ -22,6 +22,8 @@ export interface CliCacheWarmer {
     readonly durationMs: number
     /** The prompt the turn's last request sent: a small one rewrites for less than the pings would cost. */
     readonly promptTokens: number
+    /** The prompt size at which the CLI compacts the session; absent when the runtime does not know it. */
+    readonly compactAt?: number | undefined
   }) => Effect.Effect<void>
   /** A turn is starting on the thread: it refreshes the cache itself. */
   readonly disarm: (threadId: string) => Effect.Effect<void>
@@ -41,6 +43,12 @@ export const claudeCacheWarmDefaultMs = 3_600_000
 
 /** Below this many prompt tokens a rewrite costs too little to be worth a ping (megacook 2026-12-19, both seats 50–60k). */
 export const claudeCacheWarmMinPromptTokens = 50_000
+
+/**
+ * How far under its compaction limit a session must be for a ping. The ping's prompt also holds the turn's last answer, and
+ * over the limit the CLI compacts first: about $0.50 for a summary nobody keeps, because a ping saves nothing.
+ */
+const compactionMargin = 5_000
 
 /** What a CLI reported spending, the running totals included when it reports them. */
 interface Spent {
@@ -91,7 +99,7 @@ export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (
     })
   const warmer: CliCacheWarmer = {
     arm: input =>
-      input.promptTokens < options.minPromptTokens
+      input.promptTokens < options.minPromptTokens || (input.compactAt !== undefined && input.promptTokens + compactionMargin >= input.compactAt)
         ? FiberMap.remove(loops, input.threadId)
         : FiberMap.run(loops, input.threadId, warm(input)).pipe(Effect.asVoid),
     disarm: threadId => Effect.andThen(FiberMap.remove(loops, threadId), () => Effect.sync(() => refreshed.delete(threadId))),

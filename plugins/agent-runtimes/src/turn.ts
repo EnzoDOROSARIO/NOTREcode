@@ -2754,12 +2754,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 account === null || !planChecked
                   ? pinged
                   : Effect.flatMap(planCheck(account), answer => (answer !== null && answer.stop !== null ? Effect.succeed(undefined) : pinged))
+              const size = yield* Ref.get(context)
               yield* warm.warmer.arm({
                 threadId: input.threadId,
                 ping,
                 lifetimeMs: warm.lifetimeMs,
                 durationMs: warm.durationMs,
-                promptTokens: (yield* Ref.get(context))?.tokens ?? 0,
+                promptTokens: size?.tokens ?? 0,
+                compactAt: size?.compactAt,
               })
             }
 

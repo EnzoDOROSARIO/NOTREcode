@@ -37,6 +37,23 @@ describe('cli cache warmer', () => {
     ),
   )
 
+  // 2026-12-23 to 25: a ping of a session at its compaction limit had the CLI summarize it first, 3,500 to 37,000 output
+  // tokens that no session kept, because a ping saves nothing.
+  it.effect('sends none to a session its next request would compact', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const warmer = yield* makeCliCacheWarmer({ concurrency: 2, minPromptTokens: 50_000 })
+        const [near, below, unknown] = yield* Effect.all([counting([hit]), counting([hit]), counting([hit])])
+        const compactAt = 167_000
+        yield* warmer.arm({ threadId: 'near', ping: near.ping, ...warm, promptTokens: 163_000, compactAt })
+        yield* warmer.arm({ threadId: 'below', ping: below.ping, ...warm, promptTokens: 155_000, compactAt })
+        yield* warmer.arm({ threadId: 'unknown', ping: unknown.ping, ...warm, promptTokens: 163_000 })
+        yield* passMinutes(54)
+        assert.deepStrictEqual(yield* Effect.all([Ref.get(near.sent), Ref.get(below.sent), Ref.get(unknown.sent)]), [0, 1, 1])
+      }),
+    ),
+  )
+
   it.effect('pings once at 90% of the lifetime by default, then stops', () =>
     Effect.scoped(
       Effect.gen(function* () {
