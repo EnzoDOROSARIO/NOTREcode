@@ -48,7 +48,7 @@ const notrecode = await connect('wss://notrecode.example.com', { token })
 const { threads } = await notrecode.threads.list({})
 ```
 
-The initial browser chunk is 221 466 B minified, 69 803 B gzip (Rolldown, 2026-11-27). The JSON Schema compiler loads only when a call needs a local contract fingerprint. [The bundle test](test/browser-bundle-size.test.ts) keeps the initial download under 73 000 B gzip and checks every chunk for XState.
+The initial browser chunk is ~83 900 B gzip (Rolldown, 2026-12-27). The JSON Schema compiler loads only when a call needs a local contract fingerprint. [The bundle test](test/browser-bundle-size.test.ts) keeps the initial download under 84 600 B gzip and checks every chunk for XState. NOTREcode's own page builds it without the help texts of operations and their fields (`apps/web/src/pure-contract-calls.ts`): 73 713 B, kept under 74 400.
 
 Effect programs use `client.effect` (or `localConnection` / `remoteConnection`): the same calls as `Effect` and `Stream` with the operation's typed error, plus `chatEffect`.
 
@@ -114,7 +114,7 @@ The `--augment` file adds the operations to `OperationRegistry` (`declare module
 3. `test/codegen.test.ts`: sorting, hoisting, optional keys and quoting; augment mode and the skipped-ids header note; the checked-in registry equals the generator's output from a fresh installation, twice in a row.
 4. `test/augment-compile.system.test.ts`: an `--augment` file generated **without `--only`** compiles in a temp consumer project with tsrs and types `client.call('notes.list', …)` while the ids the SDK already exposes are skipped (a re-declaration would be `TS2430`); a wrong input fails the compile.
 5. `test/browser-entry.test.ts`: the `/client` entry's import graph (walked with `oxc-parser`) has no `node:` specifier, no Node-only package and no Node global, and every bare import is on the reviewed browser-safe list. XState is not on it: a contract that reaches a state machine fails here. `pnpm run verify:periodic --only sdk/browser-bundle` bundles the same entry with rolldown for the browser.
-6. `test/browser-bundle-size.test.ts`: the `/client` entry bundled and minified by rolldown for the browser is one initial chunk under 73 000 B gzip. Contract compilation and the insecure-context SHA-256 fallback load on demand. No chunk includes `xstate` or `run-machine.ts`.
+6. `test/browser-bundle-size.test.ts`: the `/client` entry bundled and minified by rolldown for the browser is one initial chunk under 84 600 B gzip, and under 74 400 B the way NOTREcode's page builds it. Contract compilation and the insecure-context SHA-256 fallback load on demand. No chunk includes `xstate` or `run-machine.ts`.
 7. `test/bundle.system.test.ts`: `build.ts --out-dir` writes `@notrecode/sdk/bundled`; no chunk imports `effect`, `@effect/*` or `@notrecode/*`, and a script run from a temp directory with no `node_modules` creates and lists a thread through it. Leaving `effect` external fails it.
 8. `test/bundled-types.system.test.ts`: `build-types.ts` emits declarations that import nothing outside `dist/`; a consumer in a temp directory with no `node_modules` compiles against them, and a wrong input to a registered id fails the compile. Before the façade was annotated, the emit failed with `TS9007`.
 

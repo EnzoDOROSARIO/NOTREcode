@@ -76,7 +76,7 @@ describe('pureContractCalls', () => {
     }),
   )
 
-  it.effect('an operation loses its own help text, and keeps its fields’ texts and every other description', () =>
+  it.effect('an operation and its fields lose their help texts, and every other description and annotation stays', () =>
     Effect.sync(() => {
       const mark = handlerOf(pureContractCalls())
       const code = mark(
@@ -87,6 +87,10 @@ describe('pureContractCalls', () => {
           "  id: 'notes.read',",
           "  description: ['The operation’s text.', String(Schema.String)].join(),",
           "  input: Schema.Struct({ description: Schema.String.annotate({ description: 'The field’s text.' }) }),",
+          '  output: Schema.Struct({',
+          "    id: Id.check(Schema.isMaxLength(5)).annotateKey({ title: 'The id.', description: `The text of ${Id}.` }),",
+          "    kept: Schema.String.annotate({ identifier: 'Kept', description: 'The second text.', default: '' }),",
+          '  }),',
           '})',
           "export const last = defineOperation({ id: 'notes.last', description: 'The last text.' })",
           "export const action = { name: 'x', description: 'The action’s text.' }",
@@ -98,10 +102,19 @@ describe('pureContractCalls', () => {
       assert.notInclude(code ?? '', 'The last text.')
       assert.include(
         code ?? '',
-        "id: 'notes.read',\n  input: /* @__PURE__ */ Schema.Struct({ description: /* @__PURE__ */ Schema.String.annotate({ description: 'The field’s text.' }) })",
+        [
+          "id: 'notes.read',",
+          '  input: /* @__PURE__ */ Schema.Struct({ description: Schema.String }),',
+          '  output: /* @__PURE__ */ Schema.Struct({',
+          '    id: Id.check(/* @__PURE__ */ Schema.isMaxLength(5)),',
+          "    kept: /* @__PURE__ */ Schema.String.annotate({ identifier: 'Kept', default: '' }),",
+          '  }),',
+        ].join('\n'),
       )
       assert.include(code ?? '', "/* @__PURE__ */ defineOperation({ id: 'notes.last',  })")
       assert.include(code ?? '', 'The action’s text.')
+      const own = "import { Schema } from 'effect'\nexport const id = Schema.String.annotate({ description: 'A command’s field.' })\n"
+      assert.include(mark(own, '/checkout/apps/web/src/web/shell-actions.ts') ?? '', 'A command’s field.', 'no server holds the text of a page command')
     }),
   )
 })
