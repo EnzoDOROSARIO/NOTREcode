@@ -119,7 +119,7 @@ const report = (measured: Effect.Success<ReturnType<typeof measureBuild>>) => {
   const largest = modules.toSorted((left, right) => right.renderedBytes - left.renderedBytes).slice(0, 25)
   return [
     ...rows,
-    `entry ${measured.entryGzipBytes} B gz (budget ${webBudgets.entryGzipBytes}) · initial ${measured.initialGzipBytes} B gz (budget ${webBudgets.initialGzipBytes}) · all ${measured.totalGzipBytes} B gz`,
+    `entry ${measured.entryGzipBytes} B gz (budget ${webBudgets.entryGzipBytes}) · initial ${measured.initialGzipBytes} B gz (budget ${webBudgets.initialGzipBytes}) · all ${measured.totalGzipBytes} B gz · zlib ${globalThis.process.versions.zlib}`,
     '',
     'Initial chunks by package (rendered bytes, before minification):',
     ...[...byPackage]

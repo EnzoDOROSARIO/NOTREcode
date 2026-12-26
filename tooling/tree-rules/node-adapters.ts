@@ -271,6 +271,9 @@ export const processReaders: ReadonlyArray<string> = [
   // The web build pins `NODE_ENV=production` around Vite, which decides `isProduction` from that variable and not from
   // `mode`; a test runner's `NODE_ENV=test` would otherwise build a bundle (and a budget) nobody downloads.
   'apps/web/src/build.ts',
+  // The size report names the zlib that measured it (`process.versions.zlib`): two versions differ by some 500 B on the
+  // same build, and no Effect service or Host adapter tells it.
+  'apps/web/src/bundle-size.ts',
   // A test worker's dev server serves one session after another: each session's environment becomes the process's own, which
   // the children it starts inherit, and Effect reads the environment (`Config`) but has no way to set it. It also reports
   // its resident memory, so the worker replaces a server that grew.
