@@ -21,9 +21,11 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 interface Plan {
   mode: 'pass' | 'hold' | 'fail'
   readonly held: Array<() => void>
+  /** Called when an answer is held. */
+  onHeld: () => void
 }
 
-const plan: Plan = { mode: 'pass', held: [] }
+const plan: Plan = { mode: 'pass', held: [], onHeld: () => {} }
 
 const invokeId = (message: string | Buffer, operation: string) => {
   if (typeof message !== 'string' || !message.includes(`"operation":"${operation}"`)) return undefined
@@ -55,12 +57,14 @@ const routesSockets = (page: Page) =>
         })
         server.onMessage(message => {
           const held = typeof message === 'string' ? [...watched].find(id => message.includes(`"id":"${id}"`)) : undefined
-          if (held === undefined) {
+          if (held !== undefined) watched.delete(held)
+          // An answer that comes after the release is no longer held: nothing would send it.
+          if (held === undefined || plan.mode !== 'hold') {
             ws.send(message)
             return
           }
-          watched.delete(held)
           plan.held.push(() => ws.send(message))
+          plan.onHeld()
         })
       },
     ),
@@ -180,9 +184,13 @@ describe('a reload before the plugins’ UI registered', () => {
           assert.isAbove(Object.keys(seen).length, 1, 'the default layout restores several rail items and tabs')
 
           // A slow server: the layout is drawn, the plugins' UI has not answered.
+          const answer = Promise.withResolvers<void>()
+          plan.onHeld = answer.resolve
           plan.mode = 'hold'
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() => page.locator('[data-plugins="pending"] [data-wb-rail-item]').first().waitFor({ timeout: 30_000 }))
+          // The rail is drawn from what this device kept, maybe before the page asked: only now is an answer held back.
+          yield* Effect.promise(() => answer.promise)
           assert.deepStrictEqual(yield* titles(page), seen, 'each rail item and tab wears the title it had before the reload')
           assert.strictEqual(yield* gone(page), 0, 'no panel says its plugin is gone while the plugins load')
           plan.mode = 'pass'
