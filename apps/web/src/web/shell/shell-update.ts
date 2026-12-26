@@ -1370,6 +1370,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const quickActions = { ...model.quickActions, bound, last, ...(bound.length < 2 ? { open: false, hovered: -1 } : {}) }
         return step({ ...model, quickActions })
       },
+      ReceivedPhoneBar: (message): ShellStep => step({ ...model, phoneBar: message.phoneBar, search: message.search }),
       OpenedQuickActions: (message): ShellStep => {
         if (model.quickActions.bound.length < 2) return step(model)
         const quickActions = { ...model.quickActions, open: true, hovered: -1 }
@@ -2062,6 +2063,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       webmcpMenuOpen: false,
       sidebarOpen: false,
       quickActions: { bound: defaultQuickActions, last: rememberedOf(defaultQuickActions, readRememberedQuickAction()), open: false, hovered: -1 },
+      phoneBar: Option.none(),
+      search: 'palette',
       quickActionReplace: null,
       settingsTab: state.settings === '' ? 'general' : state.settings,
       palette: paletteInitial,

@@ -1,0 +1,186 @@
+// @vitest-environment happy-dom
+import { assert, describe, it } from '@effect/vitest'
+import { LayoutMessage } from '@notrecode/docklayout'
+import { viewer } from '@notrecode/web-plugin/viewer'
+import { Effect, Option } from 'effect'
+import { decodePhoneBar, resolvePhonePlaces, type PhoneBar } from '../src/web/shell/phone-places.ts'
+import { ShellMessage } from '../src/web/shell/shell-model.ts'
+import { appeared } from './fixtures/appeared.ts'
+import { bootShell, shellRegistry, untilDrawn } from './fixtures/shell-root.ts'
+
+const everyone = () => true
+const bar = (places: ReadonlyArray<string>, extra: Partial<PhoneBar> = {}): PhoneBar => ({ places: [...places], ...extra })
+
+describe('the phone bar’s resolved places', () => {
+  it('keeps today’s bar when unset: Threads, Inbox, the New corner button, Search and More', () => {
+    const places = resolvePhonePlaces(undefined, { known: everyone, guest: false })
+    assert.deepStrictEqual(
+      places.map(place => place.id),
+      ['phone-nav-threads', 'phone-nav-inbox', 'phone-nav-new', 'phone-nav-search', 'open-sidebar'],
+    )
+    assert.deepStrictEqual(
+      places.map(place => place.type),
+      ['panel', 'inbox', 'new', 'search', 'more'],
+    )
+    assert.deepStrictEqual(
+      places.find(place => place.type === 'inbox'),
+      {
+        place: 'inbox',
+        type: 'inbox',
+        panel: 'notification-inbox',
+        id: 'phone-nav-inbox',
+        badge: 'notification-inbox',
+        current: [],
+        fab: false,
+      },
+    )
+    assert.isTrue(places.find(place => place.type === 'new')?.fab, 'New is the corner button while the setting is unset')
+  })
+
+  it('leaves out a panel kind nobody registered', () => {
+    const places = resolvePhonePlaces(bar(['threads', 'ghost', 'search']), { known: kind => kind !== 'ghost', guest: false })
+    assert.deepStrictEqual(
+      places.map(place => place.place),
+      ['threads', 'search'],
+    )
+  })
+
+  it('leaves Inbox and New out for a guest', () => {
+    const places = resolvePhonePlaces(bar(['threads', 'inbox', 'new', 'projects', 'search']), { known: everyone, guest: true })
+    assert.deepStrictEqual(
+      places.map(place => place.place),
+      ['threads', 'projects', 'search'],
+    )
+    const fallback = resolvePhonePlaces(undefined, { known: everyone, guest: true })
+    assert.deepStrictEqual(
+      fallback.map(place => place.place),
+      ['threads', 'search', 'more'],
+    )
+  })
+
+  it('falls back to today’s bar when fewer than two places are left', () => {
+    const unknown = resolvePhonePlaces(bar(['threads', 'ghost']), { known: kind => kind !== 'ghost', guest: false })
+    assert.deepStrictEqual(
+      unknown.map(place => place.place),
+      ['threads', 'inbox', 'new', 'search', 'more'],
+    )
+    const duplicate = resolvePhonePlaces(bar(['threads', 'threads']), { known: everyone, guest: false })
+    assert.deepStrictEqual(
+      duplicate.map(place => place.place),
+      ['threads', 'inbox', 'new', 'search', 'more'],
+    )
+  })
+
+  it('treats inbox as the notifications kind and keeps the first of duplicates', () => {
+    const aliased = resolvePhonePlaces(bar(['inbox', 'notification-inbox', 'search']), { known: everyone, guest: false })
+    assert.deepStrictEqual(
+      aliased.map(place => place.place),
+      ['inbox', 'search'],
+    )
+    assert.strictEqual(aliased[0]?.panel, 'notification-inbox')
+    const direct = resolvePhonePlaces(bar(['notification-inbox', 'inbox', 'search']), { known: everyone, guest: false })
+    assert.deepStrictEqual(
+      direct.map(place => place.place),
+      ['notification-inbox', 'search'],
+    )
+    assert.strictEqual(direct[0]?.id, 'phone-nav-notification-inbox')
+  })
+
+  it('marks a place current through the kinds its current entry lists', () => {
+    const places = resolvePhonePlaces(bar(['threads', 'search'], { current: { threads: ['thread'] } }), { known: everyone, guest: false })
+    assert.deepStrictEqual(places.find(place => place.place === 'threads')?.current, ['thread'])
+    assert.deepStrictEqual(places.find(place => place.place === 'search')?.current, [])
+  })
+
+  it('shows the badge its badges entry names, else its own kind’s', () => {
+    const places = resolvePhonePlaces(bar(['threads', 'inbox'], { badges: { threads: 'notification-inbox', inbox: 'threads' } }), {
+      known: everyone,
+      guest: false,
+    })
+    assert.strictEqual(places.find(place => place.place === 'threads')?.badge, 'notification-inbox')
+    assert.strictEqual(places.find(place => place.place === 'inbox')?.badge, 'threads')
+  })
+
+  it('decodes the zen bar and refuses a malformed value as unset', () => {
+    const decoded = decodePhoneBar({
+      places: ['threads', 'new', 'projects', 'search'],
+      badges: { threads: 'notification-inbox' },
+      current: { threads: ['thread'] },
+      hides: 'scroll',
+    })
+    assert.isTrue(Option.isSome(decoded))
+    assert.deepStrictEqual(Option.getOrThrow(decoded).places, ['threads', 'new', 'projects', 'search'])
+    assert.isTrue(Option.isNone(decodePhoneBar({ places: ['threads'] })))
+    assert.isTrue(Option.isNone(decodePhoneBar(undefined)))
+  })
+})
+
+const bootConfigured = (phoneBar: PhoneBar, participant = 'local') =>
+  Effect.gen(function* () {
+    const previous = viewer.participant
+    yield* Effect.addFinalizer(() => Effect.sync(() => (viewer.participant = previous)))
+    viewer.participant = Option.fromUndefinedOr(participant)
+    const registry = shellRegistry()
+    registry.registerKind({ id: 'notification-inbox', title: 'Notifications', plugin: 'inbox', multiple: false, body: () => new Promise(() => undefined) })
+    registry.registerKind({ id: 'projects', title: 'Projects', plugin: 'projects', multiple: false, body: () => new Promise(() => undefined) })
+    const page = yield* bootShell({ registry })
+    page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
+    page.root.send(ShellMessage.ReceivedPhoneBar({ phoneBar: Option.some(phoneBar), search: 'palette' }))
+    yield* appeared(page.element, '#phone-nav')
+
+    return page
+  })
+
+const itemIds = (element: Element) => [...element.querySelectorAll('#phone-nav [data-phone-nav-item]')].map(node => node.getAttribute('data-phone-nav-item'))
+
+describe('the phone bar drawn from web.phoneBar', () => {
+  it.effect('draws the configured places in order, with New as a bar item and the scroll hide mode', () =>
+    Effect.gen(function* () {
+      const page = yield* bootConfigured({
+        places: ['threads', 'new', 'projects', 'search'],
+        badges: { threads: 'notification-inbox' },
+        current: { threads: ['thread'] },
+        hides: 'scroll',
+      })
+      yield* untilDrawn(page.element, () => itemIds(page.element).length === 4)
+      assert.deepStrictEqual(itemIds(page.element), ['phone-nav-threads', 'phone-nav-new', 'phone-nav-projects', 'phone-nav-search'])
+      assert.lengthOf(page.element.querySelectorAll('#phone-nav-new'), 1, 'New is the bar item, not a second corner button')
+      assert.strictEqual(page.element.querySelector('#phone-nav')?.getAttribute('data-phone-bar-hides'), 'scroll')
+      assert.include(page.element.querySelector('#phone-nav-projects')?.textContent ?? '', 'Projects')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('leaves Inbox and New out for a guest, with no corner button either', () =>
+    Effect.gen(function* () {
+      const page = yield* bootConfigured({ places: ['threads', 'inbox', 'new', 'projects', 'search'] }, 'guest:inv_1:1')
+      yield* untilDrawn(page.element, () => itemIds(page.element).length === 3)
+      assert.deepStrictEqual(itemIds(page.element), ['phone-nav-threads', 'phone-nav-projects', 'phone-nav-search'])
+      assert.isNull(page.element.querySelector('#phone-nav-new'))
+      assert.isNull(page.element.querySelector('#phone-nav-inbox'))
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('hides on a thread’s scroll down, and comes back on scrolling up and on another view', () =>
+    Effect.gen(function* () {
+      const page = yield* bootConfigured({ places: ['threads', 'new', 'projects', 'search'], hides: 'scroll' })
+      const nav = yield* appeared(page.element, '#phone-nav')
+      const thread = yield* appeared(page.element, '#thread-view')
+      const list = document.createElement('div')
+      thread.append(list)
+      const scrollTo = (top: number) => {
+        list.scrollTop = top
+        list.dispatchEvent(new Event('scroll'))
+      }
+      yield* untilDrawn(page.element, () => itemIds(page.element).length === 4)
+      scrollTo(100)
+      scrollTo(200)
+      assert.isTrue(nav.hasAttribute('data-hidden'), 'scrolling down hides it')
+      scrollTo(150)
+      assert.isFalse(nav.hasAttribute('data-hidden'), 'scrolling up brings it back')
+      scrollTo(300)
+      assert.isTrue(nav.hasAttribute('data-hidden'))
+      page.element.querySelector<HTMLElement>('#phone-nav-projects')?.click()
+      yield* untilDrawn(page.element, () => !nav.hasAttribute('data-hidden'))
+    }).pipe(Effect.scoped),
+  )
+})
