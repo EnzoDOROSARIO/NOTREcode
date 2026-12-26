@@ -216,6 +216,26 @@ describe('claude code stream-json', () => {
     assert.deepInclude(ledger[0] ?? {}, { _tag: 'Usage', inputTokens: 104, cachedTokens: 90, cacheWriteTokens: 4, ledger: 'process' })
   })
 
+  // Usage page 2026-12-26: a session's whole spend, 4,321,490 output tokens and $290, was recorded again as one call of 5.6 s.
+  it('counts nothing for the result a resumed session opens with: its restored totals, and nothing since its last result', () => {
+    const events = eventsOf(claudeCodeProtocol, {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      session_id: 's1',
+      duration_api_ms: 0,
+      num_turns: 0,
+      total_cost_usd: 290.155701,
+      modelUsage: { 'claude-opus-5-6': { inputTokens: 934_894, outputTokens: 4_321_490, cacheReadInputTokens: 265_124_093, costUSD: 290.155701 } },
+      model_usage_since_last_result: {},
+      usage: { input_tokens: 0, output_tokens: 0 },
+    })
+    assert.deepStrictEqual(
+      events.filter(event => event._tag === 'Usage'),
+      [],
+    )
+  })
+
   // Usage page 2026-12-19: a warm turn reads no init line, so its row fell back to the `--model` alias (`opus`) or `claude-code`.
   it('names the model a result spent the most on, by its full id, so a warm turn is not filed under its alias', () => {
     const usage = (key: 'modelUsage' | 'model_usage_since_last_result') =>

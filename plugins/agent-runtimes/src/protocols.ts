@@ -449,7 +449,8 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
   const events: Array<ExternalEvent> = []
   const cost = value.total_cost_usd ?? 0
   const costMicros = Number.isFinite(cost) ? Math.max(0, Math.round(cost * 1_000_000)) : 0
-  const sinceLast = Object.values(value.model_usage_since_last_result ?? {})
+  const changed = value.model_usage_since_last_result
+  const sinceLast = Object.values(changed ?? {})
   const ledger = Object.values(value.modelUsage ?? {})
   // Only a process that answered this one turn: a warm CLI's count may span every turn it answered.
   const modelCalls = value.num_turns !== undefined && Number.isInteger(value.num_turns) && value.num_turns > 1 ? { modelCalls: value.num_turns } : {}
@@ -463,7 +464,8 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
   // `modelUsage` and `total_cost_usd` are the process's running totals, the subagent's work included (t3code reads the
   // same ledger): the turn records that total once.
   // A CLI that names what changed since its previous result is read by that: the running totals of a warm CLI span every
-  // turn it answered, and the deltas of one turn's results add up to the same total as its process ledger.
+  // turn it answered, and the deltas of one turn's results add up to the same total as its process ledger. An empty one
+  // means nothing was spent: a resumed session opens with such a result (claude 2.1.354), its restored totals beside it.
   if (sinceLast.length > 0) {
     const cached = sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.cacheReadInputTokens ?? 0), 0)
     const cacheWrite = sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.cacheCreationInputTokens ?? 0), 0)
@@ -471,7 +473,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     events.push({
       _tag: 'Usage',
       provider: claudeCodeProtocolId,
-      model: mainModelOf(value.model_usage_since_last_result),
+      model: mainModelOf(changed),
       inputTokens: sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.inputTokens), cached + cacheWrite),
       outputTokens: sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.outputTokens), 0),
       cachedTokens: cached,
@@ -479,7 +481,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       costMicros: Number.isFinite(spent) ? Math.max(0, Math.round(spent * 1_000_000)) : 0,
       ...time,
     })
-  } else if (ledger.length > 0) {
+  } else if (changed === undefined && ledger.length > 0) {
     const cached = ledger.reduce((sum, entry) => sum + Math.trunc(entry.cacheReadInputTokens ?? 0), 0)
     const cacheWrite = ledger.reduce((sum, entry) => sum + Math.trunc(entry.cacheCreationInputTokens ?? 0), 0)
     events.push({
@@ -495,7 +497,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       ...modelCalls,
       ...time,
     })
-  } else if (value.usage !== undefined) {
+  } else if (changed === undefined && value.usage !== undefined) {
     const cached = Math.trunc(value.usage.cache_read_input_tokens ?? 0)
     const cacheWrite = Math.trunc(value.usage.cache_creation_input_tokens ?? 0)
     // Claude Code reports `input_tokens` as the uncached part of the prompt, its cache reads and writes beside it.
