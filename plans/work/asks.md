@@ -85,6 +85,8 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] CLI harness threads versus t3code and dshfiles, and Discover grid sizes and list images ^ask00036 state:landed seen:#46935 rev:08a1cbc241 owner:agent
 - [ ] Build ask00012: each panel kind remembers its last place per device, with a reset in the chevron ^ask00037 state:landed rev:13f8aad2c5 owner:agent
 - [ ] A Copy / Run split button for CLI commands: run in the integrated terminal in the right folder, or in Ghostty, or copy ^ekhmzxqr state:open seen:#1797457002000
+- [ ] Split the buttons of a CLI code block: Run leads, its chevron holds Open in Ghostty and Copy; left from ask ekhmzxqr, waits on the replicate-best council and its phone sizes (16 px bar, 44 px targets) ^sbtn7k2m
+- [ ] Open in Ghostty: a terminal emulator started at the thread's folder by an operation that only the person may run and that no page served from another machine draws; left from ask ekhmzxqr, after the split button ^gsty2v7x
 - [ ] Remove the result cache plugin, since it barely pays off ^f5t7tjn4 state:open seen:#1797466895000
 - [ ] Move test:remote and the land queue onto the server fleet (SSH compute) if that is better long term ^y7d9an7r state:open seen:#1797466895000
 - [ ] Prompt cache hit at least as good as dshfiles per model, benchmarked, root cause fixed ^t13bqr5w state:open seen:#1797467405000
