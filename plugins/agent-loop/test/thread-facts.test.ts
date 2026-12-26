@@ -114,6 +114,7 @@ describe('threads.facts', () => {
             done: 0,
             unread: 2,
             answered: 1,
+            needsYou: 0,
             working: 1,
             inLine: 0,
             waiting: 0,

@@ -6,7 +6,7 @@ const decode = Schema.decodeUnknownOption(webBuiltin.config)
 
 const zen = {
   places: ['threads', 'new', 'projects', 'search'],
-  badges: { threads: 'notification-inbox' },
+  badges: { threads: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch' } },
   current: { threads: ['thread'] },
   hides: 'scroll',
 } as const
@@ -32,5 +32,9 @@ describe('web.phoneBar and web.searchOpensIn', () => {
     assert.isTrue(Option.isNone(decode({ phoneBar: { places: ['threads', 'new', 'search', 'more', 'inbox', 'projects'] } })))
     assert.isTrue(Option.isNone(decode({ phoneBar: { places: ['threads', 'search'], hides: 'mouse' } })))
     assert.isTrue(Option.isNone(decode({ searchOpensIn: 'page' })))
+  })
+
+  it('refuses a declared badge with no operation', () => {
+    assert.isTrue(Option.isNone(decode({ phoneBar: { places: ['threads', 'search'], badges: { threads: { field: 'needsYou' } } } })))
   })
 })

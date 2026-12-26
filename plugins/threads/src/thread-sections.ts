@@ -196,6 +196,9 @@ const count = (
   return totals
 }
 
+/** The Needs you group's number: the threads waiting on the caller and the failed ones, one sum wherever it is shown. */
+const needsYouOf = (sections: { readonly 'needs-you': number; readonly failed: number }) => sections['needs-you'] + sections.failed
+
 /** The most active subagents, and the most running threads, `threads.counts` names: a list past this is a fleet, not a glance. */
 export const maxActiveSubagents = 100
 
@@ -319,6 +322,7 @@ export class ThreadSections {
   static readonly stalled = stalled
   static readonly placeOf = placeOf
   static readonly count = count
+  static readonly needsYouOf = needsYouOf
   static readonly activeSubagents = activeSubagents
   static readonly runningThreads = runningThreads
   static readonly workingBelow = workingBelow

@@ -1,3 +1,4 @@
+import { PanelBadge } from '@notrecode/runtime-contracts/ui'
 import { Option, Schema } from 'effect'
 
 /**
@@ -10,8 +11,8 @@ const PhonePlace = Schema.String.check(Schema.isMinLength(1))
 
 export const PhoneBar = Schema.Struct({
   places: Schema.Array(PhonePlace).check(Schema.isMinLength(2), Schema.isMaxLength(5)),
-  /** Place → the kind whose declared badge the place shows. */
-  badges: Schema.optionalKey(Schema.Record(PhonePlace, Schema.String)),
+  /** Place → the kind whose declared badge the place shows, or a badge this bar declares itself. */
+  badges: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Union([Schema.String, PanelBadge]))),
   /** Place → extra panel kinds that keep the place marked current (a thread keeps Threads current). */
   current: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Array(Schema.String))),
   /** What hides the bar: under the keyboard (the default), or on scrolling down too. */
@@ -33,7 +34,7 @@ export interface PhonePlaceView {
   readonly panel: string | undefined
   /** The item id today's bar gave this place. */
   readonly id: string
-  /** The kind whose badge it shows: `badges[place]`, else a panel place's own kind. */
+  /** The badge key it reads: `badges[place]` (a kind id, or `phone:<place>` for one the bar declares), else a panel place's own kind. */
   readonly badge: string | undefined
   /** Extra kinds (`current[place]`) that mark the place current beside its own kind. */
   readonly current: ReadonlyArray<string>
@@ -44,13 +45,17 @@ export interface PhonePlaceView {
 const inboxKind = 'notification-inbox'
 const defaultPlaces = ['threads', 'inbox', 'new', 'search', 'more'] as const
 
+/** The count key of a badge the bar declares itself: kept apart from every panel kind id. */
+export const phoneBadgeKey = (place: string) => `phone:${place}`
+
 const viewOf = (
   word: string,
   options: { readonly known: (kind: string) => boolean; readonly guest: boolean; readonly bar: PhoneBar | undefined; readonly fab: boolean },
 ): PhonePlaceView | undefined => {
+  const configured = options.bar?.badges?.[word]
   const extra = {
     place: word,
-    badge: options.bar?.badges?.[word],
+    badge: configured === undefined ? undefined : typeof configured === 'string' ? configured : phoneBadgeKey(word),
     current: options.bar?.current?.[word] ?? [],
   }
   if (word === 'new') return options.guest ? undefined : { ...extra, type: 'new', panel: undefined, id: 'phone-nav-new', fab: options.fab }
@@ -97,4 +102,19 @@ export const resolvePhonePlaces = (
     resolved.push(view)
   }
   return resolved.length < 2 ? resolveDefault(options) : resolved
+}
+
+/** The bar's own declared badges, keyed `phone:<place>`, for the resolved places that show one. */
+export const phoneBadgeSources = (
+  bar: PhoneBar | undefined,
+  places: ReadonlyArray<PhonePlaceView>,
+): ReadonlyArray<{ readonly kind: string; readonly badge: PanelBadge }> => {
+  if (bar === undefined) return []
+
+  return places.flatMap(place => {
+    const configured = bar.badges?.[place.place]
+    return typeof configured !== 'string' && configured !== undefined && place.badge === phoneBadgeKey(place.place)
+      ? [{ kind: place.badge, badge: configured }]
+      : []
+  })
 }
