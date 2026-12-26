@@ -3,14 +3,15 @@ import { Html } from '@effect/ui/html'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { DragPreview, DropEdge } from '@notrecode/web-plugin/drag-preview'
-import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { changeEvents, changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { heldAnswer } from '@notrecode/web-plugin/followed-reads'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Clock, Effect, Match, Option, Schema } from 'effect'
+import { Clock, Effect, Match, Option, Schema, Stream } from 'effect'
 import { accountsAdopt, accountsDisable, accountsEnable, accountsList, accountsQuota, accountsRemove, accountsStatus, AccountView } from '../contracts.ts'
 import {
   AccountModelSettings,
@@ -27,6 +28,7 @@ import {
   GuardHookAnswer,
   RecoveryEntry,
 } from '../panel-contracts.ts'
+import { accountWatch } from './account-changes.ts'
 import { AccountRule, RuleWords } from './rule-words.ts'
 
 /**
@@ -62,8 +64,10 @@ export const PanelModel = Schema.Struct({
   now: Schema.Number,
   /** The server answered this panel. Accounts drawn before it are the last ones the page read (`heldAnswer`). */
   loaded: Schema.Boolean,
-  /** The list's read: `again` when an account changed while it ran, so it runs once more after its answer. */
-  listing: Schema.Literals(['idle', 'reading', 'again']),
+  /** The first read of the list, or the one a person asked for, has not answered yet. */
+  reading: Schema.Boolean,
+  /** The reads the person's own actions asked for (a write, Refresh, Try again): each one reads at once. */
+  asked: Schema.Number,
   /** The first read has taken so long that the panel says it waits for the server. */
   slow: Schema.Boolean,
   /** `account:<id>`, or empty before the first read. */
@@ -129,8 +133,6 @@ export const PanelMessage = UiSchema.TaggedEnum({
   /** Usage's Budgets: Settings › Budgets, where the account's rules are configured. */
   PressedBudgets: {},
   Changed: { notice: Schema.String },
-  /** An account was written anywhere (`accounts.watch`): the list and the selected account read again. */
-  StoreChanged: {},
   Failed: { message: Schema.String },
   Selected: { target: Schema.String },
   PressedBack: {},
@@ -185,25 +187,25 @@ export const PanelDef = Html.component({ name: 'AiAccountsPanel', model: PanelMo
 
 const failed = (error: unknown) => Effect.succeed(PanelMessage.Failed({ message: describeError(error) }))
 
-/** The accounts; `focus` is the account the panel was opened on. */
-export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-panel/LoadAccounts', {
-  args: {},
-  success: PanelMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      const focus = (yield* IslandParams).account ?? ''
+/** The server answers the whole list at once and can take most of a minute while it reads quotas: later than this, it is lost. */
+const slowestList = '1 minute'
 
-      return () =>
-        Effect.all({ accounts: client.invoke(accountsList, {}), now: Clock.currentTimeMillis }).pipe(
-          Effect.map(read => PanelMessage.Loaded({ ...read, focus })),
-          Effect.catch(error => Effect.succeed(PanelMessage.ListFailed({ message: describeError(error) }))),
-        )
-    }),
-  )
-}
+/** The accounts, read again after each change but the threads they work for; `focus` is the account the panel was opened on. */
+export const liveAccounts = Stream.unwrap(
+  Effect.gen(function* () {
+    const client = yield* KernelClient
+    const focus = (yield* IslandParams).account ?? ''
+
+    return LiveRead.follow({
+      changes: changeEvents({ watch: [accountWatch(change => change !== 'working')] }),
+      read: Effect.all({ accounts: client.invoke(accountsList, {}), now: Clock.currentTimeMillis }).pipe(
+        Effect.map(answer => PanelMessage.Loaded({ ...answer, focus })),
+      ),
+      failed: error => PanelMessage.ListFailed({ message: describeError(error) }),
+      answersWithin: slowestList,
+    })
+  }),
+)
 
 /** Reads whether the list draws the accounts turned off; a server that cannot say leaves every account drawn. */
 export class LoadListOff extends Command.Service<LoadListOff>()('ai-accounts-panel/LoadListOff', { args: {}, success: PanelMessage, mode: 'switch' }) {
@@ -461,7 +463,6 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
 }
 
 export const panelLayers = [
-  LoadAccounts.layer,
   DrawHeld.layer,
   LoadListOff.layer,
   SaveListOff.layer,

@@ -1,3 +1,4 @@
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -9,7 +10,7 @@ import type { ThreadSubagent } from '../src/contracts.ts'
 import { RecallRowSubagents, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
 import { RecallCard } from '../src/ui/subagents-card.ts'
 import { ThreadSubagentsSource, type ThreadSubagentsAnswer } from '../src/ui/thread-subagents-source.ts'
-import { LoadTurnSubagents, RecallTurnSubagents, TurnSubagentsMessage, TurnSubagentsNoDeps } from '../src/ui/turn-subagents.ts'
+import { RecallTurnSubagents, TurnSubagentsMessage, TurnSubagentsNoDeps } from '../src/ui/turn-subagents.ts'
 
 /**
  * Owner 2026-12-20: on the orchestrator the thread row's subagent lines flickered between none and five running, and the
@@ -97,8 +98,8 @@ describe('the page’s one source of a thread’s subagents', () => {
       const s = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
       s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, recalled)
       s.expect(Locator.attr('data-turn-subagents', '5')).toExist()
-      s.expectHas(LoadTurnSubagents.make()).resolve(
-        LoadTurnSubagents,
+      s.subscription(
+        Subscription.keyOf('rows', [0]),
         TurnSubagentsMessage.Loaded({ threadId: 'banner', runId: '', rows: fiveRunning, now: 2_000, docked: true, panel: 'p1' }),
       )
       s.expect(Locator.attr('data-turn-subagents', '5')).toExist()

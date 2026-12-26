@@ -1,9 +1,11 @@
+// @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import type { ConnectionStatus } from '@notrecode/transport/client'
+import { IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Fiber, Ref, Stream, SubscriptionRef } from 'effect'
+import { Effect, Schema, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
-import { accountChanges } from '../src/ui/account-changes.ts'
+import { liveAccounts } from '../src/ui/panel-state.ts'
 
 /** A second, in steps: a change passes a few fibers before its wait starts, and one jump of the clock would end before that. */
 const pass = Effect.repeat(TestClock.adjust('50 millis'), { times: 20 })
@@ -16,11 +18,16 @@ describe('the account views after a dropped connection', () => {
   it.effect('read again when it is back, once, and not when the page first connects', () =>
     Effect.gen(function* () {
       const status = yield* SubscriptionRef.make<ConnectionStatus>('connected')
-      const signals = yield* Ref.make(0)
+      let reads = 0
       const client = KernelClient.of({
         participant: { id: 'alice', kind: 'human' },
-        invoke: () => Effect.die('the signals read nothing'),
-        invokeById: () => Effect.die('the signals read nothing'),
+        invoke: operation =>
+          Effect.suspend(() => {
+            reads += 1
+
+            return Schema.decodeUnknownEffect(operation.output)([]).pipe(Effect.orDie)
+          }),
+        invokeById: () => Effect.die('the list is read by its operation'),
         stream: () => Stream.never,
         generations: Stream.empty,
         status: SubscriptionRef.changes(status),
@@ -29,20 +36,20 @@ describe('the account views after a dropped connection', () => {
         protocol: Effect.succeed(2),
         backlog: Effect.succeed({ streams: 0, queued: 0 }),
       })
-      const following = yield* accountChanges(() => true).pipe(
-        Stream.runForEach(() => Ref.update(signals, count => count + 1)),
+      yield* liveAccounts.pipe(
+        Stream.runDrain,
         Effect.provideService(KernelClient, client),
-        Effect.forkChild,
+        Effect.provideService(IslandParams, IslandParams.of({})),
+        Effect.forkScoped,
       )
       yield* pass
-      assert.strictEqual(yield* Ref.get(signals), 0, 'the first connection')
+      assert.strictEqual(reads, 1, 'the first connection adds nothing to the first read')
       yield* SubscriptionRef.set(status, 'reconnecting')
       yield* pass
-      assert.strictEqual(yield* Ref.get(signals), 0, 'nothing to read while no server answers')
+      assert.strictEqual(reads, 1, 'nothing to read while no server answers')
       yield* SubscriptionRef.set(status, 'connected')
       yield* pass
-      yield* Fiber.interrupt(following)
-      assert.strictEqual(yield* Ref.get(signals), 1, 'one read once the server is back')
+      assert.strictEqual(reads, 2, 'one read once the server is back')
     }),
   )
 })

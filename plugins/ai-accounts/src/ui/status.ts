@@ -10,7 +10,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
-import { changeEvents, changeSignals } from '@notrecode/web-plugin/change-signals'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { followRead } from '@notrecode/web-plugin/followed-reads'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { PageVisibility, pageShown } from '@notrecode/web-plugin/visibility'
@@ -268,13 +268,28 @@ const chipReader = Effect.fn('account chips reader')(function* (refresh: boolean
   return ({ edits }: { readonly edits: number }) => readChips(refresh, edits).pipe(Effect.provide(context))
 })
 
-export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/LoadAccounts', {
-  args: { edits: Schema.Number },
-  success: Message,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(chipReader(false))
-}
+/** Live, the list took 15 to 40 s to answer while quotas moved (owner 2026-12-19): a read is lost only later than this. */
+const slowestChips = '1 minute'
+
+/**
+ * The chips, read again after a write anywhere (the AI accounts panel, the CLI, an agent, another page): the accounts' own
+ * writes, and the settings the bar draws from. A reading that only moved its time changes no chip. `edits`: the page's own
+ * preference changes when this follow started; an answer to an older count keeps the page's preferences.
+ */
+const liveChips = (edits: number) =>
+  Stream.unwrap(
+    Effect.map(chipReader(false), read =>
+      LiveRead.follow({
+        changes: changeEvents({
+          watch: [accountWatch(change => change !== 'checked' && change !== 'working')],
+          settings: key => key === prefsKey || key === barKey || key === offKey,
+        }),
+        read: read({ edits }),
+        failed: () => Message.Failed(),
+        answersWithin: slowestChips,
+      }),
+    ),
+  )
 
 /**
  * `accounts.refresh`: the stale readings re-read (older than the plugin's quota TTL, or a window reset since), the fresh
@@ -1026,8 +1041,8 @@ const Model = Schema.Struct({
   provider: Schema.String,
   /** A refresh the person asked for runs: its icon spins until the readings land. */
   refreshing: Schema.Boolean,
-  /** A chips read in flight (`reading`), and whether a change since asks for one more once it answers (`again`). */
-  listing: Schema.Literals(['idle', 'reading', 'again']),
+  /** The reads the page itself asked for (a focus switch, a press that wrote): each one reads at once. */
+  asked: Schema.Number,
   /** The list of accounts hidden by the person is unfolded. */
   hiddenOpen: Schema.Boolean,
   /** The budget rules on accounts, as sentences (`LoadRules`). */
@@ -1182,9 +1197,6 @@ export class QuotaCard {
 /** One account's card data: what `QuotaCard.card` draws. */
 export type QuotaChip = Chip
 
-const listingAfter = (model: typeof Model.Type) => (model.listing === 'again' ? 'reading' : 'idle')
-const readAgain = (model: typeof Model.Type) => (model.listing === 'again' ? [LoadAccounts.make({ edits: model.prefsEdits })] : [])
-
 const StatusDef = Html.component({ name: 'AccountStatus', model: Model, message: Message, events: IslandEvents })
 
 const ticked = Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => Message.Ticked({ now })))
@@ -1215,7 +1227,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       adding: false,
       provider: 'all',
       refreshing: false,
-      listing: 'reading',
+      asked: 0,
       hiddenOpen: false,
       rules: [],
       bar: defaultBar,
@@ -1223,7 +1235,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       fit: null,
       overflowOpen: false,
       barId: '',
-    }).run(LoadAccounts.make({ edits: 0 }), LoadRules.make(), RefreshAccounts.make({ edits: 0 })),
+    }).run(LoadRules.make(), RefreshAccounts.make({ edits: 0 })),
   update: {
     // A read that started before the page's last change was stored answers with the preferences that change replaced.
     Loaded: ($, { chips, now, dueAt, thread, prefs, edits, bar, off }) =>
@@ -1236,8 +1248,7 @@ export const AccountStatusNoDeps = StatusDef.make({
         bar: bar ?? defaultBar,
         off: off ?? defaultOff,
         refreshing: false,
-        listing: listingAfter($.model),
-      }).run(...readAgain($.model)),
+      }),
     // The bar measured its own line: the chips past that count fold into "+N".
     Fitted: ($, { shown, of }) => $.evolve({ fit: { shown, of } }),
     ToggledOverflow: ($, { open }) => $.evolve({ overflowOpen: open }),
@@ -1273,18 +1284,10 @@ export const AccountStatusNoDeps = StatusDef.make({
         : $.evolve({ prefs: $.model.pending, pending: null, prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving + 1 }).run(
             SavePrefs.make({ prefs: $.model.pending }),
           ),
-    Failed: $ => $.evolve({ chips: [], open: false, refreshing: false, overflowOpen: false, listing: listingAfter($.model) }).run(...readAgain($.model)),
-    // A change while a read runs waits for its answer, then reads once: live, the list took 15 to 40 s to answer while a
-    // quota reading moved every few seconds, so each restart cancelled the read before it answered (owner 2026-12-19:
-    // 24 of 27 accounts.list cancelled in 5 min, each one still read in full by the server).
-    Refreshed: $ =>
-      $.model.listing === 'idle' ? $.evolve({ listing: 'reading' }).run(LoadAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ listing: 'again' }),
-    SavedPrefs: $ => {
-      const stored = { prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving - 1 }
-      return $.model.listing === 'idle'
-        ? $.evolve({ ...stored, listing: 'reading' }).run(LoadAccounts.make({ edits: stored.prefsEdits }))
-        : $.evolve({ ...stored, listing: 'again' })
-    },
+    // The bar keeps the chips it draws: the next change, or the next reading due, reads again.
+    Failed: $ => $.evolve({ refreshing: false }),
+    Refreshed: $ => $.evolve({ asked: $.model.asked + 1 }),
+    SavedPrefs: $ => $.evolve({ prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving - 1, asked: $.model.asked + 1 }),
     Ticked: ($, { now }) =>
       $.model.dueAt !== null && now >= $.model.dueAt ? $.evolve({ now }).run(RefreshAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ now }),
     LoadedWorking: ($, { working }) =>
@@ -1295,8 +1298,7 @@ export const AccountStatusNoDeps = StatusDef.make({
         : $.evolve({ open: true, cardsFor: account, tip: '', overflowOpen: false }).run(RefreshAccounts.make({ edits: $.model.prefsEdits }), LoadRules.make()),
     ClosedCards: $ => $.evolve({ open: false, hiddenOpen: false }),
     PressedAddAccount: $ => $.evolve({ open: false, adding: true, tip: '' }),
-    ClosedAddAccount: ($, { added }) =>
-      added === '' ? $.evolve({ adding: false }) : $.evolve({ adding: false }).run(LoadAccounts.make({ edits: $.model.prefsEdits })),
+    ClosedAddAccount: ($, { added }) => $.evolve({ adding: false, asked: added === '' ? $.model.asked : $.model.asked + 1 }),
     Hovered: ($, { account }) => ($.model.open || $.model.menuOpen ? $.evolve({}) : $.evolve({ tip: account })),
     Unhovered: ($, { account }) => ($.model.tip === account ? $.evolve({ tip: '' }) : $.evolve({})),
     ToggledEnabled: ($, { account }) => {
@@ -1313,20 +1315,13 @@ export const AccountStatusNoDeps = StatusDef.make({
     },
     PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
   },
-  subscriptions: () => [
+  subscriptions: ({ model }) => [
     Subscription.make('tick', refreshTicks),
     // Back from a terminal or another app (a sign-in finished there): the refresh reads a watched sign-in at once.
     Subscription.make('shown', pageShown.pipe(ticked)),
     Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => Message.Refreshed()))))),
-    // A write anywhere (the AI accounts panel, the CLI, an agent, another page) shows here at once: the accounts' own
-    // writes, and the settings the bar draws from. A reading that only moved its time changes no chip.
-    Subscription.make(
-      'changes',
-      changeSignals({
-        watch: [accountWatch(change => change !== 'checked' && change !== 'working')],
-        settings: key => key === prefsKey || key === barKey || key === offKey,
-      }).pipe(Stream.map(() => Message.Refreshed())),
-    ),
+    // A preference written by this page asks once the write answered, so the edits counted here are the written ones.
+    Subscription.make('accounts', [model.asked] as const, () => liveChips(model.prefsEdits)),
     Subscription.make('working', workingRead),
   ],
   view: (h, model) => {
@@ -1791,7 +1786,6 @@ export const AccountStatusNoDeps = StatusDef.make({
 export const AccountStatus = AccountStatusNoDeps.pipe(
   Component.provide(
     [
-      LoadAccounts.layer.pipe(Layer.provide(FocusedThread.layer)),
       RefreshAccounts.layer.pipe(Layer.provide(FocusedThread.layer)),
       FocusedThread.layer,
       LoadRules.layer,

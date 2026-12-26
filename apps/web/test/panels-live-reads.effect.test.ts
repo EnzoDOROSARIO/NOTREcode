@@ -2,11 +2,17 @@
 import { Component } from '@effect/ui'
 import { BrowserHost } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
+import { workWatch } from '@notrecode/agent-loop/ui/live-work'
+import { AiAccountsPanel } from '@notrecode/ai-accounts/ui/panel'
+import { AccountStatus } from '@notrecode/ai-accounts/ui/status'
 import { Backlog } from '@notrecode/backlog/ui/board'
 import { Budgets } from '@notrecode/budgets/ui/budgets'
 import { BudgetChip } from '@notrecode/budgets/ui/chip'
 import { Config } from '@notrecode/config/settings-form'
+import { TurnSubagents } from '@notrecode/delegation/ui/turn-subagents'
 import { PageTime } from '@notrecode/kernel-test/page-time'
+import { emptyFacts } from '@notrecode/threads/facts'
+import { openThread, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { Files } from '@notrecode/tools-core/ui/files'
 import { Disconnected } from '@notrecode/transport/client'
 import { IslandParams } from '@notrecode/web-plugin'
@@ -14,8 +20,8 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, PubSub, Schema, type Scope, Stream } from 'effect'
 
 /**
- * The Backlog board, the budgets, the settings form and the Files panel mounted in a page, while what they show keeps
- * changing. Each change used to restart the read in flight, so a list that takes longer to read than the pause between two
+ * The Backlog board, the budgets, the settings form, the Files panel, the accounts and the subagents mounted in a page, and
+ * what an open thread follows, while what they show keeps changing. Each change used to restart the read in flight, so a list that takes longer to read than the pause between two
  * changes never moved on screen.
  */
 
@@ -96,9 +102,70 @@ const budget = (percent: number) => ({
   held: [],
 })
 
+const account = (name: string) => ({
+  account: {
+    id: 'work',
+    kind: 'codex',
+    displayName: name,
+    host: 'local',
+    profileDir: '/profiles/work',
+    secret: null,
+    provider: null,
+    enabled: true,
+    priority: 0,
+    labels: [],
+    allowExtraUsage: false,
+    createdAt: 1,
+  },
+  auth: { account: 'work', state: 'authenticated', method: 'chatgpt', detail: '', checkedAt: 1 },
+  readDueAt: null,
+  quota: {
+    account: 'work',
+    state: 'known',
+    windows: [{ id: 'week', label: 'Week', kind: 'weekly', usedPercent: 10, resetsAt: null, windowMinutes: null }],
+    extraUsage: null,
+    exhausted: false,
+    exhaustedUntil: null,
+    remainingPercent: 90,
+    reason: null,
+    checkedAt: 1,
+  },
+})
+
+/** Its model is what the folded row above the composer names. */
+const subagent = (model: string) => ({
+  source: 'notrecode',
+  id: 'run-a',
+  name: 'Count',
+  task: 'Count the apples',
+  state: 'running',
+  result: null,
+  detail: null,
+  current: null,
+  steps: [],
+  model,
+  startedAt: 1,
+  finishedAt: null,
+  threadId: 'child-a',
+  callId: null,
+  retryBlockedBy: null,
+  parent: null,
+  depth: 0,
+})
+
 /** What the server answers once it had `changes` changes: each answer says how many. */
 const answerTo = (id: string, changes: number): Schema.Json | undefined => {
   switch (id) {
+    case 'accounts.list':
+      return [account(`change-${changes}.`)]
+    case 'accounts.working':
+      return []
+    case 'delegation.running':
+      return [{ threadId: 't1', runId: 'r', children: [subagent(`change-${changes}.`)] }]
+    case 'delegation.threadSubagents':
+      return { rows: [], count: 0, running: 0, waiting: 0, finished: 0, runningText: '', finishedText: '' }
+    case 'threads.facts':
+      return { facts: [{ ...emptyFacts('t1'), backgroundJobs: changes }] }
     case 'backlog.list':
       return { columns: [{ id: 'todo', name: 'To do', category: 'todo' }], items: [item(`change-${changes}.`)] }
     case 'budgets.list':
@@ -119,6 +186,7 @@ const answerTo = (id: string, changes: number): Schema.Json | undefined => {
 }
 
 const events = {
+  'accounts.watch': { account: 'work', change: 'updated' },
   'backlog.watch': { _tag: 'Changed', id: 'k3f9', revision: 1, removed: false },
   'runs.watch': { cursor: 1, runId: 'r', at: 0, event: { _tag: 'Lifecycle', state: 'running', reason: null, pendingApproval: null } },
   'config.changes': { key: 'demo.name', scope: 'installation', value: null },
@@ -127,13 +195,8 @@ const events = {
 
 const notServed = (id: string) => new Disconnected({ message: `this server does not serve ${id}` })
 
-/** A view in a page whose server takes 300 ms to answer `counted`, and a change of what it shows. */
-const pageOf = (options: {
-  readonly mount: (element: HTMLElement) => Effect.Effect<unknown, unknown, KernelClient | Scope.Scope>
-  readonly counted: string
-  readonly watch: keyof typeof events
-  readonly drawn: (element: HTMLElement) => string
-}) =>
+/** A server that takes 300 ms to answer `counted`, and tells `watch` of each change of what it holds. */
+const serverOf = (options: { readonly counted: string; readonly watch: keyof typeof events }) =>
   Effect.gen(function* () {
     const changes = yield* PubSub.unbounded<void>()
     const seen = { changes: 0, asked: 0, answered: 0 }
@@ -157,7 +220,7 @@ const pageOf = (options: {
         Effect.flatMap(answer(operation.id), found =>
           found === undefined ? Effect.fail(notServed(operation.id)) : Schema.decodeUnknownEffect(operation.output)(found).pipe(Effect.orDie),
         ),
-      invokeById: id => Effect.fail(notServed(id)),
+      invokeById: id => Effect.flatMap(answer(id), () => Effect.fail(notServed(id))),
       stream: operation =>
         operation.id === options.watch
           ? Stream.fromPubSub(changes).pipe(Stream.mapEffect(() => Schema.decodeUnknownEffect(operation.output)(events[options.watch]).pipe(Effect.orDie)))
@@ -169,16 +232,10 @@ const pageOf = (options: {
       protocol: Effect.succeed(2),
       backlog: Effect.succeed({ streams: 0, queued: 0 }),
     })
-    const element = yield* Effect.acquireRelease(
-      Effect.sync(() => document.body.appendChild(document.createElement('div'))),
-      created => Effect.sync(() => created.remove()),
-    )
-    yield* options.mount(element).pipe(Effect.provideService(KernelClient, client), PageTime.mounted)
-    yield* PageTime.pass(1_000)
 
     return {
+      client,
       seen,
-      drawn: () => Number(/\d+/u.exec(options.drawn(element))?.[0] ?? -1),
       change: Effect.suspend(() => {
         seen.changes += 1
         return PubSub.publish(changes, undefined)
@@ -186,10 +243,48 @@ const pageOf = (options: {
     }
   })
 
+/** A view in a page of that server. */
+const pageOf = (options: {
+  readonly mount: (element: HTMLElement) => Effect.Effect<unknown, unknown, KernelClient | Scope.Scope>
+  readonly counted: string
+  readonly watch: keyof typeof events
+  readonly drawn: (element: HTMLElement) => string
+}) =>
+  Effect.gen(function* () {
+    const { client, seen, change } = yield* serverOf(options)
+    const element = yield* Effect.acquireRelease(
+      Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+      created => Effect.sync(() => created.remove()),
+    )
+    yield* options.mount(element).pipe(Effect.provideService(KernelClient, client), PageTime.mounted)
+    yield* PageTime.pass(1_000)
+
+    return { seen, change, drawn: () => Number(/\d+/u.exec(options.drawn(element))?.[0] ?? -1) }
+  })
+
 const params = (values: Readonly<Record<string, string>>) => Component.provide(Layer.succeed(IslandParams, IslandParams.of(values)))
 const textOf = (element: HTMLElement) => /change-\d+/u.exec(element.textContent)?.[0] ?? ''
 
 const views = {
+  'the AI accounts panel': {
+    mount: (element: HTMLElement) => BrowserHost.mountEffect(AiAccountsPanel.pipe(params({})), {}, element, { head: false }),
+    counted: 'accounts.list',
+    watch: 'accounts.watch',
+    drawn: textOf,
+  },
+  'the account chips': {
+    mount: (element: HTMLElement) => BrowserHost.mountEffect(AccountStatus.pipe(params({ threadId: 't1' })), {}, element, { head: false }),
+    counted: 'accounts.list',
+    watch: 'accounts.watch',
+    // The chip shows a short name; the whole one is its label.
+    drawn: (element: HTMLElement) => element.querySelector('[data-account-chip]')?.getAttribute('aria-label') ?? '',
+  },
+  'the subagents above the composer': {
+    mount: (element: HTMLElement) => BrowserHost.mountEffect(TurnSubagents.pipe(params({ threadId: 't1', panel: 'p1' })), {}, element, { head: false }),
+    counted: 'delegation.running',
+    watch: 'runs.watch',
+    drawn: textOf,
+  },
   'the Backlog board': {
     mount: (element: HTMLElement) => BrowserHost.mountEffect(Backlog.pipe(params({})), {}, element, { head: false }),
     counted: 'backlog.list',
@@ -241,6 +336,51 @@ describe('a view while what it shows never stops changing', () => {
         assert.isAtLeast(page.seen.answered, page.seen.asked - 1, during)
         yield* PageTime.pass(2_600)
         assert.strictEqual(page.drawn(), 50, during)
+      }).pipe(Effect.scoped),
+    )
+  }
+})
+
+const factsOf = ThreadViewPart.subscriptions(openThread(ThreadViewPart.init().model, 't1', 'Open', undefined), message => message).filter(each =>
+  each.key.startsWith('facts'),
+)
+
+/** The two follow different messages: only that one came counts here. */
+const told = (): void => undefined
+
+describe('what an open thread follows while it never stops changing', () => {
+  for (const [name, { counted, follow }] of Object.entries({
+    'its background jobs': {
+      counted: 'threads.facts',
+      follow: Stream.mergeAll(
+        factsOf.map(each => each.stream),
+        { concurrency: 'unbounded' },
+      ).pipe(Stream.map(told)),
+    },
+    'its running work': { counted: 'runs.list', follow: workWatch(['t1', 'r', '0']).pipe(Stream.map(told)) },
+  })) {
+    it.effect(`${name} are read to the end during the changes, and once more after the last`, () =>
+      Effect.gen(function* () {
+        const { client, seen, change } = yield* serverOf({ counted, watch: 'runs.watch' })
+        let heard = 0
+        yield* follow.pipe(
+          Stream.runForEach(() =>
+            Effect.sync(() => {
+              heard = seen.changes
+            }),
+          ),
+          Effect.provideService(KernelClient, client),
+          Effect.forkScoped,
+        )
+        yield* PageTime.pass(1_000)
+        yield* Effect.repeat(Effect.andThen(change, PageTime.pass(200)), { times: 49 })
+        const during = `heard at change ${heard} of ${seen.changes} in 10 s; ${seen.asked} reads asked, ${seen.answered} answered`
+        assert.isAtLeast(heard, 30, during)
+        assert.isAtMost(seen.asked, 24, during)
+        assert.isAtLeast(seen.answered, seen.asked - 1, during)
+        const answered = seen.answered
+        yield* PageTime.pass(2_600)
+        assert.isAbove(seen.answered, answered, 'the last change is read')
       }).pipe(Effect.scoped),
     )
   }

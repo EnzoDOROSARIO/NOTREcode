@@ -11,12 +11,13 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackBanner, stackCard, stackIcons, stackRow } from '@notrecode/web-plugin/stack-card'
 import { StripFold, type StripPlace } from '@notrecode/web-plugin/strip-fold'
-import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Option, Schema, Stream, SubscriptionRef } from 'effect'
 import { delegationPageTurnChildren, delegationRunning, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
 import { threadChanges } from './thread-changes.ts'
@@ -68,9 +69,6 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
   /** Nothing kept for it yet. */
   Missed: {},
   Failed: { message: Schema.String },
-  Refresh: {},
-  /** What the page's one subagents source holds for the thread now: read again only where the list draws something else. */
-  Followed: { rows: Schema.Array(TurnChild) },
   Ticked: { now: Schema.Number },
   /** A row's Open thread or Show its call. */
   Pressed: { id: Schema.String },
@@ -119,49 +117,6 @@ const turnRowsOf = perConnection((client: KernelClient['Service']) =>
 
 /** The dock's items are told their thread alone, a footer its turn. */
 const isDocked = (params: Readonly<Record<string, string | undefined>>) => params['runId'] === undefined
-
-export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('turn-subagents/Load', {
-  args: {},
-  success: TurnSubagentsMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      const params = yield* IslandParams
-
-      const threadId = params.threadId ?? ''
-      const runId = params['runId'] ?? ''
-      const docked = isDocked(params)
-      const panel = params['panel'] ?? ''
-      const turnRows = docked
-        ? client.invoke(delegationRunning, { threads: [threadId] }).pipe(Effect.map(threads => threads.flatMap(thread => thread.children)))
-        : turnRowsOf(client)({ group: threadId, id: runId }).pipe(Effect.map(rows => rows ?? []))
-      const key = keyOf({ threadId, runId })
-      // A thread read that fails leaves the list what it drew last, never fewer subagents.
-      const threadRows: Effect.Effect<ReadonlyArray<TurnChild>> = docked
-        ? ThreadSubagentsSource.read(threadId).pipe(
-            Effect.provideService(KernelClient, client),
-            Effect.map(answer => answer.rows),
-            Effect.catch(() => Effect.sync(() => keptRows.get(key) ?? [])),
-          )
-        : Effect.succeed([])
-      return () =>
-        threadId === '' || (runId === '' && !docked)
-          ? Effect.succeed(TurnSubagentsMessage.Loaded({ threadId, runId, rows: [], now: 0, docked, panel }))
-          : Effect.all([turnRows, threadRows, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
-              Effect.match({
-                onSuccess: ([turn, thread, now]) => {
-                  const rows = TurnSubagentRows.withRunning({ turn, thread })
-                  keep(key, rows)
-                  return TurnSubagentsMessage.Loaded({ threadId, runId, rows, now, docked, panel })
-                },
-                onFailure: error => TurnSubagentsMessage.Failed({ message: `The subagents could not be read: ${describeError(error)}` }),
-              }),
-            )
-    }),
-  )
-}
 
 /** The lists this page drew, by thread and turn (none for the row above the composer): one mounted again draws its last rows at once. */
 const keptLists = 64
@@ -314,12 +269,9 @@ export class CopyFailure extends Command.Service<CopyFailure>()('turn-subagents/
   )
 }
 
-/** The thread's new messages: a CLI turn posts its `Agent` calls and their answers, a report ends a delegation. */
-const watchThread = (threadId: string) => threadChanges(threadId).pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
-
 const ticks = wallSeconds.pipe(Stream.map(now => TurnSubagentsMessage.Ticked({ now })))
 /** A subagent no run journals and no message of the thread announces still settles within this. */
-const polls = Stream.tick('30 seconds').pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
+const polls = Stream.tick('30 seconds').pipe(Stream.drop(1))
 
 const groupWord = { failed: 'Failed', running: 'Running', waiting: 'Waiting', finished: 'Finished', redone: 'Redone' } as const
 const stateOrder = ['failed', 'running', 'waiting', 'finished', 'redone'] as const
@@ -347,18 +299,74 @@ const movedOn = (drawn: ReadonlyArray<TurnChild>, thread: ReadonlyArray<TurnChil
   return thread.some(row => (row.state === 'running' || states.has(childKey(row))) && states.get(childKey(row)) !== shownOf(row))
 }
 
+const isRunning = (rows: ReadonlyArray<TurnChild>) => rows.some(row => row.state === 'running')
+
 const statesOf = (rows: ReadonlyArray<TurnChild>) => rows.map(row => `${childKey(row)} ${shownOf(row)}`).join('\n')
 
 /**
- * The page's one subagents source, once per change of a state: a message or a wake starts a subagent's new turn on its
- * own thread, which the coordinator's messages and runs never tell. The list's own read hands its answer to the source
- * too, so an answer with the same states asks for nothing.
+ * The list, read again as its subagents move on. The thread's messages and runs tell of most of it (a CLI turn posts its
+ * `Agent` calls and their answers, a report ends a delegation), with a slow poll while one runs. A finished turn's footer
+ * with nothing running gets no new subagents, so it follows nothing: only its own buttons read.
+ *
+ * The row above the composer names whoever works, so it also follows the page's one subagents source, once per change of
+ * a state: a message or a wake starts a subagent's new turn on its own thread, which the coordinator's messages and runs
+ * never tell. The list's own read hands its answer to that source too, so an answer that draws the same asks for nothing.
  */
-const followThread = (threadId: string) =>
-  ThreadSubagentsSource.follow(threadId).pipe(
-    Stream.changesWith((a, b) => statesOf(a.rows) === statesOf(b.rows)),
-    Stream.map(answer => TurnSubagentsMessage.Followed({ rows: answer.rows })),
-  )
+const liveRows = Stream.unwrap(
+  Effect.gen(function* () {
+    const client = yield* KernelClient
+    const params = yield* IslandParams
+    const threadId = params.threadId ?? ''
+    const runId = params['runId'] ?? ''
+    const docked = isDocked(params)
+    const panel = params['panel'] ?? ''
+    if (threadId === '' || (runId === '' && !docked)) return Stream.succeed(TurnSubagentsMessage.Loaded({ threadId, runId, rows: [], now: 0, docked, panel }))
+
+    const key = keyOf({ threadId, runId })
+    const drawn = yield* SubscriptionRef.make<ReadonlyArray<TurnChild>>(keptRows.get(key) ?? [])
+    const turnRows = docked
+      ? client.invoke(delegationRunning, { threads: [threadId] }).pipe(Effect.map(threads => threads.flatMap(thread => thread.children)))
+      : turnRowsOf(client)({ group: threadId, id: runId }).pipe(Effect.map(rows => rows ?? []))
+    // A thread read that fails leaves the list what it drew last, never fewer subagents.
+    const threadRows: Effect.Effect<ReadonlyArray<TurnChild>> = docked
+      ? ThreadSubagentsSource.read(threadId).pipe(
+          Effect.provideService(KernelClient, client),
+          Effect.map(answer => answer.rows),
+          Effect.catch(() => Effect.sync(() => keptRows.get(key) ?? [])),
+        )
+      : Effect.succeed([])
+    const read = Effect.gen(function* () {
+      const [turn, thread, now] = yield* Effect.all([turnRows, threadRows, Clock.currentTimeMillis], { concurrency: 'unbounded' })
+      const rows = TurnSubagentRows.withRunning({ turn, thread })
+      keep(key, rows)
+      yield* SubscriptionRef.set(drawn, rows)
+
+      return TurnSubagentsMessage.Loaded({ threadId, runId, rows, now, docked, panel })
+    })
+
+    const whileRunning = <A, E, R>(source: Stream.Stream<A, E, R>) =>
+      SubscriptionRef.changes(drawn).pipe(
+        Stream.map(isRunning),
+        Stream.changes,
+        Stream.switchMap(running => (running ? source : Stream.empty)),
+      )
+    const woken = ThreadSubagentsSource.follow(threadId).pipe(
+      Stream.changesWith((a, b) => statesOf(a.rows) === statesOf(b.rows)),
+      Stream.filterEffect(answer => Effect.map(SubscriptionRef.get(drawn), rows => movedOn(rows, answer.rows))),
+      Stream.map((): void => undefined),
+    )
+    const thread = threadChanges(threadId)
+
+    const rows = LiveRead.follow({
+      changes: docked ? Stream.mergeAll([thread, woken, whileRunning(polls)], { concurrency: 'unbounded' }) : whileRunning(Stream.merge(thread, polls)),
+      read,
+      failed: error => TurnSubagentsMessage.Failed({ message: `The subagents could not be read: ${describeError(error)}` }),
+    })
+
+    // A footer with nothing running is done: a tab that comes back reads no finished turn again.
+    return docked ? rows : rows.pipe(Stream.takeUntil(message => message._tag === 'Loaded' && !isRunning(message.rows)))
+  }),
+)
 
 /** The turn's own subagents: a row whose parent is not in the list (it was cut) counts as the turn's own. */
 const turnOwn = (rows: ReadonlyArray<TurnChild>) => rows.filter(row => row.parent === null || !rows.some(each => each.id === row.parent))
@@ -829,9 +837,8 @@ const Model = Schema.Struct({
   stopping: Schema.Array(Schema.String),
   /** The rows whose Retry was pressed and has not answered. */
   retrying: Schema.Array(Schema.String),
-  /** A read is out: an ask meanwhile marks it `stale` and runs once it answers, instead of cancelling it. */
-  reading: Schema.Boolean,
-  stale: Schema.Boolean,
+  /** The reads the list's own buttons asked for (Stop, Retry): each one reads at once. */
+  asked: Schema.Number,
 })
 type Model = typeof Model.Type
 
@@ -1228,17 +1235,6 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
     )
 })
 
-type Step = Component.Step<Model, typeof TurnSubagentsMessage.Type, typeof IslandEvents.Type>
-
-/**
- * One read at a time: every message and run change of the thread and the poll ask for one, and `turnChildren` takes seconds on a busy
- * server, so cutting the read out for the next one (the page's invoke/cancel churn) never let one answer.
- */
-const read = ($: Step, model: Model) =>
-  model.reading ? $.set({ ...model, stale: true }) : $.set({ ...model, reading: true, stale: false }).run(LoadTurnSubagents.make())
-
-const settled = ($: Step, model: Model) => (model.stale ? read($, { ...model, reading: false }) : $.set({ ...model, reading: false }))
-
 export const TurnSubagentsNoDeps = Def.make({
   init: $ =>
     $.set({
@@ -1253,19 +1249,16 @@ export const TurnSubagentsNoDeps = Def.make({
       open: [],
       stopping: [],
       retrying: [],
-      reading: true,
-      stale: false,
-    }).run(RecallTurnSubagents.make(), LoadTurnSubagents.make()),
+      asked: 0,
+    }).run(RecallTurnSubagents.make()),
   update: {
     Loaded: ($, { threadId, runId, rows, now, docked, panel }) =>
-      settled($, placed($.model, { ...$.model, threadId, runId, rows, docked, panel, now: Math.max($.model.now, now), error: '' })),
+      $.set(placed($.model, { ...$.model, threadId, runId, rows, docked, panel, now: Math.max($.model.now, now), error: '' })),
     // A read that answered first is newer than anything recalled.
     Recalled: ($, { threadId, runId, rows, now, docked, panel }) =>
       $.model.threadId === '' ? $.set(placed($.model, { ...$.model, threadId, runId, rows, now, docked, panel })) : $,
     Missed: $ => $,
-    Failed: ($, { message }) => settled($, { ...$.model, error: message }),
-    Refresh: $ => read($, $.model),
-    Followed: ($, { rows }) => (movedOn($.model.rows, rows) ? read($, $.model) : $),
+    Failed: ($, { message }) => $.evolve({ error: message }),
     Ticked: ($, { now }) => $.evolve({ now }),
     Toggled: $ => {
       const folded = !$.model.folded
@@ -1284,14 +1277,14 @@ export const TurnSubagentsNoDeps = Def.make({
     },
     ConfirmedStop: ($, { id }) => $.run(StopTurnSubagent.make({ id })),
     Kept: ($, { id }) => $.evolve({ stopping: $.model.stopping.filter(each => each !== id) }),
-    Stopped: $ => read($, $.model),
+    Stopped: $ => $.evolve({ asked: $.model.asked + 1 }),
     StopFailed: ($, { id, message }) => $.evolve({ error: message, stopping: $.model.stopping.filter(each => each !== id) }),
     PressedRetry: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
       if (row === undefined || row.state !== 'failed' || row.retryBlockedBy !== null || $.model.retrying.includes(id)) return $
       return $.evolve({ retrying: [...$.model.retrying, id], error: '' }).run(RetryTurnSubagent.make({ id }))
     },
-    Retried: ($, { id }) => read($, { ...$.model, retrying: $.model.retrying.filter(each => each !== id) }),
+    Retried: ($, { id }) => $.evolve({ asked: $.model.asked + 1, retrying: $.model.retrying.filter(each => each !== id) }),
     RetryFailed: ($, { id, message }) => $.evolve({ error: message, retrying: $.model.retrying.filter(each => each !== id) }),
     PressedCopy: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
@@ -1321,17 +1314,10 @@ export const TurnSubagentsNoDeps = Def.make({
       return $.emit(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: row.callId } }))
     },
   },
-  subscriptions: ({ model }) => {
-    const running = model.rows.some(row => row.state === 'running')
-    return [
-      // A finished turn with nothing running gets no new subagents from the thread's messages: only its own buttons read.
-      model.threadId === '' || (!model.docked && !running) ? false : Subscription.make('thread', model.threadId, watchThread),
-      // The row above the composer names whoever works, so it also hears of a subagent woken after all had ended.
-      model.threadId !== '' && model.docked ? Subscription.make('subagents', model.threadId, followThread) : false,
-      running ? Subscription.make('tick', ticks) : false,
-      running ? Subscription.make('poll', polls) : false,
-    ]
-  },
+  subscriptions: ({ model }) => [
+    Subscription.make('rows', [model.asked] as const, () => liveRows),
+    isRunning(model.rows) ? Subscription.make('tick', ticks) : false,
+  ],
   view: (h, model) => {
     if (model.rows.length === 0 && model.error === '') return h.div.attr('data-turn-subagents', String(model.rows.length)).attr('hidden', '')
     const folded = model.folded
@@ -1378,7 +1364,6 @@ export const TurnSubagentsNoDeps = Def.make({
 export const TurnSubagents = TurnSubagentsNoDeps.pipe(
   Component.provide(
     [
-      LoadTurnSubagents.layer,
       RecallTurnSubagents.layer,
       StopTurnSubagent.layer,
       RetryTurnSubagent.layer,

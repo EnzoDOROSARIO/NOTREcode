@@ -8,6 +8,7 @@ import { messagesList } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { watchOf } from '@notrecode/web-plugin/followed-watch'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
@@ -408,12 +409,8 @@ export const workWatch = ([threadId, runId, since]: readonly [string, string, st
   const input: WorkRead = { threadId, runId, since: Number.isFinite(parsed) ? parsed : 0 }
   return Stream.unwrap(
     KernelClient.use(client => {
-      const load = readWork(client, input).pipe(Effect.map(({ items, now }) => LiveWorkMessage.WorkLoaded({ items, now })))
-      const refreshed = workChanges(client, threadId).pipe(
-        Stream.debounce(Duration.millis(300)),
-        Stream.mapEffect(() => load),
-      )
-      return Effect.succeed(Stream.concat(Stream.fromEffect(load), refreshed))
+      const read = readWork(client, input).pipe(Effect.map(({ items, now }) => LiveWorkMessage.WorkLoaded({ items, now })))
+      return Effect.succeed(LiveRead.follow({ changes: workChanges(client, threadId), read }))
     }),
   ).pipe(Stream.catchCause(() => Stream.empty))
 }

@@ -1,15 +1,21 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
+import { IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { Clock, Effect, PubSub, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { branchMapReads } from '../src/ui/branch-map.ts'
+import scenes from '../ui/scenes.ts'
 
-/** A page connection whose `runs.watch` sends what `events` holds; every other watch is off. */
-const clientOf = (events: PubSub.PubSub<Schema.Json>) =>
+const populated = scenes.scenes.find(scene => scene.id === 'branch-map-populated')?.fixtures[0]?.reply
+const map = populated?.ok === true ? populated.output : null
+
+/** A page connection whose `runs.watch` sends what `events` holds, every other watch off; `read` is told of each map read. */
+const clientOf = (events: PubSub.PubSub<Schema.Json>, read: Effect.Effect<void>) =>
   KernelClient.of({
     participant: { id: 'alice', kind: 'human' },
-    invoke: () => Effect.die('nothing is read here'),
+    invoke: operation => Effect.andThen(read, Schema.decodeUnknownEffect(operation.output)(map).pipe(Effect.orDie)),
     invokeById: () => Effect.die('nothing is read here'),
     stream: operation =>
       operation.id === 'runs.watch'
@@ -31,8 +37,18 @@ const openMap = Effect.gen(function* () {
   const events = yield* PubSub.unbounded<Schema.Json>()
   const asked: Array<number> = []
   yield* branchMapReads(null).pipe(
-    Stream.runForEach(message => Effect.sync(() => (message._tag === 'Changed' ? asked.push(message.at) : 0))),
-    Effect.provideService(KernelClient, clientOf(events)),
+    Stream.runDrain,
+    Effect.provideService(
+      KernelClient,
+      clientOf(
+        events,
+        Effect.map(Clock.currentTimeMillis, now => {
+          asked.push(now)
+        }),
+      ),
+    ),
+    Effect.provideService(IslandParams, IslandParams.of({})),
+    Effect.provide(FocusedThread.layer),
     Effect.forkScoped,
   )
   yield* pass(30)

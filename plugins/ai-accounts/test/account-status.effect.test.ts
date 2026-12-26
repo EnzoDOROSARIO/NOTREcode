@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -9,7 +10,6 @@ import {
   AccountStatusNoDeps,
   FindBar,
   FitChips,
-  LoadAccounts,
   LoadRules,
   RefreshAccounts,
   ResizeCards,
@@ -88,6 +88,9 @@ const many: ReadonlyArray<QuotaChip> = Array.from({ length: 20 }, (_, index) =>
   }),
 )
 
+/** The chips' live read, after `asked` presses and writes that asked for a fresh one. */
+const chipsRead = (asked: number) => Subscription.keyOf('accounts', [asked])
+
 /** The cards open on three accounts, every first read answered. */
 const opened = (hidden: ReadonlyArray<string> = []) =>
   Effect.map(mounted(), s =>
@@ -103,7 +106,7 @@ const opened = (hidden: ReadonlyArray<string> = []) =>
 const mounted = () =>
   Effect.map(HtmlScene.make(AccountStatusNoDeps, {}), s =>
     s
-      .resolve(LoadAccounts, loaded([chip()]))
+      .subscription(chipsRead(0), loaded([chip()]))
       // The bar's fit-to-width mount (`FitChips`) runs for the bar's whole life: acknowledged, never ended here.
       .expectMount(FitChips({}))
       // The bar the chips sit in: the cards open from its left end.
@@ -149,13 +152,13 @@ describe('the status bar account chips', () => {
       s.mounted(ResizeCards({}), { width: 620, height: 480 })
         .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true, size: { width: 620, height: 480 } } }))
         .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
-        .resolve(LoadAccounts, loaded([chip(), claude, mine]))
+        .subscription(chipsRead(1), loaded([chip(), claude, mine]))
         .expect(Locator.attr('data-part', 'account-cards'))
         .toHaveAttribute('style', /width:\s?min\(620px.*height:\s?min\(480px/)
         .keydown(Locator.attr('data-part', 'account-cards-grip'), 'ArrowRight')
         .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true, size: { width: 636, height: 480 } } }))
         .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
-        .resolve(LoadAccounts, loaded([chip(), claude, mine]))
+        .subscription(chipsRead(2), loaded([chip(), claude, mine]))
     }),
   )
 
@@ -163,33 +166,10 @@ describe('the status bar account chips', () => {
   it.effect('scene: a write to an account or to the bar settings, anywhere, reads the chips again at once', () =>
     Effect.gen(function* () {
       const s = yield* mounted()
-      assert.include(s.subscriptions, 'changes')
       s.resolve(RefreshAccounts, loaded([chip()]))
-        .subscription('changes', AccountStatusMessage.Refreshed())
-        .expectHas(LoadAccounts.make({ edits: 0 }))
-        .resolve(LoadAccounts, loaded([]))
+        .subscription(chipsRead(0), loaded([]))
         .expect(Locator.attr('data-account-chip', 'codex-default'))
         .toBeAbsent()
-    }),
-  )
-
-  // Owner 2026-12-19, :7340: accounts.list took 15 to 40 s while a quota reading moved every few seconds, and each change
-  // restarted the read, so 24 of 27 reads were cancelled before they answered.
-  it.effect('story: a change while the chips are being read waits for that answer, then reads once more', () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(AccountStatusNoDeps, {})
-      s.resolve(LoadAccounts, loaded([chip()]))
-      s.resolve(RefreshAccounts, loaded([chip()]))
-      s.resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
-      s.send(AccountStatusMessage.Refreshed())
-        .expectHas(LoadAccounts.make({ edits: 0 }))
-        .keepPending(LoadAccounts)
-      s.send(AccountStatusMessage.Refreshed())
-      s.send(AccountStatusMessage.Refreshed())
-      s.resolve(LoadAccounts, loaded([chip()]))
-      s.expectHas(LoadAccounts.make({ edits: 0 }))
-      s.resolve(LoadAccounts, loaded([chip({ working: 1 })]))
-      assert.strictEqual(s.model.chips[0]?.working, 1)
     }),
   )
 
@@ -420,7 +400,7 @@ describe('the status bar account chips', () => {
         .expect(Locator.attr('data-account-enable', 'codex-work'))
         .toHaveAttribute('aria-checked', 'false')
         .resolve(SetEnabled, AccountStatusMessage.Refreshed())
-        .resolve(LoadAccounts, loaded([chip(), claude, { ...mine, enabled: false }]))
+        .subscription(chipsRead(1), loaded([chip(), claude, { ...mine, enabled: false }]))
     }),
   )
 
@@ -449,7 +429,7 @@ describe('the status bar account chips', () => {
         .click(Locator.attr('data-account-show', 'codex-default'))
         .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true } }))
         .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
-        .resolve(LoadAccounts, loaded([chip(), claude, mine]))
+        .subscription(chipsRead(1), loaded([chip(), claude, mine]))
         .expect(Locator.attr('data-account-card', 'codex-default'))
         .toExist()
     }),
@@ -458,7 +438,7 @@ describe('the status bar account chips', () => {
   it.effect('story: a read that started before a chip menu pick keeps the pick, so the next pick saves both', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(AccountStatusNoDeps, {})
-      s.resolve(LoadAccounts, loaded([chip()]))
+      s.subscription(chipsRead(0), loaded([chip()]))
       s.resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
       const pick = (value: string) => {
         s.send(AccountStatusMessage.OpenedChipMenu({ account: 'codex-default' }))
@@ -474,8 +454,7 @@ describe('the status bar account chips', () => {
       pick('pin').expectHas(SavePrefs.make({ prefs: { order: [], pinned: ['codex-default'], hidden: [], shortNames: false } }))
       s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
       s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
-      s.resolve(LoadAccounts, loaded([chip()]))
-      s.resolve(LoadAccounts, loaded([chip()]))
+      s.subscription(chipsRead(2), loaded([chip()]))
       assert.deepStrictEqual(s.model.prefs, { order: [], pinned: ['codex-default'], hidden: [], shortNames: false })
     }),
   )
@@ -483,7 +462,7 @@ describe('the status bar account chips', () => {
   it.effect('story: a read between two saves answers with the first one, and the second choice stays', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(AccountStatusNoDeps, {})
-      s.resolve(LoadAccounts, loaded([chip()]))
+      s.subscription(chipsRead(0), loaded([chip()]))
       s.resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
       s.resolve(RefreshAccounts, loaded([chip()]))
       const pick = (value: string) => {
@@ -500,12 +479,12 @@ describe('the status bar account chips', () => {
       // The first write is stored and the chips read again while the second one still waits its turn.
       s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
       const edits = s.model.prefsEdits
-      s.resolve(LoadAccounts, AccountStatusMessage.Loaded({ chips: [chip()], now, dueAt: null, thread: '', prefs: first, edits }))
+      s.subscription(chipsRead(1), AccountStatusMessage.Loaded({ chips: [chip()], now, dueAt: null, thread: '', prefs: first, edits }))
       assert.deepStrictEqual(s.model.prefs, both)
       s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
       // Nothing waits any more: what the server stores is what the bar shows.
       const stored = { ...both, hidden: ['codex-work'] }
-      s.resolve(LoadAccounts, AccountStatusMessage.Loaded({ chips: [chip()], now, dueAt: null, thread: '', prefs: stored, edits: s.model.prefsEdits }))
+      s.subscription(chipsRead(2), AccountStatusMessage.Loaded({ chips: [chip()], now, dueAt: null, thread: '', prefs: stored, edits: s.model.prefsEdits }))
       assert.deepStrictEqual(s.model.prefs, stored)
     }),
   )
@@ -518,7 +497,7 @@ describe('the status bar account chips', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
       // The bar measured room for four chips: its `FitChips` mount ends with that count.
-      s.resolve(LoadAccounts, loaded(many))
+      s.subscription(chipsRead(0), loaded(many))
         .resolve(RefreshAccounts, loaded(many))
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
@@ -544,7 +523,7 @@ describe('the status bar account chips', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
       // The bar measured the one chip it had, then a second account is switched on.
-      s.resolve(LoadAccounts, loaded([mine]))
+      s.subscription(chipsRead(0), loaded([mine]))
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
         .mounted(FitChips, { shown: 1, of: 1 })
@@ -565,7 +544,7 @@ describe('the status bar account chips', () => {
         const signedOut = chip({ id: 'codex-out', name: 'Codex signed out', windows: [], signedOut: true })
         const unknown = chip({ id: 'codex-shot', name: 'Codex stale' })
         const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
-        s.resolve(LoadAccounts, readWithoutSetting([unknown, never, signedOut]))
+        s.subscription(chipsRead(0), readWithoutSetting([unknown, never, signedOut]))
           .resolve(RefreshAccounts, readWithoutSetting([unknown, never, signedOut]))
           .expectMount(FitChips({}))
           .mounted(FindBar, 'page-statusbar')
@@ -584,7 +563,7 @@ describe('the status bar account chips', () => {
     Effect.gen(function* () {
       const never = chip({ id: 'codex-never', name: 'Codex never read', windows: [], checkedAt: null })
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
-      s.resolve(LoadAccounts, loaded([mine, never], [], 'all'))
+      s.subscription(chipsRead(0), loaded([mine, never], [], 'all'))
         .resolve(RefreshAccounts, loaded([mine, never], [], 'all'))
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
@@ -609,7 +588,7 @@ describe('the status bar account chips', () => {
   it.effect('scene: by default (no ai-accounts.statusBarOff answer) an account turned off has no chip, yet keeps its card', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
-      s.resolve(LoadAccounts, readWithoutSetting([off, mine]))
+      s.subscription(chipsRead(0), readWithoutSetting([off, mine]))
         .resolve(RefreshAccounts, readWithoutSetting([off, mine]))
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
@@ -630,7 +609,7 @@ describe('the status bar account chips', () => {
   it.effect('scene: chips with a reading come first, then signed-out, and off accounts last, whatever the list order', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
-      s.resolve(LoadAccounts, loaded([off, out, low, mine], [], 'all'))
+      s.subscription(chipsRead(0), loaded([off, out, low, mine], [], 'all'))
         .resolve(RefreshAccounts, loaded([off, out, low, mine], [], 'all'))
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
@@ -643,7 +622,7 @@ describe('the status bar account chips', () => {
   it.effect('scene: off accounts fold into "+N" before any account with a reading', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
-      s.resolve(LoadAccounts, loaded([off, out, low, mine], [], 'all'))
+      s.subscription(chipsRead(0), loaded([off, out, low, mine], [], 'all'))
         .resolve(RefreshAccounts, loaded([off, out, low, mine], [], 'all'))
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
@@ -673,7 +652,7 @@ describe('the status bar account chips', () => {
         bar: 'all',
         off: 'show',
       })
-      s.resolve(LoadAccounts, pinned)
+      s.subscription(chipsRead(0), pinned)
         .resolve(RefreshAccounts, pinned)
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
@@ -696,7 +675,7 @@ describe('the status bar account chips', () => {
         bar: 'all',
         off: 'show',
       })
-      s.resolve(LoadAccounts, pinned)
+      s.subscription(chipsRead(0), pinned)
         .resolve(RefreshAccounts, pinned)
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')

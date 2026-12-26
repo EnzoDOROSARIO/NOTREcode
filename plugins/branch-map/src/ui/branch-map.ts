@@ -1,4 +1,4 @@
-import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import * as HtmlKeyboard from '@effect/ui/html/HtmlKeyboard'
@@ -11,6 +11,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Link } from '@notrecode/web-plugin/link'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { pageTurns } from '@notrecode/web-plugin/page-sources'
@@ -18,8 +19,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelDrawn } from '@notrecode/web-plugin/panel-drawn'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { PageVisibility } from '@notrecode/web-plugin/visibility'
-import { Clock, Duration, Effect, Layer, Match, Queue, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Match, Queue, Schema, Stream } from 'effect'
 import { type Branch, BranchMapSnapshot, branchMapRead, type BranchState, liveStates, stateRank } from '../contracts.ts'
 import { type FinderHit, type FinderLane, finderLanes, type FinderRange, finderRanges, parseQuery, search } from '../finder.ts'
 import { liveStacks } from '../model.ts'
@@ -64,12 +64,9 @@ const OffScreenCounts = Schema.Struct({ question: Schema.Number, conflict: Schem
 const Request = Schema.Struct({ kind: Schema.Literals(['none', 'focus', 'fit', 'zoomIn', 'zoomOut']), id: Schema.String, nonce: Schema.Number })
 
 export const BranchMapMessage = UiSchema.TaggedEnum({
-  Loaded: { snapshot: BranchMapSnapshot },
+  /** The map, by a read that started `at` this time. */
+  Loaded: { snapshot: BranchMapSnapshot, at: Schema.Number },
   Failed: { message: Schema.String },
-  /** The map opened and began to follow changes at this time: its opening read counts from here. */
-  Opened: { at: Schema.Number },
-  /** A thread, run, landing or notice changed somewhere: read the map again, at this time. */
-  Changed: { at: Schema.Number },
   /** The panel came on screen, or went behind a tab. */
   Drawn: { drawn: Schema.Boolean },
   ClickedRetry: {},
@@ -109,31 +106,6 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   Ignored: {},
 })
 type BranchMapMessage = typeof BranchMapMessage.Type
-
-/** `branchMap.read` for this panel's thread, else the page's focused thread, else the server's own project. */
-export class LoadBranchMap extends Command.Service<LoadBranchMap>()('branch-map/LoadBranchMap', {
-  args: {},
-  success: BranchMapMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      const params = yield* IslandParams
-      const focused = yield* FocusedThread
-
-      return () => {
-        const thread = params['threadId'] ?? focused.current()
-        return client.invoke(branchMapRead, thread === '' ? {} : { thread }).pipe(
-          Effect.match({
-            onSuccess: snapshot => BranchMapMessage.Loaded({ snapshot }),
-            onFailure: error => BranchMapMessage.Failed({ message: describeError(error) }),
-          }),
-        )
-      }
-    }),
-  )
-}
 
 const CanvasArgs = Schema.Struct({
   snapshot: Schema.NullOr(BranchMapSnapshot),
@@ -181,9 +153,9 @@ const finderKey = (input: { readonly key: string; readonly shift: boolean; reado
 const BranchMapModel = Schema.Struct({
   snapshot: Schema.NullOr(BranchMapSnapshot),
   error: Schema.String,
-  reading: Schema.Boolean,
-  stale: Schema.Boolean,
-  /** When following changes last asked for a read; null until the map has opened. */
+  /** The reads a person asked for with Retry: each one starts the map's read anew. */
+  asked: Schema.Number,
+  /** When the read behind `snapshot` started; null before the first answer and for a Retry, which waits for nothing. */
   readAt: Schema.NullOr(Schema.Number),
   drawn: Schema.Boolean,
   selected: Schema.String,
@@ -522,8 +494,6 @@ const finderResults = (model: BranchMapModel) => {
 }
 
 const fly = (model: BranchMapModel, kind: typeof Request.Type.kind, id = '') => ({ kind, id, nonce: model.request.nonce + 1 })
-
-const load = LoadBranchMap.make({})
 
 const dot = BranchMapDef.fragment((h, state: BranchState) =>
   h.span.attr('aria-hidden', 'true').class(styles.dot).style({ backgroundColor: stateColors[state] }),
@@ -948,18 +918,14 @@ const select = (model: BranchMapModel, id: string) => {
 }
 const unfolded = (model: BranchMapModel, next: { readonly parked: boolean }) => (next.parked === model.parked ? {} : { parked: 'on' as const })
 
-type Step = Component.Step<BranchMapModel, BranchMapMessage, typeof IslandEvents.Type>
-
 /**
- * One read at a time: `branchMap.read` runs jj for about a second, and a busy server's watches ask for a new one sooner,
- * so cutting the read out for the next one left the server running jj nonstop. A change during a read reads once after it.
+ * `branchMap.read` runs jj several times and takes the lock every agent of the repository shares: at least this long
+ * between two reads.
  */
-const read = ($: Step) => ($.model.reading ? $.evolve({ stale: true }) : $.evolve({ reading: true, stale: false }).run(load))
+const betweenReads = Duration.seconds(10)
 
-const settled = ($: Step) => ($.model.stale ? read($.evolve({ reading: false })) : $.evolve({ reading: false }))
-
-/** A read runs jj several times and takes the lock every agent of the repository shares: at least this long between two. */
-const betweenReads = Duration.toMillis('10 seconds')
+/** jj waits for that lock behind every other agent, so a read that is only queued must not count as lost. */
+const slowestRead = Duration.minutes(1)
 
 /** Everything that can change the map: threads, runs, the inbox and this page's turns. */
 const mapChanges = Stream.merge(
@@ -971,33 +937,32 @@ const mapChanges = Stream.merge(
 )
 
 /**
- * When a drawn map reads again: at once after a change, and never sooner than `betweenReads` after the read before it,
- * however the changes pause. Changes in between fold into the next read. A hidden browser tab asks for nothing; back in
- * view, one read catches up on what it missed. `last` is when the map last read, null for a map that just opened: its
- * opening read counts as now, and `Opened` says so.
+ * The map of this panel's thread, else the page's focused thread, else the server's own project, while it is drawn: read
+ * at once, then after changes and never sooner than `betweenReads` after the read before it. Changes in between fold into
+ * the next read. `last` is when the map last read, null for a map that just opened: one that comes back waits the rest of
+ * that time, then catches up on what it missed.
  */
-export const branchMapReads = (last: number | null): Stream.Stream<BranchMapMessage, never, KernelClient> =>
+export const branchMapReads = (last: number | null) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const opened = yield* Clock.currentTimeMillis
-      let readAt = last ?? opened
-      const reads = Stream.unwrap(
-        Effect.gen(function* () {
-          const changes = yield* Stream.merge(Stream.make(undefined), mapChanges).pipe(Stream.toQueue({ capacity: 1, strategy: 'sliding' }))
-          const next = Effect.gen(function* () {
-            yield* Queue.take(changes)
-            yield* Effect.sleep(Math.max(0, readAt + betweenReads - (yield* Clock.currentTimeMillis)))
-            yield* Queue.clear(changes)
-            readAt = yield* Clock.currentTimeMillis
+      const client = yield* KernelClient
+      const params = yield* IslandParams
+      const focused = yield* FocusedThread
+      const read = Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis
+        const thread = params['threadId'] ?? focused.current()
+        const snapshot = yield* client.invoke(branchMapRead, thread === '' ? {} : { thread })
 
-            return BranchMapMessage.Changed({ at: readAt })
-          })
+        return BranchMapMessage.Loaded({ snapshot, at })
+      })
 
-          return Stream.fromEffectRepeat(next)
-        }),
-      )
-
-      return Stream.concat(last === null ? Stream.make(BranchMapMessage.Opened({ at: opened })) : Stream.empty, PageVisibility.follow(reads))
+      return LiveRead.follow({
+        changes: mapChanges,
+        read,
+        failed: error => BranchMapMessage.Failed({ message: describeError(error) }),
+        rest: { atLeast: betweenReads, since: last },
+        answersWithin: slowestRead,
+      })
     }),
   )
 
@@ -1008,8 +973,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
     $.set({
       snapshot: null,
       error: '',
-      reading: false,
-      stale: false,
+      asked: 0,
       readAt: null,
       drawn: true,
       selected: '',
@@ -1027,15 +991,13 @@ export const BranchMapNoDeps = BranchMapDef.make({
       range: 'any',
     }).run(branchMapUrl.load(values => BranchMapMessage.ReadUrl(values))),
   update: {
-    Loaded: ($, { snapshot }) => settled($.evolve({ snapshot, error: '' })),
-    Failed: ($, { message }) => settled($.evolve({ error: message })),
-    Opened: ($, { at }) => $.evolve({ readAt: at }),
-    Changed: ($, { at }) => read($.evolve({ readAt: at })),
+    Loaded: ($, { snapshot, at }) => $.evolve({ snapshot, readAt: at, error: '' }),
+    Failed: ($, { message }) => $.evolve({ error: message }),
     Drawn: ($, { drawn }) => $.evolve({ drawn }),
-    ClickedRetry: $ => read($.evolve({ error: '' })),
+    ClickedRetry: $ => $.evolve({ error: '', readAt: null, asked: $.model.asked + 1 }),
     // The map's own state rides in the URL (a pan saves `view`), and none of it changes what `branchMap.read` answers.
-    ReadUrl: ($, values) => {
-      const next = $.evolve({
+    ReadUrl: ($, values) =>
+      $.evolve({
         selected: values.branch,
         search: values.search,
         lane: laneOf(values.lane),
@@ -1043,9 +1005,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
         view: values.view,
         parked: values.parked === 'on',
         finder: values.search !== '' || $.model.finder,
-      })
-      return $.model.snapshot === null ? read(next) : next
-    },
+      }),
     Selected: ($, { id }) => $.evolve({ selected: id }).run(branchMapUrl.save({ branch: id })),
     Zoomed: ($, { percent }) => $.evolve({ zoom: percent }),
     Moved: ($, { view }) => $.evolve({ view }).run(branchMapUrl.save({ view }, 'replace')),
@@ -1090,7 +1050,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
   subscriptions: ({ model }) => [
     Subscription.make('branchMapUrl', branchMapUrl.changes.pipe(Stream.map(values => BranchMapMessage.ReadUrl(values)))),
     // Live while on screen: back from behind a tab it starts anew from the last read's time and catches up.
-    model.drawn && Subscription.make('branchMapChanges', 'drawn', () => branchMapReads(model.readAt)),
+    model.drawn && Subscription.make('branchMap', [model.asked] as const, () => branchMapReads(model.readAt)),
   ],
   view: (h, model) => {
     const branches = branchesOf(model)
@@ -1165,6 +1125,6 @@ export const BranchMapNoDeps = BranchMapDef.make({
   },
 })
 
-export const BranchMap = BranchMapNoDeps.pipe(Component.provide([LoadBranchMap.layer.pipe(Layer.provide(FocusedThread.layer))], { local: true }))
+export const BranchMap = BranchMapNoDeps.pipe(Component.provide([FocusedThread.layer], { local: true }))
 
 export default { component: BranchMap, events: IslandEvents } satisfies IslandModule

@@ -13,7 +13,6 @@ import { SubagentLabels } from '../src/ui/subagent-labels.ts'
 import turnSubagentsIsland, {
   AskStopTurnSubagent,
   CopyFailure,
-  LoadTurnSubagents,
   RecallTurnSubagents,
   RetryTurnSubagent,
   StopTurnSubagent,
@@ -77,6 +76,9 @@ const cli: TurnChild = {
   callId: 'toolu_1',
 }
 
+/** The list's live read, after `asked` presses that asked for a fresh one. */
+const rowsRead = (asked: number) => Subscription.keyOf('rows', [asked])
+
 const row = (id: string) => Locator.attr('data-turn-subagent', id)
 const part = (id: string, value: string) => Locator.inside(row(id), Locator.attr('data-part', value))
 
@@ -87,10 +89,7 @@ const loaded = (rows: ReadonlyArray<TurnChild>) =>
     const s = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
     s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, TurnSubagentsMessage.Missed())
 
-    s.expectHas(LoadTurnSubagents.make()).resolve(
-      LoadTurnSubagents,
-      TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows, now: 66_000, docked: false, panel: 'p1' }),
-    )
+    s.subscription(rowsRead(0), TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows, now: 66_000, docked: false, panel: 'p1' }))
     return s
   })
 
@@ -108,14 +107,11 @@ const docked = (input: { readonly threadId: string; readonly rows: ReadonlyArray
         panel: input.panel ?? 'p1',
       })
     s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, TurnSubagentsMessage.Missed())
-    s.expectHas(LoadTurnSubagents.make()).resolve(LoadTurnSubagents, loadedWith(input.rows))
-
-    // The thread's own signal asks for a read whether or not one is working; the poll runs only while one is.
-    const changed = `thread:${JSON.stringify(input.threadId)}`
+    s.subscription(rowsRead(0), loadedWith(input.rows))
 
     return {
       s,
-      reads: (rows: ReadonlyArray<TurnChild>) => s.subscription(changed, TurnSubagentsMessage.Refresh()).resolve(LoadTurnSubagents, loadedWith(rows)),
+      reads: (rows: ReadonlyArray<TurnChild>) => s.subscription(rowsRead(0), loadedWith(rows)),
     }
   })
 
@@ -218,7 +214,7 @@ describe('the subagents under a turn', () => {
       // Every row shows whether it is open: a chevron that points down (opens here), turned up by its aria-expanded, never
       // a right arrow (that one would promise a page).
       for (const id of ['run-a', 'run-b', 'toolu_1']) s.expect(part(id, 'chevron')).toHaveAttribute('class', new RegExp(iconMasks.chevronDown, 'u'))
-      assert.includeMembers([...s.subscriptions], ['tick', 'poll'])
+      assert.include([...s.subscriptions], 'tick')
       s.subscription('tick', TurnSubagentsMessage.Ticked({ now: 70_000 }))
       s.expect(part('toolu_1', 'duration')).toHaveText('1m 09s')
     }),
@@ -375,7 +371,7 @@ describe('the subagents under a turn', () => {
       s.expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'detail'))).toBeAbsent()
       // It reported: the next read settles the steps and shows its answer under them.
       s.subscription(
-        'poll',
+        rowsRead(0),
         TurnSubagentsMessage.Loaded({
           threadId: 'parent',
           runId: 'turn-1',
@@ -458,8 +454,8 @@ describe('the subagents under a turn', () => {
       s.expect(Locator.inside(body('run-c'), Locator.attr('data-part', 'stop'))).toHaveAttribute('disabled')
       s.resolve(AskStopTurnSubagent, TurnSubagentsMessage.ConfirmedStop({ id: 'run-c' }))
       s.expectHas(StopTurnSubagent.make({ id: 'run-c' })).resolve(StopTurnSubagent, TurnSubagentsMessage.Stopped())
-      s.expectHas(LoadTurnSubagents.make()).resolve(
-        LoadTurnSubagents,
+      s.subscription(
+        rowsRead(1),
         TurnSubagentsMessage.Loaded({
           threadId: 'parent',
           runId: 'turn-1',
@@ -473,27 +469,16 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  // Owner 2026-12-17: the page's socket showed delegation.turnChildren invoked and cancelled over and over: each of the
-  // thread's messages and the 3 s poll cut the read still out (seconds on a busy server) for a new one.
-  it.effect('a refresh while a read is out waits for it and reads once more, never cutting it; an ended, settled turn stops watching', () =>
+  it.effect('an ended, settled turn stops ticking and is not read again', () =>
     Effect.gen(function* () {
       const s = yield* loaded([delegated, cli])
-      s.subscription('poll', TurnSubagentsMessage.Refresh())
-      s.expectHas(LoadTurnSubagents.make())
-      s.subscription(Subscription.keyOf('thread', 'parent'), TurnSubagentsMessage.Refresh())
-      s.subscription('poll', TurnSubagentsMessage.Refresh())
-      assert.strictEqual(s.pending.length, 1, 'one read out, the asks meanwhile wait for it')
-      assert.deepStrictEqual([...s.interrupted], [])
-      s.resolve(
-        LoadTurnSubagents,
-        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated, cli], now: 67_000, docked: false, panel: 'p1' }),
-      )
-      s.expectHas(LoadTurnSubagents.make()).resolve(
-        LoadTurnSubagents,
+      assert.deepStrictEqual([...s.subscriptions].sort(), [rowsRead(0), 'tick'].sort())
+      s.subscription(
+        rowsRead(0),
         TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated], now: 68_000, docked: false, panel: 'p1' }),
       )
+      assert.notInclude([...s.subscriptions], 'tick')
       assert.strictEqual(s.pending.length, 0)
-      assert.deepStrictEqual([...s.subscriptions], [])
     }),
   )
 
@@ -533,8 +518,8 @@ describe('the subagents under a turn', () => {
       s.expectHas(RetryTurnSubagent.make({ id: 'run-b' }))
       s.expect(Locator.inside(body('run-b'), Locator.attr('data-part', 'retry'))).toHaveText('Retrying…')
       s.resolve(RetryTurnSubagent, TurnSubagentsMessage.Retried({ id: 'run-b' }))
-      s.expectHas(LoadTurnSubagents.make()).resolve(
-        LoadTurnSubagents,
+      s.subscription(
+        rowsRead(1),
         TurnSubagentsMessage.Loaded({
           threadId: 'parent',
           runId: 'turn-1',
@@ -669,12 +654,10 @@ describe('the subagents under a turn', () => {
       live.s.click(head)
       const footer = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
       footer.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, TurnSubagentsMessage.Missed())
-      footer
-        .expectHas(LoadTurnSubagents.make())
-        .resolve(
-          LoadTurnSubagents,
-          TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [done('a')], now: 66_000, docked: false, panel: 'p1' }),
-        )
+      footer.subscription(
+        rowsRead(0),
+        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [done('a')], now: 66_000, docked: false, panel: 'p1' }),
+      )
       footer.expect(head).toHaveAttribute('aria-expanded', 'false')
       live.s.expect(head).toHaveAttribute('aria-expanded', 'true')
     }),
@@ -708,23 +691,6 @@ describe('the subagents under a turn', () => {
 
   // A delegation's row takes its child's newest run as its id, so the id a person opened is gone after a wake.
   const awake = (id: string): TurnChild => ({ ...delegated, id, startedAt: 10_000, state: 'running', result: null, detail: null, finishedAt: null })
-
-  it.effect('a subagent woken after all had succeeded is read again', () =>
-    Effect.gen(function* () {
-      const threadId = 'woken-late'
-      const { s } = yield* docked({ threadId, rows: [delegated] })
-      const follows = Subscription.keyOf('subagents', threadId)
-      s.subscription(follows, TurnSubagentsMessage.Followed({ rows: [delegated, crashed] }))
-      assert.strictEqual(s.pending.length, 0, 'the same states, and a settled one of an earlier turn, ask for no read')
-      s.subscription(follows, TurnSubagentsMessage.Followed({ rows: [awake('run-a2')] })).resolve(
-        LoadTurnSubagents,
-        TurnSubagentsMessage.Loaded({ threadId, runId: '', rows: [awake('run-a2')], now: 66_000, docked: true, panel: 'p1' }),
-      )
-      s.expect(head).toHaveAttribute('aria-label', '1 subagent · 1 running')
-      s.subscription(follows, TurnSubagentsMessage.Followed({ rows: [awake('run-a2')] }))
-      assert.strictEqual(s.pending.length, 0, 'its own read, handed back by the source, asks for nothing')
-    }),
-  )
 
   it.effect('an opened row stays open when its subagent is woken, and closes on a press', () =>
     Effect.gen(function* () {
@@ -883,12 +849,12 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  it.effect('a finished turn that started none draws nothing, listens to nothing and does not poll', () =>
+  it.effect('a finished turn that started none draws nothing and does not tick', () =>
     Effect.gen(function* () {
       const s = yield* loaded([])
       s.expect(Locator.attr('data-turn-subagents', '0')).toHaveAttribute('hidden', '')
       s.expect(Locator.attr('data-part', 'summary')).toBeAbsent()
-      assert.deepStrictEqual([...s.subscriptions], [])
+      assert.deepStrictEqual([...s.subscriptions], [rowsRead(0)])
     }),
   )
 })

@@ -1,5 +1,5 @@
 import { settled } from '@notrecode/runtime-contracts/settled'
-import { Duration, Effect, Queue, Ref, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Queue, Ref, Schema, Stream } from 'effect'
 import { PageVisibility } from './visibility.ts'
 
 /** A read the server never answered: it counts as failed, so the reads after it still run. */
@@ -8,7 +8,7 @@ class ReadTimedOut extends Schema.TaggedError<ReadTimedOut>()('ReadTimedOut', {
   hint: Schema.String,
 }) {}
 
-/** A read that takes longer than this has lost its answer: the slowest page reads take a few seconds. */
+/** A read that takes longer than this has lost its answer, unless its view says `answersWithin`: most page reads take a few seconds. */
 const longestRead = Duration.seconds(15)
 
 /** How long the first read waits for the word of a watch that opens with one: a watch that says nothing must not hide the view. */
@@ -29,6 +29,11 @@ const longestWord = Duration.seconds(2)
  * `alreadyRead`: the view holds an answer when it starts to follow (a folder just listed), so the first read is the one for
  * the first change. A tab that comes back from hidden still reads at once: what changed meanwhile was not heard.
  *
+ * `rest`: a costly read starts at least `atLeast` after the start of the one before it, however the changes pause. `since`
+ * is when the view last read (null: never), so a panel that comes back within that time waits it out too, as a tab does.
+ *
+ * `answersWithin`: how long a read known to be slow may take before it counts as failed.
+ *
  * A failed read becomes `failed`'s message, or none: the view keeps what it shows, and the next change reads again.
  */
 const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
@@ -37,16 +42,19 @@ const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
   readonly failed?: (error: E | E2 | ReadTimedOut) => F
   readonly opensWithWord?: boolean
   readonly alreadyRead?: boolean
+  readonly rest?: { readonly atLeast: Duration.Input; readonly since: number | null }
+  readonly answersWithin?: Duration.Input
 }): Stream.Stream<A | F, never, R | R2> => {
-  const { failed } = options
+  const { failed, rest } = options
+  const within = options.answersWithin === undefined ? longestRead : Duration.fromInputUnsafe(options.answersWithin)
   const answersTo = (error: E | E2 | ReadTimedOut): ReadonlyArray<F> => (failed === undefined ? [] : [failed(error)])
   const answers = options.read.pipe(
     Effect.timeoutOrElse({
-      duration: longestRead,
+      duration: within,
       orElse: () =>
         Effect.fail(
           new ReadTimedOut({
-            message: `the server did not answer within ${Duration.toSeconds(longestRead)} seconds`,
+            message: `the server did not answer within ${Duration.toSeconds(within)} seconds`,
             hint: 'try again in a moment',
           }),
         ),
@@ -54,20 +62,32 @@ const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
     Effect.match({ onSuccess: (answer): ReadonlyArray<A | F> => [answer], onFailure: answersTo }),
   )
 
-  const follow = (held: Ref.Ref<boolean>) =>
+  const follow = ({ held, readAt }: { readonly held: Ref.Ref<boolean>; readonly readAt: Ref.Ref<number | null> }) =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Followed before the first read starts, so a change during that read is not missed.
         const changed = yield* Stream.toQueue(options.changes, { capacity: 1, strategy: 'sliding' })
         // A watch that failed or ended says no word: the read goes out at once, and `again` tells the failure.
         if (options.opensWithWord === true) yield* Queue.take(changed).pipe(Effect.timeoutOption(longestWord), Effect.ignore)
-        const again = Stream.fromQueue(changed).pipe(settled({ quiet: '150 millis', atMost: '2 seconds' }))
+        const rested = Effect.gen(function* () {
+          const last = yield* Ref.get(readAt)
+          if (rest === undefined || last === null) return
+          yield* Effect.sleep(Math.max(0, last + Duration.toMillis(rest.atLeast) - (yield* Clock.currentTimeMillis)))
+        })
+        const again = Stream.fromQueue(changed).pipe(settled({ quiet: '150 millis', atMost: '2 seconds', hold: rested }))
+        // What changed while the first read waited is in its answer. A failed watch keeps its failure for `again`.
+        const opening = rested.pipe(Effect.andThen(Queue.clear(changed)), Effect.ignore)
 
         // Only the start holds an answer: a later follow is a tab that came back.
-        const first = (yield* Ref.getAndSet(held, false)) ? Stream.empty : Stream.succeed<unknown>(undefined)
+        const first = (yield* Ref.getAndSet(held, false)) ? Stream.empty : Stream.fromEffect<unknown, never, never>(opening)
 
         return Stream.concat(first, again).pipe(
-          Stream.mapEffect(() => answers),
+          Stream.mapEffect(() =>
+            Clock.currentTimeMillis.pipe(
+              Effect.flatMap(now => Ref.set(readAt, now)),
+              Effect.andThen(answers),
+            ),
+          ),
           Stream.catch(error => Stream.succeed(answersTo(error))),
           Stream.flattenIterable,
         )
@@ -77,8 +97,8 @@ const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
   return Stream.unwrap(
     // A view that starts in a hidden tab hears nothing until it is shown, so it reads then.
     Effect.sync(() => options.alreadyRead === true && PageVisibility.now()).pipe(
-      Effect.flatMap(Ref.make),
-      Effect.map(held => PageVisibility.follow(follow(held))),
+      Effect.flatMap(held => Effect.all({ held: Ref.make(held), readAt: Ref.make(rest?.since ?? null) })),
+      Effect.map(state => PageVisibility.follow(follow(state))),
     ),
   )
 }

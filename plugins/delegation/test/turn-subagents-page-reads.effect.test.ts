@@ -3,9 +3,11 @@ import { Component } from '@effect/ui'
 import { BrowserHost } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandParams } from '@notrecode/web-plugin'
+import { PageTime } from '@notrecode/kernel-test/page-time'
 import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import type { TurnChild } from '../src/contracts.ts'
+import { ThreadSubagentsSource } from '../src/ui/thread-subagents-source.ts'
 import { TurnSubagents } from '../src/ui/turn-subagents.ts'
 
 const child = (runId: string): TurnChild => ({
@@ -103,6 +105,56 @@ describe("a page of turns' subagents", () => {
         [...element.querySelectorAll('[data-turn-subagents-run]')].map(list => list.getAttribute('data-turn-subagents')),
         runs.map(() => '1'),
       )
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('the subagents above the composer', () => {
+  // A message or a wake starts a subagent's new turn on its own thread: the coordinator's messages and runs never tell.
+  it.effect('are read again, once, when the shared source names one the list does not draw working, and not for one it does', () =>
+    Effect.gen(function* () {
+      const working = (runId: string): TurnChild => ({ ...child(runId), state: 'running', finishedAt: null, result: null })
+      const held = { rows: [working('a')], reads: 0 }
+      const none = { rows: [], count: 0, running: 0, waiting: 0, finished: 0, runningText: '', finishedText: '' }
+      const client = KernelClient.of({
+        ...recording([]),
+        invoke: operation =>
+          Effect.suspend(() => {
+            if (operation.id === 'delegation.running') {
+              held.reads += 1
+              return Schema.decodeUnknownEffect(operation.output)([{ threadId: 'woken', runId: 'r', children: held.rows }]).pipe(Effect.orDie)
+            }
+            if (operation.id === 'delegation.threadSubagents') return Schema.decodeUnknownEffect(operation.output)(none).pipe(Effect.orDie)
+            return Effect.never
+          }),
+        invokeById: () => Effect.never,
+        stream: () => Stream.never,
+      })
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      const list = TurnSubagents.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of({ threadId: 'woken', panel: 'p1' }))]))
+      yield* BrowserHost.mountEffect(list, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, client), PageTime.mounted)
+      yield* PageTime.pass(1_000)
+      const drawn = () => element.querySelector('[data-turn-subagents]')?.getAttribute('data-turn-subagents')
+      assert.deepStrictEqual([drawn(), held.reads], ['1', 1], 'one read as it opens')
+
+      const told = (rows: ReadonlyArray<TurnChild>) =>
+        ThreadSubagentsSource.publish('woken', {
+          ...none,
+          rows: rows.map(row => ({ ...row, openKind: 'thread', openThreadId: row.threadId ?? '', mark: 'running', modelName: null, since: 1_000 })),
+          count: rows.length,
+          running: rows.length,
+        })
+      yield* told([working('a')])
+      yield* PageTime.pass(2_000)
+      assert.strictEqual(held.reads, 1, 'it draws that one working already')
+
+      held.rows = [working('a'), working('b')]
+      yield* told(held.rows)
+      yield* PageTime.pass(2_000)
+      assert.deepStrictEqual([drawn(), held.reads], ['2', 2], 'the woken one is drawn after one more read')
     }).pipe(Effect.scoped),
   )
 })

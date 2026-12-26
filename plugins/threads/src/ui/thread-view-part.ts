@@ -53,6 +53,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { describeError, explainError } from '@notrecode/web-plugin/errors'
 import { Format } from '@notrecode/web-plugin/format'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Connection, KernelClient } from '@notrecode/web-plugin/client'
@@ -298,8 +299,6 @@ class OpenThreadFacts {
             Effect.map(answer => answer.facts[0]),
             Effect.tap(facts => (typeof facts?.parent === 'string' ? Deferred.succeed(parentKnown, facts.parent) : Effect.void)),
             Effect.map(facts => OpenThreadFacts.messagesOf(threadId, facts)),
-            // A failed read skips only this update: the next change reads again.
-            Effect.orElseSucceed((): ReadonlyArray<ThreadViewMessage> => []),
           )
           const lifecycle = client.stream(runsWatch, { threadId, fromNow: true }).pipe(
             Stream.filter(entry => entry.event._tag === 'Lifecycle'),
@@ -318,13 +317,10 @@ class OpenThreadFacts {
           const changes = Stream.mergeAll(
             [OpenThreadFacts.quietly(lifecycle), OpenThreadFacts.quietly(Connection.returns(client)), OpenThreadFacts.quietly(family)],
             { concurrency: 'unbounded' },
-          ).pipe(
-            Stream.debounce(Duration.millis(150)),
-            Stream.mapEffect(() => read),
           )
 
-          // Subscribe to runs.watch beside the first read, never after it: a job that ends while the read is out still fires.
-          return Stream.merge(Stream.fromEffect(read), changes).pipe(Stream.flatMap(Stream.fromIterable))
+          // A failed read skips only this update: the next change reads again.
+          return LiveRead.follow({ changes, read }).pipe(Stream.flattenIterable)
         }),
       ),
     )

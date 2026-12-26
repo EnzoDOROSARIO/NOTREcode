@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { Combobox, ComboboxEvents, Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
@@ -9,7 +10,7 @@ import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { Effect, Schema } from 'effect'
 import { BranchMapSnapshot } from '../src/contracts.ts'
 import { branchMapPanel } from '../src/ui-metadata.ts'
-import Island, { BranchMap, BranchMapCanvas, branchMapDrawn, BranchMapMessage, BranchMapNoDeps, branchMapUrl, LoadBranchMap } from '../src/ui/branch-map.ts'
+import Island, { BranchMap, BranchMapCanvas, branchMapDrawn, BranchMapMessage, BranchMapNoDeps, branchMapUrl } from '../src/ui/branch-map.ts'
 import scenes from '../ui/scenes.ts'
 
 /**
@@ -33,7 +34,12 @@ const fresh = (url: Partial<typeof branchMapUrl.defaults> = {}) =>
 const populated = scenes.scenes.find(scene => scene.id === 'branch-map-populated')?.fixtures[0]?.reply
 const morning = Schema.decodeUnknownSync(BranchMapSnapshot)(populated?.ok === true ? populated.output : null)
 
-const loaded = BranchMapMessage.Loaded({ snapshot: morning })
+const readAt = 10_000
+
+/** The map's live read, after `asked` presses that asked for a fresh one. */
+const mapRead = (asked: number) => Subscription.keyOf('branchMap', [asked])
+
+const loaded = BranchMapMessage.Loaded({ snapshot: morning, at: readAt })
 
 /** The finder's combobox item for the revision whose change id starts nvklm, on branch nv. */
 const nvklm = `Revision:nv:${morning.branches.find(branch => branch.id === 'nv')?.revisions.find(revision => revision.changeId.startsWith('nvklm'))?.changeId ?? ''}`
@@ -56,7 +62,7 @@ describe('the Branch map panel', () => {
   it.effect('scene: the bar is the counts, Find, the zoom group and ⋯; the menu holds only keys and Refresh', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .expect(HtmlLocator.role('heading', { name: 'Branch map' }))
         .toBeAbsent()
         .expect(HtmlLocator.role('group', { name: 'Zoom' }))
@@ -68,14 +74,14 @@ describe('the Branch map panel', () => {
         .expect(Locator.attr('data-branch-map-legend'))
         .toExist()
         .childEmit(Menu, more, picked('refresh'))
-        .resolve(LoadBranchMap, loaded)
+        .subscription(mapRead(1), loaded)
     }),
   )
 
   it.effect('scene: the counts say what waits on the person, and a count narrows the map to its state', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .expect(Locator.attr('data-branch-count', 'question'))
         .toHaveText(/1/)
         .expect(Locator.attr('data-branch-count', 'conflict'))
@@ -95,7 +101,7 @@ describe('the Branch map panel', () => {
   it.effect('scene: a count names the part of its state the map leaves off screen, and a hand-moved view is kept in the address', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .expect(Locator.attr('data-branch-count-off', 'conflict'))
         .toBeAbsent()
         .mounted(BranchMapCanvas, { _tag: 'OffScreen', counts: { question: 0, conflict: 1, landing: 0, working: 2 } })
@@ -115,7 +121,7 @@ describe('the Branch map panel', () => {
   it.effect('scene: idle and landed branches fold into one parked count, and the count unfolds them into the panel URL state', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .expect(Locator.attr('data-branch-map-parked'))
         .toHaveText(/5\s*parked/)
         .expect(Locator.attr('data-branch-map-parked'))
@@ -131,7 +137,7 @@ describe('the Branch map panel', () => {
   it.effect('scene: opening a parked branch from a stack row unfolds the parked branches so the map can fly there', () =>
     Effect.gen(function* () {
       const s = yield* fresh({ branch: 'mr' })
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .click(Locator.attr('data-branch-map-stack', 'mt'))
         .expectExact(branchMapUrl.writing.make({ texts: { branch: 'mt', parked: 'on' }, mode: 'replace' }))
         .resolve(branchMapUrl.writing, undefined)
@@ -144,7 +150,7 @@ describe('the Branch map panel', () => {
     Effect.gen(function* () {
       const s = yield* fresh()
       const quiet = morning.branches.filter(branch => branch.state === 'idle' || branch.state === 'landed').map(branch => ({ ...branch, parent: null }))
-      s.resolve(LoadBranchMap, BranchMapMessage.Loaded({ snapshot: { ...morning, branches: quiet } }))
+      s.subscription(mapRead(0), BranchMapMessage.Loaded({ snapshot: { ...morning, branches: quiet }, at: readAt }))
         .expect(Locator.attr('data-branch-map-quiet'))
         .toHaveText(/Show 5 parked/)
         .click(HtmlLocator.role('button', { name: 'Show 5 parked' }))
@@ -157,7 +163,7 @@ describe('the Branch map panel', () => {
   it.effect('scene: a picked branch opens its details — state, question, stack and revisions — and Open thread opens its thread', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'kq' })
         .resolve(branchMapUrl.writing, undefined)
         .expect(Locator.attr('data-branch-map-drawer', 'kq'))
@@ -189,7 +195,7 @@ describe('the Branch map panel', () => {
       yield* Effect.addFinalizer(() => Effect.sync(() => pageMenuItems.provide(() => [])))
       const tip = morning.branches.find(branch => branch.id === 'kq')?.revisions[0]?.commitId ?? ''
       const s = yield* fresh()
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'kq' })
         .resolve(branchMapUrl.writing, undefined)
         .expect(Locator.attr('data-branch-map-entry', 'plugin:code-viewer/open-range'))
@@ -207,7 +213,7 @@ describe('the Branch map panel', () => {
   it.effect('scene: the drawer names the thread on its own line, so Open thread stays one short button at any width', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'kq' })
         .resolve(branchMapUrl.writing, undefined)
         .expect(Locator.attr('data-branch-map-thread'))
@@ -222,7 +228,7 @@ describe('the Branch map panel', () => {
   it.effect('scene: the drawer lists the whole stack, and a row of it opens that branch and flies the map there', () =>
     Effect.gen(function* () {
       const s = yield* fresh({ branch: 'mu' })
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .expect(Locator.attr('data-branch-map-stack'))
         .toHaveCount(4)
         .expect(Locator.attr('data-branch-map-stack', 'mu'))
@@ -239,7 +245,7 @@ describe('the Branch map panel', () => {
   it.effect('scene: ⌘K finds a revision by change id, the arrows fly the map to each hit, and Enter opens its branch', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .click(Locator.attr('data-branch-map-find'))
         .resolve(HtmlCommand.Focus, { found: true })
         .expect(Locator.attr('data-branch-map-finder'))
@@ -265,7 +271,7 @@ describe('the Branch map panel', () => {
   it.effect('scene: the finder narrows to a lane and reads after: out of the query', () =>
     Effect.gen(function* () {
       const s = yield* fresh({ search: 'after:2d' })
-      s.resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
         .expect(Locator.attr('data-branch-map-inline'))
         .toHaveText('after:2d')
         .expect(Locator.attr('data-branch-map-hit'))
@@ -280,15 +286,16 @@ describe('the Branch map panel', () => {
   it.effect('scene: a read that fails says why and offers Retry; a source that did not answer is named unknown', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBranchMap, BranchMapMessage.Failed({ message: 'BranchMapUnavailable: /site is a git repository' }))
+      s.subscription(mapRead(0), BranchMapMessage.Failed({ message: 'BranchMapUnavailable: /site is a git repository' }))
         .expect(Locator.attr('id', 'branch-map-error'))
         .toHaveText(/git repository/)
       const partial = yield* fresh()
       partial
-        .resolve(
-          LoadBranchMap,
+        .subscription(
+          mapRead(0),
           BranchMapMessage.Loaded({
             snapshot: { ...morning, sources: [...morning.sources.slice(0, 1), { source: 'runs', state: 'unavailable', message: 'runs.list did not answer.' }] },
+            at: readAt,
           }),
         )
         .expect(Locator.attr('data-branch-map-unknown', 'runs'))
@@ -296,25 +303,22 @@ describe('the Branch map panel', () => {
     }),
   )
 
-  it.effect('reads one map at a time: changes during a read ask for one more, and a moved view reads none', () =>
+  it.effect('a moved view reads no map', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.subscription('branchMapChanges:"drawn"', BranchMapMessage.Changed({ at: 10_000 }))
-      s.subscription('branchMapChanges:"drawn"', BranchMapMessage.Changed({ at: 20_000 }))
-      assert.strictEqual(s.pending.length, 1, 'the first read stays out; the changes wait for it')
-      assert.deepStrictEqual([...s.interrupted], [])
-      s.resolve(LoadBranchMap, loaded)
-      s.expectHas(LoadBranchMap.make({})).resolve(LoadBranchMap, loaded)
+      s.subscription(mapRead(0), loaded)
+      const reads = [...s.subscriptions]
       s.subscription('branchMapUrl', BranchMapMessage.ReadUrl({ ...branchMapUrl.defaults, view: '1,2,3' }))
       assert.strictEqual(s.pending.length, 0)
+      assert.deepStrictEqual([...s.subscriptions], reads)
     }),
   )
 
   it.effect('follows changes only while the panel is on screen', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      const following = 'branchMapChanges:"drawn"'
-      s.resolve(LoadBranchMap, loaded)
+      const following = mapRead(0)
+      s.subscription(mapRead(0), loaded)
       assert.include(s.subscriptions, following)
       s.mounted(branchMapDrawn, false)
       assert.notInclude(s.subscriptions, following)
@@ -326,7 +330,7 @@ describe('the Branch map panel', () => {
   it.effect('scene: an empty repository says how a branch gets onto the map', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBranchMap, BranchMapMessage.Loaded({ snapshot: { ...morning, branches: [] } }))
+      s.subscription(mapRead(0), BranchMapMessage.Loaded({ snapshot: { ...morning, branches: [] }, at: readAt }))
         .expect(Locator.attr('data-branch-map-empty'))
         .toHaveText(/No branches off main/)
     }),
@@ -337,8 +341,8 @@ describe('the Branch map panel', () => {
     Effect.gen(function* () {
       const first = yield* fresh()
       const second = yield* fresh()
-      first.resolve(LoadBranchMap, loaded)
-      second.resolve(LoadBranchMap, loaded)
+      first.subscription(mapRead(0), loaded)
+      second.subscription(mapRead(0), loaded)
       first.mounted(BranchMapCanvas, { _tag: 'Selected', id: 'nv' }).resolve(branchMapUrl.writing, undefined)
       first.expect(Locator.attr('data-branch-map-drawer', 'nv')).toExist()
       second.expect(Locator.attr('data-branch-map-drawer')).toBeAbsent()

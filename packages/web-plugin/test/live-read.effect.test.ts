@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Effect, PubSub, Stream } from 'effect'
+import { Clock, type Duration, Effect, PubSub, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { LiveRead } from '../src/live-read.ts'
 
@@ -15,6 +15,8 @@ const followed = (options: {
   readonly fails?: (read: number) => boolean
   readonly opensWithWord?: boolean
   readonly alreadyRead?: boolean
+  readonly rest?: { readonly atLeast: Duration.Input; readonly since: number | null }
+  readonly answersWithin?: Duration.Input
 }) =>
   Effect.gen(function* () {
     // As the server's stream: a change nobody follows is gone.
@@ -36,6 +38,8 @@ const followed = (options: {
       alreadyRead: options.alreadyRead ?? false,
       changes: Stream.fromPubSub(changes),
       read,
+      ...(options.rest === undefined ? {} : { rest: options.rest }),
+      ...(options.answersWithin === undefined ? {} : { answersWithin: options.answersWithin }),
       failed: error => `failed: ${typeof error === 'string' ? error : error._tag}`,
     }).pipe(
       Stream.runForEach(message => Effect.sync(() => shown.push(message))),
@@ -178,6 +182,66 @@ describe('LiveRead.follow', () => {
       yield* turn('visible')
       yield* TestClock.adjust('3 seconds')
       assert.deepStrictEqual(state.shown, ['1'])
+    }),
+  )
+
+  it.effect('a costly read rests between two starts, however the changes pause, and still shows the last change', () =>
+    Effect.gen(function* () {
+      const { state, change } = yield* followed({ takes: () => 1000, rest: { atLeast: '10 seconds', since: null } })
+      yield* Effect.repeat(Effect.andThen(change, TestClock.adjust('1 second')), { times: 24 })
+      yield* TestClock.adjust('1 minute')
+      const [first = -1, ...later] = state.starts
+      assert.strictEqual(first, 0, 'the first read waits for nothing')
+      const gaps = later.map((start, index) => start - (state.starts[index] ?? 0))
+      assert.isTrue(
+        gaps.every(gap => gap >= 10_000),
+        `between two starts: ${gaps.join(', ')}`,
+      )
+      assert.strictEqual(state.starts.length, 4)
+      assert.strictEqual(state.shown.at(-1), '25')
+    }),
+  )
+
+  it.effect('a view that read 4 s ago waits the rest out, then reads once for all that changed', () =>
+    Effect.gen(function* () {
+      yield* TestClock.adjust('4 seconds')
+      const { state, change } = yield* followed({ takes: () => 100, rest: { atLeast: '10 seconds', since: 0 } })
+      yield* change
+      yield* TestClock.adjust('5 seconds')
+      assert.deepStrictEqual(state.starts, [])
+      yield* change
+      yield* TestClock.adjust('30 seconds')
+      assert.deepStrictEqual([state.starts, state.shown], [[10_000], ['2']])
+    }),
+  )
+
+  it.effect('a tab shown again rests as well', () =>
+    Effect.gen(function* () {
+      const turn = yield* tab
+      const { state, change } = yield* followed({ takes: () => 100, rest: { atLeast: '10 seconds', since: null } })
+      yield* TestClock.adjust('1 second')
+      yield* turn('hidden')
+      yield* change
+      yield* turn('visible')
+      yield* TestClock.adjust('30 seconds')
+      assert.deepStrictEqual(
+        [state.starts, state.shown],
+        [
+          [0, 10_000],
+          ['0', '1'],
+        ],
+      )
+    }),
+  )
+
+  it.effect('a read known to be slow is shown when it takes longer than most, and is lost past its own limit', () =>
+    Effect.gen(function* () {
+      const slow = yield* followed({ takes: () => 40_000, answersWithin: '1 minute' })
+      yield* TestClock.adjust('41 seconds')
+      assert.deepStrictEqual(slow.state.shown, ['0'])
+      const lost = yield* followed({ takes: () => 90_000, answersWithin: '1 minute' })
+      yield* TestClock.adjust('61 seconds')
+      assert.deepStrictEqual(lost.state.shown, ['failed: ReadTimedOut'])
     }),
   )
 })

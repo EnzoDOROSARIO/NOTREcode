@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Menu, MenuEvents } from '@effect/ui-kit'
@@ -15,7 +16,6 @@ import {
   ChangeSettings,
   DrawHeld,
   GuardHook,
-  LoadAccounts,
   LoadListOff,
   LoadRecovery,
   LoadRules,
@@ -98,6 +98,9 @@ const loaded = (focus = '') =>
 
 const held = (accounts: ReadonlyArray<AccountView>, focus = '') => PanelMessage.Held({ accounts, now: readAt, focus })
 
+/** The list's live read, after `asked` presses and writes that asked for a fresh one. */
+const listRead = (asked: number) => Subscription.keyOf('accounts', [asked])
+
 /** A panel just mounted: every account is listed, those turned off included (`ai-accounts.listOff` as it ships). */
 const mounted = () => Effect.map(HtmlScene.make(AiAccountsPanelNoDeps, {}), s => s.resolve(LoadListOff, PanelMessage.LoadedListOff({ listOff: 'show' })))
 
@@ -116,7 +119,7 @@ const opened = () =>
     const s = yield* fresh()
 
     return s
-      .resolve(LoadAccounts, loaded())
+      .subscription(listRead(0), loaded())
       .click(Locator.attr('data-account-open', 'work'))
       .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
   })
@@ -125,10 +128,7 @@ describe('AI accounts panel', () => {
   it.effect('scene: an account written anywhere (accounts.watch) reads the list again, and a removed one leaves it', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      assert.include(s.subscriptions, 'changes')
-      s.subscription('changes', PanelMessage.StoreChanged())
-        .expectHas(LoadAccounts.make())
-        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work], now: readAt, focus: '' }))
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [work], now: readAt, focus: '' }))
         .expect(Locator.attr('data-accounts-count', ''))
         .toHaveText('1')
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
@@ -140,7 +140,7 @@ describe('AI accounts panel', () => {
   it.effect('scene: the list draws every account grouped by provider and no built-in provider; a row opens its account in place', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, loaded())
+      s.subscription(listRead(0), loaded())
         .expect(Locator.attr('data-accounts-count', ''))
         .toHaveText('2')
         .expect(Locator.inside(Locator.attr('data-account-group', 'codex'), Locator.attr('data-account-row', 'work')))
@@ -175,7 +175,7 @@ describe('AI accounts panel', () => {
         auth: { account: 'out', state: 'unauthenticated', method: null, detail: 'Not logged in', checkedAt: readAt },
       }
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [out], now: readAt, focus: '' }))
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [out], now: readAt, focus: '' }))
         .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.attr('data-part', 'account-state')))
         .toHaveText('Sign-in expired')
         .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.attr('data-part', 'account-state')))
@@ -191,7 +191,7 @@ describe('AI accounts panel', () => {
       const off = view('off', { displayName: 'Codex off', enabled: false })
       const stateOf = (id: string) => Locator.inside(Locator.attr('data-account-row', id), Locator.attr('data-part', 'account-state'))
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work, off], now: readAt, focus: '' }))
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [work, off], now: readAt, focus: '' }))
         .expect(stateOf('off'))
         .toHaveAttribute('aria-label', 'Off')
         .expect(stateOf('off'))
@@ -209,7 +209,7 @@ describe('AI accounts panel', () => {
     Effect.gen(function* () {
       const rowOf = (id: string) => Locator.attr('data-account-row', id)
       const s = yield* fresh()
-      s.resolve(LoadAccounts, loaded())
+      s.subscription(listRead(0), loaded())
         .expect(Locator.inside(rowOf('work'), Locator.attr('data-account-grip', 'work')))
         .toExist()
         .fire(rowOf('work'), 'dragstart')
@@ -232,7 +232,7 @@ describe('AI accounts panel', () => {
         .expect(rowOf('home'))
         .toHaveAttribute('data-drop-edge', false)
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
-        .resolve(LoadAccounts, loaded())
+        .subscription(listRead(1), loaded())
         .fire(rowOf('work'), 'dragend', { dropped: true })
         .expect(rowOf('work'))
         .toHaveAttribute('data-dragging', false)
@@ -242,11 +242,11 @@ describe('AI accounts panel', () => {
   it.effect('scene: a row turns its account off in place, through the same account write', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, loaded())
+      s.subscription(listRead(0), loaded())
         .click(Locator.attr('data-account-enable', 'work'))
         .expectExact(WriteAccount.make({ write: { _tag: 'Enable', account: 'work', enabled: false } }))
         .resolve(WriteAccount, PanelMessage.Changed({ notice: 'Turned off: routing and the model picker skip it.' }))
-        .resolve(LoadAccounts, loaded())
+        .subscription(listRead(1), loaded())
         // The header keeps its one line: what the write did is read out, and shown in the page's toast.
         .expect(Locator.attr('data-panel-notice', ''))
         .toHaveText(/Turned off/)
@@ -257,7 +257,7 @@ describe('AI accounts panel', () => {
   it.effect('scene: the list menu hides the accounts turned off, a line says how many, and Show brings them back in this panel', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, withOff()).expect(offRow).toExist().expect(offLine).toBeAbsent()
+      s.subscription(listRead(0), withOff()).expect(offRow).toExist().expect(offLine).toBeAbsent()
       s.click(Locator.attr('data-list-menu', ''))
         .expect(Locator.attr('data-menu-item', 'hide-off'))
         .toHaveText('Hide accounts turned off')
@@ -293,7 +293,7 @@ describe('AI accounts panel', () => {
   it.effect('scene: hidden accounts are never "no accounts": the line stands alone, and a search counts only what it matches', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [off], now: readAt, focus: '' }))
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [off], now: readAt, focus: '' }))
         .subscription('listOff', PanelMessage.ListOffChanged())
         .resolve(LoadListOff, PanelMessage.LoadedListOff({ listOff: 'hide' }))
         .expect(Locator.attr('data-accounts-empty', ''))
@@ -314,7 +314,7 @@ describe('AI accounts panel', () => {
       const hiding = () =>
         Effect.map(fresh(), s =>
           s
-            .resolve(LoadAccounts, withOff())
+            .subscription(listRead(0), withOff())
             .subscription('listOff', PanelMessage.ListOffChanged())
             .resolve(LoadListOff, PanelMessage.LoadedListOff({ listOff: 'hide' })),
         )
@@ -328,7 +328,7 @@ describe('AI accounts panel', () => {
   it.effect('scene: a row’s menu opens Usage on that account, where its calls and quota rises show', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, loaded())
+      s.subscription(listRead(0), loaded())
         .click(Locator.attr('data-account-menu', 'work'))
         .expect(Locator.attr('data-menu-item', 'usage'))
         .toHaveText('Show usage')
@@ -396,7 +396,7 @@ describe('AI accounts panel', () => {
       s.click(Locator.attr('id', 'show-work'))
         .expectExact(WriteAccount.make({ write: { _tag: 'Enable', account: 'work', enabled: false } }))
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
-        .resolve(LoadAccounts, loaded())
+        .subscription(listRead(1), loaded())
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
         .click(Locator.attr('data-tab', 'settings'))
         .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: { account: 'work', codexHome: '/profiles/work', state: 'trusted', command: null } }))
@@ -409,7 +409,7 @@ describe('AI accounts panel', () => {
         .click(Locator.attr('id', 'extra-work'))
         .expectExact(WriteAccount.make({ write: { _tag: 'ExtraUsage', account: 'work', enabled: true } }))
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
-        .resolve(LoadAccounts, loaded())
+        .subscription(listRead(2), loaded())
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
         .click(Locator.attr('data-move', 'later'))
         .expectExact(WriteAccount.make({ write: { _tag: 'Move', account: 'work', direction: 'later' } }))
@@ -424,7 +424,7 @@ describe('AI accounts panel', () => {
       const listed = (account: AccountView) => PanelMessage.Loaded({ accounts: [account], now: readAt, focus: '' })
       const settings = PanelMessage.LoadedSettings({ settings: settingsOf('mistral-key', { kind: 'api' }) })
       const s = yield* fresh()
-      s.resolve(LoadAccounts, listed(key({ spendCredit: true })))
+      s.subscription(listRead(0), listed(key({ spendCredit: true })))
         .click(Locator.attr('data-account-open', 'mistral-key'))
         .resolve(LoadSettings, settings)
         .click(Locator.attr('data-tab', 'settings'))
@@ -433,7 +433,7 @@ describe('AI accounts panel', () => {
         .click(Locator.attr('id', 'credit-mistral-key'))
         .expectExact(WriteAccount.make({ write: { _tag: 'SpendCredit', account: 'mistral-key', enabled: false } }))
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
-        .resolve(LoadAccounts, listed(key({ spendCredit: false })))
+        .subscription(listRead(1), listed(key({ spendCredit: false })))
         .resolve(LoadSettings, settings)
         .expect(Locator.attr('data-tab-panel', 'settings'))
         .toHaveText(/Nothing is billed to this key. Its budgets are still read./)
@@ -506,7 +506,7 @@ describe('AI accounts panel', () => {
   it.effect('scene: opened on an account (the route chip), it starts on that account with its detail showing', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, loaded('home'))
+      s.subscription(listRead(0), loaded('home'))
         .expectExact(LoadSettings.make({ account: 'home' }))
         .expect(Locator.attr('data-detail-head', 'home'))
         .toExist()
@@ -527,7 +527,7 @@ describe('AI accounts panel', () => {
         auth: { account: 'vibe-dsh', state: 'unknown', method: noLocalProfile, detail: 'No Vibe profile for this account on this machine.', checkedAt: 1 },
       }
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], now: readAt, focus: '' }))
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [absent], now: readAt, focus: '' }))
         .click(Locator.attr('data-account-open', 'vibe-dsh'))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-dsh') }))
         .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-dsh'), Locator.attr('data-status', 'No local profile')))
@@ -537,7 +537,7 @@ describe('AI accounts panel', () => {
         .expect(Locator.attr('data-adopt-login', 'vibe-dsh'))
         .toBeDisabled()
         .resolve(WriteAccount, PanelMessage.Changed({ notice: 'Adopted this machine’s login as vibe.' }))
-        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], now: readAt, focus: '' }))
+        .subscription(listRead(1), PanelMessage.Loaded({ accounts: [absent], now: readAt, focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-dsh') }))
         .expect(Locator.attr('data-panel-notice', ''))
         .toHaveText(/Adopted this machine’s login/)
@@ -559,7 +559,7 @@ describe('AI accounts panel', () => {
         },
       }
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [before], now: readAt, focus: '' }))
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [before], now: readAt, focus: '' }))
         .click(Locator.attr('data-account-open', 'vibe-1'))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
         .expect(Locator.attr('data-detail-head', 'vibe-1'))
@@ -580,7 +580,7 @@ describe('AI accounts panel', () => {
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
         .expect(Locator.attr('data-panel-notice', ''))
         .toHaveText('')
-        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [after], now: readAt, focus: '' }))
+        .subscription(listRead(1), PanelMessage.Loaded({ accounts: [after], now: readAt, focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
         // A check that could not confirm the sign-in is Unconfirmed, with its reason on hover, never Not checked.
         .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-1'), Locator.attr('data-status', 'Unconfirmed')))
@@ -613,7 +613,7 @@ describe('AI accounts panel', () => {
         },
       }
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [claude, work], now: readAt, focus: '' }))
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [claude, work], now: readAt, focus: '' }))
         .expect(Locator.attr('data-account-row', 'max'))
         .toHaveText(/Max · chatgpt/)
         // The provider's head names the columns; each cell is what is left and its countdown, never wrapping.
@@ -660,7 +660,7 @@ describe('AI accounts panel', () => {
       })
       const cell = Locator.inside(Locator.attr('data-account-row', 'copilot-1'), Locator.attr('data-account-window', 'premium_interactions'))
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [copilot(resetsAt)], now: readAt, focus: '' }))
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [copilot(resetsAt)], now: readAt, focus: '' }))
         .expect(cell)
         .toHaveText(`75% · 5,234 left1,766 of 7,000 used8d 0h · ${day}`)
         .expect(Locator.inside(Locator.attr('data-account-row', 'copilot-1'), Locator.attr('data-part', 'account-state')))
@@ -670,7 +670,7 @@ describe('AI accounts panel', () => {
 
       const last = yield* fresh()
       last
-        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [copilot(readAt + 5 * hour)], now: readAt, focus: '' }))
+        .subscription(listRead(0), PanelMessage.Loaded({ accounts: [copilot(readAt + 5 * hour)], now: readAt, focus: '' }))
         .expect(cell)
         .toHaveText(/^75% · 5,234 left1,766 of 7,000 used5h 0m · /)
     }),
@@ -679,14 +679,13 @@ describe('AI accounts panel', () => {
   it.effect('scene: a failed first read says why, not that it still loads, and Try again reads once more', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.ListFailed({ message: 'accounts.list failed: the store is locked' }))
+      s.subscription(listRead(0), PanelMessage.ListFailed({ message: 'accounts.list failed: the store is locked' }))
         .expect(Locator.attr('data-panel-error', ''))
         .toHaveText('accounts.list failed: the store is locked')
         .expect(Locator.attr('data-accounts-empty', ''))
         .toHaveText(/The accounts could not be read/)
         .click(Locator.attr('data-accounts-retry', ''))
-        .expectExact(LoadAccounts.make())
-        .resolve(LoadAccounts, loaded())
+        .subscription(listRead(1), loaded())
         .expect(Locator.attr('data-panel-error', ''))
         .toBeAbsent()
         .expect(Locator.attr('data-account-row', 'work'))
@@ -702,12 +701,11 @@ describe('AI accounts panel', () => {
         .expect(Locator.attr('data-accounts-count', ''))
         .toBeAbsent()
         .resolve(DrawHeld, held([work]))
-        .keepPending(LoadAccounts)
         .expect(Locator.attr('data-account-row', 'work'))
         .toExist()
         .expect(Locator.attr('data-accounts-refreshing', ''))
         .toHaveText('Refreshing…')
-        .resolve(LoadAccounts, loaded())
+        .subscription(listRead(0), loaded())
         .expect(Locator.attr('data-account-row', 'home'))
         .toExist()
         .expect(Locator.attr('data-accounts-refreshing', ''))
@@ -719,7 +717,8 @@ describe('AI accounts panel', () => {
     Effect.gen(function* () {
       const s = yield* mounted()
       s.resolve(accountsUrl.reading, accountsUrl.defaults)
-        .resolve(LoadAccounts, loaded())
+        .keepPending(DrawHeld)
+        .subscription(listRead(0), loaded())
         .resolve(DrawHeld, held([work]))
         .expect(Locator.attr('data-accounts-count', ''))
         .toHaveText('2')
@@ -731,7 +730,7 @@ describe('AI accounts panel', () => {
       const s = yield* mounted()
       s.resolve(accountsUrl.reading, accountsUrl.defaults)
         .resolve(DrawHeld, held([work]))
-        .resolve(LoadAccounts, PanelMessage.ListFailed({ message: 'the store is locked' }))
+        .subscription(listRead(0), PanelMessage.ListFailed({ message: 'the store is locked' }))
         .expect(Locator.attr('data-account-row', 'work'))
         .toExist()
         .expect(Locator.attr('data-accounts-refreshing', ''))
@@ -739,7 +738,7 @@ describe('AI accounts panel', () => {
         .click(Locator.attr('data-accounts-retry', ''))
         .expect(Locator.attr('data-accounts-refreshing', ''))
         .toHaveText('Refreshing…')
-        .resolve(LoadAccounts, loaded())
+        .subscription(listRead(1), loaded())
         .expect(Locator.attr('data-accounts-retry', ''))
         .toBeAbsent()
     }),
@@ -752,28 +751,13 @@ describe('AI accounts panel', () => {
         .resolve(DrawHeld, held([work]))
         .resolve(LoadListOff, PanelMessage.LoadedListOff({ listOff: 'show' }))
       s.subscription('stillWaiting', PanelMessage.StillWaiting())
-      s.keepPending(LoadAccounts)
-        .expect(Locator.attr('data-accounts-refreshing', ''))
+      s.expect(Locator.attr('data-accounts-refreshing', ''))
         .toHaveText('Waiting for the server…')
         .expect(Locator.attr('data-account-row', 'work'))
         .toExist()
-        .resolve(LoadAccounts, loaded())
+        .subscription(listRead(0), loaded())
         .expect(Locator.attr('data-accounts-refreshing', ''))
         .toBeAbsent()
-    }),
-  )
-
-  it.effect('scene: changes during a read never restart it: they read once more after its answer', () =>
-    Effect.gen(function* () {
-      const s = yield* fresh()
-      s.subscription('changes', PanelMessage.StoreChanged())
-      s.subscription('changes', PanelMessage.StoreChanged())
-      // One read only: the first answer is drawn, and starts the one read both changes asked for.
-      s.resolve(LoadAccounts, loaded()).expect(Locator.attr('data-accounts-count', '')).toHaveText('2').expectExact(LoadAccounts.make())
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work], now: readAt, focus: '' }))
-        .expect(Locator.attr('data-accounts-count', ''))
-        .toHaveText('1')
-        .expectNone()
     }),
   )
 
@@ -799,7 +783,7 @@ describe('AI accounts panel', () => {
   it.effect('scene: no account yet: the empty list and the header both open the add-account dialog', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [], now: readAt, focus: '' }))
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [], now: readAt, focus: '' }))
         .expect(Locator.attr('data-accounts-empty', ''))
         .toHaveText(/No accounts yet/)
         .expect(Locator.attr('data-add-account', 'empty'))
@@ -821,10 +805,9 @@ describe('AI accounts panel', () => {
       const s = yield* opened()
       s.click(Locator.attr('data-add-account', 'head'))
         .childEmit(AddAccountChild, 'add-account', AddAccountEvents.Closed({ added: 'home' }))
-        .expectExact(LoadAccounts.make())
         .expect(Locator.attr('data-panel-notice', ''))
         .toHaveText('Added Codex home.')
-        .resolve(LoadAccounts, loaded())
+        .subscription(listRead(1), loaded())
         .expectExact(LoadSettings.make({ account: 'home' }))
         .expect(Locator.attr('data-detail-head', 'home'))
         .toExist()
@@ -897,7 +880,7 @@ describe('AI accounts panel', () => {
       const s = yield* mounted()
       s.resolve(accountsUrl.reading, { q: 'work' })
         .resolve(DrawHeld, held([]))
-        .resolve(LoadAccounts, loaded())
+        .subscription(listRead(0), loaded())
         .expect(Locator.attr('data-account-search', ''))
         .toHaveValue('work')
         .expect(Locator.attr('data-account-row', 'home'))
