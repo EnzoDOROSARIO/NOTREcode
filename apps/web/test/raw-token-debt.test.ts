@@ -660,6 +660,27 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // A thread's glyph: the host sets `font-size: 0` so its words stay for a screen reader, and the drawn mark sets its
   // own size again; the halo of a run waiting on the person is a ring no shadow token draws.
   { file: '../../plugins/threads/src/ui/thread-glyph.ts', recipe: 'style.&::before', property: 'fontSize', value: '12px', count: 1 },
+  // The messages run on behind the row of buttons above the message box, by that row's own height (`jumps`: 32 px, and 52 px
+  // where a finger presses it), which is no spacing step.
+  { file: '../../plugins/threads/src/ui/thread-panel-part.ts', recipe: 'styles.underJumps', property: 'marginBottom', value: '-32px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-panel-part.ts', recipe: 'styles.underJumps.paneNarrow', property: 'marginBottom', value: '-52px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-panel-part.ts', recipe: 'styles.underJumps.phoneLayout', property: 'marginBottom', value: '-52px', count: 1 },
+  {
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
+    recipe: 'styles.underJumps.[data-thread-empty="true"] &',
+    property: 'marginBottom',
+    value: '0',
+    count: 1,
+  },
+  // The buttons that float over the messages: an edge of the page's colour on three sides only, since the message box's focus
+  // ring runs below them. An outline goes all the way round, and a border would take 2 px from the button's own fill.
+  {
+    file: '../../plugins/threads/src/ui/thread-edge.ts',
+    recipe: 'surface',
+    property: 'boxShadow',
+    value: '0 -2px 0 0 var(--notre-color-bg), -2px 0 0 0 var(--notre-color-bg), 2px 0 0 0 var(--notre-color-bg)',
+    count: 1,
+  },
   {
     file: '../../plugins/threads/src/ui/thread-glyph.ts',
     recipe: 'style.&[data-state="waiting"]::before',

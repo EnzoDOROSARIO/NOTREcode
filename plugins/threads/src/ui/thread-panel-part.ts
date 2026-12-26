@@ -1406,12 +1406,31 @@ const styles = {
     'body:has([data-part="context-sheet"][data-tall]) &': { $raw: { paddingBottom: 'max(0px, calc(92dvh - 240px))' } },
   }),
   timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 0 }),
+  /** The messages run on under the row of buttons (`jumps`): the scroller reaches down behind it. */
+  underJumps: css.class({
+    $raw: { marginBottom: '-32px' },
+    // What takes the focus scrolls clear of the buttons.
+    scrollPaddingBottom: '32px',
+    paneNarrow: { $raw: { marginBottom: '-52px' }, scrollPaddingBottom: '52px' },
+    phoneLayout: { $raw: { marginBottom: '-52px' }, scrollPaddingBottom: '52px' },
+    '[data-thread-empty="true"] &': { $raw: { marginBottom: '0' } },
+  }),
+  /** The row's height after the last message, so the buttons cover no word of the newest one. */
+  clearOfJumps: css.class({
+    '&::after': { content: '""', display: 'block', height: '32px' },
+    paneNarrow: { '&::after': { height: '52px' } },
+    phoneLayout: { '&::after': { height: '52px' } },
+    '[data-thread-empty="true"] &': { '&::after': { height: 0 } },
+  }),
   composerColumn: css.class(columnBase, {
     position: 'relative',
     flex: 'none',
     order: 1,
     display: 'flex',
     flexDirection: 'column',
+    // Between the buttons of its first row, a press and the wheel reach the messages behind it.
+    pointerEvents: 'none',
+    '& > :not([data-part="jumps"])': { pointerEvents: 'auto' },
     $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
     // The anchor the phone's marks end on (`rail`): the composer's top moves with the draft and the dock.
     phoneLayout: { paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
@@ -1498,6 +1517,10 @@ const styles = {
     // While the run card asks a question, its choices are the field that counts: the composer steps back (flat, hairline)
     // until the person reaches for it.
     '&[data-quiet="true"]:not(:focus-within)': { borderColor: 'border', backgroundColor: 'bg', boxShadow: 'none' },
+    // A phone's Status sheet covers it: its top edge and the focus ring around it would look out above the sheet.
+    '[data-phone] :has(> [data-part="thread-status"][data-open]):not(:has(> [data-part="thread-status"] [data-dock-approval])) &': {
+      clipPath: 'inset(8px 0 0)',
+    },
   }),
   /** A reader's line in the card's place: the card's height and inset, quiet words, no field. */
   viewOnly: css.class({
@@ -1588,9 +1611,9 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   /**
-   * What moves the reader, on the message box's top edge (`ThreadEdge`): a row of its own between the transcript and the
-   * message box, so it covers no word wherever the reader is; it keeps its height whatever is drawn in it, so nothing moves
-   * with a scroll. The buttons stand clear of the message box: 4 px, and 8 px where a finger presses them. A list that opens
+   * What moves the reader, on the message box's top edge (`ThreadEdge`): buttons that float over the messages, with nothing
+   * drawn between them (owner, 2026-12-26). The messages run on behind the row (`underJumps`) and end clear of it
+   * (`clearOfJumps`); it keeps its height whatever is drawn in it, so nothing moves with a scroll. The buttons stand clear of the message box: 4 px, and 8 px where a finger presses them. A list that opens
    * from the message box over this row (`data-over-jumps`) hides them, or half of each looks out beside it.
    */
   jumps: css.class({
@@ -1603,6 +1626,10 @@ const styles = {
     phoneLayout: { ...jumpPlaces, height: '52px' },
     '[data-thread-empty="true"] &': { height: 0 },
     '&:has(~ * [data-over-jumps])': { visibility: 'hidden' },
+    // A phone's Status sheet has the buttons on its own top edge (`ThreadEdge`); the row's others would look out beside them.
+    '[data-phone] :has(> [data-part="thread-status"][data-open]):not(:has(> [data-part="thread-status"] [data-dock-approval])) &': {
+      visibility: 'hidden',
+    },
   }),
   // The Working row and its line's items (`thread.composer.working`) as one row of the stack: the Working card draws
   // its own shared banner frame.
@@ -2385,7 +2412,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     .attr('data-place-away', String(ThreadViewPart.placeAway(model.threadView)))
                     // Newer messages exist past the loaded window: the turn rail does not treat the window's foot as the thread's end.
                     .attr('data-has-later', model.threadView.later !== null ? '' : undefined)
-                    .class(styles.scroll)
+                    .class(classes(styles.scroll, scrub === null && styles.underJumps))
                     .children(
                       h.span
                         .key(`follow-tail:${model.threadView.threadId}`)
@@ -2404,7 +2431,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         ),
                       h.div
                         .key('timeline-column')
-                        .class(styles.timelineColumn)
+                        .class(classes(styles.timelineColumn, scrub === null && styles.clearOfJumps))
                         .style(columnStyle(model))
                         .children(
                           inputs.region(ThreadRegions.body, {

@@ -13,11 +13,11 @@ import { lineViews } from './line-views.ts'
  * way back to the newest message, which says how many arrived since, and what failed or needs the person, by its name,
  * which opens Status. Between them, the way to the person's own last message (Telegram's and Slack's one press to a place
  * far off), or what a jump under way waits for. At the row's start stand Your messages (where `web.threadMarks` asks for it) and
- * Back after a jump. The row (`jumps` in `thread-panel-part.ts`) keeps its height, so they cover neither the messages nor a
- * draft and move nothing as they come and go. Zen mode drops the thread's line, so there the second one also shows at the
+ * Back after a jump. They float over the messages, which run on behind them and between them; the row (`jumps` in
+ * `thread-panel-part.ts`) keeps its height, so they never cover a draft or the newest message and move nothing as they come and go. Zen mode drops the thread's line, so there the second one also shows at the
  * newest message.
  *
- * Each is an icon and a word on a quiet fill. On a phone and in a narrow pane the word stands under its icon, as in a phone's
+ * Each is an icon and a word on a quiet, solid fill. On a phone and in a narrow pane the word stands under its icon, as in a phone's
  * tab bar, and every button has a place of its own (`places`) that stays empty while it is away, so none moves under a finger.
  * There, in a small pane, and wherever four or more stand in the row, a button shows its short word; its spoken name begins
  * with that word.
@@ -86,6 +86,17 @@ const stackedEdge = { display: 'grid', gridTemplateColumns: 'subgrid', columnGap
 /** The word under its icon, a finger's 44 px high. */
 const stackedButton = { flexDirection: 'column', justifyContent: 'center', gap: 0.5, height: '44px', paddingInline: 0.25 } as const
 
+/**
+ * What stands over the messages: a solid fill, so no word shows through, and a thin edge of the page's own colour, unseen on
+ * the page, which keeps it apart from a word beside it and from a person's message, whose fill is the same. The edge is not
+ * drawn below: the message box's focus ring runs there.
+ */
+const surface = {
+  borderRadius: 'md',
+  backgroundColor: 'bg-muted',
+  $raw: { boxShadow: '0 -2px 0 0 var(--notre-color-bg), -2px 0 0 0 var(--notre-color-bg), 2px 0 0 0 var(--notre-color-bg)' },
+} as const
+
 const styles = {
   host: css.class({ display: 'contents' }),
   edge: css.class({
@@ -105,16 +116,16 @@ const styles = {
     gridRow: '1',
     paneNarrow: { ...stackedEdge, marginInlineStart: 0 },
     phoneLayout: { ...stackedEdge, marginInlineStart: 0 },
-    // The open Status is a sheet over the message box on a phone: the buttons stand whole on its top edge (`FollowLine`), on a
-    // ground of their own, since the messages run on behind them.
+    // The open Status is a sheet over the message box on a phone: the buttons stand whole on its top edge (`FollowLine`).
     '[data-phone] :has(> [data-part="thread-status"][data-open]):not(:has(> [data-part="thread-status"] [data-dock-approval])) &': {
+      // The row under the sheet is hidden (`jumps`); these stay.
+      visibility: 'visible',
       position: 'absolute',
       insetInline: 0,
       gridTemplateColumns: 'repeat(var(--jump-places, 4), minmax(0, 1fr))',
       height: '52px',
       paddingBlock: 0.5,
       paddingInline: 2,
-      backgroundColor: 'bg',
       // Never higher than the sheet may be: its measured height is a frame late when the window gets lower (a phone's keyboard).
       bottom: 'min(var(--status-sheet, 70dvh), 70dvh)',
       zIndex: 39,
@@ -124,6 +135,7 @@ const styles = {
     '&:not([data-away]):not([data-wb-zen] *)': { display: 'none' },
   }),
   button: css.class({
+    ...surface,
     position: 'relative',
     zIndex: 2,
     display: 'inline-flex',
@@ -137,16 +149,14 @@ const styles = {
     paddingBlock: 0,
     paddingInline: 1.25,
     borderWidth: 0,
-    borderRadius: 'md',
-    backgroundColor: 'bg-hover',
     color: 'fg',
     fontSize: 'xs',
     whiteSpace: 'nowrap',
     fontVariantNumeric: 'tabular-nums',
     cursor: 'pointer',
     pointerEvents: 'auto',
-    _hover: { backgroundColor: 'bg-muted' },
-    '&[aria-expanded="true"]': { backgroundColor: 'bg-muted' },
+    _hover: { backgroundColor: 'border' },
+    '&[aria-expanded="true"]': { backgroundColor: 'border' },
     '&[data-new]': { fontWeight: 'medium' },
     '&[data-state]': { flex: '0 1 auto' },
     '&[data-state="needs"]': { fontWeight: 'medium', backgroundColor: 'warning-subtle' },
@@ -184,15 +194,17 @@ const styles = {
     '[data-crowded] &': { display: 'inline' },
   }),
   going: css.class({
+    ...surface,
     alignSelf: 'center',
     minWidth: 0,
+    paddingBlock: 0.5,
     paddingInline: 1.25,
     overflow: 'hidden',
     color: 'fg-muted',
     whiteSpace: 'nowrap',
     textOverflow: 'ellipsis',
-    paneNarrow: { paddingInline: 0, fontSize: 'sm', whiteSpace: 'normal' },
-    phoneLayout: { paddingInline: 0, fontSize: 'sm', whiteSpace: 'normal' },
+    paneNarrow: { paddingInline: 1, fontSize: 'sm', whiteSpace: 'normal' },
+    phoneLayout: { paddingInline: 1, fontSize: 'sm', whiteSpace: 'normal' },
   }),
 }
 

@@ -6,13 +6,14 @@ import { fill, openSession, platform, press, seeGone, seeText, seeVisible, type 
 
 /**
  * The buttons on the composer's top edge (plans/work/web-thread-ux.md RM-6) in a real browser: a reader back in the
- * messages reads how many are new and what needs them, over the message box and never over it or the text, and the way
- * back ends at the newest message.
+ * messages reads how many are new and what needs them, over the message box and never over it, and the way back ends at the
+ * newest message, which the buttons cover no word of. They float: the messages run on behind them, and between two of them
+ * a press and the wheel are the messages'.
  *
  * With every button there at once they stay whole and apart, down to a 360 px pane.
  *
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/thread-edge/{desktop,phone}-01-new-and-needs.png`,
- * `-02-all-five.png` and `desktop-03-narrow-pane.png`.
+ * `-02-all-five.png`, `-04-dark.png` and `desktop-03-narrow-pane.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -27,7 +28,7 @@ const script = JSON.stringify([{ text: longAnswer }, ...Array.from({ length: 8 }
 const edge = '[data-part="thread-edge"]'
 const own = '[data-part="thread-own"]'
 
-/** The row's buttons as drawn, from left to right, with what is wrong with them: cut words, one over another, off the row, or over the message box. */
+/** The row's buttons as drawn, from left to right, with what is wrong with them: cut words, one over another, off the row, over the message box, or not floating over the messages. */
 const drawnRow = (page: Page) =>
   Effect.promise(() =>
     page.evaluate(() => {
@@ -36,6 +37,8 @@ const drawnRow = (page: Page) =>
       const transcript = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
       if (jumps === null || card === undefined || transcript === undefined) throw new Error('the row, the message box or the messages are missing')
       const place = jumps.getBoundingClientRect()
+      const seeThrough = (element: Element) => /^(?:transparent|rgba\(.*, 0(?:\.\d+)?\)|.* \/ 0(?:\.\d+)?\))$/u.test(getComputedStyle(element).backgroundColor)
+      const grounds = [jumps, ...jumps.querySelectorAll('[data-part="thread-edge"]')].filter(each => !seeThrough(each)).length
       const buttons = [...jumps.querySelectorAll('button')]
         .filter(button => button.getClientRects().length > 0)
         .map(button => {
@@ -46,6 +49,11 @@ const drawnRow = (page: Page) =>
             name: button.getAttribute('aria-label') ?? '',
             word: word?.textContent ?? '',
             cut: line === null || line === undefined || line.scrollWidth > line.clientWidth + 1,
+            solid: !seeThrough(button),
+            edge:
+              button.matches(':focus-visible') || getComputedStyle(button).outlineStyle === 'none'
+                ? 0
+                : Number.parseFloat(getComputedStyle(button).outlineWidth),
             hit: button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
             left,
             right,
@@ -56,6 +64,7 @@ const drawnRow = (page: Page) =>
           }
         })
         .toSorted((one, other) => one.left - other.left)
+      const messagesAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('[id^="thread-scroll"]') !== null
       const wrong = buttons.flatMap((button, index) => {
         const next = buttons[index + 1]
         return [
@@ -64,11 +73,28 @@ const drawnRow = (page: Page) =>
           !button.hit && `${button.name} is under something`,
           (button.left < place.left - 1 || button.right > place.right + 1) && `${button.name} leaves the row`,
           button.bottom > card.top + 1 && `${button.name} covers the message box`,
-          button.top < transcript.bottom - 1 && `${button.name} covers the messages`,
+          // The message box's focus ring takes the 4 px above it.
+          button.edge > 0 && button.bottom + button.edge > card.top - 4 && `${button.name} cuts the message box's focus ring`,
+          !button.solid && `${button.name} lets the words behind it through`,
+          transcript.bottom < button.bottom && `the messages end above ${button.name}`,
+          next !== undefined &&
+            !messagesAt((button.right + next.left) / 2, (button.top + button.bottom) / 2) &&
+            `${button.name} and ${next.name} have something between them`,
           next !== undefined && button.right > next.left && `${button.name} is over ${next.name}`,
         ].filter(each => each !== false)
       })
-      return { buttons, wrong }
+      return { buttons, wrong: grounds === 0 ? wrong : ['the line has a ground of its own', ...wrong] }
+    }),
+  )
+
+/** How far the newest message's last line ends above the row of buttons, in px. */
+const clearance = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const row = document.querySelector('[data-part="jumps"]')?.getBoundingClientRect()
+      const words = document.querySelector('[data-part="thread-line"]') ?? [...document.querySelectorAll('#messages [data-message-id]')].at(-1)
+      if (row === undefined || words === null || words === undefined) throw new Error('the row or the messages are missing')
+      return row.top - words.getBoundingClientRect().bottom
     }),
   )
 
@@ -101,6 +127,7 @@ describe("web: the composer's edge", () => {
           yield* seeGone(page, `${edge} button:visible`)
 
           const scroller = page.locator('[id^="thread-scroll"]')
+          assert.isAtLeast(yield* clearance(page), -1, 'at the newest message the row covers no word')
           const box = yield* Effect.promise(() => scroller.boundingBox())
           if (box === null) return assert.fail('the messages are drawn')
           yield* Effect.promise(() => page.mouse.move(box.x + box.width / 2, box.y + box.height / 2))
@@ -132,6 +159,16 @@ describe("web: the composer's edge", () => {
           const four = yield* drawnRow(page)
           assert.deepStrictEqual(four.wrong, [], 'four buttons, each whole')
           assert.lengthOf(four.buttons, 4)
+          // Between two of the buttons the wheel turns the messages.
+          const [first, second] = four.buttons
+          if (first === undefined || second === undefined) return assert.fail('two buttons to point between')
+          const offset = Effect.promise(() => scroller.evaluate(element => element.scrollTop))
+          const from = yield* offset
+          yield* Effect.promise(() => page.mouse.move((first.right + second.left) / 2, (first.top + first.bottom) / 2))
+          yield* Effect.promise(() => page.mouse.wheel(0, -120))
+          yield* Effect.promise(() =>
+            page.waitForFunction(was => (document.querySelector('[id^="thread-scroll"]')?.scrollTop ?? was) < was, from, { timeout: 5_000 }),
+          )
           yield* Effect.promise(() => messages.click())
           yield* Effect.promise(() => page.locator('[data-part="message-list"] [role="option"]', { hasText: 'Plan the change' }).click())
           yield* seeVisible(page, '[data-part="jump-back"]', 20_000)
@@ -146,6 +183,11 @@ describe("web: the composer's edge", () => {
             phone ? ['Needs you', 'Go back', 'Sent', 'Last sent', '2 new'] : ['Sent', 'Go back', 'Needs you', 'Last sent', '2 new'],
           )
           yield* paths.shoot(page, `thread-edge/${viewport.name}-02-all-five.png`)
+          yield* Effect.promise(() => page.emulateMedia({ colorScheme: 'dark' }))
+          yield* Effect.promise(() => page.waitForFunction(() => document.documentElement.style.colorScheme === 'dark', undefined, { timeout: 5_000 }))
+          assert.deepStrictEqual((yield* drawnRow(page)).wrong, [], 'five buttons, each whole and solid in the dark')
+          yield* paths.shoot(page, `thread-edge/${viewport.name}-04-dark.png`)
+          yield* Effect.promise(() => page.emulateMedia({ colorScheme: 'light' }))
           // Panes beside each other get smaller than any window: the panel itself is made as wide as one of them.
           for (const width of phone ? [390, 360] : [900, 840, 760, 672, 640, 520, 448, 440, 400, 360]) {
             yield* Effect.promise(() =>
@@ -164,6 +206,10 @@ describe("web: the composer's edge", () => {
           yield* Effect.promise(() => back.click())
           // The edge itself: it holds two buttons until it goes, and a step waits on one element.
           yield* seeGone(page, `${edge}[data-away]`)
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.querySelector('[id^="thread-scroll"]')?.scrollTop === 0, undefined, { timeout: 5_000 }),
+          )
+          assert.isAtLeast(yield* clearance(page), -1, 'and the row covers no word of the newest message')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, and three scripted turns.

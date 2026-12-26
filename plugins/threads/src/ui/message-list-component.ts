@@ -68,7 +68,8 @@ const MessageListDef = Html.component({
 
 const styles = {
   /** Takes no place of its own in the row of buttons it stands in. */
-  host: css.class({ display: 'contents' }),
+  // The row it hangs in lets presses through to the messages; the list takes them.
+  host: css.class({ display: 'contents', pointerEvents: 'auto' }),
   /** What the thread itself shows, apart from the rows: a switch beside the title read as a filter of this list. */
   footer: css.class({
     display: 'flex',

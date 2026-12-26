@@ -156,27 +156,6 @@ const landedOn = (page: Page, words: string) =>
     }, words),
   ).pipe(Effect.map(held => assert.isTrue(held, `the thread landed on “${words}”`)))
 
-/** The transcript's words that lie under the row of buttons, whatever lies on top. */
-const covered = (page: Page) =>
-  Effect.promise(() =>
-    page.evaluate(() => {
-      const row = document.querySelector('[data-part="jumps"]')?.getBoundingClientRect()
-      const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
-      if (row === undefined || pane === undefined) return ['the row or the transcript is missing']
-      const walk = document.createTreeWalker(document.querySelector('#messages') ?? document.body, NodeFilter.SHOW_TEXT)
-      const found: Array<string> = []
-      for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
-        const range = document.createRange()
-        range.selectNodeContents(node)
-        for (const line of range.getClientRects()) {
-          const bottom = Math.min(line.bottom, pane.bottom)
-          if (line.width > 0 && line.top < pane.bottom && bottom > row.top + 1 && line.top < row.bottom) found.push(node.textContent ?? '')
-        }
-      }
-      return found
-    }),
-  )
-
 /** Whether a finger 42 px over a button's foot still meets it: its target is 44 px high. */
 const reached = (page: Page, selector: string) =>
   Effect.promise(() =>
@@ -411,7 +390,6 @@ describe('web: the Messages list', () => {
             yield* Effect.promise(() => page.locator(list).waitFor({ state: 'detached', timeout: 5_000 }))
             yield* landedOn(page, 'Set up the bookshop site')
             assert.strictEqual(yield* ring(page), phone ? 'not focused' : 'solid', 'the button gets the focus back after a row chosen with the keys')
-            assert.deepStrictEqual(yield* covered(page), [], 'the buttons cover no word in the middle of the thread')
             // The reader was at the newest message, which has its own arrow: no second way to the same place.
             assert.strictEqual(yield* Effect.promise(() => page.locator(back).count()), 0)
             yield* seeVisible(page, '[id$="to-bottom"]')
@@ -449,7 +427,6 @@ describe('web: the Messages list', () => {
             )
             if (phone) assert.isTrue(yield* reached(page, back), 'a 44 px target')
             assert.strictEqual(yield* ring(page), 'not focused', 'no ring after a row chosen with the mouse or a finger')
-            assert.deepStrictEqual(yield* covered(page), [], 'the buttons cover no word after a jump')
             if (!phone) yield* still(page)
             yield* paths.shoot(page, `message-list/${viewport.name}-03-jumped.png`)
             // Every button of the row stays whole, in a low window and with Status open; a phone's Status is a sheet over the
@@ -466,6 +443,28 @@ describe('web: the Messages list', () => {
             yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
             yield* Effect.promise(() => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
             assert.deepStrictEqual(yield* hidden(page, phone ? '[data-part="thread-edge"] button' : jumps), [], 'at any height')
+            if (phone) {
+              const beside = yield* Effect.promise(() =>
+                page.evaluate(() =>
+                  [...document.querySelectorAll('[data-part="jumps"] button')]
+                    .filter(each => each.closest('[data-part="thread-edge"]') === null && each.checkVisibility({ visibilityProperty: true }))
+                    .map(each => each.getAttribute('aria-label')),
+                ),
+              )
+              assert.deepStrictEqual(beside, [], "no button of the row under the sheet looks out beside the sheet's own")
+              const above = yield* Effect.promise(() =>
+                page.evaluate(() => {
+                  const card = document.querySelector('[data-part="composer-card"]')!
+                  const sheet = document.querySelector('[data-part="thread-status"][data-open]')!
+                  const { clipPath, outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(card)
+                  const clipped = /^inset\((\d+)px/u.exec(clipPath)
+                  const ring = outlineStyle === 'none' ? 0 : parseFloat(outlineWidth) + parseFloat(outlineOffset)
+                  const drawnFrom = card.getBoundingClientRect().top + (clipped === null ? -ring : Number(clipped[1]))
+                  return Math.max(0, sheet.getBoundingClientRect().top - drawnFrom)
+                }),
+              )
+              assert.strictEqual(above, 0, 'nothing of the message box, its focus ring included, looks out above the sheet')
+            }
             yield* paths.shoot(page, `message-list/${viewport.name}-05-status.png`)
             if (phone) yield* closeStatus(page)
             else yield* tap('[data-ui-item="core:status"] button')
