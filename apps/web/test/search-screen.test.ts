@@ -423,4 +423,32 @@ describe('the phone Search screen', () => {
       assert.strictEqual(document.activeElement?.id, 'phone-nav-search')
     }).pipe(Effect.scoped),
   )
+
+  it.effect('the Open section is one folded “N open” row that unfolds today’s rows in place, folded on the next visit', () =>
+    Effect.gen(function* () {
+      const page = yield* boot()
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'vcs', params: {} }) }))
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
+      openFromPlace(page)
+      yield* appeared(page.element, '#search-screen')
+      yield* appeared(page.element, '[data-palette-tiles]')
+      const foldOf = () => page.element.querySelector<HTMLDetailsElement>('details[data-wb-open-fold]')
+      yield* until(page.element, () => foldOf() !== null)
+      const fold = foldOf()
+      const rows = [...(fold?.querySelectorAll('[role="menu"][aria-label="Open"] [data-wb-tab-list-item]') ?? [])]
+      assert.isAbove(rows.length, 1)
+      assert.strictEqual(fold?.querySelector('summary')?.textContent, `${rows.length} open`)
+      assert.isFalse(fold?.open, 'folded by default')
+      fold?.querySelector('summary')?.click()
+      yield* until(page.element, () => foldOf()?.open === true)
+
+      // Closed and opened again: one folded row again.
+      page.element.querySelector<HTMLButtonElement>('#phone-nav-search')?.click()
+      yield* until(page.element, () => page.element.querySelector('#search-screen') === null)
+      openFromPlace(page)
+      yield* appeared(page.element, '#search-screen')
+      yield* until(page.element, () => foldOf() !== null)
+      assert.isFalse(foldOf()?.open)
+    }).pipe(Effect.scoped),
+  )
 })

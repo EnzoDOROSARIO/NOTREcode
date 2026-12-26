@@ -105,6 +105,27 @@ describe('web: the zen Threads header and New page on a phone', () => {
           yield* session.paths.shoot(page, 'thread-list-phone/phone-threads-header.png')
 
           assert.deepStrictEqual(yield* headerProblems(page), [])
+          // A panel's own phone bar (a nav with data-panel-bottom-bar) takes the app bar's place once it has keys: an empty
+          // one keeps the app's bar, and closing the panel brings it back.
+          const barWith = (keys: number | null) =>
+            Effect.promise(() =>
+              page.evaluate(count => {
+                document.querySelector('#probe-own-phone-bar')?.remove()
+                if (count !== null) {
+                  const own = document.createElement('nav')
+                  own.id = 'probe-own-phone-bar'
+                  own.setAttribute('data-panel-bottom-bar', '')
+                  for (let index = 0; index < count; index++) own.append(document.createElement('button'))
+                  document.body.append(own)
+                }
+                const bar = document.querySelector('#phone-nav')
+                return bar === null ? 'no bar' : getComputedStyle(bar).display
+              }, keys),
+            )
+          assert.strictEqual(yield* barWith(0), 'grid', 'an empty own bar leaves the app bar')
+          assert.strictEqual(yield* barWith(1), 'none', 'an own bar with keys takes its place')
+          assert.strictEqual(yield* barWith(null), 'grid', 'the app bar comes back')
+
           const label = yield* pickerLabel(page)
           assert.isNotNull(label)
           if (label !== null) {

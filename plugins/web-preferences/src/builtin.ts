@@ -12,11 +12,19 @@ const WebQuickAction = QuickActionId.annotate({ [settingKindKey]: 'command' })
 /** One place of the phone's bottom bar: a built-in place, `inbox`, or any panel kind id. */
 const PhonePlace = Schema.String.check(Schema.isMinLength(1))
 
-/** The phone's bottom bar: the places it holds west to east, and the counts and current marks they follow. */
+/** A bar badge's tone: a panel badge's three, plus amber `attention` for a count that needs you. */
+const PhoneBadgeTone = Schema.Literals(['accent', 'danger', 'success', 'attention'])
+
+/** A count the bar declares itself: a panel kind's badge, with an optional bar-only tone. */
+const PhoneBarBadge = Schema.Struct({ ...PanelBadge.fields, tone: Schema.optionalKey(PhoneBadgeTone) })
+
+/** The phone's bottom bar: the places it holds west to east, and the counts, icons and current marks they follow. */
 const PhoneBar = Schema.Struct({
   places: Schema.Array(PhonePlace).check(Schema.isMinLength(2), Schema.isMaxLength(5)),
   /** Place → the kind whose declared badge it shows (Threads can show the inbox's waiting count), or a badge it declares itself. */
-  badges: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Union([Schema.String, PanelBadge]))),
+  badges: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Union([Schema.String, PhoneBarBadge]))),
+  /** Place → the icon it draws (`plus`, `grid`… from the page's icon set); absent keeps the place's own icon. */
+  icons: Schema.optionalKey(Schema.Record(PhonePlace, Schema.String)),
   /** Place → extra panel kinds that keep it marked as the current place (a thread keeps Threads current). */
   current: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Array(Schema.String))),
   /** What hides the bar: under the keyboard (the default), or on scrolling down too. */
@@ -121,7 +129,7 @@ const WebConfig = Schema.Struct({
   phoneBar: Schema.optionalKey(
     PhoneBar.annotate({
       description:
-        "The places the phone's bottom bar holds, west to east: `new` (the quick actions), `search`, `more`, `inbox` (the notifications), or any panel kind id. Unset, it is today's bar: Threads, Inbox, New, Search and More. Fewer than two places left falls back to today's bar. `badges` names the kind whose count a place shows, or declares the count itself with the operation to read and the field of its answer (`{ operation, field }`, with optional `input` and `watch`), `current` the extra panel kinds that keep a place marked current, and `hides` whether it hides under the keyboard only or on scrolling down too. Every open page follows a change.",
+        "The places the phone's bottom bar holds, west to east: `new` (the quick actions), `search`, `more`, `inbox` (the notifications), or any panel kind id. Unset, it is today's bar: Threads, Inbox, New, Search and More. Fewer than two places left falls back to today's bar. `badges` names the kind whose count a place shows, or declares the count itself with the operation to read, the field of its answer and an optional tone (`{ operation, field, tone }`, with optional `input`, `watch` and `tone` one of accent, danger, success or attention), `icons` the icon each place draws instead of its own (`plus`, `grid`… from the page's icon set), `current` the extra panel kinds that keep a place marked current, and `hides` whether it hides under the keyboard only or on scrolling down too. Every open page follows a change.",
     }),
   ),
   searchOpensIn: Schema.optionalKey(

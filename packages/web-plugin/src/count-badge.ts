@@ -2,9 +2,9 @@ import { css } from '@notrecode/design/css'
 
 /**
  * DSH's Inbox pill (owner round 9, r9-img12): how many things wait in a view, on its rail item, its tab, its launcher row
- * and the rail foot's launcher. Accent, white tabular digits, `99+` past 99; `data-tone="danger"` paints it red. A
- * placement joins this class with its own that sets only where the pill sits (position, offsets, margins), so the two
- * never set one property twice.
+ * and the rail foot's launcher. Accent, white tabular digits, `99+` past 99; `data-tone="danger"` paints it red and
+ * `data-tone="attention"` paints it amber for a count that needs you. A placement joins this class with its own that sets
+ * only where the pill sits (position, offsets, margins), so the two never set one property twice.
  */
 const pill = css.class({
   display: 'inline-flex',
@@ -25,6 +25,9 @@ const pill = css.class({
   pointerEvents: 'none',
   '&[data-tone="danger"]': { backgroundColor: 'danger' },
   '&[data-tone="success"]': { backgroundColor: 'success' },
+  // A count that needs you (amber) instead of the accent blue that marks the place you are on; the page ink keeps the
+  // digits dark on the bright amber dark mode paints.
+  '&[data-tone="attention"]': { backgroundColor: 'warning', color: 'bg' },
   // Several views counting at once (a rail folder): a neutral pill, their tones as the stacked dots before the total.
   '&[data-mixed]': { gap: 0.25, backgroundColor: 'fg', color: 'bg' },
 })
@@ -43,6 +46,7 @@ const dot = css.class({
   '&:last-of-type': { marginInlineEnd: 0 },
   '&[data-wb-badge-dot="danger"]': { backgroundColor: 'danger' },
   '&[data-wb-badge-dot="success"]': { backgroundColor: 'success' },
+  '&[data-wb-badge-dot="attention"]': { backgroundColor: 'warning' },
 })
 
 /** The dots and the total a mixed pill holds; three dots at most, so the pill stays inside a 60 px rail item. */

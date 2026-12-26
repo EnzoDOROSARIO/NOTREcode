@@ -383,6 +383,9 @@ const styles = {
     overflowY: 'auto',
     scrollPaddingBlockEnd: '12px',
     overscrollBehavior: 'contain',
+    // One left edge of 16 px for the typed rows and their section headings too, as the field, tabs and tiles keep.
+    '& > p[id^="palette-section"]': { paddingInline: 2 },
+    '& > div > button[role="option"]': { paddingInline: 2 },
   }),
   scopeChips: css.class({
     display: 'flex',
@@ -422,7 +425,24 @@ const styles = {
     _hover: { color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
   }),
-  screenFieldWrap: css.class({ flex: 'none', paddingInline: 1.5, paddingBlock: 1, backgroundColor: 'bg' }),
+  screenFieldWrap: css.class({
+    position: 'relative',
+    flex: 'none',
+    paddingInline: 2,
+    paddingBlock: 1,
+    backgroundColor: 'bg',
+    // A 24 px fade above the field so the rows below the scroll's edge do not cut hard.
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: '100%',
+      height: '24px',
+      backgroundImage: 'linear-gradient(to bottom, transparent, var(--notre-color-bg))',
+      pointerEvents: 'none',
+    },
+  }),
   screenField: css.class({
     display: 'flex',
     alignItems: 'center',

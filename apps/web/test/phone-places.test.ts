@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Option } from 'effect'
 import { decodePhoneBar, PhonePlaces, resolvePhonePlaces, type PhoneBar } from '../src/web/shell/phone-places.ts'
@@ -114,6 +115,24 @@ describe('the phone bar’s resolved places', () => {
     assert.deepStrictEqual(PhonePlaces.badgeSources(kindsOnly, resolvePhonePlaces(kindsOnly, { known: everyone, guest: false })), [])
   })
 
+  it('carries a declared badge tone and a per-place icon on the resolved place', () => {
+    const declared = { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch', tone: 'attention' } as const
+    const configured = bar(['threads', 'new', 'projects', 'search'], {
+      badges: { threads: declared },
+      icons: { new: 'plus', projects: 'grid' },
+    })
+    const places = resolvePhonePlaces(configured, { known: everyone, guest: false })
+
+    assert.strictEqual(places.find(place => place.place === 'threads')?.tone, 'attention')
+    assert.strictEqual(places.find(place => place.place === 'new')?.icon, 'plus')
+    assert.strictEqual(places.find(place => place.place === 'projects')?.icon, 'grid')
+    assert.isUndefined(places.find(place => place.place === 'search')?.icon)
+    // The count reader is still handed a plain PanelBadge whose own tone stays in the three it knows.
+    assert.deepStrictEqual(PhonePlaces.badgeSources(configured, places), [
+      { kind: 'phone:threads', badge: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch' } },
+    ])
+  })
+
   it('decodes the zen bar and refuses a malformed value as unset', () => {
     const declared = { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch' }
     const decoded = decodePhoneBar({
@@ -127,6 +146,17 @@ describe('the phone bar’s resolved places', () => {
     assert.isTrue(Option.isNone(decodePhoneBar({ places: ['threads'] })))
     assert.isTrue(Option.isNone(decodePhoneBar({ places: ['threads', 'search'], badges: { threads: { field: 'needsYou' } } })))
     assert.isTrue(Option.isNone(decodePhoneBar(undefined)))
+
+    const styled = {
+      places: ['threads', 'new', 'projects', 'search'],
+      badges: { threads: { ...declared, tone: 'attention' } },
+      icons: { new: 'plus', projects: 'grid' },
+      current: { threads: ['thread'] },
+      hides: 'scroll',
+    } as const
+    assert.deepStrictEqual(Option.getOrThrow(decodePhoneBar(styled)), styled)
+    assert.isTrue(Option.isNone(decodePhoneBar({ places: ['threads', 'search'], badges: { threads: { ...declared, tone: 'loud' } } })))
+    assert.isTrue(Option.isNone(decodePhoneBar({ places: ['threads', 'search'], icons: { new: 1 } })))
   })
 })
 
@@ -175,6 +205,25 @@ describe('the phone bar drawn from web.phoneBar', () => {
       page.root.send(ShellMessage.ReceivedBadge({ kind: 'phone:threads', count: 3, tone: 'accent' }))
       yield* untilDrawn(page.element, () => page.element.querySelector('#phone-nav-threads')?.getAttribute('aria-label') === 'Threads, 3 waiting')
       assert.strictEqual(page.element.querySelector('#phone-nav-threads [data-tone]')?.textContent, '3')
+      assert.strictEqual(page.element.querySelector('#phone-nav-threads [data-tone]')?.getAttribute('data-tone'), 'accent', 'today’s tone stays')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('draws a declared attention tone on the bar badge and the configured icon for New and Projects', () =>
+    Effect.gen(function* () {
+      const page = yield* bootConfigured({
+        places: ['threads', 'new', 'projects', 'search'],
+        badges: { threads: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch', tone: 'attention' } },
+        icons: { new: 'plus', projects: 'grid' },
+      })
+      yield* untilDrawn(page.element, () => itemIds(page.element).length === 4)
+      page.root.send(ShellMessage.ReceivedBadge({ kind: 'phone:threads', count: 3, tone: 'accent' }))
+      yield* untilDrawn(page.element, () => page.element.querySelector('#phone-nav-threads')?.getAttribute('aria-label') === 'Threads, 3 waiting')
+      assert.strictEqual(page.element.querySelector('#phone-nav-threads [data-tone]')?.getAttribute('data-tone'), 'attention')
+      const drawsMask = (selector: string, mask: string) =>
+        [...page.element.querySelectorAll(`${selector} *`)].some(node => mask.split(/\s+/u).every(name => node.classList.contains(name)))
+      assert.isTrue(drawsMask('#phone-nav-new', iconMasks.plus), 'New draws a plus')
+      assert.isTrue(drawsMask('#phone-nav-projects', iconMasks.grid), 'Projects draws a 2 by 2 grid')
     }).pipe(Effect.scoped),
   )
 

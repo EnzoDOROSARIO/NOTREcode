@@ -215,15 +215,10 @@ const styles = {
   indent: css.class({ flex: 'none', width: '12px' }),
   // A checklist row's mark, drawn while it is checked (VS Code's menu check, at the row's end as macOS' View menu).
   check: css.class({ flex: 'none', width: '16px', color: 'fg-muted', textAlign: 'center', '[aria-checked="true"] > &': { '&::before': { content: '"✓"' } } }),
-  // The Search screen is a page, not a sheet: its tiles run four to a row and stand off the screen's edge.
-  tileSet: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, '[data-search-tiles] &': { paddingInline: 1 } }),
-  tileGrid: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gap: 0.5,
-    minWidth: 0,
-    '[data-search-tiles] &': { gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' },
-  }),
+  // The tiles are a page of their own (the phone's Search screen): one 16 px edge, four tiles a row, 24 px between rows.
+  tileSet: css.class({ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, paddingInline: 2 }),
+  tileHeading: css.class({ margin: 0, paddingBottom: 1, color: 'fg', fontWeight: 'semibold', $raw: { fontSize: '15px' } }),
+  tileGrid: css.class({ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', rowGap: 3, columnGap: 0.5, minWidth: 0 }),
   tile: css.class({
     position: 'relative',
     display: 'flex',
@@ -232,8 +227,7 @@ const styles = {
     gap: 0.5,
     minWidth: 0,
     minHeight: '76px',
-    paddingBlock: 1,
-    paddingInline: 0.5,
+    padding: 0,
     borderWidth: 0,
     borderRadius: 'sm',
     backgroundColor: 'transparent',
@@ -253,18 +247,35 @@ const styles = {
     alignItems: 'center',
     justifyContent: 'center',
     flex: 'none',
-    width: '36px',
-    height: '36px',
-    borderRadius: 'sm',
-    '& svg': { width: '20px', height: '20px' },
+    width: '48px',
+    height: '48px',
+    borderRadius: 'md',
+    '& > span': { width: '22px', height: '22px' },
   }),
   tileTitle: css.class({
+    display: '-webkit-box',
     maxWidth: '100%',
     overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    '[data-search-tiles] &': { whiteSpace: 'normal', textAlign: 'center', lineHeight: 'tight' },
+    lineHeight: 'snug',
+    textAlign: 'center',
+    $raw: { WebkitBoxOrient: 'vertical', WebkitLineClamp: '2' },
   }),
+  // The panels open in the main area, over the tiles: one folded row that counts them (the `folder` disclosure).
+  openRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+    minHeight: '44px',
+    paddingInline: 2,
+    color: 'fg',
+    fontSize: 'base',
+    fontWeight: 'medium',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+  }),
+  openRows: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, paddingInline: 1 }),
   tileSheet: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: '220px' }),
   tileSheetName: css.class({ margin: 0, color: 'fg', fontSize: 'md', fontWeight: 'semibold' }),
   tileSheetDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', lineHeight: 'normal' }),
@@ -278,6 +289,20 @@ const styles = {
     paddingTop: 0.5,
   }),
 }
+
+/** The group a tile falls in: its view's category, or `other` for a view that names none. */
+type TileCategory = NonNullable<ListedKind['category']> | 'other'
+
+/** One quiet tone per category of tiles, so a group reads as one; the pinned group's tiles keep their own category's. */
+const agentTone = css.class({ backgroundColor: 'accent-subtle', color: 'accent-ink' })
+const tileTones = {
+  agents: agentTone,
+  work: agentTone,
+  code: css.class({ backgroundColor: 'success-subtle', color: 'success-ink' }),
+  system: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
+  people: css.class({ backgroundColor: 'info-subtle', color: 'info-ink' }),
+  other: css.class({ backgroundColor: 'bg-muted', color: 'fg-muted' }),
+} satisfies Readonly<Record<TileCategory, string>>
 
 /** A rail view as a phone's sheet lists it. */
 interface RailPanelShown {
@@ -610,7 +635,7 @@ interface TileEntry<M, R> {
   readonly title: string
   readonly icon: string
   readonly plugin: string
-  readonly category: ListedKind['category'] | 'other'
+  readonly category: TileCategory
   readonly description: string | undefined
   readonly panel: Panel | undefined
   readonly pinned: boolean
@@ -676,7 +701,7 @@ const tileButton = <M, R>(inputs: RailPopoverInputs<M, R>, entry: TileEntry<M, R
       { preventDefault: true },
     )
     .children(
-      h.span.class(styles.tileIcon, viewToneOf(entry.plugin).tint).attr('aria-hidden', 'true').children(h.span.class(entry.icon)),
+      h.span.class(styles.tileIcon, tileTones[entry.category]).attr('aria-hidden', 'true').children(h.span.class(entry.icon)),
       h.span.class(styles.tileTitle).children(entry.title),
       entry.badge ?? null,
     )
@@ -798,7 +823,7 @@ const tileContents = <M, R>(
           pinnedEntries.length > 0 &&
             h.div.attr('data-wb-tile-group', 'pinned').children(
               h.p
-                .class(inputs.classes.heading)
+                .class(styles.tileHeading)
                 .attr('aria-hidden', 'true')
                 .children(model.phone ? 'Pinned' : 'On the rail'),
               h.div
@@ -812,7 +837,7 @@ const tileContents = <M, R>(
               .key(`tiles-${group.category}`)
               .attr('data-wb-tile-group', group.category)
               .children(
-                h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children(group.label),
+                h.p.class(styles.tileHeading).attr('aria-hidden', 'true').children(group.label),
                 h.div
                   .class(styles.tileGrid)
                   .attr('role', 'group')
@@ -1118,6 +1143,35 @@ const phoneMore = <M, R>(
     panel => !tabs.includes(panel.id) && (query === '' || inputs.titleOf(panel).toLowerCase().includes(query)),
   )
   const [field, ...rest] = contents
+  const openRows = open.map(panel =>
+    h.div
+      .key(panel.id)
+      .class(styles.phoneMoreRow)
+      .children(
+        h.button
+          .attr('type', 'button')
+          .attr('role', 'menuitem')
+          .class(inputs.classes.menuItem)
+          .attr('data-wb-tab-list-item', panel.id)
+          .attr('aria-current', String(panel.id === current?.id))
+          .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
+          .children(
+            h.span
+              .class(inputs.classes.icon)
+              .attr('aria-hidden', 'true')
+              .children(h.span.class(inputs.iconOf(panel.kind))),
+            h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
+            inputs.badgeOf(panel, 'row'),
+          ),
+        h.button
+          .attr('type', 'button')
+          .class(inputs.classes.iconButton)
+          .attr('data-wb-switch-close', panel.id)
+          .attr('aria-label', `Close ${inputs.titleOf(panel)}`)
+          .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
+          .children(h.span.class(inputs.classes.close).attr('aria-hidden', 'true')),
+      ),
+  )
   return h.div
     .class(styles.phoneMore)
     .attr('data-wb-phone-more-sheet', '')
@@ -1125,42 +1179,31 @@ const phoneMore = <M, R>(
       field ?? null,
       // One open page is the page under the sheet: a list of it alone reads as a stray row (visual council round 4).
       open.length > 1 &&
+        options.look === 'tiles' &&
+        h.details
+          .key('open')
+          .class(styles.folder)
+          .attr('data-wb-open-fold', '')
+          .children(
+            h.summary
+              .class(styles.openRow)
+              .children(
+                `${String(open.length)} open`,
+                h.span.class(inputs.classes.chevron, styles.chevron).attr('data-wb-chevron', '').attr('aria-hidden', 'true'),
+              ),
+            h.div
+              .attr('role', 'menu')
+              .attr('aria-label', 'Open')
+              .class(styles.openRows)
+              .children(...openRows),
+          ),
+      open.length > 1 &&
+        options.look !== 'tiles' &&
         h.div
           .attr('role', 'menu')
           .attr('aria-label', 'Open')
           .class(styles.phoneMore)
-          .children(
-            h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Open'),
-            ...open.map(panel =>
-              h.div
-                .key(panel.id)
-                .class(styles.phoneMoreRow)
-                .children(
-                  h.button
-                    .attr('type', 'button')
-                    .attr('role', 'menuitem')
-                    .class(inputs.classes.menuItem)
-                    .attr('data-wb-tab-list-item', panel.id)
-                    .attr('aria-current', String(panel.id === current?.id))
-                    .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
-                    .children(
-                      h.span
-                        .class(inputs.classes.icon)
-                        .attr('aria-hidden', 'true')
-                        .children(h.span.class(inputs.iconOf(panel.kind))),
-                      h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
-                      inputs.badgeOf(panel, 'row'),
-                    ),
-                  h.button
-                    .attr('type', 'button')
-                    .class(inputs.classes.iconButton)
-                    .attr('data-wb-switch-close', panel.id)
-                    .attr('aria-label', `Close ${inputs.titleOf(panel)}`)
-                    .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
-                    .children(h.span.class(inputs.classes.close).attr('aria-hidden', 'true')),
-                ),
-            ),
-          ),
+          .children(h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Open'), ...openRows),
       ...rest,
     )
 }

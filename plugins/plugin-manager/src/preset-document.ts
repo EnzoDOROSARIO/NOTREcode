@@ -42,7 +42,8 @@ const zen: ReadonlyArray<PackPlugin> = [
     config: {
       phoneBar: {
         places: ['threads', 'new', 'projects', 'search'],
-        badges: { threads: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch' } },
+        badges: { threads: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch', tone: 'attention' } },
+        icons: { new: 'plus', projects: 'grid' },
         current: { threads: ['thread'] },
         hides: 'scroll',
       },

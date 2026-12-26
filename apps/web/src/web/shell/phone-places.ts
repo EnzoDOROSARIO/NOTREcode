@@ -9,10 +9,20 @@ import { Option, Schema } from 'effect'
 /** One place of the bar: `new`, `search`, `more`, `inbox` (the notifications), or any panel kind id. */
 const PhonePlace = Schema.String.check(Schema.isMinLength(1))
 
+/** The tones a bar's declared count may draw: the panel badge's three, plus amber `attention` for a count that needs you. */
+const PhoneBadgeTone = Schema.Literals(['accent', 'danger', 'success', 'attention'])
+type PhoneBadgeTone = typeof PhoneBadgeTone.Type
+
+/** A count the bar declares itself: a panel kind's declared badge, with an optional bar-only tone. */
+const PhoneBarBadge = Schema.Struct({ ...PanelBadge.fields, tone: Schema.optionalKey(PhoneBadgeTone) })
+type PhoneBarBadge = typeof PhoneBarBadge.Type
+
 export const PhoneBar = Schema.Struct({
   places: Schema.Array(PhonePlace).check(Schema.isMinLength(2), Schema.isMaxLength(5)),
   /** Place → the kind whose declared badge the place shows, or a badge this bar declares itself. */
-  badges: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Union([Schema.String, PanelBadge]))),
+  badges: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Union([Schema.String, PhoneBarBadge]))),
+  /** Place → the icon it draws (`plus`, `grid`… from the page's icon set); absent keeps the place's own icon. */
+  icons: Schema.optionalKey(Schema.Record(PhonePlace, Schema.String)),
   /** Place → extra panel kinds that keep the place marked current (a thread keeps Threads current). */
   current: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Array(Schema.String))),
   /** What hides the bar: under the keyboard (the default), or on scrolling down too. */
@@ -38,6 +48,10 @@ export interface PhonePlaceView {
   readonly badge: string | undefined
   /** Extra kinds (`current[place]`) that mark the place current beside its own kind. */
   readonly current: ReadonlyArray<string>
+  /** The tone a declared badge draws instead of its read tone (`attention` for a count that needs you). */
+  readonly tone?: PhoneBadgeTone
+  /** The icon the place draws (`icons[place]`), a name from the page's icon set; absent keeps the place's own icon. */
+  readonly icon?: string
   /** New draws as the corner FAB (the unset bar) rather than as a bar item. */
   readonly fab: boolean
 }
@@ -53,10 +67,14 @@ const viewOf = (
   options: { readonly known: (kind: string) => boolean; readonly guest: boolean; readonly bar: PhoneBar | undefined; readonly fab: boolean },
 ): PhonePlaceView | undefined => {
   const configured = options.bar?.badges?.[word]
+  const tone = configured !== undefined && typeof configured !== 'string' ? configured.tone : undefined
+  const icon = options.bar?.icons?.[word]
   const extra = {
     place: word,
     badge: configured === undefined ? undefined : typeof configured === 'string' ? configured : phoneBadgeKey(word),
     current: options.bar?.current?.[word] ?? [],
+    ...(tone === undefined ? {} : { tone }),
+    ...(icon === undefined ? {} : { icon }),
   }
   if (word === 'new') return options.guest ? undefined : { ...extra, type: 'new', panel: undefined, id: 'phone-nav-new', fab: options.fab }
   if (word === 'search') return { ...extra, type: 'search', panel: undefined, id: 'phone-nav-search', fab: false }
@@ -104,6 +122,13 @@ export const resolvePhonePlaces = (
   return resolved.length < 2 ? resolveDefault(options) : resolved
 }
 
+/** A declared badge as the shared count reader reads it: its bar-only `attention` tone is the place's, never a count tone. */
+const readBadgeOf = (badge: PhoneBarBadge): PanelBadge => {
+  const { tone, ...rest } = badge
+  if (tone === undefined || tone === 'attention') return rest
+  return { ...rest, tone }
+}
+
 /** The bar's own declared badges, keyed `phone:<place>`, for the resolved places that show one. */
 const phoneBadgeSources = (
   bar: PhoneBar | undefined,
@@ -114,7 +139,7 @@ const phoneBadgeSources = (
   return places.flatMap(place => {
     const configured = bar.badges?.[place.place]
     return typeof configured !== 'string' && configured !== undefined && place.badge === phoneBadgeKey(place.place)
-      ? [{ kind: place.badge, badge: configured }]
+      ? [{ kind: place.badge, badge: readBadgeOf(configured) }]
       : []
   })
 }

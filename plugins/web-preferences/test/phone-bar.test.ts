@@ -37,4 +37,20 @@ describe('web.phoneBar and web.searchOpensIn', () => {
   it('refuses a declared badge with no operation', () => {
     assert.isTrue(Option.isNone(decode({ phoneBar: { places: ['threads', 'search'], badges: { threads: { field: 'needsYou' } } } })))
   })
+
+  it('accepts a declared badge tone and per-place icons, refusing an unknown tone', () => {
+    const styled = {
+      ...zen,
+      badges: { threads: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch', tone: 'attention' } },
+      icons: { new: 'plus', projects: 'grid' },
+    } as const
+    assert.deepStrictEqual(Option.getOrThrow(decode({ phoneBar: styled })), { phoneBar: styled })
+    assert.isTrue(
+      Option.isNone(
+        decode({
+          phoneBar: { places: ['threads', 'search'], badges: { threads: { operation: 'threads.counts', field: 'needsYou', tone: 'loud' } } },
+        }),
+      ),
+    )
+  })
 })
