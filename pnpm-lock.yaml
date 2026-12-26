@@ -5764,6 +5764,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@notrecode/members':
         specifier: workspace:*
         version: link:../../members
@@ -9282,6 +9285,9 @@ importers:
       '@notrecode/secret-stores':
         specifier: workspace:*
         version: link:../secret-stores
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes

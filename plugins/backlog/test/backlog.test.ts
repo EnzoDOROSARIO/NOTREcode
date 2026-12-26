@@ -4,7 +4,7 @@ import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { human } from '@notrecode/kernel-test/invocation'
+import { callersBesides, human } from '@notrecode/kernel-test/invocation'
 import type { ScriptedStep } from '@notrecode/models'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
@@ -756,6 +756,32 @@ describe('done governance', () => {
           const plain = yield* Effect.flip(kernel.invoke(backlogMove, { id: other.id, status: 'done' }).pipe(as(alice)))
           assert.deepInclude(plain, { _tag: 'TransitionRefused' }, 'and an agent moving to done directly is still refused')
           assert.strictEqual((yield* kernel.invoke(backlogGet, { id: other.id })).item.status, 'todo', 'nothing moved')
+        }),
+      )
+    }),
+  )
+  live('nobody marks an item done for a person, by a move or in their name; the person does', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      // Full access answers the approval question of a changing call, so what refuses here is the done rule itself.
+      yield* fs.makeDirectory(dirs.home, { recursive: true })
+      yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' } }))
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Mine to close', status: 'todo' })
+          for (const participant of callersBesides('local')) {
+            const { id, kind } = participant
+            const moved = yield* Effect.flip(kernel.invoke(backlogMove, { id: item.id, status: 'done' }).pipe(as(participant)))
+            const named = yield* Effect.flip(
+              kernel.invoke(backlogDone, { id: item.id, status: 'done', onBehalfOf: { id, kind }, reason: 'because' }).pipe(as(alice)),
+            )
+            assert.deepStrictEqual([moved._tag, named._tag], ['TransitionRefused', 'TransitionRefused'], id)
+          }
+          assert.strictEqual((yield* kernel.invoke(backlogMove, { id: item.id, status: 'done' })).status, 'done')
         }),
       )
     }),

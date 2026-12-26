@@ -42,7 +42,7 @@ installed checkout stays clean for `installation.update`; every ask read sees th
 ```
 
 States: `open`, `answered`, `decided`, `built`, `landed`, `closed-by-owner`, `declined`. A machine writes up to
-`landed`; only the person writes the last two, and `workstream.asks.close` refuses an agent caller. Evidence by state:
+`landed`; only the person writes the last two, and `workstream.asks.close` refuses every caller but a person. Evidence by state:
 `answered` / `decided` need `answer:`, `built` / `landed` need `rev:` (the check proves a `landed` commit is an ancestor
 of trunk), `declined` needs `reason:`; a state whose evidence is missing is reported `claimed`. `dupe:` points at the
 canonical ask, and `owner:` says who acts next (`agent`, `person`, `stakeholder`). `workstream.asks.stale` flags answered

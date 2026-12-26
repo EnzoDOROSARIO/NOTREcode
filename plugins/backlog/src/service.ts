@@ -46,6 +46,8 @@ import { ItemRefs } from './refs.ts'
 import { type BacklogSettings, defaultColumns, defaultPrompt } from './settings.ts'
 import type { Store } from './store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { callerDecides } from '@notrecode/runtime-contracts/person-only'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 const nonHumanKinds: ReadonlySet<string> = new Set(['agent', 'automation', 'bot', 'webhook', 'worker', 'service'])
 const isPerson = (principal: Principal) => !nonHumanKinds.has(principal.kind)
@@ -816,11 +818,11 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         yield* checkRevision(item, input.expectedRevision)
         yield* checkColumn(input.status)
         const category = board.categoryOf(input.status)
-        if (category === 'done' && !isPerson(actor) && !(yield* reviewAccepted(item)))
+        if (category === 'done' && !(yield* callerDecides) && !(yield* reviewAccepted(item)))
           return yield* new TransitionRefused({
             id: item.id,
             message: `${actor.kind} ${actor.id} cannot mark b:${item.id} done without an accepted review`,
-            hint: 'move it to the review column (or start it with backlog.start, which ends in a review gate) and let a person accept it',
+            hint: 'move it to the review column (or start it with backlog.start, which ends in a review gate) and let a person accept it; for a move by hand, ask the person with a question',
           })
         const closing = category === 'done' || category === 'dropped'
         const next: Item = closing
@@ -848,7 +850,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             message: `b:${item.id}: backlog.done only moves an item to a done column, and ${input.status} is not one`,
             hint: `move it with backlog.move, or pass the board's done column (backlog.list lists them)`,
           })
-        if (!isPerson(input.onBehalfOf))
+        if (input.onBehalfOf.kind !== 'human' || isGuestSubject(input.onBehalfOf.id))
           return yield* new TransitionRefused({
             id: item.id,
             message: `${input.onBehalfOf.kind} ${input.onBehalfOf.id} cannot have b:${item.id} marked done on its behalf`,

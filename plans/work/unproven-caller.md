@@ -78,7 +78,16 @@ it off. The first run on the fleet gives the real list.
 - [ ] 2. The same on the server: HTTP, socket and MCP (from 76kk9r3v) ^npxvs3e5 state:open owner:agent #internal
 - [ ] 3. The run token of `keep/l-agent-cli-identity-3`, without its change to how the chat draws mail, which gets its own line. It conflicted with main in 12 files on 24 December (from 76kk9r3v) ^npxvt4f6 state:open owner:agent #internal
 
+- [ ] Decide who may send a drop to a chat channel or to another installation. It stays as it is and waits for the owner's word (orchestrator, mail 5e2602de) ^drpsndwh
+
 1 and 2 go live together. Line two of the table comes with 3. Agent programs that run while 3 goes live never become the owner.
+
+## Decided on the way
+
+- **Deciding is a person's** (`DECIDED`, orchestrator for the owner, 2026-12-26; the owner may veto): deciding or closing an ask, restoring a
+  change, accepting a review, approving in advance, applying memory, approving a secret and moving an item to done ask one check,
+  `callerDecides` in `packages/runtime-contracts/src/person-only.ts`: a person acting for themselves, and no guest. A refusal says to ask
+  the person with a question. Agents still merge, capture and link asks, and mark them built.
 
 ## Decide before building
 
