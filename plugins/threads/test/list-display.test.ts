@@ -16,7 +16,7 @@ const defaults = {
   creators: true,
   presence: true,
   hereNow: true,
-  projectIcon: false,
+  projectIcon: true,
   projectName: false,
   filterRow: true,
   largeIcon: false,
