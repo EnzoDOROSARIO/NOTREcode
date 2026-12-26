@@ -569,6 +569,8 @@ export const questionsWatch = defineOperation({
   input: Schema.Struct({ threadId: Schema.optionalKey(Schema.NonEmptyString) }),
   output: QuestionChange,
   error: Schema.Union([QuestionRefused, QuestionStorageFailure]),
+  // Writes are announced inside one generation: a watch kept on the replaced one would hear none of them again.
+  onGenerationChange: 'restart',
 })
 
 export const questionsGet = defineOperation({

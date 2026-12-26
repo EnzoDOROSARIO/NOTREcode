@@ -208,4 +208,6 @@ export const uiThreadBandsChanges = defineOperation({
     "Each change a thread's bands declare a watch for (`ThreadBand.query.watch`): the band's id, once per event, so the line reads `ui.threadBands` again. Read-only.",
   input: Thread,
   output: Schema.Struct({ band: Schema.String }),
+  // The watches it follows, and which bands there are, belong to one generation.
+  onGenerationChange: 'restart',
 })

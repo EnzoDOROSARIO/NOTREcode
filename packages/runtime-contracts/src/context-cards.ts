@@ -666,4 +666,6 @@ export const uiContextCardsChanges = defineOperation({
     "Each change a thread's context cards declare a watch for (`ContextCard.query.watch`, read with its `watchInput` or the card's own query input): the card's id, once per event, so a column reads `ui.contextCards` again at once instead of on its timer. A watch that fails ends quietly. Read-only.",
   input: Schema.Struct({ threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) }),
   output: Schema.Struct({ card: Schema.String }),
+  // The watches it follows, and which cards there are, belong to one generation.
+  onGenerationChange: 'restart',
 })

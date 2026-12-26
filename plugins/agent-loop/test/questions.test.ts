@@ -3,6 +3,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { uiContextCardsChanges } from '@notrecode/runtime-contracts/context-cards'
+import { uiThreadBandsChanges } from '@notrecode/runtime-contracts/thread-bands'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type Invocation, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -31,6 +33,7 @@ import {
 } from '../src/question-contracts.ts'
 import { questionNotificationKinds } from '../src/notification.ts'
 import { questionContributions } from '../src/questions.ts'
+import { questionsCard } from '../src/ui-metadata.ts'
 
 const exposureBase = definePlugin({
   id: 'exposure-base',
@@ -72,6 +75,23 @@ const holdAskRow = (gate: { readonly entered: Deferred.Deferred<void>; readonly 
   })
 
 /** An agent acting for alice inside a turn of `thread` (run `run-1`), as the agent loop calls its tools. */
+/** A card that watches the questions. */
+const watchedCard = definePlugin({
+  id: 'watched-card',
+  version: '1.0.0',
+  operations: [],
+  setup: Effect.succeed([
+    contribute(uiContributions).around({
+      name: 'watched-card',
+      wrap: next => input =>
+        Effect.map(next(input), entries => [
+          ...entries,
+          { ...questionsCard, id: 'watched', query: { ...questionsCard.query, watch: questionsWatch.id, watchSnapshot: false } },
+        ]),
+    }),
+  ]),
+})
+
 const agentIn = (thread: string, runId = 'run-1'): Invocation =>
   agent('agent:coder', { onBehalfOf: alice.participant, scope: { thread }, correlationId: runId })
 
@@ -663,6 +683,46 @@ describe('questions (ask the user)', () => {
           .pipe(Stream.provideService(CurrentInvocation, alice), Stream.runHead, Effect.timeout('5 seconds'))
         assert.strictEqual(Option.getOrUndefined(first)?.questionId, open.questionId)
       }),
+    ),
+  )
+
+  it.live('a page that follows the questions, the bands or the cards still hears of one asked after the plugins were replaced', () =>
+    withQuestions(
+      {},
+      kernel =>
+        Effect.gen(function* () {
+          const thread = yield* createThread(kernel)
+          const ask = (question: string) => kernel.invoke(questionsAsk, { questions: [{ question }], wait: false }).pipe(withInvocation(agentIn(thread.id)))
+          yield* ask('Open from the start?')
+          const heard = yield* Queue.unbounded<string>()
+          const follow = <A, E>(name: string, stream: Stream.Stream<A, E>) =>
+            stream.pipe(
+              Stream.provideService(CurrentInvocation, alice),
+              Stream.runForEach(() => Queue.offer(heard, name)),
+              Effect.forkScoped,
+            )
+          yield* follow('questions', kernel.stream(questionsWatch, { threadId: thread.id }))
+          yield* follow('bands', kernel.stream(uiThreadBandsChanges, { threadId: thread.id }))
+          yield* follow('cards', kernel.stream(uiContextCardsChanges, { threadId: thread.id }))
+          /** Waits until each of the three told something, then until all are quiet, so a late repeat is not taken for the next change. */
+          const everyone = (when: string) =>
+            Effect.gen(function* () {
+              const missing = new Set(['questions', 'bands', 'cards'])
+              // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one event after another until the three were heard
+              while (missing.size > 0) {
+                const name = yield* Queue.take(heard).pipe(Effect.timeoutOption('4 seconds'))
+                if (Option.isNone(name)) return assert.fail(`${when}: nothing from ${[...missing].join(', ')}`)
+                missing.delete(name.value)
+              }
+              yield* Queue.take(heard).pipe(Effect.timeoutOption('200 millis'), Effect.repeat({ until: Option.isNone }))
+            })
+          yield* everyone('at the start')
+          yield* kernel.refresh()
+          yield* everyone('after the swap, with the question still open')
+          yield* ask('Asked after the swap?')
+          yield* everyone('at the question asked after the swap')
+        }),
+      [watchedCard],
     ),
   )
 

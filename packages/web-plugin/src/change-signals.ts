@@ -11,6 +11,11 @@ const settle = { quiet: '150 millis', atMost: '2 seconds' } as const
 interface Followed {
   readonly watch?: ReadonlyArray<string | FollowedWatch> | undefined
   readonly settings?: ((key: string) => boolean) | undefined
+  /**
+   * The server's plugins being replaced (a settings write, a reload) is a change too: a watch then starts over and tells
+   * only what holds from there, so what ended during the swap (a question answered elsewhere) is told by nobody.
+   */
+  readonly reloads?: boolean | undefined
 }
 
 const SettingKey = Schema.Struct({ key: Schema.String })
@@ -27,7 +32,8 @@ const followed = (input: Followed): Stream.Stream<void, never, KernelClient> =>
       const settings =
         accepts === undefined ? [] : [follow('config.changes').pipe(Stream.filter(change => Option.exists(keyOf(change), decoded => accepts(decoded.key))))]
       const returns = Stream.tap(Connection.returns(client), () => pageSignalTiming.now?.afterMessages(client) ?? Effect.void)
-      const sources = [...(input.watch ?? []).map(follow), ...settings, returns]
+      const reloads = input.reloads === true ? [Stream.drop(client.generations, 1)] : []
+      const sources = [...(input.watch ?? []).map(follow), ...settings, ...reloads, returns]
       return Effect.succeed(Stream.mergeAll(sources, { concurrency: 'unbounded' }).pipe(Stream.as(undefined)))
     }),
   )

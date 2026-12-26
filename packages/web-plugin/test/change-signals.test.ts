@@ -1,11 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
+import { type GenerationInfo } from '@notrecode/kernel/kernel-service'
 import { KernelClient } from '../src/client.ts'
 import { Clock, Effect, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { changeSignals } from '../src/change-signals.ts'
+import { changeEvents, changeSignals } from '../src/change-signals.ts'
 
 /** A page connection whose `accounts.watch` sends what `events` holds; every other watch is off. */
-const clientOf = (events: Queue.Dequeue<Schema.Json>) =>
+const clientOf = (events: Queue.Dequeue<Schema.Json>, generations: KernelClient['Service']['generations'] = Stream.empty) =>
   KernelClient.of({
     participant: { id: 'alice', kind: 'human' },
     invoke: () => Effect.die('nothing is read here'),
@@ -14,7 +15,7 @@ const clientOf = (events: Queue.Dequeue<Schema.Json>) =>
       operation.id === 'accounts.watch'
         ? Stream.fromQueue(events).pipe(Stream.mapEffect(event => Schema.decodeUnknownEffect(operation.output)(event).pipe(Effect.orDie)))
         : Stream.never,
-    generations: Stream.empty,
+    generations,
     status: Stream.empty,
     nextAttempt: Stream.empty,
     retryNow: Effect.void,
@@ -43,6 +44,35 @@ describe('changeSignals', () => {
         signals.slice(1).map((at, index) => at - (signals[index] ?? 0)),
         [2000, 2000, 2000],
       )
+    }),
+  )
+
+  it.effect('a view that asks for it hears that the plugins were replaced, and nothing for the ones it opened on', () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<Schema.Json>()
+      const generations = yield* Queue.unbounded<GenerationInfo>()
+      const heard = { asked: 0, other: 0 }
+      const follow = (name: keyof typeof heard, reloads: boolean, from: typeof generations) =>
+        changeEvents({ watch: ['accounts.watch'], reloads }).pipe(
+          Stream.runForEach(() => Effect.sync(() => (heard[name] += 1))),
+          Effect.provideService(KernelClient, clientOf(events, Stream.fromQueue(from))),
+          Effect.forkScoped,
+        )
+      yield* follow('asked', true, generations)
+      const unused = yield* Queue.unbounded<GenerationInfo>()
+      yield* follow('other', false, unused)
+      const next = (id: number) =>
+        Effect.andThen(
+          Effect.forEach([generations, unused], queue =>
+            Queue.offer(queue, { id, identity: `g${String(id)}`, plugins: [], changes: { added: [], removed: [], changed: [] }, diagnostics: [] }),
+          ),
+          // Twice: the event takes a few steps to arrive before its pause starts.
+          Effect.andThen(TestClock.adjust('1 second'), TestClock.adjust('1 second')),
+        )
+      yield* next(1)
+      assert.deepStrictEqual(heard, { asked: 0, other: 0 }, 'the first one is what the page opened on')
+      yield* next(2)
+      assert.deepStrictEqual(heard, { asked: 1, other: 0 })
     }),
   )
 })

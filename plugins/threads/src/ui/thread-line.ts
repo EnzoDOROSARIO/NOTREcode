@@ -221,7 +221,7 @@ const drawn = (threadId: string) =>
 
 /** The changes the bands watch, once they pause for half a second, and at least every two while they keep coming. */
 const watched = (threadId: string) =>
-  changeEvents({ watch: [watchOf(uiThreadBandsChanges, { input: { threadId } })] }).pipe(
+  changeEvents({ watch: [watchOf(uiThreadBandsChanges, { input: { threadId } })], reloads: true }).pipe(
     settled({ quiet: '500 millis', atMost: '2 seconds' }),
     Stream.map(() => ThreadLineMessage.Refresh()),
   )
