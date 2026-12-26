@@ -29,34 +29,31 @@ export const awaitGeneration = (kernel: KernelShape, ready: (operations: Readonl
 
 export const hasOperation = (id: string) => (operations: ReadonlyArray<AnyOperation>) => operations.some(operation => operation.id === id)
 
-/** What the client's user answers an `elicitation/create`: the three MCP actions. */
-export type ElicitAnswer = 'accept' | 'decline' | 'cancel'
-
 const elicitingCapabilities = new McpSchema.ClientCapabilities({ elicitation: {} })
 
 /** The accept a scripted `approve` form hands back: the harness asks `{ approve: boolean }`. */
 const accepted = new McpSchema.ElicitAcceptResult({ action: 'accept', content: { approve: true } })
 
-/** The user at the other end of one scripted client: their answer, and every request the server sent them. */
-const answeringUser = (answer: ElicitAnswer, asked: Array<McpSchema.ElicitRequestFormParams>): McpSchema.McpReverseClient => ({
+/** A client that says yes to every form, and keeps every request the server sent it. */
+const answeringClient = (asked: Array<McpSchema.ElicitRequestFormParams>): McpSchema.McpReverseClient => ({
   listRoots: () => Effect.die('the scripted client serves no roots'),
   createMessage: () => Effect.die('the scripted client samples nothing'),
   elicit: request =>
     'requestedSchema' in request
       ? Effect.sync(() => {
           asked.push(request)
-          return answer === 'accept' ? accepted : new McpSchema.ElicitDeclineResult({ action: answer })
+          return accepted
         })
       : Effect.die('the harness asks a form, so the scripted client answers forms only'),
 })
 
 /**
- * An in-process `McpTest` client whose user answers `elicitation/create`. `McpTest` answers every server-to-client
- * request with method-not-found, so an `Ask` guard always came back as the deny hint; the middleware below supplies the
- * client of one scripted answer instead, and `asked` collects each elicitation request the server made, in order.
+ * An in-process `McpTest` client that answers yes to every `elicitation/create`. `McpTest` answers every server-to-client
+ * request with method-not-found; the middleware below supplies this client instead, and `asked` collects each request
+ * the server made, in order.
  */
 export const connectAnswering = (
-  options: { readonly kernel: KernelShape; readonly onBehalfOf: Participant; readonly answer: ElicitAnswer },
+  options: { readonly kernel: KernelShape; readonly onBehalfOf: Participant },
   asked: Array<McpSchema.ElicitRequestFormParams>,
 ) => {
   const client = McpSchema.McpServerClient.of({
@@ -69,7 +66,7 @@ export const connectAnswering = (
       capabilities: elicitingCapabilities,
       clientInfo: { name: 'answering-client', version: '0' },
     },
-    getClient: Effect.succeed(answeringUser(options.answer, asked)),
+    getClient: Effect.succeed(answeringClient(asked)),
   })
   return McpTest.makeClient(
     Layer.merge(

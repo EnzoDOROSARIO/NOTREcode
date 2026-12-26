@@ -9,11 +9,11 @@ import { McpProtocol, McpSchema, McpTest } from 'effect/ai'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
 import { notesPlugin } from './fixtures/notes.ts'
-import { connectAnswering, services } from './harness.ts'
+import { services } from './harness.ts'
 
 const local = { id: 'alice', kind: 'human' as const }
 
-/** A client that advertises no elicitation: an `Ask` comes back as the error and the next step the boundary names. */
+/** An `Ask` comes back as the error and the next step the boundary names. */
 const connect = (kernel: KernelShape) => McpTest.makeClient(mcpRegistrations({ kernel, onBehalfOf: local }), { protocols: [McpProtocol.v2025_11_25] })
 
 const textOf = (result: McpSchema.CallToolResult) => result.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('')
@@ -46,7 +46,7 @@ const askingPlugin = definePlugin({
 })
 
 describe('an MCP refusal names a recovery its caller has', () => {
-  it.live('an Ask guard points at the client, the command and the mode — never at a parked run', () =>
+  it.live('an Ask guard points the user at the command, never at a parked run', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin])
@@ -59,11 +59,10 @@ describe('an MCP refusal names a recovery its caller has', () => {
         assert.notMatch(next, /runs\.approve/)
         assert.notMatch(next, /parked run/)
         assert.notMatch(next, /approval grant/)
-        // The three paths a caller really has, each in the words of the thing to do.
-        assert.match(next, /does not support elicitation/)
+        assert.match(next, /an answer from this client does not approve the call/)
         // The counterpart of a tool call is `notre tool <id>`: most exposed operations have no generated `notre` command
         // of their own (`threads.create` is `notre threads new`, hand-written and unrelated to the id).
-        assert.match(next, /`notre tool notes\.add`/)
+        assert.include(next, '`notre tool notes.add \'{"text":"from mcp"}\'` in their own terminal')
         assert.notMatch(next, /parked run|approval grant/)
         assert.deepStrictEqual(JSON.parse(textOf(yield* client.callTool({ name: 'notes.list', arguments: {} }))), [])
       }),
@@ -107,20 +106,13 @@ describe('an MCP refusal names a recovery its caller has', () => {
   it.live('a guard reason that ends in a full stop does not leave two of them', () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), askingPlugin], { approvalIssuers: ['mcp'] })
-        const asked: Array<McpSchema.ElicitRequestFormParams> = []
-        const client = yield* connectAnswering({ kernel, onBehalfOf: local, answer: 'decline' }, asked)
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), askingPlugin])
+        const client = yield* connect(kernel)
         const refused = yield* client.callTool({ name: 'asked.add', arguments: {} })
         assert.isTrue(refused.isError)
         // The boundary writes the sentence, so a reason carrying its own full stop must not double it.
         assert.notInclude(textOf(refused), '.).')
-        assert.match(nextOf(refused), /supports elicitation/)
-        assert.lengthOf(asked, 1)
-        assert.notInclude(asked[0]?.message ?? '', '..')
-        assert.strictEqual(
-          asked[0]?.message,
-          'asked.add asks for approval: asked.add changes state and MCP callers ask first (approval mode ask). Approve this call?',
-        )
+        assert.include(textOf(refused), "asked.add needs a human's approval (asked.add changes state and MCP callers ask first (approval mode ask)).")
       }),
     ).pipe(Effect.provide(services())),
   )

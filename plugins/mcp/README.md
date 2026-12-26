@@ -171,9 +171,8 @@ static per-channel allowlist would silently drop a new plugin's tools, so neithe
    `{ type: 'object', properties: {} }`; other non-object inputs and streaming operations are not tools.
 2. **Same participants, guards and approvals.** The server never bypasses the kernel: stdio callers run as
    `{ kind: 'mcp', id: 'mcp:<client name>', onBehalfOf: <installation participant> }`, HTTP callers as their bearer
-   token's participant. An `Ask` verdict becomes an MCP elicitation when the client supports it (an accepted answer
-   re-runs the call with an `ApprovalGrant` for that exact input); otherwise the call returns `isError` with the reason
-   and what to do. Denials, invalid input and operation failures are tool errors with the encoded `WireError`. The bearer
+   token's participant. An `Ask` verdict returns `isError` with the reason and the command the user can run; the
+   client is never asked to approve. Denials, invalid input and operation failures are tool errors with the encoded `WireError`. The bearer
    token's grant travels with the call (`CallerGrant`), so `runs.start` refuses a kind the token was not granted, exactly
    as over the transport.
 3. **The MCP server follows generations.** Tools and resources are re-synced on every `kernel.generations` change; added
@@ -240,14 +239,12 @@ and per-thread scope.
    cannot call.
 3. **CLI completions** for `notre tool` complete every operation id, not only exposed ones, and do not complete argument
    keys; both need a runtime boot that `__complete` avoids today.
-4. **Elicitation approve path is untested**: `McpTest` and the client here refuse server-to-client requests. The deny
-   path (hint) is tested.
-5. **HTTP client notifications**: Effect's HTTP client transport has no GET/`subscriptions/listen` stream, so remote HTTP
+4. **HTTP client notifications**: Effect's HTTP client transport has no GET/`subscriptions/listen` stream, so remote HTTP
    servers' `list_changed` is picked up only by `mcp.servers.refresh`.
-6. **Resources are per server, not per caller**: a watched resource's `resources/updated` comes from one stream run as the
+5. **Resources are per server, not per caller**: a watched resource's `resources/updated` comes from one stream run as the
    server's caller (the inbox resource notifies on the serving participant's changes); reads run as the caller.
    Resource templates (parameterized subscriptions), prompts, `completion/complete` and `2026-07-28` input-required
    (MRTR) approvals are not served.
-7. **Remote resources and prompts** of client servers are not operations yet (`mcp.<server>.resources.read` would be
+6. **Remote resources and prompts** of client servers are not operations yet (`mcp.<server>.resources.read` would be
    cheap: `McpClient.readResource`).
-8. OAuth for remote MCP servers (`notre mcp login`) is deferred (plan 13).
+7. OAuth for remote MCP servers (`notre mcp login`) is deferred (plan 13).

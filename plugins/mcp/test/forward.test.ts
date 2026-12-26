@@ -547,74 +547,24 @@ describe('the forwarded caller claim on the serve endpoint', () => {
 })
 
 describe('an Ask verdict on a forwarded call', () => {
-  /**
-   * A forwarded `notes.add`, which MCP callers need approval for. The serve asks the child's client through the forwarded
-   * session; the client answers with `action`, and the serve re-runs the call with the grant it minted itself.
-   */
-  const addNote = (options: { readonly elicitation: boolean; readonly action?: 'accept' | 'decline' }) =>
-    Effect.gen(function* () {
-      const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin], { approvalIssuers: ['mcp'] })
-      const post = yield* endpoint(kernel)
-      const client = yield* child({
-        post: Effect.succeed(post),
-        claim: { scope: { project: '/p', thread: 't1' } },
-        capabilities: options.elicitation ? { elicitation: {} } : {},
-      })
-      yield* client.send(call(2, 'notes.add', { text: 'forwarded' }))
-      const first = yield* client.readTo(line => line.method === 'elicitation/create' || (line.method === undefined && line.id === 2))
-      const asked = first.answer.method === 'elicitation/create'
-      if (asked && options.action !== undefined)
-        yield* client.send(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: first.answer.id,
-            result: options.action === 'accept' ? { action: 'accept', content: { approve: true } } : { action: 'decline' },
-          }),
-        )
-      const answer = asked ? yield* client.answerTo(2) : first.answer
-      yield* client.send(call(3, 'notes.list'))
-      const count = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Json)))(textOf(yield* client.answerTo(3))).length
-
-      return { asked, answer, count }
-    })
-
-  const resultOf = (line: typeof Line.Type) => Schema.decodeUnknownSync(CallResult)(line.result)
-
-  it.live('the serve asks the client through the forward and, approved, runs the call once', () =>
+  it.live('comes back as an error, without a question to a client that offers to answer one', () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const added = yield* addNote({ elicitation: true, action: 'accept' })
-        assert.isTrue(added.asked)
-        assert.isNotTrue(resultOf(added.answer).isError)
-        assert.strictEqual(added.count, 1)
-      }),
-    ).pipe(Effect.provide(services())),
-  )
-
-  it.live('a declined approval runs nothing', () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const declined = yield* addNote({ elicitation: true, action: 'decline' })
-        assert.isTrue(declined.asked)
-        assert.isTrue(resultOf(declined.answer).isError)
-        assert.strictEqual(declined.count, 0)
-      }),
-    ).pipe(Effect.provide(services())),
-  )
-
-  it.live('a client without elicitation gets the approval hint and runs nothing', () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const refused = yield* addNote({ elicitation: false })
-        assert.isFalse(refused.asked)
-        assert.isTrue(resultOf(refused.answer).isError)
-        assert.include(
-          resultOf(refused.answer)
-            .content.map(part => part.text)
-            .join(''),
-          'does not support elicitation',
-        )
-        assert.strictEqual(refused.count, 0)
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin])
+        const post = yield* endpoint(kernel)
+        const client = yield* child({
+          post: Effect.succeed(post),
+          claim: { scope: { project: '/p', thread: 't1' } },
+          capabilities: { elicitation: {} },
+        })
+        yield* client.send(call(2, 'notes.add', { text: 'forwarded' }))
+        const first = yield* client.readTo(line => line.method === 'elicitation/create' || (line.method === undefined && line.id === 2))
+        assert.isUndefined(first.answer.method)
+        const refused = Schema.decodeUnknownSync(CallResult)(first.answer.result)
+        assert.isTrue(refused.isError)
+        assert.include(refused.content.map(part => part.text).join(''), "notes.add needs a human's approval")
+        yield* client.send(call(3, 'notes.list'))
+        assert.deepStrictEqual(JSON.parse(textOf(yield* client.answerTo(3))), [])
       }),
     ).pipe(Effect.provide(services())),
   )

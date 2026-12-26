@@ -1,4 +1,3 @@
-import { type ApprovalIssuerShape, withApproval } from '@notrecode/kernel/approval'
 import { OperationDenied, WireError } from '@notrecode/kernel/errors'
 import { CallerGrant, CallerOwner, type Invocation, type Participant, type ScopeChain, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -9,8 +8,8 @@ import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { Cause, Context, Effect, Layer, Match, Option, Predicate, Result, Schedule, Schema, Scope, Semaphore, Sink, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { approvalIssuerFor } from './approval-issuer.ts'
 import { forwardedCallerHeader, forwardedClaimFor } from './forward.ts'
+import { shellWord } from '@notrecode/runtime-contracts/notre-command'
 import { type ResourceDescriptor, type ToolDescriptor, toolsList, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import { toolsCall, toolsSurface } from './contracts/tools.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -32,13 +31,6 @@ export interface McpServeOptions {
    * configured `tools.surface` decides (`notre mcp serve --core`).
    */
   readonly core?: ReadonlyArray<string>
-  /** On an `Ask` verdict: `elicit` asks the client's user when it supports elicitation (default); `deny` always returns the hint. */
-  readonly approvals?: 'elicit' | 'deny'
-  /**
-   * Mints the grant an elicited approval re-runs the call with. Default: the issuer the kernel gave the mcp plugin (when
-   * the kernel lists it in `approvalIssuers`); without one, an `Ask` is returned to the client as with `deny`.
-   */
-  readonly approvalIssuer?: ApprovalIssuerShape
   /** Maps bearer tokens to participants (the HTTP endpoint). Without it a request carrying a token is refused. */
   readonly authenticate?: Authenticate['Service']
 }
@@ -217,17 +209,28 @@ const whatOf = (error: WireError, failed: typeof Schema.Json.Type | undefined): 
     ResolutionError: unresolved => `${unresolved.operationId}: ${unresolved.message}`,
   })
 
+/** Past this many characters a refusal names the command without its input: the caller has it, and the text goes to a model. */
+const longestShownInput = 2000
+const isLongInput = (input: Schema.Json) => JSON.stringify(input).length > longestShownInput
+
+/** What the person types to make the refused call themselves: the operation and the input it was called with. */
+const terminalCommand = (operation: string, input: Schema.Json) => {
+  const json = JSON.stringify(input)
+
+  return json === '{}' || isLongInput(input) ? `notre tool ${operation}` : `notre tool ${operation} ${shellWord(json)}`
+}
+
 /**
  * What a failed call tells the model and the user: the cause, then the one next step — `errorHint`'s, the table every
- * channel reads, except where this connection knows more (whether the client can elicit an approval, whether tool
- * schemas are deferred behind tools.describe).
+ * channel reads, except where this connection knows more (who can approve, whether tool schemas are deferred behind
+ * tools.describe).
  */
-const errorResult = (error: WireError, deferred = false, elicitation = false) => {
+const errorResult = (error: WireError, deferred = false, input: Schema.Json = {}) => {
   const failed = error._tag === 'OperationFailed' ? Option.getOrUndefined(jsonOf(error.error)) : undefined
   const what = whatOf(error, failed)
   const hintOf = () => {
     if (error._tag === 'ApprovalRequired')
-      return `${elicitation ? 'This client supports elicitation; if prompted, approve in the client.' : 'This client does not support elicitation; connect a client that supports elicitation to approve there.'} The owner can run \`notre tool ${error.operationId}\` in their own CLI.`
+      return `Ask the user to run \`${terminalCommand(error.operationId, input)}\` in their own terminal${isLongInput(input) ? ', followed by the same input as one JSON object' : ''}; an answer from this client does not approve the call.`
     if (error._tag === 'InvalidInput')
       return `${deferred ? `Call tools.describe with ${JSON.stringify({ operations: [error.operationId] })} for its inputSchema` : `Check tools/list for the inputSchema of ${error.operationId}`}; \`notre ops describe ${error.operationId}\` prints it.`
     return errorHint({ error, channel: 'mcp' })
@@ -238,11 +241,10 @@ const errorResult = (error: WireError, deferred = false, elicitation = false) =>
 
 const encodeWireError = Schema.encodeSync(Schema.toCodecJson(WireError))
 
-const Approval = Schema.Struct({ approve: Schema.Boolean })
-
-const supportsElicitation = Effect.map(McpSchema.McpRequestContext, context => context.clientCapabilities.elicitation !== undefined)
-
-/** Calls the operation as the MCP caller; an `Ask` verdict becomes an elicitation the client's user answers. */
+/**
+ * Calls the operation as the MCP caller. An `Ask` verdict is returned as an error with the command the user can run, and
+ * never put to the client: only a person's own answer approves a call.
+ */
 const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schema.Json | undefined, deferred = false) =>
   Effect.gen(function* () {
     const caller = yield* invocationOf(options)
@@ -250,7 +252,7 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
     // The tool is required in the effective grant before anything runs: `tools.call` reaches this with its own target,
     // so both paths are refused here rather than by the operation the caller may not start.
     if (caller.granted !== undefined && !caller.granted.has(tool.operation)) return notGranted(tool.operation)
-    // Before the call and before any question: neither a standing approval nor the client's user lets such a thread write.
+    // Before the call: no standing approval lets such a thread write.
     const onlyReads = yield* OnlyReads.refusal({
       threadId: invocation.scope.thread,
       operationId: tool.operation,
@@ -269,28 +271,9 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
         deferred,
       )
     const call = granted(caller, ownerEffect(caller, options.kernel.invokeEncoded(tool.operation, payload ?? {}))).pipe(withInvocation(invocation))
-    const first = yield* Effect.result(call)
-    if (first._tag === 'Success') return toolResult(Option.getOrElse(jsonOf(first.success), () => null))
-    const error = first.failure
-    const issuer = options.approvalIssuer ?? approvalIssuerFor(options.kernel)
-    if (error._tag !== 'ApprovalRequired') return errorResult(error, deferred)
-    const elicitation = yield* supportsElicitation
-    if (options.approvals === 'deny' || issuer === undefined || !elicitation) return errorResult(error, deferred, elicitation)
-    const serverClient = yield* Effect.serviceOption(McpSchema.McpServerClient)
-    if (Option.isNone(serverClient)) return errorResult(error, deferred, elicitation)
-    const answer = yield* McpServer.elicit({
-      message: `${tool.operation} asks for approval: ${error.reason.replace(/\.+$/u, '')}. Approve this call?`,
-      schema: Approval,
-    }).pipe(Effect.provideService(McpSchema.McpServerClient, serverClient.value), Effect.option)
-    if (Option.isNone(answer) || !answer.value.approve) return errorResult(error, deferred, elicitation)
-    const operation = yield* options.kernel.operation(tool.operation).pipe(Effect.orDie)
-    const decoded = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(payload ?? {}).pipe(Effect.orDie)
-    const by = invocation.participant.onBehalfOf?.id ?? invocation.participant.id
-    const approved = yield* Effect.result(call.pipe(withApproval(issuer.issue({ operationId: tool.operation, input: decoded, by }))))
+    const ran = yield* Effect.result(call)
 
-    return approved._tag === 'Success'
-      ? toolResult(Option.getOrElse(jsonOf(approved.success), () => null))
-      : errorResult(approved.failure, deferred, elicitation)
+    return ran._tag === 'Success' ? toolResult(Option.getOrElse(jsonOf(ran.success), () => null)) : errorResult(ran.failure, deferred, payload)
   }).pipe(Effect.withSpan('mcp tool serve', { attributes: { operation: tool.operation } }))
 
 const readResource = Effect.fn('resource read')(function* (options: McpServeOptions, resource: ResourceDescriptor) {

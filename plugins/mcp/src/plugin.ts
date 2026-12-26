@@ -13,7 +13,6 @@ import { migrate } from '@notrecode/storage'
 import { type Duration, Effect, Option, Record, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
-import { recordApprovalIssuer } from './approval-issuer.ts'
 import { defaultExposures, listTools, ToolCatalog } from './catalog.ts'
 import { searchCatalog } from './search.ts'
 import { confirmsInput, makeStandingApprovals, SqlFailure, type StandingApprovals, standingApprovalMigration, validPattern } from './standing-approvals.ts'
@@ -383,7 +382,6 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'mcp', migrations })
-      yield* recordApprovalIssuer
       const store = makeStore(sql)
       signIn = { store, secrets: yield* Secrets }
       const standing = makeStandingApprovals(sql)

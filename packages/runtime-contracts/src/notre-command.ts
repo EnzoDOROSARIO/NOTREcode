@@ -1,6 +1,7 @@
 import { Config, Effect, Option, Path } from 'effect'
 
-const shellWord = (word: string) => (/^[\w./:@%+=-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
+/** One word of a command a person copies into a shell, quoted when the shell would read it otherwise. */
+export const shellWord = (word: string) => (/^[\w./:@%+=-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
 
 /**
  * What a shell on this machine types to run `notre` against `home`: `notre`, or `NOTRECODE_HOME=<home> notre` when the home is

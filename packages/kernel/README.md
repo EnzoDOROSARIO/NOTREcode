@@ -208,7 +208,7 @@ Who can mint:
 
 - `makeKernel(plugins, { approvalIssuers: ['agent-loop', …] })` names the plugin ids whose **setup** may call `claimApprovalIssuer`. Each such setup can claim the issuer once, only while it runs; a fiber the setup forked, a contribution at call time, another plugin and the caller all get `None`. An id loaded twice in one generation gets it in neither copy (with a diagnostic), so claiming a trusted id does not work. Default: no issuers, so no grant is honored.
 - `approvalIssuer: makeApprovalIssuer()` lets the composition root keep one issuer for itself, for a transport it runs that is not a plugin. It must not hand it to plugins.
-- The runtime trusts `agent-loop` (re-runs an approved tool call), `codemode` (resumes an approved program's pending call, after checking the program's own grant with `approverOf`) and `mcp` (re-runs an elicited approval) ([`approvalIssuers`](../runtime/src/vocabulary.ts)).
+- The runtime trusts `agent-loop` (re-runs an approved tool call) and `codemode` (resumes an approved program's pending call, after checking the program's own grant with `approverOf`) ([`approvalIssuers`](../runtime/src/vocabulary.ts)).
 
 While a genuine grant is in context:
 
