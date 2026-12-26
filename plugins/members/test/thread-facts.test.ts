@@ -5,7 +5,7 @@ import { CallerGrant, type Invocation, withInvocation } from '@notrecode/kernel/
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsPlugin } from '@notrecode/threads'
-import { threadsArchive, threadsCreate, threadsList } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsCreate, threadsFork, threadsList } from '@notrecode/threads/contracts'
 import { threadsAtWork, threadsCounts, threadsCountsWatch, threadsFacts, threadsPlacementFacts, threadsReadable } from '@notrecode/threads/facts'
 import { Effect, Stream } from 'effect'
 import { membersAdd, membersRemove, orgsCreate, threadsShare, threadsUnshare } from '../src/contracts.ts'
@@ -75,6 +75,7 @@ const acme = Effect.gen(function* () {
     yield* kernel.invoke(membersAdd, { org: 'acme', participant, role }).pipe(withInvocation(root))
   const ids = yield* threadsOf(kernel)
   yield* Effect.forEach([ids.secret, ids.old, ids.hidden], thread => kernel.invoke(threadsUnshare, { thread }).pipe(withInvocation(alice)))
+  // A child is as private as the thread it was made from until somebody shares it.
   yield* kernel.invoke(threadsShare, { thread: ids.fromSecret }).pipe(withInvocation(alice))
 
   return { kernel, ids }
@@ -159,6 +160,28 @@ describe('the facts and counts of threads follow the right to read the thread', 
       assert.deepStrictEqual(rowOf(theirs, ids.shared), { parent: null, placed: null, subagents: 1 })
       assert.notInclude(JSON.stringify(theirs), ids.secret)
       assert.notInclude(JSON.stringify(theirs), ids.hidden)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a child and a fork somebody has read already go with the thread they were made from', () =>
+    Effect.gen(function* () {
+      const { kernel, ids } = yield* acme
+      const { id: fork } = yield* kernel.invoke(threadsFork, { threadId: ids.shared }).pipe(withInvocation(alice))
+      const made = { child: ids.seen, fork }
+      const seen = (who: Invocation) =>
+        Effect.gen(function* () {
+          const read = yield* reads(kernel, who, made)
+          const { threads } = yield* kernel.invoke(threadsReadable, { threads: Object.values(made) }).pipe(withInvocation(who))
+          const placed = read.placed.filter(row => Object.values(made).includes(row.thread))
+
+          return [read.facts.length, placed.length, threads.length, Object.values(made).filter(thread => read.work.includes(thread)).length]
+        })
+      assert.deepStrictEqual(yield* seen(dave), [2, 2, 2, 2])
+      yield* kernel.invoke(threadsUnshare, { thread: ids.shared }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* seen(dave), [0, 0, 0, 0])
+      assert.deepStrictEqual(yield* seen(alice), [2, 2, 2, 2], 'the person who made them keeps them')
+      yield* kernel.invoke(threadsShare, { thread: ids.shared }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* seen(dave), [2, 2, 2, 2], 'open again with it')
     }).pipe(Effect.provide(database)),
   )
 
