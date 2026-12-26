@@ -3,6 +3,7 @@ import { type WireError } from '@notrecode/kernel/errors'
 import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
+import { CommandText } from '@notrecode/runtime-contracts/command-text'
 import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { OutputSoFar } from '@notrecode/runtime-contracts/output-so-far'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
@@ -215,12 +216,6 @@ const recordJob = Effect.fn('job record')(function* (job: { readonly id: string;
 
 /** Drops the record of a job that exited or was killed: nothing outlives the owner that asked for it. */
 const forgetJob = (id: string) => Kernel.pipe(Effect.flatMap(kernel => ledgerWrite(kernel.invokeEncoded('leftovers.disown', { id }))))
-
-/** A command as a list names it: one line, short enough to stand beside others. */
-const oneLine = (command: string) => {
-  const line = command.trim().replaceAll(/\s+/gu, ' ')
-  return line.length <= 60 ? line : `${line.slice(0, 59)}…`
-}
 
 /** How a job ended, in the words its thread reads. */
 const endOf = (job: Job): string => {
@@ -662,7 +657,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
   })
 
   const running = (matches: (job: Job) => boolean) => Array.from(registry.jobs.values()).filter(job => job.status === 'running' && matches(job))
-  const named = (job: Job) => ({ jobId: job.id, name: oneLine(job.command), startedAt: job.startedAt })
+  const named = (job: Job) => ({ jobId: job.id, name: CommandText.name(job.command), startedAt: job.startedAt })
 
   const threadJobs = contribute(shellThreadJobs).impl({
     name: 'thread-jobs',

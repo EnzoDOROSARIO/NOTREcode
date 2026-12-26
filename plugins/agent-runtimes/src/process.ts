@@ -5,6 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { shellEnvironment } from '@notrecode/tools-core/contracts'
 import { ApprovalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
+import { CommandText } from '@notrecode/runtime-contracts/command-text'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Host, LaunchPriority } from '@notrecode/host'
 import {
@@ -568,7 +569,11 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
     /** The names of the running tasks that have one, oldest first. */
     runningNames: () => [...running.values()].flatMap(task => task.name ?? []),
     /** The background tasks still running, as the CLI names them. */
-    runningTasks: (): ReadonlyArray<BackgroundTask> => [...running.values()].map(task => ({ ...task, name: task.name ?? 'a background task' })),
+    runningTasks: (): ReadonlyArray<BackgroundTask> =>
+      [...running.values()].map(task => ({
+        ...task,
+        name: task.name === undefined ? 'a background task' : CommandText.name(task.name),
+      })),
     /** The file each running task's output goes to, by task id, for the ones the CLI said it of. */
     runningOutputs: () =>
       Object.fromEntries(
@@ -1367,7 +1372,7 @@ export const runExternalProcess = <E>(
               return {
                 taken: new Set<string>(),
                 renamed: new Map<string, string>(),
-                over: [],
+                over: new Array<string>(),
                 acked: null,
                 ownFrom: null,
                 readThrough: null,

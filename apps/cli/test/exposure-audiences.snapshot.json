@@ -871,7 +871,6 @@
     "workspaces.startThread"
   ],
   "guest": [
-    "agent.backgroundCommands",
     "agent.context",
     "agent.events",
     "agent.interrupt",
@@ -885,7 +884,6 @@
     "agent.queue.sendAll",
     "agent.run",
     "agent.steer",
-    "agent.stopBackgroundCommand",
     "agents.ofThread",
     "annotations.add",
     "annotations.discuss",

@@ -116,10 +116,7 @@ export class UnreadNotice {
     yield* kernel
       .invoke(messagesSend, {
         thread,
-        parts: [
-          { _tag: 'Text', text: `Force stop ended ${BackgroundCommands.listed(input.ended)}.` },
-          { _tag: 'Extension', kind: unreadNoticeKind, data: { reason: 'force-stop-ended' } },
-        ],
+        parts: [BackgroundCommands.endedPart(input.ended), { _tag: 'Extension', kind: unreadNoticeKind, data: { reason: 'force-stop-ended' } }],
       })
       .pipe(withInvocation({ participant: { id: `agent:${input.agent}`, kind: 'agent', onBehalfOf: participant }, scope: { thread }, correlationId: key }))
   })

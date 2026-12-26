@@ -4,7 +4,8 @@ import { Html } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { viewer } from '@notrecode/web-plugin/viewer'
+import { Effect, Option } from 'effect'
 import { ComposerBar } from '../src/ui/composer-bar.ts'
 import { ThreadViewMessage, ThreadViewModel, ThreadViewPart } from '../src/ui/thread-view-part.ts'
 
@@ -62,6 +63,19 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
     assert.strictEqual(named.commands[0]?.name, 'NameBackground', 'a command may end, or start, while the button is there')
     assert.lengthOf(step(step(named.model, ThreadViewMessage.ForceStop()).model, names).commands, 0, 'the press ends the reading')
     assert.lengthOf(step({ ...named.model, runId: 'run-2' }, names).commands, 0, 'another turn asks for its own')
+  })
+
+  it('asks a guest’s page for no names, and its line stays general', () => {
+    const before = viewer.participant
+    try {
+      viewer.participant = Option.some('guest:inv:1')
+      const pressed = step(running, ThreadViewMessage.Interrupt()).model
+      const offered = step(pressed, ThreadViewMessage.StopOverdue({ runId: 'run-1' }))
+      assert.deepStrictEqual(offered.model.stopping, { runId: 'run-1', force: true, also: null }, 'Force stop is offered as to anyone')
+      assert.lengthOf(offered.commands, 0)
+    } finally {
+      viewer.participant = before
+    }
   })
 
   it('gives the button back when the request fails, and never calls a running turn over', () => {
@@ -141,7 +155,7 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
       }
       // Not read yet, or not readable: the line still warns that they end.
       const unread = yield* HtmlScene.make(SeatHost({ ...overdue, stopping: { runId: 'run-1', force: true, also: null } }), {})
-      unread.expect(note).toHaveText('Force stop ends this turn and its background commands.')
+      unread.expect(note).toHaveText("Force stop ends this turn and the thread's background commands.")
     }),
   )
 
@@ -182,7 +196,7 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
         ['AwaitStop', { runId: 'run-1', millis: 10_000 }],
       ],
     )
-    assert.deepStrictEqual(started.model.stopping, { runId: 'run-1', force: false })
+    assert.deepStrictEqual(started.model.stopping, { runId: 'run-1', force: false, also: null })
     assert.lengthOf(step(started.model, ThreadViewMessage.StartedRun({ runId: 'run-1' })).commands, 0)
     assert.isNull(step(started.model, ThreadViewMessage.Interrupted({ runId: 'run-1', state: 'cancelled' })).model.stopping)
   })

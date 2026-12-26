@@ -13,9 +13,19 @@ interface Named {
   readonly command: boolean
 }
 
+/** `2 background commands`, for a reader who is not told their names. */
+const counted = (tasks: ReadonlyArray<Named>) =>
+  `${String(tasks.length)} background ${tasks.every(task => task.command) ? 'command' : 'task'}${tasks.length === 1 ? '' : 's'}`
+
 /** `2 background commands: pnpm dev, tail -f`: the one way Force stop names what it ends, before and after the press. */
-const listed = (tasks: ReadonlyArray<Named>) =>
-  `${String(tasks.length)} background ${tasks.every(task => task.command) ? 'command' : 'task'}${tasks.length === 1 ? '' : 's'}: ${tasks.map(task => task.name).join(', ')}`
+const listed = (tasks: ReadonlyArray<Named>) => `${counted(tasks)}: ${tasks.map(task => task.name).join(', ')}`
+
+/** The line that tells the thread what a Force stop ended; a reader who may not approve its tool calls gets the number alone. */
+const endedPart = (ended: ReadonlyArray<Named>, leaves: ReadonlyArray<Named> = []) => ({
+  _tag: 'Text' as const,
+  text: [`Force stop ended ${listed(ended)}.`, ...leftRunning(leaves)].join(' '),
+  redacted: `Force stop ended ${counted(ended)}.`,
+})
 
 const leftRunning = (tasks: ReadonlyArray<Named>) => (tasks.length === 0 ? [] : [`Leaves ${listed(tasks)} (started by no thread).`])
 
@@ -78,7 +88,7 @@ const stopOne = Effect.fn('background command stop')(function* (input: { readonl
   const key = `background-command-stopped:${job.jobId}@${String(job.startedAt)}`
   yield* postOnce({
     threadId: input.threadId,
-    parts: [{ _tag: 'Text', text: `The user stopped a background command: ${job.name}.` }],
+    parts: [{ _tag: 'Text', text: `The user stopped a background command: ${job.name}.`, redacted: 'The user stopped a background command.' }],
     key,
     as: asLoop(input.threadId, key),
   }).pipe(Effect.catchCause(cause => Effect.logWarning('a stopped background command could not be named on its thread', { threadId: input.threadId, cause })))
@@ -97,8 +107,7 @@ const endWith = Effect.fn('force stop background commands')(function* (input: { 
   )
   if (ended.length === 0) return
   const { leaves } = yield* ofThread(input.threadId)
-  const text = [`Force stop ended ${listed(commandsOf(ended))}.`, ...leftRunning(leaves)].join(' ')
-  yield* postOnce({ threadId: input.threadId, parts: [{ _tag: 'Text', text }], key, as })
+  yield* postOnce({ threadId: input.threadId, parts: [endedPart(commandsOf(ended), leaves)], key, as })
 })
 
 /**
@@ -127,4 +136,4 @@ const onForceStop: Contribution = contribute(runsCancel).around({
     }),
 })
 
-export const BackgroundCommands = { listed, beforePress, ofThread, onForceStop, stopOne }
+export const BackgroundCommands = { endedPart, beforePress, ofThread, onForceStop, stopOne }

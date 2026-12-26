@@ -149,9 +149,14 @@ const droppedBytes = Schema.optionalKey(
 export const MessagePart = Schema.Union([
   /**
    * `audience: 'agent'` is text the agent reads but the timeline does not draw: context a plugin adds to a person's
-   * message (a card's unsent values), which would only clutter their own bubble.
+   * message (a card's unsent values), which would only clutter their own bubble. `redacted` is what a reader who may not
+   * approve the thread's tool calls gets in place of `text`, for a text that names what those calls ran.
    */
-  Schema.TaggedStruct('Text', { text: Schema.String, audience: Schema.optionalKey(Schema.Literal('agent')) }),
+  Schema.TaggedStruct('Text', {
+    text: Schema.String,
+    audience: Schema.optionalKey(Schema.Literal('agent')),
+    redacted: Schema.optionalKey(Schema.String),
+  }),
   Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json, dropped: droppedBytes }),
   Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean, dropped: droppedBytes }),
   Schema.TaggedStruct('AttachmentRef', {

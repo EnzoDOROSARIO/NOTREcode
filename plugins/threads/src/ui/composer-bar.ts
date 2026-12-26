@@ -133,7 +133,7 @@ const pressedStop = (model: ThreadViewModel) => (model.busy && model.stopping !=
 /**
  * The line above the composer's controls while a turn is asked to stop: a phone's row has no room for the button's word,
  * and no pointer to read a tooltip. Once Force stop is offered it says, on every width, what a press ends and what it
- * leaves: the background commands by name (`agent.backgroundCommands`), or that there may be some until those are read.
+ * leaves: the background commands by name (`agent.backgroundCommands`), or that there may be some until those are read, and for a guest, who is not told them.
  */
 const stopNote = <M>(h: Html.H<M>, model: ThreadViewModel) => {
   const pressed = pressedStop(model)
@@ -148,7 +148,7 @@ const stopNote = <M>(h: Html.H<M>, model: ThreadViewModel) => {
     .children(
       !pressed.force
         ? 'Stopping…'
-        : `${external ? 'The command is still running. ' : ''}Force stop ends this turn${also === null ? ' and its background commands.' : `. ${also}`.trimEnd()}`,
+        : `${external ? 'The command is still running. ' : ''}Force stop ends this turn${also === null ? " and the thread's background commands." : `. ${also}`.trimEnd()}`,
     )
 }
 

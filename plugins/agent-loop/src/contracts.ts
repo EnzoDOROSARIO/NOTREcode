@@ -417,9 +417,9 @@ const BackgroundCommand = Schema.Struct({
 export const agentBackgroundCommands = defineOperation({
   id: 'agent.backgroundCommands',
   kind: 'query',
-  exposure: ['ui', 'guest'],
+  exposure: ['ui'],
   description:
-    'What a Force stop of a running turn (agent.interrupt with `force`) ends besides the turn, by name: the commands its thread left running in the background, and those it leaves because no thread started them. Stop ends none of them. Read-only.',
+    'What a Force stop of a running turn (agent.interrupt with `force`) ends besides the turn, by name: the commands its thread left running in the background, and those it leaves because no thread started them. Stop ends none of them. A name is short, without environment variables, and hides values that look like secrets. Only a person of this installation reads it. Read-only.',
   input: Schema.Struct({ runId: Schema.String }),
   output: Schema.Struct({
     ends: Schema.Array(BackgroundCommand),
@@ -435,9 +435,10 @@ export const agentBackgroundCommands = defineOperation({
 export const agentStopBackgroundCommand = defineOperation({
   id: 'agent.stopBackgroundCommand',
   kind: 'mutation',
-  exposure: ['ui', 'guest'],
+  exposure: ['ui'],
+  personOnly: 'press Stop beside the command in the thread',
   description:
-    'Stops one command the agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Runs only when the user asked.',
+    'Stops one command the agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Only a person of this installation calls it.',
   input: Schema.Struct({
     threadId: Schema.String,
     id: Schema.String.annotate({ description: 'The id of the command in the thread’s list of background commands.' }),

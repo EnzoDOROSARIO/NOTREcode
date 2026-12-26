@@ -1,5 +1,6 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { CommandText } from '@notrecode/runtime-contracts/command-text'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
 import type { shellThreadJobs } from '@notrecode/tools-core/contracts'
@@ -107,8 +108,8 @@ const launchOf = (part: Extract<Message['parts'][number], { readonly _tag: 'Tool
   return {
     callId: part.callId,
     tool: part.tool,
-    command: oneLine(input?.command ?? '', 120),
-    description: oneLine(input?.description ?? '', 80),
+    command: oneLine(CommandText.shown(input?.command ?? ''), 120),
+    description: oneLine(CommandText.shown(input?.description ?? ''), 80),
     asked: part.tool === 'Monitor' || input?.run_in_background === true,
   }
 }
@@ -127,7 +128,12 @@ const factsOf = (message: Message): Facts => {
     const ended = Option.getOrUndefined(decodeEnded(part.output))
     if (ended === undefined) continue
     const summary = ended.summary ?? ''
-    ends.push({ callId: part.callId, status: ended.status, exit: exitOf(summary, ended.status), result: oneLine(summary, 160) || ended.status })
+    ends.push({
+      callId: part.callId,
+      status: ended.status,
+      exit: exitOf(summary, ended.status),
+      result: oneLine(CommandText.shown(summary), 160) || ended.status,
+    })
   }
   return { id: message.id, seq: message.seq, at: message.at, launches, moved, ends }
 }

@@ -41,15 +41,15 @@ describe('a background job and the thread that started it', () => {
 
   it.live('ending the jobs of a thread names them, and leaves those of another thread and of nobody', () =>
     Effect.gen(function* () {
-      const { kernel } = yield* workspace()
+      const { kernel, root } = yield* workspace()
       const start = (command: string, by: typeof alice) =>
         Effect.gen(function* () {
           const started = yield* kernel.invoke(shellRun, { command, background: true }).pipe(withInvocation(by))
 
           return started._tag === 'Started' ? started.jobId : yield* Effect.die('a background job answers with its id')
         })
-      const mine = yield* start('/bin/sleep  30', agentIn('t1'))
-      const others = yield* start('/bin/sleep 31', agentIn('t2'))
+      const mine = yield* start('/bin/sleep  30', agentIn('t1', root))
+      const others = yield* start('/bin/sleep 31', agentIn('t2', root))
       const nobodys = yield* start('/bin/sleep 32', alice)
       const jobs = yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })
       const names = (each: ReadonlyArray<{ readonly jobId: string; readonly name: string }>) => each.map(job => [job.jobId, job.name])
@@ -65,10 +65,10 @@ describe('a background job and the thread that started it', () => {
 
   it.live('ending one job of a thread leaves its others running, and the thread still lists how it ended', () =>
     Effect.gen(function* () {
-      const { kernel } = yield* workspace()
+      const { kernel, root } = yield* workspace()
       const start = (command: string, thread: string) =>
         Effect.gen(function* () {
-          const started = yield* kernel.invoke(shellRun, { command, background: true }).pipe(withInvocation(agentIn(thread)))
+          const started = yield* kernel.invoke(shellRun, { command, background: true }).pipe(withInvocation(agentIn(thread, root)))
 
           return started._tag === 'Started' ? started.jobId : yield* Effect.die('a background job answers with its id')
         })

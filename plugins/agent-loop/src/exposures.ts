@@ -173,12 +173,16 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'agent.interrupt' },
 
   {
-    _tag: 'Tool',
+    _tag: 'View',
     operation: 'agent.backgroundCommands',
-    render: { _tag: 'Text', lines: ['Force stop ends the turn. {text}'] },
+    reason: 'page-only: what the line beside Force stop names before a person presses it',
   },
 
-  { _tag: 'Tool', operation: 'agent.stopBackgroundCommand', render: { _tag: 'Text', lines: ['{text}'] } },
+  {
+    _tag: 'View',
+    operation: 'agent.stopBackgroundCommand',
+    reason: 'page-only: Stop beside one background command, which only a person of this installation presses',
+  },
 
   {
     _tag: 'Tool',

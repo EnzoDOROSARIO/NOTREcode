@@ -54,8 +54,6 @@ const guest = [
   'agent.prompt',
   'agent.steer',
   'agent.interrupt',
-  'agent.backgroundCommands',
-  'agent.stopBackgroundCommand',
   'agent.context',
   'agents.ofThread',
   'agent.queue.list',

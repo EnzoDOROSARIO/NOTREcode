@@ -1,6 +1,7 @@
-import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 import { runsCancel, runsDriving, runsGet } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { Array, Effect, Option } from 'effect'
@@ -18,6 +19,14 @@ import {
 import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain } from './sources.ts'
 import { Turns } from './turns.ts'
+
+/** The names of background commands, and the Stop of one, are for a person of this installation: a command line can hold paths or values not meant for a visitor. */
+const ownPerson = Effect.fn('own person check')(function* (step: string) {
+  const { participant } = yield* CurrentInvocation
+  const own = (yield* callerIsPerson) && participant.installation === undefined && !isGuestSubject(participant.id)
+
+  return own ? Verdict.allow : Verdict.deny(step)
+})
 
 /**
  * The turn in flight, steered or stopped: a message the running turn reads at its next step (or at once), and the stop
@@ -106,6 +115,13 @@ export const steeringDomain: ContributionDomain = {
           }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
       }),
       BackgroundCommands.onForceStop,
+      contribute(agentBackgroundCommands).admit({
+        name: 'own-person',
+        guard: () =>
+          ownPerson(
+            'Only a person of this installation reads the names of background commands. Force stop ends those of the thread; ask that person which run.',
+          ),
+      }),
       contribute(agentBackgroundCommands).impl({
         name: 'native',
         strength: 'default',
@@ -116,6 +132,10 @@ export const steeringDomain: ContributionDomain = {
 
             return { ...found, text: BackgroundCommands.beforePress(found) }
           }),
+      }),
+      contribute(agentStopBackgroundCommand).admit({
+        name: 'own-person',
+        guard: () => ownPerson('Only a person of this installation stops one background command. Ask them to press Stop beside it in the thread.'),
       }),
       contribute(agentStopBackgroundCommand).impl({ name: 'native', strength: 'default', run: BackgroundCommands.stopOne }),
       /**

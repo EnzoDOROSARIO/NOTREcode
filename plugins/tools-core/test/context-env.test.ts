@@ -96,9 +96,9 @@ describe('the context a turn exports into its shell', () => {
 
   it.live('a background job keeps the command its agent wrote, not the exports that run in front of it', () =>
     Effect.gen(function* () {
-      const { kernel } = yield* workspace({ tools: { turnContext: { project: "it's p" } } })
+      const { kernel, root } = yield* workspace({ tools: { turnContext: { project: "it's p" } } })
       const command = `printf %s "$NOTRE_THREAD_ID"; exec /bin/sleep 30`
-      const started = yield* kernel.invoke(shellRun, { command, background: true }).pipe(withInvocation(agentIn('t1')))
+      const started = yield* kernel.invoke(shellRun, { command, background: true }).pipe(withInvocation(agentIn('t1', root)))
       if (started._tag !== 'Started') return assert.fail('a background job answers with its id')
       const { own } = yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })
       assert.deepStrictEqual(
@@ -120,10 +120,10 @@ describe('the choice of what happens at the time limit', () => {
     'reaches the command through the exports: kill ends it at the limit, background keeps it',
     () =>
       Effect.gen(function* () {
-        const { kernel } = yield* workspace({ tools: { turnContext: { project: 'p' }, limits: { shellTimeoutMs: 1_500 }, shell: { detachAfterMs: 50 } } })
+        const { kernel, root } = yield* workspace({ tools: { turnContext: { project: 'p' }, limits: { shellTimeoutMs: 1_500 }, shell: { detachAfterMs: 50 } } })
         const [killed, kept] = yield* Effect.all(
           [
-            kernel.invoke(shellRun, { command: endless, onTimeout: 'kill' }).pipe(withInvocation(agentIn('t1'))),
+            kernel.invoke(shellRun, { command: endless, onTimeout: 'kill' }).pipe(withInvocation(agentIn('t1', root))),
             kernel.invoke(shellRun, { command: endless, timeoutMs: 1_500, onTimeout: 'background' }).pipe(withInvocation(alice)),
           ],
           { concurrency: 'unbounded' },

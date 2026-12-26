@@ -1,4 +1,5 @@
 import { AgentLoopFailure } from '@notrecode/agent-loop/contracts'
+import { CommandText } from '@notrecode/runtime-contracts/command-text'
 import { Deferred, Effect, Option, Stream } from 'effect'
 import { ClaudeSessions, unknownRequest } from './claude-session.ts'
 import { KeeperClient } from './keeper/client.ts'
@@ -86,7 +87,10 @@ const inSession = Effect.fn('background task stop')(function* (input: {
     Effect.catchCause(cause => Effect.logDebug('a session did not say whether its background command stopped', { cause })),
   )
 
-  return Option.map(Option.fromUndefinedOr(seen.task), (task): StopOutcome => ({ did: seen.end ?? 'unanswered', name: task.name }))
+  return Option.map(Option.fromUndefinedOr(seen.task), (task): StopOutcome => ({
+    did: seen.end ?? 'unanswered',
+    name: task.name === '' ? '' : CommandText.name(task.name),
+  }))
 })
 
 /** Stops the background command a call of this thread started in Claude Code; none when no live session of the thread knows that call. */

@@ -5372,7 +5372,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // Pressed twice, a turn is asked to stop once: the first press already counts towards Force stop. Pressed before the
     // turn has its id, the press is kept and goes with it.
     Interrupt: (): ThreadViewStep => {
-      if (model.runId === '') return only(model.busy ? { ...model, stopping: { runId: '', force: false } } : model)
+      if (model.runId === '') return only(model.busy ? { ...model, stopping: { runId: '', force: false, also: null } } : model)
       return model.stopping?.runId === model.runId ? only(model) : stopPressed(model, false)
     },
     ForceStop: (): ThreadViewStep => (model.runId === '' ? only(model) : stopPressed(model, true)),
@@ -5396,7 +5396,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       model.busy && model.runId === message.runId && model.stopping?.runId === message.runId
         ? {
             model: { ...model, stopping: { runId: message.runId, force: true, also: model.stopping.also } },
-            commands: [NameBackground.make({ runId: message.runId, afterMillis: 0 })],
+            // A guest is not told the names of the commands: the line beside Force stop stays general.
+            commands: viewer.guest() ? [] : [NameBackground.make({ runId: message.runId, afterMillis: 0 })],
           }
         : only(model),
     NamedBackground: (message): ThreadViewStep => {

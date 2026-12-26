@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -11,6 +11,7 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { fsWrite, shellKill, shellOutput, shellRun } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Schedule, type Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { threadsShare } from '../../members/src/contracts.ts'
 import { agentBackgroundCommands, agentStopBackgroundCommand } from '../src/contracts.ts'
 import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { scratch, session, type SessionOptions } from './harness.ts'
@@ -321,6 +322,62 @@ describe('a command the agent started in the background on purpose', () => {
           const turns = (yield* kernel.invoke(runsList, { threadId, limit: 20 })).filter(run => run.kind === 'agent.turn')
           assert.strictEqual(turns.length, 1, 'stopping a command started a turn')
         }),
+    ),
+  )
+
+  /** A command whose line sets a variable and holds a password, which no name may show. */
+  const secretive = {
+    name: 'shell_run',
+    params: { command: 'STAGE=PLANTED1 sh -c "echo \\$\\$ > job.pid; echo > job.flag; exec sleep 60" --password PLANTED2', background: true },
+  }
+
+  live('is named to a person of this installation alone, and stopped by one alone', () =>
+    turn({ ...besideBackground, before: [secretive] }, ({ kernel, runId, threadId, dirs, stop, reaches, said }) =>
+      Effect.gen(function* () {
+        const host = yield* Host
+        yield* childOf(dirs)
+        const job = Number(yield* dirs.read('job.pid'))
+        yield* Effect.addFinalizer(() => Effect.ignore(host.signal({ pid: job, signal: 'SIGKILL' })))
+        yield* kernel.invoke(threadsShare, { thread: threadId, with: 'guest:inv_s:*', rights: ['read', 'steer'] })
+        yield* kernel.invoke(threadsShare, { thread: threadId, with: 'guest:inv_v:*', rights: ['read'] })
+        const refused = {
+          'an agent': { id: 'agent:default', kind: 'agent' },
+          'an agent working for the owner': { id: 'agent:default', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
+          'a person someone else acts for': { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } },
+          'a guest who reads': { id: 'guest:inv_v:1', kind: 'human' },
+          'a guest who steers': { id: 'guest:inv_s:1', kind: 'human' },
+          'a person of another server': { id: 'alice', kind: 'human', installation: 'did:key:other' },
+        } satisfies Record<string, Participant>
+        for (const [who, participant] of Object.entries(refused)) {
+          const as = withInvocation({ participant, scope: {}, correlationId: `refused-${who}` })
+          assert.strictEqual((yield* Effect.flip(kernel.invoke(agentBackgroundCommands, { runId }).pipe(as)))._tag, 'OperationDenied', who)
+          const press = kernel.invoke(agentStopBackgroundCommand, { threadId, id: 'job-1' }).pipe(as)
+          assert.strictEqual((yield* Effect.flip(press))._tag, 'OperationDenied', who)
+        }
+        const other = yield* kernel.invoke(threadsCreate, { title: 'other' })
+        const elsewhere = kernel.invoke(agentStopBackgroundCommand, { threadId: other.id, id: 'job-1' }).pipe(withInvocation(human('alice')))
+        assert.include((yield* Effect.flip(elsewhere)).message, 'could not be stopped', 'a command of another thread')
+        assert.isTrue(yield* host.isAlive(job), 'a refused Stop ended the command')
+
+        const named = yield* kernel.invoke(agentBackgroundCommands, { runId }).pipe(withInvocation(human('alice')))
+        assert.lengthOf(named.ends, 1)
+        assert.match(named.text, /^Also ends 1 background command: sh -c /u)
+        assert.notInclude(JSON.stringify(named), 'PLANTED')
+
+        yield* kernel
+          .invoke(agentInterrupt, { runId, force: true })
+          .pipe(withInvocation({ participant: { id: 'guest:inv_s:1', kind: 'human' }, scope: {}, correlationId: 'guest-force' }))
+        yield* reaches('cancelled')
+        assert.isFalse(yield* host.isAlive(job), 'a guest’s Force stop ends the background commands too')
+        assert.include(yield* said, 'Force stop ended 1 background command: sh -c ')
+        const read = yield* kernel
+          .invoke(messagesList, { thread: threadId })
+          .pipe(withInvocation({ participant: { id: 'guest:inv_v:1', kind: 'human' }, scope: {}, correlationId: 'guest-reads' }))
+        const texts = read.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+        assert.include(texts, 'Force stop ended 1 background command.')
+        assert.notInclude(JSON.stringify(read), 'sh -c')
+        yield* stop(true).pipe(Effect.ignore)
+      }),
     ),
   )
 })
