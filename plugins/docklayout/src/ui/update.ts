@@ -762,6 +762,28 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
    */
   const open = (opened: LayoutModel, asked: Opened): LayoutStep => remounted(opened, placeOpened(opened, asked))
 
+  /**
+   * Pins a view (`kind`) to the top of the left rail: shows it if hidden and moves it there, or opens it there when
+   * absent; `pinned: false` hides it from the rail. A pick from a view's sheet closes that sheet.
+   */
+  const pinnedView = (model: LayoutModel, message: Extract<LayoutMessage, { readonly _tag: 'PinnedView' }>): LayoutStep => {
+    const layout = model.layout
+    if (!message.pinned) {
+      const pinned = Rails.pinnedPanel(layout, message.kind)
+      const next = pinned === undefined ? layout : Rails.apply(layout, { _tag: 'SetHidden', panel: pinned.id, hidden: true })
+      return commit({ ...model, menu: null }, next)
+    }
+    const visible = Rails.pinnedPanel(layout, message.kind)
+    const existing = visible ?? Layouts.panelOrder(layout).find(panel => panel.kind === message.kind)
+    if (existing === undefined)
+      return open({ ...model, menu: null }, LayoutMessage.OpenedPanel({ kind: message.kind, params: {}, to: { _tag: 'Dock', side: 'left', index: 0 } }))
+    const unhidden = Rail.hiddenOf(Layouts.docksOf(layout).left).includes(existing.id)
+      ? Rails.apply(layout, { _tag: 'SetHidden', panel: existing.id, hidden: false })
+      : layout
+    const moved = Layouts.movePanel(unhidden, { panel: existing.id, to: { _tag: 'Dock', side: 'left', index: 0 } })
+    return commit({ ...model, menu: null }, moved)
+  }
+
   /** A panel `next` made, or gave other params: its body mounts on them, whatever it showed or the address bar says. */
   const remounted = (before: LayoutModel, next: LayoutStep): LayoutStep => {
     const given = Object.values(next.model.layout.panels).filter(panel => {
@@ -1110,6 +1132,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         commit({ ...model, menu: null }, Layouts.pinPanel(model.layout, { panel: message.panel, pinned: message.pinned }), [
           FocusSelector.make({ selector: tabSelector(message.panel, model.phone) }),
         ]),
+      PinnedView: message => pinnedView(model, message),
       KeptTab: message => commit(model, Layouts.keepPanel(model.layout, { panel: message.panel })),
       SetMaxTabs: message => step({ ...model, maxTabs: message.max }),
       RequestedNewTab: message => {

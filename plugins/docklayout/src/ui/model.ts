@@ -211,6 +211,11 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   /** Close other tabs (`others`) or Close tabs to the right (`right`) of this tab; pinned tabs stay. */
   ClosedTabs: { panel: Schema.String, which: Schema.Literals(['others', 'right']) },
   PinnedTab: { panel: Schema.String, pinned: Schema.Boolean },
+  /**
+   * Pins a view (`kind`) to the top of the left rail: a hidden view shows again, an open one moves there, an absent one
+   * opens there. `pinned: false` hides it from the rail.
+   */
+  PinnedView: { kind: Schema.String, pinned: Schema.Boolean },
   /** Keeps a preview tab as a normal tab: clears its `preview` flag. */
   KeptTab: { panel: Schema.String },
   /** Sets `web.maxTabs`: the most tabs the main area keeps open. */

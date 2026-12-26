@@ -3227,6 +3227,26 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       })),
   }),
   action({
+    name: 'rail.pin',
+    affects: ['layout.docks', 'layout.panels'],
+    paletteless: 'Pin to the top / Unpin lives in a view tile’s sheet, where a hold or a right click opens it',
+    webmcpLocal: true,
+    title: 'Pin a view to the top of the rail',
+    description:
+      "Pins a view (`kind`, e.g. `usage` or `settings`) to the top of the left rail (`pinned: true`) or unpins it (`false`; left out, it flips), as Pin to the top / Unpin in a view tile's sheet does. Pinning moves an open view there or opens one there; unpinning hides it from the rail without closing it. The pinned state is the rail's own (`layout.docks.left`). Run only when the user asked.",
+    input: Schema.Struct({
+      kind: Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'A panel kind id (`page.state` lists the kinds).' }),
+      pinned: Schema.optionalKey(Schema.Boolean),
+    }),
+    run: call => {
+      const { kind } = call.input
+      if (registry.kind(kind) === undefined) return `No view ${kind}: page.state lists the kinds.`
+      const pinned = Rails.pinnedPanel(call.model.panels.layout, kind)
+      const wanted = call.input.pinned ?? pinned === undefined
+      return [call.m.GotPanelsMessage({ message: LayoutMessage.PinnedView({ kind, pinned: wanted }) })]
+    },
+  }),
+  action({
     name: 'sidebar.collapse',
     affects: ['layout.docks'],
     paletteless: "Ctrl+Alt+B (Ctrl+Alt+Shift+B on the right), a rail item's Collapse and a click on the shown rail icon run it",
