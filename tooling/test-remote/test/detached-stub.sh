@@ -293,6 +293,7 @@ fi
 # A host that cannot fence a gate, with its switch on: one run of test files goes on beside the gate.
 if want seat; then
 hosts a=a; export NOTRECODE_TEST_DETACHED_FREE_MB=5000; gate_starts; echo 4500 >"$T/a/d/beside-gate"; echo '// HOLD page' >t/page.system.test.ts
+printf '%s\t90000\n' t/page.system.test.ts t/two.test.ts >"$T/a/d/durations.tsv"
 id=$(remote submit system t/page.system.test.ts); until_file "$T/a/d/runs/$id/pid"; other=$(remote submit unit t/two.test.ts)
 check "one system run starts beside a landing gate, with one worker" '[ "$(state "$id")" = running ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 1 ] && [ -e "$T/a/d/runs/$id/gate" ]'
 # The next gate is there while the run beside the first one still goes on.
@@ -308,8 +309,10 @@ fi
 if want 'seat-turns'; then
 { cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"
 gate_starts; d=$T/a/d; echo 4500 >"$d/beside-gate"
-waits() { # ID PROJECT MINUTES IT HAS WAITED [FILE]
-  local dir=$d/runs/$1; mkdir -p "$dir"; echo waiting >"$dir/state"; echo "$2" >"$dir/project"; echo "$1" >"$dir/owner"; echo 90 >"$dir/seconds"; echo 4 >"$dir/want"
+printf '%s\t%s\n' t/page.ts 90000 t/half.ts 150000 t/rest.ts 149000 t/edge.ts 150000 t/long.ts 473000 >"$d/durations.tsv"
+waits() { # ID PROJECT MINUTES IT HAS WAITED [FILE [ITS TEST FILES]]
+  local dir=$d/runs/$1; mkdir -p "$dir"; echo waiting >"$dir/state"; echo "$2" >"$dir/project"; echo "$1" >"$dir/owner"; echo 4 >"$dir/want"
+  : >"$dir/files"; [ "$2" = typecheck ] || printf '%s\n' ${5:-t/page.ts} >"$dir/files"
   echo $((($(date +%s) - $3 * 60) * 1000)) >"$dir/order"; [ -z "${4:-}" ] || : >"$dir/$4"
 }
 # The run its first look would start and with how many workers, or nothing. The second look ends it.
@@ -329,14 +332,22 @@ check "a switch nobody touched for more than 60 seconds is off" '[ "$fresh" = "p
 starts 4499
 check "with less free memory than the file names none starts, and the note says that the gate is the reason" '[ -z "$first" ] && [ "$(tail -1 "$d/waits.tsv" | cut -f2)" = gate ]'
 : >"$d/owed"; starts 4499; rm "$d/owed"
-check "after a gate the typecheck has its turn all the same, and the runs of test files still wait for that memory" '[ "$first" = "types 1" ]'
+check "after a gate no typecheck takes the turn while the switch is on, and the runs of test files still wait for that memory" '[ -z "$first" ]'
 waits urgent unit 0 urgent; waits fix unit 0 landing; starts 5000; one=$first; rm -r "$d/runs/fix"; starts 5000
 check "a landing run goes first, then an urgent one" '[ "$one" = "fix 1" ] && [ "$first" = "urgent 1" ]'
 echo running >"$d/runs/urgent/state"; echo $gate >"$d/runs/urgent/pid"; echo 1 >"$d/runs/urgent/workers"; echo 1 >"$d/runs/urgent/lane"; starts 9000
 check "beside a run that goes on none starts, however much memory is free" '[ -z "$first" ]'
 rm -r "$d/runs/urgent"; echo all >"$d/beside-gate"; starts 9000; none=$first; rm "$d/beside-gate"; starts 9000
 check "without the file, or with no number in it, none starts" '[ -z "$none$first" ]'
-echo 4500 >"$d/beside-gate"; rm -r "$d/runs/page" "$d/runs/files"; starts 9000
+echo 4500 >"$d/beside-gate"; rm -r "$d/runs/page" "$d/runs/files"
+waits long system 8 '' t/long.ts; waits sum unit 7 '' 't/half.ts t/edge.ts'; waits new unit 6 '' 't/page.ts t/new.ts'; starts 9000; none=$first
+: >"$d/owed"; starts 9000; rm "$d/owed"; none=$none$first; waits brief unit 1 '' 't/half.ts t/rest.ts'; starts 9000
+check "a run recorded at five minutes or more, or with a file nobody recorded, does not start beside a gate, also not after one, and a shorter one behind it does" '[ -z "$none" ] && [ "$first" = "brief 1" ]'
+brief_status() { printf '%s\n' "$@" | HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$d NOTRECODE_TEST_DETACHED_FREE_MB=9000 bash "$T/host-asked.sh" status - - - - unit; }
+cat "$HERE/tooling/test-remote/disk.sh" "$HERE/tooling/test-remote/host.sh" >"$T/host-asked.sh"
+touch "$d/beside-gate"; short=$(brief_status t/page.ts); long=$(brief_status t/long.ts); unknown=$(brief_status t/new.ts)
+check "and the host tells a sender so: the gate is in the way of the long and the unknown run, not of the brief one" '! echo "$short" | grep -q "^gate yes" && echo "$long" | grep -q "^gate yes" && echo "$unknown" | grep -q "^gate yes"'
+rm -r "$d/runs"/{long,sum,new,brief}; starts 9000
 check "a typecheck alone in the line stays there" '[ -z "$first" ] && [ "$(tail -1 "$d/waits.tsv" | cut -f2)" = gate ]'
 gate_ends; starts 9000
 check "and starts once no gate runs" '[ "${first% *}" = types ]'
@@ -346,10 +357,10 @@ fi
 if want 'line-length'; then
 { cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; d=$T/a/d
 recorded() { # ID STATE PROJECT WANT SECONDS [WORKERS SECONDS IT RAN]
-  local dir=$d/runs/$1; mkdir -p "$dir"; echo "$2" >"$dir/state"; echo "$3" >"$dir/project"; echo "$1" >"$dir/owner"; echo "$4" >"$dir/want"; echo "$5" >"$dir/seconds"
+  local dir=$d/runs/$1; mkdir -p "$dir"; echo "$2" >"$dir/state"; echo "$3" >"$dir/project"; echo "$1" >"$dir/owner"; echo "$4" >"$dir/want"; printf '%s\n0\n' "$5" >"$dir/seconds"
   echo "$(date +%s)000" >"$dir/order"; [ -z "${6:-}" ] || { echo "$6" >"$dir/workers"; echo $(($(date +%s) - $7)) >"$dir/start"; echo $$ >"$dir/pid"; }
 }
-line() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$d NOTRECODE_TEST_DETACHED_FREE_MB=9000 bash -c '. "$1"; walked=$(walk -v "done"); ahead any 0 "" - "$2"' _ "$T/functions.sh" "$1"; }
+line() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$d NOTRECODE_TEST_DETACHED_FREE_MB=9000 bash -c '. "$1"; walked=$(walk -v "done"); ahead any 0 "" - "$2" yes' _ "$T/functions.sh" "$1"; }
 near() { [ "$1" -ge $(($2 - 3)) ] && [ "$1" -le $(($2 + 3)) ]; } # the clock moves between the writing and the reading
 mkdir -p "$d"; echo 'workers 2' >"$d/host-limits"
 recorded a running unit 4 47 1 38; recorded b running system 1 267 1 9
