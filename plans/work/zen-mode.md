@@ -18,15 +18,17 @@ One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects a
 | ZM6 | Zen is data | `DECIDED` (owner: "une configuration de chacun des plugins") | The built-in preset `zen`. Each difference is a setting with a schema whose default is today's behaviour. |
 | ZM7 | Project drag | `DECIDED` (owner) | `@notrecode/web-plugin/project-drag` is the one contract for dragging projects. Bubblify is one consumer; it names no other plugin and none names it. The target decides what a drop means, and the same act always exists by keyboard and touch. |
 | ZM8 | Phone bar | `PREFERRED` (_lead_) | `web.phoneBar` holds 2 to 5 places, each a built-in (`new`, `search`, `inbox`, `more`) or a panel kind. An unknown kind is left out; fewer than two left draws today's bar. |
-| ZM9 | Waiting count | `PREFERRED` (_lead_) | Threads carries the Inbox's count; Inbox itself is a Search tile. |
+| ZM9 | Waiting count | `PREFERRED` (council, 2026-12-26) | Threads counts the threads that need the person, the number the "Needs you" tile shows. The Inbox's unread count stays on the Inbox, a Search tile. |
 | ZM10 | One word | `PREFERRED` (_lead_) | "Zen mode" is the preset. Today's one-panel mode is renamed **Focus panel**. |
-| ZM11 | Leaving | `PREFERRED` (_lead_) | `presets.leave` shows what goes back and changes nothing without `confirm`. A value zen set and the person edited meanwhile goes back too; the preview lists it. A setting zen never touched stays as the person left it. Reviews already waiting keep waiting. |
-| ZM12 | Zen is per installation | `PREFERRED` (_lead_) | Every device on that server is in zen. |
+| ZM11 | Leaving | `PREFERRED` (council, 2026-12-26) | `presets.leave` shows what goes back and changes nothing without `confirm`. A value zen set and the person edited meanwhile stays; the preview names it and a second question offers to put it back. A setting zen never touched stays as the person left it. Reviews already waiting keep waiting. |
+| ZM12 | Zen is per installation | `PREFERRED` (council, 2026-12-26) | Every device on that server is in zen, and turning it on or off says so first. Zen on one device only is in [plans/31](../31-deferred.md). |
 | ZM13 | No queue of reviews | `DECIDED` (owner, 2026-12-18) | Threads and the project Overview show what waits. |
 | ZM14 | Who may read pull requests | `PREFERRED` (_lead_) | `projects.summary` and `vcs.pullRequest.*` are `@admin`, like the thread's own pull request reads. The owner's sessions reach them; a paired `@default` token does not. |
 | ZM15 | Project picture | `PREFERRED` (_lead_) | One picture sheet in threads, used by Bubblify and the project page. |
 | ZM16 | Phone project chip | `PREFERRED` (_lead_) | Zen turns Bubblify's phone chip off, because the bar's Projects place chooses projects. |
-| ZM17 | Machines | `PREFERRED` (_lead_) | "Runs on" shows free slots and memory for everyone, "?" when a machine does not say. |
+| ZM17 | Machines | `PREFERRED` (_lead_) | "Runs on" shows free slots and memory for everyone, "?" when a machine does not say. The council would keep the numbers behind a tap; the approved mockup shows them, so they stay. |
+
+The council (Opus and Flash; no Astra account here) read ZM8 to ZM12 and ZM14 to ZM17 on 2026-12-26 and kept the rows it is not named in.
 
 ## Progress
 
