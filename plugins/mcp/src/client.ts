@@ -258,6 +258,8 @@ export const makeConnectionPool = (options: PoolOptions) => {
   const failures = new Map<string, string>()
   /** The same failures in a person's words, with the fix each calls for (`ServerStatus.problem`). */
   const problems = new Map<string, ServerProblem>()
+  /** The servers whose last attempt stopped at a secret nothing answered for. */
+  const unresolved = new Set<string>()
   const fail = (config: ServerConfig, message: string, failure: ConnectFailure) => {
     failures.set(config.name, message)
     problems.set(config.name, ServerProblems.of({ transport: transportName(config), target: targetOf(config), failure }))
@@ -381,10 +383,14 @@ export const makeConnectionPool = (options: PoolOptions) => {
       if (Exit.isFailure(resolved)) {
         const message = messageOf(Cause.squash(resolved.cause))
         fail(config, `${message}; check the command, URL and secrets, then run mcp.servers.refresh`, { _tag: 'MissingSecret', message })
+        unresolved.add(config.name)
         return { opened: Option.none<Live>(), unauthorized: false }
       }
+      unresolved.delete(config.name)
       const scope = yield* Scope.make()
-      const exit = yield* Effect.exit(connect(config, handle, scope, resolved.value).pipe(Effect.timeout(options.connectTimeout)))
+      const exit = yield* Effect.exit(connect(config, handle, scope, resolved.value).pipe(Effect.timeout(options.connectTimeout))).pipe(
+        Effect.onInterrupt(() => Scope.close(scope, Exit.void)),
+      )
       if (Exit.isSuccess(exit)) return { opened: Option.some(exit.value), unauthorized: false }
       yield* Scope.close(scope, Exit.void)
 
@@ -507,6 +513,35 @@ export const makeConnectionPool = (options: PoolOptions) => {
     }))
 
   /**
+   * A setup runs before its own generation is live, and a server's first one loads no secret store: a token the keychain
+   * holds reads as not set there, at every start. So a server that stopped at a secret tries once more when this setup's
+   * generation is live. The kernel is refreshed only when that changes which tools there are.
+   */
+  const retryWhenLive = (config: ServerConfig, handle: KernelHandleShape, entry: Entry | undefined) =>
+    Effect.gen(function* () {
+      const kernel = yield* handle.ready
+      if (entry === undefined) {
+        const values = config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers
+        if (Exit.isFailure(yield* Effect.exit(resolveValues(values)))) return
+      } else {
+        const listed = entry.live.tools
+        const opened = yield* reconnect(entry, entry.live)
+        if (Option.isNone(opened)) return
+        if (Option.getOrUndefined(encodeSaved(opened.value.tools)) === Option.getOrUndefined(encodeSaved(listed))) return
+      }
+      yield* kernel
+        .refresh()
+        .pipe(
+          Effect.catchTag('GenerationRejected', error =>
+            Effect.logWarning(
+              `the tools of MCP server ${config.name} could not be registered; run mcp.servers.refresh after fixing the reported plugin`,
+              error,
+            ),
+          ),
+        )
+    }).pipe(Effect.forkScoped)
+
+  /**
    * Leases `config`'s connection for the calling generation's scope; a server that cannot connect is reported, not fatal.
    * `saved` is the tool list a previous start stored (`Lease.listed`): a server that cannot connect now still lists those
    * tools, and the first call to one reconnects (OpenCode 2.4.5).
@@ -524,7 +559,10 @@ export const makeConnectionPool = (options: PoolOptions) => {
         const connected = yield* openGeneration(config, handle)
         const saved = Option.flatMap(Option.fromUndefinedOr(options.saved), decodeSaved)
         const opened = Option.isSome(connected) || Option.isNone(saved) ? connected : Option.some(yield* offline(config, saved.value))
-        if (Option.isNone(opened)) return { status: statusOf(config, undefined, []), bindings: [], listed: undefined } satisfies Lease
+        if (Option.isNone(opened)) {
+          if (unresolved.has(config.name)) yield* retryWhenLive(config, handle, undefined)
+          return { status: statusOf(config, undefined, []), bindings: [], listed: undefined } satisfies Lease
+        }
         failures.delete(config.name)
         problems.delete(config.name)
         entry = {
@@ -547,6 +585,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const held = entry
       held.refs++
       yield* Effect.addFinalizer(() => releaseEntry(held))
+      if (!held.live.alive && unresolved.has(config.name)) yield* retryWhenLive(config, handle, held)
 
       const wanted = config.tools === undefined ? undefined : new Set(config.tools)
       const seen = new Set<string>()

@@ -4,13 +4,14 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
+import { backendSecretsLookup, secretsLookup, secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { HomeSecrets, layerEnvSecrets, SecretNotFound } from '@notrecode/runtime-contracts/secrets'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { layerStaticTokens, makeNodeHttpServer } from '@notrecode/transport'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Redacted } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Redacted, Ref, Schedule } from 'effect'
 import { FetchHttpClient, HttpClient, HttpServer, HttpServerResponse } from 'effect/http'
+import { SqlClient } from 'effect/sql'
 import {
   mcpServersAdd,
   mcpServersConfig,
@@ -87,6 +88,50 @@ const installation = (directory: string) =>
     NodeServices.layer,
     layerEnvSecrets({ homeSecrets: directory }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   )
+
+/** `secrets.lookup` over what one installation stored: the keychain's part, which only a loaded secret-stores plugin plays. */
+const keychain = (held: Map<string, string>) =>
+  definePlugin({
+    id: 'test-keychain',
+    version: '1',
+    operations: [secretsLookup, secretsSet],
+    setup: Effect.succeed([
+      contribute(secretsLookup).impl({
+        name: 'memory',
+        run: input =>
+          Effect.sync(() => {
+            const value = held.get(input.alias)
+            return value === undefined ? { value: null, store: null, blocked: [] } : { value: Redacted.make(value), store: 'keychain', blocked: [] }
+          }),
+      }),
+      contribute(secretsSet).impl({
+        name: 'memory',
+        run: input =>
+          Effect.sync(() => {
+            const alias = input.alias ?? 'UNNAMED'
+            held.set(alias, Redacted.value(input.value))
+            return { alias, reference: `secret:${alias}`, store: 'keychain', location: 'memory' }
+          }),
+      }),
+    ]),
+  })
+
+/**
+ * One start of `notre serve` over a kept database: a first generation without the built-ins, then the reload that loads
+ * them, so the MCP plugin sets up while no secret store is live yet.
+ */
+const start = (held: Map<string, string>) =>
+  Effect.gen(function* () {
+    const live = yield* Ref.make(Option.none<KernelShape>())
+    const secrets = layerEnvSecrets({ lookup: backendSecretsLookup({ kernel: Ref.get(live) }) }).pipe(
+      Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+    )
+    const kernel = yield* makeKernel([]).pipe(Effect.provide(secrets))
+    yield* Ref.set(live, Option.some(kernel))
+    yield* kernel.reload([mcpPlugin({ defaultExposures: false }), keychain(held)])
+
+    return kernel
+  })
 
 const asOwner = <A, E, R>(effect: Effect.Effect<A, E, R>) => withInvocation(owner)(effect)
 
@@ -194,4 +239,40 @@ describe('remote MCP sign-in (OAuth)', () => {
       ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' }), layerEnvSecrets()))),
     20_000,
   )
+
+  for (const listed of [true, false])
+    it.live(
+      `a signed-in server connects by itself after a restart, ${listed ? 'with the tools it listed before' : 'also when no tool list was kept'}`,
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const hosted = yield* hostedServer()
+            const held = new Map<string, string>()
+            yield* Effect.scoped(
+              Effect.gen(function* () {
+                const kernel = yield* start(held)
+                yield* kernel.invoke(mcpServersAdd, { server: { name: 'remote', transport: { _tag: 'Http', url: hosted.url } } })
+                const status = yield* signIn(kernel)
+                assert.strictEqual(status.state, 'connected', status.error ?? '')
+              }),
+            )
+            const sql = yield* SqlClient.SqlClient
+            if (!listed) yield* sql`DELETE FROM mcp_tool_lists`
+
+            const kernel = yield* start(held)
+            // Nobody calls a tool or presses Retry: the server list alone has to say it is connected.
+            yield* kernel.invoke(mcpServersList, {}).pipe(
+              Effect.repeat({
+                until: servers => servers[0]?.state === 'connected',
+                schedule: Schedule.spaced('20 millis').pipe(Schedule.upTo({ duration: '3 seconds' })),
+              }),
+            )
+            const [status] = yield* kernel.invoke(mcpServersList, {})
+            assert.strictEqual(status?.state, 'connected', status?.error ?? '')
+            assert.isTrue(status?.operations.some(id => id.startsWith('mcp.remote.')))
+            assert.strictEqual(hosted.provider.refreshes, 0, 'the stored token was enough')
+          }),
+        ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' }), layerEnvSecrets()))),
+      20_000,
+    )
 })
