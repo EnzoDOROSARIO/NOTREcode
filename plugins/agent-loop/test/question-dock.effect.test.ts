@@ -67,6 +67,7 @@ describe('the questions dock above the composer', () => {
     assert.deepInclude(line([question({ detached: true }), question({ id: 'q-2', detached: true }), question({ id: 'q-3' })]), {
       state: 'needs',
       text: '2 questions to answer',
+      count: 2,
     })
   })
 

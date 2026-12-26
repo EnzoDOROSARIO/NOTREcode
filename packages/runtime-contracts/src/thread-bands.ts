@@ -52,13 +52,15 @@ export const ThreadBandView = Schema.Struct({
   title: Schema.String,
   state: Schema.Literals(states),
   text: Schema.String,
+  /** How many things need the person, where the words of `needs` count them: the number in `text`, never one of its own. */
+  count: Schema.optionalKey(Schema.Int),
 })
 export type ThreadBandView = typeof ThreadBandView.Type
 
-const said = (clause: Clause, answer: Schema.Json, entries: ReadonlyArray<Schema.Json> | null): string | null => {
+const said = (clause: Clause, answer: Schema.Json, entries: ReadonlyArray<Schema.Json> | null) => {
   if (!AnswerData.passes(clause.when, answer)) return null
   const count = (entries ?? []).filter(entry => AnswerData.passes(clause.where, entry)).length
-  return entries !== null && count === 0 ? null : AnswerData.filled(clause.text, answer, count)
+  return entries !== null && count === 0 ? null : AnswerData.counted(clause.text, answer, count)
 }
 
 /** What a band says for its query's answer; null when it has nothing to say. */
@@ -72,8 +74,10 @@ const view = (band: ThreadBand, answer: Schema.Json): ThreadBandView | null => {
     ...(band.counts ?? []).map(clause => ['quiet', clause] as const),
   ]
   for (const [state, clause] of clauses) {
-    const text = said(clause, answer, entries)
-    if (text !== null) return { id: `${band.plugin}.${band.id}`, title: band.title, state, text }
+    const words = said(clause, answer, entries)
+    if (words === null) continue
+    const count = state === 'needs' && words.count !== null && Number.isInteger(words.count) ? { count: words.count } : {}
+    return { id: `${band.plugin}.${band.id}`, title: band.title, state, text: words.text, ...count }
   }
   return null
 }

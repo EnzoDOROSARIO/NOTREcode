@@ -20,7 +20,8 @@ import { lineViews } from './line-views.ts'
  * Each is an icon and a word on a quiet, solid fill. On a phone and in a narrow pane the word stands under its icon, as in a phone's
  * tab bar, and every button has a place of its own (`places`) that stays empty while it is away, so none moves under a finger.
  * There, in a small pane, and wherever four or more stand in the row, a button shows its short word; its spoken name begins
- * with that word.
+ * with that word. Where more than one thing needs the person, their number stands after "Needs you", or beside the icon where
+ * the word stands under it: the number the thread's line says in full.
  */
 
 const ThreadEdgeProps = Schema.Struct({
@@ -47,7 +48,7 @@ const ThreadEdgeProps = Schema.Struct({
   back: Schema.NullOr(Schema.Struct({ at: Schema.Number, now: Schema.Number })),
 })
 
-const ThreadEdgeMessage = UiSchema.TaggedEnum({
+export const ThreadEdgeMessage = UiSchema.TaggedEnum({
   Said: { views: Schema.Array(ThreadBandView) },
   PressedBottom: {},
   PressedOwn: {},
@@ -85,6 +86,9 @@ const stackedEdge = { display: 'grid', gridTemplateColumns: 'subgrid', columnGap
 
 /** The word under its icon, a finger's 44 px high. */
 const stackedButton = { flexDirection: 'column', justifyContent: 'center', gap: 0.5, height: '44px', paddingInline: 0.25 } as const
+
+/** Beside the icon of a stacked button, which keeps its place and its word's room. */
+const besideIcon = { position: 'absolute', top: '4px', insetInlineStart: 'calc(50% + 10px)', lineHeight: 'snug' } as const
 
 /**
  * What stands over the messages: a solid fill, so no word shows through, and a thin edge of the page's own colour, unseen on
@@ -165,7 +169,7 @@ const styles = {
     paneCompact: { paddingInline: 1 },
     paneNarrow: stackedButton,
     phoneLayout: stackedButton,
-    '[data-crowded] &': { paneCompact: { paddingInline: 0.5 }, paneNarrow: { paddingInline: 0 }, phoneLayout: { paddingInline: 0 } },
+    '[data-crowded] &': { paneCompact: { gap: 0.5, paddingInline: 0.5 }, paneNarrow: { paddingInline: 0 }, phoneLayout: { paddingInline: 0 } },
     // A finger's 44 px on a wide touch screen reaches up over the messages' end, not down over the message box.
     touch: { '&::after': { content: '""', position: 'absolute', insetInline: 0, bottom: 0, height: '44px' } },
     // What a jump waits for takes the first two places.
@@ -184,13 +188,28 @@ const styles = {
   word: css.class({ maxWidth: '100%' }),
   count: css.class({ color: 'fg-muted' }),
   /** Holds "Newest" and a count of three digits alike, so the button before it stays where it is as messages arrive. */
-  newest: css.class({ minWidth: '92px', paneCompact: { minWidth: '84px' }, paneNarrow: { minWidth: 0 }, phoneLayout: { minWidth: 0 } }),
+  newest: css.class({
+    minWidth: '92px',
+    paneCompact: { minWidth: '84px' },
+    paneNarrow: { minWidth: 0 },
+    phoneLayout: { minWidth: 0 },
+    '[data-crowded] &': { paneCompact: { minWidth: '76px' }, paneNarrow: { minWidth: 0 }, phoneLayout: { minWidth: 0 } },
+  }),
   /** The whole words, and the short ones a phone, a small pane and a row of four or five have room for. */
   long: css.class({ paneCompact: { display: 'none' }, phoneLayout: { display: 'none' }, '[data-crowded] &': { display: 'none' } }),
   short: css.class({
     display: 'none',
     paneCompact: { display: 'inline' },
     phoneLayout: { display: 'inline' },
+    '[data-crowded] &': { display: 'inline' },
+  }),
+  /** How many need the person, wherever the short word is shown: the whole words say it themselves. */
+  needing: css.class({
+    display: 'none',
+    flex: 'none',
+    paneCompact: { display: 'inline' },
+    phoneLayout: { display: 'inline', ...besideIcon },
+    paneNarrow: { display: 'inline', ...besideIcon },
     '[data-crowded] &': { display: 'inline' },
   }),
   going: css.class({
@@ -244,6 +263,7 @@ export const ThreadEdge = Html.component({
     // A jump asked for at the newest message is under way like one from further back, and Back to the newest ends it.
     const away = reading || going !== ''
     const urgent = ThreadBands.pick(model.views, 1).facts.find(fact => fact.state === 'failed' || fact.state === 'needs')
+    const needing = urgent?.count ?? 0
     const words = fresh > 0 ? `${String(fresh)} new` : working
     const since = fresh > 0 ? ' since you scrolled up' : ''
     const givesWay = going === '' ? undefined : ''
@@ -276,7 +296,11 @@ export const ThreadEdge = Html.component({
             .attr('aria-controls', controls)
             .on('click', ThreadEdgeMessage.PressedUrgent())
             .on('keydown', ({ key }) => (key === 'Escape' && open ? ThreadEdgeMessage.Left() : undefined))
-            .children(icon(iconMasks.alert), word(urgent.text, urgent.state === 'failed' ? 'Failed' : 'Needs you')),
+            .children(
+              icon(iconMasks.alert),
+              word(urgent.text, urgent.state === 'failed' ? 'Failed' : 'Needs you'),
+              needing > 1 && h.span.class(styles.needing).attr('data-part', 'needs-count').children(String(needing)),
+            ),
         going !== '' && h.span.key('going').class(classes(styles.going, places.going)).attr('data-part', 'thread-going').children(going),
         away &&
           own &&

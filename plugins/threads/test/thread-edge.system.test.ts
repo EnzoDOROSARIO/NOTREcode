@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
-import { Effect, FileSystem, Path, type Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { fill, openSession, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
@@ -10,7 +10,8 @@ import { fill, openSession, platform, press, seeGone, seeText, seeVisible, type 
  * newest message, which the buttons cover no word of. They float: the messages run on behind them, and between two of them
  * a press and the wheel are the messages'.
  *
- * With every button there at once they stay whole and apart, down to a 360 px pane.
+ * With every button there at once they stay whole and apart, down to a 360 px pane. The number on "Needs you" is the one the
+ * thread's line says, for one question, for seven and after an answer.
  *
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/thread-edge/{desktop,phone}-01-new-and-needs.png`,
  * `-02-all-five.png`, `-04-dark.png` and `desktop-03-narrow-pane.png`.
@@ -45,7 +46,26 @@ const drawnRow = (page: Page) =>
           const { left, right, top, bottom, width, height } = button.getBoundingClientRect()
           const word = [...button.querySelectorAll('[data-word]')].find(each => each.getClientRects().length > 0)
           const line = word?.parentElement
+          const count = button.querySelector('[data-part="needs-count"]')
+          const at = count?.getBoundingClientRect()
+          const overlaps = (other: DOMRect | undefined) =>
+            at !== undefined &&
+            other !== undefined &&
+            at.left < other.right - 0.5 &&
+            other.left < at.right - 0.5 &&
+            at.top < other.bottom - 3 &&
+            other.top < at.bottom - 3
           return {
+            count: at === undefined || at.width === 0 ? '' : (count?.textContent ?? ''),
+            countAstray:
+              at !== undefined &&
+              at.width > 0 &&
+              (at.left < left ||
+                at.right > right ||
+                at.top < top ||
+                at.bottom > bottom ||
+                overlaps(word?.getBoundingClientRect()) ||
+                overlaps(button.querySelector('[aria-hidden]')?.getBoundingClientRect())),
             name: button.getAttribute('aria-label') ?? '',
             word: word?.textContent ?? '',
             cut: line === null || line === undefined || line.scrollWidth > line.clientWidth + 1,
@@ -70,6 +90,7 @@ const drawnRow = (page: Page) =>
         return [
           button.word === '' && `${button.name} has no word`,
           button.cut && `${button.name} is cut`,
+          button.countAstray && `${button.name} has its number over something or outside`,
           !button.hit && `${button.name} is under something`,
           (button.left < place.left - 1 || button.right > place.right + 1) && `${button.name} leaves the row`,
           button.bottom > card.top + 1 && `${button.name} covers the message box`,
@@ -152,6 +173,32 @@ describe("web: the composer's edge", () => {
           assert.closeTo(yield* ownLeft, before, 0.5, 'the button beside the count did not move')
           yield* paths.shoot(page, `thread-edge/${viewport.name}-01-new-and-needs.png`)
 
+          // How many need the person: the button and the thread's line say one number. One question is said without it.
+          const ask = (count: number) =>
+            call('questions.ask', {
+              threadId: thread,
+              wait: false,
+              questions: Array.from({ length: count }, (_, index) => ({
+                question: `Ship part ${String(index + 1)} of ${String(count)}?`,
+                options: [{ label: 'Yes' }, { label: 'No' }],
+              })),
+            })
+          const needs = page.locator(`${edge} [data-band="agent-loop.questions"]`)
+          const number = needs.locator('[data-part="needs-count"]')
+          const waits = (words: string) =>
+            Effect.gen(function* () {
+              yield* Effect.promise(() => page.locator(`${edge} [data-band][aria-label="Needs you: ${words}"]`).waitFor({ timeout: 20_000 }))
+              const said = yield* Effect.promise(() => page.locator('[data-part="thread-line"]').textContent())
+              assert.include(said ?? '', words, "the thread's line says the same")
+            })
+          yield* ask(1)
+          yield* waits('1 question to answer')
+          assert.strictEqual(yield* Effect.promise(() => number.count()), 0, 'one is said without a number')
+          yield* ask(4)
+          yield* ask(2)
+          yield* waits('7 questions to answer')
+          assert.strictEqual(yield* Effect.promise(() => number.textContent()), '7')
+
           // Every button at once: the setting adds Your messages, a jump adds the way back from it.
           yield* call('config.set', { key: 'web.threadMarks', value: 'both' })
           const messages = page.locator('[data-part="messages-open"]')
@@ -182,12 +229,20 @@ describe("web: the composer's edge", () => {
             five.buttons.map(({ word }) => word.replace(/ · \d+$/u, '')),
             phone ? ['Needs you', 'Go back', 'Sent', 'Last sent', '2 new'] : ['Sent', 'Go back', 'Needs you', 'Last sent', '2 new'],
           )
+          assert.deepStrictEqual(
+            five.buttons.map(({ count }) => count).filter(count => count !== ''),
+            ['7'],
+            'the number is drawn once, on Needs you',
+          )
           yield* paths.shoot(page, `thread-edge/${viewport.name}-02-all-five.png`)
           yield* Effect.promise(() => page.emulateMedia({ colorScheme: 'dark' }))
           yield* Effect.promise(() => page.waitForFunction(() => document.documentElement.style.colorScheme === 'dark', undefined, { timeout: 5_000 }))
           assert.deepStrictEqual((yield* drawnRow(page)).wrong, [], 'five buttons, each whole and solid in the dark')
           yield* paths.shoot(page, `thread-edge/${viewport.name}-04-dark.png`)
           yield* Effect.promise(() => page.emulateMedia({ colorScheme: 'light' }))
+          // A number of two digits has room as well.
+          yield* ask(3)
+          yield* waits('10 questions to answer')
           // Panes beside each other get smaller than any window: the panel itself is made as wide as one of them.
           for (const width of phone ? [390, 360] : [900, 840, 760, 672, 640, 520, 448, 440, 400, 360]) {
             yield* Effect.promise(() =>
@@ -202,6 +257,13 @@ describe("web: the composer's edge", () => {
             if (phone) for (const { name, width: wide, height } of buttons) assert.isAtLeast(Math.min(wide, height), 44, `${name}: a 44 px target`)
             if (width === 400) yield* paths.shoot(page, 'thread-edge/desktop-03-narrow-pane.png')
           }
+
+          const Questions = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String })))
+          const [asked] = yield* call('questions.list', { status: 'open' }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Questions)))
+          if (asked === undefined) return assert.fail('a question is open')
+          yield* call('questions.answer', { id: asked.id, selected: ['Yes'] })
+          yield* waits('9 questions to answer')
+          assert.strictEqual(yield* Effect.promise(() => number.textContent()), '9')
 
           yield* Effect.promise(() => back.click())
           // The edge itself: it holds two buttons until it goes, and a step waits on one element.

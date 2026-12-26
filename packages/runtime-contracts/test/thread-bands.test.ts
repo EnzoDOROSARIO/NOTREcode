@@ -59,6 +59,24 @@ describe('ThreadBand', () => {
     assert.deepStrictEqual(said(ThreadBands.view(goal, { goal: { phase: 'paused', reason: 'budget' } })), ['needs', 'Goal out of budget'])
     assert.isNull(ThreadBands.view(goal, { goal: null }))
   })
+
+  it('gives the number its words count, from the same reading, for what needs the person and nothing else', () => {
+    const asks = { ...queue, needs: [{ where: { field: 'state', equals: 'open' }, text: ['{count|plural:question|questions} to answer'] }] } as const
+    const view = (band: ThreadBand, answer: Schema.Json) => {
+      const { text, count } = ThreadBands.view(band, answer) ?? {}
+      return [text, count]
+    }
+    const open = (count: number) => ({ messages: [{ state: 'waiting' }, ...Array.from({ length: count }, () => ({ state: 'open' }))] })
+    assert.deepStrictEqual(view(asks, open(7)), ['7 questions to answer', 7])
+    assert.deepStrictEqual(view(asks, open(6)), ['6 questions to answer', 6])
+    assert.deepStrictEqual(view(asks, open(1)), ['1 question to answer', 1])
+    // Counted by the plugin's own answer, not by a list.
+    const items = { ...goal, needs: [{ when: { field: 'counts.mine' }, text: ['{counts.mine|plural:work item needs|work items need} you'] }] } as const
+    assert.deepStrictEqual(view(items, { counts: { mine: 3 } }), ['3 work items need you', 3])
+    assert.deepStrictEqual(view(items, { counts: { mine: 1.5 } }), ['1.5 work items need you', undefined], 'a part of one is no count')
+    assert.deepStrictEqual(view(goal, { goal: { reason: 'budget' } }), ['Goal out of budget', undefined])
+    assert.deepStrictEqual(view(asks, { messages: [{ state: 'failed' }] }), ['1 message not sent', undefined])
+  })
 })
 
 describe('ThreadBands.pick', () => {

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { Component } from '@effect/ui'
+import { type Component, Subscription } from '@effect/ui'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
@@ -7,7 +7,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { ThreadBandView } from '@notrecode/runtime-contracts/thread-bands'
 import { Effect } from 'effect'
 import { lineViews } from '../src/ui/line-views.ts'
-import { ThreadEdge, ThreadEdgeEvents } from '../src/ui/thread-edge.ts'
+import { ThreadEdge, ThreadEdgeEvents, ThreadEdgeMessage } from '../src/ui/thread-edge.ts'
 
 /**
  * The buttons on the composer's top edge (plans/work/web-thread-ux.md RM-6): the way back to the newest message, which
@@ -110,6 +110,30 @@ describe("the composer's edge", () => {
       s.expect(urgent).toHaveAttribute('aria-controls', 'status')
       s.click(urgent).emitted(ThreadEdgeEvents.PressedStatus())
       s.keydown(urgent, 'Escape').expectIgnored()
+    }),
+  )
+
+  it.effect('says how many need the person by the number of the thread’s line, and no number for one', () =>
+    Effect.gen(function* () {
+      const asks = (count: number): ThreadBandView => ({
+        ...band('agent-loop.questions', 'needs', `${String(count)} ${count === 1 ? 'question' : 'questions'} to answer`),
+        count,
+      })
+      const number = Locator.inside(urgent, Locator.attr('data-part', 'needs-count'))
+      const seven = yield* scene('e-seven', [asks(7), quiet])
+      seven.expect(number).toHaveText('7')
+      seven.expect(shown(urgent, 'long')).toHaveText('7 questions to answer')
+      seven.expect(shown(urgent, 'short')).toHaveText('Needs you')
+      seven.expect(urgent).toHaveAttribute('aria-label', 'Needs you: 7 questions to answer')
+      seven.subscription(Subscription.keyOf('said', 'e-seven'), ThreadEdgeMessage.Said({ views: [asks(6), quiet] }))
+      seven.expect(number).toHaveText('6')
+      seven.expect(urgent).toHaveAttribute('aria-label', 'Needs you: 6 questions to answer')
+
+      const one = yield* scene('e-one', [asks(1)])
+      one.expect(shown(urgent, 'short')).toHaveText('Needs you')
+      one.expect(number).toBeAbsent()
+      one.subscription(Subscription.keyOf('said', 'e-one'), ThreadEdgeMessage.Said({ views: [] }))
+      one.expect(urgent).toBeAbsent()
     }),
   )
 

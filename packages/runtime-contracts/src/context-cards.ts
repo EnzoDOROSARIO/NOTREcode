@@ -290,20 +290,30 @@ const textOf = (value: Schema.Json | undefined): string => (typeof value === 'st
 
 const templateToken = /\{([A-Za-z0-9_][A-Za-z0-9_.]*)(?:\|plural:([^|{}]+)\|([^|{}]+))?\}/gu
 
-/** The first template whose every `{field}` fills from `values`, or null. */
-const filled = (templates: ReadonlyArray<string> | undefined, values: Schema.Json, count: number): string | null => {
+/** The first template whose every `{field}` fills from `values`, and the first number its words count (`|plural`); or null. */
+const counted = (
+  templates: ReadonlyArray<string> | undefined,
+  values: Schema.Json,
+  count: number,
+): { readonly text: string; readonly count: number | null } | null => {
   for (const template of templates ?? []) {
     let empty = false
+    let number: number | null = null
     const text = template.replace(templateToken, (_, path: string, one: string | undefined, many: string | undefined) => {
       const value = path === 'count' ? String(count) : textOf(at(values, path))
       if (value === '') empty = true
       if (one === undefined || many === undefined) return value
+      number ??= Number(value)
       return `${value} ${Number(value) === 1 ? one : many}`
     })
-    if (!empty && text.trim() !== '') return text
+    if (!empty && text.trim() !== '') return { text, count: number }
   }
   return null
 }
+
+/** The words of `counted` alone. */
+const filled = (templates: ReadonlyArray<string> | undefined, values: Schema.Json, count: number): string | null =>
+  counted(templates, values, count)?.text ?? null
 
 const whole = /^\{([A-Za-z0-9_][A-Za-z0-9_.]*)\}$/u
 
@@ -619,6 +629,7 @@ export class AnswerData {
   static readonly Query = ContextCard.fields.query
   static readonly at = at
   static readonly passes = passes
+  static readonly counted = counted
   static readonly filled = filled
   static readonly inputOf = inputOf
   static readonly opening = opening
