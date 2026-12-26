@@ -141,7 +141,7 @@ const builtinPresets: ReadonlyArray<Preset> = [
     name: 'zen',
     version: '1.0.0',
     description:
-      'Zen mode: a phone-first page with Threads, New, Projects and Search in the bottom bar, and every run you start waits for your review. Leaving puts the earlier settings back; reviews already waiting keep waiting.',
+      'Zen mode: a phone-first page with Threads, New, Projects and Search in the bottom bar, and every run you start waits for your review. It changes every device that uses this server. Leaving puts back what zen set unless changed since; reviews already waiting keep waiting.',
     plugins: zen,
   }),
 ]

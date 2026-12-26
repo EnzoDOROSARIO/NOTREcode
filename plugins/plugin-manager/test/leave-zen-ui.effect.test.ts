@@ -8,6 +8,7 @@ import { PageDialog, pageDialogs } from '@notrecode/web-plugin/dialog'
 import { Command } from '@effect/ui'
 import { Effect, Fiber, Schedule, Schema, Stream } from 'effect'
 import type { PresetLeaveResult, RevertedItem } from '../src/contracts.ts'
+import { Presets } from '../src/preset-document.ts'
 import { leaveZenCommand, leaveZenItem, zenModeCommand } from '../src/ui-metadata.ts'
 import { AskLeave, ExplainFailure, LeaveZen, LeaveZenMessage, leaveWords, leaveZenComponent, PreviewLeave, readActive } from '../src/ui/leave-zen.ts'
 
@@ -192,7 +193,10 @@ describe('Leave zen mode', () => {
       const fiber = yield* Effect.forkChild(call(ask({ items })), { startImmediately: true })
       const pending = yield* pendingDialog
       assert.strictEqual(pending.request.title, 'Leave zen mode?')
-      assert.strictEqual(pending.request.body, 'This changes every device that uses this server.\n\nBack to how it was before zen mode:\n• web\n• reviews')
+      assert.strictEqual(
+        pending.request.body,
+        'This changes every device that uses this server. To turn zen mode back on, open Search and type “zen”.\n\nBack to how it was before zen mode:\n• web\n• reviews',
+      )
       assert.deepInclude(pending.request.choices, { id: 'confirm', label: 'Leave', tone: 'primary' })
       yield* pageDialogs.answer({ id: pending.id, choice: 'confirm', by: 'human' })
       assert.deepStrictEqual(yield* Fiber.join(fiber), LeaveZenMessage.LeaveConfirmed())
@@ -268,7 +272,11 @@ describe('Leave zen mode', () => {
     })
     assert.deepStrictEqual(zenModeCommand.run, { _tag: 'Operation', operation: 'presets.apply', input: { name: 'zen', confirm: true } })
     assert.deepStrictEqual(leaveZenCommand.run, { _tag: 'Operation', operation: 'presets.leave', input: { name: 'zen', confirm: true } })
-    assert.strictEqual(zenModeCommand.palette?.[0]?.label, 'Zen mode')
+    assert.strictEqual(zenModeCommand.title, 'Zen mode')
+    assert.strictEqual(zenModeCommand.palette?.[0]?.label, 'Zen mode on all your devices')
+    assert.strictEqual(zenModeCommand.palette?.[0]?.keywords, 'zen preset simple minimal quiet focus bar phone search')
+    assert.include(zenModeCommand.description, 'every device that uses this server')
+    assert.include(Presets.byName('zen')?.description ?? '', 'every device that uses this server')
     assert.notProperty(leaveZenCommand, 'palette', 'a row listed while zen is off would leave nothing')
     assert.deepInclude(leaveZenCommand.rows, { operation: 'presets.active', input: { name: 'zen' }, label: ['Leave zen mode'] })
   })

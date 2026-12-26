@@ -283,11 +283,11 @@ export const zenModeCommand = {
   id: 'page.pluginmanager.zen',
   title: 'Zen mode',
   description:
-    'Apply the zen preset: the phone bar of Threads, New, Projects and Search, Search as a full screen, and the quieter defaults it sets. Run only when the user asked.',
+    'Apply the zen preset: the phone bar of Threads, New, Projects and Search, Search as a full screen, and the quieter defaults it sets. It changes every device that uses this server. Run only when the user asked.',
   input: PageCommands.input(Schema.Struct({})),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'presets.apply', input: { name: 'zen', confirm: true } },
-  palette: [{ label: 'Zen mode', icon: 'moon', keywords: 'zen preset simple minimal quiet focus bar phone search', input: {} }],
+  palette: [{ label: 'Zen mode on all your devices', icon: 'moon', keywords: 'zen preset simple minimal quiet focus bar phone search', input: {} }],
 } satisfies UiContribution
 
 /**
