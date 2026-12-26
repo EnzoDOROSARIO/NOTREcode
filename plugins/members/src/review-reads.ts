@@ -2,7 +2,7 @@ import { contributeEach, type EachContribution, Verdict } from '@notrecode/kerne
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
-import { filterRows, type ThreadReadsOptions } from './trigger-reads.ts'
+import { narrowed, type ThreadReadsOptions } from './thread-rows.ts'
 
 const ReviewRow = Schema.StructWithRest(Schema.Struct({ threadId: Schema.String }), [Schema.Record(Schema.String, Schema.Unknown)])
 type ReviewRow = typeof ReviewRow.Type
@@ -19,7 +19,7 @@ export const makeReviewReads = (options: ThreadReadsOptions): ReadonlyArray<Each
     Effect.map(options.readableIds([...new Set(rows.map(row => row.threadId))]), known => rows.filter(row => known.has(row.threadId)))
 
   return [
-    filterRows(options, 'reviews.list', ReviewRow, readable),
+    narrowed(options, 'reviews.list', Schema.Unknown, Schema.Array(ReviewRow), readable),
     contributeEach({
       select: operation => operation.id === 'reviews.get',
       build: () => ({

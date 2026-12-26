@@ -1,12 +1,10 @@
 import { contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Schema } from 'effect'
 import { isNoAsk } from './thread-guards.ts'
-import type { ThreadReadsOptions } from './trigger-reads.ts'
+import { narrowed, rest, type ThreadReadsOptions } from './thread-rows.ts'
 
-/** Keeps the fields a check does not read, so a filtered answer is the answer it was given. */
-const rest = [Schema.Record(Schema.String, Schema.Unknown)] as const
 const Linked = Schema.StructWithRest(Schema.Struct({ id: Schema.String }), rest)
 const BoardRow = Schema.StructWithRest(
   Schema.Struct({
@@ -123,40 +121,9 @@ export const makeAskReads = (options: ThreadReadsOptions): ReadonlyArray<EachCon
       return { shown: new Map(all.map(ask => [ask.id, shows(ask)])), whole: all.every(shows) }
     })
 
-  const narrowed = <A, I>(
-    operation: string,
-    input: Schema.Codec<I, unknown>,
-    output: Schema.Codec<A, unknown>,
-    map: (answer: A, asked: I) => Effect.Effect<unknown, unknown, Kernel>,
-    ask: (asked: I) => I = asked => asked,
-  ): EachContribution =>
-    contributeEach({
-      select: ({ id }) => id === operation,
-      build: () => ({
-        phase: 'around',
-        name: `filter-${operation}`,
-        band: 'policy',
-        wrap: next => given =>
-          Effect.gen(function* () {
-            const answered = (value: typeof given) => {
-              const opened = next(value)
-              return Stream.isStream(opened) ? Effect.die(`${operation} answers once`) : opened
-            }
-            if (yield* options.readsAll(yield* CurrentInvocation)) return yield* answered(given)
-            const asked = yield* Schema.decodeUnknownEffect(input)(given).pipe(Effect.orDie)
-            const answer = yield* answered(ask(asked))
-
-            // An answer that cannot be read back ends the call rather than leave whole.
-            return yield* Schema.decodeUnknownEffect(output)(answer).pipe(
-              Effect.flatMap(decoded => map(decoded, asked)),
-              Effect.orDie,
-            )
-          }),
-      }),
-    })
-
   const board = (operation: string) =>
     narrowed(
+      options,
       operation,
       BoardInput,
       Board,
@@ -188,7 +155,7 @@ export const makeAskReads = (options: ThreadReadsOptions): ReadonlyArray<EachCon
     )
 
   const threadWork = (operation: string) =>
-    narrowed(operation, InRoot, Nodes, (answer, { root }) =>
+    narrowed(options, operation, InRoot, Nodes, (answer, { root }) =>
       Effect.map(
         placesOf(
           answer.nodes.filter(isCaptured).map(node => node.id),
@@ -221,7 +188,7 @@ export const makeAskReads = (options: ThreadReadsOptions): ReadonlyArray<EachCon
           ),
       }),
     }),
-    narrowed('workstream.recap', InRoot, Recap, (answer, { root }) => {
+    narrowed(options, 'workstream.recap', InRoot, Recap, (answer, { root }) => {
       // Captured asks read the same at both ends of a window, so one that was removed stood in a plan.
       const asks = answer.items.filter(({ kind, state }) => kind === 'ask' && state !== 'removed')
 
@@ -233,7 +200,7 @@ export const makeAskReads = (options: ThreadReadsOptions): ReadonlyArray<EachCon
         ({ shown }) => ({ ...answer, items: answer.items.filter(item => !asks.includes(item) || shown.get(item.id) === true) }),
       )
     }),
-    narrowed('workstream.asks.stale', InRoot, Stale, (answer, { root }) =>
+    narrowed(options, 'workstream.asks.stale', InRoot, Stale, (answer, { root }) =>
       Effect.gen(function* () {
         const { shown, whole } = yield* placesOf(
           [...answer.flags, ...answer.expired].map(({ id }) => id),
@@ -254,6 +221,7 @@ export const makeAskReads = (options: ThreadReadsOptions): ReadonlyArray<EachCon
       }),
     ),
     narrowed(
+      options,
       'workstream.history',
       HistoryInput,
       History,

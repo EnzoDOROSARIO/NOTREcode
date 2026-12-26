@@ -247,6 +247,56 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/thread-content.test.ts",
+          "test": "whoever cannot read the thread gets none of it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-content.test.ts",
+          "test": "whoever only reads it gets all of it and changes nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-content.test.ts",
+          "test": "a folder is read by the role in the project it lies in, and only by an admin outside of all"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-content.test.ts",
+          "test": "what is followed of a thread is refused at the start, and ends when the right is taken"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-content.test.ts",
+          "test": "what a background command was and said is shown to whoever may approve it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-content.test.ts",
+          "test": "what a thread or a run waits for names a background job to whoever may approve it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-lists.test.ts",
+          "test": "goals, plans, drafts, boards, files and mails"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-lists.test.ts",
+          "test": "a limit counts the rows shown, and the sizes are those of the files shown"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-lists.test.ts",
+          "test": "a server job that acts for nobody sees every row, and one that acts for a person sees the person’s"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-lists.test.ts",
+          "test": "mails and subagents that are followed come and go with the right to read their thread"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/thread-writes.test.ts",
           "test": "whoever cannot read the thread changes nothing of it"
         },

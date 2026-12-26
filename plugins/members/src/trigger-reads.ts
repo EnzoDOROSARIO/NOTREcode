@@ -1,24 +1,9 @@
 import { contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Array, Effect, Option, Ref, Schema, Stream } from 'effect'
+import { narrowed, rest, type ThreadReadsOptions } from './thread-rows.ts'
 
-/** What the members guards already know how to answer (`makeAccess`): this file decides nothing on its own. */
-export interface ThreadReadsOptions {
-  /** Whether nothing is narrowed for this caller: an owner, no organization, or a server job that acts for nobody. */
-  readonly readsAll: (invocation: Invocation) => Effect.Effect<boolean, never, Kernel>
-  readonly isGuest: (invocation: Invocation) => boolean
-  /** Of these threads, the ones the caller reads: the rule behind `threads.list`. */
-  readonly readableIds: (threads: ReadonlyArray<string>) => Effect.Effect<ReadonlySet<string>, never, Kernel>
-  /** The thread a run belongs to: `null` when it has none, `undefined` when there is no such run. */
-  readonly threadOfRun: (run: string) => Effect.Effect<string | null | undefined, unknown, Kernel>
-  /** One element each time a right is given or taken. */
-  readonly rightsChanged: Stream.Stream<void>
-  readonly asLookup: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
-}
-
-/** Keeps the fields a check does not read, so a filtered answer is the answer it was given. */
-const rest = [Schema.Record(Schema.String, Schema.Unknown)] as const
 export const TriggerRow = Schema.StructWithRest(Schema.Struct({ source: Schema.Json, action: Schema.Json }), rest)
 export type TriggerRow = typeof TriggerRow.Type
 const FireRow = Schema.StructWithRest(Schema.Struct({ triggerId: Schema.String, event: Schema.Json, result: Schema.Json }), rest)
@@ -69,30 +54,6 @@ export class TriggerNames {
   static readonly namedIn = (value: Schema.Json) => namesIn(value)
   /** Whether the name is filled in only when the trigger fires. */
   static readonly isTemplate = ({ id }: Name) => template.test(id)
-}
-
-/** Filters an answer for whoever a check applies to; one that cannot be read back ends the call rather than leave whole. */
-export const filterRows = <Row>(
-  options: Pick<ThreadReadsOptions, 'readsAll'>,
-  id: string,
-  row: Schema.Codec<Row, unknown>,
-  map: (rows: ReadonlyArray<Row>) => Effect.Effect<ReadonlyArray<Row>, never, Kernel>,
-): EachContribution => {
-  const decode = Schema.decodeUnknownEffect(Schema.Array(row))
-  return contributeEach({
-    select: operation => operation.id === id,
-    build: () => ({
-      phase: 'finalize',
-      name: `filter-${id}`,
-      band: 'policy',
-      map: answer =>
-        Effect.gen(function* () {
-          if (yield* options.readsAll(yield* CurrentInvocation)) return answer
-
-          return yield* map(yield* decode(answer))
-        }).pipe(Effect.orDie),
-    }),
-  })
 }
 
 /**
@@ -160,8 +121,8 @@ export const makeTriggerReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
     })
 
   return [
-    filterRows(options, 'triggers.list', TriggerRow, readableTriggers),
-    filterRows(options, 'triggers.history', FireRow, readableFires),
+    narrowed(options, 'triggers.list', Schema.Unknown, Schema.Array(TriggerRow), readableTriggers),
+    narrowed(options, 'triggers.history', Schema.Unknown, Schema.Array(FireRow), readableFires),
     contributeEach({
       select: operation => operation.id === 'triggers.get',
       build: () => ({

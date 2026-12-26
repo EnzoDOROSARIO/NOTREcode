@@ -1557,16 +1557,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         readonly views: Effect.Effect<ReadonlyMap<string, ToolView>, never, Kernel>
       }) =>
         Effect.gen(function* () {
-          const viewer = (yield* CurrentInvocation).participant.id
+          const viewer = yield* SharedSubagents.viewerKey
           const key = `${viewer}\u0000${input.threadId}`
           const known = spokenOf.get(key)
           if (known !== undefined && known.seq === input.newestSeq && known.settled === input.settled) return known
           const working = known !== undefined && !known.settled && !input.settled && input.newestSeq !== undefined && known.seq < input.newestSeq
           const asked = { threadId: input.threadId, settled: input.settled, since: working ? known.seq : null }
           const { messages, complete } =
-            input.newestSeq === undefined
-              ? yield* readSpoken(asked)
-              : yield* Cache.get(spokenMessages, { ...asked, newestSeq: input.newestSeq, viewer: yield* SharedSubagents.viewerKey })
+            input.newestSeq === undefined ? yield* readSpoken(asked) : yield* Cache.get(spokenMessages, { ...asked, newestSeq: input.newestSeq, viewer })
           const before = complete ? undefined : known
           const answer = input.settled ? (answerIn(messages)?.text ?? null) : null
           const read: Spoken = {
@@ -2057,7 +2055,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const readThreadSubagents = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const viewer = (yield* CurrentInvocation).participant.id
+          const viewer = yield* SharedSubagents.viewerKey
           const finishedKey = (runId: string) => `${viewer}\u0000${runId}`
           const views = yield* Effect.cached(toolViews)
           // Delegations: classified once by their threads' current state, every live one kept and the recent settled ones

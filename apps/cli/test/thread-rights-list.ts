@@ -3,16 +3,21 @@ export const exceptions = {
   'a person’s, or the owner’s of this computer, whatever thread it names': ['chrome.answer', 'chrome.goOn', 'fs.open', 'runs.decideMany', 'web.serverStart'],
   'the caller’s own inbox and marks': ['inbox.list', 'inbox.markAllRead', 'inbox.watch', 'threads.mark', 'threads.see', 'threads.seen', 'threads.seenMany'],
   'checks by itself who may': [
+    'agents.list',
     'agents.send',
+    'artifacts.media',
     'chrome.back',
     'chrome.choose',
     'chrome.click',
     'chrome.fill',
     'chrome.handOver',
     'chrome.open',
+    'chrome.picture',
     'chrome.press',
+    'chrome.read',
     'chrome.scroll',
     'chrome.stop',
+    'chrome.wait',
     'drop.keys.get',
     'drop.send',
     'drop.targets',
@@ -81,4 +86,4 @@ export const reachesThrough: ReadonlyArray<string> = [
  * How many other operations name a thread, and the hash of their sorted ids. A new operation gets its right instead of a
  * place in this count; the count goes down when the members plugin gives one of them its right (^apm9rght).
  */
-export const counted = { operations: 166, hash: '40cc5100c413137e' }
+export const counted = { operations: 100, hash: '3c1bd394712bd3a2' }

@@ -47,7 +47,10 @@ import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy
 import type { MembersStore } from './store.ts'
 import { makeThreadChanges } from './thread-changes.ts'
 import { makeAskReads } from './ask-reads.ts'
+import { makeJobNames } from './job-names.ts'
 import { makeReviewReads } from './review-reads.ts'
+import { makeThreadContent } from './thread-content.ts'
+import { makeThreadLists } from './thread-lists.ts'
 import { makeThreadWork } from './thread-work.ts'
 import { hiddenRun, makeThreadWrites } from './thread-writes.ts'
 import { makeTriggerReads } from './trigger-reads.ts'
@@ -160,6 +163,8 @@ const lookedUpWrites = [
   'vcs.revert',
   'vcs.tag.set',
   'vcs.undo',
+  'vcs.pullRequest.refs',
+  'vcs.snapshot.release',
 ]
 const resolvesOwnThread = new Set([...portalOperations, ...lookedUpWrites])
 
@@ -184,6 +189,28 @@ const outlivesThread = new Set([
   'integrations.dismiss',
   'reviews.markViewed',
   'threads.turns',
+  'browser.console',
+  'browser.network',
+  'browser.screenshot',
+  'browser.snapshot',
+  'catchUp.recap',
+  'checkpoints.list',
+  'delegation.callSubagents',
+  'delegation.pageTurnChildren',
+  'delegation.turnChildren',
+  'delegation.threadBackgroundJobs',
+  'delegation.threadSubagents',
+  'goals.watch',
+  'plans.watch',
+  'handoff.brief',
+  'notreui.closed.watch',
+  'notreui.state.get',
+  'thread.pullRequest.list',
+  'turns.summary',
+  'ui.contextCards',
+  'ui.threadBands',
+  'runs.replay',
+  'shareLinks.preview',
   'todos.get',
   'workstream.thread',
   'reviews.waiting',
@@ -227,8 +254,8 @@ const outlivesThread = new Set([
   'viewer.open',
   'threads.setProject',
 ])
-/** Changes to a run named by its id alone: an unknown run and one of a thread the caller cannot read get the same answer. */
-const changesRun = new Set(['runs.fork', 'runs.skip', 'runs.compensate'])
+/** What names a run by its id alone: an unknown run and one of a thread the caller cannot read get the same answer. */
+const namesRun = new Set(['runs.fork', 'runs.skip', 'runs.compensate', 'runs.replay'])
 /** What ends with its thread: a server job does it for nobody, and once the thread is gone there is nothing left to guard. */
 const endsWithThread = new Set(['browser.close'])
 
@@ -847,7 +874,7 @@ export const makeAccess = (options: AccessOptions) => {
       const mayAct = (needs: { readonly operation: string; readonly right: Right }) =>
         decide({ snapshot, invocation, ...needs, thread: target.thread, project: target.project }).allowed
       if (
-        changesRun.has(operation) &&
+        namesRun.has(operation) &&
         decoded?.runId !== undefined &&
         (target.missing || (!mayAct({ operation, right }) && !mayAct({ operation: threadsGet.id, right: 'read' })))
       )
@@ -1546,6 +1573,15 @@ export const makeAccess = (options: AccessOptions) => {
     threadOfRun,
     rightsChanged,
     asLookup,
+    subjectOf,
+    readsProject: (project: string | null) =>
+      Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        const snapshot = yield* current
+
+        return decide({ snapshot, invocation, operation: threadsGet.id, right: 'read', thread: undefined, project }).allowed
+      }).pipe(Effect.orElseSucceed(() => false)),
+    approvesIn: (threadId: string) => approves({ target: { threadId }, element: undefined }),
   }
 
   const contributions: ReadonlyArray<EachContribution> = [
@@ -1821,9 +1857,12 @@ export const makeAccess = (options: AccessOptions) => {
     ...makeThreadChanges({ current, exempt, administers, decide, factsOf, threadOfRun, subjectOf, asLookup }),
     ...makeThreadWrites({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
     ...makeThreadWork({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
+    ...makeJobNames(threadReads),
     ...makeTriggerReads(threadReads),
     ...makeReviewReads(threadReads),
     ...makeAskReads(threadReads),
+    ...makeThreadLists(threadReads),
+    ...makeThreadContent({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
     whenLoaded(
       contribute(threadsWatch).around({
         name: 'filter-threads-watch',

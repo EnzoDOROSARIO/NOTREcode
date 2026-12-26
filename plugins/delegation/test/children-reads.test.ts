@@ -630,6 +630,62 @@ describe("reading a coordinator's children in batches", () => {
     }),
   )
 
+  // What is kept of a child is kept for who asks: one agent works for several people, and they are not shown the same.
+  it.live('shows an agent what the person it works for may see of a child, whoever that agent worked for before', () =>
+    Effect.gen(function* () {
+      const forBob = definePlugin({
+        id: 'fixture-for-bob',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(messagesList).finalize({
+            name: 'less-for-bob',
+            band: 'policy',
+            map: page =>
+              Effect.map(CurrentInvocation, ({ participant }) =>
+                participant.onBehalfOf?.id === 'bob'
+                  ? { ...page, messages: page.messages.map(message => ({ ...message, parts: [{ _tag: 'Text' as const, text: 'hidden' }] })) }
+                  : page,
+              ),
+          }),
+        ]),
+      })
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([
+          threadsPlugin,
+          runsPlugin(),
+          fixture([]),
+          forBob,
+          delegationPlugin({ stalledMinutes: 0, limitResume: { enabled: false } }),
+        ])
+        const sql = yield* SqlClient.SqlClient
+        const ended = (state: 'completed' | 'failed') =>
+          Effect.gen(function* () {
+            const child = yield* kernel.invoke(threadsCreate, { title: state })
+            yield* kernel
+              .invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: 'all counted' }] })
+              .pipe(Effect.provideService(CurrentInvocation, agent('worker', { correlationId: 'said' })))
+            const runId = `${child.id}-run`
+            const snapshot = { value: state, context: { runId, pendingApproval: null, approvalRequests: 0, reason: null } }
+            const run = { run_id: runId, kind: 'fixture.turn', thread_id: child.id, input: '{}', snapshot: JSON.stringify(snapshot), state }
+            yield* sql`INSERT INTO runs ${sql.insert({ ...run, pin_identity: 'pin', pin_plugins: '[]', created_at: 1, updated_at: 2, last_activity_at: 2 })}`
+            const row = { child_thread: child.id, parent_thread: parent, run_id: runId, agent: 'worker', title: state, task: 'count' }
+            yield* sql`INSERT INTO delegations ${sql.insert({ ...row, depth: 1, created_at: 1, reported_at: 1 })}`
+          })
+        // One whose whole row is kept, and one read again each time from the words kept of it.
+        yield* ended('completed')
+        yield* ended('failed')
+        const seenFor = (person: string) =>
+          kernel.invoke(delegationThreadSubagents, { threadId: parent }).pipe(
+            Effect.map(({ rows }) => rows.map(row => row.detail)),
+            Effect.provideService(CurrentInvocation, agent('worker', { correlationId: person, onBehalfOf: human(person).participant })),
+          )
+        assert.deepStrictEqual(yield* seenFor('alice'), ['all counted', 'all counted'])
+        assert.deepStrictEqual(yield* seenFor('bob'), ['hidden', 'hidden'])
+        assert.deepStrictEqual(yield* seenFor('alice'), ['all counted', 'all counted'])
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)))
+    }),
+  )
+
   // 2026-12-24: every minute the check read ten whole turns of each child that ever failed, 1,450 rows a pass, to find a limit among them.
   it.live('looks for turns stopped on a limit without reading the turns of children that failed on something else', () =>
     Effect.gen(function* () {

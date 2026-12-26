@@ -41,8 +41,10 @@ export const beyondThread = Verdict.deny('this holds beyond one thread, so only 
 export const namesNone = Verdict.deny(
   'this names no thread it acts in, so only an owner or admin of the organization may do it. Name a thread you may steer, then try again.',
 )
-export const unread = Verdict.deny('what this call changes could not be read, so nothing was changed. Try again.')
-export const hiddenThread = (thread: string) => Verdict.deny(`there is no thread ${thread} you may change; \`notre threads list\` shows the ones you read`)
+export const unread = Verdict.deny('what this call is about could not be read, so nothing was done. Try again.')
+/** What the caller may not know of is answered as what does not exist, in the words of what was asked. */
+export const hiddenThread = (thread: string, right?: Right) =>
+  Verdict.deny(`there is no thread ${thread} you may ${right === 'read' ? 'read' : 'change'}; \`notre threads list\` shows the ones you read`)
 
 /** What every guard that has to find its thread first is made of: one way to judge a thread, one way to look something up. */
 export const makeThreadGuards = (options: ThreadGuardsOptions) => {
@@ -50,7 +52,7 @@ export const makeThreadGuards = (options: ThreadGuardsOptions) => {
   const allows = (who: Who, thread: ThreadFacts, needs: Needs) => options.decide({ ...who, ...needs, thread, project: thread.project })
   const asReader: Needs = { operation: threadsGet.id, right: 'read' }
 
-  const judge = (who: Who, thread: string, needs: Needs, hidden: Verdict = hiddenThread(thread)) =>
+  const judge = (who: Who, thread: string, needs: Needs, hidden: Verdict = hiddenThread(thread, needs.right)) =>
     Effect.gen(function* () {
       const facts = yield* factsOf(thread)
       // Nobody can say any more who may change a thread that is gone; only an owner, who never gets here, still does.
