@@ -866,8 +866,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               sameJson(previous.profile, nextProfile) &&
               // The installation's default profile is a file of its own, and no other document shows it when this project uses another.
               sameJson(previous.installationOnly, read.freshInstallationOnly)
-            if (unchanged && !force) {
-              yield* Ref.set(trustUnsettled, false)
+            // A trust policy a refused apply left unsettled still needs a generation, also when the documents are back as they were.
+            if (unchanged && !force && !(yield* Ref.get(trustUnsettled))) {
               return { generation: null, changed: [], pendingRestart: (yield* Ref.get(info)).pendingRestart } satisfies ConfigApplied
             }
             const held = LiveConfigRules.holdRestartKeys({ running: previous.config, previous: bootState.file, next: read.fresh.config })
@@ -896,11 +896,13 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               profile: nextProfile,
             }
             // Only settings read in each call changed (`liveSettings`): the plugins that run hold no copy of the old value, so
-            // the new one counts from the next read and no generation is built, which would restart every open stream.
+            // the new one counts from the next read and no generation is built, which would restart every open stream. A
+            // trust policy the refused apply left unsettled takes the generation path, where a refused plugin reload keeps it unsettled.
             const sameDocument = <A>(before: A, after: A) => LiveConfigRules.onlyLiveSettingsDiffer({ before, after, catalog })
             if (
               !force &&
               !policyChanged &&
+              !(yield* Ref.get(trustUnsettled)) &&
               sameJson(resolved.ids, servingIds) &&
               // The documents as written too: what the decoded config hides from a comparison (a secret) still differs there.
               sameDocument(previous.installation, freshInstallation.raw) &&
@@ -910,7 +912,6 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               sameDocument(previous.profile, nextProfile) &&
               sameDocument(previous.installationOnly, read.freshInstallationOnly)
             ) {
-              yield* Ref.set(trustUnsettled, false)
               yield* Ref.set(live, served)
               yield* Ref.set(profileRef, read.fresh.profile)
               const applied: ConfigApplied = { generation: null, changed, pendingRestart: (yield* Ref.get(info)).pendingRestart }

@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { distributionBuiltins, local, type ProfileOptions, runtimeInfo } from '@notrecode/runtime'
 import { ConfigStoreFailure, type ConfigStoreShape, type JsonObject, RuntimeConfig } from '@notrecode/runtime-contracts/services'
@@ -183,6 +185,59 @@ describe('a setting the running plugins refuse', () => {
           assert.deepStrictEqual(yield* file.read, wildcard)
         }),
       ),
+    // Boots a local runtime with every built-in and swaps it live: seconds on a loaded machine.
+    30_000,
+  )
+
+  it.live(
+    'a write from outside a person puts back a refused setting and keeps a person setting in the profile and the document',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-config-refused-' })
+        const installation = {
+          server: { host: '0.0.0.0' },
+          approvals: { mode: 'ask' },
+          profile: { default: 'mine' },
+        }
+        const profileDocument = {
+          format: 'notrecode.profile',
+          version: 1,
+          name: 'mine',
+          config: { approvals: { mode: 'auto-edit' } },
+        }
+        const installationFile = path.join(home, 'config.json')
+        const profileFile = path.join(home, 'profiles', 'mine.json')
+        yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
+        yield* fs.writeFileString(installationFile, JSON.stringify(installation))
+        yield* fs.writeFileString(profileFile, JSON.stringify(profileDocument))
+        const readJson = (file: string) => Effect.orDie(Effect.flatMap(fs.readFileString(file), Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))))
+        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))
+        yield* Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const agent = withInvocation(agentCaller('agent:default', { correlationId: 'c' }))
+          const refused = yield* Effect.flip(agent(kernel.invoke(configSet, { key: 'federation.enabled', value: true, scope: 'profile' })))
+          assert.strictEqual(refused._tag, 'ConfigValueInvalid')
+          assert.include(refused.message, 'federation.enabled was not changed')
+          assert.deepStrictEqual(yield* readJson(profileFile), profileDocument, 'the profile keeps its person setting and loses the refused one')
+          assert.strictEqual((yield* kernel.invoke(runtimeInfo, {})).approvals, 'auto-edit')
+
+          const written = yield* Effect.flip(
+            agent(
+              kernel.invoke(configWrite, {
+                document: { ...installation, plugins: { builtin: { federation: { enabled: true }, tracing: { enabled: true } } } },
+              }),
+            ),
+          )
+          assert.include(written.message, 'were not changed')
+          assert.deepStrictEqual(yield* readJson(installationFile), installation, 'the whole document is put back with its person setting')
+
+          const personRefused = yield* Effect.flip(agent(kernel.invoke(configSet, { key: 'approvals.mode', value: 'full-access', scope: 'profile' })))
+          assert.strictEqual(personRefused._tag, 'ConfigScopeRefused')
+          assert.deepStrictEqual(yield* readJson(profileFile), profileDocument, 'an agent still cannot change the person setting')
+        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots a local runtime with every built-in and swaps it live: seconds on a loaded machine.
     30_000,
   )
