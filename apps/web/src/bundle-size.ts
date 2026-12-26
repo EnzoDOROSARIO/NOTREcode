@@ -37,11 +37,10 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // place being read are in the thread view, which draws with the page. Not all of it is needed for the first paint: what
 // a late page, a far jump and a reload add is to load after it, and this number goes down again with that change
 // (plans/work/web-thread-ux.md, ^pg6sz2kb).
-// Initial 426 500 → 426 900 on 2026-12-25 (measureBuild on m1): the owner's cards (pasted files, the subagent list, the
-// clean-up card) and the question count take it from 426 414 to 426 883 B gz (+469). The modules that grew, in rendered
-// bytes: `thread-view-part.ts` +1 996, the transport's `client.ts` +243, `text-shimmer.ts` +99, `attachments.ts` +76,
-// `facts-contracts.ts` +72, `thread-list-helpers.ts` +39. One raise, not a rule: ^pg6sz2kb brings it back under 426 500.
-export const webBudgets = { entryGzipBytes: 92_400, initialGzipBytes: 426_900 } as const
+// Initial 426 900 → 421 900 on 2026-12-26 (bundle-budget test on a Linux host, run 61f4e05b7a8a7057): main 35c8260a706d
+// measures 416 852 B gz with the first-load lines of 25 December. The limit is that size plus 5 KB, so that the room won
+// is not lost again (plans/work/web-thread-ux.md, ^fstcap5k).
+export const webBudgets = { entryGzipBytes: 92_400, initialGzipBytes: 421_900 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
