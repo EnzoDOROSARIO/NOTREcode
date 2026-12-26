@@ -34,17 +34,16 @@ export type Passage = typeof Passage.Type
 export const Reveal = Schema.Struct({ at: Schema.Number, text: Schema.String, messageId: Schema.String })
 
 /** The highlight a sent annotation wears: the draft's underline, dotted, so it reads as already sent. */
-export const sentHighlight = 'notre-quote-sent'
+const sentHighlight = 'notre-quote-sent'
 
 /** One sent annotation to mark in the timeline: its quoted passage, the quoted message it sits in, and which mark it is. */
-export const SentMark = Schema.Struct({
+const SentMark = Schema.Struct({
   /** The quoted message, as `Quote.messageId` names it; `''` when unknown and found by its text. */
   messageId: Schema.String,
   /** Which sent annotation this is, as `PressedSent` reports it. */
   index: Schema.Int,
   text: Schema.String,
 })
-export type SentMark = typeof SentMark.Type
 
 /**
  * Injects the one stylesheet the sent highlight needs (CSS Custom Highlights have no class of their own). A page keeps

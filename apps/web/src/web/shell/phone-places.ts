@@ -22,7 +22,7 @@ export type PhoneBar = typeof PhoneBar.Type
 /** `web.phoneBar` decoded; absent or invalid is `None` (today's bar). */
 export const decodePhoneBar = (value: unknown): Option.Option<PhoneBar> => Schema.decodeUnknownOption(PhoneBar)(value)
 
-export type PhonePlaceType = 'new' | 'search' | 'more' | 'inbox' | 'panel'
+type PhonePlaceType = 'new' | 'search' | 'more' | 'inbox' | 'panel'
 
 /** One place as the bar draws it: its setting word, what it opens, its DOM id, badge and current kinds. */
 export interface PhonePlaceView {

@@ -8,10 +8,9 @@ const AbsolutePath = Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
 })
 
 /** The three states a forge reports for a pull request: GitHub and GitLab both distinguish merged from closed. */
-export const PullRequestState = Schema.Literals(['open', 'closed', 'merged'])
-export type PullRequestState = typeof PullRequestState.Type
+const PullRequestState = Schema.Literals(['open', 'closed', 'merged'])
 
-/** What `vcs.pullRequest.list` and `vcs.pullRequest.search` filter on: open, closed or all. */
+/** What `vcs.pullRequest.overview` and `vcs.pullRequest.search` filter on: open, closed or all. */
 export const PullRequestFilter = Schema.Literals(['open', 'closed', 'all'])
 export type PullRequestFilter = typeof PullRequestFilter.Type
 
@@ -75,8 +74,13 @@ export const PullRequestSearchHit = Schema.Struct({
 })
 export type PullRequestSearchHit = typeof PullRequestSearchHit.Type
 
-export const vcsPullRequestList = defineOperation({
-  id: 'vcs.pullRequest.list',
+/**
+ * The project page's read, beside `vcs.pullRequest.list`: that one asks through this machine's `gh` sign-in, so only the
+ * owner's own page may call it. This one spends only the token configured for the forge, so agents may call it too, and it
+ * reads GitLab as well. One operation for both would hand the owner's sign-in to every caller or take the page's away.
+ */
+export const vcsPullRequestOverview = defineOperation({
+  id: 'vcs.pullRequest.overview',
   kind: 'query',
   exposure: ['admin'],
   description:
@@ -107,7 +111,7 @@ export const vcsPullRequestGet = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'One pull request of a repository in full: its row as `vcs.pullRequest.list` reports it, its description, up to 100 changed files with added and deleted lines when the forge reports them (null for GitLab), and every check with its state, start and completion times and link. `filesCapped` says more files exist past the 100 listed. Read-only.',
+    'One pull request of a repository in full: its row as `vcs.pullRequest.overview` reports it, its description, up to 100 changed files with added and deleted lines when the forge reports them (null for GitLab), and every check with its state, start and completion times and link. `filesCapped` says more files exist past the 100 listed. Read-only.',
   input: Schema.Struct({
     root: AbsolutePath,
     number: Schema.Int.check(Schema.isGreaterThan(0)).annotate({ description: 'The pull request number (GitHub) or merge request iid (GitLab).' }),
@@ -181,4 +185,4 @@ export const vcsLastFetch = defineOperation({
   error: PullRequestRefused,
 })
 
-export const repositoryPullRequestOperations = [vcsPullRequestList, vcsPullRequestGet, vcsPullRequestSearch, vcsLastFetch] as const
+export const repositoryPullRequestOperations = [vcsPullRequestOverview, vcsPullRequestGet, vcsPullRequestSearch, vcsLastFetch] as const

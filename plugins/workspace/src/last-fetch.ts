@@ -20,7 +20,7 @@ export interface LastFetchDependencies {
   readonly path: Path.Path
 }
 
-export interface LastFetch {
+interface LastFetch {
   readonly root: string
   readonly vcs: 'jj' | 'git'
   readonly at: number | null

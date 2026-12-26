@@ -154,7 +154,7 @@ const Model = Schema.Struct({ shown: Schema.Boolean, next: Schema.NullOr(NextPic
 
 const Def = Html.component({ name: 'QuotaRing', model: Model, message: RingMessage, events: IslandEvents })
 
-export const QuotaRingNoDeps = Def.make({
+export const QuotaRing = Def.make({
   init: $ => $.set({ shown: false, next: null, spent: false }),
   update: {
     Loaded: ($, { next, spent }) => $.evolve({ shown: true, next, spent: spent.length > 0 }),
@@ -181,5 +181,4 @@ export const QuotaRingNoDeps = Def.make({
   },
 })
 
-export const QuotaRing = QuotaRingNoDeps
 export default { component: QuotaRing, events: IslandEvents } satisfies IslandModule

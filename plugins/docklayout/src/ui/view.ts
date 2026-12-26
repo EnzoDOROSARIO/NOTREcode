@@ -27,10 +27,10 @@ import { orderSlot } from '@notrecode/runtime-contracts/slot-order'
 import { type Body, Bodies, type PanelKind, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, needsReload } from './model.ts'
 import type { ActionsMenuEntry, RailPopoverInputs } from './rail-popovers.ts'
-import { railTileCategories, type RailTileCategory, type RailTileCategoryEntry } from './tile-categories.ts'
+import { railTileCategories, type RailTileCategory } from './tile-categories.ts'
 
 export { railTileCategories }
-export type { RailTileCategory, RailTileCategoryEntry }
+export type { RailTileCategory }
 
 /** A strip control's look: each button class adds its own size, since joined atomic classes must not set one property twice. */
 const iconButtonBase = {

@@ -540,8 +540,55 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
 
 /** The four repository reads as tools: CLI, MCP, palette and agent tools from one declaration each. */
 export const repositoryPullRequestExposures: ReadonlyArray<Exposure> = [
-  { _tag: 'Tool', operation: vcsPullRequestList.id, cli: { capabilities: ['tools', 'workspace'] } },
-  { _tag: 'Tool', operation: vcsPullRequestGet.id, cli: { capabilities: ['tools', 'workspace'] } },
-  { _tag: 'Tool', operation: vcsPullRequestSearch.id, cli: { capabilities: ['tools', 'workspace'] } },
-  { _tag: 'Tool', operation: vcsLastFetch.id, cli: { capabilities: ['tools', 'workspace'] } },
+  {
+    _tag: 'Tool',
+    operation: vcsPullRequestList.id,
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{slug}\tread {readAt|ago}',
+        {
+          each: 'rows',
+          lines: ['#{number}\t{state}{draft|yes: (draft)}\tchecks {checks}\t{head} → {base}\t{title}\t{url}'],
+          empty: 'no pull request in this state; --state all shows every one.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: vcsPullRequestGet.id,
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '#{row.number} {row.title} ({row.state}{row.draft|yes:, draft}, by {row.author|default:unknown})',
+        '{row.head} → {row.base}\t{row.url}',
+        { when: '{body}', lines: ['', '{body|chomp}'] },
+        '',
+        { each: 'checks', lines: ['check\t{state}\t{name}'] },
+        { each: 'files', lines: ['{status}\t+{additions|default:?} -{deletions|default:?}\t{path}'] },
+        { when: '{filesCapped|yes:1}', lines: [{ status: 'more files changed; the pull request page lists them all.' }] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: vcsPullRequestSearch.id,
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'hits', lines: ['{project}\t#{number}\t{state}\t{title}\t{url}'], empty: 'no pull request matches in the repositories that answered.' },
+        { each: 'unread', lines: [{ status: '{root} was not searched: {reason} {hint}' }] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: vcsLastFetch.id,
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: { _tag: 'Text', lines: ['{vcs}\t{root}\t{at|ago|default:no fetch recorded}'] },
+  },
 ]

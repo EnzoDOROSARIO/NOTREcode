@@ -116,8 +116,7 @@ export const SentAnnotation = Schema.Struct({
 export type SentAnnotation = typeof SentAnnotation.Type
 
 /** What `annotations.sent` answers: the caller's own sent annotations, oldest first. */
-export const AnnotationSent = Schema.Struct({ items: Schema.Array(SentAnnotation) })
-export type AnnotationSent = typeof AnnotationSent.Type
+const AnnotationSent = Schema.Struct({ items: Schema.Array(SentAnnotation) })
 
 export const annotationsList = defineOperation({
   id: 'annotations.list',

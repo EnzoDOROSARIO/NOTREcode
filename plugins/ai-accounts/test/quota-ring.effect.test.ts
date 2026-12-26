@@ -11,7 +11,7 @@ import { TestClock } from 'effect/testing'
 import { type AccountView, type NextPick } from '../src/contracts.ts'
 import { AiAccountsOptions } from '../src/options.ts'
 import { quotaPanel, quotaRing } from '../src/ui-metadata.ts'
-import { liveQuotaRing, QuotaRingNoDeps, readQuotaRing, RingMessage } from '../src/ui/quota-ring.ts'
+import { liveQuotaRing, QuotaRing, readQuotaRing, RingMessage } from '../src/ui/quota-ring.ts'
 import { QuotaViewNoDeps, QuotaViewMessage, Reload } from '../src/ui/quota-view.ts'
 
 /** A command run by itself, with no page around it. */
@@ -153,7 +153,7 @@ describe('the quota ring', () => {
   // The ring is a small status in the toolbar: off is nothing at all, not an empty frame.
   it.effect('draws nothing while the setting is off', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(QuotaRingNoDeps, {})
+      const s = yield* HtmlScene.make(QuotaRing, {})
       s.subscription('quota', RingMessage.Hidden())
       s.expect(Locator.attr('data-quota-ring')).toBeAbsent()
     }),
@@ -237,7 +237,7 @@ describe('the quota ring', () => {
 
   it.effect('draws the next account’s percent, names it in words, and opens the quota panel on a press', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(QuotaRingNoDeps, {})
+      const s = yield* HtmlScene.make(QuotaRing, {})
       s.subscription('quota', RingMessage.Loaded({ next: pick(), spent: [] }))
       const button = Locator.attr('data-quota-ring', 'claude-work')
       s.expect(button).toExist()
@@ -250,7 +250,7 @@ describe('the quota ring', () => {
   // Golden rule 19: unread is unknown, never 0% used.
   it.effect('draws a ? when the quota was never read', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(QuotaRingNoDeps, {})
+      const s = yield* HtmlScene.make(QuotaRing, {})
       const next = pick({ usedPercent: null, resetsAt: null, window: null })
       s.subscription('quota', RingMessage.Loaded({ next, spent: [] }))
       const button = Locator.attr('data-quota-ring', 'claude-work')
@@ -262,7 +262,7 @@ describe('the quota ring', () => {
 
   it.effect('names No account and its next step when no account is usable', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(QuotaRingNoDeps, {})
+      const s = yield* HtmlScene.make(QuotaRing, {})
       s.subscription('quota', RingMessage.Loaded({ next: null, spent: [] }))
       const button = Locator.attr('data-quota-ring', 'none')
       s.expect(Locator.inside(button, Locator.text('No account'))).toExist()
@@ -272,7 +272,7 @@ describe('the quota ring', () => {
 
   it.effect('says No quota, not No account, when every account is spent', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(QuotaRingNoDeps, {})
+      const s = yield* HtmlScene.make(QuotaRing, {})
       s.subscription('quota', RingMessage.Loaded({ next: null, spent: [{ account: 'claude-work', name: 'Claude Work', kind: 'claude', resetsAt: null }] }))
       s.expect(Locator.inside(Locator.attr('data-quota-ring', 'none'), Locator.text('No quota'))).toExist()
     }),

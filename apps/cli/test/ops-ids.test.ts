@@ -77,6 +77,7 @@ annotations.list
 annotations.remove
 annotations.reveal
 annotations.send
+annotations.sent
 annotations.update
 annotations.watch
 approvals.getMode
@@ -391,9 +392,11 @@ portals.route
 portals.ticket
 portals.unpublish
 presence.get
+presets.active
 presets.apply
 presets.install
 presets.installPreview
+presets.leave
 presets.list
 presets.preview
 processes.count
@@ -607,11 +610,15 @@ vcs.duplicate
 vcs.edit
 vcs.fetch
 vcs.file
+vcs.lastFetch
 vcs.log
 vcs.new
 vcs.paths
+vcs.pullRequest.get
 vcs.pullRequest.list
+vcs.pullRequest.overview
 vcs.pullRequest.refs
+vcs.pullRequest.search
 vcs.push
 vcs.rebase
 vcs.resolveSource
