@@ -15,6 +15,7 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/delegation": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/integration-queue": "workspace:*",
     "@notrecode/kernel": "workspace:*",

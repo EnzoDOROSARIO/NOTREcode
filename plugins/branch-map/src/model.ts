@@ -4,8 +4,8 @@ import { type Branch, type BranchMapCounts, type BranchMapSnapshot, type BranchR
 /**
  * From a jj revision graph to the map's branches, pure. A branch ends at a marker: a revision a local bookmark names or a
  * workspace has checked out. It holds that revision and its first-parent ancestors down to main (an immutable revision)
- * or to another branch, which it is then stacked on. A workspace's fresh working copy (empty, undescribed) is not work:
- * the workspace marks its parent instead. Of two branches sharing an unmarked base, the shallower one claims it and the
+ * or to another branch, which it is then stacked on. A workspace's fresh working copy (empty, with no description
+ * or jj's configured `wip` placeholder) is not work: the workspace marks its parent instead. Of two branches sharing an unmarked base, the shallower one claims it and the
  * other stacks on that one.
  */
 
@@ -26,7 +26,7 @@ export interface GraphRevision {
 
 /** What the other plugins said about each thread and bookmark; a `null` source did not answer. */
 export interface ThreadFacts {
-  /** Threads with a run queued or in progress. */
+  /** Threads with a run queued or in progress, or a subagent at work in their folder. */
   readonly working: ReadonlySet<string> | null
   /** Threads waiting on the person, with the open question's text. */
   readonly waiting: ReadonlyMap<string, string> | null
@@ -42,7 +42,9 @@ interface Marker {
   readonly workspace: { readonly name: string; readonly label: string; readonly thread: string | null } | null
 }
 
-const isFresh = (revision: GraphRevision) => revision.empty && revision.description.trim() === ''
+/** What a revision nobody described yet says: nothing, or the `wip` that `templates.new_description` writes. */
+const placeholders = new Set(['', 'wip'])
+const isFresh = (revision: GraphRevision) => revision.empty && placeholders.has(revision.description.trim().toLowerCase())
 
 const stateOf = (input: {
   readonly thread: string | null

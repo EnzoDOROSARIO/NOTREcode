@@ -10,6 +10,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/branch-map": "workspace:*",
+    "@notrecode/delegation": "workspace:*",
     "@notrecode/integration-queue": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runs": "workspace:*",

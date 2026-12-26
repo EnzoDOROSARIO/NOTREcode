@@ -72,6 +72,21 @@ describe('deriveBranches', () => {
     assert.deepStrictEqual(row?.thread, { id: 't-row', title: 'Palette row plate' })
   })
 
+  it('counts a working thread once when its folder sits on an empty `wip` revision above its bookmark', () => {
+    const led = deriveBranches({
+      revisions: [
+        ...graph.slice(0, 1),
+        revision('aj01', 'aa01', 107, { bookmarks: local('fix/title') }),
+        revision('aj02', 'aj01', 108, { description: 'wip', empty: true, workspaces: workspace('t-title', 'Fix the title') }),
+      ],
+      facts: { ...facts, working: new Set(['t-title']) },
+    })
+    assert.deepStrictEqual(
+      led.map(branch => [branch.name, branch.state, branch.thread?.id]),
+      [['fix/title', 'working', 't-title']],
+    )
+  })
+
   it('keeps a working or waiting workspace with no work yet on main as a live branch', () => {
     const started = (live: ThreadFacts) =>
       deriveBranches({

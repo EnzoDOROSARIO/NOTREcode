@@ -1,4 +1,5 @@
 import { questionsList } from '@notrecode/agent-loop/questions'
+import { delegationRunning } from '@notrecode/delegation/contracts'
 import { type LandingQueueEntry, landingQueue } from '@notrecode/integration-queue/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant } from '@notrecode/kernel/invocation'
@@ -9,7 +10,7 @@ import { runsList } from '@notrecode/runs/contracts'
 import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { trunkCommit, vcsLog } from '@notrecode/workspace/contracts'
-import { Clock, Effect, Fiber } from 'effect'
+import { Array, Clock, Effect, Fiber } from 'effect'
 import { type BranchMapCounts, type BranchSource, BranchMapUnavailable, branchMapCounts, branchMapRead, type TrunkSync } from './contracts.ts'
 import { countsOf, deriveBranches, type ThreadFacts, withinWindow } from './model.ts'
 import { branchMapCard, branchMapPanel } from './ui-metadata.ts'
@@ -42,6 +43,9 @@ const landingFact = (
   if (entry.status === 'pushed') return [[entry.bookmark, { status: 'landed', at: ledgerTime(entry.since, now) }]]
   return []
 }
+
+/** The most threads one `delegation.running` read takes. */
+const subagentsBatch = 100
 
 /** The most revisions one side of the trunk count lists; a trunk further apart than that reads as this many. */
 const syncLimit = 500
@@ -108,7 +112,7 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
         const grant = yield* CallerGrant
         const now = yield* Clock.currentTimeMillis
         const windowDays = input.windowDays ?? options.windowDays ?? defaultWindowDays
-        const sources: Array<BranchSource> = []
+        const sources: globalThis.Array<BranchSource> = []
         const unavailable = (source: BranchSource['source'], message: string) =>
           Effect.sync(() => {
             sources.push({ source, state: 'unavailable', message })
@@ -157,8 +161,8 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
           ],
           { concurrency: 'unbounded' },
         )
-        const facts: ThreadFacts = {
-          working: runs === undefined ? null : new Set(runs.flatMap(run => (run.threadId === null ? [] : [run.threadId]))),
+        const facts = (working: ReadonlySet<string> | null): ThreadFacts => ({
+          working,
           waiting:
             questions === undefined
               ? null
@@ -168,7 +172,7 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
                   ),
                 ),
           landing: queue === undefined ? null : new Map(queue.flatMap(entry => landingFact(entry, now))),
-        }
+        })
         const listed = new Set(log.revisions.map(revision => revision.commitId))
         // The work view lists main's head only: a workspace whose working copy already landed deeper in main is read apart.
         const landedWorkingCopies = yield* kernel
@@ -183,7 +187,31 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
             Effect.orElseSucceed(() => []),
           )
         const revisions = [...log.revisions, ...landedWorkingCopies]
-        const branches = withinWindow(deriveBranches({ revisions, facts }), now - windowDays * day)
+        const running = runs === undefined ? null : new Set(runs.flatMap(run => (run.threadId === null ? [] : [run.threadId])))
+        // A subagent without a workspace of its own works in the folder of the thread that started it, so that thread's
+        // branch is at work although its own turn ended. One with its own workspace has its own branch.
+        const threads = new Set(revisions.flatMap(revision => revision.workspaces.flatMap(each => (each.thread === null ? [] : [each.thread]))))
+        const resting = running === null ? [] : [...threads].filter(thread => !running.has(thread))
+        const subagents =
+          resting.length === 0 || !(yield* isLoaded(kernel, delegationRunning.id))
+            ? undefined
+            : grant !== undefined && !grant.has(delegationRunning.id)
+              ? yield* unavailable('runs', `Your access does not include ${delegationRunning.id}; a branch only a subagent works on shows as parked.`)
+              : yield* Effect.forEach(Array.chunksOf(resting, subagentsBatch), batch => kernel.invoke(delegationRunning, { threads: batch })).pipe(
+                  Effect.map(read => read.flat()),
+                  Effect.catchCause(() =>
+                    unavailable('runs', `${delegationRunning.id} did not answer; a branch only a subagent works on shows as parked.`),
+                  ),
+                )
+        const led = (subagents ?? []).flatMap(row =>
+          row.children.some(
+            child => child.state === 'running' && child.waitingOn === undefined && (child.threadId === null || !threads.has(child.threadId)),
+          )
+            ? [row.threadId]
+            : [],
+        )
+        const working = running === null ? null : new Set([...running, ...led])
+        const branches = withinWindow(deriveBranches({ revisions, facts: facts(working) }), now - windowDays * day)
         const trunk = log.landmarks.find(landmark => landmark.id === 'trunk')?.label ?? 'main'
         const trunkSync = yield* syncOf(kernel, log)
 

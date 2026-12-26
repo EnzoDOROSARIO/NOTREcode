@@ -20,7 +20,7 @@ read as idle: the panel names it. A git repository is refused with the next step
 ## States
 
 Priority, highest first: an open question on the branch's thread, a conflicted revision, a queued integration, a running
-run, landed (an integration settled at or after the tip), idle.
+run of its thread or of a subagent without a workspace of its own (`delegation.running`), landed (an integration settled at or after the tip), idle.
 
 ## Panel
 

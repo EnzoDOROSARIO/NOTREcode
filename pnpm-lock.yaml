@@ -3661,6 +3661,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@notrecode/delegation':
+        specifier: workspace:*
+        version: link:../delegation
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -3707,6 +3710,9 @@ importers:
       '@notrecode/branch-map':
         specifier: workspace:*
         version: link:..
+      '@notrecode/delegation':
+        specifier: workspace:*
+        version: link:../../delegation
       '@notrecode/integration-queue':
         specifier: workspace:*
         version: link:../../integration-queue

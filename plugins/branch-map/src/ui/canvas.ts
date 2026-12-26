@@ -19,8 +19,9 @@ import {
   toWorld,
   zoomAt,
 } from '../layout.ts'
+import { liveStacks } from '../model.ts'
 import { describeBranch, lineage, nextWaiting, shortAge, spatialNext, stackNext } from '../navigation.ts'
-import { decodeView, type Edge, type EdgeChip, edgeChips, encodeView, openingView, repoKey, restoredView, type ViewBranch } from '../opening.ts'
+import { decodeView, type Edge, type EdgeChip, edgeChips, encodeView, fitView, openingView, repoKey, restoredView, type ViewBranch } from '../opening.ts'
 import { placeTrunkChips, trunkRoom } from '../trunk-chips.ts'
 import { stateColors, trunkColor } from './states.ts'
 
@@ -284,7 +285,16 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   }
   /** Where a branch being looked at sits: a little toward the live side. */
   const focusAt = (): Point => (input.orientation === 'portrait' ? [0.4, 0.5] : [0.42, 0.5])
-  const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds, margins()))
+  const opening = (drawn: Layout) =>
+    openingView({ layout: drawn, orientation: input.orientation, viewport: size(), branches: viewBranches(), trunkRoom: roomBesideMain() }).camera
+  /** Fit: the whole map, and with the parked branches hidden never less than the view the map opens with. */
+  const fitAll = () => {
+    if (layout === null) return camera
+    const [orientation, viewport] = [input.orientation, size()]
+    const whole = frame(orientation, viewport, layout.bounds, margins())
+    if (liveStacks(branches).length < branches.length) return whole
+    return fitView({ layout, orientation, viewport, branches: viewBranches(), opening: opening(layout), whole })
+  }
   /** Where a person's own move takes the camera: never past the whole map, never into empty space beside it. */
   const reach = () => mapMargins({ orientation: input.orientation, viewport: size(), labelRoom, share: 1 })
   const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next, margins(), reach()))
@@ -299,7 +309,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const root = input.snapshot?.root ?? ''
     const restored = restoredView({ saved: decodeView(input.saved), root, orientation: input.orientation, now: now(), branches: viewBranches() })
     if (restored === undefined) {
-      camera = openingView({ layout, orientation: input.orientation, viewport: size(), branches: viewBranches(), trunkRoom: roomBesideMain() }).camera
+      camera = opening(layout)
       placed = true
       return
     }

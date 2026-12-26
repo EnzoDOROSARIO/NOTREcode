@@ -1,4 +1,5 @@
 import { questionsList } from '@notrecode/agent-loop/questions'
+import { delegationRunning } from '@notrecode/delegation/contracts'
 import { landingQueue } from '@notrecode/integration-queue/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant } from '@notrecode/kernel/invocation'
@@ -75,6 +76,27 @@ const run = (threadId: string) => ({
   updatedAt: now,
 })
 
+/** A lead's running subagent; `threadId` is null for a CLI's own, which has no thread. */
+const subagent = (threadId: string | null) => ({
+  source: threadId === null ? ('cli' as const) : ('notrecode' as const),
+  id: `child-${String(threadId)}`,
+  name: 'suite',
+  task: 'Run the suite',
+  state: 'running' as const,
+  result: null,
+  detail: null,
+  current: null,
+  steps: [],
+  model: null,
+  startedAt: now,
+  finishedAt: null,
+  threadId,
+  callId: null,
+  retryBlockedBy: null,
+  parent: null,
+  depth: 0,
+})
+
 const question = (threadId: string, text: string) => ({
   id: `q-${threadId}`,
   askedBy: 'agent',
@@ -138,6 +160,8 @@ const ownersPlugin = (options: {
   readonly behind?: number
   /** A working workspace whose working copy already landed deeper in main than the work read lists. */
   readonly landedUnder?: boolean
+  /** The subagents at work, by the thread that started them; present turns the delegation owner on. */
+  readonly subagents?: Readonly<Record<string, ReadonlyArray<ReturnType<typeof subagent>>>>
   /** Counts the repository reads, to tell an answer from the last read from a new one. */
   readonly reads?: { count: number }
   /** Keeps each repository read's input. */
@@ -151,6 +175,7 @@ const ownersPlugin = (options: {
       ...(options.owners.includes('runs') ? [runsList] : []),
       ...(options.owners.includes('questions') ? [questionsList] : []),
       ...(options.owners.includes('landing') ? [landingQueue] : []),
+      ...(options.subagents === undefined ? [] : [delegationRunning]),
     ],
     setup: Effect.sync(() => [
       whenLoaded(
@@ -171,6 +196,22 @@ const ownersPlugin = (options: {
       ...(options.owners.includes('landing')
         ? [whenLoaded(contribute(landingQueue).impl({ name: 'fixture', run: () => Effect.succeed([queued('l-land-me')]) }))]
         : []),
+      ...(options.subagents === undefined
+        ? []
+        : [
+            whenLoaded(
+              contribute(delegationRunning).impl({
+                name: 'fixture',
+                run: input =>
+                  Effect.succeed(
+                    input.threads.flatMap(threadId => {
+                      const children = options.subagents?.[threadId]
+                      return children === undefined ? [] : [{ threadId, runId: `run-${threadId}`, children }]
+                    }),
+                  ),
+              }),
+            ),
+          ]),
     ]),
   })
 
@@ -214,6 +255,19 @@ describe('branchMap.read', () => {
         map.branches.filter(branch => branch.name === 'Megaland').map(branch => [branch.state, branch.revisions.map(each => each.commitId)]),
         [['working', ['a901']]],
       )
+    }),
+  )
+
+  it.effect('shows a branch as working while a subagent works in its folder, not while one works in a folder of its own', () =>
+    Effect.gen(function* () {
+      const stateOf = (children: ReadonlyArray<ReturnType<typeof subagent>>) =>
+        readWith({ vcs: 'jj', owners: ['runs'], subagents: { 't-land': children } }).pipe(
+          Effect.map(map => map.branches.find(branch => branch.name === 'l-land-me')?.state),
+        )
+      assert.strictEqual(yield* stateOf([subagent('t-child')]), 'working')
+      assert.strictEqual(yield* stateOf([subagent(null)]), 'working', "a CLI's own subagent")
+      assert.strictEqual(yield* stateOf([subagent('t-work')]), 'idle', 'the subagent has its own branch')
+      assert.strictEqual(yield* stateOf([]), 'idle')
     }),
   )
 

@@ -499,6 +499,28 @@ describe('the branch map edge chips', () => {
     )
   })
 
+  it('never shows less on Fit than on opening while the parked branches are hidden, on a wide panel and a phone', () => {
+    const live = ['Choose the queue colour', 'Fix the title change', 'Lead whose subagent works', 'Read the old notes']
+    const snapshot = snapshotOf(live.map((name, index) => branch(name, index === 0 ? 'question' : 'working', 1 + index, 0.1 * (index + 1))))
+    const camera = (host: HTMLElement) => /matrix\(([^)]+)\)/.exec(host.querySelector('svg g[transform]')?.getAttribute('transform') ?? '')?.[1]
+    for (const [orientation, box] of [
+      ['landscape', { width: 760, height: 560 }],
+      ['portrait', { width: 390, height: 640 }],
+    ] as const)
+      withCanvas(
+        inputFor(snapshot, orientation),
+        ({ host, update }) => {
+          const opened = camera(host)
+          assert.isDefined(opened)
+          update({ ...inputFor(snapshot, orientation), request: { kind: 'zoomOut', id: '', nonce: 1 } }, performance.now() + 1000)
+          assert.notStrictEqual(camera(host), opened, 'zoomed out by hand')
+          update({ ...inputFor(snapshot, orientation), request: { kind: 'fit', id: '', nonce: 2 } }, performance.now() + 2000)
+          assert.strictEqual(camera(host), opened, `Fit returns to the opening view in ${orientation}`)
+        },
+        box,
+      )
+  })
+
   it('keeps Fit framing the whole viewport, not a gutter inset', () => {
     const snapshot = snapshotOf([branch('live', 'working', 3, 2), branch('parked', 'idle', 4, 1)])
     const layout = layoutOf(snapshot)

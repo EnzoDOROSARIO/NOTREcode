@@ -91,6 +91,27 @@ export const openingView = (input: {
   return { camera: withTrunk(centerOn(orientation, viewport, [(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2], k)), framed }
 }
 
+/**
+ * Where Fit goes: the whole map with room for its names. When the opening view already shows every branch, larger, Fit
+ * keeps that view: zooming out would show no more branches and leave fewer of their names.
+ */
+export const fitView = (input: {
+  readonly layout: Layout
+  readonly orientation: Orientation
+  readonly viewport: Viewport
+  readonly branches: ReadonlyArray<ViewBranch>
+  readonly opening: Camera
+  readonly whole: Camera
+}): Camera => {
+  const { layout, orientation, viewport, branches, opening, whole } = input
+  if (opening.k <= whole.k || branches.length === 0) return whole
+  const shown = (point: Point) => {
+    const [x, y] = toScreen(orientation, opening, point)
+    return x >= 0 && x <= viewport.width && y >= 0 && y <= viewport.height
+  }
+  return branches.every(branch => extentOf(layout, branch.id).every(shown)) ? opening : whole
+}
+
 export type Edge = 'left' | 'right' | 'top' | 'bottom'
 
 export interface EdgeChip {
