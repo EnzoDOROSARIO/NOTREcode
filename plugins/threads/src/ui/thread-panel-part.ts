@@ -1406,9 +1406,9 @@ const styles = {
     // timeline is not a horizontal scroller at all, so there is no `scrollLeft` to reach and nothing to pan.
     overflowX: 'clip',
     overscrollBehavior: 'contain',
-    // Short content sits at the top through an auto margin, not `justify-content: flex-end`: that one sends a long
-    // timeline's overflow past the bottom edge, where it cannot be scrolled to (the approval card ended under the composer).
-    '& > :first-child': { marginBottom: 'auto' },
+    // `justify-content: flex-end` here would send a long timeline's overflow past the bottom edge, where it cannot be
+    // scrolled to (the approval card ended under the composer), so the packing stays out of this rule. Where short
+    // content sits is `timelineColumn`'s to say.
     // The empty page: the checklist shrinks and scrolls from its top, so the composer under it stays on the first screen.
     '[data-thread-empty="true"] &': { flex: '0 1 auto', flexDirection: 'column', marginTop: 'auto' },
     // The phone's context sheet is a docked tray: while it is open the timeline reserves the height the tray covers,
@@ -1418,7 +1418,20 @@ const styles = {
     'body:has([data-part="context-sheet"]) &': { $raw: { paddingBottom: 'max(0px, calc(50dvh - 240px))' } },
     'body:has([data-part="context-sheet"][data-tall]) &': { $raw: { paddingBottom: 'max(0px, calc(92dvh - 240px))' } },
   }),
-  timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 0 }),
+  /**
+   * The conversation's column is as tall as the scroller from the first frame: the box a reload's rows arrive in is
+   * already there, so it does not grow upward under the reader and move the messages it already holds
+   * (`load-steady.system`, R13-L). Short content keeps the place it has today — the newest message at the foot, above the
+   * composer — through `alignContent: end` on a block box, so the rows stay in normal flow: a flex column here moves a
+   * long thread's message being read by 124 px when a page lands above it (`timeline-scroll-range`). Block boxes take
+   * `align-content` in Chromium 123, Firefox 125 and Safari 17.4; older ones show a short conversation at the top.
+   */
+  timelineColumn: css.class(columnBase, {
+    paddingTop: 2,
+    paddingBottom: 0,
+    minHeight: '100%',
+    alignContent: 'end',
+  }),
   /** The messages run on under the row of buttons (`jumps`): the scroller reaches down behind it. */
   underJumps: css.class({
     $raw: { marginBottom: '-32px' },
