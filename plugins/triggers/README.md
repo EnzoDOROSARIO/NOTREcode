@@ -74,6 +74,9 @@ A `poll` with `match` fires when the output starts to match, an answer already t
 only after it stopped matching. It tests a command on what it prints, or the `select`ed part. `wake.me` arms it for one
 wake and refuses `match` on a source without a text to test.
 
+A `run` with `runIds` answers at once for a state the run stands in, an ended run included. A state the run had left before
+the automation was made does not count.
+
 Every source watches as its automation, on behalf of whoever created it, the way the action runs. A `poll` on an
 `operation` takes only a read that is not kept for a person: anything else is refused when the trigger is saved, and
 again before each look, where the refusal stands in `triggers.history`.
