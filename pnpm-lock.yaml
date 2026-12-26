@@ -10531,6 +10531,9 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -10555,6 +10558,12 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/agent-runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/agent-runtime-contracts
+      '@notrecode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../../agent-runtimes
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
@@ -10570,6 +10579,9 @@ importers:
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../../runs
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts

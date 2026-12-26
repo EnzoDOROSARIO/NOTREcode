@@ -5,6 +5,7 @@ import { defaultAgents } from '@notrecode/ai-accounts/default-agents'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { ModelOneAttempt, modelsAccount, modelsInvoke, providerOf } from '@notrecode/models/contracts'
 import type { PickedRoute } from '@notrecode/models/picker-contracts'
+import { RunReason } from '@notrecode/runs/run-control'
 import { Efforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
@@ -40,6 +41,75 @@ const callLimitSeconds = 60
 const modelHint = 'Check the account and its CLI or provider, or name another model in Settings › Plugins › Generated titles.'
 const missingModel = (model: string) => `the title model ${model} could not answer`
 const timedOut = (model: string) => `the title model ${model} did not answer within ${callLimitSeconds} seconds`
+
+const failureDetailLimit = 240
+const reportedFailurePrefix = 'the external agent reported a failure: '
+
+const cliFailureDetail = (reason: string | null, state: string): string => {
+  const ended = `the turn ended ${state}`
+  if (reason === null || reason.trim() === '') return ended
+  const detail = RunReason.parse(reason).detail
+  if (detail.startsWith(exitedFailurePrefix)) {
+    const { body, stderr } = splitStderr(detail)
+    const head = body.trim()
+    const stderrLine = stderr === undefined ? undefined : lastNonEmptyLine(stderr)
+    return stderrLine === undefined ? boundedLine(head) : withStderrLine(head, stderrLine)
+  }
+  if (detail.startsWith(reportedFailurePrefix)) {
+    const { body, stderr } = splitStderr(detail.slice(reportedFailurePrefix.length))
+    const line = (body.split(/\r?\n/u)[0] ?? '').trim().replace(/\.+$/u, '')
+    if (line === '') return ended
+    const placeholder = placeholderReportedEndings.some(ending => line.endsWith(ending))
+    const stderrLine = placeholder && stderr !== undefined ? lastNonEmptyLine(stderr) : undefined
+    return stderrLine === undefined ? boundedLine(line) : withStderrLine(line, stderrLine)
+  }
+  const line = (detail.split(/\r?\n/u)[0] ?? '').trim().replace(/\.+$/u, '')
+  if (line === '') return ended
+  return boundedLine(line)
+}
+
+const exitedFailurePrefix = 'the external agent exited with '
+const stderrMarker = ' (stderr: '
+const placeholderReportedEndings = ['reported an error', 'reported the turn failed'] as const
+
+const lastNonEmptyLine = (text: string): string | undefined => {
+  const lines = text.split(/\r?\n/u)
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = (lines[index] ?? '').trim()
+    if (line !== '') return line
+  }
+  return undefined
+}
+
+const boundedLine = (line: string): string => {
+  const chars = [...line]
+  if (chars.length <= failureDetailLimit) return line
+  return `${chars
+    .slice(0, failureDetailLimit - 1)
+    .join('')
+    .replace(/[.\s]+$/u, '')}…`
+}
+
+const withStderrLine = (head: string, stderrLine: string): string => {
+  const opening = `${head}${stderrMarker}`
+  const room = failureDetailLimit - [...opening].length - 1
+  if (room <= 0) return boundedLine(head)
+  const chars = [...stderrLine]
+  const line =
+    chars.length <= room
+      ? stderrLine
+      : `${chars
+          .slice(0, room - 1)
+          .join('')
+          .replace(/[.\s]+$/u, '')}…`
+  return `${opening}${line})`
+}
+
+const splitStderr = (text: string) => {
+  if (!text.endsWith(')')) return { body: text, stderr: undefined }
+  const at = text.lastIndexOf(stderrMarker)
+  return at === -1 ? { body: text, stderr: undefined } : { body: text.slice(0, at), stderr: text.slice(at + stderrMarker.length, -1) }
+}
 
 const cliKindOf = (agent: string): AccountKind | undefined => Object.entries(defaultAgents).find(([id]) => id === agent)?.[1]
 
@@ -159,7 +229,7 @@ const invokeCli = (kernel: KernelShape, agent: string, route: TitleRoute, reques
       }
       if (turn.state !== 'completed')
         return yield* new ThreadTitleUnavailable({
-          message: `${missingModel(route.model)}: ${turn.reason ?? `the turn ended ${turn.state}`}`,
+          message: `${missingModel(route.model)}: ${cliFailureDetail(turn.reason, turn.state)}`,
           hint: modelHint,
         })
 

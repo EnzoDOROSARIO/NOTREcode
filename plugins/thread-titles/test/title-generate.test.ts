@@ -15,6 +15,7 @@ import {
   threadsArchive,
   threadsCreate,
   threadsCreateTemporary,
+  threadsFork,
   threadsGet,
   threadsList,
   threadsRename,
@@ -34,6 +35,7 @@ import {
   threadsSuggestTitle,
 } from '../src/contracts.ts'
 import { alice, agentInvocation, fakeCli, titleKernel } from './harness.ts'
+import { withTitleCli } from './title-cli-harness.ts'
 
 const route = (model = 'scripted/titler', account: string | null = null, effort: ReasoningEffort | null = null) => ({ model, account, effort })
 
@@ -169,6 +171,34 @@ describe('threads.generateTitle on an API route', () => {
             assert.strictEqual(afterMessages.messages.length, beforeMessages.messages.length)
             const afterCounts = yield* kernel.invoke(threadsCounts, {})
             assert.deepStrictEqual(afterCounts, beforeCounts)
+          }),
+      })
+    }),
+  )
+
+  it.effect('names a fork from the messages its person sees and not what the source wrote after the fork', () =>
+    Effect.gen(function* () {
+      const prompts: Array<Prompt.Prompt> = []
+      yield* titleKernel({
+        config: { model: route() },
+        turns: [{ text: ['Greenhouse irrigation'] }],
+        onPrompt: prompt => prompts.push(prompt),
+        use: kernel =>
+          Effect.gen(function* () {
+            const source = yield* createThread(kernel, 'Greenhouse notes')
+            yield* send(kernel, source.id, 'the northern bed needs water every morning')
+            yield* send(kernel, source.id, 'a leaf had yellow spots in march', agentInvocation)
+            const child = yield* kernel.invoke(threadsFork, { threadId: source.id, atSeq: 2 }).pipe(withInvocation(alice))
+            yield* send(kernel, child.id, 'when should I water the fern?')
+            yield* send(kernel, source.id, 'LATER_SOURCE_SECRET after the fork')
+            const generated = yield* generate(kernel, child.id)
+            assert.deepInclude(generated, { thread: child.id, title: 'Greenhouse irrigation', outcome: 'renamed' })
+            assert.strictEqual(prompts.length, 1)
+            const conversation = conversationOf(promptText(prompts[0]!))
+            assert.include(conversation, 'northern bed needs water every morning')
+            assert.include(conversation, 'yellow spots in march')
+            assert.include(conversation, 'when should I water the fern?')
+            assert.notInclude(conversation, 'LATER_SOURCE_SECRET')
           }),
       })
     }),
@@ -1025,5 +1055,104 @@ describe('the title context', () => {
         })
       }),
     30_000,
+  )
+})
+
+describe('threads.generateTitle when an external CLI turn fails', () => {
+  const model = 'claude-code/claude-haiku-9-9'
+  const hint = 'Check the account and its CLI or provider, or name another model in Settings › Plugins › Generated titles.'
+  const cliFixture = new URL('./fixtures/fake-title-cli.mjs', import.meta.url).pathname
+  const agentRuntimeCli = new URL('../../agent-runtimes/test/fixtures/fake-cli.mjs', import.meta.url).pathname
+
+  const failTitle = (kernel: KernelShape, prompt: string) =>
+    Effect.gen(function* () {
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Original title' })
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: prompt }] })
+      const failed = yield* Effect.flip(kernel.invoke(threadsGenerateTitle, { thread: thread.id }))
+      assert.strictEqual(failed._tag, 'ThreadTitleUnavailable')
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id })).title, 'Original title')
+
+      return failed
+    })
+
+  it.live(
+    'reports the external failure as one bounded line without its run hint, stderr or hidden thread',
+    () =>
+      withTitleCli({ model, cli: { binary: process.execPath, args: [cliFixture] } }, kernel =>
+        Effect.gen(function* () {
+          const reported = yield* failTitle(kernel, 'fix the login page')
+          assert.strictEqual(
+            reported.message,
+            "the title model claude-code/claude-haiku-9-9 could not answer: There's an issue with the selected model (claude-haiku-9-9). It may not exist or you may not have access to it",
+          )
+          assert.strictEqual(reported.hint, hint)
+          assert.notInclude(reported.message, 'agent.run')
+          assert.notInclude(reported.message, 'notre ops')
+          assert.notInclude(reported.message, 'stderr')
+          assert.notMatch(reported.message, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u)
+
+          const exited = yield* failTitle(kernel, 'LONG_EXIT_MARKER fix the login page')
+          const prefix = `the title model ${model} could not answer: `
+          assert.isTrue(exited.message.startsWith(`${prefix}the external agent exited with code 3 (stderr: fake-title-cli: exited after reading `))
+          assert.isTrue(exited.message.endsWith('…)'))
+          assert.isAtMost([...exited.message].length, [...prefix].length + 240)
+          assert.notInclude(exited.message, 'Check that claude is authenticated')
+          assert.notInclude(exited.message, 'agent.run')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'keeps an exiting CLI’s code and last non-empty stderr line inside the closing parenthesis',
+    () =>
+      withTitleCli({ model, cli: { binary: process.execPath, args: [cliFixture] } }, kernel =>
+        Effect.gen(function* () {
+          const prefix = `the title model ${model} could not answer: `
+          for (const [prompt, expected] of [
+            ['MULTILINE_EXIT_MARKER fix the login page', 'the external agent exited with code 3 (stderr: fake-title-cli: the model does not exist)'],
+            ['BLANK_STDERR_MARKER fix the login page', 'the external agent exited with code 3 (stderr: fake-title-cli: could not list the models)'],
+          ] as const) {
+            const failed = yield* failTitle(kernel, prompt)
+            assert.strictEqual(failed.message, `${prefix}${expected}`)
+          }
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'keeps the last non-empty stderr line when a CLI reports only a placeholder failure',
+    () =>
+      withTitleCli({ model, cli: { binary: process.execPath, args: [cliFixture] } }, kernel =>
+        Effect.gen(function* () {
+          const prefix = `the title model ${model} could not answer: `
+          const stderr = ' (stderr: fake-title-cli: the model route is unavailable)'
+          const reported = yield* failTitle(kernel, 'PLACEHOLDER_INVALID_MARKER fix the login page')
+          assert.strictEqual(reported.message, `${prefix}the Claude Code result reported an error${stderr}`)
+          const failed = yield* failTitle(kernel, 'PLACEHOLDER_FAILED_MARKER fix the login page')
+          assert.strictEqual(failed.message, `${prefix}codex app-server reported the turn failed${stderr}`)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'keeps an exiting CLI’s code and stderr without the run hint',
+    () =>
+      withTitleCli({ model, cli: { binary: process.execPath, args: [agentRuntimeCli] } }, kernel =>
+        Effect.gen(function* () {
+          const failed = yield* failTitle(kernel, 'fix the crash-me bug')
+          assert.strictEqual(
+            failed.message,
+            'the title model claude-code/claude-haiku-9-9 could not answer: the external agent exited with code 3 (stderr: fake-claude: crashed)',
+          )
+          assert.strictEqual(failed.hint, hint)
+          assert.notInclude(failed.message, 'agent.run')
+          assert.notInclude(failed.message, 'notre ops')
+          assert.notInclude(failed.message, 'Check that')
+        }),
+      ),
+    20_000,
   )
 })

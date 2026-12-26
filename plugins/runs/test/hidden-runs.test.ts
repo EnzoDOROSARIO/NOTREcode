@@ -8,6 +8,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
+import { threadsAtWork, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsCreate, threadsCreateTemporary, threadsGet } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Layer, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -109,6 +110,11 @@ describe('runs of a temporary thread', () => {
           first.invoke(runsStart, { kind: 'fixture.hidden.hanging', input: {}, threadId: temporary.id, runId: 'hidden-running' }),
         )
         yield* Deferred.await(entered)
+        assert.deepStrictEqual((yield* first.invoke(threadsPlacementFacts, {}).pipe(withInvocation(alice))).facts, [])
+        assert.deepStrictEqual(
+          (yield* first.invoke(threadsAtWork, {}).pipe(withInvocation(alice))).groups.flatMap(group => group.rows.map(row => row.id)),
+          [],
+        )
         yield* Fiber.interrupt(driving)
         assert.strictEqual((yield* first.invoke(runsGet, { runId: 'hidden-running' })).state, 'running')
 
