@@ -1,4 +1,4 @@
-import { type Expression, parseSync, Visitor } from 'oxc-parser'
+import { type Expression, parseSync, type Program, Visitor } from 'oxc-parser'
 import type { Plugin } from 'vite'
 
 /**
@@ -63,6 +63,22 @@ const startsWithBuilder = (callee: Expression, imported: ReadonlyMap<string, str
 const importsABuilder = (module: string, name: string) =>
   (module === 'effect' && builders.has(name)) || (name === 'defineOperation' && module.startsWith('@notrecode/kernel'))
 
+/** What the shared visitor reads and fills for the file being marked; cleared when that file's visit ends. */
+let beingMarked: { readonly body: Program['body']; readonly imported: Map<string, string>; readonly starts: Set<number> } | undefined
+
+// One visitor for every file: oxc-parser keeps each visitor it compiles, with whatever its handlers hold.
+const visitor = new Visitor({
+  ImportSpecifier: node => {
+    if (beingMarked === undefined) return
+    const name = node.imported.type === 'Identifier' ? node.imported.name : node.imported.value
+    const from = beingMarked.body.find(statement => statement.type === 'ImportDeclaration' && statement.specifiers.includes(node))
+    if (from?.type === 'ImportDeclaration' && importsABuilder(from.source.value, name)) beingMarked.imported.set(node.local.name, name)
+  },
+  CallExpression: node => {
+    if (beingMarked !== undefined && startsWithBuilder(node.callee, beingMarked.imported)) beingMarked.starts.add(node.start)
+  },
+})
+
 /**
  * Marks the calls that only build a contract, so the bundler drops an operation, an error or a field nothing refers to,
  * with its texts and limits. The mark allows a drop only when the result is unused: what the page refers to stays whole.
@@ -72,18 +88,13 @@ const importsABuilder = (module: string, name: string) =>
 const markPureContractCalls = (code: string, id: string): string | undefined => {
   const parsed = parseSync(id, code, { lang: 'ts', sourceType: 'module' })
   if (parsed.errors.length > 0) return undefined
-  const imported = new Map<string, string>()
   const starts = new Set<number>()
-  new Visitor({
-    ImportSpecifier: node => {
-      const name = node.imported.type === 'Identifier' ? node.imported.name : node.imported.value
-      const from = parsed.program.body.find(statement => statement.type === 'ImportDeclaration' && statement.specifiers.includes(node))
-      if (from?.type === 'ImportDeclaration' && importsABuilder(from.source.value, name)) imported.set(node.local.name, name)
-    },
-    CallExpression: node => {
-      if (startsWithBuilder(node.callee, imported)) starts.add(node.start)
-    },
-  }).visit(parsed.program)
+  beingMarked = { body: parsed.program.body, imported: new Map(), starts }
+  try {
+    visitor.visit(parsed.program)
+  } finally {
+    beingMarked = undefined
+  }
   if (starts.size === 0) return undefined
   return [...starts].toSorted((a, b) => b - a).reduce((text, at) => text.slice(0, at) + mark + text.slice(at), code)
 }
