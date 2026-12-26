@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import {
   agentExternalAccount,
   agentExternalPlanCheck,
@@ -1124,8 +1124,19 @@ describe('background tasks of a warm Claude Code session', () => {
       const spawns = path.join(path.dirname(dirs.home), 'spawns.log')
       const capture = yield* path.fromFileUrl(new URL('./fixtures/claude-live/background-agent-late.ndjson', import.meta.url))
       const claude = yield* shim(dirs, 'replay', { FAKE_CLAUDE_CAPTURE: capture, FAKE_CLI_SPAWNS: spawns })
+      const modelMs: Array<number | undefined> = []
+      const meter = definePlugin({
+        id: 'test-meter',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(usageRecord).observe({
+            name: 'model-time',
+            tap: event => Effect.sync(() => (event._tag === 'Succeeded' ? modelMs.push(event.input.outputMs) : 0)),
+          }),
+        ]),
+      })
       const outcome = yield* session(
-        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins: [meter] },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'background' })
@@ -1180,6 +1191,8 @@ describe('background tasks of a warm Claude Code session', () => {
       assert.deepStrictEqual(outcome.background, ['completed'], 'the background work showed as its own run until the task reported')
       assert.isTrue(outcome.backgroundBeforeTurnSettled, 'the background run exists before the turn that left it settles')
       assert.isTrue(outcome.wakeBeforeBackgroundSettled, 'the wake run exists before the background run settles')
+      // The CLI said 78 ms, then 114 ms: each turn takes its own part.
+      assert.deepStrictEqual(modelMs, [78, 36])
       assert.lengthOf(yield* spawnsOf(spawns), 1, 'the same claude answered both')
     }),
   )

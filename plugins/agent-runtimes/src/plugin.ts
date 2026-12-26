@@ -1081,10 +1081,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         // Noted before the run exists, so before anything can be steered into it. A wake already written down keeps its own.
         const newest = yield* kernel.invoke(messagesList, { thread: turn.threadId, order: 'desc', limit: 1 })
         const from = newest.messages[0]?.seq
+        // The turn that armed the wake spent some itself since the total it started from: the wake counts from where that one ended.
+        const marked = { threadId: turn.threadId, read: [], agent: turn.agent }
+        const sessionId = turn.sessionId ?? (yield* ExternalThreadHistory.latestSession(marked))?.sessionId
+        const spent = sessionId === undefined ? null : yield* ExternalThreadHistory.latestSpent({ ...marked, sessionId })
+        const counting = spent === null ? turn : { ...turn, sessionSpent: spent }
         const written = yield* kernel.invoke(runsStart, {
           kind,
           runId,
-          input: from === undefined ? turn : { ...turn, wake: { ...wake, ...turn.wake, from } },
+          input: from === undefined ? counting : { ...counting, wake: { ...wake, ...turn.wake, from } },
           threadId: turn.threadId,
           exclusiveKey: wakeKeyOf(wake.keeperId),
           deferDrive: true,

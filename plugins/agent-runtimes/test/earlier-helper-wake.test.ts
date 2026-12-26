@@ -2,16 +2,21 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
+import { sessionSpentKind } from '@notrecode/agent-runtime-contracts/ids'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsList, runsRecover, RunStates } from '@notrecode/runs/contracts'
 import type { Runtime } from '@notrecode/runtime'
+import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { decodeClientFrame, encodeKeeperEnd, encodeKeeperFrame, encodeKeeperRecord, encodeSpoolEntry, type KeeperEnd, socketLines } from '../src/keeper/wire.ts'
 import { WarmSpool } from '../src/warm-unposted.ts'
-import { messagesOf, scratch, type Scratch, session, textOf } from './harness.ts'
+import { messagesOf, scratch, type Scratch, session, type SessionOptions, textOf } from './harness.ts'
 
 /**
  * A session's helper gets a new process with each CLI, under the same name. A wake an earlier one left names tasks the
@@ -141,7 +146,7 @@ const optionsOf = (dirs: Scratch, runtimeOptions: { readonly claudeBackgroundPin
 })
 
 /** One server lifetime, with what the test starts in it (the present helper, a command) gone when the test is over. */
-const during = <A, E>(options: ReturnType<typeof optionsOf>, use: Effect.Effect<A, E, Kernel | Runtime | NodeServices.NodeServices | Scope.Scope>) =>
+const during = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel | Runtime | NodeServices.NodeServices | Scope.Scope>) =>
   session(options, Effect.scoped(use))
 
 const newThread = Effect.gen(function* () {
@@ -497,6 +502,73 @@ describe('a wake of the present helper', () => {
           assert.strictEqual(yield* toldOf(threadId), 0)
         }),
       )
+    }),
+  )
+})
+
+/** What the CLI prints when it answers a job's end by itself: `spent` is what its process has counted so far. */
+const ownAnswer = (spent: { readonly ms: number; readonly outputTokens: number; readonly row: number }) => {
+  const counted = (outputTokens: number) => ({ 'claude-opus-5-5': { inputTokens: 5, outputTokens } })
+
+  return [
+    { type: 'system', subtype: 'task_notification', task_id: 'task-1', status: 'completed', summary: 'tests passed', session_id: 'cli-session' },
+    { type: 'system', subtype: 'init', session_id: 'cli-session', model: 'claude-opus-5-5' },
+    { type: 'assistant', message: { id: 'answer', role: 'assistant', content: [{ type: 'text', text: 'the tests passed' }] }, session_id: 'cli-session' },
+    {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      session_id: 'cli-session',
+      duration_api_ms: spent.ms,
+      modelUsage: counted(spent.outputTokens),
+      model_usage_since_last_result: counted(spent.row),
+      origin: { kind: 'task-notification' },
+    },
+  ].map(line => JSON.stringify(line))
+}
+
+describe('a turn the session starts by itself', () => {
+  // Every such turn showed no speed (2026-12-26): it counted from what the turn before it had started from.
+  live('takes the model time since the turn before it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const rows: Array<{ readonly outputTokens: number; readonly outputMs: number | undefined }> = []
+      const meter = definePlugin({
+        id: 'test-meter',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(usageRecord).observe({
+            name: 'rows',
+            tap: event =>
+              Effect.sync(() => {
+                if (event._tag === 'Succeeded') rows.push({ outputTokens: event.input.outputTokens, outputMs: event.input.outputMs })
+              }),
+          }),
+        ]),
+      })
+      yield* during(
+        { ...optionsOf(dirs), plugins: [meter] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* newThread
+          const data = {
+            agent: 'claude-code',
+            sessionId: 'cli-session',
+            spent: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costMicros: 0, modelTime: { ms: 1_000, outputTokens: 100 } },
+          }
+          yield* kernel
+            .invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Extension', kind: sessionSpentKind, data }] })
+            .pipe(withInvocation({ participant: { id: 'agent:claude-code', kind: 'agent' }, scope: {}, correlationId: 'the-turn-before' }))
+          yield* present(dirs, ownAnswer({ ms: 1_500, outputTokens: 140, row: 40 }))
+          yield* leaveWake(dirs, { threadId, cli: process.pid, after: 0 })
+          yield* recover
+          yield* eventually(
+            Effect.sync(() => rows.length),
+            count => count > 0,
+          )
+        }),
+      )
+      assert.deepStrictEqual(rows, [{ outputTokens: 40, outputMs: 500 }])
     }),
   )
 })
