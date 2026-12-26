@@ -24,6 +24,7 @@ printf '#!/bin/sh\n' | tee "$bin/systemctl" >"$bin/taskpolicy"
 chmod +x "$bin"/*
 command -v flock >/dev/null && ln -s "$(command -v flock)" "$bin/flock"
 cp "$HERE/job-runner.sh" "$S/fjbin"; cp "$HERE/disk.sh" "$S/disk.sh"
+. "$S/disk.sh"
 fj() { "$S/fjbin" "$@" 2>"$T/err"; }
 room() { echo "$1" >"$T/free"; }
 one=11111111-1111-4111-8111-111111111111 two=22222222-2222-4222-8222-222222222222
@@ -127,6 +128,15 @@ workers)
   rm "$T/queue/host-limits"; has "$T/late.told"
   check "without the limit it starts with all it asked for" '[ "$(counted "$a")" = 3 ]'
   ended late "$a"
+  exec 9>>"$T/flock.lock"; flock 9
+  perl -e 'alarm 2; exec @ARGV' /bin/bash -c '. "$1"; exec 8>>"$2"; flock -w 0 8' _ "$S/disk.sh" "$T/flock.lock"; rc=$?
+  check "-w 0 does not wait for a held lock" '[ "$rc" = 1 ]'
+  flock -u 9; exec 9>&-
+  flock -n "$T/flock.cmd" /bin/bash -c 'sleep 30 & echo $! >"$1"' _ "$T/flock.child"
+  child=$(cat "$T/flock.child")
+  flock -n "$T/flock.cmd" true; rc=$?
+  kill "$child" 2>/dev/null
+  check "a lock through a command outlives its background child" '[ "$rc" = 1 ]'
   ;;
 keeps)
   # Two runs of the queue have both workers. A job that has waited its time gets the first one that is free.

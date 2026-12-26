@@ -219,7 +219,7 @@ Two reads answer what an agent otherwise opens an ssh session for:
   waits, whether the tests were green or red. If a file changed there since, nothing is written: the patch is kept in
   `.tmp/test-remote/`, the exit code is 1 and the message names the command that merges it.
 - A host a person paused in the fleet roster takes no new run; `wait` still collects what it already holds.
-- A host needs `flock`; one without it is left out by name, with what to install.
+- A host needs `flock` or `perl`: a Mac uses the `perl` stand-in from `disk.sh`; one with neither is left out by name, with what to install.
 - **Green is counted, not believed**: every requested file has to report its tests, over all hosts. A host that does not
   answer makes the verdict `Incomplete`, and so does one that lost the file list, a run in which no test ran, or a host that
   has no result: its checkout or install failed, its process was lost twice, or its disk was full when the result was to be

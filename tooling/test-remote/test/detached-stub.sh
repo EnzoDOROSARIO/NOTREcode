@@ -33,7 +33,7 @@ fake_command "$T/bin" ssh <<'E'
 while [ "$1" != -- ]; do case $1 in ConnectTimeout=*) limit=$1;; esac; shift; done
 [ -e "$STUB/off-$2" ] && { echo "$2 $limit" >>"$STUB/refused"; echo "ssh: connect to host $2 port 22: Operation timed out" >&2; exit 255; }
 # Every system folder of a Linux host has a flock, so the host without one is told so by the shell itself.
-if [ -e "$STUB/no-flock-$2" ]; then command() { [ "$*" = "-v flock" ] && return 1; builtin command "$@"; }; export -f command; fi
+if [ -e "$STUB/no-flock-$2" ]; then command() { case "$*" in "-v flock" | "-v perl") return 1;; esac; builtin command "$@"; }; export -f command; fi
 case $3 in *'.sh" wait '*) echo "$2" >>"$STUB/waits";; esac
 # One host's own switches, where the two must differ.
 [ -e "$STUB/env-$2" ] && . "$STUB/env-$2"
@@ -92,6 +92,7 @@ for h in a b; do
   ln -s "$(command -v node)" "$T/$h/.nix-profile/bin/node"
   command -v flock >/dev/null && ln -s "$(command -v flock)" "$T/$h/.nix-profile/bin/flock"
 done
+. "$HERE/tooling/test-remote/disk.sh"
 cd "$T/w" || exit 1
 printf 'node_modules\n.notrecode/\n.tmp/\n' >.gitignore; echo '{}' >package.json; : >pnpm-lock.yaml
 for f in one two three; do echo "// $f" >"t/$f.test.ts"; done; echo '// HOLD' >t/hold.test.ts; echo '// SILENT' >t/silent.test.ts; ln -s t/one.test.ts link

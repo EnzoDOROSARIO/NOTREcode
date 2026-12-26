@@ -3,6 +3,46 @@
 # host.sh) and the job runner (job-runner.sh, which finds it next to itself). Bash 3.2 (macOS) reads it. A folder names its
 # thread in the first line of its `.owner` file.
 
+# macOS has no flock(1): perl holds the lock on the shell's own open descriptor, so it lasts until that descriptor closes.
+if ! command -v flock >/dev/null 2>&1 && command -v perl >/dev/null 2>&1; then
+  flock() {
+    perl -MFcntl=:flock -e '
+      my ($nonblock, $wait, $op) = (0, undef, LOCK_EX);
+      while (@ARGV && $ARGV[0] =~ /^-/) {
+        my $flag = shift;
+        if ($flag eq "-n") { $nonblock = 1 }
+        elsif ($flag eq "-w") { $wait = shift }
+        elsif ($flag eq "-s") { $op = LOCK_SH }
+        elsif ($flag eq "-x") { $op = LOCK_EX }
+        elsif ($flag eq "-u") { $op = LOCK_UN }
+        else { print STDERR "flock: $flag\n"; exit 64 }
+      }
+      my $target = shift;
+      my $fh;
+      if ($target =~ /^\d+$/ && !@ARGV) {
+        open($fh, "<&=", $target) or open($fh, ">&=", $target) or do { print STDERR "flock: $target: Bad file descriptor\n"; exit 65 };
+      } else {
+        $^F = 1024;
+        open($fh, ">>", $target) or do { print STDERR "flock: cannot open $target\n"; exit 66 };
+      }
+      my $ok;
+      if ($nonblock || (defined $wait && $wait == 0)) { $ok = flock($fh, $op | LOCK_NB) }
+      elsif (defined $wait) {
+        $SIG{ALRM} = sub { exit 1 };
+        alarm $wait;
+        $ok = flock($fh, $op);
+        alarm 0;
+      } else { $ok = flock($fh, $op) }
+      exit 1 unless $ok;
+      if (@ARGV) {
+        my $r = system(@ARGV);
+        exit($r == -1 ? 127 : $r & 127 ? 128 + ($r & 127) : $r >> 8);
+      }
+      exit 0;
+    ' -- "$@"
+  }
+fi
+
 # Does the process that wrote FILE with its number still run? One that started after the file was written only has the number
 # again: a Mac that starts a thousand processes a second gives each number out about once a minute. `ps` has no start time
 # that both systems print alike, so the age counts, and 5 s are left for the clocks.

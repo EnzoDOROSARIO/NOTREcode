@@ -917,7 +917,7 @@ case $verb in
     # WAITED (the milliseconds it waited on the host it moved from: its place in the queue counts them)
     # stdin: the file list, then the pack.
     # Without it the queue's lock reads as held: the run would wait for a process that is not there.
-    command -v flock >/dev/null || { echo "this host has no flock, which the queue needs: install it (util-linux; on macOS \`brew install flock\`), then submit again" >&2; exit 69; }
+    command -v flock >/dev/null || { echo "this host has no flock and no perl, which the queue needs: install util-linux (flock) or perl, then submit again" >&2; exit 69; }
     id=$1; valid_id "$id"; dir=$runs/$id
     [[ $4 =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad owner" >&2; exit 2; }
     [[ ${11:--} =~ ^(-|[A-Z_]+=[A-Za-z0-9_.-]+(,[A-Z_]+=[A-Za-z0-9_.-]+)*)$ ]] || { echo "bad recording switch" >&2; exit 2; }

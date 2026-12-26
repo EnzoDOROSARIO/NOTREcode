@@ -91,16 +91,16 @@ One-time setup (safe to rerun) uses the user's existing SSH config and the tools
 ssh -o BatchMode=yes you@worker-a '
   set -eu
   export PATH="$HOME/.nix-profile/bin:$HOME/.local/bin:$PATH"
-  command -v node pnpm bash git perl flock
+  command -v node pnpm bash git perl
   node --version
   pnpm --version
   install -d -m 700 "${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote"
 '
 ```
 
-Use Node 24.11 or later in the 24.x line, a pnpm 12 launcher (the workspace pins its actual pnpm version), `flock`,
-and an SSH login. A Linux host has `flock` from util-linux; macOS ships none, so a macOS
-worker gets it from the `nixfiles` `testRemoteWorker` module (`brew install flock` also works). For a single machine, `NOTRECODE_TEST_REMOTE_SSH` names its
+Use Node 24.11 or later in the 24.x line, a pnpm 12 launcher (the workspace pins its actual pnpm version), `flock`
+or `perl`, and an SSH login. A Linux host has `flock` from util-linux; macOS ships none, so the queue uses its own
+`perl` stand-in from `disk.sh` and needs no install for it. For a single machine, `NOTRECODE_TEST_REMOTE_SSH` names its
 SSH alias or `user@host` and `NOTRECODE_TEST_REMOTE_WORKER` the name runs show; both are required, because the
 repository holds no machine of its own. Every worker needs the same Nix profile tools and its own SSH config entry,
 plus the browser and binaries the selected tests use. Only send trusted workspaces: tests run as the remote SSH user,
