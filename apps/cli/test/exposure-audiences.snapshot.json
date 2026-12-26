@@ -2,6 +2,7 @@
   "default": [
     "accounts.detect",
     "activity.list",
+    "agent.onlyReads",
     "agents.mail",
     "agents.mail.watch",
     "agents.read",
