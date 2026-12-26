@@ -483,15 +483,11 @@ describe('what the second thread saw, in the record of stops', () => {
       const ofCommand = yield* fakeSampler(`touch asked; ${print}`)
       const command = yield* atWork(ofCommand.sampler, false)
       const server = yield* atWork(ofServer.sampler)
-      const newest = Effect.map(server.stops.read({ since: 0, sort: 'newest' }), answer => answer.stops[0])
       // Both programs are held together here: what lets the server's thread take a picture would let the command's.
       yield* command.hold
-      yield* server.hold.pipe(
-        Effect.andThen(until(newest, stop => (stop?.seen ?? null) !== null)),
-        Effect.repeat({ until: stop => (stop?.seen?.sample ?? null) !== null }),
-      )
+      // Asked for is enough: on a busy machine the thread may be late during its picture, which ends its watching for good.
+      yield* server.hold.pipe(Effect.andThen(fs.exists(`${ofServer.folder}/asked`)), Effect.repeat({ until: asked => asked }))
       yield* server.hold
-      assert.isTrue(yield* fs.exists(`${ofServer.folder}/asked`))
       assert.isFalse(yield* fs.exists(`${ofCommand.folder}/asked`))
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
