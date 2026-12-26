@@ -14,7 +14,7 @@ All versions read one corpus from stdin (`<byte length>\n<bytes>`, repeated) and
 
 ## Run
 
-The Blood binary is untrusted: build and run it only inside the sandbox on a Linux host, never on a Mac.
+Builds run on Linux, in a sandbox without network, home or secrets, as for every downloaded build tool.
 
 ```sh
 node bench.mjs corpus ../.. corpus.bin

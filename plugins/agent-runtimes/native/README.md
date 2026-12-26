@@ -35,7 +35,7 @@ most one a day) say so and why. The entry closes by itself with the next session
 
 ## Build it
 
-The Blood compiler is not trusted here: run it only on Linux, in a sandbox without network, home or secrets.
+Builds run on Linux, in a sandbox without network, home or secrets, as for every downloaded build tool.
 
 ```sh
 blood build helper.main -o native-keeper                                      # Linux x86-64

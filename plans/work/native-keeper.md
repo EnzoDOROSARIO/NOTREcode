@@ -18,7 +18,7 @@ memory and speed, and never landed. Nothing here waits for it: every open item b
 - [x] The keeper in Blood, behind `agent-runtimes.keeperProgram`, with the built-in one as fallback ^nk4bdprt
 - [x] First run of this version on a Mac: one, on m1, under the conditions below ^nkmacrvn
 - [ ] Use it for a week on one installation, then decide the default: on the owner's Mac since 2026-12-25 22:55, so not before 2027-01-01 22:55 ^nkweek7d
-- [ ] Ship it in our releases: a trusted way to run the compiler in CI, Linux arm64 and Intel Mac builds, signing on macOS, and the license of the runtime Blood links in ^nksh2p5r
+- [ ] Ship it in our releases: a way to run the compiler in CI, Linux arm64 and Intel Mac builds, signing on macOS, and the license of the runtime Blood links in ^nksh2p5r
 - [ ] Run the keeper's system tests against the native one in CI, once CI can build it ^nkc4test
 
 ## Runs on a Mac so far
