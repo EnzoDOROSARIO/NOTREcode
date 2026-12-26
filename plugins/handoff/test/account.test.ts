@@ -1,12 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
+import { agentQueueAdd, agentQueueList } from '@notrecode/agent-loop/queue'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsGet } from '@notrecode/runs'
-import { Clock, Effect, FileSystem, Path, Ref, Schedule } from 'effect'
+import { runsGet, runsWatch } from '@notrecode/runs'
+import { Clock, Effect, FileSystem, Path, Ref, Schedule, Stream } from 'effect'
 import { agentExternalAccount, agentExternalAccountFailed, agentExternalRoom, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
 import { accountsUseForThread, InvalidAccount } from '../../ai-accounts/src/contracts.ts'
 import { membersAdd, orgsCreate } from '../../members/src/contracts.ts'
@@ -170,6 +171,65 @@ describe('threads.handoff with an account', () => {
             assert.strictEqual((yield* kernel.invoke(runsGet, { runId: parked.runId })).state, 'waiting')
             assert.deepStrictEqual(yield* messagesOf(kernel, thread.id), before)
             assert.deepStrictEqual((yield* kernel.invoke(handoffList, { threadId: thread.id })).handoffs, [])
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    timeout,
+  )
+
+  it.live(
+    'a message held on a limit is sent once on the account handed off to',
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* scratchFixture()
+        const heldText = 'Then the second thing'
+        yield* session(
+          {
+            home: fixture.dirs.home,
+            script: () => ({ text: ['never asked'] }),
+            external: { fakeCli: fixture.dirs.fakeCli, workspace: fixture.dirs.workspace, quotaResume: true },
+            plugins: [fixture.plugin],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* threadWith(kernel, 'work')
+            const parked = yield* parkedAfterSpend(kernel, thread.id)
+            yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: heldText })
+            const held = yield* kernel.invoke(agentQueueList, { threadId: thread.id })
+            assert.strictEqual(held.held?.runId, parked.runId)
+            assert.isTrue(held.held?.limit)
+            assert.isNotNull(held.held?.continuesAt)
+            assert.deepStrictEqual(
+              held.messages.map(message => [message.text, message.state]),
+              [[heldText, 'queued']],
+            )
+
+            const moved = yield* kernel.invoke(threadsHandoff, {
+              threadId: thread.id,
+              to: { agent: 'claude-code', account: 'ok' },
+              mode: 'continue',
+            })
+            assert.isTrue(moved.started)
+            assert.notStrictEqual(moved.runId, parked.runId)
+            // The held message's own turn starts once the handoff turn completes: watch its journal from the start.
+            const next = yield* kernel.stream(runsWatch, { threadId: thread.id }).pipe(
+              Stream.filter(
+                entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed' && entry.runId !== parked.runId && entry.runId !== moved.runId,
+              ),
+              Stream.runHead,
+            )
+            assert.isTrue(next._tag === 'Some')
+            if (next._tag !== 'Some') return
+            yield* settled(kernel, next.value.runId)
+            const sent = yield* kernel.invoke(runsGet, { runId: next.value.runId })
+            assert.strictEqual(sent.state, 'completed', sent.reason ?? '')
+            assert.strictEqual(sent.agent?.account, 'ok')
+            const messages = yield* messagesOf(kernel, thread.id)
+            const posted = messages.filter(message => message.author.kind === 'human' && textsOf([message]).includes(heldText))
+            assert.lengthOf(posted, 1, 'the held message is sent once')
+            const text = textsOf(messages).join('\n')
+            assert.include(text, `profile:${fixture.profiles}/ok`)
+            assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [])
           }),
         )
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

@@ -183,11 +183,6 @@ const styles = {
   emptyText: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
 }
 
-const clockOf = (millis: number) => {
-  const date = new Date(millis)
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-}
-
 const resetWords = (window: QuotaWindow, now: number) => {
   if (window.resetsAt === null) return 'Reset time unknown'
   if (QuotaSummary.isOver(window, now)) return `Reset ${QuotaSummary.resetClock(window.resetsAt)}`
@@ -200,12 +195,6 @@ const usedWords = (window: QuotaWindow, now: number) => {
   const units = QuotaWindowView.unitsOf(window)
   if (units === undefined) return `${Math.round(window.usedPercent)}% used`
   return `${Math.ceil(units.used).toLocaleString('en-US')} of ${units.limit.toLocaleString('en-US')} used`
-}
-
-/** The hour alone reads as today, so a reset more than a day away says how long it is. */
-const nextReset = (resetsAt: number | null, now: number) => {
-  if (resetsAt === null) return 'Its reset time is unknown.'
-  return resetsAt - now < 86_400_000 ? `It resets at ${clockOf(resetsAt)}.` : `It resets in ${QuotaSummary.formatResetShort(resetsAt, now)}.`
 }
 
 /** The spent account that takes a turn first: the soonest known reset. */
@@ -303,7 +292,7 @@ export const QuotaViewNoDeps = Def.make({
                       ? 'Add or sign in to an account in AI accounts.'
                       : back === undefined
                         ? 'Their reset times are unknown. You can add another account in AI accounts.'
-                        : `${back.name} is back first. ${nextReset(back.resetsAt, model.now)}`,
+                        : `${back.name} is back first. ${QuotaSummary.nextReset(back.resetsAt, model.now)}`,
                   ),
                 h.button
                   .attr('type', 'button')
@@ -332,7 +321,7 @@ export const QuotaViewNoDeps = Def.make({
                   .children(
                     h.p.class(styles.nextTitle).attr('data-quota-next', next.account).children(`Next turn uses ${next.name}`),
                     h.p.class(styles.summaryLine).children(used),
-                    h.p.class(styles.summaryLine).children(nextReset(next.resetsAt, model.now)),
+                    h.p.class(styles.summaryLine).children(QuotaSummary.nextReset(next.resetsAt, model.now)),
                   ),
               )
             })()
