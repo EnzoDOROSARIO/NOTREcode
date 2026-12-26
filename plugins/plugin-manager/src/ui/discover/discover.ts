@@ -99,6 +99,8 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   /** Fetch the public catalog again now, instead of the copy cached for hours. */
   Refreshed: {},
   LoadedSteps: { steps: Schema.Array(OnboardingStepStatus) },
+  /** The reader did a step elsewhere, in a terminal or in Settings: look at the steps again. */
+  StepsChecked: {},
   /** `onboarding.status` refused: the steps' own failure, which leaves the catalog standing. */
   StepsFailed: { message: Schema.String },
   Searched: { query: Schema.String },
@@ -240,14 +242,14 @@ export class ConfirmCatalog extends Command.Service<ConfirmCatalog>()('discover/
   )
 }
 
-/** The setup steps of every plugin, read once: `onboarding.status` already answers them for the whole installation. */
+/** The setup steps of every plugin, read once, with those a plugin keeps out of the first run: its page is where they show. */
 export class LoadSteps extends Command.Service<LoadSteps>()('discover/LoadSteps', { args: {}, success: DiscoverMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
       return () =>
-        client.invoke(onboardingStatus, {}).pipe(
+        client.invoke(onboardingStatus, { own: true }).pipe(
           Effect.match({
             onSuccess: report => DiscoverMessage.LoadedSteps({ steps: report.steps }),
             onFailure: error => DiscoverMessage.StepsFailed({ message: describeError(error) }),
@@ -502,6 +504,7 @@ const DiscoverModel = Schema.Struct({
   error: Schema.String,
   steps: Schema.Array(OnboardingStepStatus),
   stepsLoaded: Schema.Boolean,
+  stepsChecking: Schema.Boolean,
   stepsError: Schema.String,
   /** This panel's search and filters: two Discover panels keep their own. */
   query: Schema.String,
@@ -573,7 +576,6 @@ type DiscoverModel = typeof DiscoverModel.Type
 const isOn = (entry: MarketEntry) => entry.status === 'enabled'
 
 const styles = {
-  setUp: css.class({ alignSelf: 'flex-start', phone: { minHeight: '44px' } }),
   grid: css.class({ display: 'grid', margin: 0, padding: 0, listStyle: 'none' }),
   // Each size is a column width (Finder's and Raycast's grids): small fits two across a phone, large one across a laptop's half.
   gridSmall: css.class({
@@ -1890,31 +1892,18 @@ const stepsView = (h: Html.H<DiscoverMessage>, steps: ReadonlyArray<OnboardingSt
   if (model.stepsError !== '') return h.p.attrs({ id: 'discover-steps', role: 'alert' }).class(panelClasses.note).children(model.stepsError)
   if (!model.stepsLoaded) return h.p.attrs({ id: 'discover-steps', role: 'status' }).class(panelClasses.note).children('Reading setup steps…')
   if (steps.length === 0) return null
-  const key = settingOf(steps.find(step => step.status === 'todo'))
   return h.section
     .attr('id', 'discover-steps')
     .class(panelClasses.section)
     .children(
       h.h3.class(panelClasses.sectionTitle).children('Setup'),
-      render(h, CatalogView.guidedSteps(DiscoverSteps.guided(steps))),
-      key !== null &&
-        h.button
-          .attr('type', 'button')
-          .attr('id', 'discover-set-up')
-          .attr('data-setting', key)
-          .class(`${buttonClasses.primarySm} ${styles.setUp}`)
-          .on('click', DiscoverMessage.SetUpPressed({ key }))
-          .children(`Set up ${key}…`),
+      DiscoverSteps.list(h, steps, {
+        openSetting: key => DiscoverMessage.SetUpPressed({ key }),
+        check: DiscoverMessage.StepsChecked(),
+        checking: model.stepsChecking,
+      }),
     )
 }
-
-const SettingWrite = Schema.Struct({ key: Schema.NonEmptyString })
-
-/** The setting a step's action writes (`config.set`), which Set up… opens Settings on; null for any other action. */
-const settingOf = (step: OnboardingStepStatus | undefined): string | null =>
-  step?.action?.operation === 'config.set'
-    ? Option.getOrNull(Option.map(Schema.decodeUnknownOption(SettingWrite)(step.action.input), write => write.key))
-    : null
 
 /** A badge or a category on the page: a press filters the grid by it (Steam's tags are links into the store). */
 const facetButton = (h: Html.H<DiscoverMessage>, facet: string, label: string) =>
@@ -2192,6 +2181,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
       error: '',
       steps: [],
       stepsLoaded: false,
+      stepsChecking: false,
       stepsError: '',
       // The search, the layout, the open plugin and the filter boxes come from this panel's URL state, read a Command later
       // (`discoverUrl.load`).
@@ -2246,8 +2236,9 @@ export const DiscoverNoDeps = DiscoverDef.make({
     CatalogFailed: ($, { message }) => $.evolve({ loaded: true, error: message, pending: null, settling: null }),
     Retried: $ => $.evolve({ loaded: false, error: '' }).run(LoadCatalog.make({ refresh: false })),
     Refreshed: $ => $.run(LoadCatalog.make({ refresh: true })),
-    LoadedSteps: ($, { steps }) => $.evolve({ steps, stepsLoaded: true, stepsError: '' }),
-    StepsFailed: ($, { message }) => $.evolve({ stepsLoaded: true, stepsError: message }),
+    LoadedSteps: ($, { steps }) => $.evolve({ steps, stepsLoaded: true, stepsChecking: false, stepsError: '' }),
+    StepsChecked: $ => ($.model.stepsChecking ? $ : $.evolve({ stepsChecking: true }).run(LoadSteps.make())),
+    StepsFailed: ($, { message }) => $.evolve({ stepsLoaded: true, stepsChecking: false, stepsError: message }),
     // The search is a link's to share: each keystroke refines the entry it is on.
     Searched: ($, { query }) => withThumbs($.evolve({ query }).run(discoverUrl.save({ q: query }))),
     // A box: the value joins its facet or leaves it, and the whole set is this panel's own URL state (rule 7).

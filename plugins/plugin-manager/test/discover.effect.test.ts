@@ -475,6 +475,67 @@ describe('Discover marketplace', () => {
       }),
   )
 
+  it.effect('a plugin page shows its setup: the step to take now, its command to copy until it is done, and the setting it writes one press away', () =>
+    Effect.gen(function* () {
+      const step = (id: string, status: 'done' | 'todo', command: string) => ({
+        plugin: 'backlog',
+        id,
+        title: `Step ${id}`,
+        status,
+        optional: false,
+        unattended: 'leave' as const,
+        hint: `Do ${id}.`,
+        command,
+        // The last step writes a setting: its button is there before the earlier steps are done.
+        action: id === 'three' ? { operation: 'config.set', input: { key: 'backlog.board', value: '{{board}}' }, label: 'Use it', prompts: [] } : null,
+      })
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(
+          LoadSteps,
+          DiscoverMessage.LoadedSteps({ steps: [step('one', 'done', 'first'), step('two', 'todo', 'tool --now'), step('three', 'todo', 'last')] }),
+        )
+        .keepPending(LoadShot)
+        .click(Locator.attr('id', 'discover-open-backlog'))
+        .resolve(discoverUrl.writing, undefined)
+        .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'backlog', anatomy }))
+        .resolve(LoadShot, thumb)
+        .resolve(LoadShot, DiscoverMessage.ShotLoaded({ file: backlogPhone, src: png }))
+        .expect(Locator.attr('data-step', 'one'))
+        .toHaveAttribute('data-state', 'done')
+        .expect(Locator.inside(Locator.attr('data-step', 'one'), Locator.attr('data-copy-command')))
+        .toBeAbsent()
+        .expect(Locator.attr('data-step', 'two'))
+        .toHaveAttribute('aria-current', 'step')
+        .expect(Locator.inside(Locator.attr('data-step', 'two'), Locator.text('Do two.')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-step', 'two'), Locator.attr('data-copy-command', 'tool --now')))
+        .toExist()
+        .expect(Locator.attr('data-part', 'setup-progress'))
+        .toHaveText('Step 2 of 3')
+        .expect(Locator.attr('data-step', 'three'))
+        .toHaveAttribute('data-state', 'todo')
+        // A later step keeps its title: what to do there is said when it is its turn.
+        .expect(Locator.inside(Locator.attr('data-step', 'three'), Locator.text('Do three.')))
+        .toBeAbsent()
+        .expect(Locator.inside(Locator.attr('data-step', 'three'), Locator.attr('data-copy-command')))
+        .toBeAbsent()
+        .click(Locator.inside(Locator.attr('data-step', 'three'), Locator.attr('data-setting', 'backlog.board')))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'backlog.board' } })) // Done in a terminal meanwhile: the current step looks again, and the page keeps what it shows until the answer.
+        .click(Locator.inside(Locator.attr('data-step', 'two'), Locator.attr('data-part', 'setup-check')))
+        .expect(Locator.attr('data-part', 'setup-check'))
+        .toHaveText('Checking…')
+        .resolve(
+          LoadSteps,
+          DiscoverMessage.LoadedSteps({ steps: [step('one', 'done', 'first'), step('two', 'done', 'tool --now'), step('three', 'todo', 'last')] }),
+        )
+        .expect(Locator.attr('data-step', 'three'))
+        .toHaveAttribute('aria-current', 'step')
+        .expect(Locator.attr('data-part', 'setup-check'))
+        .toHaveText('Check again')
+    }),
+  )
+
   it.effect('a panel opened on a plugin (the Agent toolkit’s owner link) shows that plugin’s page once the catalog loads', () =>
     Effect.gen(function* () {
       const s = yield* scene()
@@ -625,7 +686,7 @@ describe('Discover marketplace', () => {
         .expect(Locator.text('Choose the relay to dial'))
         .toExist()
         .keepPending(ExpireToast)
-        .click(HtmlLocator.role('button', { name: 'Set up relay.url…' }))
+        .click(HtmlLocator.role('button', { name: 'Open this setting' }))
         .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'relay.url' } }))
         .resolve(LoadImpact, DiscoverMessage.ImpactLoaded({ id: 'relay', impact: { id: 'relay', core: false, turnsOff: [], degrades: [], ui: [] } }))
         .resolve(ExpireToast.make({ id: 1 }), DiscoverMessage.ToastExpired({ id: 1 }))

@@ -1346,6 +1346,9 @@ export const onboardingStatus = defineOperation({
     required: Schema.optionalKey(
       Schema.Boolean.annotate({ description: 'Leave out the optional steps, whose checks may scan the catalog or run each official CLI.' }),
     ),
+    own: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: 'For every plugin at once: also the steps a plugin keeps out of the first run, as its own page shows them.' }),
+    ),
   }),
   output: OnboardingReport,
   error: PluginManagerError,

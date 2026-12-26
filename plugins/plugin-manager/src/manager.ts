@@ -1849,7 +1849,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       }
     })
 
-  const onboarding = (input: { readonly plugin?: string | undefined; readonly required?: boolean | undefined }) =>
+  const onboarding = (input: { readonly plugin?: string | undefined; readonly required?: boolean | undefined; readonly own?: boolean | undefined }) =>
     Effect.gen(function* () {
       const collected = yield* collectShared
       const groups: Array<{ readonly plugin: string; readonly steps: ReadonlyArray<OnboardingStep> }> = [
@@ -1861,7 +1861,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       // The first run asks only what a new installation can answer; a plugin's own setup asks all of its steps.
       const selected =
         input.plugin === undefined
-          ? groups.map(group => ({ ...group, steps: group.steps.filter(step => step.firstRun !== false) }))
+          ? groups.map(group => ({ ...group, steps: group.steps.filter(step => input.own === true || step.firstRun !== false) }))
           : groups.filter(group => group.plugin === input.plugin)
       const checked = input.required === true ? selected.map(group => ({ ...group, steps: group.steps.filter(step => step.optional !== true) })) : selected
       const state = yield* onboardingShared
