@@ -143,6 +143,11 @@ workstreams it is linked to, the same rows its card lists. A project is called b
 `workstream.asks.capture` with `apply: true` links the asks to the thread their messages are from, the asks a file already
 held included, so running it again in a thread links what an earlier capture did not.
 
+An answer to question cards is no ask: the message repeats our own question, so only the words the person typed beside a
+choice are captured, with that question as their context. When the question is linked to an open ask (`questions.link` with
+kind `ask`), the capture moves that ask to `decided` with the message as its `answer:` and names it in `decided`. A
+question linked to nothing changes no ask.
+
 ## History and restore
 
 Each mutation (link, unlink, asks capture, close, decide, merge) appends one row per changed field after its write

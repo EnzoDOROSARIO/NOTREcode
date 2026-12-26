@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { type GivenAnswer, QuestionAnswers } from '@notrecode/agent-loop/question-answers'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
@@ -26,6 +27,18 @@ const agent: Invocation = {
 }
 const asks = ['---', 'work: workstream', 'id: ws102030', '---', '# Asks', ''].join('\n')
 const said = (text: string): MessagePart => ({ _tag: 'Text', text })
+
+const given = (answer: Partial<GivenAnswer> & Pick<GivenAnswer, 'question' | 'selected'>): GivenAnswer => ({
+  questionId: 'invented-question',
+  custom: null,
+  how: 'answered',
+  ...answer,
+})
+/** What the asking thread gets when a person answers cards: the answers as data, and the text its agent reads. */
+const answersMessage = (answers: ReadonlyArray<GivenAnswer>): ReadonlyArray<MessagePart> => [
+  { _tag: 'Extension', kind: QuestionAnswers.partKind, data: { answers: answers.map(answer => ({ ...answer })) } },
+  said(QuestionAnswers.text(answers)),
+]
 
 /** After one message of a person, thousands of an agent's, so the thread's older messages are not worked out at its first read. */
 const longAnswer = (thread: string) =>
@@ -105,6 +118,35 @@ describe('workstream.asks.capture from a thread', () => {
         later.proposed.map(proposal => [proposal.text, proposal.reason]),
         expected,
         'a read after a cursor knows the answer too',
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
+  )
+
+  it.effect('takes no ask from the questions an answers message repeats, only from the words the person added', () =>
+    Effect.gen(function* () {
+      const { kernel, root, file, thread, post } = yield* setup
+      const answers = [
+        given({ question: 'The export page can get a second column. Two readers liked it. Should it land?', selected: ['Land it'] }),
+        given({ question: 'How long should a backup stay?', selected: ['Thirty days'], custom: 'Show the size of every backup in the list too' }),
+        given({ question: 'May the old logs go?', selected: [], custom: 'yes' }),
+      ]
+      const sent = yield* post(answersMessage(answers), alice)
+      const view = yield* kernel.invoke(workstreamAsksCapture, { root, thread, apply: true }).pipe(withInvocation(alice))
+      const words = ['Show the size of every backup in the list too', `#${String(sent.seq)}`, 'Context: How long should a backup stay?']
+      assert.deepStrictEqual(
+        view.proposed.map(proposal => [proposal.text, proposal.seen, proposal.reason]),
+        [words],
+      )
+      const fs = yield* FileSystem.FileSystem
+      assert.notInclude(yield* fs.readFileString(file), 'Two readers liked it')
+
+      const passed = yield* kernel
+        .invoke(workstreamAsksCapture, { root, messages: [{ seq: 90, text: QuestionAnswers.text(answers) }] })
+        .pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        passed.proposed.map(proposal => proposal.text),
+        [words[0]],
+        'the same message passed by hand gives the same',
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
   )

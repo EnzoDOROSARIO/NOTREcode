@@ -62,15 +62,16 @@ import { migrationsWithSyncState, openSyncState } from './sync-state.ts'
 import { workstreamInstructions } from './instructions.ts'
 import { Intake } from './intake.ts'
 import { questionBoardOf } from '@notrecode/agent-loop/question-board'
-import { Question, questionsBoard } from '@notrecode/agent-loop/questions'
+import { Question, questionsBoard, WorkLink } from '@notrecode/agent-loop/questions'
 import { WorkstreamBoard } from './board.ts'
 import { type BoardFilter, WorkstreamFilters } from './filters.ts'
 import { type AskLine, AskState, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'
-import { proposeCaptures } from './asks.ts'
+import { type CaptureMessage, proposeCaptures } from './asks.ts'
+import { QuestionAnswerCaptures } from './question-answer-captures.ts'
 import { type FieldChange, WorkstreamHistory } from './history.ts'
 import { AskLanguage } from './ask-language.ts'
 import { askRowsOf } from './question-rows.ts'
-import { waitingQuestionsOf } from './waiting-questions.ts'
+import { linkedWorkId, waitingQuestionsOf } from './waiting-questions.ts'
 import { WorkstreamStale } from './stale.ts'
 import { WorkstreamRecap } from './recap.ts'
 import { WorkstreamRepo } from './repo.ts'
@@ -495,16 +496,20 @@ const personMessages = Effect.fn('workstream asks read thread')(function* (input
   const said = yield* Effect.forEach(
     chosen,
     turn =>
-      kernel.invokeEncoded('messages.list', { thread: input.thread, cursor: turn.seq - 1, limit: 1, view: 'text' }).pipe(
+      kernel.invokeEncoded('messages.list', { thread: input.thread, cursor: turn.seq - 1, limit: 1, view: 'page' }).pipe(
         Effect.flatMap(decodeMessagesAnswer),
         Effect.mapError(() => threadUnread(input.thread)),
         Effect.map(page => {
           const parts = page.messages.filter(message => message.id === turn.id).flatMap(message => message.parts)
+          const given = QuestionAnswerCaptures.inParts(parts)
           return {
             seq: turn.seq,
+            given,
             text: parts
               .flatMap(part => Option.toArray(decodePersonText(part)))
               .map(part => part.text)
+              // Without the part, the text itself still says what was answered (`split` reads it).
+              .filter(text => given.length === 0 || !QuestionAnswerCaptures.isWritten(text, given))
               .join('\n'),
             comments: parts.flatMap(part => Option.toArray(decodeQuoteComment(part))).map(part => part.data),
           }
@@ -515,6 +520,7 @@ const personMessages = Effect.fn('workstream asks read thread')(function* (input
 
   return {
     messages: said.map(({ seq, text }) => ({ seq, text, answers: answers.get(seq) })),
+    given: said.flatMap(({ seq, given }) => (given.length === 0 ? [] : [{ seq, answers: given }])),
     annotations: said.flatMap(({ seq, comments }) => comments.map(data => ({ seq, text: data.comment, quote: data.text, message: seq }))),
     read: {
       thread: input.thread,
@@ -523,6 +529,31 @@ const personMessages = Effect.fn('workstream asks read thread')(function* (input
     },
   }
 })
+
+const decodeQuestionLinks = Schema.decodeUnknownOption(Schema.Struct({ links: Schema.Array(WorkLink) }))
+
+/** The work each answered question is linked to, with the message that answered it; nothing with the Questions plugin off. */
+const answeredWork = Effect.fn('workstream asks read answered questions')(function* (given: Parameters<typeof QuestionAnswerCaptures.answered>[0]) {
+  const found = yield* Effect.forEach(
+    QuestionAnswerCaptures.answered(given),
+    ({ seq, question }) =>
+      Effect.map(readOptional('questions.get', { id: question }), read =>
+        Option.toArray(Option.flatMap(read, decodeQuestionLinks)).flatMap(({ links }) =>
+          links.flatMap(link => {
+            const id = linkedWorkId(link)
+            return id === null ? [] : [[id, seq] as const]
+          }),
+        ),
+      ),
+    { concurrency: 4 },
+  )
+
+  return new Map(found.flat())
+})
+
+/** An answer decides an ask still waiting on the person, unless its own line holds a question with options to pick from. */
+const takesAnswer = (ask: AskLine) =>
+  (ask.state === 'open' || ask.state === 'answered') && ask.dupe === null && ask.questions.every(question => question.decision !== null)
 
 const workFiles = (sources: ReadonlyArray<{ readonly path: string; readonly text: string }>): ReadonlyArray<WorkFile> =>
   sources.flatMap(source => {
@@ -1149,6 +1180,23 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           yield* writeAskFile(fullPath, lines.join('\n'))
         })
 
+      /** The person's answer to a question linked to an open ask is what to build: the ask points at that message and is decided. */
+      const decideByAnswer = (input: { readonly root: string; readonly id: string; readonly seq: number }) =>
+        Effect.gen(function* () {
+          const found = yield* locateAsk(input.root, input.id)
+          const decided: AskLine = { ...found.ask, state: 'decided', answer: `#${String(input.seq)}`, claimed: false }
+          yield* rewriteAsk({ root: input.root, found, ask: decided })
+          yield* history.record({
+            root: (yield* projectOf(input.root)).root,
+            operation: workstreamAsksCapture.id,
+            changes: WorkstreamHistory.fieldChanges({
+              item: input.id,
+              before: WorkstreamHistory.askFields(found.ask),
+              after: WorkstreamHistory.askFields(decided),
+            }),
+          })
+        })
+
       /** One ask as every channel reads it: evidence, commits, canonical ask and threads. */
       const viewOfAsk = (input: {
         readonly root: string
@@ -1608,8 +1656,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const said =
                 input.messages === undefined ? yield* personMessages({ thread: yield* threadOf({ threadId: input.thread }), cursor: input.cursor }) : null
               const read = said === null ? {} : { read: said.read }
-              const messages = said?.messages ?? input.messages ?? []
-              const annotations = [...(said?.annotations ?? []), ...(input.annotations ?? [])]
+              const { messages, given: written } = QuestionAnswerCaptures.split<CaptureMessage>(said?.messages ?? input.messages ?? [])
+              const given = [...(said?.given ?? []), ...written].filter(({ seq }) => seq > (input.cursor ?? 0))
+              const annotations = [...(said?.annotations ?? []), ...QuestionAnswerCaptures.wordsIn(given), ...(input.annotations ?? [])]
+              const answers = yield* answeredWork(given)
 
               return yield* Effect.gen(function* () {
                 const root = yield* rootOf(input.root)
@@ -1617,7 +1667,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const files = workFiles(yield* askSources(root))
                 const existing = files.flatMap(file => file.asks)
                 const result = proposeCaptures({ messages, annotations, existing, cursor: input.cursor })
-                if (input.apply !== true) return { applied: false, proposed: [...result.proposed], written: [], skipped: result.skipped, linked: [], ...read }
+                const decided = existing.filter(ask => answers.has(ask.id) && takesAnswer(ask)).map(ask => ask.id)
+                if (input.apply !== true)
+                  return { applied: false, proposed: [...result.proposed], written: [], skipped: result.skipped, linked: [], decided, ...read }
+                for (const id of decided) yield* decideByAnswer({ root, id, seq: answers.get(id) ?? 0 })
                 const thread = input.thread ?? (yield* CurrentInvocation).scope.thread
                 /** The thread these messages came from works on their asks, the new ones and the ones a file already held. */
                 const linkAsks = (written: ReadonlyArray<{ readonly id: string; readonly title: string; readonly path: string }>) =>
@@ -1654,6 +1707,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                     written: [],
                     skipped: result.skipped + result.proposed.length,
                     linked: yield* linkAsks([]),
+                    decided,
                     ...read,
                   }
                 const lines = fresh.map(proposal =>
@@ -1688,6 +1742,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                       path: target,
                     })),
                   ),
+                  decided,
                   ...read,
                 }
               }).pipe(askWriting)

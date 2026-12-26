@@ -479,6 +479,9 @@ const CaptureView = Schema.Struct({
   ),
   /** The asks this call linked to the thread the messages came from. */
   linked: Schema.Array(WorkId),
+  decided: Schema.Array(WorkId).annotate({
+    description: 'Open asks a question answered in these messages is linked to: `apply: true` moves each to `decided` with that message as its `answer:`.',
+  }),
 })
 
 export const workstreamAsksClose = defineOperation({
@@ -543,7 +546,7 @@ export const workstreamAsksCapture = defineOperation({
   id: 'workstream.asks.capture',
   kind: 'mutation',
   description:
-    "Propose asks from what a person wrote: with no `messages` it reads the thread itself (`thread`, default the calling one), only the messages a person sent, never an agent's mail, and `read` says which ones and whether each was answered; so `apply: true` alone records the newest one in one call. One ask per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line; it also links every one of these asks, new or already held, to the thread the messages are from, so that thread's work shows them. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
+    "Propose asks from what a person wrote: with no `messages` it reads the thread itself (`thread`, default the calling one), only the messages a person sent, never an agent's mail, and `read` says which ones and whether each was answered; so `apply: true` alone records the newest one in one call. One ask per bullet or sentence, state open, `seen:` set, annotations first. An answer to a question card is no ask: only words the person typed beside a choice can be one, and an open ask the question is linked to moves to `decided`. A proposal that paraphrases a live ask keeps that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line; it also links every one of these asks, new or already held, to the thread the messages are from, so that thread's work shows them. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
   input: Schema.Struct({
     root: Root,
     messages: Schema.optionalKey(
