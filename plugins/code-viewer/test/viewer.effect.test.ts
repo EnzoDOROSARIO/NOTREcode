@@ -79,6 +79,7 @@ const openedWith = (
     readonly answer?: typeof vcsResolveSource.output.Type
     readonly phoneBar?: ReadonlyArray<PhoneBarItem>
     readonly phoneTapCard?: boolean
+    readonly title?: string
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -93,8 +94,8 @@ const openedWith = (
           ...(options.phoneTapCard === undefined ? {} : { phoneTapCard: options.phoneTapCard }),
         }),
       )
-      .resolve(LoadSource, ViewerMessage.Resolved({ resolved: options.answer ?? resolved }))
-      .emitted(IslandEvents.TitleChanged({ title: 'Changes of th_viewer' }))
+      .resolve(LoadSource, ViewerMessage.Resolved({ resolved: options.answer ?? resolved, title: options.title ?? 'Fix login redirect' }))
+      .emitted(IslandEvents.TitleChanged({ title: options.title ?? 'Fix login redirect' }))
 
     s.expectMount(FrameNarrow({}))
     return s
@@ -615,8 +616,8 @@ describe('the viewer panel', () => {
         .toExist()
         .click(Locator.attr('data-code-viewer-trust-button'))
         .resolve(Trust, ViewerMessage.Trusted())
-        .resolve(LoadSource, ViewerMessage.Resolved({ resolved }))
-        .emitted(IslandEvents.TitleChanged({ title: 'Changes of th_viewer' }))
+        .resolve(LoadSource, ViewerMessage.Resolved({ resolved, title: 'Fix login redirect' }))
+        .emitted(IslandEvents.TitleChanged({ title: 'Fix login redirect' }))
         .expect(Locator.attr('data-code-viewer-trust'))
         .toBeAbsent()
         .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
@@ -689,6 +690,24 @@ describe('the viewer panel', () => {
         .toBeAbsent()
         .expect(Locator.attr('data-code-viewer-file-error'))
         .toExist()
+    }),
+  )
+
+  it.effect('the head names the thread for a change set, and falls back to Changes without a title', () =>
+    Effect.gen(function* () {
+      const titled = yield* opened()
+      titled
+        .expect(Locator.attr('data-code-viewer-title'))
+        .toHaveText('Fix login redirect')
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+
+      const untitled = yield* openedWith({ title: 'Changes' })
+      untitled
+        .expect(Locator.attr('data-code-viewer-title'))
+        .toHaveText('Changes')
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
     }),
   )
 

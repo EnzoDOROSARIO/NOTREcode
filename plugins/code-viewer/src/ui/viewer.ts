@@ -14,6 +14,7 @@ import { markdownNodes } from '@notrecode/web-plugin/markdown'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { slotSource } from '@notrecode/web-plugin/page-sources'
+import { readThreadTitles, titleOfThread } from '@notrecode/web-plugin/thread-titles'
 import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { CodeSource, SourceSide, vcsResolveSource, vcsSourceTrust } from '@notrecode/workspace/vcs-source-contracts'
@@ -125,7 +126,8 @@ export const ViewerMessage = UiSchema.TaggedEnum({
   Located: { sourceText: Schema.String, path: Schema.String, side: SourceSide, line: Schema.Int },
   /** The params named no source the viewer can read: the empty state, with the next step. */
   Refused: { hint: Schema.String },
-  Resolved: { resolved: Resolved },
+  /** The resolved source and the words its head and tab title read. */
+  Resolved: { resolved: Resolved, title: Schema.String },
   /** The source could not be read; `recovery` is the next step, which names the workspace plugin when it is off. */
   Failed: { message: Schema.String, recovery: Schema.String },
   Read: { file: FileTexts },
@@ -205,6 +207,7 @@ const Model = Schema.Struct({
   /** The id `viewer.open` names this panel by; empty until its watch starts. */
   panel: Schema.String,
   resolved: Schema.NullOr(Resolved),
+  title: Schema.String,
   path: Schema.String,
   side: SourceSide,
   /** 0: no line asked for. */
@@ -314,8 +317,14 @@ export class LoadSource extends Command.Service<LoadSource>()('code-viewer/LoadS
 
       return ({ source }: { readonly source: CodeSource }) =>
         client.invoke(vcsResolveSource, { source }).pipe(
+          Effect.flatMap(resolved =>
+            (source._tag === 'ChangeSet'
+              ? readThreadTitles(client, [source.thread]).pipe(Effect.map(titles => titleOfThread(titles, source.thread)))
+              : Effect.succeed('')
+            ).pipe(Effect.map(threadTitle => ViewerMessage.Resolved({ resolved, title: describeSource(source, threadTitle) }))),
+          ),
           Effect.match({
-            onSuccess: resolved => ViewerMessage.Resolved({ resolved }),
+            onSuccess: answered => answered,
             onFailure: error =>
               ViewerMessage.Failed({ message: describeError(error), recovery: ViewerRecovery.workspaceOff(error) ? workspaceOffRecovery : sourceRecovery }),
           }),
@@ -1383,6 +1392,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       source: null,
       panel: '',
       resolved: null,
+      title: '',
       path: '',
       side: 'head',
       line: 0,
@@ -1443,13 +1453,13 @@ export const CodeViewerNoDeps = ViewerDef.make({
           }).run(LoadSource.make({ source })),
       }),
     Refused: ($, { hint }) => $.evolve({ loading: false, refused: hint }),
-    Resolved: ($, { resolved }) => {
+    Resolved: ($, { resolved, title }) => {
       const order = treeOrder(resolved.files.map(file => file.path))
       const viewed = new Set($.model.viewed)
       const file = resolved.source._tag === 'File' ? resolved.source.path : $.model.path
       const path = file !== '' ? file : (order.find(each => !viewed.has(each)) ?? order[0] ?? '')
-      const next = $.evolve({ resolved, loading: false, error: '', path, file: null, fileLoading: path !== '' }).emit(
-        IslandEvents.TitleChanged({ title: describeSource(resolved.source) }),
+      const next = $.evolve({ resolved, title, loading: false, error: '', path, file: null, fileLoading: path !== '' }).emit(
+        IslandEvents.TitleChanged({ title }),
       )
       return path === '' ? next : next.run(loadFile(resolved, path))
     },
@@ -1746,7 +1756,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       .attr('data-code-viewer-line', String(model.line))
       .attr('data-code-viewer-back', String(model.history.length))
       .attr('data-layout', model.narrow ? 'unified' : model.layout)
-      .attr('aria-label', `Code viewer: ${describeSource(resolved.source)}`)
+      .attr('aria-label', `Code viewer: ${model.title}`)
       .on('keydown', ({ key, alt, editable }) => (editable ? undefined : panelKey({ key, alt, pendingG: model.pendingG })), { preventDefault: true })
       .class(styles.panel)
       .children(
@@ -1768,7 +1778,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
             .class(buttonClasses.ghostSm)
             .on('click', () => ViewerMessage.ToggledTree())
             .children(kept.length < resolved.files.length ? `${kept.length} of ${resolved.files.length} files` : `${resolved.files.length} files`),
-          h.span.attr('data-code-viewer-title', '').class(styles.title).children(describeSource(resolved.source)),
+          h.span.attr('data-code-viewer-title', '').class(styles.title).children(model.title),
           h.span.class(styles.sides).children(resolved.base === null ? resolved.head.label : `${resolved.base.label} → ${resolved.head.label}`),
           h.span.class(styles.spacer),
           // A phone or a narrow panel is always unified: the switch would do nothing there, so it is not drawn.
