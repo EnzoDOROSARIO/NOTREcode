@@ -80,7 +80,8 @@ on the next batch instead of blocking (decision 7).
       (section "A shared task and its threads"; ask `ehmyszb2`). No online service. It waits for the orchestrator's go on
       the brief and for two open lines in the same files. ^rm4x7dqa
 - [ ] A shared task's branch pushes by itself: secret scan first, own unpushed commits rebased on top of the others', never
-      a forced push, stop on a conflict (ask `ehmyszb2`). It starts after ^rm4x7dqa. ^c7wd3hsn
+      a forced push, stop on a conflict (ask `ehmyszb2`). It starts after ^rm4x7dqa, and after an answer to the open
+      point "Whom a commit credits" below. ^c7wd3hsn
 - [ ] The summary a person approves, and Continue from the last pushed commit (ask `ehmyszb2`). It starts after
       ^c7wd3hsn. ^v5kn8tqe
 - [ ] The service knows several people on one task, whether their threads run, takeovers and the exact commit handed in,
@@ -147,6 +148,10 @@ same branch then we just gotta rebase on top of it i mean just like the usual".
 running agent. Every new commit is scanned for secrets first and a finding blocks the push. The task says that the branch
 is public. The fetched tip must be an ancestor of what is pushed, so nobody's commits are replaced. A conflict undoes the
 rebase, pushes nothing, stops pushing by itself for that task and tells the person which files.
+
+**Whom a commit credits (OPEN).** When somebody else prompts in the lead's thread, the commit carries only the lead's git
+identity. Until this is decided it stays so, and nobody else's name or address is added to a public commit. It goes
+through `ask-rephrased` before pushing by itself starts.
 
 **Continue.** A new thread on the coworker's own computer, from a named commit, with the summary marked as another
 person's text and not as orders. The thread itself cannot be read while its computer is off, and the task says so.
