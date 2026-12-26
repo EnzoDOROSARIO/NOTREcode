@@ -985,11 +985,25 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   }
 
   /**
+   * A `panel.open` naming a kind the plugins have not registered yet, while they are still loading: the press waits for
+   * them (`LoadedPluginUi` asks again) instead of being refused as a view that is gone. A phone's bar draws its Threads
+   * and Inbox places from the first frame, before their plugins are here (`phone-nav.ts`), so a press can land that early.
+   */
+  const holdsForKind = (model: ShellModel, command: PaletteCommand): boolean => {
+    if (model.pluginsLoaded || command.id !== pageCommandId('panel.open')) return false
+    // `input` is any JSON: only an object with a `kind` in it names a panel kind.
+    const input = command.input
+    if (input === null || typeof input !== 'object' || !('kind' in input)) return false
+    return options.registry.kind(String(input['kind'])) === undefined
+  }
+
+  /**
    * The command waiting on the actions' chunk runs once it is here. A palette the person opened after asking for it is the
    * newer wish: the command runs behind it, and neither closes it nor takes its caret.
    */
   const ranPage = (model: ShellModel, loaded: LoadedShellActions): ShellStep => {
     if (model.pageRun === null) return step(model)
+    if (holdsForKind(model, model.pageRun)) return step(model)
     const asked = model.pageRun.id
     // A plugin's own command is known once the plugins' UI is here (`LoadedPluginUi` asks again): too early is not unknown.
     if (!model.pluginsLoaded && !loaded.actions().some(action => pageCommandId(action.name) === asked)) return step(model)
@@ -1028,10 +1042,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return step(closed, [...ended.commands, ReturnFocus.make({ launcher: ended.model.paletteFocus, fallback: composerFallback(ended.model) })])
   }
 
-  /** A command now when the actions' chunk is here, or once it arrives (`page-run` loads it). */
+  /** A command now when the actions' chunk is here, or once it arrives (`page-run` loads it, or the plugins do). */
   const runCommand = (model: ShellModel, command: PaletteCommand): ShellStep => {
     const loaded = options.shellActions.loaded()
-    return loaded === undefined ? step({ ...model, pageRun: command, pageRunBehind: false }) : ranCommand(model, command, loaded)
+    return loaded === undefined || holdsForKind(model, command)
+      ? step({ ...model, pageRun: command, pageRunBehind: false })
+      : ranCommand(model, command, loaded)
   }
 
   /**

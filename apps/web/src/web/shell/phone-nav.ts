@@ -224,6 +224,17 @@ const styles = {
 const kinds = { threads: 'threads', inbox: 'notification-inbox' } as const
 const threadKind = 'thread'
 
+/**
+ * Whether the bar draws a place. Threads and Inbox come from plugins, and on the first frame their kinds are not
+ * registered yet: both places are drawn from that frame on, and `known` decides once the plugins' UI loaded
+ * (`rail-organize.ts` reads a kind's absence the same way). Their room is not reserved with a variable instead: a gap
+ * where the button belongs would read as a broken bar, and the bar going from two places to four moved the page 0.0186.
+ */
+const showsPlace =
+  (loaded: boolean, known: (kind: string) => boolean) =>
+  (kind: string): boolean =>
+    !loaded || known(kind)
+
 const openPanel = (kind: string) => ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind } } })
 
 /** The arrows walk the fan's items (its bubbles, then the Edit item), and Escape closes it. */
@@ -391,9 +402,10 @@ const shownKind = (model: ShellModel, options: BarOptions) => (model.sidebarOpen
 /** The shell's own places, by core item id (`coreRegionItems`): one that has nothing to open here draws nothing. */
 const places = (h: Html.H<ShellMessage>, model: ShellModel, options: BarOptions) => {
   const shown = shownKind(model, options)
+  const place = showsPlace(model.pluginsLoaded, options.known)
   return {
     'core:threads': () =>
-      options.known(kinds.threads)
+      place(kinds.threads)
         ? item(h, {
             id: 'phone-nav-threads',
             label: 'Threads',
@@ -405,7 +417,7 @@ const places = (h: Html.H<ShellMessage>, model: ShellModel, options: BarOptions)
     // The bell's place on a phone (M68), so only for a person who may read notifications: a guest's `@guest` ceiling
     // holds no `inbox.*` read, and its panel would only answer a refusal, as its rail draws no bell.
     'core:inbox': () =>
-      !viewer.guest() && options.known(kinds.inbox)
+      !viewer.guest() && place(kinds.inbox)
         ? item(h, {
             id: 'phone-nav-inbox',
             label: 'Inbox',
@@ -471,4 +483,5 @@ export class PhoneNav {
   static readonly places = places
   static readonly command = command
   static readonly kinds = kinds
+  static readonly showsPlace = showsPlace
 }
