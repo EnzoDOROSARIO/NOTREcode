@@ -187,7 +187,7 @@
         {
           "kind": "system",
           "file": "plugins/reviews/test/thread-diff.system.test.ts",
-          "test": "a comment on a changed line is an annotation draft, and the next message carries it as a quote of that line"
+          "test": "a comment on a changed line is an annotation draft, and the message that lists it carries it as a quote of that line"
         },
         {
           "kind": "system",

@@ -3,7 +3,8 @@ import type { Page } from '@playwright/test'
 import { ThreadDiff } from '@notrecode/reviews/thread-diff'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
-import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, text, type Viewport } from '@notrecode/web-plugin/testing'
+import { messagesList, Quotes } from '@notrecode/threads/contracts'
+import { fill, openSession, openThreads, platform, press, pressKey, seeAttached, seeText, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Review island on the real app, on a real change set: a scratch JJ repository whose base holds the files a thread
@@ -23,8 +24,8 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-/** One scripted turn: the agent loop answers, and nothing in it touches the workspace's files. */
-const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
+/** One scripted turn per viewport: the agent loop answers, and nothing in it touches the workspace's files. */
+const script = JSON.stringify(viewports.map(() => ({ text: ['Nothing to run here.'] })))
 const openProjectSession = (project: string) =>
   Effect.flatMap(Path.Path, path => openSession(script, { devArgs: ['--project', project], artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') }))
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
@@ -231,6 +232,16 @@ const readLineComments = (page: Page, thread: string) =>
     const body = yield* call('annotations.list', { threadId: thread })
 
     return (yield* Schema.decodeUnknownEffect(LineDrafts)(body)).annotations.filter(draft => draft.path !== '')
+  })
+
+/** Every quote the thread's stored messages carry (`messages.list`): what a sent line comment became. */
+const readQuotes = (page: Page, thread: string) =>
+  Effect.gen(function* () {
+    const call = yield* door(page)
+    const body = yield* call('messages.list', { thread })
+    const listed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(messagesList.output))(body)
+
+    return listed.messages.flatMap(message => Quotes.of(message.parts))
   })
 
 const readThreadDiff = (page: Page, thread: string) =>
@@ -447,6 +458,18 @@ describe('web: review island', () => {
             )
             yield* shoot('03-viewed')
             if (phone(viewport)) yield* seeTouchTarget(page, '[data-review-file] label')
+
+            // Back in the thread, the comment waits above the message box and leaves with the next message typed there.
+            yield* openThread(page, viewport, titleOf(viewport))
+            yield* seeText(page, '[data-annotations="open"]', '1 annotation')
+            yield* fill(page, '#message-draft', 'See my comment')
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages [data-part="message-quote"]', 'Name the version.')
+            yield* Effect.promise(() => page.locator('[data-annotations="open"]').waitFor({ state: 'detached' }))
+            // Read back from the server: the stored message holds the comment on its line, and no draft is left.
+            const sent = (yield* readQuotes(page, thread)).map(({ comment, path, startLine }) => ({ comment, path, startLine }))
+            assert.deepStrictEqual(sent, [{ comment: 'Name the version.', path: hunkFile.path, startLine: posted[0]?.startLine }])
+            assert.deepStrictEqual(yield* readLineComments(page, thread), [], 'a sent comment is no longer a draft')
 
             yield* Effect.promise(() => page.close())
           }

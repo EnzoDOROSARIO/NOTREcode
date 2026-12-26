@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
+import { annotationsAdd } from '@notrecode/annotations/contracts'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { workspacePlugin } from '@notrecode/workspace'
@@ -96,7 +97,7 @@ describe("a thread's whole change set and its line comments", () => {
   )
 
   it.live(
-    'a comment on a changed line is an annotation draft, and the next message carries it as a quote of that line',
+    'a comment on a changed line is an annotation draft, and the message that lists it carries it as a quote of that line',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -118,9 +119,21 @@ describe("a thread's whole change set and its line comments", () => {
             yield* kernel.invoke(agentRun, { threadId, wait: true })
             yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'first\nsecond\n')
 
-            // A line comment on the change set is an annotation draft (plans/09-decisions.md): the next message carries it.
-            yield* kernel.invokeEncoded('annotations.add', { threadId, text: 'second', comment: 'name it better', path: 'feature.txt', startLine: 2 })
-            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'one more thing' }] })
+            // A line comment on the change set is an annotation draft (plans/09-decisions.md): the next message sent from the
+            // composer carries it, because the composer lists the drafts it shows. `review-panel.system.test.ts` does that by hand.
+            const drafts = yield* kernel.invoke(annotationsAdd, {
+              threadId,
+              text: 'second',
+              comment: 'name it better',
+              path: 'feature.txt',
+              startLine: 2,
+            })
+            assert.lengthOf(drafts.annotations, 1)
+            yield* kernel.invoke(messagesSend, {
+              thread: threadId,
+              parts: [{ _tag: 'Text', text: 'one more thing' }],
+              annotations: drafts.annotations.map(draft => draft.id),
+            })
             const messages = yield* messagesOf(threadId)
             const carrying = messages.filter(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'quote'))
             assert.strictEqual(carrying.length, 1, 'the comment rides one message')
