@@ -98,6 +98,10 @@ describe('projects.setImage', () => {
 })
 
 describe('projects.detectedImage', () => {
+  it('serves only a full interactive client (the web app, the TUI): never a paired token or a guest', () => {
+    assert.deepStrictEqual(projectsDetectedImage.exposure, ['ui'])
+  })
+
   it.live('answers the folder’s own logo even when a person set another picture, and null when it has none', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])

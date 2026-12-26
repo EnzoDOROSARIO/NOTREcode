@@ -198,6 +198,7 @@ export const projectsSetImage = defineOperation({
 export const projectsDetectedImage = defineOperation({
   id: 'projects.detectedImage',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The picture found in a project's folder (a logo or favicon, as a base64 data URL), even when the project already has a picture set; null when the folder holds none. Read-only.",
   input: Schema.Struct({ path: ProjectPath }),

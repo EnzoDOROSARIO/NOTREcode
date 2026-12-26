@@ -267,6 +267,13 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ["updated {path}'s picture; the project bubbles show it, or its initials once cleared"] },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'projects.detectedImage',
+    cli: { capabilities: [], path: ['projects', 'detected-image'], positional: ['path'] },
+    render: { _tag: 'Text', lines: ['{path}\t{image|default:no detected picture}'] },
+  },
+
   { _tag: 'Tool', operation: 'threads.export', cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] } },
 
   { _tag: 'Tool', operation: 'threads.import' },
