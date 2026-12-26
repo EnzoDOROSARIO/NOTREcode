@@ -41,7 +41,8 @@ export const questionsCard = {
   title: 'Questions',
   icon: 'chat',
   rank: 340,
-  query: { operation: 'questions.board', input: { threadId: '{threadId}' } },
+  // Without its watch, an answer given on another page or in a subagent's thread showed here up to 30 s late.
+  query: { operation: 'questions.board', input: { threadId: '{threadId}' }, watch: 'questions.watch', watchSnapshot: false },
   has: { field: 'rows' },
   // "Questions · 3 waiting · 1 new": one line that never wraps; the anchor of "new" rides in the tip and a quiet line.
   needs: { field: 'counts.needsYou', reason: ['{counts.needsYou} waiting'] },
