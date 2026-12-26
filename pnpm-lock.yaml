@@ -7218,6 +7218,9 @@ importers:
       '@notrecode/comments':
         specifier: workspace:*
         version: link:../../comments
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:../../config
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
@@ -7233,6 +7236,9 @@ importers:
       '@notrecode/members':
         specifier: workspace:*
         version: link:..
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../../models
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime

@@ -43,6 +43,7 @@ const changeWords = (operation: string): string => {
 import { type ApprovalPolicy, MembersFailure, type Right, type Visibility } from './contracts.ts'
 import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 import type { MembersStore } from './store.ts'
+import { makeThreadChanges } from './thread-changes.ts'
 import { WatchResumes, watchResumesOf } from './watch-resume.ts'
 
 /** Published after every membership or sharing change, so guards in every process re-read and live subscriptions re-check. */
@@ -1544,6 +1545,7 @@ export const makeAccess = (options: AccessOptions) => {
       }),
     ),
     whenLoaded(contribute(approvalsTakeBack).admit({ name: 'admit-approvals-take-back', guard: takesBack })),
+    ...makeThreadChanges({ current, exempt, administers, decide, factsOf, threadOfRun, subjectOf, asLookup }),
     whenLoaded(
       contribute(threadsWatch).around({
         name: 'filter-threads-watch',

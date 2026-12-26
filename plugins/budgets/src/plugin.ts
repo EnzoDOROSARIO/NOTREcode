@@ -1,5 +1,6 @@
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ApprovedChanges } from '@notrecode/runtime-contracts/approved-changes'
@@ -132,7 +133,9 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
           const who = `${invocation.participant.kind} ${invocation.participant.id}`
           if (!BudgetRaise.byProgram(invocation)) return Verdict.deny(`only a person can change a budget; ${who} is not one`)
           yield* engine.invalidateDefinitions
-          const entry = (yield* engine.entries).find(({ budget }) => budget.id === input.budget.id)
+          // Read as the caller: a budget it does not see is answered like one that is not there.
+          const kernel = yield* Kernel
+          const entry = (yield* kernel.invoke(budgetsList, {})).find(({ budget }) => budget.id === input.budget.id)
           const refused = BudgetRaise.refusal({ entry, next: input.budget, resume: input.resume, ceilings: options.askUpTo ?? {} })
           if (entry === undefined || refused !== undefined) return Verdict.deny(refused ?? 'only a person can create a budget')
           // Read again when a yes is used, so an account that got spend credit meanwhile stops the raise.

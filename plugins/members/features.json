@@ -142,7 +142,7 @@
     {
       "id": "roles-and-threads",
       "title": "Who reads, sends, steers and approves in a thread",
-      "summary": "A role decides each operation: a viewer reads a shared thread but cannot send to it, a member works in shared threads and unshares only the threads it created, and an agent acting for a viewer has the viewer's rights and never more. A non-member gets a refused watch and empty lists, and a thread made private disappears from other members' live lists.",
+      "summary": "A role decides each operation: a viewer reads a shared thread but cannot send to it, a member works in shared threads and unshares only the threads it created, and an agent acting for a viewer has the viewer's rights and never more. A non-member gets a refused watch and empty lists, and a thread made private disappears from other members' live lists. Changing a thread's agent or budget needs the right to steer that thread; a default, a saved agent or a budget beyond one thread needs an owner or admin.",
       "surfaces": ["cli", "agent", "mcp", "server"],
       "operations": ["members.list", "members.add", "members.update", "members.remove", "members.me", "threads.access", "threads.share", "threads.unshare"],
       "proof": [
@@ -194,6 +194,21 @@
         {
           "kind": "cli",
           "recording": "plugins/members/artifacts/members-session.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-changes.test.ts",
+          "test": "needs the right to steer that thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-changes.test.ts",
+          "test": "needs an admin when it holds beyond one thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-changes.test.ts",
+          "test": "shows a thread’s agent and budgets to whoever reads the thread, and no sum over others"
         }
       ]
     },
