@@ -871,3 +871,7 @@ From ask 30mcfkkc. Reasons: [plans/31-deferred.md](../31-deferred.md#files-hande
 - [x] “for popover we should use the triangle thing” and “idk what that 1 is for” (26 Dec 10:20). Proof: `context-strip-hover.system.test.ts` red on the old code (run 7d2d3624a1866af6), green on the new (278a453674e3b5c4). ^tr9ng7ex
 - [x] “if there are other places where this could be applied go ahead + generalize this pattern i guess” (26 Dec, ask zzp1z8n4). A real diagonal move was tried on the hover cards, submenus and rows the test page shows: the card of `@` references and the preview of image links lost it and now use `SafeTriangle`; submenus, the model picker, thread rows, revision chips, status bar cards, the automations card and annotation marks kept it. Proof: `hover-card-aim.system.test.ts`, red on the old code. ^hv8card3
 - [ ] Safe triangle gaps in `@effect/ui-kit`, found beside tr9ng7ex: `Popover` with `openOnHover` has only a close delay, and a `PreviewCard` with several triggers switches at once when another one is crossed. Waits for a surface that shows it to a person; starts again with an upstream report or an exported safe area. ^kt4safe7
+
+## Left by the column edge repair (2026-12-26, message 46a988f2)
+
+- [ ] `apps/web/test/chrome-steady.system.test.ts` waits 45 s for a rail item's "Threads" tooltip that never shows, on main's sources too (fleet run `bc992406f445c692`); say first whether the page or the test is wrong. It waits because it was found beside the column edge repair; an owner named by the orchestrator starts it. ^c7hr9mst

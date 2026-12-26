@@ -2653,7 +2653,8 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
           min: narrowestColumn,
           max: widestColumn,
           scope: '[data-thread-panel]',
-          track: null,
+          // The box the messages are centred in: without the Context column and the turn rail's gutter.
+          track: '[data-part="thread-scroll"]',
           anchor: 'centre',
           label: 'Message column width',
           tip: 'Drag to resize the message column; double-click to reset',
