@@ -121,9 +121,11 @@ describe('Pull request panel', () => {
         ]),
         // `multiple`: two Pull request panels are two threads' views, which the last scene below proves. The History
         // panel (`vcs-history.effect.test.ts`) is the plugin's second kind, and the Workspaces board (two panels
-        // keep their own filter and folds, `workspaces-ui.effect.test.ts`) its third.
+        // keep their own filter and folds, `workspaces-ui.effect.test.ts`) its third. The page of all pull requests comes
+        // right after the panel of one.
         [
           ['pull-request', 'Pull request', true, 'Island', '@notrecode/workspace/ui/pull-request'],
+          ['pull-requests', 'Pull requests', true, 'Island', '@notrecode/workspace/ui/pull-requests'],
           ['vcs-history', 'VCS', true, 'Island', '@notrecode/workspace/ui/vcs-history'],
           ['workspaces', 'Workspaces', true, 'Island', '@notrecode/workspace/ui/workspaces'],
         ],
