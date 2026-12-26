@@ -19,6 +19,7 @@ describe('the agent loop timeline scenes', () => {
       'agent-loop-question-card-loading',
       'agent-loop-question-card-phone',
       'agent-loop-question-card-populated',
+      'agent-loop-subagent-question-populated',
     ])
   })
 
@@ -30,6 +31,7 @@ describe('the agent loop timeline scenes', () => {
       Object.entries({
         'agent.onlyReads': Schema.decodeUnknownSync(agentOnlyReads.output),
         'messages.list': Schema.decodeUnknownSync(messagesList.output),
+        'questions.get': Schema.decodeUnknownSync(Question),
         'questions.batch': Schema.decodeUnknownSync(Schema.Array(Question)),
         'turns.summary': Schema.decodeUnknownSync(turnsSummary.output),
         'turns.timing': Schema.decodeUnknownSync(turnsTiming.output),

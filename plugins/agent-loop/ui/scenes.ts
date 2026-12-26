@@ -2,13 +2,15 @@ import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { OnlyReadsReport } from '../src/only-reads-contracts.ts'
 import { type GivenAnswer, QuestionAnswers } from '../src/question-answers.ts'
 import type { Question } from '../src/question-contracts.ts'
+import { SubagentQuestions } from '../src/subagent-question.ts'
 import type { ToolTiming, TurnSummary } from '../src/turn-summary-contracts.ts'
 
 /**
  * The agent loop's timeline islands: the question card under a `questions.ask` row (`src/ui/question-card.ts`) still
  * reading, refused, waiting with choice previews and a proposed reply, and answered; the line under a finished turn
  * (`src/ui/turn-footer.ts`) and the timing beside a tool row (`src/ui/tool-meta.ts`), on a desktop and on a phone; and
- * the message of answers sent together, which the record (`src/ui/answers-record.ts`) draws; and the notice of a thread
+ * the message of answers sent together, which the record (`src/ui/answers-record.ts`) draws; what a subagent asks the
+ * agent of the thread (`src/ui/subagent-question.ts`); and the notice of a thread
  * that only reads while a subagent of it can still change files (`src/ui/only-reads.ts`).
  */
 
@@ -97,6 +99,46 @@ const answers = {
   },
 }
 
+/** What a subagent asked the agent of this thread, still held by it. */
+const fromSubagent: Question = {
+  ...base,
+  id: 'q-9',
+  askedBy: 'mcp:codex-mcp-client',
+  threadId: 't-2',
+  threadTitle: 'Try the new form',
+  heldBy: { threadId: 't-1', until: at + 300_000 },
+}
+const subagentAsks = SubagentQuestions.of([fromSubagent])
+
+/** The thread's page holding it as it is stored, and the question the card reads for its state. */
+const subagentQuestion = [
+  {
+    operation: 'messages.list',
+    reply: {
+      ok: true as const,
+      output: {
+        messages: [
+          {
+            id: 'm-44',
+            thread: 't-1',
+            seq: 8,
+            parts: [
+              { _tag: 'Extension', kind: SubagentQuestions.partKind, data: subagentAsks },
+              { _tag: 'Text', text: SubagentQuestions.text(subagentAsks, 300) },
+            ],
+            author: { id: 'mcp:codex-mcp-client', kind: 'mcp', installation: null },
+            onBehalfOf: null,
+            correlationId: 'turn-8',
+            at: at + 60_000,
+          },
+        ],
+        next: null,
+      },
+    },
+  },
+  { operation: 'questions.get', reply: { ok: true as const, output: fromSubagent } },
+]
+
 /** The thread was set to only read while a subagent, in a thread below it, was in the middle of a turn that may write. */
 const stillWriting: OnlyReadsReport = {
   threadId: 't-1',
@@ -143,6 +185,13 @@ export default defineScenes({
       state: 'populated',
       viewport: 'desktop',
       fixtures: [answers],
+    },
+    {
+      id: 'agent-loop-subagent-question-populated',
+      label: 'A subagent asks the agent of this thread, which has not answered yet',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: subagentQuestion,
     },
     {
       id: 'agent-loop-only-reads-pending',

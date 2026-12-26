@@ -689,6 +689,20 @@ describe.concurrent('a question climbs the delegation chain one agent at a time'
         assert.strictEqual(stored.relayThreadId, top.id)
         const [first] = yield* eventually(Ref.get(wakes), seen => seen.length === 1)
         assert.strictEqual(first?.threadId, middle.id)
+        // The facts travel beside the text, so a screen reads no prose; the agent reads the same text as before.
+        const facts = {
+          threadId: leaf.id,
+          threadTitle: 'Write the notes',
+          questions: [{ id: asked.questionId, question: 'Mention the breaking change?', options: [{ label: 'Yes', recommended: true }, { label: 'No' }] }],
+        }
+        const factsIn = (wake: { readonly parts?: ReadonlyArray<MessagePart>; readonly from?: Participant } | undefined) =>
+          (wake?.parts ?? []).flatMap(part => (part._tag === 'Extension' && part.kind === 'agent-loop.subagent-question' ? [part.data] : []))
+        assert.deepStrictEqual(factsIn(first), [facts])
+        assert.isTrue(
+          first?.text.startsWith(
+            `[subagent question] Your subagent in “Write the notes” (thread ${leaf.id}) asks:\n- ${asked.questionId}: Mention the breaking change?\n    - Yes (recommended)\n    - No\nAnswer each one you can`,
+          ),
+        )
 
         const climbed = yield* kernel
           .invoke(questionsEscalate, { id: asked.questionId, reason: 'release notes are the lead’s call' })
@@ -697,6 +711,7 @@ describe.concurrent('a question climbs the delegation chain one agent at a time'
         const [, second] = yield* eventually(Ref.get(wakes), seen => seen.length === 2)
         assert.strictEqual(second?.threadId, top.id)
         assert.include(second?.text ?? '', 'passed up: release notes are the lead’s call')
+        assert.deepStrictEqual(factsIn(second), [{ ...facts, passedUp: { reason: 'release notes are the lead’s call' } }])
         assert.deepStrictEqual(yield* questionRows(kernel), [], 'the person is not asked while an agent above holds it')
         const skipped = yield* kernel
           .invoke(questionsAnswerSubagent, { id: asked.questionId, selected: ['No'] })

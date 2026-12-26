@@ -36,6 +36,7 @@ const threadSlots: ReadonlyArray<string> = [
   'timeline.message.meta',
   'timeline.part:agent-loop.answers',
   'timeline.part:agent-loop.context-injection',
+  'timeline.part:agent-loop.subagent-question',
   'timeline.part:delegation.results',
   'timeline.part:trigger.fire',
   'timeline.rail.meta',

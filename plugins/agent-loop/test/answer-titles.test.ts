@@ -10,6 +10,7 @@ import { messagesSend, threadsCreate, threadsTurns } from '@notrecode/threads/co
 import { Effect } from 'effect'
 import { answerTitles } from '../src/answer-titles.ts'
 import { type GivenAnswer, QuestionAnswers } from '../src/question-answers.ts'
+import { SubagentQuestions } from '../src/subagent-question.ts'
 
 /** The Messages list and the turn rail name a message by its turn's label: for answers, never the ids an agent reads. */
 
@@ -41,6 +42,7 @@ describe('the turn an answers message opens', () => {
       const { id: thread } = yield* kernel.invoke(threadsCreate, { title: 'Release' }).pipe(withInvocation(alice))
       const several = [given({ custom: 'already in prod' }), given({ question: 'At night?', selected: [] })]
       const long = [given({}), given({ question: `Should ${'the very long name of the thing '.repeat(4)}stay?`, selected: ['Yes'] })]
+      const asked = { threadId: 't-docs', threadTitle: 'Write the docs', questions: [{ id, question: 'Which tone?', options: [{ label: 'Formal' }] }] } as const
       const sent = [
         record([given({})]),
         record(several),
@@ -49,6 +51,8 @@ describe('the turn an answers message opens', () => {
         record(long),
         [text(`[answer] Question ${id} (“ is how it starts`)],
         [text('3 answers, sent together: nice')],
+        [{ _tag: 'Extension' as const, kind: SubagentQuestions.partKind, data: asked }, text(SubagentQuestions.text(asked, 240))],
+        [text(SubagentQuestions.text(asked, 240))],
       ]
       yield* Effect.forEach(sent, parts => kernel.invoke(messagesSend, { thread, parts }).pipe(withInvocation(alice)), { discard: true })
       const labels = kernel.invoke(threadsTurns, { thread }).pipe(Effect.map(page => page.turns.map(turn => turn.label)))
@@ -60,7 +64,12 @@ describe('the turn an answers message opens', () => {
       ])
       assert.match(read[3] ?? '', /^Which database\? → Postgres · Should the very long .*…$/u)
       assert.strictEqual(read[3]?.length, 120)
-      assert.deepStrictEqual(read.slice(4), [`[answer] Question ${id} (“ is how it starts`, '3 answers, sent together: nice'])
+      assert.deepStrictEqual(read.slice(4), [
+        `[answer] Question ${id} (“ is how it starts`,
+        '3 answers, sent together: nice',
+        'Write the docs asks: · Which tone? · - Formal',
+        'Write the docs asks: · Which tone? · - Formal',
+      ])
       const asAgent = yield* labels.pipe(withInvocation(agent('agent:coder', { onBehalfOf: alice.participant, scope: { thread }, correlationId: 'read' })))
       assert.deepStrictEqual(asAgent, read)
     }).pipe(Effect.provide(temporaryDatabase('answer-titles.db')), Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -1,6 +1,7 @@
 import type { Message } from '@notrecode/threads/contracts'
 import { ContextReminder } from './context-reminder.ts'
 import { QuestionAnswers } from './question-answers.ts'
+import { SubagentQuestions } from './subagent-question.ts'
 
 /**
  * How a terminal reads the messages the loop writes for its agent: the terminal UI's transcript and the history a resumed
@@ -12,4 +13,7 @@ export class TerminalMessages {
 
   /** Each question and what was answered, one line each, undefined when the message holds no answers. */
   static readonly answers = (parts: Message['parts']): string | undefined => QuestionAnswers.linesFor(parts)
+
+  /** Who asks, each question and its choices, undefined when the message is no question of a subagent. */
+  static readonly subagentQuestion = (parts: Message['parts']): string | undefined => SubagentQuestions.linesFor(parts)
 }

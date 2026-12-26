@@ -1,0 +1,9 @@
+$ notre repl --resume <id>  # then: '/exit'
+[thread <id>: Release plan]
+human: Close a tab asks:
+Which shortcut closes a tab?
+- Cmd+W (recommended)
+- Alt+W
+Does Shift bring it back?
+NOTREcode REPL · thread <id> · /help for commands · Ctrl-D to leave
+notre <id8> › bye — continue with `notre repl --resume <id>` or `notre -c -p "<prompt>"`.

@@ -2,6 +2,7 @@ import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { QuestionAnswers } from './question-answers.ts'
+import { SubagentQuestions } from './subagent-question.ts'
 
 /**
  * The Questions panel (`plugins/agent-loop/README.md`): every question of a thread, or the
@@ -248,6 +249,20 @@ export const answersRecordItem = {
   group: true,
   fromText: QuestionAnswers.oldText,
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/answers-record' },
+} satisfies UiContribution
+
+/**
+ * What a subagent asks the agent of this thread, as a card in place of the text that agent reads; the ones sent before
+ * the questions had a part of their own are known by their text.
+ */
+export const subagentQuestionItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: `timeline.part:${SubagentQuestions.partKind}`,
+  id: 'questions.subagent',
+  title: 'Subagent question',
+  fromText: SubagentQuestions.oldText,
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/subagent-question' },
 } satisfies UiContribution
 
 /**

@@ -385,6 +385,58 @@
       ]
     },
     {
+      "id": "subagent-question",
+      "title": "What a subagent asks its parent, as a card in the thread",
+      "summary": "The message that wakes a parent agent with a subagent's questions draws as a card like a mail's: who asks, with a chip that opens that thread, each question with its choices, and where it stands (waiting, passed up, answered with the answer, skipped, withdrawn, timed out, or that it could not be read), followed while it is open. The text the agent reads, with its ids and instructions, is folded away. Older messages are read from their text. The card only tells: it has no way to answer.",
+      "surfaces": ["web", "tui", "cli"],
+      "operations": [],
+      "evidence": {
+        "web": {
+          "scenes": ["agent-loop-subagent-question-populated"],
+          "screenshots": [
+            "plugins/agent-loop/artifacts/subagent-question/desktop-waiting.webp",
+            "plugins/agent-loop/artifacts/subagent-question/phone-waiting.webp"
+          ],
+          "recordings": []
+        },
+        "tui": {
+          "scenes": ["agent-loop-subagent-question-populated"],
+          "screenshots": [
+            "plugins/agent-loop/test/__screens__/timeline-subagent-question-80x24.txt",
+            "plugins/agent-loop/test/__screens__/timeline-subagent-question-120x40.txt"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/agent-loop/artifacts/subagent-question-resume.txt"]
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/subagent-question.effect.test.ts",
+          "test": "follows an open question until it is answered, then says the answer and reads no more"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/subagent-question.effect.test.ts",
+          "test": "a question that cannot be read says so, never that it waits, and what was read stays when a later read fails"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/subagent-question.effect.test.ts",
+          "test": "a terminal reads who asks, each question and its choices, with no id and no instruction"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-loop/test/subagent-question.system.test.ts",
+          "test": "draws who asks, the choices and the state, at both widths, and follows the answer"
+        }
+      ]
+    },
+    {
       "id": "questions-gather-and-route",
       "title": "Questions waiting together, a subagent's question to its parent agent first, and a recommended default",
       "summary": "Every question waiting on the person in one thread is one inbox row and one form in the order they were asked, the thread's own and those its subagents passed up (questions.pending, followed live through questions.watch). A subagent's question goes to the agent that delegated its thread first, woken with it in its own thread: it answers from its context (questions.answerSubagent) or passes it up (questions.escalate), and after its window the person is asked, the form naming the subagent thread it came from. An option marked recommended shows its mark and is applied as the answer when the question times out. Answers sent together, from one ask or several, reach each asking thread as one message and start one turn; a refused one waits again alone. Question text and option descriptions are Markdown, and a closed html preview fence draws in the sandboxed frame artifacts use.",

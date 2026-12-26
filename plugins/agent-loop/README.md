@@ -200,6 +200,11 @@ implemented it, which is the part notrecode adds; it also answers in place from 
    `timeline.part:agent-loop.answers`): the question in a short line, the answer under it at any width, the person's own words, and a word when
    it was skipped, late or applied on its own. A message from before the part existed is read from its text
    (`QuestionAnswers.fromText`), and drawn as it is when it cannot be read. The terminals print one line per answer.
+6. **What a subagent asks its parent.** The message that wakes the parent agent draws as a card like a mail's
+   (`src/ui/subagent-question.ts`, the slot `timeline.part:agent-loop.subagent-question`): who asks, with a chip that opens
+   that thread, each question with its choices, and where it stands, read from `questions.get` and followed while it is open. The text the
+   agent reads, ids and instructions included, is folded away. The facts are data on the message (`SubagentQuestions`); a message from
+   before that is read from its text. The card has no way to answer. The terminals print who asks, the question and its choices.
 
 ### Turn summary and tool timing (`turns.*`)
 

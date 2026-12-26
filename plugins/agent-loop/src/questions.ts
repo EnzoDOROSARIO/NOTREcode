@@ -25,6 +25,7 @@ import {
   askUserQuestionView,
   questionsCard,
   answersRecordItem,
+  subagentQuestionItem,
   questionBand,
   questionDockItem,
   questionStatusItem,
@@ -67,6 +68,7 @@ import {
   type WorkLink,
 } from './question-contracts.ts'
 import { QuestionAnswers } from './question-answers.ts'
+import { SubagentQuestions } from './subagent-question.ts'
 import { questionBoardOf, questionRowOf } from './question-board.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -1091,26 +1093,21 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const held = first?.heldBy
       if (first === undefined || held === undefined) return false
       const kernel = yield* Kernel
-      const from = first.threadTitle === undefined ? `thread ${first.threadId ?? '?'}` : `“${first.threadTitle}” (thread ${first.threadId ?? '?'})`
-      const passed = first.escalation
-      const text = [
-        passed === undefined
-          ? `[subagent question] Your subagent in ${from} asks:`
-          : `[subagent question] A subagent below yours, in ${from}, asks (passed up${passed.reason === null ? '' : `: ${passed.reason}`}):`,
-        ...questions.flatMap(question => [
-          `- ${question.id}: ${question.question}`,
-          ...question.options.map(
-            option =>
-              `    - ${option.label}${option.recommended === true ? ' (recommended)' : ''}${option.description === undefined ? '' : `: ${option.description}`}`,
-          ),
-        ]),
-        `Answer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them one level up with questions.escalate (id, reason): to the agent that delegated your thread, or to the user when none did. Without either, they go up in ${Math.max(0, Math.round((held.until - (yield* Clock.currentTimeMillis)) / 1_000))} s.`,
-      ].join('\n')
+      const asked = SubagentQuestions.of([first, ...questions.slice(1)])
+      const text = SubagentQuestions.text(asked, Math.max(0, Math.round((held.until - (yield* Clock.currentTimeMillis)) / 1_000)))
       const last = yield* LastTurn.of(held.threadId)
       const invocation = yield* CurrentInvocation
       const sender: Participant = { id: `question:${invocation.participant.id}`, kind: 'automation', onBehalfOf: invocation.participant }
       yield* kernel
-        .invoke(agentRun, { ...nextTurnOf(held.threadId, Option.getOrUndefined(last)), message: { parts: [{ _tag: 'Text', text }] } })
+        .invoke(agentRun, {
+          ...nextTurnOf(held.threadId, Option.getOrUndefined(last)),
+          message: {
+            parts: [
+              { _tag: 'Extension', kind: SubagentQuestions.partKind, data: asked },
+              { _tag: 'Text', text },
+            ],
+          },
+        })
         .pipe(withInvocation({ ...invocation, participant: sender }))
 
       return true
@@ -2517,6 +2514,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         questionStatusItem,
         questionBand,
         answersRecordItem,
+        subagentQuestionItem,
       ],
     }),
     whenLoaded(exposures),

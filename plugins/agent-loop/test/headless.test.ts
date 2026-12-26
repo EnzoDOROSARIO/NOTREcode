@@ -147,6 +147,7 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'questions',
         // The answers a person gave, drawn as one record.
         'questions.answers',
+        'questions.subagent',
         // The live work line and the running tool's row.
         'agent-loop.live-work',
         'agent-loop.running-tool',

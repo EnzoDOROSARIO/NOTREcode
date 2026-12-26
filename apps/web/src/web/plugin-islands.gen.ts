@@ -9,6 +9,7 @@ export const pluginIslands = {
   '@notrecode/agent-loop/ui/question-status': () => import('@notrecode/agent-loop/ui/question-status'),
   '@notrecode/agent-loop/ui/questions': () => import('@notrecode/agent-loop/ui/questions'),
   '@notrecode/agent-loop/ui/running-tool': () => import('@notrecode/agent-loop/ui/running-tool'),
+  '@notrecode/agent-loop/ui/subagent-question': () => import('@notrecode/agent-loop/ui/subagent-question'),
   '@notrecode/agent-loop/ui/tool-meta': () => import('@notrecode/agent-loop/ui/tool-meta'),
   '@notrecode/agent-loop/ui/turn-footer': () => import('@notrecode/agent-loop/ui/turn-footer'),
   '@notrecode/agent-mail/ui/mail-card': () => import('@notrecode/agent-mail/ui/mail-card'),

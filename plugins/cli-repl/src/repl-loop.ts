@@ -364,7 +364,10 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
               yield* out.status(reminder)
               continue
             }
-            const text = TerminalMessages.answers(message.parts) ?? message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+            const text =
+              TerminalMessages.answers(message.parts) ??
+              TerminalMessages.subagentQuestion(message.parts) ??
+              message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
             if (text.length > 0) yield* out.line(`${message.author.kind}: ${text}`)
           }
         })

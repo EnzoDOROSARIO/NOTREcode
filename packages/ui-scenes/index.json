@@ -570,6 +570,105 @@
         ]
       },
       {
+        "id": "agent-loop-subagent-question-populated",
+        "label": "A subagent asks the agent of this thread, which has not answered yet",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "messages.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "messages": [
+                  {
+                    "id": "m-44",
+                    "thread": "t-1",
+                    "seq": 8,
+                    "parts": [
+                      {
+                        "_tag": "Extension",
+                        "kind": "agent-loop.subagent-question",
+                        "data": {
+                          "threadId": "t-2",
+                          "threadTitle": "Try the new form",
+                          "questions": [
+                            {
+                              "id": "q-9",
+                              "question": "Ship the composer behind a flag today, or wait for the review?",
+                              "options": [
+                                {
+                                  "label": "Ship behind a flag",
+                                  "description": "off for everyone until the review lands"
+                                },
+                                {
+                                  "label": "Wait for the review",
+                                  "description": "about two days"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "_tag": "Text",
+                        "text": "[subagent question] Your subagent in “Try the new form” (thread t-2) asks:\n- q-9: Ship the composer behind a flag today, or wait for the review?\n    - Ship behind a flag: off for everyone until the review lands\n    - Wait for the review: about two days\nAnswer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them one level up with questions.escalate (id, reason): to the agent that delegated your thread, or to the user when none did. Without either, they go up in 300 s."
+                      }
+                    ],
+                    "author": {
+                      "id": "mcp:codex-mcp-client",
+                      "kind": "mcp",
+                      "installation": null
+                    },
+                    "onBehalfOf": null,
+                    "correlationId": "turn-8",
+                    "at": 1796490060000
+                  }
+                ],
+                "next": null
+              }
+            }
+          },
+          {
+            "operation": "questions.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "q-9",
+                "askedBy": "mcp:codex-mcp-client",
+                "recipient": "person:alice",
+                "threadId": "t-2",
+                "question": "Ship the composer behind a flag today, or wait for the review?",
+                "options": [
+                  {
+                    "label": "Ship behind a flag",
+                    "description": "off for everyone until the review lands",
+                    "preview": "<p>Settings → Labs → New composer</p>"
+                  },
+                  {
+                    "label": "Wait for the review",
+                    "description": "about two days"
+                  }
+                ],
+                "multiSelect": false,
+                "allowCustom": true,
+                "preview": null,
+                "status": "open",
+                "answer": null,
+                "links": [],
+                "createdAt": 1796490000000,
+                "expiresAt": 1796491800000,
+                "threadTitle": "Try the new form",
+                "heldBy": {
+                  "threadId": "t-1",
+                  "until": 1796490300000
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "agent-loop-only-reads-pending",
         "label": "A thread that only reads, with a subagent that can still change files",
         "state": "populated",

@@ -161,6 +161,12 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
     receipt = undefined
   }
   for (const message of input.messages) {
+    // What a subagent asks this thread's agent reads the same whoever posted it.
+    const asked = TerminalMessages.subagentQuestion(message.parts)
+    if (asked !== undefined) {
+      items.push({ _tag: 'Prose', key: message.id, author: nameOf(message.author.id, input.names), text: asked, live: false })
+      continue
+    }
     if (message.author.kind === 'human') {
       settle()
       const text = TerminalMessages.answers(message.parts) ?? message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
