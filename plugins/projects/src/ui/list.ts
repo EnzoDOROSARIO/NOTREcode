@@ -1,6 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { Refusal } from '@notrecode/web-plugin/refusal'
 import { ProjectMark } from '@notrecode/threads/project-mark'
 import { ProjectPicker } from '@notrecode/threads/project-picker'
@@ -198,21 +199,12 @@ export const projectsListView = <M>(h: Html.H<M>, input: ProjectsListViewInput<M
       ? model.problem !== null
         ? Refusal.view(h, model.problem).attr('data-projects-problem', '')
         : !model.projectsLoaded
-          ? h.div.class(styles.empty).attr('data-projects-reading', 'projects').children(h.p.class(styles.emptyText).children('Reading projects…'))
-          : h.div
-              .class(styles.empty)
-              .attr('data-empty', 'projects')
-              .children(
-                h.p.class(styles.emptyTitle).children('No projects yet'),
-                h.p.class(styles.emptyText).children('Add a project folder to start a thread in it.'),
-                h.button
-                  .attr('type', 'button')
-                  .attr('data-projects-add', '')
-                  .attr('data-projects-panel-add', '')
-                  .class(styles.newThreadButton)
-                  .on('click', input.onOpenPicker())
-                  .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'Add project'),
-              )
+          ? h.p.class(styles.emptyLine).attr('data-projects-reading', 'projects').children('Reading projects…')
+          : PanelParts.empty(h, {
+              title: 'No projects yet',
+              text: 'Add a project folder to start a thread in it.',
+              action: { label: 'Add project', onPress: input.onOpenPicker() },
+            }).attr('data-empty', 'projects')
       : h.div
           .class(styles.list)
           .attr('role', 'list')

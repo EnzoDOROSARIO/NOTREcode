@@ -474,7 +474,7 @@ describe('the Projects panel', () => {
       const empty = yield* opened({ project: '' })
       empty.subscription(projectsListKey(0), ProjectsMessage.LoadedProjects({ projects: [], now }))
       empty.expect(Locator.attr('data-empty', 'projects')).toHaveText(/No projects yet/u)
-      empty.expect(Locator.attr('data-projects-add')).toExist()
+      empty.expect(Locator.attr('data-empty', 'projects')).toHaveText(/Add project$/u)
 
       const s = yield* opened({ project: '' })
       const projects = [project('/projects/potager')]
