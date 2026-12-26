@@ -5,6 +5,7 @@ import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSe
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
+  agentExternalModelAllowed,
   agentExternalPlanCheck,
   agentExternalRateLimits,
   agentExternalRoom,
@@ -88,8 +89,9 @@ import {
   guardHookOperations,
 } from './panel-contracts.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
+import { writeClaudeAvailableModels } from './claude-settings.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
-import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withExtraModels } from './cli-catalog.ts'
+import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withAllowedModels } from './cli-catalog.ts'
 import { maintainedAliases, maintainedEffortsOf, maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
 import { shareWorkingChanges, workingNow } from './working.ts'
@@ -228,6 +230,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       agentExternalCli,
       agentExternalSessionCarry,
       agentExternalModels,
+      agentExternalModelAllowed,
       agentExternalRateLimits,
       agentExternalPlanCheck,
       agentExternalRoom,
@@ -434,10 +437,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ),
       )
 
-      /** Before a local Claude turn, the profile trusts the folders the person trusts in their own Claude. */
+      /**
+       * Before a local Claude turn: the profile trusts the folders the person trusts in their own Claude, and its settings
+       * carry the models this installation allows, so the CLI's own `/fast` cannot switch the session onto another one.
+       */
       const prepareLease = (account: Account, host: string) =>
         account.kind === 'claude' && host === localHost && account.profileDir !== null
-          ? carryClaudeTrust(account.profileDir).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
+          ? carryClaudeTrust(account.profileDir).pipe(
+              Effect.andThen(writeClaudeAvailableModels(account.profileDir, cliOf('claude').only)),
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+            )
           : Effect.void
 
       /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
@@ -645,6 +655,15 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               const alternative = kind === 'codex' && resetAt !== null ? yield* healthyAlternative({ agents, list: accounts.list({}), refused: kind }) : null
               return yield* strictRefusal(agent, kind, skipped, resetAt, elsewhere, alternative ?? signInHint)
             })
+          // `cli.<kind>.only` bounds a strict turn exactly as it bounds a plain one: a model the allow-list leaves out takes
+          // no account, however fresh a reading is. Asked here, before any lease, so the routing is the first guard and the
+          // runtime's own model check is the second.
+          const { only } = cliOf(kind)
+          if (input.model !== null && only.length > 0 && !only.includes(input.model)) {
+            const reason = `${input.model} is not one of the models ai-accounts.cli.${kind}.only allows (${only.join(', ')})`
+            const local = yield* store.list({ kind, host: localHost })
+            return yield* refuse(local.length === 0 ? [{ account: kind, reason }] : local.map(stored => ({ account: stored.account.id, reason })), null)
+          }
           // A folded id (accounts.mergeHomes) still names its account: the turn leases the account its CLI home is.
           const asked = input.requiredAccount
           const required = asked === undefined ? undefined : Option.match(yield* store.get(asked), { onNone: () => asked, onSome: found => found.account.id })
@@ -716,8 +735,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
            * from an earlier `agents.list { includeModels: true }`, never a read here. A profile nobody has read stays
            * eligible, so an unread account is never silently dropped for a model nobody checked.
            */
-          const unlisted =
-            input.model === undefined || cliOf(kind).extraModels.includes(input.model)
+          const { extraModels, only } = cliOf(kind)
+          // `cli.<kind>.only` is an allow-list of what this kind may run at all: a model it leaves out lands on no
+          // profile, however fresh a read is, so a turn can never run one the installation did not bless.
+          const outsideAllowList = input.model !== undefined && only.length > 0 && !only.includes(input.model)
+          const unlisted = outsideAllowList
+            ? configured.map(stored => stored.account.id)
+            : input.model === undefined || extraModels.includes(input.model)
               ? []
               : Object.entries(yield* Ref.get(catalogs))
                   // Only a reading the CLI itself answered can drop a profile: a declared list (`cli.<kind>.models`, or
@@ -999,6 +1023,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           configured: override?.models ?? maintainedModelIds[kind],
           configuredAliases: kind === 'claude' ? maintainedAliases.claude : {},
           extraModels: override?.extraModels ?? [],
+          // The allow-list, if the person set one: what this kind's profiles may offer and run, whatever a read answers.
+          only: override?.only ?? [],
         }
       }
       const isCliKind = (kind: AccountKind): kind is CliKind => kind !== 'api'
@@ -1010,10 +1036,12 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         const kind = account.kind
         if (!isCliKind(kind) || account.profileDir === null || account.host !== localHost)
           return Effect.succeed({ ids: [], state: 'unavailable', detail: 'this account has no local CLI profile to read a catalog from' })
-        // The installation's additions follow whatever answered, and are never recorded as what the CLI listed.
-        return Effect.map(profileCatalogOf({ account, kind, profileDir: account.profileDir, read }), reading =>
-          withExtraModels({ reading, extraModels: cliOf(kind).extraModels, kind }),
-        )
+        // The installation's additions follow whatever answered, and are never recorded as what the CLI listed. The
+        // allow-list cuts the result last, so neither the read nor those additions can offer an id it leaves out.
+        return Effect.map(profileCatalogOf({ account, kind, profileDir: account.profileDir, read }), reading => {
+          const { extraModels, only } = cliOf(kind)
+          return withAllowedModels({ reading, extraModels, only, kind })
+        })
       }
       const profileCatalogOf = (input: {
         readonly account: Account
@@ -1280,6 +1308,22 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 ),
               ),
             ),
+        }),
+        // A CLI may move a session to a model of its own accord (Claude Code's fast mode switches a model that takes no
+        // fast mode to one that does): the runtime asks this before it adopts what the CLI reported.
+        contribute(agentExternalModelAllowed).impl({
+          name: `model-allowed-${agent}`,
+          match: { keys: [agent] },
+          run: input => {
+            const { only } = cliOf(kind)
+            if (only.length === 0 || only.includes(input.model)) return Effect.succeed({ allowed: true, message: '' })
+            const where = input.account === null ? `on ${kind} CLI sessions` : `on the ${kind} account ${input.account}`
+
+            return Effect.succeed({
+              allowed: false,
+              message: `${input.model} is not one of the models this installation allows ${where} (ai-accounts.cli.${kind}.only holds ${only.join(', ')}).`,
+            })
+          },
         }),
         contribute(agentExternalRoom).impl({
           name: `room-${agent}`,

@@ -146,6 +146,7 @@ export const builtinContributors: Contributors = {
   "agent.delegate": ["mcp","members","self-improve"],
   "agent.events": ["members"],
   "agent.external.accountFailed": null,
+  "agent.external.modelAllowed": null,
   "agent.external.planCheck": null,
   "agent.external.rateLimits": null,
   "agent.external.room": null,

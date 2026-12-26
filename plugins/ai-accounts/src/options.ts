@@ -16,6 +16,13 @@ const CliOverride = Schema.Struct({
    * `configured`, and a turn that names one is never kept off a profile whose read did not list it.
    */
   extraModels: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /**
+   * The only model ids this CLI's profiles may offer, and the only ones a turn may run: an allow-list, so a model the
+   * CLI lists later (an older release kept under "more", a new one) stays off until it is named here. Unset leaves every
+   * id the read answers. Also the ids written into a Claude Code profile's `availableModels`, so its own `/fast` cannot
+   * switch a session onto a model outside the list.
+   */
+  only: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
 })
 const Millis = Schema.Int.check(Schema.isGreaterThan(0))
 const isZone = Schema.makeFilter<string>(zone =>

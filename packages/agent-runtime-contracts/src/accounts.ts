@@ -152,6 +152,32 @@ export const agentExternalPlanCheck = defineOperation({
 })
 
 /**
+ * Asked when a turn's CLI reports the model it answers on: may this installation's account run that model? A CLI may move
+ * a session to a model of its own accord (Claude Code's fast mode switches a model that takes no fast mode to one that
+ * does), and the runtime must not adopt a model the installation does not allow, nor report it as something a person
+ * picked. Answers from configuration only, starts no process and spends no tokens.
+ */
+export const agentExternalModelAllowed = defineOperation({
+  id: 'agent.external.modelAllowed',
+  kind: 'query',
+  description:
+    'Answers whether the model an external agent CLI reports for a turn is one this installation allows its account to run (ai-accounts.cli.<kind>.only); allowed when nobody restricts the kind. Reads configuration only, starts no process and spends no tokens.',
+  seam: true,
+  input: Schema.Struct({
+    agent: Schema.String,
+    /** The account the turn runs as; null when it runs on the CLI's own login, which no account list restricts. */
+    account: Schema.NullOr(Schema.String),
+    model: Schema.String,
+  }),
+  output: Schema.Struct({
+    allowed: Schema.Boolean,
+    /** Why not, in one line a person reads: the model, who restricted it, and what that list holds. `''` when allowed. */
+    message: Schema.String,
+  }),
+  matchKey: input => input.agent,
+})
+
+/**
  * Asked before a turn starts, for a person who reads whether it would start now: until when does it wait, because the
  * recorded readings prove that no account it may run as has room? Null when one has room and when nobody can say. Reads no
  * quota, leases nothing and records nothing, so a page may ask it again and again.

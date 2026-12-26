@@ -447,6 +447,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'agent.external.modelAllowed',
+    reason: 'agent runtimes ask it about the model a wrapped official CLI reported; `ai-accounts.cli.<kind>.only` is the exposed setting',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'agent.external.room',
     reason: 'agent runtimes ask it for the message queue; accounts.quota is the exposed read',
   },

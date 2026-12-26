@@ -36,6 +36,7 @@ import { Base64 } from 'effect/encoding'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
+  agentExternalModelAllowed,
   agentExternalPlanCheck,
   agentExternalRateLimits,
   agentExternalSessionCarry,
@@ -247,6 +248,17 @@ const planStopHint = (input: SpentTurn & { readonly goesOn: boolean }) =>
   input.goesOn
     ? `The work so far is kept, and the turn ${goesOnText(input)} To run it sooner, ${switchRoute(input)}`
     : `The work so far is kept. Wait for the reset and call agent.run again, or ${switchRoute(input)} To let this account go past its plan, allow extra usage on it in the Subscriptions panel: the provider bills it.`
+
+/**
+ * The way out of a turn whose CLI moved its own session onto a model this installation does not allow its account. The
+ * move is the CLI's (Claude Code's fast mode switches a model that takes no fast mode to one that does), so the turn ends
+ * on it: turn the switch off, or bless the model in the installation's list for that CLI. The session is kept, so running
+ * the turn again resumes it on the model the thread asked for.
+ */
+const modelStopHint = (input: SpentTurn & { readonly account: string | null }) =>
+  `Nothing here picked that model, and the thread keeps the one it runs on. The switch is the CLI's own: turn it off in ${
+    input.account === null ? 'the CLI’s' : `${input.account}'s`
+  } own settings (Claude Code's \`/fast\`), or name the model in the installation's allow-list for that CLI (\`ai-accounts.cli.<kind>.only\`) if it should be allowed. The work so far is kept; ${switchRoute(input)}`
 
 /**
  * The way out of a turn whose account is no longer signed in. It never names a limit: a parent that reads one starts the
@@ -968,6 +980,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /** What the session this attempt runs was told of the documents plugins contribute, and whether its marker says so. */
     const sessionInstructions = yield* Ref.make<{ readonly state: SessionInstructions | null; readonly marked: boolean }>({ state: null, marked: true })
     const model = yield* Ref.make<string | null>(null)
+    /**
+     * Set when the CLI answered on a model this installation does not allow its account, which a CLI can do on its own
+     * (Claude Code's fast mode moves a model that takes no fast mode to one that does). The turn keeps the model it asked
+     * for and fails on the switch, so a person's thread never becomes the model nobody picked.
+     */
+    const modelStop = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
     const failureCause = yield* Ref.make<string | null>(null)
     // The CLI's own context at its latest main-session request, stamped on the steps that follow it.
@@ -1010,6 +1028,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const accountsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalAccount.id)))
     const rateLimitsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalRateLimits.id)))
     const planChecked = Option.isSome(yield* Effect.option(kernel.operation(agentExternalPlanCheck.id)))
+    /** Whether an account plugin says which models this installation allows: without one, every reported model stands. */
+    const modelsAllowed = Option.isSome(yield* Effect.option(kernel.operation(agentExternalModelAllowed.id)))
     /** Whether the account has to stop here. Null when nobody can say: losing one answer must not end a turn. */
     const planCheck = (account: string) =>
       Effect.flatMap(Ref.get(model), reported =>
@@ -1185,8 +1205,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const step = yield* Ref.make(0)
     /** The line a drive resuming this run starts working at again (`lastStoredLine`), until it reaches it. */
     let lastStored: LastStored | null = null
-    /** What the CLI last reported on this turn's stream, else the model this turn asked for. */
-    const reportedModel = () => Effect.map(Ref.get(model), reported => reported ?? runModel)
+    /**
+     * What the CLI last reported on this turn's stream, else the model this turn asked for. A model it switched to that
+     * this installation does not allow the account is left out: the thread, its steps and a subagent's route keep the
+     * model the turn asked for, and the turn fails on the switch (`modelStop`) instead of answering as the other model.
+     */
+    const reportedModel = () =>
+      Effect.flatMap(Ref.get(modelStop), stopped =>
+        stopped === null ? Effect.map(Ref.get(model), reported => reported ?? runModel) : Effect.succeed(runModel),
+      )
     /** The model a message answers on: the reported or configured one, else the protocol's default. */
     const modelRefOf = (reported: string | null): ModelRef => ({ model: reported ?? deps.protocol.defaultModel, provider: input.agent, effort: null })
     /**
@@ -1411,6 +1438,24 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           if (event._tag === 'Model') {
             yield* Ref.set(model, event.model)
+            // Asked once per report, and only while nobody refused one yet: a model this installation does not allow the
+            // account is never adopted, and the turn ends on it (modelsAllowed is off in a test or an installation whose
+            // account plugin registers nothing).
+            if (modelsAllowed && (yield* Ref.get(modelStop)) === null) {
+              const account = yield* Ref.get(currentAccount)
+              const answer = yield* kernel.invoke(agentExternalModelAllowed, { agent: input.agent, account, model: event.model }).pipe(
+                withInvocation(as),
+                Effect.catch(() => Effect.succeed(null)),
+              )
+              if (answer !== null && !answer.allowed) {
+                yield* Ref.set(modelStop, answer.message)
+                yield* Effect.logWarning('a CLI answered on a model this installation does not allow its account', {
+                  agent: input.agent,
+                  model: event.model,
+                  account,
+                })
+              }
+            }
             continue
           }
           if (event._tag === 'Reached') {
@@ -3143,10 +3188,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           const followed: RanProcess | null = Option.getOrNull(yield* reattached)
           const ran: RanProcess = followed === null || followed.cut !== undefined ? yield* attempts(followed) : yield* followedEnd(followed)
           const { cut: _cut, ...result } = ran
+          const stopped = yield* Ref.get(modelStop)
 
           return ExternalReceipt.of({
             intent: dispatched,
-            result,
+            result: stopped === null ? result : { ...result, modelStop: stopped },
             sessionId: yield* Ref.get(sessionId),
             toolCalls: yield* Ref.get(toolCalls),
             failure: yield* Ref.get(failure),
@@ -3189,6 +3235,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
     if (outcome.planStop !== undefined)
       return yield* new ExternalAgentFailure({ message: outcome.planStop, hint: planStopHint({ ...endedTurnOf(input), goesOn }) })
+    // A CLI that moved the session to a model this installation does not allow its account: the switch is the CLI's own,
+    // so the turn fails on it rather than taking it for the model a thread runs. Another account would switch too.
+    if (outcome.modelStop !== undefined)
+      return yield* new ExternalAgentFailure({ message: outcome.modelStop, hint: modelStopHint({ ...endedTurnOf(input), account: outcome.account ?? null }) })
     if (reportedFailure !== null) {
       // A normalized provider failure is already the whole message: the report replaced the gateway's page with one fixed
       // diagnostic, and the CLI's stderr for that failure is the page itself, so neither is appended and nothing restarts.

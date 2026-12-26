@@ -129,8 +129,11 @@ const claude = prompt => {
     setInterval(() => {}, 1_000)
     return
   }
-  // A prompt asking for it reports no model, as a warm session's wake turn does: it prints no init line.
-  if (!prompt.includes('silent-model')) write({ type: 'system', subtype: 'init', session_id: sessionId, model: 'claude-sonnet-4-5' })
+  // A prompt asking for it reports no model, as a warm session's wake turn does: it prints no init line. A prompt naming
+  // `switch-model:<id>` reports that model instead, as a CLI that moved its own session does (Claude Code's fast mode
+  // switches a model that takes no fast mode to one that takes it).
+  const switched = /switch-model:([A-Za-z0-9._-]+)/u.exec(prompt)?.[1]
+  if (!prompt.includes('silent-model')) write({ type: 'system', subtype: 'init', session_id: sessionId, model: switched ?? 'claude-sonnet-4-5' })
   // The CLI shortens its conversation before it answers (2.1.314): the start, its 30 s repeat, then the end.
   if (prompt.includes('COMPACTS')) {
     write({ type: 'system', subtype: 'status', status: 'compacting', session_id: sessionId })

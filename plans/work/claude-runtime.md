@@ -217,6 +217,29 @@ CLI prints in a turn of its own after that newer answer, for a task that ended b
 - [x] A remembered route's account binds a turn only when a person picked it: otherwise the next turn follows the pin, the warm cache, then the priorities; `accounts.useForThread` says when a remembered route overrules the pin (owner, 2026-12-24, on using Claude V and LM first; mail b96613e6, 94c84115) ^r4m8v2kx
 - [ ] Once ^r4m8v2kx runs on :7340: measure one full hour of runs started per account, and split the starts on Claude Alex into warm cache, a person's pick, a pin, something else and unknown; mail the table to the lead (mail 886c57e8, for ask mail b96613e6) ^h5q8n3vd
 - [ ] A turn that waits for a usage reset goes on as soon as an account of its agent is signed in again, not only at the reset. Today only a turn parked on a sign-in is woken by one. Waits because the sign-in repair (37950d8a6647) had to be live first; start it once that is on main. From agent mail 9a68d050. ^r7w4n2sd
+### The model allow-list: `ai-accounts.cli.<kind>.only`
+
+Why a third key next to `cli.<kind>.models` and `cli.<kind>.extraModels` (asked by the lead, 2026-12-26): those two are
+about the *list an installation offers*, and neither can restrict a CLI whose own read answers.
+`models` is the fallback used only when a read answers nothing (`readCatalog`, `plugins/ai-accounts/src/cli-catalog.ts:520`;
+a Claude read always answers), and `extraModels` only adds ids. `only` is the true allow-list: it cuts whatever answered —
+the CLI's own read, `models` when a read fell back to it, and `extraModels` — in one place, `withAllowedModels`
+(`cli-catalog.ts:478`, called by `catalogOf`), so no later addition can widen it. It is then enforced at three points:
+what is offered (`agent.external.models`), what a plain lease may use (`leaseOne`'s `unlisted` check) and what a strict
+lease may use (`strictLease`, before any account is chosen), with the runtime's `agent.external.modelAllowed` check as the
+last line rather than the first.
+
+How the three compose, and what the tests prove:
+
+- read answers → offered = (`read` ∪ `extraModels`) ∩ `only`. An extra inside the list stays, one outside it goes;
+  `models` is unused. `cli-catalog.system.test.ts`: "cli.<kind>.only, models and extraModels compose…".
+- read answers nothing (an older build, a signed-out profile) → offered = (`models` or the kept ids) ∩ `only`. An
+  installation list cannot widen what the list blessed. Same file: "when the CLI answers nothing, models is the fallback
+  and only still cuts it".
+- `only` unset or empty → every id, as before: the field is opt-in per kind.
+
+- [ ] Set the installation value `ai-accounts.cli.claude.only` to ["claude-opus-5-6","claude-haiku-5-5"] once the allow-list lands: the deployed build refuses that key as an excess property today, so writing it now breaks every `notre` command until the release carries it. Starts after the change that adds `cli.<kind>.only` is on main; then `notre config set ai-accounts.cli.claude.only '["claude-opus-5-6","claude-haiku-5-5"]' --scope installation`. ^awk3nprt
+- [ ] A periodic check that Claude Code cuts its own model list to the profile's `availableModels`: proven by hand on 2.1.354 (a profile whose settings name claude-opus-5-6 and claude-haiku-5-5 answers `initialize` with default, opus, haiku only), and no test proves it, because it needs the real CLI. Waits for a `verify:periodic` check that skips with its reason when the binary or a profile is missing. ^pryc4nst
 
 ### D6 Turn-end delivery guarantee (DECIDED)
 
