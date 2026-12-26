@@ -114,10 +114,11 @@ const buildInto = (run: string, flags: ReadonlyArray<string>) =>
       cwd: home,
       env: { HOME: home, NOTRECODE_HOME: home, NOTRECODE_OPEN: '0' },
     })
-    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
-    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
+    const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))], {
+      concurrency: 2,
+    })
     const code = Number(yield* child.exitCode)
-    if (code !== 0) return yield* Effect.die(new Error(`the CLI bundle build exited ${code}: ${stderr}`))
+    if (code !== 0) return yield* Effect.die(new Error(`the CLI bundle build exited ${code}: ${`${stdout.slice(-3_000)}\n${stderr}`.trim()}`))
 
     return bundle
   }).pipe(Effect.scoped)
