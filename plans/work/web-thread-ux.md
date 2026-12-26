@@ -874,4 +874,4 @@ From ask 30mcfkkc. Reasons: [plans/31-deferred.md](../31-deferred.md#files-hande
 
 ## Left by the column edge repair (2026-12-26, message 46a988f2)
 
-- [ ] `apps/web/test/chrome-steady.system.test.ts` waits 45 s for a rail item's "Threads" tooltip that never shows, on main's sources too (fleet run `bc992406f445c692`); say first whether the page or the test is wrong. It waits because it was found beside the column edge repair; an owner named by the orchestrator starts it. ^c7hr9mst
+- [x] `apps/web/test/chrome-steady.system.test.ts` waited 45 s for a rail item's "Threads" tooltip that never showed (fleet run `bc992406f445c692`). The page was right and the test out of date: a rail label that fits has had no tooltip since 5 December (`data-tip-when`, cb0d0ff98404). The test now cuts the label before it hovers; green in fleet run `398561ae632d1a17`. ^c7hr9mst
