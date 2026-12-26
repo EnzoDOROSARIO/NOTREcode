@@ -87,12 +87,12 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
       const current =
         picked !== '' || threadId === ''
           ? Effect.succeed(picked)
-          : client.invoke(agentsOfThread, { thread: threadId }).pipe(
+          : client.invoke(agentsOfThread, { thread: threadId }, justRead).pipe(
               Effect.map(agent => agent.id),
               Effect.orElseSucceed(() => picked),
             )
       return () =>
-        Effect.all([client.invoke(agentsList, {}), current], { concurrency: 'unbounded' }).pipe(
+        Effect.all([client.invoke(agentsList, {}, justRead), current], { concurrency: 'unbounded' }).pipe(
           Effect.map(([agents, currentId]) => {
             const profiles = agents.flatMap(agent =>
               agent.external === true || agent.available === false || agent.enabled === false
@@ -146,6 +146,9 @@ export class LoadPresets extends Command.Service<LoadPresets>()('agent-presets-t
 }
 
 const readWithin = '15 seconds'
+
+/** The page read both for the open thread just before this menu appears: a change on this page still makes it ask again. */
+const justRead = { maxAge: 10_000 } as const
 
 /** Reads after a failed one before the chip waits for a press: 5, 10, 20, 40, 60 and 60 seconds apart. */
 const maxRetries = 6

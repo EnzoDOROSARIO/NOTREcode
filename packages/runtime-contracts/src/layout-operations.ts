@@ -48,6 +48,8 @@ export const layoutSet = defineOperation({
   exposure: ['ui'],
   // The whole document each time: a save a dropped connection cut is sent again once it is back, not a "not saved" notice.
   idempotent: true,
+  // The page saves by itself while a thread opens: unnamed, this write made every answer the page had just read old.
+  invalidates: ['docklayout.*'],
   description:
     "Save this device's panel layout. The document is validated: an invalid tree is refused and the stored layout is kept. Runs only when the user asked (the web shell saves after the user rearranges panels).",
   input: Schema.Struct({ device: DeviceId, document: LayoutDocument }),
