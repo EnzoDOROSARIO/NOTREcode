@@ -23,7 +23,8 @@ const measure = Effect.fn('bench watchdog')(function* (options: { readonly runs:
     const runId = `run-${index}`
     const snapshot = RunLifecycle.initial(runId).persisted
     yield* journal.createRun({ runId, kind: 'k', threadId: null, input: null, snapshot, pin: { identity: 'x', plugins: [] } })
-    epochs.push({ runId, epoch: Option.getOrThrow(yield* journal.claim({ runId, owner: 'a', leaseMillis: 1_000, respectLease: false })) })
+    const { epoch } = Option.getOrThrow(yield* journal.claim({ runId, owner: 'a', leaseMillis: 1_000, respectLease: false }))
+    epochs.push({ runId, epoch })
     yield* sql`WITH RECURSIVE calls(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM calls WHERE n < ${options.calls}),
         parts(part) AS (VALUES (1), (2), (3), (4))
       INSERT INTO run_events (run_id, at, body) SELECT ${runId}, ${now}, CASE part
