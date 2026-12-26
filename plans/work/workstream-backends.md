@@ -49,6 +49,14 @@ asked, and `workstream.sync` without `dryRun: false` previews only (golden rule 
 sync bot, in its own revision, queued for the lander like any other line (decision 2), and a failed run warns and retries
 on the next batch instead of blocking (decision 7).
 
+## Found beside this plan
+
+- [ ] The backlog's Linear source reads one page of 250 issues and still calls the read complete, so a team with more
+      issues gets wrong "no longer on Linear" flags (`plugins/backlog/src/trackers/linear.ts`; read in the code, not
+      run). It waits because no Linear team is linked today; it starts before the first one is (ask `htg0mt0z`). ^n7pg25wk
+- [ ] The slice table still says "next" for B9, although `plugins/workstream-github` is on main. It waits for whoever
+      takes the next slice: read what B9 left open, then correct the row. ^b9rwst4e
+
 ## Stop and ask (every one answered 2026-12-12; the answer is the decision)
 
 1. **Answered (owner):** GitHub Issues comes first, for the repository `astahmer/NOTREcode`; Linear stays the second
