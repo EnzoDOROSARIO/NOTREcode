@@ -157,6 +157,9 @@ const kindOf = (query: string, sources: ReadonlyArray<MentionSource>): string | 
   return named === null ? null : (sources.find(source => source.kind === named || source.alias === named)?.kind ?? null)
 }
 
+/** Whether a source shows rows only once its prefix is typed (`@mail:`): reading it for any other `@` would show nothing. */
+const onlyByName = (source: MentionSource): boolean => source.bare === 0 && source.layout !== 'paths'
+
 /** A `paths` source's rows: the folders a person steps into, then the files; inside a folder, what it holds by name. */
 const pathRows = (input: {
   readonly source: MentionSource
@@ -421,7 +424,9 @@ const answers = Effect.fn('mentions load')(function* (input: LoadInput) {
   const sources = sourcesOf((yield* listed('sources', notes, client.invoke(uiContributions, { evaluated: false }, { maxAge: contributionsMaxAgeMs }))) ?? [])
   const kind = kindOf(query, sources)
   const typed = Mentions.targetOf(query).trim()
-  const wanted = sources.filter(source => (kind === null || source.kind === kind) && (source.needsThread !== true || input.threadId !== ''))
+  const wanted = sources.filter(
+    source => (kind === null ? !onlyByName(source) : source.kind === kind) && (source.needsThread !== true || input.threadId !== ''),
+  )
   const now = yield* Clock.currentTimeMillis
 
   if (wanted.length === 0) return Stream.succeed<MentionAnswer>({ query, rows: [], error: notes.join(' · '), loading: false })
