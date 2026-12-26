@@ -43,6 +43,20 @@
           "test": "watches a PR through a github.pr trigger: wakes the agent on failing CI and on review feedback, updates a behind branch, refuses an agent merge, a person merges, then it stops"
         }
       ]
+    },
+    {
+      "id": "pull-request-section",
+      "title": "The pull request page shows its steward",
+      "summary": "Under a pull request opened from its project, the steward says its phase, its summary, when it last checked and its last actions, with Check now while it watches and Watch when it is stopped. A pull request nobody watches shows the command that starts one.",
+      "surfaces": ["web"],
+      "operations": ["prSteward.list", "prSteward.status", "prSteward.check", "prSteward.watch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pr-steward/test/ui/pull-request-section.test.ts",
+          "test": "shows what prSteward.status knows: phase, summary, last check and recent actions"
+        }
+      ]
     }
   ]
 }

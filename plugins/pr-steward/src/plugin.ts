@@ -4,6 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersEnable } from '@notrecode/triggers/contracts'
@@ -26,6 +27,7 @@ import { decide, summarize } from './decide.ts'
 import { prStewardExposures } from './exposures.ts'
 import { makeGh } from './gh.ts'
 import { makeStore, migrations, type StewardRow } from './store.ts'
+import { pullRequestSection } from './ui-metadata.ts'
 
 export interface PrStewardOptions {
   /** The gh executable when a steward names none. Default `gh`. */
@@ -277,6 +279,8 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
         contribute(prStewardList).impl({ name: 'steward', run: () => Effect.flatMap(store.list, rows => Effect.forEach(rows, statusOf)) }),
         contribute(prStewardStop).impl({ name: 'steward', run: input => stop(input.id) }),
         contribute(prStewardMerge).impl({ name: 'steward', run: merge }),
+        // The pull request detail section: a kernel without the UI host skips the declaration and still loads.
+        contributeUi({ plugin: 'pr-steward', entries: [pullRequestSection] }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'pr-steward', entries: prStewardExposures })].map(whenLoaded),
       ]
