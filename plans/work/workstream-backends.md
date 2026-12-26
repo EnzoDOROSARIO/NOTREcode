@@ -71,6 +71,11 @@ on the next batch instead of blocking (decision 7).
       says `push: true` (`plugins/backlog/src/sync.ts`, `plugins/backlog/test/linear-sync.test.ts`; ask `htg0mt0z`). ^p5hdf8tw
 - [ ] The slice table still says "next" for B9, although `plugins/workstream-github` is on main. It waits for whoever
       takes the next slice: read what B9 left open, then correct the row. ^b9rwst4e
+- [ ] Moving a thread to another installation can leave a message behind: `hosting.export` reads the messages before it
+      saves the fence (`plugins/federation/src/plugin.ts`), so one written in between stays on the old host. The test
+      "the move fences before it reads the thread" pauses after both steps, so it stays green. Read in the code, not
+      run. It waits for whoever owns thread moves, apart from the shared-task work it was found beside (ask `htg0mt0z`);
+      they start with a test that writes between the two steps and fails. ^t6hnw3ec
 
 ## Work shared with contributors (DECIDED 2026-12-26: a service of our own)
 
