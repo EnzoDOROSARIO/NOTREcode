@@ -5461,6 +5461,11 @@ describe('the thread list follows a review waiting on the person', () => {
       const detail = Locator.inside(Locator.attr('data-thread', 'waiting-one'), Locator.attr('data-part', 'row-detail'))
       s.expect(detail).toHaveText('Ready for your review')
 
+      // The held turn's own step says running (its run only waits on an event): the row still asks the person.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'waiting-one', state: 'running' } }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'needs-you'), Locator.attr('data-thread', 'waiting-one'))).toExist()
+      s.expect(detail).toHaveText('Ready for your review')
+
       // Deciding it fires the signal again: the row leaves Needs you with no reload.
       s.subscription('reviews', ThreadListMessage.ReviewsMoved())
       const decided = factsKey()
