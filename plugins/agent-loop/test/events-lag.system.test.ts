@@ -77,7 +77,7 @@ describe('a slow agent.events watcher over the transport', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* session(
-          { home: dirs.home, workspace: dirs.workspace, turns: [{ reasoning: deltas, text: ['done'] }] },
+          { ...gatedTurn, turns: [{ reasoning: deltas, text: ['done'] }], home: dirs.home, workspace: dirs.workspace },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const threadId = yield* startThread('Think out loud.')

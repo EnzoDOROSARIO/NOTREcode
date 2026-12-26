@@ -44,6 +44,22 @@ const echoes = () => (echo ? ` argv:[${argv.join(' ')}] codexHome:${process.env.
 // limit, before any assistant output; a prompt asking for `answer-first` has answered before that.
 const profile = process.env.CLAUDE_CONFIG_DIR ?? 'default'
 
+/**
+ * What the stream-json user lines hand the CLI: their text, and the same text naming each picture sent as an image block by
+ * its media type and decoded size.
+ */
+const received = lines => {
+  const blocks = lines.flatMap(line => (Array.isArray(line.message?.content) ? line.message.content : []))
+  const text = blocks
+    .filter(block => block.type === 'text')
+    .map(block => block.text)
+    .join('\n')
+  const images = blocks
+    .filter(block => block.type === 'image' && block.source?.type === 'base64')
+    .map(block => `${block.source.media_type}/${Buffer.from(block.source.data, 'base64').length}`)
+  return { text, prompt: images.length === 0 ? text : `${text} images:${images.join(',')}` }
+}
+
 let requests = 0
 const claude = prompt => {
   if (profile.endsWith('/exhausted')) {
@@ -422,16 +438,13 @@ if (mode === 'codex' && argv.includes('app-server')) {
       const line = JSON.parse(buffer.slice(0, at))
       buffer = buffer.slice(at + 1)
       if (line.type === 'user') {
-        const text = (Array.isArray(line.message?.content) ? line.message.content : [])
-          .filter(block => block.type === 'text')
-          .map(block => block.text)
-          .join('\n')
+        const { text, prompt } = received([line])
         read(line.uuid)
         // Only this prompt asks; any other turn plays the recorded one, with its stdin still open until the result.
         if (text.includes('ask batch')) ask(batchQuestions)
         else if (text.includes('ask single')) ask(singleQuestions)
         else if (text.includes('write hello')) start()
-        else claude(text)
+        else claude(prompt)
       }
       if (line.type === 'control_response' && pending !== null) {
         pending(line)
@@ -447,19 +460,10 @@ if (mode === 'codex' && argv.includes('app-server')) {
     input += chunk
   })
   process.stdin.on('end', () => {
-    const blocks = input
+    const lines = input
       .split('\n')
       .filter(line => line.trim() !== '')
       .map(line => JSON.parse(line))
-      .flatMap(line => (Array.isArray(line.message?.content) ? line.message.content : []))
-    const text = blocks
-      .filter(block => block.type === 'text')
-      .map(block => block.text)
-      .join('\n')
-    // The pictures a turn hands the CLI as stream-json image blocks: their media types and decoded sizes.
-    const images = blocks
-      .filter(block => block.type === 'image' && block.source?.type === 'base64')
-      .map(block => `${block.source.media_type}/${Buffer.from(block.source.data, 'base64').length}`)
-    claude(images.length === 0 ? text : `${text} images:${images.join(',')}`)
+    claude(received(lines).prompt)
   })
 }

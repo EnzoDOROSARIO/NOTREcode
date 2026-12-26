@@ -68,6 +68,8 @@ describe('run records in a real JJ thread workspace (RP2)', () => {
             workspace: dirs.workspace,
             agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['fs.write'] }] },
             turns,
+            // The distribution's own workspace plugin is left out: this one brings the test's JJ identity.
+            without: ['workspace'],
             plugins: [workspacePlugin({ environment: jjEnvironment })],
           },
           Effect.gen(function* () {
@@ -135,6 +137,8 @@ describe('run records in a multi-repo thread workspace', () => {
             workspace: dirs.workspace,
             agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['fs.write'] }] },
             turns,
+            // The distribution's own workspace plugin is left out: this one brings the test's JJ identity.
+            without: ['workspace'],
             plugins: [workspacePlugin({ environment: jjEnvironment })],
           },
           Effect.gen(function* () {
