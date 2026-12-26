@@ -52,7 +52,7 @@ default agent's allowlist.
 | `tests`     | `outcome?` (`passed`/`failed`/`any`) — `tests.run` finished                                                                        | `tests:<correlation>:<at>`            |
 | `event`     | `sources?` (`mcp:*`, `mcp:github`), `types?` — `events.watch`                                                                      | `event:<source>:<at>:<seq>`           |
 | `webhook`   | `preset: github \| linear \| generic`, `secret: secret:ALIAS`, `events?`, `toleranceSeconds?`                                      | `delivery:<id>`                       |
-| `poll`      | `command` or `operation` (+`input`), `every`, `select?` (JSON path), `fireOnStart?`                                                | `poll:<fingerprint>`                  |
+| `poll`      | `command` or `operation` (+`input`), `every`, `select?` (JSON path), `match?`, `fireOnStart?`                                      | `poll:<fingerprint>`                  |
 | `script`    | `command` (long-running; each stdout line is an event, JSON lines keep `key`/`summary`)                                            | `script:<key>` or none                |
 | `github.pr` | `repo`, `number`, `every?`, `events?` (merged, closed, reopened, review, checks, comment, push), `gh?`                             | `pr:<repo>#<n>:<event>:<detail>`      |
 | `plugin`    | `on` (`Reloaded`/`Kept`/`Reverted`, at least one), `plugin?` (one plugin id)                                                       | `plugin:<seq>`                        |
@@ -69,6 +69,10 @@ check run's `conclusion`.
 <ref>^{commit}` when `tool: git`) in the local checkout and fires when the commit it names moves; it never fetches, so a
 ref another machine pushed fires once a `jj git fetch` or `git fetch` brought it in. A revset that names no revision, or
 several, fails with that reason and is observed again next interval.
+
+A `poll` with `match` fires when the output starts to match, an answer already there at the first look included, and again
+only after it stopped matching. It tests a command on what it prints, or the `select`ed part. `wake.me` arms it for one
+wake and refuses `match` on a source without a text to test.
 
 Every source watches as its automation, on behalf of whoever created it, the way the action runs. A `poll` on an
 `operation` takes only a read that is not kept for a person: anything else is refused when the trigger is saved, and
@@ -114,6 +118,7 @@ fire until its `where` is changed.
 notre wake <thread> on timer 30m --message 'Check the deploy.'
 notre wake <thread> on pr astahmer/notrecode#12 --event merged     # gh pr view, polled every minute
 notre wake <thread> on script ./check.sh                         # each stdout line wakes the agent
+notre wake <thread> on poll 'gh run view 12' --match 'completed'   # once, when the output matches; without --match, on every change
 notre wake <thread> on run <runId>                               # when that run completes/fails
 notre wake <thread> on landing <bookmark or commit>              # queue the next verdict of that change
 notre wake <thread> on thread <other thread>                     # when a person, that thread's agent or a mail posts there

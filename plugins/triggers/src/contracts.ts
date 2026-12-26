@@ -475,7 +475,10 @@ export const WakeInput = Schema.Struct({
   event: Schema.optionalKey(Schema.String).annotate({
     description: 'Narrows the source: a run state, an event type, a PR event (merged, closed, review, checks, comment), a GitHub/Linear event name.',
   }),
-  match: Schema.optionalKey(Schema.String).annotate({ description: 'A regular expression the message text or process output must match.' }),
+  match: Schema.optionalKey(Schema.String).annotate({
+    description:
+      'A regular expression the message text (thread) or the output (process, poll) must match; a poll with it wakes once. Refused on other sources.',
+  }),
   every: Schema.optionalKey(Schema.String).annotate({ description: 'Repeat (timer) or poll interval, e.g. `30s`, `5m`.' }),
   secret: Schema.optionalKey(Schema.String).annotate({ description: 'Webhook HMAC secret as `secret:ALIAS`.' }),
   message: Schema.optionalKey(Schema.String),
