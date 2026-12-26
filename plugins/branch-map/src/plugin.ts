@@ -199,14 +199,10 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
               ? yield* unavailable('runs', `Your access does not include ${delegationRunning.id}; a branch only a subagent works on shows as parked.`)
               : yield* Effect.forEach(Array.chunksOf(resting, subagentsBatch), batch => kernel.invoke(delegationRunning, { threads: batch })).pipe(
                   Effect.map(read => read.flat()),
-                  Effect.catchCause(() =>
-                    unavailable('runs', `${delegationRunning.id} did not answer; a branch only a subagent works on shows as parked.`),
-                  ),
+                  Effect.catchCause(() => unavailable('runs', `${delegationRunning.id} did not answer; a branch only a subagent works on shows as parked.`)),
                 )
         const led = (subagents ?? []).flatMap(row =>
-          row.children.some(
-            child => child.state === 'running' && child.waitingOn === undefined && (child.threadId === null || !threads.has(child.threadId)),
-          )
+          row.children.some(child => child.state === 'running' && child.waitingOn === undefined && (child.threadId === null || !threads.has(child.threadId)))
             ? [row.threadId]
             : [],
         )
