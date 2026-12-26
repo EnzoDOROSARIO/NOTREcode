@@ -64,6 +64,21 @@ describe('the thread row hover card lines', () => {
     assert.strictEqual(parts(lines)['state'], 'Not checked yet')
   })
 
+  it('names whom a subagent drawn away from its parent works for', () => {
+    const lines = rowCardLines({
+      thread: thread(),
+      facts: fact({ parent: 'lead' }),
+      machine: '',
+      offline: false,
+      usage: undefined,
+      workingBelow: 0,
+      parents: 'Lead plan › Mid step',
+      remote: false,
+      now,
+    })
+    assert.strictEqual(parts(lines)['parents'], 'Under Lead plan › Mid step')
+  })
+
   it('leads with the running turn in its tone, then what runs under it, the model and account, where, and one usage footer', () => {
     const lines = rowCardLines({
       thread: thread(),

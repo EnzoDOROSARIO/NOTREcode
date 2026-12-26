@@ -32,7 +32,7 @@ type RowCardTone = 'running' | 'waiting' | 'failed' | 'done' | 'idle'
 
 interface RowCardLine {
   /** Which line it is: the card's `data-row-card-line`. */
-  readonly part: 'task' | 'state' | 'children' | 'model' | 'where' | 'usage'
+  readonly part: 'task' | 'parents' | 'state' | 'children' | 'model' | 'where' | 'usage'
   readonly glyph: RowCardGlyph
   readonly value: string
   readonly tip?: string
@@ -140,6 +140,8 @@ export const rowCardLines = (input: {
   readonly usage: RowUsage | null | undefined
   /** How many subagents work below it, at any depth (`ThreadSections.workingBelow`). */
   readonly workingBelow: number
+  /** Whom a subagent drawn away from its parent works for, root first (`Lead › Step`); `''` for any other row. */
+  readonly parents?: string
   readonly remote: boolean
   readonly now: number
 }): ReadonlyArray<RowCardLine> => {
@@ -154,6 +156,9 @@ export const rowCardLines = (input: {
         : [turnLine({ facts, workingBelow: input.workingBelow, updatedAt: thread.updatedAt, now: input.now })]
   return [
     ...(live === undefined || live.task === '' ? [] : [{ part: 'task', glyph: 'target', value: live.task } satisfies RowCardLine]),
+    ...(input.parents === undefined || input.parents === ''
+      ? []
+      : [{ part: 'parents', glyph: 'bot', value: `Under ${input.parents}`, tip: input.parents } satisfies RowCardLine]),
     ...state,
     ...childrenLine(facts),
     ...modelLine({ model: live?.model || (facts?.model ?? ''), account: live?.account || (facts?.account ?? '') }),

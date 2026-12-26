@@ -164,6 +164,10 @@ const loadedScene = (threads: ReadonlyArray<Thread>, options: { readonly facts: 
 
 type LoadedScene = Effect.Success<ReturnType<typeof loadedScene>>
 
+/** Answers the subagent page an opened row asks for; without `threads` it brings nothing the list does not hold. */
+const answerChildren = (s: LoadedScene, parent: string, threads: ReadonlyArray<Thread> = []) =>
+  s.subscription(s.subscriptions.find(key => key.startsWith(`children::${parent}:`)) ?? '', ThreadListMessage.ReceivedChildren({ parent, threads, next: null }))
+
 /** The key the Active section's subagent read holds now, if any: the ids it asks `threads.get` for. */
 const activeSubagentKey = (s: LoadedScene): string | undefined => s.subscriptions.find(key => key === 'active-subagents' || key.startsWith('active-subagents:'))
 
@@ -2303,7 +2307,8 @@ describe('the thread list empty drafts', () => {
   )
 
   // Owner 2026-12-20: a subagent two levels under a folded lead ran and drew nowhere: no Active section, no row.
-  it.effect('scene: a running subagent at any depth is drawn in Active with its parents named, the lead folded', () =>
+  // Owner 2026-12-26: folding the lead drew it again as a row under Running, with its parents' names on a second line.
+  it.effect('scene: a running subagent at any depth is drawn under its parents, and counted on the lead once that is folded', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([{ ...thread('lead', 2), title: 'Lead plan' }])
       s.subscription(
@@ -2331,10 +2336,15 @@ describe('the thread list empty drafts', () => {
           ],
         }),
       )
-      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'grand'))).toExist()
+      const lead = Locator.attr('data-thread', 'lead')
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), lead)).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
-      s.expect(Locator.inside(Locator.attr('data-thread', 'grand'), Locator.text('Lead plan › Mid step'))).toExist()
-      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'mid'))).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'mid')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-thread', 'grand')).toHaveAttribute('data-child-of', 'mid')
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'mid')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'grand')).toBeAbsent()
+      s.expect(Locator.inside(lead, Locator.attr('data-part', 'row-detail'))).toHaveText('1 running')
     }),
   )
 
@@ -3173,6 +3183,74 @@ describe("a thread's sub-threads in the list", () => {
     }).pipe(Effect.scoped),
   )
 
+  // Owner 2026-12-26: "our compact rows used to be .. actually compact": a folded parent's running subagents were rows of
+  // their own under Running, each with the parent's name on a second line and "N finished" on a third.
+  it.effect('scene: a compact subagent row is one line, under its parent or away from it', () =>
+    Effect.gen(function* () {
+      const works = ['works-a', 'works-b']
+      const s = yield* loadedScene([{ ...thread('lead', 9), title: 'Lead plan' }, thread('asks', 8), ...works.map((id, index) => thread(id, 7 - index))], {
+        facts: 'pending',
+      })
+      const facts = s.subscriptions.find(each => each.startsWith('facts:')) ?? ''
+      s.subscription(
+        facts,
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), pinned: true, state: 'working' },
+            { ...fact('asks', false), parent: 'lead', state: 'waiting', waitingOn: 'shell.run' },
+            ...works.map(id => ({ ...fact(id, false), parent: 'lead', state: 'working' as const, activity: 'Using Bash', subagents: 6 })),
+          ],
+        }),
+      )
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('counts:')) ?? '',
+        ThreadListMessage.LoadedCounts({
+          counts: counts({
+            all: 4,
+            working: 3,
+            sections: { pinned: 1 },
+            activeSubagents: ['asks', ...works, 'orphan'].map(id => ({ thread: id, ancestors: [id === 'orphan' ? 'gone' : 'lead'] })),
+          }),
+        }),
+      )
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('active-subagents:')) ?? '',
+        ThreadListMessage.LoadedActiveSubagents({
+          threads: [thread('orphan', 1), { ...thread('gone', 1), title: 'Archived lead', archivedAt: 5 }],
+          gone: [],
+        }),
+      )
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('orphan', false), parent: 'gone', state: 'working', activity: 'Using Bash' }] }),
+      )
+      for (const id of works) answerChildren(s, id)
+      const inRow = (id: string, part: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', part))
+      const oneLine = (id: string) => {
+        s.expect(inRow(id, 'row-parents')).toBeAbsent()
+        s.expect(inRow(id, 'row-detail')).toBeAbsent()
+      }
+      for (const id of [...works, 'asks']) {
+        s.expect(Locator.attr('data-thread', id)).toHaveAttribute('data-child-of', 'lead')
+        oneLine(id)
+      }
+      // A running subagent with nothing but finished ones below it draws no line for them: its count says it.
+      s.expect(Locator.attr('data-row-children', 'works-a')).toHaveAttribute('aria-expanded', 'false')
+      s.expect(Locator.attr('data-row-children-finished', 'works-a')).toBeAbsent()
+      // Its parent is not on the list: the name stands beside the title.
+      oneLine('orphan')
+      s.expect(inRow('orphan', 'row-note')).toHaveText('Archived lead')
+
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      for (const id of works) s.expect(Locator.attr('data-thread', id)).toBeAbsent()
+      s.expect(inRow('lead', 'row-detail')).toHaveText('2 running')
+      // One that asks for the person is never folded away.
+      s.expect(Locator.inside(Locator.attr('data-section', 'needs-you'), Locator.attr('data-thread', 'asks'))).toExist()
+      oneLine('asks')
+      s.expect(inRow('asks', 'row-note')).toHaveText('Lead plan')
+    }),
+  )
+
   // Orchestrator 2026-12-24, on the visual council's finding: opened, the parent sat under Earlier with an idle dot and
   // Running vanished while two of its subagents worked.
   it.effect('a parent with working subagents stands under Running with the same numbers, folded or opened', () =>
@@ -3215,20 +3293,27 @@ describe("a thread's sub-threads in the list", () => {
         const mark = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'row-glyph'))
         s.expect(mark('lead')).toHaveAttribute('data-state', 'subagents')
         s.expect(mark('lead')).toHaveText('Its subagents are running')
-        for (const id of works) s.expect(mark(id)).toHaveAttribute('data-state', 'working')
-        for (const id of works) s.expect(Locator.attr('data-thread', id)).toExist()
+        // Its running subagents are under it or, folded, in its count: never rows of their own (owner 2026-12-26).
+        for (const id of works) {
+          if (expanded === 'false') s.expect(Locator.attr('data-thread', id)).toBeAbsent()
+          else {
+            s.expect(mark(id)).toHaveAttribute('data-state', 'working')
+            s.expect(Locator.attr('data-thread', id)).toHaveAttribute('data-child-of', 'lead')
+          }
+        }
         s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'quiet'))).toExist()
       }
+      // Its subagents work, so it is open by itself.
+      same('true')
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       same('false')
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
-      // Opening reads the subagents a second time, beside the ones the list already held for Running: they count once.
+      // Opening reads the subagents a second time, beside the ones the list already held: they count once.
       s.subscription(
         Subscription.keyOf('children:lead', ['lead', 200]),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [...works, ...waits].map((id, index) => thread(id, 8 - index)), next: null }),
       )
       same('true')
-      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
-      same('false')
     }),
   )
 
@@ -3842,7 +3927,7 @@ describe('the thread list reads only what it draws', () => {
 // gaining and losing rows, one row drawn twice, the pinned row's subagents seconds later); folding a row's subagents
 // dropped them and drew them again only once re-read; a subagent group named its parent by a raw id.
 describe('the thread list first paint and subagent toggles', () => {
-  it.effect('scene: a row stands once, unchecked until its facts are read, and a subagent joins Running only with the counts', () =>
+  it.effect('scene: a row stands once, unchecked until its facts are read, and a subagent is drawn only with the counts', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -3865,7 +3950,7 @@ describe('the thread list first paint and subagent toggles', () => {
           facts: [{ ...fact('lead', false), pinned: true, subagents: 1 }, { ...fact('sub', false), state: 'working', parent: 'lead' }, fact('quiet', false)],
         }),
       )
-      // Running reads its subagents from the counts: until then its subagent is listed nowhere, and only Pinned is counted.
+      // The counts name the subagents at work: until then this one is listed nowhere, and only Pinned is counted.
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'quiet'))).toExist()
       s.expect(Locator.attr('data-thread', 'quiet')).toHaveCount(1)
       s.expect(Locator.attr('data-thread', 'sub')).toBeAbsent()
@@ -3877,9 +3962,11 @@ describe('the thread list first paint and subagent toggles', () => {
           counts: counts({ all: 2, pinned: 1, sections: { pinned: 1, idle: 1 }, activeSubagents: [{ thread: 'sub', ancestors: ['lead'] }] }),
         }),
       )
+      // Its subagent works, so it is open by itself and reads its subagents before the sections are drawn.
+      answerChildren(s, 'lead')
       s.expect(Locator.attr('data-threads-loading')).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'lead'))).toExist()
-      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'sub'))).toExist()
+      s.expect(Locator.attr('data-thread', 'sub')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.attr('data-thread', 'sub')).toHaveCount(1)
     }),
   )
@@ -3937,6 +4024,7 @@ describe('the thread list first paint and subagent toggles', () => {
         { ...fact('waits', false), parent: 'lead', state: 'waiting', wake: { on: '1 run to finish', at: null } },
       ])
       const running = (id: string) => Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', id))
+      answerChildren(s, 'lead')
       s.expect(Locator.attr('data-threads-loading')).toBeAbsent()
       s.expect(running('works')).toExist()
       s.expect(running('unanswered')).toExist()
@@ -4174,8 +4262,7 @@ describe('a thread list about projects draws a thread started from another proje
         }),
       )
       s.click(Locator.attr('id', 'section-pinned')).resolve(RememberListFolds, Component.noop)
-      s.click(Locator.attr('data-row-children', 'coord@home')).resolve(RememberListFolds, Component.noop)
-      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      // Both have the working child below them, so both are open by themselves.
       s.expect(Locator.attr('id', 'row-child@lead@coord%40home')).toExist()
       s.expect(Locator.attr('data-thread', 'child')).toHaveCount(1)
     }),
