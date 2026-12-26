@@ -10,13 +10,16 @@ export interface Collection {
 /** Of a stop's time without computing, one wait per this many milliseconds reads as a disk that is slow to answer. */
 export const millisPerWait = 20
 
-/** What the process did between two readings; collections of memory are heard of later. */
+/**
+ * What the process did between two readings; collections of memory are heard of later. macOS works `takenOff` out from
+ * two counts it reads apart, so the later reading can be the lower one: none, then.
+ */
 export const useBetween = (before: ProcessUse, after: ProcessUse): StopUse => ({
   cpuMs: Math.round(after.cpuMs - before.cpuMs),
   systemMs: Math.round(after.systemMs - before.systemMs),
   collectMs: 0,
   waits: after.waits - before.waits,
-  takenOff: after.takenOff - before.takenOff,
+  takenOff: Math.max(0, after.takenOff - before.takenOff),
   diskReads: before.diskReads === null || after.diskReads === null ? null : after.diskReads - before.diskReads,
   pageFaults: after.pageFaults - before.pageFaults,
 })

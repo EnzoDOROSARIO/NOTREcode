@@ -11,7 +11,7 @@ import { TestClock } from 'effect/testing'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { StatementCounts } from '@notrecode/storage/statement-counts'
 import { Host, type ProcessUse } from '@notrecode/host'
-import { causeOf } from '../src/stop-causes.ts'
+import { causeOf, useBetween } from '../src/stop-causes.ts'
 import { makeStops, type StopsOptions } from '../src/stops.ts'
 import { exportingTracer } from '../src/tracer-exporter.ts'
 import { spanContribution } from '../src/tracing.ts'
@@ -261,6 +261,11 @@ describe('server stops', () => {
       yield* Scope.close(scope, Exit.void)
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
+
+  it('counts no switch when the system reports fewer than before', () => {
+    const before: ProcessUse = { cpuMs: 0, systemMs: 0, waits: 0, takenOff: 70, diskReads: null, pageFaults: 0 }
+    assert.strictEqual(useBetween(before, { ...before, takenOff: 68 }).takenOff, 0)
+  })
 
   it.effect('reads what the process did in a stop, without the ordinary work before it', () =>
     Effect.gen(function* () {
