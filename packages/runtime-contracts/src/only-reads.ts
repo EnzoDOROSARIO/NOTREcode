@@ -13,7 +13,7 @@ import { configResolve } from './config-resolve.ts'
 const key = 'approvals.onlyReads'
 
 /** `unknown`: the thread's settings could not be read. It refuses like `held`: a lock that cannot be checked stays shut. */
-export type OnlyReadsState = 'free' | 'held' | 'unknown'
+type OnlyReadsState = 'free' | 'held' | 'unknown'
 
 /** The read of the threads one was made from, nearest first. `kind` says how the thread below each of them came from it. */
 type AncestryRead = OperationDef<
