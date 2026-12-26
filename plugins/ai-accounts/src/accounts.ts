@@ -172,6 +172,21 @@ const effectiveQuota = (state: AccountState, now: number): Quota | null => {
   }
 }
 
+/**
+ * The part of a plan that is lost if nobody uses it: the weekly or monthly window with the least left, since that one
+ * stops the account, up to its reset or the end of the sign-in. A window whose reset passed names no next one yet.
+ */
+const expiringOf = (state: AccountState, now: number): Candidate['expiring'] => {
+  const long = (state.quota?.windows ?? []).filter(window => window.kind === 'weekly' || window.kind === 'monthly')
+  const ends = long.flatMap(window =>
+    window.resetsAt !== null && window.resetsAt > now ? [{ remainingPercent: Math.max(0, 100 - window.usedPercent), endsAt: window.resetsAt }] : [],
+  )
+  const least = ends.toSorted((left, right) => left.remainingPercent - right.remainingPercent || left.endsAt - right.endsAt)[0]
+  if (least === undefined) return null
+  const signInEndsAt = SignInEndDate.kept(state.auth, now).signInEndsAt ?? null
+  return signInEndsAt === null ? least : { ...least, endsAt: Math.min(least.endsAt, signInEndsAt) }
+}
+
 export interface AccountsDeps {
   readonly store: Store
   readonly settings: AccountsSettings
@@ -1930,7 +1945,12 @@ export const makeAccounts = (deps: AccountsDeps) => {
           why.push({ account: stored.account.id, reason: PlanGuard.reason(guard, at) })
           continue
         }
-        usable.push({ account: stored.account, remainingPercent: effective?.remainingPercent ?? null, lastUsedAt: state.lastUsedAt })
+        usable.push({
+          account: stored.account,
+          remainingPercent: effective?.remainingPercent ?? null,
+          lastUsedAt: state.lastUsedAt,
+          expiring: expiringOf(state, at),
+        })
       }
       return { usable, why, unproven }
     }
@@ -1973,7 +1993,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         Effect.fail(
           new InvalidAccount({
             message: `no routing strategy named ${strategy}`,
-            hint: 'Use priority, most-remaining, round-robin or sticky, or load the plugin that contributes that strategy to accounts.rank.',
+            hint: 'Use priority, most-remaining, expires-first, round-robin or sticky, or load the plugin that contributes that strategy to accounts.rank.',
           }),
         ),
       ),

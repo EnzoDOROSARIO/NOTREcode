@@ -509,6 +509,11 @@ export const Candidate = Schema.Struct({
   account: Account,
   remainingPercent: Schema.NullOr(Percent),
   lastUsedAt: Schema.NullOr(Millis),
+  /**
+   * What is left of the weekly or monthly plan window with the least left, and when it is lost: at that window's reset, or
+   * when the sign-in ends if that comes first. Null when no reading names both.
+   */
+  expiring: Schema.NullOr(Schema.Struct({ remainingPercent: Percent, endsAt: Millis })),
 })
 export type Candidate = typeof Candidate.Type
 
@@ -523,7 +528,7 @@ export const accountsRank = defineOperation({
   id: 'accounts.rank',
   kind: 'query',
   description:
-    'Orders usable accounts for one strategy (matched by name): priority, most-remaining, round-robin, sticky. Plugins add strategies with an impl matched on their name.',
+    'Orders usable accounts for one strategy (matched by name): priority, most-remaining, expires-first, round-robin, sticky. Plugins add strategies with an impl matched on their name.',
   input: RankInput,
   output: Schema.Array(AccountId),
   error: AccountStoreFailure,

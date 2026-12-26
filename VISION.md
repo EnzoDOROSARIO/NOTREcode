@@ -355,6 +355,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 27. ✓ An account's chip shows the newest stored quota, whichever server of the installation read it, within seconds and without a reload.
 28. ✓ When a provider resets an account's quota before its period ends, the account's number follows within minutes while its turns report, and a card whose reading is older than an hour says how old it is.
 29. ✓ An agent runs on whichever of its accounts has room, by API or by a provider's official CLI, and the thread says which account took the turn and why the ones before it were skipped. An agent handed a task goes on at once on such an account when its own runs out in the middle of the turn, instead of waiting for the reset. A subagent whose CLI has no account with room goes on with the next program its list names, in the same thread; with no list, the thread that started it is told until when it waits and the command that moves it. What a person picked never moves.
+30. ◐ An account order that uses plan quota before it is lost: `expires-first` starts new work on the account that loses the most percent per hour before its week or month resets or its sign-in ends, keeps a warm thread where it is, and leaves a nearly spent account for last. Off by default. missing: it compares percentages, not plan sizes, and it orders the accounts of one provider only.
 
 ## 10. Interfaces
 

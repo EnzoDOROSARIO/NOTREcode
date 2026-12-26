@@ -27,9 +27,13 @@ export const AiAccountsOptions = Schema.Struct({
   profilesRoot: Schema.optionalKey(Schema.String).annotate({
     description: 'Where new private profiles go (`<root>/<kind>/<id>`). Default: `$NOTRECODE_HOME/ai-accounts/profiles`, else `~/.notrecode/…`.',
   }),
-  /** The default `accounts.select` strategy: priority (default), most-remaining, round-robin, sticky, or a contributed one. */
+  /**
+   * The default `accounts.select` strategy: priority (default), most-remaining, expires-first, round-robin, sticky, or a
+   * contributed one.
+   */
   strategy: Schema.optionalKey(Schema.String).annotate({
-    description: 'The default `accounts.select` strategy: priority (default), most-remaining, round-robin, sticky, or a contributed one.',
+    description:
+      'The default `accounts.select` strategy: priority (default), most-remaining, expires-first, round-robin, sticky, or a contributed one. expires-first uses the plan quota that is lost soonest: the percentage left of the week or month, divided by the hours until it resets or the sign-in ends. It compares percentages, not plan sizes: 10% of a large plan counts the same as 10% of a small one.',
   }),
   /**
    * Re-read stale auth status and quota on `accounts.select` through the CLIs (at most one process per stale account and

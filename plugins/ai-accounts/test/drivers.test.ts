@@ -433,6 +433,7 @@ const candidate = (id: string, priority: number, remainingPercent: number | null
   account: account(id, priority),
   remainingPercent,
   lastUsedAt,
+  expiring: null,
 })
 
 describe('strategies', () => {
@@ -444,6 +445,31 @@ describe('strategies', () => {
 
   it('most-remaining: most quota left first, unknown quota last', () => {
     assert.deepStrictEqual(rankBy.mostRemaining(candidates), ['c', 'a', 'd', 'b'])
+  })
+
+  describe('expires-first', () => {
+    const hour = 60 * 60_000
+    const now = 1_000 * hour
+    const ending = (id: string, priority: number, left: number, hours: number, any = left): Candidate => ({
+      ...candidate(id, priority, any, null),
+      expiring: { remainingPercent: left, endsAt: now + hours * hour },
+    })
+
+    it('puts the most percent lost per hour first, and equals by priority', () => {
+      const order = [ending('large', 0, 83, 160), ending('soon', 3, 39, 32), ending('later', 1, 43, 93), ending('same', 2, 43, 93)]
+      assert.deepStrictEqual(rankBy.expiresFirst(order, now), ['soon', 'large', 'later', 'same'])
+    })
+
+    it('puts an account with no known end after every known one', () => {
+      const order = [candidate('unread', 0, null, null), candidate('no-reset', 1, 90, null), ending('known', 2, 10, 160)]
+      assert.deepStrictEqual(rankBy.expiresFirst(order, now), ['known', 'unread', 'no-reset'])
+    })
+
+    it('starts no turn on a nearly spent account close to its reset while another may be used', () => {
+      const order = [ending('nearly-spent', 0, 4, 0.5), ending('session-full', 1, 60, 10, 3), ending('roomy', 2, 20, 160), candidate('unread', 3, null, null)]
+      assert.deepStrictEqual(rankBy.expiresFirst(order, now), ['roomy', 'unread', 'session-full', 'nearly-spent'])
+      assert.deepStrictEqual(rankBy.expiresFirst([ending('nearly-spent', 0, 4, 0.5)], now), ['nearly-spent'])
+    })
   })
 
   it('round-robin: never used first, then least recently used', () => {

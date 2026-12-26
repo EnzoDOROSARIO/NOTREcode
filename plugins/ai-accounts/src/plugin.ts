@@ -956,6 +956,11 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           run: input => Effect.succeed(rankBy.mostRemaining(input.candidates)),
         }),
         contribute(accountsRank).impl({
+          name: 'expires-first',
+          match: { keys: ['expires-first'] },
+          run: input => Effect.map(Clock.currentTimeMillis, now => rankBy.expiresFirst(input.candidates, now)),
+        }),
+        contribute(accountsRank).impl({
           name: 'round-robin',
           match: { keys: ['round-robin'] },
           run: input => Effect.succeed(rankBy.roundRobin(input.candidates)),
