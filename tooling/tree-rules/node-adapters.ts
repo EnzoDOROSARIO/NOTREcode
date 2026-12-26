@@ -242,11 +242,6 @@ export const adapters: ReadonlyArray<string> = [
   ].flatMap(file => [`${file}: from 'node:assert/strict`, `${file}: from 'node:test`]),
   // The hand-run carry bench undoes each commit with `git apply -R` on a scratch copy, synchronously between replays.
   "verification/bench/test-select/carry.ts: from 'node:child_process",
-  // The server's one thread is looked at from a second one while it is held: no Effect service starts a worker from text,
-  // and the thread itself starts the system's sampler with nothing but Node loaded.
-  "plugins/tracing/src/stop-sampler.ts: from 'node:worker_threads",
-  "plugins/tracing/src/stop-sampler.ts: require('node:child_process",
-  "plugins/tracing/src/stop-sampler.ts: require('node:worker_threads",
 ]
 
 /**
@@ -442,9 +437,6 @@ export const processReaders: ReadonlyArray<string> = [
   'tooling/test-remote/main.ts',
   // Started again by hold.pl: when the client itself does not load, no Effect runtime is there to set the exit code.
   'tooling/test-remote/again.ts',
-  // The server's thread and the one that watches it compare one time: `process.hrtime` has the same zero in both, while
-  // `performance.now` starts anew in each thread. The watching thread is text without an Effect runtime, and ends itself.
-  'plugins/tracing/src/stop-sampler.ts',
 ]
 
 /**
