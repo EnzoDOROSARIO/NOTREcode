@@ -3,6 +3,7 @@ import type { Registry } from '@notrecode/docklayout/ui/body'
 import { documentVersion, type Layout, type LayoutDocument, Layouts, type Panel } from '@notrecode/runtime-contracts/layout'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import type { KernelClient } from '../kernel-client.ts'
+import type {} from '../vite-env.ts'
 
 /**
  * The shell's layout: the kinds the shell draws itself, the arrangement a device with no saved layout shows, and the

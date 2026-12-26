@@ -1,5 +1,6 @@
 import { pagePart } from '@notrecode/web-plugin/page-part'
 import { pageOperationForm, pageSettingsForm } from '@notrecode/web-plugin/page-sources'
+import type {} from '../vite-env.ts'
 
 /**
  * The shell root's lazy children: each loads with its first draw, so the page's entry chunk carries none of them

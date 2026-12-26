@@ -1,20 +1,9 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Effect, Layer, Schema, Scope } from 'effect'
+import type {} from '../vite-env.ts'
 
 export { IslandEvents, IslandParams } from '@notrecode/web-plugin'
-
-declare global {
-  /** The Vite environment this page reads; the repository has no `vite/client` types (`tsconfig` `types: ["node"]`). */
-  interface ImportMetaEnv {
-    /** `true` while a dev server transforms the module, a literal `false` in a build. */
-    readonly DEV: boolean
-  }
-
-  interface ImportMeta {
-    readonly env: ImportMetaEnv
-  }
-}
 
 /**
  * An Effect UI component mounted as a root of its own, with its events handed to a callback: what a sandbox page or a
