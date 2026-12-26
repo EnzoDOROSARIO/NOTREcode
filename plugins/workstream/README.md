@@ -25,7 +25,8 @@ audience: user # optional; items inherit it, ` #internal` on a line overrides
 Front matter decodes through a per-kind Schema that refuses unknown keys; a checklist line carries at most one `^id`
 and one `#user` / `#internal`. `node --run plans:check` runs `WorkstreamCheck.run` over `plans/` and the revisions in
 `trunk()..@`: malformed files, duplicated ids, dangling `workstream:` / `phases:`, a phase of another workstream,
-trailers naming ids no file holds, and an ask whose `rev:` is not an ancestor of trunk.
+trailers naming ids no file holds, an ask whose `rev:` is not an ancestor of trunk, and ids in a file without the
+front matter of a work file, which nothing could link.
 
 ## Asks
 
@@ -91,7 +92,7 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 | `workstream.recap`        | query        | `{ from, to?, root? }`: every changed item with its state and revisions, unattributed revisions                                                                                            |
 | `workstream.changelog`    | query        | the window's `Changelog:` sentences by area, subjects of `feat`/`fix`/`perf` revisions with none, and `missing`                                                                            |
 | `workstream.check`        | query        | the `plans:check` rules over the working copy and `trunk()..@`                                                                                                                             |
-| `workstream.link`         | mutation     | a thread works on these workstreams, phases, plans or items (several at once)                                                                                                              |
+| `workstream.link`         | mutation     | a thread works on these workstreams, phases, plans or items (several at once); an id the project's files lack is looked up on `main`                                                       |
 | `workstream.unlink`       | mutation     | removes links                                                                                                                                                                              |
 | `workstream.thread`       | query        | a thread's links; the context column's **Work** card reads it                                                                                                                              |
 | `workstream.asks.capture` | mutation     | proposes asks from what a person wrote: the newest message of the calling thread, or every one after `cursor`, with whether each was answered; `apply: true` appends them to the asks file |

@@ -91,6 +91,11 @@
           "test": "links a thread to two plans, two phases and an item, shows them as a card, and unlinks one"
         },
         {
+          "kind": "unit",
+          "file": "plugins/workstream/test/link-main.test.ts",
+          "test": "finds it on main, says so, and starts no jj process while the repository stands still"
+        },
+        {
           "kind": "system",
           "file": "plugins/workstream/test/work-panel.system.test.ts",
           "test": "shows every item and ask by stage, the person\u2019s asks, the board, the changelog and the thread\u2019s card"

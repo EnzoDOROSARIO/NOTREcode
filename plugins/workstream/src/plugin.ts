@@ -236,7 +236,13 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: workstreamLink.id,
       cli: { flags: { threadId: 'thread' } },
-      render: { _tag: 'Text', lines: [{ each: 'nodes', lines: ['{kind} {title}'] }] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          { each: 'nodes', lines: ['{kind} {title}'] },
+          { each: 'sources', lines: ['{id}: found in the files of {source}'] },
+        ],
+      },
     },
     {
       _tag: 'Tool',
@@ -580,6 +586,9 @@ const askWith = (ask: AskLine, field: string, value: string | null): AskLine | u
   if (field === 'text' && value !== null) return { ...ask, text: value }
   return undefined
 }
+
+/** How long a link waits for main's work files before it answers that it did not check them. */
+const trunkReadLimit = '3 seconds'
 
 /**
  * The workstream plugin: recap and changelog from landed revisions, the shared check, and a thread's links to work nodes
@@ -933,26 +942,52 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return { from: window.from, to: window.to, dryRun, backends: selected, projections, skipped: changed.length - projections.length, passes }
         }).pipe(Effect.provideContext(services), Effect.mapError(failureOf), Effect.withSpan('workstream sync'))
 
+      /** Every node the work files among `sources` hold, by id. */
+      const nodesOf = (sources: ReadonlyArray<{ readonly path: string; readonly text: string }>, now: number) => {
+        const nodes = new Map<string, ThreadWork['nodes'][number]>()
+        for (const file of workFiles(sources)) {
+          nodes.set(file.id, { id: file.id, kind: file.kind, title: file.title, path: file.path, linkedAt: now })
+          for (const item of file.items)
+            if (item.id !== null) nodes.set(item.id, { id: item.id, kind: 'item', title: item.text, path: file.path, linkedAt: now })
+          for (const ask of file.asks) nodes.set(ask.id, { id: ask.id, kind: 'ask', title: ask.title, path: file.path, linkedAt: now })
+        }
+
+        return nodes
+      }
+
+      /** The project's own files answer first; `main` is read only for an id they do not hold, as the checkout may be days behind it. */
       const resolve = (root: string, ids: ReadonlyArray<string>, now: number) =>
         Effect.gen(function* () {
-          const files = workFiles(yield* askSources(root))
-          const nodes = new Map<string, ThreadWork['nodes'][number]>()
-          for (const file of files) {
-            nodes.set(file.id, { id: file.id, kind: file.kind, title: file.title, path: file.path, linkedAt: now })
-            for (const item of file.items)
-              if (item.id !== null) nodes.set(item.id, { id: item.id, kind: 'item', title: item.text, path: file.path, linkedAt: now })
-            for (const ask of file.asks) nodes.set(ask.id, { id: ask.id, kind: 'ask', title: ask.title, path: file.path, linkedAt: now })
-          }
-          const missing = ids.filter(id => !nodes.has(id))
-          if (missing.length > 0)
+          const own = yield* askSources(root)
+          const here = nodesOf(own, now)
+          const behind = ids.some(id => !here.has(id)) && (yield* WorkstreamRepo.canonicalRoot(root)).jj
+          // jj waits on a lock behind every other agent: the read goes on for the next caller, this one is answered.
+          const read = behind ? yield* Effect.option(WorkstreamRepo.trunkFiles({ root, roots, unmoved }).pipe(Effect.timeout(trunkReadLimit))) : Option.some([])
+          const main = Option.getOrElse(read, () => [])
+          const there = nodesOf(main, now)
+          const missing = ids.filter(id => !here.has(id) && !there.has(id))
+          if (missing.length > 0) {
+            const unread = [...own, ...main].flatMap(file => WorkstreamMarkdown.unreadIds(file).map(({ id }) => ({ id, path: file.path })))
+            const found = unread.find(({ id }) => missing.includes(id))
+            if (found !== undefined)
+              return yield* new WorkstreamFailure({
+                message: `${found.id} is in ${found.path}, which is no work file, so none of its lines can be linked`,
+                hint: 'Open that file with the front matter of a work file (`work: plan`, `id:`, `workstream:`), then link again once it is on main.',
+              })
+            if (Option.isNone(read))
+              return yield* new WorkstreamFailure({
+                message: `${missing.join(', ')}: not in the files of this project, and not checked on main, because jj gave no answer in time`,
+                hint: 'The id may well exist. Link again in a moment: jj was busy, waiting for another command, or could not run (`jj log -r main` says which).',
+              })
             return yield* new WorkstreamFailure({
-              message: `no work file under ${roots.join(', ')} holds ${missing.join(', ')}`,
-              hint: 'Check the id (`^id` on a checklist line, `id:` in front matter); `notre workstream check` lists the work files it reads.',
+              message: `no work file under ${roots.join(', ')} holds ${missing.join(', ')}${behind ? ', here or on main' : ''}`,
+              hint: 'Check the id (`^id` on a checklist line, `id:` in front matter). An item written in another workspace can be linked once it is on main, or now with `root` set to that workspace.',
             })
+          }
 
           return ids.flatMap(id => {
-            const node = nodes.get(id)
-            return node === undefined ? [] : [node]
+            const node = here.get(id) ?? there.get(id)
+            return node === undefined ? [] : [{ node, source: here.has(id) ? ('checkout' as const) : ('main' as const) }]
           })
         }).pipe(Effect.provideContext(services))
 
@@ -1626,9 +1661,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             Effect.gen(function* () {
               const threadId = yield* threadOf(input)
               const root = yield* rootOf(input.root)
-              const nodes = yield* resolve(root, [...new Set(input.nodes)], yield* Clock.currentTimeMillis)
-              yield* store.link(threadId, root, nodes)
-              return yield* view(threadId)
+              const found = yield* resolve(root, [...new Set(input.nodes)], yield* Clock.currentTimeMillis)
+              yield* store.link(
+                threadId,
+                root,
+                found.map(({ node }) => node),
+              )
+
+              return { ...(yield* view(threadId)), sources: found.map(({ node, source }) => ({ id: node.id, source })) }
             }).pipe(Effect.withSpan('workstream link', { attributes: { nodes: input.nodes.length } })),
         }),
         contribute(workstreamUnlink).impl({

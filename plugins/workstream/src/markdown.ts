@@ -732,4 +732,26 @@ const moveItem = (input: {
   return Result.succeed({ text: [...rest.slice(0, at), ...block, ...rest.slice(at)].join('\n'), line: at + 1 })
 }
 
-export const WorkstreamMarkdown = { read, parse, unreadable, renderAsk, withSubject, moveItem }
+const fenceMark = /^\s*(?:```|~~~)/u
+
+/**
+ * The ids a file marks on its checklist lines although it is no work file (no `work:` in its front matter): nothing
+ * reads those lines, so none of them can be linked. A fenced example is not a line of the file. Empty for a work file.
+ */
+const unreadIds = (input: { readonly path: string; readonly text: string }): ReadonlyArray<{ readonly id: WorkId; readonly line: number }> => {
+  if (read(input)._tag !== 'NotWork') return []
+  const found: Array<{ readonly id: WorkId; readonly line: number }> = []
+  let fenced = false
+  for (const [index, raw] of input.text.split(/\r?\n/u).entries()) {
+    if (fenceMark.test(raw)) fenced = !fenced
+    if (fenced || !checklistMark.test(raw)) continue
+    for (const word of raw.split(/\s+/u)) {
+      const id = idMark.exec(word)?.[1]
+      if (id !== undefined) found.push({ id, line: index + 1 })
+    }
+  }
+
+  return found
+}
+
+export const WorkstreamMarkdown = { read, parse, unreadable, unreadIds, renderAsk, withSubject, moveItem }

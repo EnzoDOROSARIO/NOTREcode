@@ -95,6 +95,7 @@ const CheckIssue = Schema.Struct({
     'duplicate-id',
     'dangling-workstream',
     'dangling-phase',
+    'ids-without-header',
     'phase-in-another-workstream',
     'bad-link',
     'unknown-id',
@@ -118,7 +119,11 @@ export const ThreadNode = Schema.Struct({
   linkedAt: Schema.Int,
 })
 
+/** Where a link found its node: the project's own files, or `main` when they do not hold it (a checkout behind main). */
+const LinkSource = Schema.Literals(['checkout', 'main'])
+
 export const ThreadWork = Schema.Struct({ threadId: Schema.String, nodes: Schema.Array(ThreadNode) })
+
 export type ThreadWork = typeof ThreadWork.Type
 
 export class WorkstreamFailure extends Schema.TaggedError<WorkstreamFailure>()('WorkstreamFailure', {
@@ -180,9 +185,9 @@ export const workstreamLink = defineOperation({
   id: 'workstream.link',
   kind: 'mutation',
   description:
-    'Record that a thread works on these workstreams, phases, plans or items (a thread may work on several at once). Each id must be held by a work file of the repository; an id already linked keeps its first time. It changes nothing but these links. Runs only when the user asked, or when the agent starts work it was given on these nodes.',
+    'Record that a thread works on these workstreams, phases, plans or items (a thread may work on several at once). Each id must be held by a work file of the repository; an id already linked keeps its first time. An id missing from the files of the project is looked up on `main`; `sources` says where each was found. It changes nothing but these links. Runs only when the user asked, or when the agent starts work it was given on these nodes.',
   input: Schema.Struct({ threadId: ThreadId, nodes: Nodes, root: Root }),
-  output: ThreadWork,
+  output: Schema.Struct({ ...ThreadWork.fields, sources: Schema.Array(Schema.Struct({ id: WorkId, source: LinkSource })) }),
   error: WorkstreamFailure,
 })
 
