@@ -404,6 +404,8 @@ const FilesModel = Schema.Struct({
   image: Schema.String,
   error: Schema.String,
   editing: Schema.Boolean,
+  /** The last edit of the open file was cancelled: nobody followed the file during it, so it is read once. */
+  cancelled: Schema.Boolean,
   draft: Schema.String,
   saving: Schema.Boolean,
   conflict: Schema.Boolean,
@@ -758,14 +760,17 @@ export class LoadChanges extends Command.Service<LoadChanges>()('files-island/Lo
 const pathChanges = (thread: string, path: string) =>
   changeEvents({ watch: [watchOf(fsWatch, { input: path === '' ? { thread } : { thread, path }, about: event => event._tag === 'Changed' })] })
 
+/** The open file as its reads are keyed: the thread, the path, and whether its last edit was cancelled. */
+type FollowedFile = readonly [thread: string, path: string, cancelled: boolean]
+
 /** An open folder, listed again as its entries change. */
 const folderRead = ([thread, path]: readonly [string, string]) =>
   LiveRead.follow({ alreadyRead: true, changes: pathChanges(thread, path), read: KernelClient.use(client => listedFolder(client, { thread, path })) })
 
-/** The open file, read again as it changes on disk: the reader keeps their place. */
-const fileRead = ([thread, path]: readonly [string, string]) =>
+/** The open file, read again as it changes on disk: the reader keeps their place. Read at once after a cancelled edit. */
+const fileRead = ([thread, path, cancelled]: FollowedFile) =>
   LiveRead.follow({
-    alreadyRead: true,
+    alreadyRead: !cancelled,
     changes: pathChanges(thread, path),
     read: KernelClient.use((client): Effect.Effect<FilesMessage> =>
       isAnyPath(path) ? openedPath(client, { thread, path }) : openedFile(client, { thread, path }),
@@ -773,14 +778,14 @@ const fileRead = ([thread, path]: readonly [string, string]) =>
   })
 
 /** The thread's changes, read again with the open file; a read that fails keeps the ones listed. */
-const changesRead = ([thread, path]: readonly [string, string]) =>
-  LiveRead.follow({ alreadyRead: true, changes: pathChanges(thread, path), read: KernelClient.use(client => loadedChanges(client, thread)) })
+const changesRead = ([thread, path, cancelled]: FollowedFile) =>
+  LiveRead.follow({ alreadyRead: !cancelled, changes: pathChanges(thread, path), read: KernelClient.use(client => loadedChanges(client, thread)) })
 
 /** The folders followed on disk: the open ones already listed, while the tree shows the thread's workspace. */
 const followedFolders = (model: FilesModel): ReadonlyArray<string> =>
   model.thread === '' || model.browseDir !== '' ? [] : [...new Set(model.expanded.filter(folder => model.dirs[folder]?.status === 'loaded'))]
 
-/** Whether the open file is followed. Not while it is edited: a draft stays the person's, and Save finds the change on disk. */
+/** Whether the open file is followed. Not while it is edited: a draft stays the person's, Save finds the change on disk and Cancel reads it. */
 const followsFile = (model: FilesModel) =>
   model.thread !== '' &&
   model.browseDir === '' &&
@@ -1050,6 +1055,7 @@ const openFile = ($: Step, file: string, line: number, revision = ''): Step => {
     doc: 'loading',
     error: '',
     editing: false,
+    cancelled: false,
     conflict: false,
     notice: '',
     revision,
@@ -1130,6 +1136,7 @@ const openAnyPath = ($: Step, path: string, line: number, view: FilesModel['view
     doc: 'loading',
     error: '',
     editing: false,
+    cancelled: false,
     conflict: false,
     diff: false,
     view,
@@ -3334,6 +3341,7 @@ export const FilesNoDeps = FilesDef.make({
       image: '',
       error: '',
       editing: false,
+      cancelled: false,
       draft: '',
       saving: false,
       conflict: false,
@@ -3642,7 +3650,7 @@ export const FilesNoDeps = FilesDef.make({
     OpenFailed: ($, { path, message }) => (path === $.model.file ? $.evolve({ doc: 'failed', error: message }) : $),
     ClickedEdit: $ =>
       $.model.doc === 'text' && !$.model.readOnly
-        ? $.evolve({ editing: true, draft: $.model.text, notice: '' }).run(
+        ? $.evolve({ editing: true, cancelled: false, draft: $.model.text, notice: '' }).run(
             HtmlCommand.focus(editorRef, () => FilesMessage.FocusedQuery(), { preventScroll: true }),
           )
         : $,
@@ -3653,7 +3661,7 @@ export const FilesNoDeps = FilesDef.make({
         ? $
         : $.evolve({ saving: true, notice: '' }).run(SaveFile.make({ thread: $.model.thread, path: $.model.file, text: $.model.draft, overwrite: false })),
     ClickedCancel: $ => {
-      const left = $.evolve({ editing: false, draft: '', conflict: false, notice: '' })
+      const left = $.evolve({ editing: false, cancelled: true, draft: '', conflict: false, notice: '' })
       return $.model.draft === $.model.text ? left : highlight(left, $.model.file, $.model.text)
     },
     Saved: ($, { path, text }) =>
@@ -3757,8 +3765,8 @@ export const FilesNoDeps = FilesDef.make({
     ...followedFolders(model).map(path => Subscription.make('folder', [model.thread, path] as const, folderRead)),
     ...(followsFile(model)
       ? [
-          Subscription.make('file', [model.thread, model.file] as const, fileRead),
-          Subscription.make('changes', [model.thread, model.file] as const, changesRead),
+          Subscription.make('file', [model.thread, model.file, model.cancelled] as const, fileRead),
+          Subscription.make('changes', [model.thread, model.file, model.cancelled] as const, changesRead),
         ]
       : []),
   ],

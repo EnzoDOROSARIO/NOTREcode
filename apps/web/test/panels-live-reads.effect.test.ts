@@ -259,11 +259,11 @@ const pageOf = (options: {
     yield* options.mount(element).pipe(Effect.provideService(KernelClient, client), PageTime.mounted)
     yield* PageTime.pass(1_000)
 
-    return { seen, change, drawn: () => Number(/\d+/u.exec(options.drawn(element))?.[0] ?? -1) }
+    return { element, seen, change, drawn: () => Number(/\d+/u.exec(options.drawn(element))?.[0] ?? -1) }
   })
 
 const params = (values: Readonly<Record<string, string>>) => Component.provide(Layer.succeed(IslandParams, IslandParams.of(values)))
-const textOf = (element: HTMLElement) => /change-\d+/u.exec(element.textContent)?.[0] ?? ''
+const textOf = (element: Element | null) => /change-\d+/u.exec(element?.textContent ?? '')?.[0] ?? ''
 
 const views = {
   'the AI accounts panel': {
@@ -319,7 +319,8 @@ const views = {
     mount: (element: HTMLElement) => BrowserHost.mountEffect(Files.pipe(params({ threadId: 't1', path: 'notes.txt' })), {}, element, { head: false }),
     counted: 'fs.readText',
     watch: 'fs.watch',
-    drawn: textOf,
+    // The folder beside it names its changes too.
+    drawn: (element: HTMLElement) => textOf(element.querySelector('[data-files-viewer]')),
   },
 } satisfies Readonly<Record<string, Parameters<typeof pageOf>[0]>>
 
@@ -339,6 +340,49 @@ describe('a view while what it shows never stops changing', () => {
       }).pipe(Effect.scoped),
     )
   }
+})
+
+describe('the open file in Files, edited while it changes on disk', () => {
+  const editing = Effect.gen(function* () {
+    const page = yield* pageOf(views['the open file in Files'])
+    const press = (action: 'edit' | 'cancel') =>
+      Effect.andThen(
+        Effect.sync(() => page.element.querySelector<HTMLButtonElement>(`[data-files-action="${action}"]`)?.click()),
+        PageTime.pass(50),
+      )
+    const draft = () => page.element.querySelector('textarea')?.value
+    yield* press('edit')
+    assert.strictEqual(draft(), 'change-0.')
+    yield* Effect.andThen(page.change, PageTime.pass(3_000))
+    assert.deepStrictEqual([draft(), page.seen.asked], ['change-0.', 1], 'nothing is read during an edit')
+
+    return { ...page, press, draft }
+  })
+
+  it.effect('Cancel reads it once and shows what is on disk', () =>
+    Effect.gen(function* () {
+      const page = yield* editing
+      yield* page.press('cancel')
+      assert.strictEqual(page.drawn(), 0, 'the text it had stays until the answer')
+      yield* PageTime.pass(3_000)
+      assert.deepStrictEqual([page.drawn(), page.seen.asked], [1, 2])
+      yield* Effect.andThen(page.change, PageTime.pass(1_000))
+      assert.deepStrictEqual([page.drawn(), page.seen.asked], [2, 3], 'the next change is followed as before')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('an edit that starts again before the answer keeps its draft', () =>
+    Effect.gen(function* () {
+      const page = yield* editing
+      yield* page.press('cancel')
+      yield* page.press('edit')
+      yield* PageTime.pass(3_000)
+      assert.deepStrictEqual([page.draft(), page.seen.answered], ['change-0.', 1])
+      yield* page.press('cancel')
+      yield* PageTime.pass(1_000)
+      assert.strictEqual(page.drawn(), 1)
+    }).pipe(Effect.scoped),
+  )
 })
 
 const factsOf = ThreadViewPart.subscriptions(openThread(ThreadViewPart.init().model, 't1', 'Open', undefined), message => message).filter(each =>

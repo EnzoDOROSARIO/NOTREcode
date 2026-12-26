@@ -1166,7 +1166,7 @@ describe('the Files panel', () => {
   // a file being edited keeps the person's draft (Save then offers Reload or Overwrite).
   it.effect('follows the open file and the open folders on disk, reloading in place and never over a draft', () =>
     Effect.gen(function* () {
-      const key = (name: string, path: string) => Subscription.keyOf(name, ['t1', path])
+      const key = (name: string, path: string) => Subscription.keyOf(name, name === 'folder' ? ['t1', path] : ['t1', path, false])
       const file = 'src/index.ts'
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file, line: 2, diff: false, view: 'preview', changesAs: 'list' }))
