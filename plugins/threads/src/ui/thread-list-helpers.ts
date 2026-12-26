@@ -2,7 +2,8 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { waitingWords } from '@notrecode/web-plugin/hovered-row'
 import type { Thread } from '../contracts.ts'
 import { Option } from 'effect'
-import { type CreatorRef, ListScope, type ThreadFilter, type ThreadSort } from './list-url.ts'
+import { type CreatorRef, ListScope, type ThreadFilter } from './list-url.ts'
+import type { ThreadSort } from '../thread-sort.ts'
 import { projectName, projectNames } from './project-names.ts'
 
 /** A project group's key: the project path, or `''` for threads that carry none. */
@@ -140,6 +141,8 @@ const threadOrders = (naming: CreatorNaming) =>
     title: byTitle,
     'title-desc': byTitleDesc,
     creator: byCreator(naming, newestUpdated),
+    // Needs you first puts the rows waiting on the person or failed ahead of the rest in the list's own order, newest first.
+    'needs-you': newestUpdated,
   }) satisfies Record<ThreadSort, ThreadOrder>
 const orderThreads = (threads: ReadonlyArray<Thread>, sort: ThreadSort, naming: CreatorNaming = unnamed): ReadonlyArray<Thread> =>
   [...threads].sort(threadOrders(naming)[sort])
@@ -157,6 +160,7 @@ const activeOrders = (naming: CreatorNaming) =>
     title: byTitle,
     'title-desc': byTitleDesc,
     creator: byCreator(naming, newestStarted),
+    'needs-you': newestStarted,
   }) satisfies Record<ThreadSort, ThreadOrder>
 const orderActive = (threads: ReadonlyArray<Thread>, sort: ThreadSort, naming: CreatorNaming = unnamed): ReadonlyArray<Thread> =>
   [...threads].sort(activeOrders(naming)[sort])

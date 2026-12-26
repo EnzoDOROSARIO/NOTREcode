@@ -1148,8 +1148,8 @@ describe('the thread list saved views', () => {
 
   it.effect('scene: Rename this view turns the view row into a field in the menu; empty or taken names save nothing, Escape leaves it', () =>
     Effect.gen(function* () {
-      const done = { name: 'Done', filter: 'done', project: '', sort: 'recent', group: 'state' } as const
-      const unread = { name: 'Unread', filter: 'unread', project: '', sort: 'recent', group: 'state' } as const
+      const done = { name: 'Done', filter: 'done', project: '', sort: '', group: 'state' } as const
+      const unread = { name: 'Unread', filter: 'unread', project: '', sort: '', group: 'state' } as const
       globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([done, unread]))
       globalThis.history.replaceState(null, '', '/?p.threads.filter=done')
       const s = yield* loadedScene([thread('a', 2)])
@@ -1244,7 +1244,7 @@ describe('the thread list saved views', () => {
 
   it.effect('scene: a view picked then changed is saved over from the View menu, or kept and saved as a new one', () =>
     Effect.gen(function* () {
-      const done = { name: 'Done', filter: 'done', project: '', sort: 'recent', group: 'state' } as const
+      const done = { name: 'Done', filter: 'done', project: '', sort: '', group: 'state' } as const
       globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([done]))
       globalThis.history.replaceState(null, '', '/?p.threads.filter=done')
       const s = yield* loadedScene([thread('a', 2)])
@@ -1269,11 +1269,11 @@ describe('the thread list saved views', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
       // Another tab saved Done after this list read its views.
-      const other = { name: 'Done', filter: 'done', project: '', sort: 'recent', group: 'state' } as const
+      const other = { name: 'Done', filter: 'done', project: '', sort: '', group: 'state' } as const
       globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([other]))
       listOption(s, 'filter:unread')
       listOption(s, 'saved:save')
-      s.expectExact(RememberListViews.make({ views: [other, { name: 'Unread', filter: 'unread', project: '', sort: 'recent', group: 'state' }] })).resolve(
+      s.expectExact(RememberListViews.make({ views: [other, { name: 'Unread', filter: 'unread', project: '', sort: '', group: 'state' }] })).resolve(
         RememberListViews,
         Component.noop,
       )
@@ -1373,6 +1373,130 @@ describe('the thread list No grouping mode', () => {
       listOption(s, 'sort:flip')
       assert.deepStrictEqual(ids(), ['a', 'c', 'b'])
       s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'title-desc')
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('scene: Needs you first puts a needs-you row above a newer idle one and keeps the rest newest first', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const threads = [thread('asks', 10), thread('idle-newer', 20)]
+      const s = yield* loadedScene(threads, { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['asks,idle-newer', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('asks', false), state: 'waiting', activity: 'Waiting for you', waitingOn: 'question' }, fact('idle-newer', false)],
+        }),
+      )
+      listOption(s, 'group:none')
+      const ids = () => s.all(Locator.attr('data-thread')).map(node => node.attrs?.['data-thread'])
+      assert.deepStrictEqual(ids(), ['idle-newer', 'asks'], 'newest first until the order is picked')
+      listOption(s, 'sort:needs-you')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'needs-you')
+      assert.deepStrictEqual(ids(), ['asks', 'idle-newer'], 'needs-you first, above the newer idle row')
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('scene: with threads.listSort set, a list whose address names no order starts on it', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const threads = [thread('asks', 10), thread('idle-newer', 20)]
+      const s = yield* loadedScene(threads, { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['asks,idle-newer', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('asks', false), state: 'waiting', activity: 'Waiting for you', waitingOn: 'question' }, fact('idle-newer', false)],
+        }),
+      )
+      listOption(s, 'group:none')
+      s.subscription('list-sort', ThreadListMessage.LoadedListSort({ sort: 'needs-you' }))
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'needs-you')
+      assert.notInclude(globalThis.location.search, 'p.threads.sort=')
+      const ids = () => s.all(Locator.attr('data-thread')).map(node => node.attrs?.['data-thread'])
+      assert.deepStrictEqual(ids(), ['asks', 'idle-newer'])
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('scene: Needs you first puts a failed row above a newer working one, which stays above a newer idle one', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const threads = [thread('idle', 30), thread('working', 20), thread('failed', 10)]
+      const s = yield* loadedScene(threads, { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['failed,idle,working', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('failed', false), state: 'failed' }, { ...fact('working', false), state: 'working' }, fact('idle', false)],
+        }),
+      )
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'working', state: 'running' } }))
+      listOption(s, 'group:none')
+      listOption(s, 'sort:needs-you')
+      const ids = () => s.all(Locator.attr('data-thread')).map(node => node.attrs?.['data-thread'])
+      assert.deepStrictEqual(ids(), ['failed', 'working', 'idle'])
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('scene: configured Needs you first, a picked Last activity survives a UrlState and a reload', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const threads = [thread('asks', 10)]
+      const s = yield* loadedScene(threads)
+      s.subscription('list-sort', ThreadListMessage.LoadedListSort({ sort: 'needs-you' }))
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'needs-you')
+      listOption(s, 'sort:recent')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'recent')
+      assert.include(globalThis.location.search, 'p.threads.sort=recent')
+      // Back, Forward or another view’s pick hands the address state back: the pick stays Last activity.
+      s.subscription('url', ThreadListMessage.UrlState(ListUrl.read()))
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'recent')
+      const reloaded = yield* loadedScene(threads)
+      reloaded.subscription('list-sort', ThreadListMessage.LoadedListSort({ sort: 'needs-you' }))
+      reloaded.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'recent')
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('scene: a link naming Last activity opens on it while Needs you first is configured', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.threads.sort=recent')
+      const s = yield* loadedScene([thread('asks', 10)])
+      s.subscription('list-sort', ThreadListMessage.LoadedListSort({ sort: 'needs-you' }))
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'recent')
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('scene: a pick made before the configured order arrives is kept', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const s = yield* loadedScene([thread('asks', 10)])
+      listOption(s, 'sort:recent')
+      s.subscription('list-sort', ThreadListMessage.LoadedListSort({ sort: 'needs-you' }))
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'recent')
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('scene: a saved view with Last activity reopens on Last activity while Needs you first is configured', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      globalThis.localStorage.removeItem('notrecode.thread-list.views')
+      const view = { name: 'Last activity', filter: '', project: '', sort: 'recent', group: 'state' }
+      globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([view]))
+      const threads = [thread('asks', 10)]
+      const s = yield* loadedScene(threads)
+      s.subscription('list-sort', ThreadListMessage.LoadedListSort({ sort: 'needs-you' }))
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'needs-you')
+      listOption(s, 'saved:0')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'recent')
+      assert.include(globalThis.location.search, 'p.threads.sort=recent')
+      const reloaded = yield* loadedScene(threads)
+      reloaded.subscription('list-sort', ThreadListMessage.LoadedListSort({ sort: 'needs-you' }))
+      reloaded.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'recent')
+      globalThis.localStorage.removeItem('notrecode.thread-list.views')
       globalThis.history.replaceState(null, '', '/')
     }),
   )

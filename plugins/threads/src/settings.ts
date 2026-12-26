@@ -1,5 +1,6 @@
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Duration, Effect, Option, Schema } from 'effect'
+import { ThreadSort } from './thread-sort.ts'
 
 /** `plugins.builtin.threads.config`. Auto-archive is on unless turned off: archiving is reversible and deletes nothing. */
 export const ThreadsConfig = Schema.Struct({
@@ -53,6 +54,19 @@ export const ThreadsConfig = Schema.Struct({
   rowReadThreads: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))).annotate({
     description: 'Threads whose messages one query may read before the server log names it: such a list gets slower with every row. Default 20.',
     default: 20,
+  }),
+  listSort: Schema.optionalKey(ThreadSort).annotate({
+    description:
+      'How the thread list orders its rows when the link names no order: recent (default, newest activity first), needs-you (rows waiting on the person or failed first), oldest, title, title-desc, or creator. Default recent.',
+    default: 'recent',
+  }),
+  newPageHeading: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Draw the project heading (its mark and “What should change in <project>?”) above a new page’s composer. Default false.',
+    default: false,
+  }),
+  newPageTint: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Tint a new page with its project’s hue behind the composer. Default false.',
+    default: false,
   }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type
