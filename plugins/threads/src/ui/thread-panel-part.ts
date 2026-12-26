@@ -2930,6 +2930,13 @@ const titleAdds = ({ threadView }: ThreadPanelModel, { title, after }: { readonl
   return first === undefined || ThreadTitles.fromParts(first.parts) !== title
 }
 
+/** How far a thread went on after `seq`, in the messages a person can read there; empty when no such message came. */
+const newerWords = ({ threadView }: ThreadPanelModel, seq: number): string => {
+  const { count, more } = ThreadViewPart.drawnAfter(threadView, seq)
+  if (more) return count === 0 ? 'Newer messages' : `${String(count)}+ newer messages`
+  return count === 0 ? '' : count === 1 ? '1 newer message' : `${String(count)} newer messages`
+}
+
 /** The thread panel part: what the shell root calls for each thread tab, keyed by the layout's panel id. */
 export class ThreadPanelPart {
   /** The unsent drafts this device keeps, for the page that remembers closed tabs. */
@@ -2940,4 +2947,5 @@ export class ThreadPanelPart {
   static readonly subscriptions = subscriptions
   static readonly view = view
   static readonly titleAdds = titleAdds
+  static readonly newerWords = newerWords
 }

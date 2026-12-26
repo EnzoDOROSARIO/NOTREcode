@@ -667,7 +667,7 @@ export const makeShellView = (options: ShellViewOptions) => {
   /** The line above a side chat's messages: up to when it knows its thread, the shared messages, and how far the thread went on. */
   const sharedLine = (h: H, side: OpenSideChat, main: ThreadPanelModel, own: ThreadPanelModel): Content => {
     const hidden = own.threadView.after !== 0
-    const ahead = Math.max(main.threadView.latest, main.threadView.messages.at(-1)?.seq ?? 0) - side.after
+    const newer = ThreadPanelPart.newerWords(main, side.after)
     const link = (label: string, command: string, input: Schema.JsonObject) =>
       h.button
         .attr('type', 'button')
@@ -688,14 +688,11 @@ export const makeShellView = (options: ShellViewOptions) => {
             h.span.class(splitStyles.sharedRule).attr('aria-hidden', 'true'),
             side.after !== 0 && link(hidden ? 'Show history' : 'Hide history', 'thread.side.history', { shown: hidden }),
           ),
-        ahead > 0 &&
+        newer !== '' &&
           h.div
             .class(splitStyles.sharedRow)
             .attr('data-part', 'side-chat-ahead')
-            .children(
-              h.span.children(`${ahead === 1 ? '1 newer message' : `${String(ahead)} newer messages`} in the main thread`),
-              link('Start a new one from here', 'thread.side.open', { new: true, keepDraft: true }),
-            ),
+            .children(h.span.children(`${newer} in the main thread`), link('Start a new one from here', 'thread.side.open', { new: true, keepDraft: true })),
       )
   }
 

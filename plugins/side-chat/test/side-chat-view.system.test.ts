@@ -271,7 +271,7 @@ describe('a side chat is a thread beside its thread', () => {
     'phone: it takes the whole tab, its thread steps out of reach, and closing brings it back',
     () =>
       Effect.gen(function* () {
-        const { session, page, shoot } = yield* opened(phone)
+        const { session, page, shoot, thread } = yield* opened(phone)
         yield* Effect.promise(() => page.locator('#composer-more').tap())
         yield* seeVisible(page, '[data-more-entry="side-chat.btw"]')
         yield* Effect.promise(() => page.locator('[data-more-entry="side-chat.btw"]').tap())
@@ -297,6 +297,12 @@ describe('a side chat is a thread beside its thread', () => {
         }
         const over = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
         assert.isAtMost(over, 0, 'nothing runs out of the page')
+
+        // Its thread goes on: what a runtime records there is no message, what somebody says is one.
+        yield* session.invoke('messages.send', { thread, parts: [{ _tag: 'Extension', kind: 'agent.external.spent', data: {} }] })
+        yield* session.invoke('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Also look at the lease.' }] })
+        yield* seeText(page, `${side} [data-part="side-chat-ahead"]`, '1 newer message in the main thread')
+        yield* shoot('03-ahead')
 
         yield* Effect.promise(() => page.locator(side).getByRole('button', { name: 'Back to the thread', exact: true }).tap())
         yield* seeGone(page, side)

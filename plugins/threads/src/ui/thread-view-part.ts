@@ -785,6 +785,8 @@ export const ThreadViewModel = Schema.Struct({
    * meanwhile is not drawn, and the page that would close the gap has to reach it.
    */
   latest: Schema.Number,
+  /** The newest seq known to have a row, for a window that stops before it: `latest` counts records nobody is shown too. */
+  latestDrawn: Schema.Number,
   /**
    * The window is where the reader is, not where the open put it: pages far from them were let go (`message-window.ts`),
    * a jump landed, or the open's unread line was reached. The open moves it to that line no more.
@@ -3894,7 +3896,10 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
     if (event._tag === 'Delta') return only({ ...model, queued })
     // The server restarted: the thread is the same one, so a reader further up keeps the rows they are reading.
     if (!model.following && sameThread(model, event.messages)) return receivedMessages({ ...model, stale: false }, event)
-    const read = receivedMessages({ ...model, stale: false, messages: [], kept: noneKept, earlier: null, later: null, latest: 0, trimmed: true }, event)
+    const read = receivedMessages(
+      { ...model, stale: false, messages: [], kept: noneKept, earlier: null, later: null, latest: 0, latestDrawn: 0, trimmed: true },
+      event,
+    )
     return model.later === null ? read : { ...read, commands: [...read.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
   }
   // A window that stops before the newest message (`later`): one arriving now would be drawn past a hole, so it waits for
@@ -3908,6 +3913,7 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
         snapshotted: true,
         unposted: unpostedAfter(model.unposted, event),
         latest: arrived.reduce((top, item) => Math.max(top, item.seq), model.latest),
+        latestDrawn: newestDrawn(model, arrived),
       }),
     )
   }
@@ -4092,6 +4098,27 @@ const newestIn = (messages: ReadonlyArray<ThreadMessage>): number => messages.re
 
 /** The `later` a page leaves: null once it reaches the newest message known, which can have arrived while it was read. */
 const gapAfter = (page: ReadonlyArray<ThreadMessage>, latest: number): number | null => (newestIn(page) >= latest ? null : newestIn(page))
+
+/** The seqs of `messages` the timeline draws a row of their own for: a runtime's records and a tool's own message have none. */
+const drawnSeqs = (messages: ReadonlyArray<ThreadMessage>, rows: ReadonlyArray<Item>): ReadonlyArray<number> => {
+  const drawn = new Set(rows.flatMap(row => ('messageId' in row ? [row.messageId] : [])))
+  return messages.filter(message => drawn.has(message.id)).map(message => message.seq)
+}
+
+/** `latestDrawn` once `messages` are known too, drawn here or not. */
+const newestDrawn = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessage>): number => {
+  const alone = { ...model, messages, scrub: null, ownSend: null, live: idleStep, unposted: [], busy: false }
+  return Math.max(model.latestDrawn, ...drawnSeqs(messages, itemsOf(alone)))
+}
+
+/**
+ * How many messages after `seq` the timeline draws, by its own rows. `more`: at least that many, as the window stops
+ * before the newest one or does not reach back to `seq`.
+ */
+const drawnAfter = (model: ThreadViewModel, seq: number) => ({
+  count: drawnSeqs(model.messages, rowsOf({ ...model, scrub: null })).filter(each => each > seq).length,
+  more: (model.later !== null && model.latestDrawn > Math.max(seq, newestSeq(model))) || (model.earlier !== null && model.earlier > seq + 1),
+})
 
 /** The newest message this view holds: where a search starts, and dshfiles' "reader's place". */
 const newestSeq = (model: ThreadViewModel): number => model.messages.at(-1)?.seq ?? 0
@@ -4923,6 +4950,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           earlier: oldest <= 1 ? null : oldest,
           later: message.next === null ? gapAfter(message.messages, newest) : newestIn(message.messages),
           latest: newest,
+          latestDrawn: newestDrawn(model, model.messages),
           trimmed: true,
           // Pages asked for around the window this one replaces: an answer to them must not take the reader away again.
           asking: { earlier: null, later: null },
@@ -5015,6 +5043,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         earlier: messages[0] === model.messages[0] ? model.earlier : oldest,
         later: messages.at(-1) === model.messages.at(-1) ? model.later : newest,
         latest: Math.max(model.latest, newestSeq(model)),
+        latestDrawn: newestDrawn(model, model.messages),
         trimmed: true,
       })
     },
@@ -6014,6 +6043,7 @@ const emptyModel: ThreadViewModel = {
   landing: false,
   jumpedTo: '',
   latest: 0,
+  latestDrawn: 0,
   trimmed: false,
   stale: false,
   following: true,
@@ -6839,6 +6869,7 @@ export class ThreadViewPart {
   /** The timeline rows a draw shows: what a test reads to see whether a "Since you left" line is drawn. */
   static readonly rows = rowsOf
   static readonly placeAway = placeAway
+  static readonly drawnAfter = drawnAfter
   /** What this page pressed into the queue, and how many wait there with the ones the server holds. */
   static readonly ownQueuing = ownQueuing
   static readonly uploadOf = uploadOf

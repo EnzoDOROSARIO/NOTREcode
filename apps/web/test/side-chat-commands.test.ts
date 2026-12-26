@@ -169,6 +169,41 @@ describe('the title in a side chat’s bar', () => {
   })
 })
 
+describe('how far the main thread went on after a side chat was made', () => {
+  const record = (seq: number, kind: string): Message => ({
+    id: `m${String(seq)}`,
+    thread: main,
+    seq,
+    parts: [{ _tag: 'Extension', kind, data: {} }],
+    author: { id: 'agent:claude-code', kind: 'agent', installation: null },
+    onBehalfOf: null,
+    correlationId: `c${String(seq)}`,
+    at: seq,
+  })
+  const said = (seq: number): Message => ({ ...record(seq, ''), parts: [{ _tag: 'Text', text: `#${String(seq)}` }] })
+  const words = (messages: ReadonlyArray<Message>, view: Partial<{ later: number; latest: number; latestDrawn: number; earlier: number }> = {}): string => {
+    const open = withSide()
+    const item = open.threads[ShellRead.currentTab(open).replace(/-side$/u, '')]
+    if (item === undefined) throw new Error('no main thread')
+    return ThreadPanelPart.newerWords({ ...item, threadView: { ...item.threadView, messages, ...view } }, chat.after)
+  }
+
+  it('counts the messages a person can read, not what a runtime records between them', () => {
+    const shared = [said(3), said(4)]
+    assert.strictEqual(words(shared), '')
+    assert.strictEqual(words([...shared, record(5, 'agent.external.spent')]), '', 'an answer’s cost is no message')
+    assert.strictEqual(words([...shared, record(5, 'agent.external.spent'), said(6)]), '1 newer message')
+    assert.strictEqual(words([...shared, said(5), record(6, 'agent.external.session'), said(7), record(8, 'agent.external.spent')]), '2 newer messages')
+  })
+
+  it('names no number it does not know while the reader is further up', () => {
+    assert.strictEqual(words([said(3), said(4)], { later: 4, latest: 5, latestDrawn: 4 }), '', 'only a record came')
+    assert.strictEqual(words([said(1), said(2)], { later: 2, latest: 9, latestDrawn: 8 }), 'Newer messages')
+    assert.strictEqual(words([said(4), said(5)], { later: 5, latest: 9, latestDrawn: 8 }), '1+ newer messages')
+    assert.strictEqual(words([said(90), said(91)], { earlier: 90 }), '2+ newer messages', 'the ones before these are not loaded')
+  })
+})
+
 describe('a command that takes words, sent from the message box', () => {
   const btw: ComposerCommand = {
     _tag: 'ComposerCommand',
