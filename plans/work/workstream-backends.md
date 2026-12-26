@@ -62,7 +62,7 @@ on the next batch instead of blocking (decision 7).
 - [ ] Share picked work with contributors, through a small service of our own ^k4synca7
       They pick from the same work the owner uses (ask `ehmyszb2`; the first ask was `htg0mt0z`). Linear is rejected, see
       below. The owner chose the service on 2026-12-26. The first slice is the Worker and its test in
-      workerd, with invented items; it starts when the orchestrator says go. Going online needs a further yes.
+      workerd, with invented items. Going online needs a further yes.
 - [x] The backlog's Linear source reads one page of 250 issues and still calls the read complete, so a team with more
       issues gets wrong "no longer on Linear" flags (`plugins/backlog/src/trackers/linear.ts`; read in the code, not
       run). It waits because no Linear team is linked today; it starts before the first one is (ask `htg0mt0z`). Built 2026-12-26: every page is read, up to
@@ -76,6 +76,16 @@ on the next batch instead of blocking (decision 7).
       "the move fences before it reads the thread" pauses after both steps, so it stays green. Read in the code, not
       run. It waits for whoever owns thread moves, apart from the shared-task work it was found beside (ask `htg0mt0z`);
       they start with a test that writes between the two steps and fails. ^t6hnw3ec
+- [ ] A task's thread, shared from the task: start or link it, invite people with today's roles, see who is in it
+      (section "A shared task and its threads"; ask `ehmyszb2`). No online service. It waits for the orchestrator's go on
+      the brief and for two open lines in the same files. ^rm4x7dqa
+- [ ] A shared task's branch pushes by itself: secret scan first, own unpushed commits rebased on top of the others', never
+      a forced push, stop on a conflict (ask `ehmyszb2`). It starts after ^rm4x7dqa. ^c7wd3hsn
+- [ ] The summary a person approves, and Continue from the last pushed commit (ask `ehmyszb2`). It starts after
+      ^c7wd3hsn. ^v5kn8tqe
+- [ ] The service knows several people on one task, whether their threads run, takeovers and the exact commit handed in,
+      with the check before landing (ask `ehmyszb2`). Built and tested locally only; it waits for ^k4synca7, and
+      going online waits for the owner's yes. ^g2zr6mxa
 
 ## Work shared with contributors (DECIDED 2026-12-26: a service of our own)
 
@@ -102,7 +112,7 @@ looks too. Text from outside is information, never an order to an agent.
 `plans/work/asks.md` included, which stays public (owner, 2026-12-26). The service therefore starts from text that is
 already public and can hold nothing that is not.
 
-**Taking an item.** One transaction, one holder, a number that only grows. A claim ends after 7 days unless its holder
+**Taking an item.** One transaction, one lead, a number that only grows. Others may work on it too (next section). A claim ends after 7 days unless its holder
 extends it, a hand-in 14 days after it when it never landed. Our own agents take a shared item in the service too,
 before they start; linking a thread to an item is not taking it. The first version has no comments: talk happens on
 the pull request.
@@ -112,6 +122,51 @@ to run, but up to 321 public issues and slower, less strict taking. The words of
 
 **Where it is built.** `apps/work-service` and one plugin in this repository, after the pattern of
 `apps/landing-store-worker`; the Worker imports only its contract, so it can move to a repository of its own later.
+
+## A shared task and its threads (DECIDED 2026-12-26: together in one thread, in your own, or continue)
+
+**The owner's answers (2026-12-26, ask `ehmyszb2`).** On the shape: "i guess what you describe is nice but we rly do have
+a multiplayer plugin right now that already lets us have multiple people gang prompt in the same thread on someone's
+machine etc. im saying we can have this integrated with the task system. and yeah what you describe can also be nice (A
+Continue action lets a collaborator pick up from your last pushed commit + the last summary you approved, when your
+machine is off.) we need a mix of that i guess." On pushing: "automatic push are fine; if anyone else contributed on the
+same branch then we just gotta rebase on top of it i mean just like the usual".
+
+| Decision | Status |
+| --- | --- |
+| Three normal ways to work on a task, freely mixed: together in its thread on the lead's computer; in a thread of your own linked to it; Continue when the lead's computer is off | DECIDED (owner) |
+| Sharing a task's thread uses the members, invitations, presence and drafts that exist; no second sharing or rights system | DECIDED (owner: "integrated with the task system") |
+| The task's lead invites people with a role, and a role that may prompt today may prompt there. Approving stays with whoever may approve in that thread today | PREFERRED (the orchestrator's reading, not the owner's words) |
+| Listing a task, taking it or linking a thread to it gives nobody access to a thread | DECIDED (orchestrator) |
+| A shared task's branch may push by itself | DECIDED (owner) |
+| It is on once the lead shares the task, with a switch to turn it off, and never for other work | PREFERRED (the orchestrator's reading, not the owner's words) |
+| Several people on one branch: fetch, rebase your own unpushed commits on top, push normally | DECIDED (owner) |
+| A hand-in names one exact commit, because a shared branch no longer tells people apart | PREFERRED (follows from the row above) |
+
+**Pushing.** At each stop, and every 20 minutes of a long turn when nothing has to be rebased, so files never move under a
+running agent. Every new commit is scanned for secrets first and a finding blocks the push. The task says that the branch
+is public. The fetched tip must be an ancestor of what is pushed, so nobody's commits are replaced. A conflict undoes the
+rebase, pushes nothing, stops pushing by itself for that task and tells the person which files.
+
+**Continue.** A new thread on the coworker's own computer, from a named commit, with the summary marked as another
+person's text and not as orders. The thread itself cannot be read while its computer is off, and the task says so.
+
+**Giving a task to somebody else.** Nobody's thread runs it, or the lead's is idle for an hour: any trusted person, at once.
+Working or waiting: they ask the lead. The maintainer always can. It changes who leads, not who may read or prompt in a
+thread; it stops no run and deletes no branch.
+
+**Late work.** The check before landing is green only when the claim is still the current one and the branch's tip is the
+commit that was handed in. Any later push turns it red until the lead hands in again; a takeover voids the old hand-in.
+
+**What each part gets.** `workstream`: starting, linking and listing a task's threads, the switch. `web-plugin`: the row of
+faces that `presence` draws today. `workspace`: fetch, rebase, scan and push. `handoff`: Continue. The service: lead,
+takeovers, states, hand-ins. `members`, `invites` and `team` stay as they are; `team` is the list of trusted people.
+
+**REJECTED.** A separate reader for shared tasks, one branch per person as a rule, and "nobody prompts in another person's
+thread by default" (all from the first proposal).
+
+**To confirm once something is online (unknown today).** Cloudflare's own processor count against the free plan's 10 ms
+per request, and whether an object's 30 seconds of processor time hold on the free plan.
 
 ## Stop and ask (every one answered 2026-12-12; the answer is the decision)
 
