@@ -17,6 +17,7 @@ import { SqlClient } from 'effect/sql'
 import { agentRun } from '../src/contracts.ts'
 import {
   questionOperations,
+  QuestionStored,
   questionsAnswer,
   questionsAnswerMany,
   questionsAsk,
@@ -35,8 +36,8 @@ const alice = human('alice')
 const askingKind = 'fixture.asking.turn'
 const Ask = Schema.Struct({ threadId: Schema.String, runId: Schema.String, ask: questionsAsk.input })
 
-/** Where a fixture server stops while it tells an answer: before the message is stored, or before the turn starts. */
-type StopsBefore = 'message' | 'start'
+/** Where a fixture server stops: while it tells an answer (before the message is stored, before the turn starts), or before the asking call waits. */
+type StopsBefore = 'message' | 'start' | 'wait'
 const noMessage = 'stopped before the message'
 
 const fixtures = (starts: Queue.Queue<string>, stopsBefore: StopsBefore | undefined) =>
@@ -53,6 +54,7 @@ const fixtures = (starts: Queue.Queue<string>, stopsBefore: StopsBefore | undefi
         output: Schema.Struct({}),
         run: input =>
           Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(questionsAsk, input.ask)).pipe(
+            asked => (stopsBefore === 'wait' ? Effect.provideService(asked, QuestionStored, () => Effect.never) : asked),
             withInvocation(agent('agent:coder', { onBehalfOf: alice.participant, scope: { thread: input.threadId }, correlationId: input.runId })),
             Effect.orDie,
             Effect.andThen(input.ask.wait === false ? Effect.never : Effect.succeed({})),
@@ -244,6 +246,17 @@ describe('a question whose turn was stopped', () => {
         assert.strictEqual((yield* answersIn(kernel, thread)).length, asked.messages)
       }).pipe(Effect.scoped),
     )
+
+  it.live('expires in time when the turn was stopped after the question was stored and before its call waited', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* server(yield* temporaryDatabaseFile('unwaited.db'), { sweepMillis: 20 }, 'wait')
+      const thread = yield* newThread(kernel)
+      const { question, runId } = yield* askIn(kernel, thread, { questions: [once], timeoutSeconds: 1 })
+      yield* stop(kernel, runId)
+
+      assert.strictEqual((yield* settled(kernel, question.id)).status, 'expired')
+    }).pipe(Effect.scoped),
+  )
 
   it.live('is told by the next server when the first one stopped before it started the turn, and by one server only', () =>
     Effect.gen(function* () {

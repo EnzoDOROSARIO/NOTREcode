@@ -1329,38 +1329,45 @@ export const questionContributions = Effect.fn('question contributions')(functio
       // instead of waiting for the person (`withdrawOpen` wakes `pending`). A `wait: false` ask waits for nothing, so the
       // sweep keeps deciding about it.
       const wake = yield* Deferred.make<void>()
-      if (!detached) for (const question of questions) pending.set(question.id, wake)
-      yield* transaction(
-        Effect.forEach(
-          questions,
-          question =>
-            Effect.andThen(
-              insert(question, key),
-              askedAt === null ? Effect.void : saveAnchor(question.id, askedAt.threadId, askedAt.callId, askedAt.messageId),
-            ),
-          { discard: true },
-        ),
-      ).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError(storageFailure),
-        Effect.onError(() => Effect.sync(() => questions.forEach(question => pending.delete(question.id)))),
-        Effect.onError(() =>
-          review === undefined
-            ? Effect.void
-            : Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('artifacts.release', { holder: reviewHolder(batchId), confirm: true })).pipe(
-                inStore,
-                Effect.ignore,
-              ),
-        ),
-      )
-      yield* announce(questions)
-      for (const question of questions) yield* (yield* QuestionStored)(question)
-      if (heldBy === undefined) yield* reachPerson(questions)
-      else if (!(yield* tellParent(questions))) yield* passUp(questions, { by: 'agent-loop', reason: 'the agent above could not be reached' })
-      if (detached) return detachedOutcome(questions)
-      if (relay === null && askedAt === null && threadId !== null) yield* postAskRow(questions, threadId)
+      // Taken back however this call ends: one stopped between the store and its wait would keep the sweep off its questions
+      // for good, and they would never time out. A wake that is no longer this call's stays.
+      const unregister = Effect.sync(() => {
+        for (const { id } of questions) if (pending.get(id) === wake) pending.delete(id)
+      })
 
-      return yield* waitAndClose(questions)
+      return yield* Effect.gen(function* () {
+        if (!detached) for (const question of questions) pending.set(question.id, wake)
+        yield* transaction(
+          Effect.forEach(
+            questions,
+            question =>
+              Effect.andThen(
+                insert(question, key),
+                askedAt === null ? Effect.void : saveAnchor(question.id, askedAt.threadId, askedAt.callId, askedAt.messageId),
+              ),
+            { discard: true },
+          ),
+        ).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(storageFailure),
+          Effect.onError(() =>
+            review === undefined
+              ? Effect.void
+              : Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('artifacts.release', { holder: reviewHolder(batchId), confirm: true })).pipe(
+                  inStore,
+                  Effect.ignore,
+                ),
+          ),
+        )
+        yield* announce(questions)
+        for (const question of questions) yield* (yield* QuestionStored)(question)
+        if (heldBy === undefined) yield* reachPerson(questions)
+        else if (!(yield* tellParent(questions))) yield* passUp(questions, { by: 'agent-loop', reason: 'the agent above could not be reached' })
+        if (detached) return detachedOutcome(questions)
+        if (relay === null && askedAt === null && threadId !== null) yield* postAskRow(questions, threadId)
+
+        return yield* waitAndClose(questions)
+      }).pipe(Effect.ensuring(unregister))
     }).pipe(Effect.withSpan('question ask', { attributes: { questions: input.questions.length } }))
 
   /**
