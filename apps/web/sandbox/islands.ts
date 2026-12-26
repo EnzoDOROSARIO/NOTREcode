@@ -3,6 +3,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Context, Effect, Layer, Schema, type Scope } from 'effect'
 import { IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
+import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { lendComposer } from '../src/web/views/composer-loan.ts'
 import type { CardFolds } from '../src/web/views/context-card-folds.ts'
 
@@ -996,6 +997,60 @@ const drawn = {
         }
         const module = yield* loading(() => import('@notrecode/watchtower/ui/watchtower'))
         yield* mountIsland({ component: module.Watchtower, events: module.WatchtowerEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
+  // The Workspaces board (its entry scenes) and the project page's Pull requests tab, pull request detail panel and
+  // History tab (mockups 34, 35, 38): one repository's pull requests, one pull request, and the pinned revision graph.
+  workspace: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const projectRoot = '/dev/potager'
+        if (scene.startsWith('workspace-pull-requests')) {
+          const module = yield* loading(() => import('@notrecode/workspace/ui/repository-pull-requests'))
+          yield* mountIsland({
+            component: module.default.component,
+            events: module.default.events,
+            props: {},
+            element,
+            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { project: projectRoot })),
+            onEvent: () => {},
+          })
+          return
+        }
+        if (scene.startsWith('workspace-pull-request-')) {
+          pageOperations.provide(new Set(['vcs.pullRequest.refs']))
+          const module = yield* loading(() => import('@notrecode/workspace/ui/repository-pull-request'))
+          yield* mountIsland({
+            component: module.default.component,
+            events: module.default.events,
+            props: {},
+            element,
+            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { root: projectRoot, number: '42' })),
+            onEvent: () => {},
+          })
+          return
+        }
+        if (scene.startsWith('workspace-history')) {
+          const module = yield* loading(() => import('@notrecode/workspace/ui/vcs-history'))
+          yield* mountIsland({
+            component: module.default.component,
+            events: module.default.events,
+            props: {},
+            element,
+            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { project: projectRoot })),
+            onEvent: () => {},
+          })
+          return
+        }
+        const module = yield* loading(() => import('@notrecode/workspace/ui/workspaces'))
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element,
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
       }),
   },
   'ui-kit': {

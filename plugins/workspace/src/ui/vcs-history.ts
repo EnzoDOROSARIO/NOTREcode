@@ -48,6 +48,8 @@ import { patchView } from './patch-view.ts'
 import { dragTypes, RevisionRow } from './revision-rows.ts'
 import { Rewrite, RewriteConfirm, type RewritePreview } from './rewrite-confirm.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { PullRequestRow as PullRequestRowSchema, vcsLastFetch, vcsPullRequestOverview } from '../repository-pull-request-contracts.ts'
+import { pullRequestNumberOf } from './revision-pull-requests.ts'
 
 /**
  * The VCS graph (owner round 4, item 11; named for no one tool in round 12): DSH's Jujutsu page for a git or jj
@@ -137,6 +139,14 @@ type Write = typeof Write.Type
 export const VcsHistoryMessage = UiSchema.TaggedEnum({
   Loaded: { log: Log, now: Schema.Number },
   LoadFailed: { problem: Problem },
+  /** `vcs.lastFetch` answered for `root`; `at` is null when the repository never fetched. */
+  LastFetchLoaded: { root: Schema.String, at: Schema.NullOr(Schema.Int) },
+  /** `vcs.lastFetch` failed for `root`: the graph stays and the fetch line stays unknown (absent unless one was known). */
+  LastFetchFailed: { root: Schema.String },
+  /** `vcs.pullRequest.overview` answered for `root`: the rows that carry a `#N` chip on their revisions. */
+  PullRequestsLoaded: { root: Schema.String, rows: Schema.Array(PullRequestRowSchema) },
+  /** `vcs.pullRequest.overview` failed for `root`: the graph stays and no chip is claimed. */
+  PullRequestsFailed: { root: Schema.String },
   RootsLoaded: { roots: Schema.Array(RootOption), serverProject: Schema.NullOr(Schema.String) },
   ClickedRefresh: {},
   /** A pick in the repository picker: a root, or `follow` to follow the thread again. */
@@ -186,6 +196,8 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
     focused: Schema.String,
     /** The page's project scope as the panel opened (`ScopedProject`): absent while it is off. */
     scoped: Schema.optionalKey(Schema.String),
+    /** Opened on a project page's History tab (`params.project`): the root is pinned and page scope is ignored. */
+    pinned: Schema.optionalKey(Schema.Boolean),
     /** The layout's bubble projects as the panel opened (`data-layout-projects`): absent while it names none. */
     view: Schema.optionalKey(Schema.Array(Schema.String)),
   },
@@ -278,6 +290,57 @@ export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
   )
 }
 
+/** How long a log's pull request chips may reuse the forge answer, so re-reading the same root does not call it again. */
+const pullRequestsMaxAge = 60_000
+
+/**
+ * When the repository last fetched (`vcs.lastFetch`), as its own read: a slow or failing fetch read never holds up or
+ * drops the revision graph. `root` answers whose read it was, so a stale answer for another root is ignored.
+ */
+export class LoadLastFetch extends Command.Service<LoadLastFetch>()('vcs-history/LoadLastFetch', {
+  args: { root: Schema.String },
+  success: VcsHistoryMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ root }: { readonly root: string }) =>
+        client.invoke(vcsLastFetch, { root }).pipe(
+          Effect.match({
+            onSuccess: answer => VcsHistoryMessage.LastFetchLoaded({ root: answer.root, at: answer.at }),
+            onFailure: () => VcsHistoryMessage.LastFetchFailed({ root }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * The repository's pull requests, for the `#N` chip on their revisions, as its own read: a refusal or failure leaves
+ * the graph and claims no chip. The answer may come from the forge cache while it is fresh.
+ */
+export class LoadLogPullRequests extends Command.Service<LoadLogPullRequests>()('vcs-history/LoadLogPullRequests', {
+  args: { root: Schema.String },
+  success: VcsHistoryMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ root }: { readonly root: string }) =>
+        client.invoke(vcsPullRequestOverview, { root, state: 'all', maxAge: pullRequestsMaxAge }).pipe(
+          Effect.match({
+            onSuccess: answer => VcsHistoryMessage.PullRequestsLoaded({ root: answer.root, rows: [...answer.rows] }),
+            onFailure: () => VcsHistoryMessage.PullRequestsFailed({ root }),
+          }),
+        )
+    }),
+  )
+}
+
 /** The page's project scope as `Opened` carries it: absent while scope is off. */
 const scopedField = (scoped: string | undefined) => (scoped === undefined ? {} : { scoped })
 
@@ -294,17 +357,17 @@ export class ReadOpening extends Command.Service<ReadOpening>()('vcs-history/Rea
       const instance = yield* instanceId
 
       const opened = vcsUrl.read.pipe(Effect.provideService(IslandInstance, IslandInstance.of({ id: instance })))
+      const project = params['project'] ?? ''
       return () =>
         Effect.map(opened, url =>
           VcsHistoryMessage.Opened({
             revision: params['revision'] ?? '',
             thread: params['threadId'] ?? '',
-            pick: url.root,
+            pick: project === '' ? url.root : project,
             query: url.q,
             landed: url.landed,
             focused: focused.current(),
-            ...scopedField(scope.current()),
-            ...viewField(pageScope.layoutProjects()),
+            ...(project === '' ? { ...scopedField(scope.current()), ...viewField(pageScope.layoutProjects()) } : { pinned: true }),
           }),
         )
     }),
@@ -710,6 +773,7 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   hint: css.class({ margin: 0, paddingInline: 1.5, fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
+  fetched: css.class({ margin: 0, paddingInline: 1.5, paddingBlock: 0.25, color: 'fg-muted', fontSize: 'xs' }),
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', margin: 0, padding: 0, listStyle: 'none' }),
   item: css.class({ display: 'flex', flexDirection: 'column' }),
   row: css.class({
@@ -875,6 +939,8 @@ const VcsHistoryModel = Schema.Struct({
    * the picker; `''` (All) names no one repository, so the panel follows its thread with the picker hidden.
    */
   scoped: Schema.NullOr(Schema.String),
+  /** Opened on a project page's History tab: its `project` param pins the root and page scope is ignored. */
+  pinned: Schema.Boolean,
   /** The layout's bubble projects (VP12, VP18): the picker offers only these; `null` when the layout names none. */
   layoutProjects: Schema.NullOr(Schema.Array(Schema.String)),
   /** The panel's own thread (`threadId`), `''` for one that follows the focused thread. */
@@ -888,6 +954,11 @@ const VcsHistoryModel = Schema.Struct({
   log: Schema.NullOr(Log),
   /** When the log was read: every row's age is measured from it, so a redraw never changes one. */
   now: Schema.Number,
+  /** When the repository last fetched (`vcs.lastFetch`), `null` when it never did; `fetchedKnown` is false before one read. */
+  fetchedAt: Schema.NullOr(Schema.Int),
+  fetchedKnown: Schema.Boolean,
+  /** The repository's pull requests, for the `#N` chip on their revisions. */
+  pulls: Schema.Array(PullRequestRowSchema),
   roots: Schema.Array(RootOption),
   loading: Schema.Boolean,
   problem: Schema.NullOr(Problem),
@@ -1157,6 +1228,7 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
 const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: VcsRevision, tabbable: boolean) => {
   const movable = model.log?.vcs === 'jj' && !revision.immutable
   const selected = model.selected === revision.changeId
+  const pullRequest = pullRequestNumberOf(revision, model.pulls)
   return h.li
     .key(revision.commitId)
     .attr('data-vcs-revision', revision.changeId)
@@ -1199,7 +1271,11 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
           RevisionRow.graph(h, revision, { stubs: model.showLanded || model.revset.trim() !== '' }),
           h.span.class(styles.body).children(
             // Local bookmarks (git: branches) and tags drag onto another row on either tool.
-            RevisionRow.badges(h, revision, { draggable: model.log !== null, noun: refNoun(model.log?.vcs ?? 'jj') }),
+            RevisionRow.badges(h, revision, {
+              draggable: model.log !== null,
+              noun: refNoun(model.log?.vcs ?? 'jj'),
+              ...(pullRequest === undefined ? {} : { pullRequest }),
+            }),
             RevisionRow.summary(h, revision),
             h.span
               .attr('data-age', '')
@@ -1550,6 +1626,7 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
     h.div.class(styles.scope).children(
       // While the page's project scope is on, the rail's bubbles choose the repository: no picker of its own (VP7).
       model.scoped === null &&
+        !model.pinned &&
         h.span
           .class(styles.picker)
           .attr('data-vcs-source', picked !== null ? 'pick' : onServerProject(model) ? 'server-project' : 'thread')
@@ -1866,6 +1943,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     $.set({
       root: null,
       scoped: null,
+      pinned: false,
       layoutProjects: null,
       ownThread: '',
       followed: '',
@@ -1873,6 +1951,9 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       opened: false,
       log: null,
       now: 0,
+      fetchedAt: null,
+      fetchedKnown: false,
+      pulls: [],
       roots: [],
       loading: true,
       problem: null,
@@ -1906,17 +1987,32 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
   update: {
     Loaded: ($, { log, now }) => {
       const selected = log.revisions.some(revision => revision.changeId === $.model.selected) ? $.model.selected : null
+      const rootChanged = $.model.log?.root !== log.root
       // The tab keeps the kind's own title (VCS graph): the header's badge names the tool. A layout saved while this panel
       // named its tab "Jujutsu" (before owner round 12) still holds that title: the first read hands the kind's back.
-      const evolved = $.evolve({ log, now, loading: false, problem: null, selected, detail: selected === null ? null : $.model.detail })
+      const evolved = $.evolve({
+        log,
+        now,
+        ...(rootChanged ? { fetchedAt: null, fetchedKnown: false, pulls: [] } : {}),
+        loading: false,
+        problem: null,
+        selected,
+        detail: selected === null ? null : $.model.detail,
+      })
       const next = $.model.log === null ? evolved.emit(IslandEvents.TitleChanged({ title: '' })) : evolved
-      return $.model.focus === '' ? next : focusOn(next, $.model.focus)
+      const after = $.model.focus === '' ? next : focusOn(next, $.model.focus)
+      return after.run(LoadLastFetch.make({ root: log.root }), LoadLogPullRequests.make({ root: log.root }))
     },
-    Opened: ($, { revision, thread, pick, query, landed, focused, scoped, view }) =>
+    LastFetchLoaded: ($, { root, at }) => (root === $.model.log?.root ? $.evolve({ fetchedAt: at, fetchedKnown: true }) : $.evolve({})),
+    LastFetchFailed: $ => $.evolve({}),
+    PullRequestsLoaded: ($, { root, rows }) => (root === $.model.log?.root ? $.evolve({ pulls: [...rows] }) : $.evolve({})),
+    PullRequestsFailed: $ => $.evolve({}),
+    Opened: ($, { revision, thread, pick, query, landed, focused, scoped, pinned, view }) =>
       reading(
         $.evolve({
           opened: true,
           scoped: scoped ?? null,
+          pinned: pinned === true,
           layoutProjects: view ?? null,
           focus: revision,
           ownThread: thread,
@@ -1935,6 +2031,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       return reading(next.evolve(moved))
     },
     ScopedProject: ($, { project }) => {
+      if ($.model.pinned) return $.evolve({})
       const scoped = project ?? null
       if (scoped === $.model.scoped) return $.evolve({})
       const next = $.evolve({ scoped })
@@ -1960,6 +2057,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const landedChanged = showLanded !== $.model.showLanded
       const searched = $.evolve({ query: q, searching: q !== '' || $.model.searching, showLanded })
       if (!$.model.opened) return searched
+      if ($.model.pinned) return landedChanged ? reading(searched) : searched
       if (picked !== $.model.root) return reading(searched.evolve({ ...moved, root: picked }))
       return landedChanged ? reading(searched) : searched
     },
@@ -2169,6 +2267,11 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
               .attr('data-vcs-removed', log.workspaceRemoved)
               .class(styles.status)
               .children("This thread's workspace folder was removed, so this is the project's graph."),
+        model.fetchedKnown &&
+          h.p
+            .attr('data-vcs-fetched', model.fetchedAt === null ? 'never' : 'fetched')
+            .class(styles.fetched)
+            .children(model.fetchedAt === null ? 'never fetched' : `Fetched ${TextKit.age({ now: model.now, at: model.fetchedAt, style: 'detail' })}`),
         chipsRow(h, model),
         fields(h, model),
         model.picking !== null &&
@@ -2248,6 +2351,8 @@ export const VcsHistory = VcsHistoryNoDeps.pipe(
   Component.provide(
     [
       LoadLog.layer,
+      LoadLastFetch.layer,
+      LoadLogPullRequests.layer,
       LoadRoots.layer,
       ReadOpening.layer.pipe(Layer.provide([FocusedThread.layer, ScopedProject.layer])),
       ShowRevision.layer,
