@@ -62,7 +62,8 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
       deferred: [],
     }
     const board = backlog.board
-    const pushing = source.push !== false
+    // Off unless a person switched it on: a linked tracker can have readers the board does not.
+    const pushing = source.push === true
 
     const push = (item: Item, change: TrackerChange, label: string) =>
       Effect.map(kernel.invoke(backlogTrackerPush, { source, key: item.external?.key ?? '', change }), result => {

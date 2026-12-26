@@ -175,8 +175,12 @@ without touching this one.
 | `github` | the official `gh` CLI (`issue list/comment/close/reopen`), the user's own login       | `repo: owner/name`, optional `command` (absolute `gh`), `args`, `labels` |
 | `linear` | GraphQL over `HttpClient`; the token is `secret:ALIAS`, resolved server-side per call | `team: ENG`, `token: secret:LINEAR`, optional `endpoint`, `labels`       |
 
-`backlog.sync` pushes first (local comments, a close when the item is in a done/dropped column, a reopen when a person
-moved a closed one back), then pulls: new open issues become items in the first column, remote comments are mirrored,
+**Sending is off until you switch it on**: a linked source is only read, and `push: true` on it sends local comments,
+closes and reopens. The first sync after that sends every local comment the item already holds, so read them first when
+others can see the tracker.
+
+`backlog.sync` pushes first for a source with `push: true` (local comments, a close when the item is in a done/dropped
+column, a reopen when a person moved a closed one back), then pulls: new open issues become items in the first column, remote comments are mirrored,
 remote text edits apply unless the item was edited here too (then flagged). A remote **close, reopen or deletion is only
 flagged** (`attention: tracker`, with what to do); a person answers by moving the item, and the next sync pushes that.
 
@@ -236,6 +240,7 @@ out of the board until they fire:
 | `promptTemplate`         | built in                                  | Used when the project has no `WORKFLOW.md`.                                                                                                           |
 | `refs`                   | `{ link: true, moveToDoing: true }`       | What a `b:<id>` in a thread message does.                                                                                                             |
 | `sources`                | none                                      | Trackers; configuring one also turns the plugin on.                                                                                                   |
+| `sources[].push`         | off                                       | Send local comments, closes and reopens to the tracker; without it a source is only read.                                                             |
 | `sources[].autoStart`    | off                                       | Start an isolated run for a ready issue carrying `label` (or a comment `mention`); `project` required.                                                |
 | `pollMinutes`            | off                                       | Scheduled `backlog.reconcile` (tracker API quota and machine time).                                                                                   |
 | `parentWhenChildrenDone` | `review`                                  | What a parent does once every child is closed and one is done: `review`, `done`, or `off`.                                                            |

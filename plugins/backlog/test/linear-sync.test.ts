@@ -2,16 +2,47 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Redacted, type Scope } from 'effect'
-import { backlogGet, backlogList, backlogMove, backlogReady, backlogSync, backlogTrackerPush, type TrackerSource } from '../src/contracts.ts'
+import { backlogComment, backlogGet, backlogList, backlogMove, backlogReady, backlogSync, backlogTrackerPush, type TrackerSource } from '../src/contracts.ts'
 import { fakeLinear } from './fake-linear.ts'
 import { scratch, session } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)), 20_000) // boots the local runtime
 
-const source: TrackerSource = { id: 'lin', kind: 'linear', team: 'ENG', token: 'secret:LINEAR', endpoint: 'https://linear.test/graphql' }
+const readOnly: TrackerSource = { id: 'lin', kind: 'linear', team: 'ENG', token: 'secret:LINEAR', endpoint: 'https://linear.test/graphql' }
+const source: TrackerSource = { ...readOnly, push: true }
 
 describe('linear sync', () => {
+  live('a source that does not say `push: true` is only read: no comment and no close reaches the tracker', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const linear = fakeLinear()
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          backlog: { sources: [readOnly], http: linear.layer, resolveSecret: ref => Effect.succeed(Redacted.make(`token-for-${ref}`)) },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(backlogSync, {})
+          const [item] = (yield* kernel.invoke(backlogList, {})).items
+          assert.strictEqual(item?.external?.key, 'ENG-7', 'the issue is imported')
+          yield* kernel.invoke(backlogComment, { id: item?.id ?? '', body: 'a private note' })
+          yield* kernel.invoke(backlogMove, { id: item?.id ?? '', status: 'done' })
+          const [second] = yield* kernel.invoke(backlogSync, {})
+          assert.isNull(second?.error ?? null)
+          assert.deepStrictEqual(second?.pushed, [])
+          assert.deepStrictEqual(
+            linear.received.filter(entry => !entry.query.startsWith('query Issues')).map(entry => entry.query),
+            [],
+            'the tracker received reads only',
+          )
+        }),
+      )
+    }),
+  )
+
   live('imports team issues with the token resolved server-side, and pushes a done move as the completed state', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

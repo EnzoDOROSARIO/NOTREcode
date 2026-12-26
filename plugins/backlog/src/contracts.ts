@@ -659,7 +659,7 @@ export const TrackerSource = Schema.Struct({
   labels: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /** Create items for open issues the board does not have. Default true. */
   importNew: Schema.optionalKey(Schema.Boolean),
-  /** Push status (close/reopen) and comments back. Default true. */
+  /** Send status (close/reopen) and comments to the tracker. Off unless `true`: other people may read what is sent there. */
   push: Schema.optionalKey(Schema.Boolean),
   /** Start an isolated run for a ready issue that carries `label`, or whose comment by one of `authors` contains `mention`. Off unless set: it spends tokens on outside input. */
   autoStart: Schema.optionalKey(
@@ -748,7 +748,7 @@ export const backlogSync = defineOperation({
   id: 'backlog.sync',
   kind: 'mutation',
   exposure: ['default'],
-  description: `Two-way sync with the configured trackers (or one \`source\`): pushes local closes, reopens and comments, then imports new open issues, mirrors remote edits and comments, and flags (never applies) a remote close, reopen or deletion. ${userAsked}`,
+  description: `Syncs the configured trackers (or one \`source\`): sends local closes, reopens and comments to a source with \`push: true\`, then imports new open issues, mirrors remote edits and comments, and flags (never applies) a remote close, reopen or deletion. ${userAsked}`,
   input: Schema.Struct({ source: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(SyncReport),
   error: Schema.Union([TrackerFailure, BacklogFailure]),
