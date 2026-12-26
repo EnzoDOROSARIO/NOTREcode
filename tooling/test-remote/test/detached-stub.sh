@@ -342,6 +342,28 @@ gate_ends; starts 9000
 check "and starts once no gate runs" '[ "${first% *}" = types ]'
 fi
 
+# The wait a host names, over lines recorded on 2026-12-26 at 10:02:35. The oldest run on the first host had waited 80 minutes.
+if want 'line-length'; then
+{ cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; d=$T/a/d
+recorded() { # ID STATE PROJECT WANT SECONDS [WORKERS SECONDS IT RAN]
+  local dir=$d/runs/$1; mkdir -p "$dir"; echo "$2" >"$dir/state"; echo "$3" >"$dir/project"; echo "$1" >"$dir/owner"; echo "$4" >"$dir/want"; echo "$5" >"$dir/seconds"
+  echo "$(date +%s)000" >"$dir/order"; [ -z "${6:-}" ] || { echo "$6" >"$dir/workers"; echo $(($(date +%s) - $7)) >"$dir/start"; echo $$ >"$dir/pid"; }
+}
+line() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$d NOTRECODE_TEST_DETACHED_FREE_MB=9000 bash -c '. "$1"; walked=$(walk -v "done"); ahead any 0 "" - "$2"' _ "$T/functions.sh" "$1"; }
+near() { [ "$1" -ge $(($2 - 3)) ] && [ "$1" -le $(($2 + 3)) ]; } # the clock moves between the writing and the reading
+mkdir -p "$d"; echo 'workers 2' >"$d/host-limits"
+recorded a running unit 4 47 1 38; recorded b running system 1 267 1 9
+recorded c waiting unit 2 21; recorded d waiting system 2 64; recorded e waiting system 1 2; recorded f waiting unit 1 3; recorded g waiting system 2 41
+recorded h waiting precheck 4 175; recorded i waiting unit 6 88; recorded j waiting handover 4 48; recorded k waiting system 1 40; recorded l waiting handover 4 102; recorded m waiting unit 1 0
+limited=$(line unit); rm "$d/host-limits"; free=$(line unit); echo "line-length: $limited s under the limit, $free s without"
+check "under a limit of two workers the line is as long as two workers need, not as long as the workers its runs ask for" 'near "$limited" 343 && near "$free" 254'
+rm -r "$d/runs"; gate_starts; echo 4500 >"$d/beside-gate"; echo 'workers 2' >"$d/host-limits"
+recorded n running system 1 14 1 4; recorded o waiting system 1 14; seat=$(line system); types=$(line typecheck)
+touch -t 202001010000 "$d/beside-gate"; off=$(line system); echo "line-length: $seat s beside a gate, $types s for a typecheck, $off s with the switch off"
+check "a run that may start beside a gate waits for the one that is there, and every other one for the gate as well" 'near "$seat" 28 && near "$types" 328 && near "$off" 328'
+gate_ends
+fi
+
 # A host whose gate and runs have groups of their own, with a gate that runs.
 fence() {
 # A stand-in systemd: it notes each move in a /proc of the test's own, where the host script looks.

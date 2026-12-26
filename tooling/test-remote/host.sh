@@ -161,6 +161,8 @@ beside_gate() { # [PROJECT]
   if takes_seat "${1:-unit}" && seat_mb; then [[ $spare -ge $got ]]; return; fi
   if [[ -e $root/owed ]]; then [[ $spare -gt $worker_mb ]]; else gate_fenced && [[ $spare -ge $((beside_mb + gate_grows_mb)) ]]; fi
 }
+# Whether a run of this PROJECT waits for the one beside the gate, not for the gate: its end is the next start.
+after_neighbour() { local got; takes_seat "$1" && seat_mb && [[ -n $(ids running) ]]; } # PROJECT
 # Whether a run that starts beside a gate gets a memory limit: only Linux has the slices for one.
 limits_memory() { [[ -n $run_slice && -d $proc/self ]]; }
 # Moves a process, and what it starts from then on, into a group of its own in the runs' slice. A `whole` group ends as one
@@ -387,10 +389,12 @@ same_tree() { # ID PROJECT SHA
 # unranked a short one waits for short ones only. A run that is here already (ID) counts what came before it. One that
 # `next_run` passes over, because the host has as many of its kind as it takes, is before runs of its own kind only.
 ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT
-  local id now order total=0 first= left own=2 mine kind seconds got over=" "
+  local id now order total=0 first= left own=2 mine kind seconds got over=" " places
   heavy_kind "${5:-unit}"; mine=$got
   for kind in typecheck tests; do [[ $kind != "$mine" ]] && heavy_full "$kind" && over="$over$kind "; done
   case ${4:--} in landing) own=0;; urgent) own=1;; esac
+  # Under a limit the runs share its workers whatever each asks for, and beside a gate there is one.
+  places=$(worker_limit "$root"); ! gate_runs || places=1
   now=$(date +%s); line_of "$runs/${3:-none}/order" 0; order=$got
   for id in $(ids waiting); do
     [[ $id = "${3:-}" ]] && continue
@@ -403,7 +407,7 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT
       [[ $order != 0 && $got -gt $order ]] && continue
       [[ $own != 2 || $1 = any ]] || is_short "$id" || continue
     fi
-    seconds_of "$id"; seconds=$got; line_of "$runs/$id/want" 1
+    seconds_of "$id"; seconds=$got; line_of "$runs/$id/want" 1; got=${places:-$got}
     total=$((total + seconds / got + 4))
   done
   # Every checkout taken holds a run back like no room does, and there no short one gets a seat either.
@@ -416,7 +420,7 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT
     total=$((total + ${first:-20}))
   fi
   # A gate that keeps this host says nothing about its end; it is here five to ten minutes.
-  [[ $2 -lt 1 ]] && gate_runs && total=$((total + gate_seconds))
+  [[ $2 -lt 1 ]] && gate_runs && ! after_neighbour "${5:-unit}" && total=$((total + gate_seconds))
   echo "$total"
 }
 # The next run: the oldest one that waited past `patience_seconds`, if no other unranked run is going on and no landing or
@@ -909,7 +913,7 @@ case $verb in
     if [[ -f $runs/${1:-none}/state ]]; then
       echo "known $(state_of "$1")"; echo "known-attempt $(cat "$runs/$1/attempt")"; echo "known-files $(wc -l <"$runs/$1/files" | tr -d ' ')"
       joinable "$1" && echo "joinable yes"
-      [[ $(state_of "$1") = waiting ]] && gate_runs && [[ $space -lt 1 ]] && echo "behind-gate $(behind_gate "$1")"
+      [[ $(state_of "$1") = waiting ]] && gate_runs && [[ $space -lt 1 ]] && ! after_neighbour "${5:-unit}" && echo "behind-gate $(behind_gate "$1")"
     fi
     [[ -d $root/repo.git ]] && echo "tip $(git -C "$root/repo.git" rev-parse -q --verify refs/heads/main 2>/dev/null)"
     [[ -n ${2:-} ]] && git -C "$root/repo.git" cat-file -e "$2^{commit}" 2>/dev/null && echo "has-base yes"
