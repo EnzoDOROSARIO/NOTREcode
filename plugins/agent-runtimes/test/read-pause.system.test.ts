@@ -58,6 +58,20 @@ const heldRead = (at: Held) =>
     return { files, arm: Effect.sync(() => (armed = true)), reached: Deferred.await(reached), go: Deferred.succeed(go, undefined) }
   })
 
+const decodeWatch = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ cli: Schema.Int, taskIds: Schema.Array(Schema.String) })))
+
+/** The watches a home's sessions left on disk: the keeper process each one follows, and the tasks it waits for. */
+const watchesOf = Effect.fnUntraced(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(home, 'agent-runtimes', 'keepers')
+  const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.wake.json'))
+  // One that ends is removed between the list and its read.
+  const read = yield* Effect.forEach(names, name => Effect.option(fs.readFileString(path.join(directory, name))))
+
+  return yield* Effect.forEach(read.flatMap(Option.toArray), text => decodeWatch(text))
+})
+
 const racing = (at: Held) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -103,10 +117,13 @@ const racing = (at: Held) =>
         yield* read.go
 
         const runs = yield* eventually('every turn ended', turnsOf(threadId), all => all.every(run => RunStates.isTerminal(run.state)))
-        // What the session printed after the stop is stored by a run of its own.
+        yield* eventually("the session's report is stored", messagesOf(threadId), all =>
+          all.some(message => textOf([message]).trim() === 'noted the background result'),
+        )
+        // What the session printed after the stop is stored by a run of its own, or by the message's turn if that reads it first.
         const others = runs.filter(run => run.runId === reading[0] || !run.runId.startsWith('wake-'))
         assert.isTrue(runs.every(run => others.includes(run) || run.state === 'completed'))
-        assert.lengthOf(runs, others.length + (stopped ? 1 : 0))
+        assert.isAtMost(runs.length - others.length, stopped ? 1 : 0)
         assert.deepStrictEqual(others.map(run => [run.runId === reading[0], run.state]).toSorted(), [
           [false, 'completed'],
           [false, 'completed'],
@@ -129,6 +146,15 @@ const racing = (at: Held) =>
         assert.lengthOf(yield* home.read, 2, 'the CLI read each message once')
         // A stop ends the CLI of the session; the message's turn resumes it in a new one.
         assert.lengthOf(yield* home.starts, stopped ? 2 : 1, 'one CLI at a time ran the session')
+        const live = (yield* Effect.forEach(yield* sessionsOf(home.dirs.home), runId => KeeperClient.find({ home: home.dirs.home, runId }))).flatMap(
+          Option.toArray,
+        )
+        assert.lengthOf(live, 1)
+        yield* eventually(
+          'only the open session is watched, for no task',
+          watchesOf(home.dirs.home),
+          watches => watches.length === 1 && watches.every(watch => watch.taskIds.length === 0 && watch.cli === live[0]?.pid),
+        )
       }).pipe(Effect.scoped),
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
