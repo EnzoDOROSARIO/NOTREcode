@@ -11,6 +11,12 @@ type PlaceFacts = Pick<ThreadFacts, 'parent' | 'parentElsewhere' | 'pinned' | 'd
 
 const order: ReadonlyArray<ThreadSection> = ['needs-you', 'pinned', 'active', 'waiting', 'failed', 'idle', 'done', 'archived']
 
+/** The `waitingOn` value a thread whose review waits for the person gets (`reviews` plugin's facts finalize). */
+export const reviewWait = 'review'
+
+/** What a row, its card and the status bar say while a thread waits on `reviewWait`, in one shared constant. */
+export const reviewWaitWords = 'Ready for your review'
+
 /**
  * A turn that works or waits with nothing written in its thread for the settle delay stopped moving: a tool call that
  * hung, a turn the loop guard parked (owner 2026-12-20, two such rows held Active for days). A thread parked on an armed

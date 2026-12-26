@@ -3,7 +3,7 @@ import { type HoveredRow, waitingWords } from '@notrecode/web-plugin/hovered-row
 import { Schema } from 'effect'
 import type { Thread } from '../contracts.ts'
 import type { ThreadFacts } from '../facts-contracts.ts'
-import { ThreadSections } from '../thread-sections.ts'
+import { reviewWait, reviewWaitWords, ThreadSections } from '../thread-sections.ts'
 import { ThreadRow } from './thread-list-helpers.ts'
 
 /**
@@ -95,6 +95,7 @@ const turnLine = (input: {
   if (state === 'waiting' && input.facts !== undefined && input.facts.wake !== null)
     return withDetail(line('waiting', [ThreadRow.wakeWords(input.facts.wake, input.now), ...doing(input.facts.wake.dead ?? '')]), input.facts.wake.detail)
   if (state === 'waiting' && input.facts?.waitingOn === 'quota') return line('waiting', [ThreadRow.quotaWords(input.facts.resumesAt, input.now), ...waited])
+  if (state === 'waiting' && input.facts?.waitingOn === reviewWait) return line('waiting', [reviewWaitWords, ...waited])
   if (state === 'waiting') return line('waiting', ['Waiting for you', ...doing(input.facts?.waitingOn ?? ''), ...waited])
   const took = startedAt === null || endedAt === null ? [] : [TextKit.duration({ millis: endedAt - startedAt })]
   const ago = TextKit.age({ at: endedAt ?? input.updatedAt, now: input.now, style: 'detail' })

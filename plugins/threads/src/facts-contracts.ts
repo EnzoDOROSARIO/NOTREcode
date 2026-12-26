@@ -208,6 +208,31 @@ export const threadsCountsWatch = defineOperation({
   error: ReadError,
 })
 
+/**
+ * A thread's derived facts moved for a reason outside its own rows (a review opened or was decided), so every open
+ * list reads the drawn rows' facts again. Internal: the reviews plugin calls it, never the other way round.
+ */
+export const threadsFactsNotify = defineOperation({
+  id: 'threads.factsNotify',
+  kind: 'mutation',
+  description:
+    "Internal: tells every open list that a thread's derived facts moved (a review opened or was decided), so it reads them again. Nothing a person starts.",
+  input: Schema.Struct({ thread: Schema.String }),
+  output: Schema.Struct({}),
+})
+
+/** One event per thread whose facts moved, naming its id; empty after a lag, so every row reads again. */
+export const threadsFactsChanges = defineOperation({
+  id: 'threads.factsChanges',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    "Internal to the thread list: one event per thread whose derived facts moved for a reason outside the thread's own writes (empty `threadId` after a lag: read every row again). `threads.facts` is the read.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ threadId: Schema.String }),
+  onGenerationChange: 'restart',
+})
+
 export const threadsCountsChanges = defineOperation({
   id: 'threads.countsChanges',
   kind: 'subscription',

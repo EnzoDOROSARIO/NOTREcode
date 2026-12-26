@@ -162,6 +162,15 @@ export const makeReviewStore = Effect.gen(function* () {
       Effect.mapError(reviewsFailure('read review comments')),
     )
 
+  /** Of these threads, the ones with a review waiting for a person's decision (`status: 'pending'`), in one grouped read. */
+  const pendingThreads = (threads: ReadonlyArray<string>) =>
+    threads.length === 0
+      ? Effect.succeed<ReadonlySet<string>>(new Set())
+      : Effect.map(
+          sql<{ readonly thread_id: string }>`SELECT DISTINCT thread_id FROM reviews WHERE status = 'pending' AND ${sql.in('thread_id', threads)}`,
+          rows => new Set(rows.map(row => row.thread_id)),
+        ).pipe(Effect.mapError(reviewsFailure('list pending review threads')))
+
   /** Read-modify-write in one transaction, so two decisions on one review never both apply. */
   const update = <E>(id: string, change: (review: Review) => Effect.Effect<Review, E>) =>
     sql
@@ -211,6 +220,7 @@ export const makeReviewStore = Effect.gen(function* () {
     save,
     find,
     list,
+    pendingThreads,
     withUndelivered,
     update,
     viewedFiles,

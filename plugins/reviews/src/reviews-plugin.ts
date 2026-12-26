@@ -9,6 +9,7 @@ import { configResolve, type ResolvedSetting } from '@notrecode/runtime-contract
 import { runsSignal, runsWatch } from '@notrecode/runs'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { threadsFactsNotify } from '@notrecode/threads/facts'
 import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { RunChanges } from './changes.ts'
 import { catalogEntries as catalogRows } from './exposures.ts'
@@ -48,6 +49,7 @@ import { ReviewNotices } from './notification.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore, type ReviewListFilter } from './store.ts'
+import { reviewWaitContributions } from './thread-facts.ts'
 import { diffStatChip, reviewCard, reviewCardItem, reviewDecideItem, reviewPageCommands, reviewPanel } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -167,6 +169,13 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
     operations: [...reviewOperations, ...threadDiffOperations],
     setup: Effect.gen(function* () {
       const store = yield* makeReviewStore
+      const reviewChanged = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel
+            .invoke(threadsFactsNotify, { thread: threadId })
+            .pipe(Effect.catchCause(cause => Effect.logWarning(`review change of thread ${threadId} was not announced to lists`, cause)))
+        })
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const reviewer = options.reviewer ?? 'reviewer'
@@ -199,6 +208,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const kernel = yield* Kernel
           const updated = yield* store.update(reviewId, review => Effect.flatMap(requireOpen(review), change))
           if (Option.isNone(updated)) return yield* new ReviewNotFound({ reviewId, hint: 'List reviews with reviews.list (`notre review list`).' })
+          yield* reviewChanged(updated.value.threadId)
           yield* kernel.invoke(runsSignal, { event: reviewEvent(reviewId), runId: updated.value.runId }).pipe(
             Effect.mapError(
               error =>
@@ -473,6 +483,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             guidelines: yield* guidelinesOf(input.threadId, changes),
           }
           yield* store.save(draft)
+          if (draft.status === 'pending') yield* reviewChanged(draft.threadId)
           yield* announce(draft, input.startedBy)
           if (draft.mode !== 'human') yield* Effect.forkIn(beginReview(draft), forkScope)
 
@@ -608,6 +619,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           if (review.mode === 'agent-then-human' && input.decision !== 'request-changes') {
             const pending: Review = { ...withVerdict, status: 'pending' }
             yield* store.save(pending)
+            yield* reviewChanged(pending.threadId)
             return pending
           }
           if (input.decision === 'request-changes') {
@@ -711,6 +723,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
 
       return [
         whenLoaded(exposeTools({ name: 'reviews-catalog', defaults: true, entries: catalogRows })),
+        ...reviewWaitContributions({ pendingThreads: store.pendingThreads }),
         contribute(reviewsOpen).impl({ name: 'gate', run: open }),
         contribute(reviewsMode).impl({
           name: 'rules',

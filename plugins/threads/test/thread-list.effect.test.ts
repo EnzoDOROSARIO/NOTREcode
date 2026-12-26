@@ -5435,3 +5435,39 @@ describe('a thread list about projects draws a thread started from another proje
     }).pipe(Effect.scoped),
   )
 })
+
+describe('the thread list follows a review waiting on the person', () => {
+  it.effect('scene: a pending review puts its row under Needs you in words, and a review change moves it in and out with no reload', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const s = yield* loadedScene([thread('waiting-one', 2), thread('idle-one', 1)], { facts: 'pending' })
+      s.subscription('list-display', ThreadListMessage.LoadedListDisplay({ display: { dense: false } }))
+      assert.include([...s.subscriptions], 'reviews', 'the list follows the reviews change signal')
+      const factsKey = () => s.subscriptions.find(key => key.startsWith('facts:')) ?? ''
+      const first = factsKey()
+      s.subscription(first, ThreadListMessage.LoadedFacts({ facts: [fact('waiting-one', false), fact('idle-one', false)] }))
+
+      // Opening a review fires the reviews signal: the drawn rows' facts are read again, and the row moves up.
+      s.subscription('reviews', ThreadListMessage.ReviewsMoved())
+      const moved = factsKey()
+      assert.notStrictEqual(moved, first)
+      s.subscription(
+        moved,
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('waiting-one', false), state: 'waiting', activity: 'Waiting', waitingOn: 'review' }, fact('idle-one', false)],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'needs-you'), Locator.attr('data-thread', 'waiting-one'))).toExist()
+      const detail = Locator.inside(Locator.attr('data-thread', 'waiting-one'), Locator.attr('data-part', 'row-detail'))
+      s.expect(detail).toHaveText('Ready for your review')
+
+      // Deciding it fires the signal again: the row leaves Needs you with no reload.
+      s.subscription('reviews', ThreadListMessage.ReviewsMoved())
+      const decided = factsKey()
+      assert.notStrictEqual(decided, moved)
+      s.subscription(decided, ThreadListMessage.LoadedFacts({ facts: [fact('waiting-one', false), fact('idle-one', false)] }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'needs-you'), Locator.attr('data-thread', 'waiting-one'))).toBeAbsent()
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+})

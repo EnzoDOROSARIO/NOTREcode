@@ -416,6 +416,18 @@ export const entries: ReadonlyArray<Exposure> = [
     reason: 'subscription: the thread list moves a row at once when a plugin’s question holds its turn; threads.facts is the exposed read',
   },
 
+  {
+    _tag: 'Internal',
+    operation: 'threads.factsNotify',
+    reason: 'seam: a plugin whose state fills threads.facts (reviews) tells live lists that a thread’s facts moved',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'threads.factsChanges',
+    reason: 'subscription: the thread list reads the drawn rows’ facts again when a review opened or was decided',
+  },
+
   { _tag: 'Internal', operation: 'threads.link', reason: 'lineage seam: delegation and handoff record a thread’s parent; threads.tree is the exposed read' },
 
   {
