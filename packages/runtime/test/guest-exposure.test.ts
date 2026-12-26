@@ -89,6 +89,7 @@ const guest = [
   'annotations.remove',
   'annotations.reveal',
   'annotations.send',
+  'annotations.sent',
   // A commenter's drafts to the people (M15): discussions as comments.add makes them, so the guard needs comment.
   'annotations.discuss',
   'drop.send',
