@@ -141,6 +141,15 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // The newest mails of every address, which a person's `All` lists: with no address to look up, each such read sorted
+    // the whole table, texts included (1.85 and 2.33 s live on 2026-12-26 for 50 mails).
+    // migration-guard-allow: building it over 20,000 made-up mails (59 MB) takes 0.20 to 0.26 s from the disk (2026-12-26), once
+    id: '011-agent-mail-newest-of-all',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE INDEX agent_mail_newest ON agent_mail (created_at, state, thread, from_thread)`),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({

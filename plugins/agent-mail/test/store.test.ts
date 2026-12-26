@@ -224,6 +224,21 @@ describe('the agent mail store', () => {
         steps.map(step => step.detail).filter(detail => detail.startsWith('SEARCH agent_mail') && !detail.includes('COVERING INDEX')),
         ['SEARCH agent_mail USING INTEGER PRIMARY KEY (rowid=?)'],
       )
+
+      // Every mailbox at once (a person's `All`) has no address: the date's index gives the newest, never the whole table.
+      for (const state of [undefined, 'queued'] as const) {
+        const every = yield* store.list({ any: [], thread: undefined, state, limit: 2 }).pipe(Effect.provideService(Tracer.Tracer, recording))
+        assert.deepStrictEqual(
+          every.map(found => found.id),
+          state === undefined ? ['elsewhere', 'refused'] : ['elsewhere', 'to-3'],
+        )
+        const newest = statements.at(-1) ?? ''
+        const read = yield* sql.unsafe<{ readonly detail: string }>(
+          `EXPLAIN QUERY PLAN ${newest}`,
+          Array.from({ length: newest.split('?').length - 1 }, () => 1),
+        )
+        assert.strictEqual(read[0]?.detail, 'SCAN agent_mail USING INDEX agent_mail_newest')
+      }
     }).pipe(Effect.provide(temporaryDatabase('agent-mail.db')), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
