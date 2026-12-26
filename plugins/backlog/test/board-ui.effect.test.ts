@@ -1,9 +1,12 @@
+// @vitest-environment happy-dom
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { scopedProjectAttribute } from '@notrecode/web-plugin/page-focus'
+import { ProjectPicker, ProjectPickerEvents } from '@notrecode/threads/project-picker'
 import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
@@ -54,6 +57,7 @@ const item = (fields: { id: string; title: string; status: string } & Partial<It
   tags: [],
   assignee: null,
   parent: null,
+  project: null,
   attention: 'none',
   attentionNote: null,
   links: [],
@@ -207,7 +211,7 @@ describe('the backlog board on Effect UI', () => {
         .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
         // Return focus to the empty editor.
         .resolve(HtmlCommand.Focus, { found: true })
-        .expectExact(CaptureItems.make({ text: 'Ship it', status: 'todo' }))
+        .expectExact(CaptureItems.make({ text: 'Ship it', status: 'todo', project: '' }))
         // The editor stays mounted while saving.
         .expect(Locator.attr('id', 'backlog-capture'))
         .toExist()
@@ -215,7 +219,7 @@ describe('the backlog board on Effect UI', () => {
         .fireElement(PluginComposer.Editor, Locator.attr('id', 'backlog-dump'), 'draft-input', { value: 'Next' })
         .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
         .resolve(HtmlCommand.Focus, { found: true })
-        .expectExact(CaptureItems.make({ text: 'Next', status: 'todo' }))
+        .expectExact(CaptureItems.make({ text: 'Next', status: 'todo', project: '' }))
         .resolve(CaptureItems, loaded({ items: [item({ id: 'k3f9', title: 'Ship it', status: 'todo' })] }))
         .expect(Locator.text('Ship it'))
         .toExist()
@@ -251,22 +255,50 @@ describe('the backlog board on Effect UI', () => {
         .resolve(HtmlCommand.Focus, { found: true })
         .keydown(field, 'Enter')
         .resolve(HtmlCommand.Focus, { found: true })
-        .expectExact(CaptureItems.make({ text: 'First', status: 'todo' }))
+        .expectExact(CaptureItems.make({ text: 'First', status: 'todo', project: '' }))
         .keepPending(CaptureItems)
         .fireElement(PluginComposer.Editor, field, 'draft-input', { value: 'Second' })
         .resolve(CaptureItems, BacklogMessage.CaptureRefused({ text: 'First', message: 'Refused' }))
         .keydown(field, 'Enter')
         .resolve(HtmlCommand.Focus, { found: true })
-        .expectExact(CaptureItems.make({ text: 'Second', status: 'todo' }))
+        .expectExact(CaptureItems.make({ text: 'Second', status: 'todo', project: '' }))
         .resolve(CaptureItems, loadedOf('backlog-empty'))
         .click(Locator.attr('id', 'backlog-restore'))
         .resolve(HtmlCommand.Focus, { found: true })
         .keydown(field, 'Enter')
         .resolve(HtmlCommand.Focus, { found: true })
-        .expectExact(CaptureItems.make({ text: 'First', status: 'todo' }))
+        .expectExact(CaptureItems.make({ text: 'First', status: 'todo', project: '' }))
         .resolve(CaptureItems, loadedOf('backlog-empty'))
     }),
   )
+
+  it.effect("the composer's project chip starts on the project the board is in, and captures that project until it is cleared", () => {
+    const page = globalThis.document.documentElement
+    page.setAttribute(scopedProjectAttribute, '/work/app')
+    return Effect.ensuring(
+      Effect.gen(function* () {
+        const field = Locator.attr('id', 'backlog-dump')
+        const s = yield* boardScene
+        s.subscription('board:0', loadedOf('backlog-empty'))
+          .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+          .expect(Locator.attr('data-capture-project'))
+          .toExist()
+          .fireElement(PluginComposer.Editor, field, 'draft-input', { value: 'Scoped' })
+          .keydown(field, 'Enter')
+          .resolve(HtmlCommand.Focus, { found: true })
+          .expectExact(CaptureItems.make({ text: 'Scoped', status: 'todo', project: '/work/app' }))
+          .resolve(CaptureItems, loadedOf('backlog-empty'))
+          // The picker's own clear row picks no project, and the next capture belongs to none.
+          .childEmit(ProjectPicker, 'capture-project', ProjectPickerEvents.Chose({ project: '' }))
+          .fireElement(PluginComposer.Editor, field, 'draft-input', { value: 'Loose' })
+          .keydown(field, 'Enter')
+          .resolve(HtmlCommand.Focus, { found: true })
+          .expectExact(CaptureItems.make({ text: 'Loose', status: 'todo', project: '' }))
+          .resolve(CaptureItems, loadedOf('backlog-empty'))
+      }),
+      Effect.sync(() => page.removeAttribute(scopedProjectAttribute)),
+    )
+  })
 
   it.effect('scene: Shift+→ moves the focused card one column, and a move to done while its review waits asks first', () =>
     Effect.gen(function* () {
@@ -668,7 +700,7 @@ describe('the board as Linear does it', () => {
         .fireElement(PluginComposer.Editor, Locator.attr('id', 'backlog-dump'), 'draft-input', { value: 'Fix the login\nIt loops' })
         .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
         .resolve(HtmlCommand.Focus, { found: true })
-        .expectExact(CaptureItems.make({ text: 'Fix the login\nIt loops', status: 'inbox' }))
+        .expectExact(CaptureItems.make({ text: 'Fix the login\nIt loops', status: 'inbox', project: '' }))
         .resolve(CaptureItems, loaded({ columns: [inbox, todo], items: [item({ id: 'k3f9', title: 'Fix the login', status: 'inbox' })] }))
         .emitted(IslandEvents.ParamsChanged({ params: { capture: '' } }))
       // Closed without sending, it lets go at once; a board opened without the param never emits it.
@@ -790,7 +822,7 @@ describe('the board as Linear does it', () => {
         .expectIgnored()
         .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
         .resolve(HtmlCommand.Focus, { found: true })
-        .expectExact(CaptureItems.make({ text: dump, status: '' }))
+        .expectExact(CaptureItems.make({ text: dump, status: '', project: '' }))
         .resolve(CaptureItems, loaded({ columns: [todo, doing], items: three }))
         .expectExact(SuggestTriage.make())
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
@@ -839,7 +871,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .keydown(Locator.attr('id', 'backlog-dump'), 'Enter')
         // Return focus to the empty editor.
         .resolve(HtmlCommand.Focus, { found: true })
-        .expectExact(CaptureItems.make({ text: 'bug: retry flakes !2', status: 'doing' }))
+        .expectExact(CaptureItems.make({ text: 'bug: retry flakes !2', status: 'doing', project: '' }))
         .resolve(CaptureItems, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
     }),
   )

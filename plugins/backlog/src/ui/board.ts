@@ -1,5 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Pending, PickedFile } from '@notrecode/threads/web/attachments'
+import { ProjectPicker } from '@notrecode/threads/project-picker'
 import { Html, HtmlCommand, HtmlFiles } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
@@ -23,6 +24,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
+import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { Clock, Context, Effect, Layer, Queue, Record, Schema, Stream } from 'effect'
 import { BoardView, BoardViews, type Group } from '../board-view.ts'
@@ -201,6 +203,8 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   Focused: {},
   /** The feed's capture box: a brain dump drafted, then sent to `backlog.capture`. */
   DumpDrafted: { value: Schema.String },
+  /** The composer's project chip picked a project (`''` clears it): the items captured next belong to it. */
+  CaptureProjectChose: { project: Schema.String },
   Dumped: {},
   RestoreDraft: {},
   CaptureRefused: { text: Schema.String, message: Schema.String },
@@ -491,17 +495,20 @@ export class WriteItems extends Command.Service<WriteItems>()('backlog-island/Wr
   )
 }
 
-/** A brain dump (`backlog.capture`): one item per list entry, in `status` ('' for the inbox), triaged when the board says so. */
+/**
+ * A brain dump (`backlog.capture`): one item per list entry, in `status` ('' for the inbox), in `project` ('' for none),
+ * triaged when the board says so.
+ */
 export class CaptureItems extends Command.Service<CaptureItems>()('backlog-island/CaptureItems', {
-  args: { text: Schema.String, status: Schema.String },
+  args: { text: Schema.String, status: Schema.String, project: Schema.String },
   success: BacklogMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ text, status }: { readonly text: string; readonly status: string }) =>
-        client.invoke(backlogCapture, status === '' ? { text } : { text, status }).pipe(
+      return ({ text, status, project }: { readonly text: string; readonly status: string; readonly project: string }) =>
+        client.invoke(backlogCapture, { text, ...(status === '' ? {} : { status }), ...(project === '' ? {} : { project }) }).pipe(
           Effect.matchEffect({
             onFailure: error => Effect.succeed(BacklogMessage.CaptureRefused({ text, message: describeError(error) })),
             onSuccess: () => writeThenLoad(client)(Effect.void),
@@ -1532,6 +1539,11 @@ const BacklogModel = Schema.Struct({
   titling: Schema.Boolean,
   /** The draft shared across layouts. */
   dump: Schema.String,
+  /**
+   * The project the composer's picker shows, and so the project every item it captures belongs to: '' for none. It starts
+   * on the project the board or the open thread is in, and the person can change or clear it.
+   */
+  dumpProject: Schema.String,
   refused: Schema.Array(Schema.String),
   /** Destination chosen by a column action, or null for the layout default. */
   capture: Schema.NullOr(Schema.String),
@@ -2385,10 +2397,33 @@ const lentComposer = (
 
 /**
  * dshfiles' capture box on the lent composer: what the draft makes (kind, priority, tags, refs) as chips under the field,
- * the column its items land in, and the grammar's hints.
+ * the column its items land in, the project they belong to, and the grammar's hints.
  */
 const destination = (model: BacklogModel) =>
   model.view.layout === 'feed' ? '' : (model.capture ?? model.columns.find(column => column.category === 'todo')?.id ?? '')
+
+/**
+ * The project the composer starts on, read once at mount: the project the board shows (the page's project scope, while it
+ * is on), else the project of the open thread, else none. The chip lets the person pick another one or clear it.
+ */
+const startingProject = (): string => {
+  const scoped = scopedProject.current()
+  if (scoped !== undefined && scoped !== '') return scoped
+  return pageScope.tab() ?? ''
+}
+
+/** The threads plugin's folder picker, the one the other views use, as the composer's project chip. */
+const projectChip = (h: Html.H<BacklogMessage>, project: string) =>
+  h.span
+    .key('capture-project')
+    .attr('data-capture-project', '')
+    .children(
+      ProjectPicker(h, {
+        key: 'capture-project',
+        props: { id: 'backlog-dump-project', mode: 'choose', project, threadId: '' },
+        onEmit: event => (event._tag === 'Chose' ? BacklogMessage.CaptureProjectChose({ project: event.project }) : undefined),
+      }),
+    )
 
 const composer = ({ h, model }: Board) => {
   const text = model.dump
@@ -2420,6 +2455,7 @@ const composer = ({ h, model }: Board) => {
                 .class(buttonClasses.secondarySm)
                 .children('Switch draft'),
             ]),
+        projectChip(h, model.dumpProject),
         h.span.class(styles.chip).children(statusGlyph(h, model, landing), columnName(model, landing)),
         h.span
           .class(styles.hints)
@@ -3381,6 +3417,7 @@ export const BacklogNoDeps = BacklogDef.make({
       itemMenu: false,
       titling: false,
       dump: '',
+      dumpProject: startingProject(),
       refused: [],
       capture: null,
       captureAsk: 'none',
@@ -3515,6 +3552,8 @@ export const BacklogNoDeps = BacklogDef.make({
     MenuChose: ($, { value }) => step($, chooseFromMenu($.model, value)),
     DisplayToggled: $ => $.evolve({ display: !$.model.display, overflow: false }),
     DumpDrafted: ($, { value }) => $.evolve({ dump: value }),
+    // The project stays for the next draft, as the destination does, until the person picks another or clears it.
+    CaptureProjectChose: ($, { project }) => $.evolve({ dumpProject: project }),
     // Keep the destination for the next draft; a refused capture names its reason in the board's error line.
     CaptureRefused: ($, { text, message }) =>
       $.evolve({
@@ -3534,7 +3573,7 @@ export const BacklogNoDeps = BacklogDef.make({
       $.model.busy || $.model.dump.trim() === ''
         ? $
         : $.evolve({ dump: '', busy: true, captureAsk: $.model.captureAsk === 'open' ? 'release' : $.model.captureAsk }).run(
-            CaptureItems.make({ text: $.model.dump.trim(), status: destination($.model) }),
+            CaptureItems.make({ text: $.model.dump.trim(), status: destination($.model), project: $.model.dumpProject }),
             HtmlCommand.focus(ComposerField, () => BacklogMessage.Focused()),
           ),
   },

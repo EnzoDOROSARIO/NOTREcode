@@ -40,6 +40,7 @@ const itemOf = (id: string, tag?: string, createdBy: Item['createdBy'] = { id: '
   tags: tag === undefined ? [] : [tag],
   assignee: null,
   parent: null,
+  project: null,
   attention: 'none',
   attentionNote: null,
   links: [],

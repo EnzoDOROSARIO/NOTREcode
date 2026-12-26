@@ -258,6 +258,7 @@ const importIssue = (backlog: Backlog, source: TrackerSource, issue: TrackerIssu
         tags: tagsOf(issue.labels),
         assignee: null,
         parent: null,
+        project: null,
         attention: 'none',
         attentionNote: null,
         links: [],

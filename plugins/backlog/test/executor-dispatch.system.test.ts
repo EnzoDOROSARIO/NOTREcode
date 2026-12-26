@@ -98,6 +98,7 @@ const itemOf = (id: string, links: ReadonlyArray<Link> = []): Item => ({
   tags: [],
   assignee: null,
   parent: null,
+  project: null,
   attention: 'none',
   attentionNote: null,
   links: [...links],

@@ -91,6 +91,9 @@ const Estimate = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 })
 /** A calendar day, never a timestamp: a due date has no time zone. */
 const DueDay = Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/u, { message: 'a due day is YYYY-MM-DD' }))
 
+/** A project's folder on the machine that records the threads, as `projects.list` names it. */
+const ProjectPath = Schema.NonEmptyString.check(Schema.isMaxLength(500))
+
 export const Item = Schema.Struct({
   id: ItemId,
   title: Title,
@@ -100,6 +103,11 @@ export const Item = Schema.Struct({
   tags: Tags,
   assignee: Schema.NullOr(Principal),
   parent: Schema.NullOr(ItemId),
+  /**
+   * The project the item belongs to: a known project's path (`projects.list`), null for none. `backlog.start` runs the
+   * item in it unless the caller names another; absent on an item written before the field existed, so it is decoded null.
+   */
+  project: Schema.NullOr(ProjectPath).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   attention: Attention,
   attentionNote: Schema.NullOr(Schema.String),
   links: Schema.Array(Link),
@@ -338,6 +346,10 @@ export const backlogCreate = defineOperation({
     tags: Schema.optionalKey(Tags),
     assignee: Schema.optionalKey(Principal),
     parent: Schema.optionalKey(Schema.String),
+    project: Schema.optionalKey(ProjectPath).annotate({
+      description:
+        'The project the item belongs to: a folder `projects.list` knows, such as `/work/app`, and `backlog.start` runs it there unless the caller names another. A folder it does not know is refused, naming the command that adds it.',
+    }),
     budgetMicros: Schema.optionalKey(Count),
     estimate: Schema.optionalKey(Estimate),
     dueOn: Schema.optionalKey(DueDay),
@@ -359,6 +371,9 @@ export const backlogUpdate = defineOperation({
     tags: Schema.optionalKey(Tags),
     assignee: Schema.optionalKey(Schema.NullOr(Principal)),
     parent: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    project: Schema.optionalKey(Schema.NullOr(ProjectPath)).annotate({
+      description: 'The project the item belongs to, or `null` to clear it; a folder `projects.list` does not know is refused.',
+    }),
     attention: Schema.optionalKey(Attention),
     attentionNote: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(500)))),
     budgetMicros: Schema.optionalKey(Schema.NullOr(Count)),
@@ -397,6 +412,9 @@ export const backlogCapture = defineOperation({
   input: Schema.Struct({
     text: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(20_000)),
     status: Schema.optionalKey(ColumnId).annotate({ description: 'The column the items land in; default the first column (the inbox).' }),
+    project: Schema.optionalKey(ProjectPath).annotate({
+      description: 'The project every captured item belongs to: a folder `projects.list` knows. The board’s composer sends the project its picker shows.',
+    }),
   }),
   output: Schema.Array(Item),
   error: WriteError,

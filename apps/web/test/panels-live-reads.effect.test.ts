@@ -69,6 +69,7 @@ const item = (title: string) => ({
   tags: [],
   links: [],
   parent: null,
+  project: null,
   attention: 'none',
   attentionNote: null,
   claim: null,

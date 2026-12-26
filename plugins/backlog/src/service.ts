@@ -5,6 +5,7 @@ import { type UsageCorrection, usageReport } from '@notrecode/runtime-contracts/
 import { DecisionAdvice } from '@notrecode/runtime-contracts/decision-advice'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { projectsList } from '@notrecode/threads/projects'
 import { type Review, reviewsAccept } from '@notrecode/reviews/contracts'
 import { workspacesCreate, workspacesGet } from '@notrecode/workspace/contracts'
 import { Clock, Effect, FileSystem, Option, Path, PubSub, Random, Schema, Semaphore } from 'effect'
@@ -167,6 +168,7 @@ interface ChildItemSpec {
   tags: ReadonlyArray<string>
   parent: string
   body?: string
+  project?: string
   budgetMicros?: number
 }
 
@@ -177,6 +179,7 @@ interface CaptureSpec {
   tags: ReadonlyArray<string>
   priority?: Item['priority']
   status?: string
+  project?: string
 }
 
 export interface BacklogOptions {
@@ -478,6 +481,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       readonly tags?: ReadonlyArray<string>
       readonly assignee?: Principal
       readonly parent?: string
+      readonly project?: string
       readonly budgetMicros?: number
       readonly estimate?: number
       readonly dueOn?: string
@@ -499,6 +503,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         tags: input.tags === undefined ? [] : [...input.tags],
         assignee: input.assignee ?? null,
         parent: parent ?? null,
+        project: input.project ?? null,
         attention: 'none',
         attentionNote: null,
         links: [],
@@ -521,7 +526,8 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       Effect.gen(function* () {
         const actor = yield* caller
         const at = yield* Clock.currentTimeMillis
-        return yield* createItem(input, actor, at)
+        const project = yield* checkedProject(input.project)
+        return yield* createItem({ ...input, ...(project === null ? {} : { project }) }, actor, at)
       }),
     )
 
@@ -549,6 +555,8 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             priority: child.priority ?? parent.priority,
             tags: child.tags ?? parent.tags,
             parent: parent.id,
+            // A child is the parent's work, in the parent's project: a start of it runs where the parent runs.
+            ...(parent.project === null ? {} : { project: parent.project }),
           }
           if (child.body !== undefined) spec.body = child.body
           if (child.budgetMicros !== undefined) spec.budgetMicros = child.budgetMicros
@@ -604,6 +612,10 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         }
         if (input.estimate !== undefined) next = { ...next, estimate: input.estimate }
         if (input.dueOn !== undefined) next = { ...next, dueOn: input.dueOn }
+        if (input.project !== undefined) {
+          const project = yield* checkedProject(input.project)
+          next = { ...next, project }
+        }
         for (const link of input.removeLinks ?? []) next = withoutLink(next, link.type, link.target)
         for (const link of added) next = withLink(next, { type: link.type, target: ItemRefs.parse(link.target) ?? link.target, relation: link.relation, at })
         if (input.body !== undefined) next = yield* refLinks(next, input.body, at)
@@ -703,6 +715,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     Effect.gen(function* () {
       const parsed = Capture.parse(input.text)
       if (parsed.length === 0) return yield* new ItemInvalid({ message: 'nothing to capture', hint: 'write a title, or one list entry per item' })
+      const project = yield* checkedProject(input.project)
       const created = yield* serialized(
         Effect.gen(function* () {
           const actor = yield* caller
@@ -715,6 +728,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             }
             if (entry.priority !== undefined) spec.priority = entry.priority
             if (input.status !== undefined) spec.status = input.status
+            if (project !== null) spec.project = project
             return createItem(spec, actor, at)
           })
         }),
@@ -1028,6 +1042,27 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
   const operationLoaded = (id: string) => Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(Effect.option(kernel.operation(id)), Option.isSome))
 
   /**
+   * The project an item names, checked: the folders `projects.list` knows are the projects this installation has, and a
+   * folder it does not name is refused with the one command that adds it, so a start never runs in a folder nobody
+   * meant. An installation without the projects plugin owns no projects: what it is given is kept as it is.
+   */
+  const checkedProject = (project: string | null | undefined) =>
+    Effect.gen(function* () {
+      if (project === null || project === undefined) return null
+      if (!(yield* operationLoaded(projectsList.id))) return project
+      const kernel = yield* Kernel
+      const known = yield* kernel.invoke(projectsList, { images: false }).pipe(
+        Effect.map(listed => listed.projects.some(each => each.path === project)),
+        Effect.orElseSucceed(() => true),
+      )
+      if (known) return project
+      return yield* new ItemInvalid({
+        message: `${project} is not a project this installation knows`,
+        hint: `add the folder first (\`notre projects add ${project}\`), then set it again; every folder a thread already runs in is a known project too`,
+      })
+    })
+
+  /**
    * The attempt's JJ workspace path, or null. A workspace that workspace already provisioned for the new thread
    * (its `autoWorkspace` wraps `threads.create`) is the attempt's: creating a second one would fail with
    * WorkspaceExists, and ignoring it would leave the item without the workspace its tools run in.
@@ -1167,11 +1202,12 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             }),
           ).pipe(Effect.ignore),
         )
-      // The board and `notre backlog start` pass no project: the caller's project scope is the attempt's project.
+      // What the attempt runs in: the project the caller names, else the item's own, else the caller's project scope
+      // (which is what the board and `notre backlog start` give when they pass none). Only a project the caller named is
+      // `explicit`: it must get its workspace, while a default that is no JJ repository runs the attempt in place.
       const scoped = (yield* CurrentInvocation).scope.project
-      const project = input.project ?? scoped
-      const attemptProject =
-        input.project !== undefined ? { path: input.project, explicit: true } : scoped === undefined ? undefined : { path: scoped, explicit: false }
+      const project = input.project ?? claimed.project ?? scoped ?? undefined
+      const attemptProject = project === undefined ? undefined : { path: project, explicit: input.project !== undefined }
       return yield* releaseOnFailure(
         Effect.gen(function* () {
           const thread = yield* kernel.invoke(threadsCreate, {
@@ -1709,6 +1745,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             tags: [...record.tags],
             assignee: null,
             parent: null,
+            project: null,
             attention: 'none',
             attentionNote: null,
             links: record.links.map(link => ({ ...link, relation: 'related' as const, at: record.createdAt })),
