@@ -675,11 +675,24 @@ describe('web: reading older messages', () => {
           yield* Effect.promise(() => firstTurn(page).dispatchEvent('click'))
           yield* Effect.promise(() => page.locator('#messages [data-message-id]').filter({ hasText: 'Row 1.' }).waitFor({ state: 'visible', timeout: 20_000 }))
           yield* frames(page, 60)
+          // As tall as the buttons that lie over the end of the messages on a phone.
+          const covered = 52
+          yield* Effect.promise(() =>
+            page.locator('[id^="thread-scroll"]').evaluate((box: HTMLElement, px) => void (box.style.scrollPaddingBottom = `${px}px`), covered),
+          )
           link.tail = true
           link.pages = 'hold'
           const count = yield* pressedNewest(page, 'at the last message held')
           const held = yield* seen(page)
-          yield* Console.log(`no answer: ${JSON.stringify({ frames: count, held })}`)
+          const inSight = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
+              const space = document.querySelector('[data-part="timeline-later-reserve"]')?.getBoundingClientRect()
+              return pane === undefined || space === undefined ? null : Math.round(pane.bottom - space.top)
+            }),
+          )
+          yield* Console.log(`no answer: ${JSON.stringify({ frames: count, held, inSight })}`)
+          assert.strictEqual(inSight, 72 + covered, 'the line on its way stands above what lies over the messages')
           assert.isAtMost(count ?? Number.POSITIVE_INFINITY, 10, 'the press moved the reader before any answer')
           assert.isNotEmpty(held.rows, 'to messages, not to grey rows')
           yield* seeVisible(page, '#messages :text("The newest messages are on their way.")', 5000)

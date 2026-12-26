@@ -97,7 +97,11 @@ export class MessageWindow {
   static readonly showNewest = (scroller: HTMLElement): void => {
     const space = scroller.querySelector(`[data-part="${laterPart}"]`)?.getBoundingClientRect()
     if (space === undefined || space.height === 0) ScrollPlace.to(scroller, 0)
-    else ScrollPlace.by(scroller, space.top + newestLineRoom - scroller.getBoundingClientRect().bottom)
+    else {
+      // What floats over the end of the messages covers this much of the pane; `auto`, no padding, reads as none.
+      const covered = Number.parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0
+      ScrollPlace.by(scroller, space.top + newestLineRoom + covered - scroller.getBoundingClientRect().bottom)
+    }
   }
 
   /**
