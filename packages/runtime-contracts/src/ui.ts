@@ -86,6 +86,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: ['project'],
     what: "Over the thread list's search: a head for the list's project (`''` for every project); one drawn for a project replaces the picker.",
   },
+  {
+    name: 'threads.list-toolbar',
+    params: ['project'],
+    what: "Inline at the end of the thread list's toolbar row: a small status (the quota ring), for the list's project (`''` for every project); on a phone's compact landing the only thing in the toolbar.",
+  },
   { name: 'threads.list-foot', params: ['project'], what: "Under the thread list's rows, for the list's project (`''` for every project)." },
   { name: 'statusbar.items', params: ['threadId'], what: "The status row's chips (accounts, keep-awake, portals); the row wraps." },
   { name: 'palette.actions', params: [], what: "The palette's plugin actions." },
