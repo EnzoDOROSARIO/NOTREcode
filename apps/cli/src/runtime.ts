@@ -321,6 +321,8 @@ export interface CliRuntimeOptions {
    * turn `placement` kept). Omitted: beside a live server they are left to it (`HostLifetime.takesRuns`).
    */
   readonly drivesRuns?: boolean
+  /** `notre serve`: whether this server gave its port to a next one (`HostLifetime.handedOver`). */
+  readonly handedOver?: Effect.Effect<boolean>
   /** New threads get their JJ workspace in `threads.create` (`notre chat new --workspace`). */
   readonly autoWorkspace?: boolean
   /** `notre serve --hot`: a built-in plugin's source saved in this checkout reloads in this process. */
@@ -436,6 +438,7 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
   const lifetime = {
     submitOnly: options.submitOnly ?? false,
     besideServer: takesOverServer ? undefined : Effect.provideContext(liveServerHoldsHome, environment),
+    handedOver: options.handedOver,
     takesRuns: takesOverServer ? true : options.drivesRuns === true ? undefined : false,
   }
   if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use, lifetime)

@@ -63,6 +63,8 @@ waited for the reset ends once the new one runs. Moves of one sweep go one after
 
 - An account or model a person picked stays; one an agent named in `agent.delegate` may move. Who picked it unknown: stays.
 - A reset less than 15 minutes away is waited for. A child moves once per stop and does not move back after the reset.
+- A server that handed its port to a next one sweeps no more, and a move it was refused on its way out is given back: the
+  next server makes it. Any other refusal is reported once, with who refused, why and the next step.
 - The coordinator reads one message for all children of a sweep: moved, failed to move and why, or waiting until when, with
   the full command that moves it (`notre threads handoff …`, and the `threads.handoff` input for an agent).
 

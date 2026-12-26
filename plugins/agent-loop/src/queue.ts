@@ -306,6 +306,13 @@ const hintOf = (cause: Refusal) => {
   return 'Retry; if it keeps failing, check the thread with notre threads get and the runs plugin with notre plugins list.'
 }
 
+/** A cause for the log: a refusal says who refused, why and what to do, where its own text names none of them. */
+const causeLine = (cause: Cause.Cause<unknown>) => {
+  const refusal = Option.getOrUndefined(Cause.findErrorOption(cause))
+
+  return refusal instanceof OperationDenied ? `${reasonOf(refusal).replace(/\.$/u, '')}. ${hintOf(refusal)}` : Cause.pretty(cause)
+}
+
 const failure = (what: string) => (cause: Refusal) => {
   const reason = reasonOf(cause)
   return new QueueFailure({
@@ -688,7 +695,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
 
         return Effect.forkIn(
           sendAfter(threadId, runId).pipe(
-            Effect.catchCause(cause => Effect.logWarning(`a queued message was not sent after turn ${runId}: ${Cause.pretty(cause)}`)),
+            Effect.catchCause(cause => Effect.logWarning(`a queued message was not sent after turn ${runId}: ${causeLine(cause)}`)),
           ),
           scope,
         ).pipe(Effect.asVoid)
@@ -1057,7 +1064,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
           if (running && last.value.createdAt < row.created_at) return
           yielded.delete(row.id)
           yield* sendNext(row.thread_id)
-        }).pipe(Effect.catchCause(cause => Effect.logWarning(`a queued message was refused again: ${Cause.pretty(cause)}`))),
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`a queued message was refused again: ${causeLine(cause)}`))),
       { discard: true },
     )
   })
@@ -1312,7 +1319,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
           yield* sendAfter(run.threadId, run.runId)
         }).pipe(
           Effect.provideService(Kernel, kernel),
-          Effect.catchCause(cause => Effect.logWarning(`a queued message did not follow turn ${event.runId}: ${Cause.pretty(cause)}`)),
+          Effect.catchCause(cause => Effect.logWarning(`a queued message did not follow turn ${event.runId}: ${causeLine(cause)}`)),
         ),
       ),
     )
@@ -1489,7 +1496,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
               if (behindFailed !== undefined)
                 yield* Effect.forkIn(
                   sendAfter(input.threadId, undefined).pipe(
-                    Effect.catchCause(cause => Effect.logWarning(`a message queued behind a failed turn was not sent: ${Cause.pretty(cause)}`)),
+                    Effect.catchCause(cause => Effect.logWarning(`a message queued behind a failed turn was not sent: ${causeLine(cause)}`)),
                   ),
                   scope,
                 )
@@ -1503,7 +1510,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
               (leftBehind ? postLeftBehind(input.threadId, stored.row.id) : Effect.void).pipe(
                 Effect.andThen(claim(input.threadId, stored.row.id)),
                 Effect.flatMap(claimed => (Option.isNone(claimed) ? Effect.void : send(claimed.value))),
-                Effect.catchCause(cause => Effect.logWarning(`a message queued on an idle thread was not sent: ${Cause.pretty(cause)}`)),
+                Effect.catchCause(cause => Effect.logWarning(`a message queued on an idle thread was not sent: ${causeLine(cause)}`)),
               ),
               scope,
             )

@@ -2236,7 +2236,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           { discard: true },
         )
       }).pipe(Effect.withSpan('delegation stalled sweep'))
-      const spent = new SpentSweep({ sql, stagger, reportTrigger, deliver, wakeReader, goesOnWith: options.goesOnWith ?? [] })
+      const lifetime = yield* HostLifetime
+      const spent = new SpentSweep({
+        sql,
+        stagger,
+        handedOver: SweepOwner.handedOver(lifetime),
+        reportTrigger,
+        deliver,
+        wakeReader,
+        goesOnWith: options.goesOnWith ?? [],
+      })
       /**
        * A child whose turn stopped on a spend or a rate limit is started again once the limit resets, or at once when its
        * agent has a CLI account with room (owner, 2026-12-20):
@@ -2338,6 +2347,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               if (first === undefined) return
               const order = yield* lastOrder({ thread: row.child_thread, agent: ran?.agent ?? agent ?? undefined })
               const task = Option.getOrElse(order, () => first)
+              // A server that handed its port over starts no run: its claim would hide the child from the next one.
+              if (yield* SweepOwner.handedOver(lifetime)) return
               // Claimed before anything starts: every server on this database sweeps the same rows, and only the one whose
               // write still finds the row as it read it starts the child.
               const claimed = yield* sql`UPDATE delegations SET limit_resumed_run = ${latest.runId}
@@ -2540,7 +2551,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }),
         ),
       )
-      const lifetime = yield* HostLifetime
       const sweeps = SweepOwner.sweeps(lifetime)
       const unlessServed = SweepOwner.unlessServed(lifetime)
       if (sweeps && stalledMillis > 0) {

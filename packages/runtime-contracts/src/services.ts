@@ -385,13 +385,15 @@ export class RuntimeServerAddress extends Context.Service<RuntimeServerAddress, 
  * would end with the process (2026-12-24, three turns died so). Absent: it drives what it starts. `besideServer`, absent in
  * a server, asks whether one runs on this home now: with `storage.sqlite.logCopy: thread` that server alone copies the
  * database's log. The CLI provides it around a boot; the runtime hands
- * it to every built-in's setup, which reads it instead of being swapped.
+ * it to every built-in's setup, which reads it instead of being swapped. `handedOver`, a server's only, asks whether this
+ * one gave its port to a next server: it starts no run from then on, so work that looks around on a timer leaves it to that one.
  */
 export const HostLifetime = Context.Reference<{
   readonly submitOnly?: boolean
   readonly recoverRuns?: boolean
   readonly takesRuns?: boolean | undefined
   readonly besideServer?: Effect.Effect<boolean> | undefined
+  readonly handedOver?: Effect.Effect<boolean> | undefined
 }>('notrecode/runtime/HostLifetime', {
   defaultValue: () => ({}),
 })

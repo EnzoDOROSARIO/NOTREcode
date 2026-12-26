@@ -7,7 +7,7 @@ import { runsGet, runsList, runsStart } from '@notrecode/runs'
 import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restart'
 import { configSet } from '@notrecode/config/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Ref, Result, Schedule, Schema, type Scope } from 'effect'
+import { Deferred, Effect, Logger, Ref, Result, Schedule, Schema, type Scope } from 'effect'
 import { agentRun } from '../src/index.ts'
 import { agentQueueAdd, agentQueueList, agentQueueSend } from '../src/queue-contracts.ts'
 import { externalRuntime, scratch, session, settled } from './harness.ts'
@@ -164,6 +164,35 @@ describe('a queued message whose turn was refused', () => {
           assert.strictEqual(gate.refused, 2, 'one send and one press, no retry of its own')
         }),
       )
+    }),
+  )
+
+  // 2026-12-26: the server's log said "OperationDenied:" and nothing more, 71 times.
+  live('leaves a line in the log that names who refused, why and what to do', () =>
+    Effect.gen(function* () {
+      const line = yield* Deferred.make<string>()
+      const logger = Logger.make<unknown, void>(options => {
+        const text = [options.message].flat().map(String).join(' ')
+        if (text.startsWith('a message queued on an idle thread was not sent')) Deferred.doneUnsafe(line, Effect.succeed(text))
+      })
+      const dirs = yield* scratch
+      const gate = { on: false, refused: 0 }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model }], queue: { retryMillis: [20, 20] } },
+          plugins: [refusing(gate, { plugin: 'budgets', name: 'monthly' }, 'the monthly budget is spent.')],
+          turns: [{ text: ['first done'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* ranOnce
+          gate.on = true
+          yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mail' })
+          assert.match(yield* Deferred.await(line).pipe(Effect.timeout('5 seconds')), /: Refused by budgets\/monthly: the monthly budget is spent\. \w/u)
+        }),
+      ).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })))
     }),
   )
 

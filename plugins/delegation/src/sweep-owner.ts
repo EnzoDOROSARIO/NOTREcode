@@ -1,7 +1,7 @@
 import type { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
 
-type Lifetime = Pick<typeof HostLifetime.Service, 'submitOnly' | 'takesRuns' | 'besideServer'>
+type Lifetime = Pick<typeof HostLifetime.Service, 'submitOnly' | 'takesRuns' | 'besideServer' | 'handedOver'>
 
 /**
  * Whether this process ever looks after the children (the stalled sweep, the limit resume). A one-shot `notre` command
@@ -10,17 +10,25 @@ type Lifetime = Pick<typeof HostLifetime.Service, 'submitOnly' | 'takesRuns' | '
  */
 const sweeps = (lifetime: Lifetime) => lifetime.submitOnly !== true && lifetime.takesRuns !== false
 
+/** Whether this server gave its port to a next one, which looks after the children from then on. */
+const handedOver = (lifetime: Lifetime) => lifetime.handedOver ?? Effect.succeed(false)
+
 /**
  * A pass that does nothing while a server runs on this home, which makes the same one. Asked before each pass, so a
- * terminal or an MCP server that outlives the server takes over within one interval.
+ * terminal or an MCP server that outlives the server takes over within one interval. A server that handed over makes none
+ * either: it starts no run any more, so it would claim a child, fail to move it and hide it from the next server (2026-12-26).
  */
 const unlessServed =
   (lifetime: Lifetime) =>
   <A, E, R>(pass: Effect.Effect<A, E, R>): Effect.Effect<void, E, R> =>
-    lifetime.besideServer === undefined ? Effect.asVoid(pass) : Effect.flatMap(lifetime.besideServer, served => (served ? Effect.void : Effect.asVoid(pass)))
+    Effect.gen(function* () {
+      if ((yield* handedOver(lifetime)) || (lifetime.besideServer !== undefined && (yield* lifetime.besideServer))) return
+      yield* pass
+    })
 
 /** Which process of an installation sweeps its delegations: the server, else one that stays. */
 export class SweepOwner {
   static readonly sweeps = sweeps
   static readonly unlessServed = unlessServed
+  static readonly handedOver = handedOver
 }

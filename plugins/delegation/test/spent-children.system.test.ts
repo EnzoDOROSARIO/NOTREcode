@@ -4,13 +4,15 @@ import { AgentLoopFailure, agentRun } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { delegationPlugin } from '@notrecode/delegation'
 import { agentDelegate } from '@notrecode/delegation/contracts'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { runsList } from '@notrecode/runs'
+import { runsList, runsStart } from '@notrecode/runs'
 import type { RunSummary } from '@notrecode/runs/contracts'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restart'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { messagesWatch, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { Clock, Effect, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
@@ -242,5 +244,52 @@ describe('children whose program has no account with room', () => {
           assert.isFalse(runs.some(run => run.kind === 'agent.external.codex'))
         }),
     ),
+  )
+
+  // 2026-12-26: the server on its way out claimed a stopped child, was refused its turn, and the next server left it alone.
+  live(
+    'a move refused because the server hands over is made by the next sweep that may start turns',
+    Effect.gen(function* () {
+      const gone = yield* Ref.make(false)
+      const refused = yield* Ref.make(0)
+      const [gatePlugin = '', gateName = ''] = drainGateContribution.split('/')
+      const handsOver = definePlugin({
+        id: gatePlugin,
+        version: '1.0.0',
+        operations: [threadsHandoff, runsStart],
+        setup: Effect.succeed([
+          contribute(threadsHandoff).around({
+            name: 'port taken meanwhile',
+            wrap: next => input => Effect.flatMap(Ref.get(refused), count => Effect.andThen(count === 0 ? Ref.set(gone, true) : Effect.void, next(input))),
+          }),
+          contribute(runsStart).admit({
+            name: gateName,
+            guard: () =>
+              Effect.gen(function* () {
+                if (!(yield* Ref.get(gone))) return Verdict.allow
+                yield* Ref.update(refused, count => count + 1)
+
+                return Verdict.deny('this server handed its port over')
+              }),
+          }),
+        ]),
+      })
+      yield* boot({ goesOnWith: ['codex/gpt-5'], tasks: ['count apples'], plugins: [handsOver] }, ({ children, look }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [apples = ''] = children
+          yield* look
+          const stayed = yield* eventually(
+            Effect.map(messagesOf(kernel, apples), messages => textsOf(messages).find(text => text.startsWith('The handoff did not happen'))),
+            text => text !== undefined,
+          )
+          assert.include(stayed, `refused by ${drainGateContribution}: this server handed its port over. Next: `)
+          assert.isFalse((yield* turnsOf(apples)).some(run => run.kind === 'agent.external.codex'))
+          yield* Ref.set(gone, false)
+          yield* eventually(turnsOf(apples), runs => runs.some(run => run.kind === 'agent.external.codex' && run.state === 'completed'))
+          assert.strictEqual(yield* Ref.get(refused), 1)
+        }),
+      ).pipe(Effect.provideService(HostLifetime, { handedOver: Ref.get(gone) }))
+    }),
   )
 })

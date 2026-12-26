@@ -113,7 +113,14 @@ interface RunRequest {
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
 const decodeRunOutput = Schema.decodeUnknownEffect(AgentRunOutput)
 
-const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
+const InnerFailure = Schema.Struct({
+  _tag: Schema.String,
+  message: Schema.optionalKey(Schema.String),
+  hint: Schema.optionalKey(Schema.String),
+  /** A refusal says who refused and why instead of a message. */
+  by: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
+})
 const decodeInner = Schema.decodeUnknownOption(InnerFailure)
 
 /** The turns read when a thread moves: what still waits for the agent before. */
@@ -152,11 +159,18 @@ const targetTakes = (agents: typeof ListedAgents.Type, runtime: string | null | 
   return runtime === null || RoutePick.runtimeTakes(runtime, model)
 }
 
+/** What went wrong inside, in the owner's words: who refused and why, else its message. */
+const saidBy = (inner: typeof InnerFailure.Type) => {
+  if (inner.by !== undefined && inner.reason !== undefined) return `refused by ${inner.by}: ${inner.reason}`
+
+  return inner.message === undefined ? inner._tag : `${inner._tag}: ${inner.message}`
+}
+
 /** A by-id call fails with `OperationFailed` wrapping the operation's own error: name that one and keep its hint. */
 const describe = (what: string, fallbackHint: string) => (error: { readonly _tag: string; readonly error?: unknown }) => {
-  const inner = decodeInner(error.error)
+  const inner = decodeInner(error.error ?? error)
   return new HandoffFailure({
-    message: `${what} failed: ${Option.match(inner, { onNone: () => error._tag, onSome: value => `${value._tag}${value.message === undefined ? '' : `: ${value.message}`}` })}`,
+    message: `${what} failed: ${Option.match(inner, { onNone: () => error._tag, onSome: saidBy })}`,
     hint: Option.getOrElse(
       Option.flatMap(inner, value => Option.fromUndefinedOr(value.hint)),
       () => fallbackHint,
@@ -427,14 +441,19 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
             ${handoff.to.agent}, ${handoff.to.model}, ${handoff.throughSeq}, ${handoff.by}, ${handoff.at})`.pipe(Effect.mapError(storage('record handoff')))
 
       /** A move whose turn did not start is no move: the thread keeps its owner and model, and says why. */
-      const undo = (move: { readonly handoff: Handoff; readonly putRouteBack: Effect.Effect<void, unknown, Kernel>; readonly reason: string }) =>
+      const undo = (move: { readonly handoff: Handoff; readonly putRouteBack: Effect.Effect<void, unknown, Kernel>; readonly why: HandoffFailure }) =>
         Effect.all(
           [
             sql`DELETE FROM handoffs WHERE id = ${move.handoff.id}`,
             move.putRouteBack,
             post(
               move.handoff.threadId,
-              [{ _tag: 'Text', text: `The handoff did not happen, the thread stays with ${move.handoff.from?.agent ?? 'its agent'}: ${move.reason}` }],
+              [
+                {
+                  _tag: 'Text',
+                  text: `The handoff did not happen, the thread stays with ${move.handoff.from?.agent ?? 'its agent'}: ${move.why.message.replace(/\.$/u, '')}. Next: ${move.why.hint}`,
+                },
+              ],
               move.handoff.threadId,
             ),
           ].map(step => Effect.catchCause(step, cause => Effect.logWarning('handoff: a failed move was not put back whole', cause))),
@@ -523,8 +542,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
               input.note ??
               `Handoff: ${to.agent ?? 'the agent'}${to.model === null ? '' : ` (${to.model})`} continues this thread from here. The messages above are the history so far.`
             const message = yield* post(source.id, [{ _tag: 'Text', text }, marker], source.id)
-            const run =
-              input.run === false ? null : yield* takeOver(source.id, to).pipe(Effect.tapError(error => undo({ handoff, putRouteBack, reason: error.message })))
+            const run = input.run === false ? null : yield* takeOver(source.id, to).pipe(Effect.tapError(error => undo({ handoff, putRouteBack, why: error })))
             return {
               handoff,
               messageSeq: message.seq,

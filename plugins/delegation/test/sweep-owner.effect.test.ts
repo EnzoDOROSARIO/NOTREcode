@@ -94,4 +94,16 @@ describe('which process looks after the subagents every minute', () => {
       }),
     ),
   )
+
+  it.effect('a server that handed its port over leaves it to the next one, and goes on when that one died', () =>
+    provided(
+      Effect.gen(function* () {
+        let gone = true
+        const { minutes } = yield* process({ takesRuns: true, recoverRuns: true, handedOver: Effect.sync(() => gone) })
+        assert.deepStrictEqual(yield* minutes(3), { stalled: 0, limit: 0 })
+        gone = false
+        assert.deepStrictEqual(yield* minutes(2), { stalled: 2, limit: 2 })
+      }),
+    ),
+  )
 })

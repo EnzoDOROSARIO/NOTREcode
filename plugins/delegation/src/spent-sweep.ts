@@ -71,6 +71,8 @@ export class SpentSweep {
   private readonly deps: {
     readonly sql: SqlClient.SqlClient
     readonly stagger: Stagger
+    /** Whether this server gave its port to a next one while the sweep ran. */
+    readonly handedOver: Effect.Effect<boolean>
     readonly goesOnWith: ReadonlyArray<string>
     readonly reportTrigger: (input: {
       readonly parentId: string
@@ -151,7 +153,7 @@ export class SpentSweep {
 
   /** Moves one child or says why it stays; null when it is not this sweep's to answer. */
   answer({ row, stop: seen }: Found) {
-    const { sql, goesOnWith } = this.deps
+    const { sql, goesOnWith, handedOver } = this.deps
     return Effect.gen({ self: this }, function* () {
       const kernel = yield* Kernel
       const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
@@ -172,7 +174,15 @@ export class SpentSweep {
 
       return yield* this.move({ row, stop, to: roomy }).pipe(
         Effect.map(runId => said({ _tag: 'moved', to: SpentChildren.nameOf(roomy) }, roomy, runId)),
-        Effect.catch(error => Effect.succeed(said({ _tag: 'failed', to: SpentChildren.nameOf(roomy), why: whyOf(error) }, roomy))),
+        Effect.catch(error =>
+          Effect.gen(function* () {
+            if (!(yield* handedOver)) return said({ _tag: 'failed', to: SpentChildren.nameOf(roomy), why: whyOf(error) }, roomy)
+            // Refused because this server is on its way out: the next one finds the child as this sweep did, and moves it.
+            yield* sql`UPDATE delegations SET spent_stop = ${row.spent_stop} WHERE child_thread = ${row.child_thread} AND spent_stop = ${seen.id}`
+
+            return null
+          }),
+        ),
       )
     })
   }

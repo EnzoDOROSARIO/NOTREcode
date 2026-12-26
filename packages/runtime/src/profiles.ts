@@ -370,6 +370,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         recoverRuns: options.recoverRuns !== false && profile !== 'worker',
         takesRuns: (yield* HostLifetime).takesRuns,
         besideServer: (yield* HostLifetime).besideServer,
+        handedOver: (yield* HostLifetime).handedOver,
       }
       // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
       const distribution = yield* BootTrace.phase('distribution entries', distributionBuiltins({ home: paths.home }))
