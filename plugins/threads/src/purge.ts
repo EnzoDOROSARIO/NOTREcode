@@ -19,10 +19,35 @@ type InOrder = <A, E, R>(step: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 
 const none: Outcome = { purged: [], skipped: [] }
 
-const joined = (outcomes: ReadonlyArray<Outcome>): Outcome => ({
-  purged: outcomes.flatMap(outcome => outcome.purged),
-  skipped: outcomes.flatMap(outcome => outcome.skipped),
-})
+const notCopied =
+  'not copied to the forks that stay: the texts of files the messages mention, because the agent loop, which keeps them, is off. The forks read those files again, as they are now.'
+
+/** What forks lose if a thread goes now: something when no loaded plugin answers `threads.keepForForks`. */
+const warningFor = (forks: number) =>
+  forks === 0
+    ? Effect.succeed({})
+    : Effect.flatMap(Kernel, kernel => kernel.invoke(threadsKeepForForks, { copies: [] })).pipe(
+        Effect.map(({ by }) =>
+          by.length > 0 ? {} : { warning: `${notCopied} To keep the texts, run \`notre plugins enable agent-loop\` before you delete.` },
+        ),
+        Effect.mapError(
+          cause =>
+            new ThreadsStorageFailure({
+              message: `could not tell what the forks keep: ${cause.message}`,
+              hint: 'nothing was deleted; ask for the preview again',
+            }),
+        ),
+      )
+
+const joined = (outcomes: ReadonlyArray<Outcome>): Outcome => {
+  const warning = outcomes.find(outcome => outcome.warning !== undefined)?.warning
+
+  return {
+    purged: outcomes.flatMap(outcome => outcome.purged),
+    skipped: outcomes.flatMap(outcome => outcome.skipped),
+    ...(warning === undefined ? {} : { warning }),
+  }
+}
 
 const skip = (thread: string, reason: Skip['reason']): Outcome => ({ purged: [], skipped: [{ thread, reason }] })
 
@@ -58,12 +83,15 @@ const preview = Effect.fn('threads purge.preview')(function* (input: { readonly 
     }),
   )
 
-  return { ...joined(found), preview: found.flatMap((outcome: Outcome) => outcome.preview ?? []) }
+  const previews = found.flatMap((outcome: Outcome) => outcome.preview ?? [])
+
+  return { ...joined(found), preview: previews, ...(yield* warningFor(previews.reduce((sum, each) => sum + each.forkCount, 0))) }
 })
 
 /**
  * Copies what plugins keep for the thread's messages to the forks that stay, `maxForkCopies` messages at a time so the server
  * answers in between. All of it is done before the first message goes; a deletion that stopped does it again from the start.
+ * False when there was something to copy and no loaded plugin that does.
  */
 const keepForForks = (input: { readonly store: ThreadsStore; readonly thread: string }) =>
   Effect.gen(function* () {
@@ -74,16 +102,20 @@ const keepForForks = (input: { readonly store: ThreadsStore; readonly thread: st
         range: { after: step * maxForkCopies, upto: Math.min(fork.upto, (step + 1) * maxForkCopies) },
       })),
     )
-    yield* Effect.forEach(
+    const kept = yield* Effect.forEach(
       steps,
       step =>
         Effect.gen(function* () {
           const copies = yield* input.store.copiesFor({ ...step, source: input.thread })
-          if (copies.length > 0) yield* kernel.invoke(threadsKeepForForks, { copies })
+          const by = copies.length === 0 ? null : (yield* kernel.invoke(threadsKeepForForks, { copies })).by
           yield* Effect.yieldNow
+
+          return by === null || by.length > 0
         }),
-      { concurrency: 1, discard: true },
+      { concurrency: 1 },
     )
+
+    return kept.every(Boolean)
   }).pipe(
     Effect.mapError(cause =>
       cause._tag === 'ThreadsStorageFailure'
@@ -108,10 +140,12 @@ const run = Effect.fn('threads purge.run')(function* (input: {
   const kernel = yield* Kernel
   const purge = (thread: string) =>
     Effect.gen(function* () {
-      if (yield* input.inOrder(input.store.beginPurge(thread))) yield* keepForForks({ store: input.store, thread })
+      const kept = (yield* input.inOrder(input.store.beginPurge(thread))) ? yield* keepForForks({ store: input.store, thread }) : true
       const result = yield* input.store.purge(thread, yield* Clock.currentTimeMillis, input.inOrder)
 
-      return result.purged ? { purged: [thread], skipped: [] } : skip(thread, result.known ? 'not-archived' : 'not-found')
+      return result.purged
+        ? { purged: [thread], skipped: [], ...(kept ? {} : { warning: notCopied }) }
+        : skip(thread, result.known ? 'not-archived' : 'not-found')
     }).pipe(Effect.uninterruptible)
   const archived = new Set(
     input.forks.length === 0
@@ -140,4 +174,4 @@ const run = Effect.fn('threads purge.run')(function* (input: {
 })
 
 /** `threads.purge`: what it would do, and doing it. */
-export const Purge = { preview, run }
+export const Purge = { preview, run, warningFor }

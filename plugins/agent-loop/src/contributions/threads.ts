@@ -55,7 +55,7 @@ export const threadsDomain: ContributionDomain = {
           name: 'agent-loop-mention-snapshots',
           map: (output, input) =>
             copySnapshots(input.copies).pipe(
-              Effect.map(copied => ({ copied: output.copied + copied })),
+              Effect.map(copied => ({ copied: output.copied + copied, by: [...output.by, 'agent-loop'] })),
               Effect.mapError(
                 cause =>
                   new ThreadsStorageFailure({

@@ -27,6 +27,11 @@ describe('the threads purge TUI screen', () => {
 
       assert.include(purgeScreen.rows({ ...preview, threads: preview.threads.map(each => ({ ...each, forks: 2 })) })[0]?.detail ?? '', '2 fork(s) keep')
 
+      assert.include(
+        purgeScreen.rows({ ...preview, warning: 'lost', threads: preview.threads.map(each => ({ ...each, forks: 2 })) })[0]?.detail ?? '',
+        'not the texts of mentioned files',
+      )
+
       const purge = purgeScreen.actions.find(action => action.key === 'd')
       assert.isDefined(purge)
       assert.isTrue(purge?.confirm, 'a purge cannot be undone: it asks a second press')

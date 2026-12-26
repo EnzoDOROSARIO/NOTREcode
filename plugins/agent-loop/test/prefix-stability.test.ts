@@ -556,6 +556,7 @@ describe('the prompt of a fork', () => {
                 for (const which of deleted) {
                   const { id } = which === 'first' ? first : middle
                   yield* kernel.invoke(threadsArchive, { thread: id })
+                  assert.strictEqual((yield* kernel.invoke(threadsPurge, { threads: [id] })).warning, undefined, 'the loop keeps the texts')
                   assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [id], confirm: true })).purged, [id])
                 }
                 yield* say(inner.id, 'after the deletion')

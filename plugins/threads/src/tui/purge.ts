@@ -26,7 +26,7 @@ const PurgeableThread = Schema.Struct({
   forks: Schema.Int,
 })
 
-const Purgeable = Schema.Struct({ threads: Schema.Array(PurgeableThread) })
+const Purgeable = Schema.Struct({ threads: Schema.Array(PurgeableThread), warning: Schema.optionalKey(Schema.String) })
 
 type PurgeableThread = typeof PurgeableThread.Type
 
@@ -37,8 +37,8 @@ const nothing = 'nothing'
 const day = (at: number): string => new Date(at).toISOString().slice(0, 10)
 
 /** What a row says: the messages a purge would delete with the thread, the forks that keep what they show, and the day it archived. */
-const detailOf = (entry: PurgeableThread) =>
-  `${entry.messages} message(s)${entry.forks === 0 ? '' : ` · ${entry.forks} fork(s) keep what they show`} · archived ${entry.thread.archivedAt === null ? 'at an unread time' : day(entry.thread.archivedAt)}`
+const detailOf = (entry: PurgeableThread, losing: boolean) =>
+  `${entry.messages} message(s)${entry.forks === 0 ? '' : ` · ${entry.forks} fork(s) keep what they show${losing ? ', not the texts of mentioned files (the agent loop is off)' : ''}`} · archived ${entry.thread.archivedAt === null ? 'at an unread time' : day(entry.thread.archivedAt)}`
 
 /** What a row's key reads: the thread this row purges. */
 const RowKey = Schema.Struct({ thread: Schema.String })
@@ -46,7 +46,7 @@ const RowKey = Schema.Struct({ thread: Schema.String })
 const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
-  const { threads } = ScreenSpecs.decode(Purgeable, output)
+  const { threads, warning } = ScreenSpecs.decode(Purgeable, output)
   // Nothing past the window: the one row says what makes a thread appear, instead of a command that would purge nothing.
   if (threads.length === 0)
     return [
@@ -60,7 +60,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   return threads.map(entry => ({
     key: entry.thread.id,
     label: entry.thread.title.trim() === '' ? entry.thread.id : entry.thread.title,
-    detail: detailOf(entry),
+    detail: detailOf(entry, warning !== undefined),
     data: { thread: entry.thread.id },
   }))
 }

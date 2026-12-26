@@ -117,7 +117,7 @@ describe('a long thread deleted for good', () => {
                 calls.push({ pairs: input.copies.map(copy => [copy.from, copy.to] as const), stored: stored[0]?.n })
                 if (calls.length === at.stopsAt) return yield* Effect.die('the process stopped')
 
-                return output
+                return { ...output, by: [...output.by, 'copies'] }
               }),
           }),
         ]),

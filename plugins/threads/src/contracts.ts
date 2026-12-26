@@ -548,7 +548,12 @@ export const threadsPurgeable = defineOperation({
     project: Schema.optionalKey(Schema.String),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
   }),
-  output: Schema.Struct({ threads: Schema.Array(PurgeableThread), more: Schema.Boolean }),
+  output: Schema.Struct({
+    threads: Schema.Array(PurgeableThread),
+    more: Schema.Boolean,
+    /** What the forks of the listed threads would lose, in a sentence for the reader; absent when they lose nothing. */
+    warning: Schema.optionalKey(Schema.String),
+  }),
   error: ThreadsStorageFailure,
 })
 
@@ -580,7 +585,8 @@ export const maxForkCopies = 1_000
 /**
  * The extension seam of a deletion with forks. What a plugin keeps by the id of a message (the text of a file as a turn read
  * it) is out of a fork's reach once the message is gone from the deleted thread, so before that each plugin copies what it
- * has under `from` to `to`, with a `finalize`. A copy that is there already stays: a deletion that stopped asks again.
+ * has under `from` to `to`, with a `finalize`, and adds its id to `by`. A copy that is there already stays: a deletion that
+ * stopped asks again. Without copies it only answers who would: nobody means the forks lose those texts, and the purge says so.
  */
 export const threadsKeepForForks = defineOperation({
   id: 'threads.keepForForks',
@@ -590,7 +596,7 @@ export const threadsKeepForForks = defineOperation({
   input: Schema.Struct({
     copies: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String })).check(Schema.isMaxLength(maxForkCopies)),
   }),
-  output: Schema.Struct({ copied: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  output: Schema.Struct({ copied: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)), by: Schema.Array(Schema.String) }),
   error: ThreadsStorageFailure,
 })
 
@@ -625,6 +631,8 @@ export const threadsPurge = defineOperation({
     skipped: Schema.Array(PurgeSkip),
     /** Only on a call without `confirm`: what a confirmed one would delete. */
     preview: Schema.optionalKey(Schema.Array(PurgePreview)),
+    /** What the forks that stay lose with the deletion, in a sentence for the reader; absent when they lose nothing. */
+    warning: Schema.optionalKey(Schema.String),
   }),
   error: ThreadsStorageFailure,
 })

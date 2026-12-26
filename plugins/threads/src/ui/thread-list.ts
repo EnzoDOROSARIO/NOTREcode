@@ -1386,7 +1386,7 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
 
       return ({ threadId, title, rowKey }: { readonly threadId: string; readonly title: string; readonly rowKey?: string }) =>
         Effect.gen(function* () {
-          const { preview, skipped } = yield* client.invoke(threadsPurge, { threads: [threadId] })
+          const { preview, skipped, warning } = yield* client.invoke(threadsPurge, { threads: [threadId] })
           const found = preview?.[0]
           if (found === undefined) return ThreadListMessage.Purged({ threadId, purged: [], reason: skipped[0]?.reason ?? '', forksLeft: 0 })
           const forks = found.forks.map(fork => fork.thread)
@@ -1402,7 +1402,7 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
                     found.forkCount,
                     found.forks.map(fork => fork.title),
                   )
-            }`,
+            }${warning === undefined ? '' : ` ${warning.charAt(0).toUpperCase()}${warning.slice(1)}`}`,
             choices: forks.length === 0 ? [keep] : [keep, both],
             decidedBy: 'human',
           })

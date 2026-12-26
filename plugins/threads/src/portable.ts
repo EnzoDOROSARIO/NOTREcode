@@ -1526,6 +1526,7 @@ export const makePortableThreadsPlugin = (
               return {
                 threads,
                 more: rows.length > limit,
+                ...(yield* Purge.warningFor(threads.reduce((sum, each) => sum + each.forks, 0))),
               }
             }),
         }),
@@ -1543,7 +1544,7 @@ export const makePortableThreadsPlugin = (
             ),
         }),
         contribute(threadsPurged).impl({ name: 'sqlite', strength: 'default', run: input => store.purgeOf(input.thread) }),
-        contribute(threadsKeepForForks).impl({ name: 'none', strength: 'default', run: () => Effect.succeed({ copied: 0 }) }),
+        contribute(threadsKeepForForks).impl({ name: 'none', strength: 'default', run: () => Effect.succeed({ copied: 0, by: [] }) }),
         contribute(threadsArchiveMessages).impl({
           name: 'sqlite',
           strength: 'default',
