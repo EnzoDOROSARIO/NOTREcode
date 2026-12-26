@@ -238,7 +238,9 @@ How the three compose, and what the tests prove:
   and only still cuts it".
 - `only` unset or empty → every id, as before: the field is opt-in per kind.
 
-- [ ] Set the installation value `ai-accounts.cli.claude.only` to ["claude-opus-5-6","claude-haiku-5-5"] once the allow-list lands: the deployed build refuses that key as an excess property today, so writing it now breaks every `notre` command until the release carries it. Starts after the change that adds `cli.<kind>.only` is on main; then `notre config set ai-accounts.cli.claude.only '["claude-opus-5-6","claude-haiku-5-5"]' --scope installation`. ^awk3nprt
+- [x] The installation value `ai-accounts.cli.claude.only` is ["claude-opus-5-6","claude-haiku-5-5"]: written 2026-12-26 19:25:11 at installation scope on `73457f71`, and `notre models list` then names only those two for Claude Code, so Opus 4.8 leaves the picker (allow-list landed as `73457f71`; the lead's write, mail c2d85072, read back on the live server). ^awk3nprt
+  - The land queue's probated build had already moved the shared dev-cli checkout to `73457f71` and rebuilt the bundle with the field (`apps/cli/dist/.source-commit`), so the key was never an excess property and no `notre-update` had to run first.
+  - It applies without a restart. A session leased before the write keeps the model it holds: residual `C10` in plans/17, not the allow-list leaking.
 - [ ] A periodic check that Claude Code cuts its own model list to the profile's `availableModels`: proven by hand on 2.1.354 (a profile whose settings name claude-opus-5-6 and claude-haiku-5-5 answers `initialize` with default, opus, haiku only), and no test proves it, because it needs the real CLI. Waits for a `verify:periodic` check that skips with its reason when the binary or a profile is missing. ^pryc4nst
 
 ### D6 Turn-end delivery guarantee (DECIDED)
