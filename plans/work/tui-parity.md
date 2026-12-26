@@ -82,3 +82,7 @@ remote worker (`node --run test:remote -- unit <file>`); no local test batches.
 
 Unchecked (`?`) rows are the first to verify before building: read the web commit's operation calls and the TUI
 screen's operations side by side, then turn each `?` into `✓` or a slice.
+
+## Open items
+
+- [ ] The thin path of `notre tui --url` asks the host for the pairing's token, and the refusal names the missing token instead of "did not answer". Today a paired shared server opens only with `NOTRECODE_TOKEN` set (`apps/tui/src/arguments.ts`, `runThinTui` in `apps/tui/src/cli/thin-tui.ts`). It waits: nobody can pair with a shared server by code yet ^tkt7nrm4 state:open owner:agent
