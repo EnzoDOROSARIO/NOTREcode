@@ -2,11 +2,11 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry } from '../../../plugins/docklayout/src/ui/body.ts'
+import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Schema } from 'effect'
-import { pageSlotSource } from '../../../apps/web/src/web/shell/page-registry.ts'
-import type { ShellBodyRequirements } from '../../../apps/web/src/web/shell/shell-layout.ts'
+import { pageSlotSource } from '../src/web/shell/page-registry.ts'
+import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 
 /**
  * A slot item's `title` is what the slot draws as a label (a tab's name, a header's word): the page's slot source hands
