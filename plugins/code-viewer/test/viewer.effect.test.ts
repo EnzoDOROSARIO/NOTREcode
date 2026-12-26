@@ -395,6 +395,41 @@ describe('the viewer panel', () => {
     }),
   )
 
+  it.effect('on the definition itself the sheet says so as text and keeps Find references', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith({ phoneTapCard: true })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .mounted(FrameNarrow, true)
+        .mounted(CodeView, { _tag: 'Placed', side: 'head', line: 3, col: 7, x: 40, y: 60, word: true })
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24, line: 3, spot: { side: 'head', line: 3, col: 7 } }))
+        .resolve(
+          Navigate,
+          ViewerMessage.Answered({
+            kind: 'hover',
+            shown: first,
+            side: 'head',
+            sheet: {
+              kind: 'hover',
+              loading: false,
+              rows: [],
+              markdown: 'const step2: number',
+              note: null,
+              hint: null,
+              error: null,
+              partial: false,
+              filter: '',
+              atDefinition: true,
+            },
+          }),
+        )
+        .expect(Locator.attr('data-code-viewer-hover-definition', 'here'))
+        .toHaveText('You are at the definition')
+        .expect(Locator.attr('data-code-viewer-hover-references'))
+        .toExist()
+    }),
+  )
+
   it.effect('the review key is hidden without a viewer.review item and opens its sheet when the slot has one', () =>
     Effect.gen(function* () {
       const hidden = yield* openedWith({ phoneBar: ['files', 'review'] })

@@ -1278,6 +1278,8 @@ const styles = {
   }),
   badge: css.class({ paddingInline: 0.75, borderRadius: 'sm', backgroundColor: 'bg-muted', color: 'fg-muted', fontSize: 'xs', fontWeight: 'normal' }),
   partialBadge: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
+  /** Where the reader already is: a line of text above the actions, since there is nowhere to go. */
+  sheetHere: css.class({ flexBasis: '100%', color: 'fg-muted', fontSize: 'sm' }),
   sheetActions: css.class({
     display: 'flex',
     flexWrap: 'wrap',
@@ -1288,6 +1290,7 @@ const styles = {
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
+    phone: { '& > button': { flexGrow: 1 } },
   }),
   group: css.class({
     display: 'flex',
@@ -2862,12 +2865,7 @@ const sheetView = (h: Html.H<ViewerMessage>, model: Model, sheet: Sheet) => {
       hover && !sheet.loading && sheet.markdown !== null
         ? h.div.class(styles.sheetActions).children(
             sheet.atDefinition
-              ? h.button
-                  .attr('type', 'button')
-                  .attr('data-code-viewer-hover-definition', 'here')
-                  .attr('disabled', '')
-                  .class(buttonClasses.secondarySm)
-                  .children('You are at the definition')
+              ? h.span.attr('data-code-viewer-hover-definition', 'here').class(styles.sheetHere).children('You are at the definition')
               : h.button
                   .attr('type', 'button')
                   .attr('data-code-viewer-hover-definition', '')
