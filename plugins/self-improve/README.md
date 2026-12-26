@@ -90,7 +90,9 @@ Measured on 2026-12-26 (emi, Node 24.22.3, Linux x64; the median of the time per
 | a query                          | 8.0 µs  | 8.0 µs |
 | a mutation that fails (recorded) | 11.8 µs | 198 µs |
 
-With the ledger full (5,000 events) a recorded failure takes about 256 µs. Not measured: a person's message, which is also compared with the complaint words.
+With the ledger full (5,000 events) a recorded failure takes about 256 µs.
+
+A person's message that follows an agent's is also compared with the complaint words. That check alone, on made-up messages (same machine and day): 2 µs for 20 characters, 12 µs for 400, 81 µs for 10,000, 0.75 ms for 100,000 and 9 ms for a million. Only the first 400 characters are compared; the rest of the time goes into joining the white space of the whole text first. A hit is then recorded, which costs what a recorded failure does, plus 1.2 ms for the excerpt of a text of 100,000 characters.
 
 ## Provenance
 
