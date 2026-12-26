@@ -158,7 +158,7 @@ const sectionCounts = Effect.fn('threads count sections')(function* (input: {
   yield* Effect.annotateCurrentSpan({ threads: read.facts.length })
 
   return {
-    sections: ThreadSections.count({ facts: read.facts, open: input.open }),
+    sections: ThreadSections.count({ facts: read.facts, open: input.open, byProject: input.project !== undefined }),
     activeSubagents: ThreadSections.activeSubagents(read.facts),
     subagents: ThreadSections.subagentCounts(read.facts),
     ...ThreadSections.workOf(read.facts),
@@ -903,10 +903,12 @@ export const makePortableThreadsPlugin = (
                   const sinceDone = marks.doneSeq === null ? [] : yield* store.latestMessages({ thread, after: marks.doneSeq, limit: 20 })
                   const [newest] = yield* store.latestMessages({ thread, after: 0, limit: 1 })
                   const updatedAt = yield* store.updatedAtOf(thread)
+                  const placement = yield* store.parentPlacementOf(thread)
 
                   return {
                     ...emptyFacts(thread),
-                    parent: yield* store.parentOf(thread),
+                    parent: placement.parent,
+                    ...(placement.parentElsewhere ? { parentElsewhere: true as const } : {}),
                     subagents: yield* store.childCountOf(thread),
                     empty: newest === undefined,
                     unread: seen.seq > 0 && unseen.some(message => message.author.id !== me),
@@ -1039,19 +1041,7 @@ export const makePortableThreadsPlugin = (
                 threads: input.threads,
               })
 
-              return {
-                facts: rows.map(row => ({
-                  ...row,
-                  state: 'idle' as const,
-                  waitingOn: '',
-                  inLine: false,
-                  wake: null,
-                  backgroundJobs: 0,
-                  waitReason: '',
-                  startedAt: null,
-                  endedAt: null,
-                })),
-              }
+              return { facts: rows }
             }),
         }),
         contribute(threadsMark).impl({
@@ -1166,6 +1156,7 @@ export const makePortableThreadsPlugin = (
                 includeArchived: input.includeArchived,
                 parent: input.parent,
                 roots: input.roots,
+                rootsPerProject: input.rootsPerProject,
                 startedBy: storedStartedBy(input.startedBy),
                 limit: input.limit ?? defaultPageSize,
                 cursor: input.cursor,

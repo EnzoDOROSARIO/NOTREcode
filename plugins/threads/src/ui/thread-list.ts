@@ -35,7 +35,7 @@ import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, type IslandModule, makeRowKey, threadIdOfRowKey } from '@notrecode/web-plugin'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Ui } from '@notrecode/web-plugin/parts'
 import { providerIcon, routeIcons } from '@notrecode/web-plugin/provider-icon'
@@ -108,6 +108,7 @@ const Facts = Schema.Struct({
   snoozedUntil: Schema.NullOr(Schema.Number),
   settled: Schema.Boolean,
   parent: Schema.NullOr(Schema.String),
+  parentElsewhere: Schema.optionalKey(Schema.Literal(true)),
   empty: Schema.Boolean,
   host: Schema.String,
   waitingOn: Schema.String,
@@ -333,6 +334,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
     focus: Schema.optionalKey(Schema.Boolean),
     preview: Schema.optionalKey(Schema.Boolean),
     message: Schema.optionalKey(Schema.String),
+    /** The row that was picked, when two rows of the list draw the same thread: the cursor stays on that copy. */
+    rowKey: Schema.optionalKey(Schema.String),
   },
   /** J/K, the arrows, Home or End on a row (or ArrowDown in the search): the list's one Tab stop moves to that row. */
   MovedCursor: { threadId: Schema.String },
@@ -493,8 +496,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   RestoreThread: { threadId: Schema.String },
   Unarchived: { threadId: Schema.String },
   /** Purge, from the same menu: the page dialog asks first (`AskPurge`), then what `threads.purge` said. */
-  BeganPurge: { threadId: Schema.String, title: Schema.String },
-  CancelledPurge: { threadId: Schema.String },
+  BeganPurge: { threadId: Schema.String, title: Schema.String, rowKey: Schema.optionalKey(Schema.String) },
+  CancelledPurge: { threadId: Schema.String, rowKey: Schema.optionalKey(Schema.String) },
   ConfirmedPurge: { threadId: Schema.String },
   Purged: { threadId: Schema.String, purged: Schema.Boolean, reason: Schema.String },
   /** Selection mode and the rows it holds: component-local presentation, never in the URL or on disk. */
@@ -613,6 +616,10 @@ const activeFirst = (
   ]
 }
 
+/** Whether a list is about projects: grouped by project, or limited to one or more picked or layout projects. */
+const aboutProjects = (scope: { readonly group: ThreadGroup; readonly project: string; readonly layoutProjects: ReadonlyArray<string> | null }): boolean =>
+  scope.group === 'project' || ListScope.projects(scope.project).length > 0 || scope.layoutProjects !== null
+
 /** One `threads.list` input as this list builds it: a page size, and only the fields that apply. */
 interface ListInput {
   readonly limit: number
@@ -623,6 +630,7 @@ interface ListInput {
   startedBy?: ReadonlyArray<StartedByCreator>
   parent?: string
   roots?: boolean
+  rootsPerProject?: boolean
 }
 
 /**
@@ -635,12 +643,14 @@ const listInput = (options: {
   readonly project?: string | undefined
   readonly projects?: ReadonlyArray<string> | undefined
   readonly startedBy?: ReadonlyArray<StartedByCreator> | undefined
+  readonly rootsPerProject?: boolean | undefined
 }): ListInput => {
   const input: ListInput = { limit: pageSize }
   if (options.cursor !== undefined) input.cursor = options.cursor
   if (options.includeArchived === true) input.includeArchived = true
   // Subagents come with the row that opens them (`readChildPage`): a busy lead's children must not fill the first page.
   else input.roots = true
+  if (input.roots === true && options.rootsPerProject === true) input.rootsPerProject = true
   // `''` is the threads with no project (the picker's No project), so only an absent project is left out.
   if (options.project !== undefined) input.project = options.project
   if (options.projects !== undefined) input.projects = options.projects
@@ -658,6 +668,8 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     project: Schema.optionalKey(Schema.String),
     /** The layout's bubble projects while the list shows All: `threads.list` reads only theirs (views-and-projects VP12, VP18). */
     projects: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** A list about projects draws a thread started from another project as a row of its own (`rootsPerProject`). */
+    rootsPerProject: Schema.optionalKey(Schema.Boolean),
     /**
      * Started by's picks (`p.threads.by`, multiplayer M77): `threads.list` reads only those creators' threads, Me being
      * the participant this page's connection speaks for.
@@ -680,6 +692,7 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         includeArchived,
         project,
         projects,
+        rootsPerProject,
         by,
         refresh,
       }: {
@@ -688,11 +701,15 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         readonly includeArchived?: boolean
         readonly project?: string
         readonly projects?: ReadonlyArray<string>
+        readonly rootsPerProject?: boolean
         readonly by?: string
         readonly refresh?: boolean
       }) =>
         client
-          .invoke(threadsList, listInput({ cursor, includeArchived, project, projects, startedBy: ListScope.startedBy(by ?? '', viewer.installation) }))
+          .invoke(
+            threadsList,
+            listInput({ cursor, includeArchived, project, projects, rootsPerProject, startedBy: ListScope.startedBy(by ?? '', viewer.installation) }),
+          )
           .pipe(
             Effect.map(page =>
               ThreadListMessage.ReceivedPage({
@@ -958,12 +975,14 @@ interface PageRequest {
   project?: string
   projects?: ReadonlyArray<string>
   by?: string
+  rootsPerProject?: boolean
 }
 
-/** What a page read asks besides its projects: the Show states and Started by's creators (`ListScope`). */
+/** What a page read asks besides its projects: the Show states, Started by's creators and the grouping (`ListScope`). */
 interface PageScope {
   readonly filter: string
   readonly by: string
+  readonly group: ThreadGroup
 }
 
 /** The project part of a request: the one picked project, else with none picked the bubbles' projects (`view`, `null`: every project). */
@@ -980,12 +999,20 @@ const withScope = (request: PageRequest, scope: PageScope) => {
   return request
 }
 
-const pageRequest = (scope: PageScope, project = '', view: ReadonlyArray<string> | null = null) =>
-  withProject(withScope({ append: false }, scope), project, view)
+/** A page read's request for one list scope: its Show, creators, project and grouping. */
+const scopedRequest = (request: PageRequest, scope: PageScope, project: string, view: ReadonlyArray<string> | null) => {
+  withScope(request, scope)
+  withProject(request, project, view)
+  // A list about projects draws a thread started from another project at its top level; the filter stays in SQL so pages keep their cursor.
+  if (request.includeArchived !== true && aboutProjects({ group: scope.group, project, layoutProjects: view })) request.rootsPerProject = true
+  return request
+}
+
+const pageRequest = (scope: PageScope, project = '', view: ReadonlyArray<string> | null = null) => scopedRequest({ append: false }, scope, project, view)
 
 /** The next page's request: the cursor, and the archived threads only in the view that draws them. */
 const moreRequest = (scope: PageScope, cursor: string, project = '', view: ReadonlyArray<string> | null = null) =>
-  withProject(withScope({ cursor, append: true }, scope), project, view)
+  scopedRequest({ cursor, append: true }, scope, project, view)
 
 /** A background re-read of the first page (a turn ended, the list's own refresh): it keeps what is drawn. */
 const refreshRequest = (scope: PageScope, project = '', view: ReadonlyArray<string> | null = null) => ({
@@ -1044,17 +1071,30 @@ const seenCreators = (seen: Readonly<Record<string, string>>, threads: ReadonlyA
 const creatorsKey = (by: string) => [...ListScope.creators(by)].sort().join('|')
 
 /**
- * Whether two scopes draw from different pages: Archived ticked or not, another project the server scopes to, or other
- * creators, which `threads.list` narrows to.
+ * Whether two scopes draw from different pages: Archived ticked or not, another project the server scopes to, other
+ * creators, which `threads.list` narrows to, or a list about projects or not (`rootsPerProject`).
  */
 const crossesPage = (
-  from: { readonly filter: string; readonly project: string; readonly by: string },
-  to: { readonly filter: string; readonly project: string; readonly by: string },
+  from: {
+    readonly filter: string
+    readonly project: string
+    readonly by: string
+    readonly group: ThreadGroup
+    readonly layoutProjects: ReadonlyArray<string> | null
+  },
+  to: {
+    readonly filter: string
+    readonly project: string
+    readonly by: string
+    readonly group: ThreadGroup
+    readonly layoutProjects: ReadonlyArray<string> | null
+  },
 ): boolean =>
   ListScope.showsArchived(from.filter) !== ListScope.showsArchived(to.filter) ||
   creatorsKey(from.by) !== creatorsKey(to.by) ||
   soleProject(from.project) !== soleProject(to.project) ||
-  ListScope.projects(from.project).length > 1 !== ListScope.projects(to.project).length > 1
+  ListScope.projects(from.project).length > 1 !== ListScope.projects(to.project).length > 1 ||
+  aboutProjects(from) !== aboutProjects(to)
 
 /**
  * Typing restarts the run, so the delay debounces: only the query that rests for 150 ms reaches the kernel. `by` is the
@@ -1321,14 +1361,14 @@ export class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-
  * and only a person answers it. A dialog already open answers as the list's error, naming the one to settle first.
  */
 class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge', {
-  args: { threadId: Schema.String, title: Schema.String },
+  args: { threadId: Schema.String, title: Schema.String, rowKey: Schema.optionalKey(Schema.String) },
   success: ThreadListMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
 
-      return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
+      return ({ threadId, title, rowKey }: { readonly threadId: string; readonly title: string; readonly rowKey?: string }) =>
         askPerson<typeof ThreadListMessage.Type>(dialogs, {
           plugin: 'threads',
           title: `Purge “${title}” for good?`,
@@ -1336,7 +1376,7 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
           confirmLabel: 'Purge for good',
           tone: 'danger',
           yes: ThreadListMessage.ConfirmedPurge({ threadId }),
-          no: ThreadListMessage.CancelledPurge({ threadId }),
+          no: ThreadListMessage.CancelledPurge({ threadId, ...(rowKey === undefined ? {} : { rowKey }) }),
           busy: message => ThreadListMessage.Failed({ message }),
         })
     }),
@@ -1631,17 +1671,38 @@ const knownThreads = (model: Pick<ActiveInput, 'threads' | 'childPages' | 'activ
   ...model.activeThreads,
 ]
 
-/** Whether the item under some row (`thread.row.children`) draws this thread, so its elements are the item's. */
-const itemDraws = (model: Pick<ActiveInput, 'childrenDrawn'>, threadId: string) => Object.values(model.childrenDrawn).some(ids => ids.includes(threadId))
+/**
+ * Whether the item under some row (`thread.row.children`) draws the row `key`, so its elements are the item's. A nested
+ * key belongs to the item when `childrenDrawn[<parent thread>]` names its thread; a plain key in a list about projects
+ * belongs to the list; in any other list, today's rule.
+ */
+const itemDraws = (
+  model: {
+    readonly childrenDrawn: Readonly<Record<string, ReadonlyArray<string>>>
+    readonly group: ThreadGroup
+    readonly project: string
+    readonly layoutProjects: ReadonlyArray<string> | null
+  },
+  key: string,
+) => {
+  const at = key.indexOf('@')
+  if (at !== -1) {
+    const thread = threadIdOfRowKey(key)
+    const under = key.slice(at + 1)
+    return (model.childrenDrawn[threadIdOfRowKey(under)] ?? []).includes(thread)
+  }
+  return !aboutProjects(model) && Object.values(model.childrenDrawn).some(ids => ids.includes(threadIdOfRowKey(key)))
+}
 
 /** What the pointed row of such an item said of itself, while the card is that row's. */
 const hoveredChildOf = (model: { readonly hoveredChild: HoveredRow | null }, id: string) => (model.hoveredChild?.id === id ? model.hoveredChild : undefined)
 
 /** The thread whose card is drawn, over the list or at the head of a finger's row menu: its usage is read. `''` for none. */
 const cardThread = (model: { readonly hover: HoverIntent; readonly hoveredChild: HoveredRow | null; readonly canHover: boolean; readonly menu: string }) => {
-  if (model.hover.open === '') return model.canHover ? '' : model.menu
-  // Work with no thread of its own has no usage to read.
-  return hoveredChildOf(model, model.hover.open)?.thread === null ? '' : model.hover.open
+  if (model.hover.open === '') return model.canHover ? '' : threadIdOfRowKey(model.menu)
+  const child = hoveredChildOf(model, model.hover.open)
+  if (child !== undefined) return child.thread ?? ''
+  return threadIdOfRowKey(model.hover.open)
 }
 
 /** What an opened row's subagents are drawn from. */
@@ -1669,7 +1730,7 @@ const childRows = (model: ChildRowsInput) => {
     if (!held.has(thread.id)) held.set(thread.id, thread)
     byParent.set(parent, held)
   }
-  for (const thread of model.threads) hold(model.facts[thread.id]?.parent, thread)
+  for (const thread of model.threads) if (thread.archivedAt === null) hold(model.facts[thread.id]?.parent, thread)
   for (const [parent, page] of Object.entries(model.childPages)) for (const thread of page.threads) hold(parent, thread)
   // One past its parent's page (a fleet's lead has hundreds of finished ones) is known because the counts name it.
   for (const thread of model.activeThreads) if (thread.archivedAt === null) hold(model.facts[thread.id]?.parent ?? named.get(thread.id), thread)
@@ -1756,14 +1817,21 @@ const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread:
   const known = new Map(knownThreads(model).map(thread => [thread.id, thread]))
   const rows = childRows(model)
   const covered = new Set<string>()
+  const visited = new Set<string>()
   const cover = (parent: string): void => {
-    if (!opensChildren(model, parent)) return
+    if (visited.has(parent) || !opensChildren(model, parent)) return
+    visited.add(parent)
     for (const id of rows.drawnByItem(parent)) covered.add(id)
     for (const child of rows.shownOf(parent)) {
-      if (covered.has(child.id)) continue
       covered.add(child.id)
       cover(child.id)
     }
+  }
+  if (aboutProjects(model)) {
+    // A list about projects can draw a working lead as a top row, folded section or not: it is that row, never also a
+    // subagent line. Its children stay covered only by the drawn roots' own cover below.
+    const { threads, placeOf } = placesOf(model)
+    for (const thread of threads) if (placeOf(thread) === 'row') covered.add(thread.id)
   }
   for (const root of drawnRoots(model)) cover(root.id)
   return model.counts.activeSubagents
@@ -1805,6 +1873,7 @@ const activeKey = (model: Pick<ActiveInput, 'counts' | 'threads' | 'childPages' 
 type DrawnInput = SettleInput &
   ActiveInput & {
     readonly project: string
+    readonly layoutProjects: ReadonlyArray<string> | null
     readonly collapsed: ReadonlyArray<string>
     readonly empty: ReadonlyArray<string>
     readonly activeThreadId: string
@@ -1814,7 +1883,10 @@ type DrawnInput = SettleInput &
     readonly hits: ReadonlyArray<ThreadSearchHit>
   }
 
-type StandingInput = Pick<DrawnInput, 'activity' | 'facts' | 'counts' | 'now'> & { readonly painted: boolean; readonly lastSections: LastSections }
+type StandingInput = Pick<DrawnInput, 'activity' | 'facts' | 'counts' | 'now' | 'group' | 'project' | 'layoutProjects'> & {
+  readonly painted: boolean
+  readonly lastSections: LastSections
+}
 
 /**
  * Where a row stands before the first reads answered (`painted`), so a page never waits for them to draw its threads
@@ -1826,7 +1898,8 @@ const standingOf = (model: StandingInput, thread: Thread, workingBelow: number):
   const last = model.lastSections[thread.id]
   const facts = model.facts[thread.id]
   if (thread.archivedAt !== null) return 'archived'
-  if ((facts?.parent ?? null) !== null || (model.counts?.activeSubagents ?? []).some(entry => entry.thread === thread.id)) return 'child'
+  const parentElsewhere = aboutProjects(model) && facts?.parentElsewhere === true
+  if (!parentElsewhere && ((facts?.parent ?? null) !== null || (model.counts?.activeSubagents ?? []).some(entry => entry.thread === thread.id))) return 'child'
   const live = model.activity.some(entry => entry.threadId === thread.id)
   if (facts === undefined && (!live || last === 'pinned' || last === 'child')) return last ?? 'idle'
   return ThreadSections.sectionOf({ archived: false, state: stateOfModel(model, thread.id), facts, workingBelow })
@@ -1848,7 +1921,7 @@ const sectionsToKeep = (model: DrawnInput & { readonly painted: boolean }): stri
           facts: read,
           workingBelow: below.get(thread.id) ?? 0,
         })
-        return [[thread.id, read.parent === null ? section : 'child']]
+        return [[thread.id, read.parent === null || (aboutProjects(model) && read.parentElsewhere === true) ? section : 'child']]
       }),
     ),
   )
@@ -1874,6 +1947,7 @@ const placesOf = (model: DrawnInput) => {
       emptyMarked: model.empty.includes(thread.id),
       open: open.includes(thread.id),
       archived: thread.archivedAt !== null,
+      byProject: aboutProjects(model),
     })
   return { read, facts, threads, placeOf }
 }
@@ -3119,14 +3193,18 @@ const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
 const rowMarks: ReadonlyArray<string> = ['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']
 const isRowMark = (value: string): value is RowMark => rowMarks.includes(value)
 
-/** What a row-menu entry (or its key) sends: the same message each of these always sent. */
-const rowAction = (thread: Thread, value: string): ThreadListMessage | undefined => {
+/**
+ * What a row-menu entry (or its key) sends: the same message each of these always sent. `rowKey` names the row copy
+ * where a thread is drawn twice (rename edits that row, and focus after purge returns to it); the thread actions keep
+ * the thread id.
+ */
+const rowAction = (thread: Thread, value: string, rowKey = thread.id): ThreadListMessage | undefined => {
   if (isRowMark(value)) return ThreadListMessage.MarkThread({ threadId: thread.id, mark: value })
   switch (value) {
     case 'rename':
-      return ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })
+      return ThreadListMessage.BeganRename({ threadId: rowKey, title: thread.title })
     case 'side':
-      return ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })
+      return ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true, ...(rowKey === thread.id ? {} : { rowKey }) })
     case 'copy-link':
       return ThreadListMessage.CopyLink({ threadId: thread.id })
     case 'fork':
@@ -3136,14 +3214,14 @@ const rowAction = (thread: Thread, value: string): ThreadListMessage | undefined
     case 'restore':
       return ThreadListMessage.RestoreThread({ threadId: thread.id })
     case 'purge':
-      return ThreadListMessage.BeganPurge({ threadId: thread.id, title: thread.title })
+      return ThreadListMessage.BeganPurge({ threadId: thread.id, title: thread.title, ...(rowKey === thread.id ? {} : { rowKey }) })
     default:
       return undefined
   }
 }
 
 /** The keys a focused row answers (DSH's): P pins, E marks done, H snoozes an hour, U marks unread. */
-const rowKey = (thread: Thread, facts: Facts | undefined, key: string): ThreadListMessage | undefined => {
+const rowShortcut = (thread: Thread, facts: Facts | undefined, key: string): ThreadListMessage | undefined => {
   if (thread.archivedAt !== null) return undefined
   const value = { p: facts?.pinned === true ? 'unpin' : 'pin', e: facts?.done === true ? 'undone' : 'done', h: 'snooze-hour', u: 'unread' }[key.toLowerCase()]
   return value === undefined ? undefined : rowAction(thread, value)
@@ -3492,7 +3570,7 @@ const makeThreadList = (compact: boolean) =>
           // The tab's own title as the list mounts: a head that named it (`threads.list-head`) and is gone leaves no stale name.
           .emit(IslandEvents.TitleChanged({ title: '' }))
           .run(
-            LoadThreadsPage.make(pageRequest(ListUrl.read(), opening.project, opening.view)),
+            LoadThreadsPage.make(pageRequest({ ...ListUrl.read(), group: opening.group }, opening.project, opening.view)),
             ReadClock.make(),
             ...(ListUrl.read().q.trim() === '' ? [] : [searchOf(ListUrl.read().q, ListUrl.read().by)]),
           )
@@ -3621,12 +3699,18 @@ const makeThreadList = (compact: boolean) =>
     ],
     update: {
       ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
-      Selected: ($, { threadId, title, newTab, background, beside, focus, preview, message }) => {
+      Selected: ($, { threadId, rowKey, title, newTab, background, beside, focus, preview, message }) => {
         searchWriter.cancel()
         ListUrl.write({ q: '' })
-        return $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null, cursor: threadId }).emit(
-          opened({ threadId, title, newTab, background, beside, focus, preview, message }),
-        )
+        return $.evolve({
+          query: '',
+          hits: [],
+          searching: false,
+          opened: rowKey ?? makeRowKey(threadId),
+          menu: '',
+          renaming: null,
+          cursor: rowKey ?? threadId,
+        }).emit(opened({ threadId, title, newTab, background, beside, focus, preview, message }))
       },
       MovedCursor: ($, { threadId }) => $.evolve({ cursor: threadId }).run(...KeyboardList.focusRow(rowSelectRef(threadId))),
       RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
@@ -3645,7 +3729,10 @@ const makeThreadList = (compact: boolean) =>
       // A folder just added shows under its own header: the list groups by project, as t3code's sidebar does.
       AddedProject: $ => {
         ListUrl.write({ group: 'project' }, 'push')
-        return $.evolve({ group: 'project', knownVersion: $.model.knownVersion + 1 })
+        const next = $.evolve({ group: 'project', knownVersion: $.model.knownVersion + 1 })
+        return crossesPage($.model, { ...$.model, group: 'project' })
+          ? next.run(LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by: $.model.by, group: 'project' }, $.model.project, $.model.layoutProjects)))
+          : next
       },
       RemovedProject: ($, { project }) => $.run(RemoveProject.make({ project })),
       ProjectRemoved: ($, { project, error }) =>
@@ -3675,8 +3762,9 @@ const makeThreadList = (compact: boolean) =>
       // The restored thread comes back through `threads.watch`; reading the page again keeps the age and order honest.
       Unarchived: $ => $.evolve({}).run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects))),
       // The archived row's own Purge: it opens a question about that row, and closes the menu that asked it.
-      BeganPurge: ($, { threadId, title }) => $.evolve({ menu: '', renaming: null }).run(AskPurge.make({ threadId, title })),
-      CancelledPurge: ($, { threadId }) => $.evolve({}).run(returnFocus(threadId)),
+      BeganPurge: ($, { threadId, title, rowKey }) =>
+        $.evolve({ menu: '', renaming: null }).run(AskPurge.make({ threadId, title, ...(rowKey === undefined ? {} : { rowKey }) })),
+      CancelledPurge: ($, { threadId, rowKey }) => $.evolve({}).run(returnFocus(rowKey ?? threadId)),
       // One question, one run: the confirmation goes with the answer, so a second click has nothing left to press.
       ConfirmedPurge: ($, { threadId }) => $.evolve({}).run(PurgeThread.make({ threadId })),
       Purged: ($, { threadId, purged, reason }) => {
@@ -3852,7 +3940,7 @@ const makeThreadList = (compact: boolean) =>
         // `threads.list` and `threads.search` narrow to the creators picked, so every other pick reads its own first page.
         const again = searchAgain($.model, by)
         return $.evolve({ by, selected: [], ...again.fields }).run(
-          LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by }, $.model.project, $.model.layoutProjects)),
+          LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by, group: $.model.group }, $.model.project, $.model.layoutProjects)),
           ...again.search,
         )
       },
@@ -3862,7 +3950,7 @@ const makeThreadList = (compact: boolean) =>
         ListViews.remember()
         const again = searchAgain($.model, '')
         return $.evolve({ by: '', filtersOpen: false, viewSubmenu: '', selected: [], ...again.fields }).run(
-          LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by: '' }, $.model.project, $.model.layoutProjects)),
+          LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by: '', group: $.model.group }, $.model.project, $.model.layoutProjects)),
           ...again.search,
         )
       },
@@ -3885,7 +3973,7 @@ const makeThreadList = (compact: boolean) =>
           selecting: ListScope.onlyArchived(scope.filter) ? false : $.model.selecting,
           ...again.fields,
         })
-        return crossesPage($.model, scope)
+        return crossesPage($.model, { ...scope, layoutProjects: $.model.layoutProjects })
           ? next.run(LoadThreadsPage.make(pageRequest(scope, scope.project, $.model.layoutProjects)), ...again.search)
           : next.run(...again.search)
       },
@@ -3979,7 +4067,10 @@ const makeThreadList = (compact: boolean) =>
         if (project === $.model.scoped) return $.evolve({})
         const next = scoped(ListUrl.read(), project)
         const evolved = $.evolve({ ...next, selected: [] })
-        return next.project === $.model.project ? evolved : evolved.run(LoadThreadsPage.make(pageRequest($.model, next.project, $.model.layoutProjects)))
+        const scope = { filter: $.model.filter, by: $.model.by, group: next.group }
+        return next.project === $.model.project && !crossesPage($.model, { ...scope, project: next.project, layoutProjects: $.model.layoutProjects })
+          ? evolved
+          : evolved.run(LoadThreadsPage.make(pageRequest(scope, next.project, $.model.layoutProjects)))
       },
       LayoutProjects: ($, { projects }) => {
         // The value at subscription comes too: the list the view mounted on changes nothing.
@@ -4013,8 +4104,8 @@ const makeThreadList = (compact: boolean) =>
           selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting,
         })
         // Back and Forward cross the same boundary the filter's own control does.
-        const reloaded = crossesPage($.model, { filter, project, by })
-          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by }, project, $.model.layoutProjects)))
+        const reloaded = crossesPage($.model, { filter, project, by, group, layoutProjects: $.model.layoutProjects })
+          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by, group }, project, $.model.layoutProjects)))
           : next
         return q.trim() === '' ? reloaded : reloaded.run(searchOf(q, by))
       },
@@ -4132,7 +4223,7 @@ const makeThreadList = (compact: boolean) =>
         ListViews.remember()
         const again = searchAgain($.model, '')
         const next = $.evolve({ filter: '', project: '', by: '', filtersOpen: false, viewSubmenu: '', selected: [], ...again.fields })
-        const cleared = { filter: '', project: '', by: '' }
+        const cleared = { filter: '', project: '', by: '', group: $.model.group, layoutProjects: $.model.layoutProjects }
         return crossesPage($.model, cleared)
           ? next.run(LoadThreadsPage.make(pageRequest(cleared, '', $.model.layoutProjects)), ...again.search)
           : next.run(...again.search)
@@ -4143,7 +4234,10 @@ const makeThreadList = (compact: boolean) =>
         if (next === $.model.group) return $.evolve({})
         ListUrl.write({ group: next }, 'push')
         ListViews.remember()
-        return $.evolve({ group: next })
+        const evolved = $.evolve({ group: next })
+        return crossesPage($.model, { ...$.model, group: next })
+          ? evolved.run(LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by: $.model.by, group: next }, $.model.project, $.model.layoutProjects)))
+          : evolved
       },
       MarkThread: ($, { threadId, mark }) => {
         const current = $.model.facts[threadId]
@@ -4327,7 +4421,7 @@ const makeThreadList = (compact: boolean) =>
         const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
         // Only a Show with Archived ticked asks for archived threads, so crossing that boundary needs a page of its own.
         return crossesPage($.model, { ...$.model, filter })
-          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by: $.model.by }, $.model.project, $.model.layoutProjects)))
+          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by: $.model.by, group: $.model.group }, $.model.project, $.model.layoutProjects)))
           : next
       },
       ToggledShow: ($, { state }) => {
@@ -4336,7 +4430,7 @@ const makeThreadList = (compact: boolean) =>
         ListViews.remember()
         const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
         return crossesPage($.model, { ...$.model, filter })
-          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by: $.model.by }, $.model.project, $.model.layoutProjects)))
+          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by: $.model.by, group: $.model.group }, $.model.project, $.model.layoutProjects)))
           : next
       },
       // `threads.search` takes one project at most: on All under a bubble list, the hits of other projects are left out here.
@@ -4416,12 +4510,13 @@ const makeThreadList = (compact: boolean) =>
         const renaming = $.model.renaming
         if (renaming === null || renaming.threadId !== threadId) return $.evolve({ renaming: null })
         const title = ThreadRow.renameTitle(renaming.title)
-        const current = $.model.threads.find(thread => thread.id === threadId)?.title
+        const threadIdPlain = threadIdOfRowKey(renaming.threadId)
+        const current = $.model.threads.find(thread => thread.id === threadIdPlain)?.title
         // An empty name is refused in place: the field stays open with what was typed and the row says why, instead of
         // closing on the old title as if the rename had happened (QA 2026-11-28 item 9).
         if (title === null) return $.evolve({})
         if (title === current) return $.evolve({ renaming: null })
-        return $.evolve({ renaming: null }).run(RenameThread.make({ threadId, title }))
+        return $.evolve({ renaming: null }).run(RenameThread.make({ threadId: threadIdPlain, title }))
       },
       CancelledRename: $ => $.evolve({ renaming: null }),
       Renamed: ($, { threadId, title }) =>
@@ -4630,7 +4725,12 @@ const makeThreadList = (compact: boolean) =>
       }
       /** The face's room on a line under the title, so that line still starts at the title's edge. */
       const faceSpacer = (thread: Thread) => (rowFace(thread) === undefined ? [] : [h.span.class(styles.faceSpacer).attr('aria-hidden', 'true')])
-      const rowProject = (thread: Thread) => (thread.project === null || (model.facts[thread.id]?.parent ?? null) !== null ? null : thread.project)
+      const rowProject = (thread: Thread) => {
+        if (thread.project === null) return null
+        const facts = model.facts[thread.id]
+        const parent = facts?.parent ?? null
+        return parent === null || (aboutProjects(model) && facts?.parentElsewhere === true) ? thread.project : null
+      }
       const rowProjectNames = projectNames(model.projects)
       const rowProjectLabel = (project: string) => rowProjectNames.get(project)?.name ?? ThreadRow.projectLabel(project)
       /** The project's mark between the state glyph and the title (Display's Project icon), as its group header draws it. */
@@ -4755,25 +4855,25 @@ const makeThreadList = (compact: boolean) =>
        * element that handles it, so the row's own control, its items and the row itself each answer Escape themselves;
        * a handler on the row alone would only see a key pressed on the row's own background.
        */
-      /** Where a right click opened the row menu, while it is open for that thread; `null` when it hangs off the row's `⋯`. */
+      /** Where a right click opened the row menu, while it is open for that row; `null` when it hangs off the row's `⋯`. */
       const menuPoint = model.menuPoint !== null && model.menuPoint.threadId === model.menu ? model.menuPoint : null
-      const rowMenuPoint = (threadId: string) => (menuPoint !== null && menuPoint.threadId === threadId ? `${menuPoint.x},${menuPoint.y}` : undefined)
-      const closesOnEscape = (threadId: string, key: string) =>
-        key === 'Escape' && model.menu === threadId ? ThreadListMessage.ClosedRowMenu({ focusBack: true }) : undefined
+      const rowMenuPoint = (rowKey: string) => (menuPoint !== null && menuPoint.threadId === rowKey ? `${menuPoint.x},${menuPoint.y}` : undefined)
+      const closesOnEscape = (rowKey: string, key: string) =>
+        key === 'Escape' && model.menu === rowKey ? ThreadListMessage.ClosedRowMenu({ focusBack: true }) : undefined
 
       /**
        * What plugins put beside a row's title (`thread.row.badges`, the inbox's unread count): each item gets the row's
        * thread, whether a panel shows it and whether the person picked it here, so it can stay quiet on a thread being read.
        */
-      const rowBadges = (threadId: string) =>
+      const rowBadges = (threadId: string, rowKey: string) =>
         slotItems(h, {
           slot: 'thread.row.badges',
           params: {
             threadId,
             inPanel: String(model.openThreadIds.includes(threadId)),
-            selected: String(model.opened === threadId),
+            selected: String(model.opened === rowKey),
           },
-          key: `badges:${threadId}`,
+          key: `badges:${rowKey}`,
           inline: true,
           skip: model.presence ? [] : [presenceOnRows],
         })
@@ -4782,9 +4882,10 @@ const makeThreadList = (compact: boolean) =>
        * What plugins draw under a top-level row (`thread.row.children`, delegation's running subagents, as dshfiles lists
        * them under an active thread): each item gets the row's thread and whether it is active, a turn of it working or a
        * subagent of it known. The params key the island: a count in them mounted it again at each new subagent, and the
-       * fresh mount drew nothing until its first read, so the lines flickered.
+       * fresh mount drew nothing until its first read, so the lines flickered. In a list about projects it also gets the
+       * row key it sits under, so its lines' ids match the row they nest under.
        */
-      const rowChildren = (threadId: string) => {
+      const rowChildren = (threadId: string, rowKey: string) => {
         const state = stateOf(threadId)
         return slotItems(h, {
           slot: 'thread.row.children',
@@ -4792,8 +4893,9 @@ const makeThreadList = (compact: boolean) =>
           params: {
             threadId,
             active: String(state === 'working' || state === 'waiting' || childCount(threadId) > 0),
+            ...(aboutProjects(model) ? { rowKey } : {}),
           },
-          key: `children:${threadId}`,
+          key: `children:${rowKey}`,
           // A child row opens its subagent's tab (owner 2026-12-13: a press did nothing, the event was dropped here).
           onEmit: event => {
             if (event._tag === 'RowsDrawn') return ThreadListMessage.ChildrenDrawn({ parent: threadId, ids: event.ids })
@@ -4802,7 +4904,7 @@ const makeThreadList = (compact: boolean) =>
                 Option.map(Schema.decodeUnknownOption(HoveredRow)(event.row), row => ThreadListMessage.HoveredChild({ phase: event.phase, row })),
               )
             if (event._tag === 'RowMenuAsked')
-              return knownThreads(model).some(each => each.id === event.id)
+              return knownThreads(model).some(each => each.id === threadIdOfRowKey(event.id))
                 ? ThreadListMessage.ToggledRowMenu({ threadId: event.id, at: { x: event.x, y: event.y } })
                 : undefined
             return event._tag === 'RunCommand' || event._tag === 'OpenPanel' ? ThreadListMessage.SectionAsked({ event }) : undefined
@@ -5631,7 +5733,8 @@ const makeThreadList = (compact: boolean) =>
        */
       const rowMenu = () => {
         // A subagent an opened row paged in is drawn from that row's page, not the list's own.
-        const thread = knownThreads(model).find(each => each.id === model.menu) ?? model.hits.find(hit => hit.thread.id === model.menu)?.thread
+        const menuThread = threadIdOfRowKey(model.menu)
+        const thread = knownThreads(model).find(each => each.id === menuThread) ?? model.hits.find(hit => hit.thread.id === menuThread)?.thread
         const onItem = itemDraws(model, model.menu)
         const full = thread === undefined ? null : rowMenuPlan(thread, model.facts[thread.id])
         // A name is edited in the list's own row: a line another plugin draws has no field for it.
@@ -5651,7 +5754,7 @@ const makeThreadList = (compact: boolean) =>
         const pick = (value: string) => {
           const plugin = added.find(each => each.value === value)
           if (plugin !== undefined) return ThreadListMessage.PickedMenuEntry(pageMenuItems.runArgs(plugin))
-          return thread === undefined ? undefined : rowAction(thread, value)
+          return thread === undefined ? undefined : rowAction(thread, value, model.menu)
         }
         const addedEntries = added.map(
           each => ({ value: each.value, label: each.label, icon: each.icon !== undefined && isMask(each.icon) ? each.icon : 'command' }) satisfies RowMenuEntry,
@@ -5735,7 +5838,7 @@ const makeThreadList = (compact: boolean) =>
                           .class(styles.menuCard)
                           .attr('id', 'thread-row-menu-card')
                           .attr('role', 'presentation')
-                          .attr('data-row-menu-card', model.menu)
+                          .attr('data-row-menu-card', menuThread)
                           .children(...head),
                       ]),
                   ...(plan === null
@@ -5806,10 +5909,11 @@ const makeThreadList = (compact: boolean) =>
        * A subagent's row has the same card, nested here or drawn by the item under its parent (owner 2026-12-23: it had a tooltip).
        */
       const rowCard = () => {
-        const id = model.hover.open
+        const rowKey = model.hover.open
+        const id = threadIdOfRowKey(rowKey)
         const thread = knownThreads(model).find(each => each.id === id)
-        const live = itemDraws(model, id) || thread === undefined ? hoveredChildOf(model, id) : undefined
-        if (id === '' || (thread === undefined && live === undefined)) return null
+        const live = itemDraws(model, rowKey) || thread === undefined ? hoveredChildOf(model, rowKey) : undefined
+        if (rowKey === '' || (thread === undefined && live === undefined)) return null
         const PreviewCard = hoverIntent.previewCard()
         if (PreviewCard === undefined) return null
         const open = !model.compact && model.menu === '' && model.renaming === null && !model.selecting
@@ -5817,10 +5921,10 @@ const makeThreadList = (compact: boolean) =>
           key: 'row-card',
           props: {
             open,
-            triggerId: `select-${model.hover.open}`,
+            triggerId: `select-${rowKey}`,
             // Placed against the whole row, past the sidebar's edge: against the row's title it covered the row's own
             // buttons and took their clicks (owner 2026-12-17).
-            anchor: `row-${model.hover.open}`,
+            anchor: `row-${rowKey}`,
             side: 'inline-end',
             align: 'start',
             sideOffset: 16,
@@ -5838,7 +5942,7 @@ const makeThreadList = (compact: boolean) =>
                 card.positioner(h.div.class(hoverCard.positioner)).children(
                   card
                     .popup(h.div.class(classes(hoverCard.popup, styles.rowCard)))
-                    .attr('data-row-card', model.hover.open)
+                    .attr('data-row-card', id)
                     .children(...cardBody(id, thread, live)),
                 ),
               ),
@@ -5855,8 +5959,8 @@ const makeThreadList = (compact: boolean) =>
           ? ThreadListMessage.PressedRow({ threadId: thread.id, title: thread.title, x: pointer.x, y: pointer.y })
           : undefined
 
-      const rowBody = (thread: Thread) => {
-        if (model.renaming?.threadId === thread.id)
+      const rowBody = (thread: Thread, rowKey: string) => {
+        if (model.renaming?.threadId === rowKey)
           return [
             h.div.class(styles.renaming).children(
               h.span.class(styles.lines).children(
@@ -5868,7 +5972,7 @@ const makeThreadList = (compact: boolean) =>
                   h.span.class(styles.renameSlot).children(
                     h.span.class(styles.renameGhost).attr('aria-hidden', 'true').children(thread.title),
                     h.input
-                      .attr('id', `rename-${thread.id}`)
+                      .attr('id', `rename-${rowKey}`)
                       .class(styles.rename)
                       .attr('type', 'text')
                       .value(model.renaming.title)
@@ -5879,7 +5983,7 @@ const makeThreadList = (compact: boolean) =>
                         'keydown',
                         ({ key }) =>
                           key === 'Enter'
-                            ? ThreadListMessage.CommittedRename({ threadId: thread.id })
+                            ? ThreadListMessage.CommittedRename({ threadId: rowKey })
                             : key === 'Escape'
                               ? ThreadListMessage.CancelledRename()
                               : undefined,
@@ -5894,7 +5998,7 @@ const makeThreadList = (compact: boolean) =>
             h.span.class(srOnly).children('Enter to save, Escape to cancel'),
             // The field is empty: the row says why Enter will not save it, and stays open.
             ...(model.renaming.title.trim() === ''
-              ? [h.span.attr('id', `rename-empty-${thread.id}`).class(inlineError).attr('role', 'alert').children('A thread needs a title.')]
+              ? [h.span.attr('id', `rename-empty-${rowKey}`).class(inlineError).attr('role', 'alert').children('A thread needs a title.')]
               : []),
           ]
         // A paired server's thread was started by the owner there, under that machine's own participant id: naming it
@@ -5908,13 +6012,13 @@ const makeThreadList = (compact: boolean) =>
           model.creators && ThreadRow.hostOf(thread.id) === '' && thread.createdBy.kind !== 'agent' ? ThreadRow.creator(thread, viewer) : Option.none()
         return [
           h.button
-            .attr('id', `select-${thread.id}`)
-            .ref(rowSelectRef(thread.id))
-            .attr('tabindex', thread.id === rover ? '0' : '-1')
+            .attr('id', `select-${rowKey}`)
+            .ref(rowSelectRef(rowKey))
+            .attr('tabindex', rowKey === rover ? '0' : '-1')
             .class(styles.select)
-            .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
-            .on('focus', ({ focusVisible }) => (focusVisible ? ThreadListMessage.PointedRow({ thread: thread.id }) : undefined))
-            .on('blur', () => ThreadListMessage.LeftRow({ thread: thread.id }))
+            .attr('aria-current', rowKey === activeRowKey ? 'page' : undefined)
+            .on('focus', ({ focusVisible }) => (focusVisible ? ThreadListMessage.PointedRow({ thread: rowKey }) : undefined))
+            .on('blur', () => ThreadListMessage.LeftRow({ thread: rowKey }))
             .on('click', payload => {
               const intent = Link.intent(payload)
               // Cmd/Ctrl-click opens a background tab, Shift-click a split beside; a plain click is Enter/Space on the row
@@ -5925,25 +6029,35 @@ const makeThreadList = (compact: boolean) =>
                   title: thread.title,
                   newTab: intent === 'newTab',
                   ...(intent === 'newTab' ? { background: true } : { beside: true }),
+                  ...(rowKey === thread.id ? {} : { rowKey }),
                 })
               return ThreadListMessage.Selected(
                 payload.pointerType === ''
-                  ? { threadId: thread.id, title: thread.title, newTab: false, focus: true }
-                  : { threadId: thread.id, title: thread.title, newTab: false, preview: true },
+                  ? { threadId: thread.id, title: thread.title, newTab: false, focus: true, ...(rowKey === thread.id ? {} : { rowKey }) }
+                  : { threadId: thread.id, title: thread.title, newTab: false, preview: true, ...(rowKey === thread.id ? {} : { rowKey }) },
               )
             })
             // A double-click keeps the thread open (the second click's preview open clears its preview flag).
-            .on('dblclick', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }))
+            .on(
+              'dblclick',
+              ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false, ...(rowKey === thread.id ? {} : { rowKey }) }),
+            )
             .on('pointerdown', pointer =>
               pointer.button === 1
-                ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true, background: true })
+                ? ThreadListMessage.Selected({
+                    threadId: thread.id,
+                    title: thread.title,
+                    newTab: true,
+                    background: true,
+                    ...(rowKey === thread.id ? {} : { rowKey }),
+                  })
                 : pressedRow(thread, pointer),
             )
             .on(
               'keydown',
               payload => {
                 const { key, meta, ctrl, alt, shift } = payload
-                const escape = closesOnEscape(thread.id, key)
+                const escape = closesOnEscape(rowKey, key)
                 if (escape !== undefined) return escape
                 if (key === 'Enter') {
                   const intent = Link.keyIntent(payload)
@@ -5954,11 +6068,12 @@ const makeThreadList = (compact: boolean) =>
                         title: thread.title,
                         newTab: intent === 'newTab',
                         ...(intent === 'newTab' ? { background: true, focus: true } : intent === 'split' ? { beside: true } : { focus: true }),
+                        ...(rowKey === thread.id ? {} : { rowKey }),
                       })
                 }
-                if (key === 'F2') return ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })
+                if (key === 'F2') return ThreadListMessage.BeganRename({ threadId: rowKey, title: thread.title })
                 if (meta || ctrl || alt || shift) return undefined
-                return treeMove(thread, key) ?? cursorMove(thread.id, key) ?? rowKey(thread, model.facts[thread.id], key)
+                return treeMove(thread, rowKey, key) ?? cursorMove(rowKey, key) ?? rowShortcut(thread, model.facts[thread.id], key)
               },
               { preventDefault: true },
             )
@@ -6005,7 +6120,7 @@ const makeThreadList = (compact: boolean) =>
                   ...(isRemoteThread(thread.id)
                     ? [h.span.attr('data-part', 'remote').attr('aria-label', 'On another installation').class(styles.remote).children('remote')]
                     : []),
-                  ...rowBadges(thread.id),
+                  ...rowBadges(thread.id, rowKey),
                 ),
                 ...projectLine(thread),
                 ...detailLine(thread),
@@ -6019,14 +6134,14 @@ const makeThreadList = (compact: boolean) =>
       const isExpanded = (threadId: string) => (model.painted || model.group !== 'state') && opensChildren(model, threadId)
 
       /** A parent's chevron and count (the design's `⌄ 5`): down while its subagents are drawn under it, right while folded. */
-      const childToggle = (thread: Thread) => {
+      const childToggle = (thread: Thread, rowKey: string) => {
         const count = childCount(thread.id)
         if (count === 0) return []
         const open = isExpanded(thread.id)
         return [
           h.button
             .attr('type', 'button')
-            .attr('tabindex', thread.id === rover ? undefined : '-1')
+            .attr('tabindex', rowKey === rover ? undefined : '-1')
             .class(styles.childToggle)
             .attr('data-row-children', thread.id)
             .attr('aria-expanded', open ? 'true' : 'false')
@@ -6038,7 +6153,7 @@ const makeThreadList = (compact: boolean) =>
       }
 
       /** The row's quick actions, over its logo and age while the pointer or the focus is on it: Done (Dismiss on a failure), ⋯. */
-      const rowTools = (thread: Thread) =>
+      const rowTools = (thread: Thread, rowKey: string) =>
         h.div.class(styles.rowTools).children(
           ...(thread.archivedAt !== null
             ? []
@@ -6046,7 +6161,7 @@ const makeThreadList = (compact: boolean) =>
               ? [
                   h.button
                     .attr('type', 'button')
-                    .attr('tabindex', thread.id === rover ? undefined : '-1')
+                    .attr('tabindex', rowKey === rover ? undefined : '-1')
                     .class(styles.dismiss)
                     .attr('data-row-dismiss', thread.id)
                     .attr('aria-label', `Dismiss: ${thread.title}`)
@@ -6058,7 +6173,7 @@ const makeThreadList = (compact: boolean) =>
               : [
                   h.button
                     .attr('type', 'button')
-                    .attr('tabindex', thread.id === rover ? undefined : '-1')
+                    .attr('tabindex', rowKey === rover ? undefined : '-1')
                     .class(styles.rowIcon)
                     .attr('data-row-done', thread.id)
                     .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
@@ -6070,15 +6185,15 @@ const makeThreadList = (compact: boolean) =>
           MenuTrigger(h, {
             element: h.button
               .attr('type', 'button')
-              .attr('id', `row-actions-${thread.id}`)
-              .attr('tabindex', thread.id === rover ? undefined : '-1')
+              .attr('id', `row-actions-${rowKey}`)
+              .attr('tabindex', rowKey === rover ? undefined : '-1')
               .class(styles.rowIcon)
               .attr('aria-label', `Thread actions for ${thread.title}`)
               .attr('data-tip', 'More actions')
               .attr('data-row-actions', thread.id)
-              .ref(rowActionsRef(thread.id)),
-            props: { open: model.menu === thread.id, popupId: 'thread-row-menu' },
-            onPress: ThreadListMessage.ToggledRowMenu({ threadId: thread.id }),
+              .ref(rowActionsRef(rowKey)),
+            props: { open: model.menu === rowKey, popupId: 'thread-row-menu' },
+            onPress: ThreadListMessage.ToggledRowMenu({ threadId: rowKey }),
           }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
         )
 
@@ -6099,9 +6214,9 @@ const makeThreadList = (compact: boolean) =>
        * chevron and the quick actions sit above it. `parent`: the opened row this one is drawn under, `depth` steps in;
        * `through`: the levels whose tree line goes on below it.
        */
-      const row = (thread: Thread, parent?: string, depth = 1, through: ReadonlyArray<number> = []) =>
+      const row = (thread: Thread, parent: string | undefined, rowKey: string, depth = 1, through: ReadonlyArray<number> = []) =>
         h.li
-          .key(thread.id)
+          .key(rowKey)
           .class(
             classes(
               rowClass,
@@ -6113,21 +6228,21 @@ const makeThreadList = (compact: boolean) =>
           )
           .style(parent === undefined ? {} : { '--tree-depth': String(depth) })
           .attr('data-child-of', parent)
-          .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
-          .attr('data-open', model.menu === thread.id ? 'true' : 'false')
+          .attr('data-active', rowKey === activeRowKey ? 'true' : 'false')
+          .attr('data-open', model.menu === rowKey ? 'true' : 'false')
           .attr('data-thread', thread.id)
-          .attr('id', `row-${thread.id}`)
-          .on('keydown', ({ key }) => closesOnEscape(thread.id, key), { preventDefault: true })
+          .attr('id', `row-${rowKey}`)
+          .on('keydown', ({ key }) => closesOnEscape(rowKey, key), { preventDefault: true })
           // A phone's long press asks for it too (the shell's `row-press.ts`): the row has no ⋯ there.
           .attr('data-press-menu', '')
           // A phone's swipe toward the start runs the row's Done (or Dismiss): `row-press.ts`'s `rowSwipe`.
-          .attr('data-swipe-row', thread.archivedAt === null && model.renaming?.threadId !== thread.id && !model.selecting ? '' : undefined)
+          .attr('data-swipe-row', thread.archivedAt === null && model.renaming?.threadId !== rowKey && !model.selecting ? '' : undefined)
           // A right click opens the same menu, at the pointer (DSH's context menu).
           // Where its menu opened, readable as state: `x,y` at the pointer, absent when it hangs off the row's `⋯`.
-          .attr('data-menu-point', rowMenuPoint(thread.id))
+          .attr('data-menu-point', rowMenuPoint(rowKey))
           .on(
             'contextmenu',
-            ({ x, y }) => (model.renaming?.threadId === thread.id ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: thread.id, at: { x, y } })),
+            ({ x, y }) => (model.renaming?.threadId === rowKey ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: rowKey, at: { x, y } })),
             { preventDefault: true },
           )
           .children(
@@ -6135,13 +6250,13 @@ const makeThreadList = (compact: boolean) =>
             // (`thread.row.children`) are other threads, and pointing at one opened this row's card (owner 2026-12-17).
             h.div
               .class(classes(styles.rowMain, parent === undefined ? false : styles.elbow))
-              .attr('data-row-hover', thread.id)
-              .on('mouseenter', ThreadListMessage.PointedRow({ thread: thread.id }))
-              .on('mouseleave', ThreadListMessage.LeftRow({ thread: thread.id }))
+              .attr('data-row-hover', rowKey)
+              .on('mouseenter', ThreadListMessage.PointedRow({ thread: rowKey }))
+              .on('mouseleave', ThreadListMessage.LeftRow({ thread: rowKey }))
               .children(
                 // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
                 // inside a label so the whole square beside the title picks the row instead of the 22 px box alone.
-                ...(model.selecting && model.renaming?.threadId !== thread.id && thread.archivedAt === null
+                ...(model.selecting && model.renaming?.threadId !== rowKey && thread.archivedAt === null
                   ? [
                       h.label
                         .attr('data-pick', thread.id)
@@ -6149,7 +6264,7 @@ const makeThreadList = (compact: boolean) =>
                         .children(
                           h.input
                             .attr('type', 'checkbox')
-                            .attr('id', `pick-${thread.id}`)
+                            .attr('id', `pick-${rowKey}`)
                             .class(styles.pick)
                             .attr('aria-label', `Select ${thread.title}`)
                             .checked(model.selected.includes(thread.id))
@@ -6157,25 +6272,25 @@ const makeThreadList = (compact: boolean) =>
                         ),
                     ]
                   : []),
-                ...rowBody(thread),
-                ...(model.renaming?.threadId === thread.id
+                ...rowBody(thread, rowKey),
+                ...(model.renaming?.threadId === rowKey
                   ? []
                   : [
                       // Outside the trail, which ignores the pointer and hides under the hover actions: the chevron stays pressable.
-                      ...childToggle(thread),
+                      ...childToggle(thread, rowKey),
                       h.div.class(styles.trail).children(
                         // A paired machine that did not answer: the row says so in words, not only in its muted colour.
                         ...(offline(thread.id) ? [h.span.class(styles.hostOffline).attr('data-part', 'row-offline').children('offline')] : []),
                         ...modelMark(thread),
                         h.span.class(styles.age).attr('data-part', 'row-age').children(ageWords(thread)),
                       ),
-                      rowTools(thread),
+                      rowTools(thread, rowKey),
                     ]),
               ),
             ...treeLines(through),
             // Its running subagents are the opened list's head (owner 2026-12-17): a closed chevron draws no child at all. A
             // sub-thread's chevron opens its own the same way (owner 2026-12-17: it flipped and drew nothing).
-            ...(isExpanded(thread.id) && (parent === undefined || childCount(thread.id) > 0) ? rowChildren(thread.id) : []),
+            ...(isExpanded(thread.id) && (parent === undefined || childCount(thread.id) > 0) ? rowChildren(thread.id, rowKey) : []),
           )
 
       const hitRow = (hit: ThreadSearchHit) => {
@@ -6269,13 +6384,13 @@ const makeThreadList = (compact: boolean) =>
         !(readsChildren.has(thread.id) && model.childPages[thread.id] === undefined && childCount(thread.id) > childrenOf(thread.id).length)
 
       /** Opens or folds the subagents an opened row holds back: the ones waiting on their own, or its finished ones. */
-      const heldChildren = (thread: Thread, depth: number, through: ReadonlyArray<number>, held: 'waiting' | 'finished') => {
+      const heldChildren = (thread: Thread, depth: number, rowKey: string, through: ReadonlyArray<number>, held: 'waiting' | 'finished') => {
         const open = (held === 'waiting' ? model.waitingShown : model.finishedShown).includes(thread.id)
         const count = held === 'waiting' ? waitingCount(thread.id) : finishedCount(thread.id)
         const words = held === 'waiting' && resumeByThemselves(thread.id) ? `waiting · ${count === 1 ? 'resumes by itself' : 'resume by themselves'}` : held
         const toggled = held === 'waiting' ? ThreadListMessage.ToggledWaitingChildren : ThreadListMessage.ToggledFinishedChildren
         return h.li
-          .key(`${held}-${thread.id}`)
+          .key(`${held}-${rowKey}`)
           .class(classes(styles.nested, styles.elbow))
           .style({ '--tree-depth': String(depth + 1) })
           .children(
@@ -6294,9 +6409,9 @@ const makeThreadList = (compact: boolean) =>
       }
 
       /** Show more under an opened row's last drawn subagent, while some are left. `depth`: the opened row's own. */
-      const moreChildren = (thread: Thread, depth: number, through: ReadonlyArray<number>) =>
+      const moreChildren = (thread: Thread, depth: number, rowKey: string, through: ReadonlyArray<number>) =>
         h.li
-          .key(`more-${thread.id}`)
+          .key(`more-${rowKey}`)
           .class(classes(styles.nested, styles.elbow))
           .style({ '--tree-depth': String(depth + 1) })
           .children(
@@ -6313,6 +6428,8 @@ const makeThreadList = (compact: boolean) =>
       type TreeEntry = {
         readonly thread: Thread
         readonly parent: string | undefined
+        /** This row's key: the thread id, or `<thread id>@<row key of the row it is under>` in a list about projects. */
+        readonly rowKey: string
         readonly depth: number
         /** The levels whose tree line goes on below this entry. */
         readonly through: ReadonlyArray<number>
@@ -6323,7 +6440,8 @@ const makeThreadList = (compact: boolean) =>
        * and Show more after a level that holds some back. The level's line goes on past every block (a subagent with all
        * its own, or one line) but the last.
        */
-      const openedTree = (thread: Thread, parent?: string, depth = 0): ReadonlyArray<TreeEntry> => {
+      const openedTree = (thread: Thread, parent?: string, depth = 0, under?: string): ReadonlyArray<TreeEntry> => {
+        const rowKey = makeRowKey(thread.id, aboutProjects(model) ? under : undefined)
         const children = expandedChildren(thread)
         // The ones at work, asking for the person or failed first, then the waiting and the finished ones behind their lines.
         const running = children.filter(child => stillDrawn(child.id) && !rests(child.id))
@@ -6332,17 +6450,17 @@ const makeThreadList = (compact: boolean) =>
         const finished = children.filter(child => !stillDrawn(child.id))
         const holds = holdsFinished(thread)
         const more = hidesChildren(thread)
-        const held = (line: 'waiting' | 'finished' | 'more'): ReadonlyArray<TreeEntry> => [{ thread, parent, depth, through: [], line }]
+        const held = (line: 'waiting' | 'finished' | 'more'): ReadonlyArray<TreeEntry> => [{ thread, parent, rowKey, depth, through: [], line }]
         const blocks = [
-          ...running.map(child => openedTree(child, thread.id, depth + 1)),
+          ...running.map(child => openedTree(child, thread.id, depth + 1, rowKey)),
           ...(waits ? [held('waiting')] : []),
-          ...waiting.map(child => openedTree(child, thread.id, depth + 1)),
+          ...waiting.map(child => openedTree(child, thread.id, depth + 1, rowKey)),
           ...(holds ? [held('finished')] : []),
-          ...finished.map(child => openedTree(child, thread.id, depth + 1)),
+          ...finished.map(child => openedTree(child, thread.id, depth + 1, rowKey)),
           ...(more ? [held('more')] : []),
         ]
         return [
-          { thread, parent, depth, through: [], line: 'row' },
+          { thread, parent, rowKey, depth, through: [], line: 'row' },
           ...blocks.flatMap((block, index) =>
             index === blocks.length - 1 ? block : block.map(entry => ({ ...entry, through: [...entry.through, depth + 1] })),
           ),
@@ -6352,10 +6470,10 @@ const makeThreadList = (compact: boolean) =>
       const withChildren = (thread: Thread) =>
         openedTree(thread).map(entry =>
           entry.line === 'more'
-            ? moreChildren(entry.thread, entry.depth, entry.through)
+            ? moreChildren(entry.thread, entry.depth, entry.rowKey, entry.through)
             : entry.line === 'waiting' || entry.line === 'finished'
-              ? heldChildren(entry.thread, entry.depth, entry.through, entry.line)
-              : row(entry.thread, entry.parent, entry.depth, entry.through),
+              ? heldChildren(entry.thread, entry.depth, entry.rowKey, entry.through, entry.line)
+              : row(entry.thread, entry.parent, entry.rowKey, entry.depth, entry.through),
         )
 
       /**
@@ -6365,10 +6483,6 @@ const makeThreadList = (compact: boolean) =>
       const inOrder = (threads: ReadonlyArray<Thread>, section?: Section) =>
         section === 'active' ? ThreadRow.orderActive(threads, model.sort, naming) : activeFirst(threads, model.activity, model.sort, naming)
 
-      /** A group's rows in the order it draws them, each opened row before its subagents. */
-      const rowsIn = (threads: ReadonlyArray<Thread>, section?: Section) =>
-        inOrder(threads, section).flatMap(thread => openedTree(thread).flatMap(entry => (entry.line === 'row' ? [entry.thread] : [])))
-
       /** Where a row belongs outside the sections (`threads.counts`' rules): under its loaded parent, its missing parent's group, or a draft. */
       const placeOf = (thread: Thread) =>
         ThreadSections.placeOf({
@@ -6377,6 +6491,7 @@ const makeThreadList = (compact: boolean) =>
           emptyMarked: model.empty.includes(thread.id),
           open: openIds.includes(thread.id),
           archived: thread.archivedAt !== null,
+          byProject: aboutProjects(model),
         })
 
       /**
@@ -6416,7 +6531,7 @@ const makeThreadList = (compact: boolean) =>
                       .children(h.span.class(iconMasks.archive).attr('aria-hidden', 'true')),
                   ]),
             ),
-            ...(open ? [h.ul.class(styles.threads).children(...threads.map(thread => row(thread)))] : []),
+            ...(open ? [h.ul.class(styles.threads).children(...threads.map(thread => row(thread, undefined, makeRowKey(thread.id))))] : []),
           )
       }
 
@@ -6729,8 +6844,10 @@ const makeThreadList = (compact: boolean) =>
         const threads = model.threads.filter(thread => inScope(model, thread))
         const ordered = ThreadRow.orderThreads(threads, model.sort, naming).filter(thread => placeOf(thread) === 'row')
         // Every thread's count when the list shows every thread (DSH's \"Done 295\" over rows that are not loaded), else the
-        // rows drawn: a search or a preset narrows them, and a count of every thread would not be theirs.
-        const counted = model.filter === '' && ListScope.projects(model.project).length <= 1 && model.counts !== null ? model.counts : null
+        // rows drawn: a search, a preset or a layout limited to its projects narrows them and whole counts are not theirs.
+        const picked = ListScope.projects(model.project)
+        const counted =
+          model.filter === '' && picked.length <= 1 && (picked.length === 1 || model.layoutProjects === null) && model.counts !== null ? model.counts : null
         // `threads.counts` places every thread by the same rules (`thread-sections.ts`). Never below the rows drawn: a count
         // read a moment before a turn started must not hide the row it now holds.
         const countOf = (sections: ReadonlyArray<Section>, inside: number): number =>
@@ -6768,21 +6885,37 @@ const makeThreadList = (compact: boolean) =>
 
       const searchActive = model.query.trim() !== ''
       const listed = listing()
-      /** Every row's id in the order the list draws it, folded groups left out: what J/K and the arrows walk. */
+      /** Every drawn row's key, in the order the list draws it, folded groups left out: what J/K and the arrows walk. */
+      const rowKeysIn = (threads: ReadonlyArray<Thread>) =>
+        threads.flatMap(thread => openedTree(thread).flatMap(entry => (entry.line === 'row' ? [entry.rowKey] : [])))
+      /** The rows a plain list walks, as before: `rowsIn`' own order, by thread id. */
+      const rowIdsIn = (threads: ReadonlyArray<Thread>) =>
+        inOrder(threads).flatMap(thread => openedTree(thread).flatMap(entry => (entry.line === 'row' ? [entry.rowKey] : [])))
       const order: ReadonlyArray<string> = searchActive
         ? model.hits.map(hit => hit.thread.id)
         : [
             ...(model.group === 'state'
               ? listed.sections
                   .filter(entry => !groupCollapsed(entry.key))
-                  .flatMap(entry => walkedRows(entry.key, entry.inside).flatMap(thread => [thread, ...expandedChildren(thread)]))
+                  .flatMap(entry => {
+                    const rows = walkedRows(entry.key, entry.inside)
+                    return aboutProjects(model)
+                      ? rows.flatMap(thread => rowKeysIn([thread]))
+                      : rows.flatMap(thread => [makeRowKey(thread.id), ...expandedChildren(thread).map(child => makeRowKey(child.id))])
+                  })
               : model.group === 'none'
-                ? rowsIn(listed.flat)
-                : listed.groups.filter(group => !group.collapsed).flatMap(group => rowsIn(group.threads))),
-            ...listed.extras.filter(extra => model.collapsed.includes(`extra:${extra.key}`)).flatMap(extra => extra.threads),
-          ].map(thread => thread.id)
+                ? aboutProjects(model)
+                  ? rowKeysIn(inOrder(listed.flat))
+                  : rowIdsIn(listed.flat)
+                : listed.groups
+                    .filter(group => !group.collapsed)
+                    .flatMap(group => (aboutProjects(model) ? rowKeysIn(inOrder(group.threads)) : rowIdsIn(group.threads)))),
+            ...listed.extras
+              .filter(extra => model.collapsed.includes(`extra:${extra.key}`))
+              .flatMap(extra => extra.threads.map(thread => makeRowKey(thread.id))),
+          ]
       // The dock's list is what Alt+↑/↓ walk (`page.thread.next`); the phone landing's short list is not.
-      if (!model.compact) threadOrderChannel.publish(order)
+      if (!model.compact) threadOrderChannel.publish(searchActive ? order : [...new Set(order.map(threadIdOfRowKey))])
       // One pin concept: every known row's pin reaches the shell, which keeps its open thread tabs on the same state.
       threadPinsChannel.publish(
         Object.fromEntries(
@@ -6792,9 +6925,13 @@ const makeThreadList = (compact: boolean) =>
           }),
         ),
       )
-      const rover = ListKeys.rovingRow(order, model.cursor, model.activeThreadId) ?? ''
+      const activeRowKey =
+        !searchActive && threadIdOfRowKey(model.opened) === model.activeThreadId && order.includes(model.opened)
+          ? model.opened
+          : order.find(key => (searchActive ? key : threadIdOfRowKey(key)) === model.activeThreadId)
+      const rover = ListKeys.rovingRow(order, model.cursor, activeRowKey) ?? ''
       /** Right expands a row's subagent threads (then steps into the first), Left folds them or goes back to the parent. */
-      const treeMove = (thread: Thread, key: string) => {
+      const treeMove = (thread: Thread, rowKey: string, key: string) => {
         if (key !== 'ArrowRight' && key !== 'ArrowLeft') return undefined
         const children = visibleOf(thread.id)
         const expanded = isExpanded(thread.id)
@@ -6802,15 +6939,22 @@ const makeThreadList = (compact: boolean) =>
           if (childCount(thread.id) === 0) return undefined
           if (!expanded) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
           const first = children[0]?.id
-          return first !== undefined && order.includes(first) ? ThreadListMessage.MovedCursor({ threadId: first }) : undefined
+          const firstKey = first === undefined ? undefined : makeRowKey(first, aboutProjects(model) ? rowKey : undefined)
+          return firstKey !== undefined && order.includes(firstKey) ? ThreadListMessage.MovedCursor({ threadId: firstKey }) : undefined
         }
         if (expanded && childCount(thread.id) > 0) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
+        const at = rowKey.indexOf('@')
+        if (at !== -1) {
+          const parentRowKey = rowKey.slice(at + 1)
+          return order.includes(parentRowKey) ? ThreadListMessage.MovedCursor({ threadId: parentRowKey }) : undefined
+        }
         const parent = model.facts[thread.id]?.parent ?? null
-        return parent !== null && order.includes(parent) ? ThreadListMessage.MovedCursor({ threadId: parent }) : undefined
+        const parentRowKey = order.find(each => threadIdOfRowKey(each) === parent)
+        return parentRowKey !== undefined && parent !== null ? ThreadListMessage.MovedCursor({ threadId: parentRowKey }) : undefined
       }
-      const cursorMove = (threadId: string, key: string) => {
-        const target = cursorTarget(order, threadId, key)
-        return target === undefined || target === threadId ? undefined : ThreadListMessage.MovedCursor({ threadId: target })
+      const cursorMove = (rowKey: string, key: string) => {
+        const target = cursorTarget(order, rowKey, key)
+        return target === undefined || target === rowKey ? undefined : ThreadListMessage.MovedCursor({ threadId: target })
       }
 
       const listView = () => {

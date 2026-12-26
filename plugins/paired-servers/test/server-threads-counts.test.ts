@@ -8,7 +8,7 @@ import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
-import { ThreadCounts, threadsCounts, threadsCountsWatch, threadsMarkAllRead, threadsPlacementFacts } from '@notrecode/threads/facts'
+import { ThreadCounts, threadsCounts, threadsCountsWatch, threadsFacts, threadsMarkAllRead, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Deferred, Effect, Layer, Queue, Schema, Stream } from 'effect'
@@ -23,6 +23,8 @@ const buildBox = { name: 'build-box', url: 'http://build-box.test:7340', token: 
 
 const countsInput = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsCounts.input))
 const countsOutput = Schema.encodeEffect(Schema.toCodecJson(ThreadCounts))
+const factsInput = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsFacts.input))
+const factsOutput = Schema.encodeEffect(Schema.toCodecJson(threadsFacts.output))
 const markInput = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsMarkAllRead.input))
 
 const kernelCounts = (kernel: KernelShape, input: typeof threadsCounts.input.Type) =>
@@ -42,6 +44,7 @@ const pairedClient = (box: KernelShape, options: { readonly old?: boolean } = {}
       Effect.gen(function* () {
         asked.push(input)
         if (operation === threadsMarkAllRead.id) return yield* box.invoke(threadsMarkAllRead, yield* markInput(input)).pipe(withInvocation(owner))
+        if (operation === threadsFacts.id) return yield* factsOutput(yield* box.invoke(threadsFacts, yield* factsInput(input)).pipe(withInvocation(owner)))
         return yield* countsOutput(yield* box.invoke(threadsCounts, narrow(yield* countsInput(input))).pipe(withInvocation(owner)))
       }).pipe(Effect.orDie),
     // SAFETY: the caller erases the output type (`encodedOperation`), so this stream answers encoded JSON as a socket does.
@@ -187,6 +190,21 @@ describe("threads.counts over the owner's paired servers (multiplayer M77)", () 
 
       assert.deepInclude(counts, { working: 0, elsewhere: [{ name: 'build-box', working: 1, inLine: 0, waiting: 0 }] })
       assert.deepStrictEqual(counts.subagents, [{ thread: ServerThreadIds.of('build-box', lead.id), working: 1, inLine: 0, waiting: 0, asks: 0 }])
+    }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('here.db'))),
+  )
+
+  it.live('drops parentElsewhere from a paired server’s facts, whose threads have no project here', () =>
+    Effect.gen(function* () {
+      const box = yield* boxKernel
+      const parent = yield* box.invoke(threadsCreate, { title: 'box: parent' }).pipe(withInvocation(owner))
+      const lead = yield* box.invoke(threadsCreate, { title: 'box: lead', project: '/box/x' }).pipe(withInvocation(owner))
+      yield* box.invoke(threadsLink, { threadId: lead.id, parentId: parent.id, kind: 'subagent' }).pipe(withInvocation(owner))
+      const here = yield* hereWith(Effect.succeed(pairedClient(box).client))
+      const routed = ServerThreadIds.of('build-box', lead.id)
+      const read = yield* here.invoke(threadsFacts, { threads: [routed] }).pipe(withInvocation(owner))
+      const [fact] = read.facts
+      assert.strictEqual(fact?.parent, ServerThreadIds.of('build-box', parent.id))
+      assert.isFalse(Object.hasOwn(fact ?? {}, 'parentElsewhere'), 'the paired server’s project is not this list’s')
     }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('here.db'))),
   )
 

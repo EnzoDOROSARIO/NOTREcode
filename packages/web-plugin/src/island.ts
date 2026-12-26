@@ -129,10 +129,14 @@ export const IslandEvents = UiSchema.TaggedEnum({
    * (`changed`), or it left (`off`): the host opens its own hover card for it, so every row of a list has the one card.
    * `row` is a `HoveredRow` (`@notrecode/web-plugin/hovered-row`), which the host decodes: the page loads every event at
    * boot and draws no card itself.
-   * The item gives the row the elements the card is placed by: `row-<id>`, its button `select-<id>`, `data-row-hover`.
+   * The item gives the row the elements the card is placed by: `row-<id>`, its button `select-<id>`, `data-row-hover`;
+   * with the host's `rowKey` param (a list about projects) each id is `<id>@<rowKey>`, as the host keys a nested row.
    */
   RowHovered: { phase: Schema.Literals(['on', 'changed', 'off']), row: Schema.Record(Schema.String, Schema.Json) },
-  /** A right click, the menu key or a phone's long press on such a row: the host opens its own row menu for that thread. */
+  /**
+   * A right click, the menu key or a phone's long press on such a row: the host opens its own row menu for that thread.
+   * `id` carries the same `@<rowKey>` suffix when the host handed one.
+   */
   RowMenuAsked: { id: Schema.String, x: Schema.Number, y: Schema.Number },
   /**
    * The page's first-run card (`shell.first-run`): `open` while it still holds the starter tasks back
@@ -165,3 +169,14 @@ export interface IslandModule<Events = IslandEvents, R = KernelClient | IslandPa
 }
 
 export { PluginUrl } from './params.ts'
+
+/** Escape each id independently so a literal separator cannot create a nested row. */
+export const makeRowKey = (threadId: string, under?: string): string => {
+  const part = threadId.replaceAll('%', '%25').replaceAll('@', '%40')
+  return under === undefined ? part : `${part}@${under}`
+}
+
+export const threadIdOfRowKey = (key: string): string => {
+  const at = key.indexOf('@')
+  return (at === -1 ? key : key.slice(0, at)).replaceAll('%40', '@').replaceAll('%25', '%')
+}

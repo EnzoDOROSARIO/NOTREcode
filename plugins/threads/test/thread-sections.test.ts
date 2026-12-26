@@ -32,7 +32,7 @@ describe('a turn that stopped moving leaves Active', () => {
     const stalled = facts({ thread: 'hung', state: 'working', settled: true })
     const child = facts({ thread: 'child', parent: 'root', state: 'working', settled: true })
     const root = facts({ thread: 'root', state: 'working' })
-    const counted = ThreadSections.count({ facts: [stalled, root, child], open: [] })
+    const counted = ThreadSections.count({ facts: [stalled, root, child], open: [], byProject: false })
     assert.deepStrictEqual([counted.active, counted.failed], [1, 1])
     assert.deepStrictEqual(ThreadSections.activeSubagents([stalled, root, child]), [])
   })
@@ -49,9 +49,9 @@ describe('a turn that stopped moving leaves Active', () => {
         ['mid', 1],
       ],
     )
-    const atWork = ThreadSections.count({ facts: [root, mid, works, waits], open: [] })
+    const atWork = ThreadSections.count({ facts: [root, mid, works, waits], open: [], byProject: false })
     assert.deepStrictEqual([atWork.active, atWork.done], [1, 0])
-    const waiting = ThreadSections.count({ facts: [root, mid, waits], open: [] })
+    const waiting = ThreadSections.count({ facts: [root, mid, waits], open: [], byProject: false })
     assert.deepStrictEqual([waiting.active, waiting.done], [0, 1])
   })
 
@@ -103,5 +103,52 @@ describe('a turn that stopped moving leaves Active', () => {
     for (const state of ['queued', 'running', 'waiting']) assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.turn', state, held }), 'waiting')
     assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.turn', state: 'running' }), 'working')
     assert.strictEqual(sectionOf(facts({ state: 'waiting', waitingOn: 'held' })), 'needs-you')
+  })
+})
+
+describe('a thread whose parent is elsewhere in a list about projects', () => {
+  const listed = (listed: ReadonlyArray<string>) => (thread: string) => listed.includes(thread)
+
+  it('keeps the archived child as a row after its live parent is known', () => {
+    const child = facts({ thread: 'child', parent: 'lead' })
+    assert.strictEqual(
+      ThreadSections.placeOf({ facts: child, listed: listed(['lead']), emptyMarked: false, open: false, archived: true, byProject: false }),
+      'row',
+    )
+  })
+
+  it('placeOf keeps it a child or orphan without byProject and gives it its ordinary row or draft with it', () => {
+    const elsewhere = facts({ thread: 'lead', parent: 'coordinator', parentElsewhere: true })
+    assert.strictEqual(
+      ThreadSections.placeOf({ facts: elsewhere, listed: listed(['coordinator']), emptyMarked: false, open: false, archived: false, byProject: false }),
+      'child',
+    )
+    assert.strictEqual(
+      ThreadSections.placeOf({ facts: elsewhere, listed: listed([]), emptyMarked: false, open: false, archived: false, byProject: false }),
+      'orphan',
+    )
+    assert.strictEqual(
+      ThreadSections.placeOf({ facts: elsewhere, listed: listed(['coordinator']), emptyMarked: false, open: false, archived: false, byProject: true }),
+      'row',
+    )
+    assert.strictEqual(
+      ThreadSections.placeOf({ facts: elsewhere, listed: listed([]), emptyMarked: false, open: false, archived: false, byProject: true }),
+      'row',
+    )
+    const draft = facts({ thread: 'lead', parent: 'coordinator', parentElsewhere: true, empty: true })
+    assert.strictEqual(
+      ThreadSections.placeOf({ facts: draft, listed: listed(['coordinator']), emptyMarked: true, open: false, archived: false, byProject: true }),
+      'draft',
+    )
+  })
+
+  it('count counts it as a row of its own section only with byProject; a same-project child stays nested', () => {
+    const lead = facts({ thread: 'lead', parent: 'coordinator', parentElsewhere: true, state: 'working' })
+    const executor = facts({ thread: 'executor', parent: 'lead', state: 'working' })
+    const root = facts({ thread: 'root', state: 'working' })
+    const without = ThreadSections.count({ facts: [root, lead, executor], open: [], byProject: false })
+    assert.deepStrictEqual([without.active, without.idle], [1, 0])
+    const withProject = ThreadSections.count({ facts: [root, lead, executor], open: [], byProject: true })
+    assert.deepStrictEqual([withProject.active, withProject.idle], [2, 0])
   })
 })

@@ -203,4 +203,56 @@ describe('the running subagents under a thread row', () => {
       assert.lengthOf([...s.subscriptions], 0)
     }),
   )
+
+  it.effect('a rowKey param suffixes the ids it writes and sends, keeping the thread id plain', () =>
+    Effect.gen(function* () {
+      const line = child('apples', {})
+      assert.strictEqual(RecallRowSubagents.recall({ threadId: 'parent', working: true, now: 1, rowKey: 'lead' }).rowKey, 'lead')
+      const s = yield* HtmlScene.make(RowSubagentsNoDeps, {})
+      s.expectHas(RecallRowSubagents.make()).resolve(
+        RecallRowSubagents,
+        RowSubagentsMessage.Loaded({ threadId: 'parent', working: true, rows: [line], now: 1, rowKey: 'lead' }),
+      )
+      s.emitted(IslandEvents.RowsDrawn({ ids: ['child-apples'] }))
+      const suffixed = 'child-apples@lead'
+      s.expect(Locator.attr('data-row-subagent', 'apples')).toHaveAttribute('id', `select-${suffixed}`)
+      s.expect(Locator.attr('data-row-hover', suffixed)).toHaveAttribute('id', `row-${suffixed}`)
+      s.expect(Locator.attr('id', `select-${suffixed}`)).toExist()
+      s.fire(Locator.attr('data-row-hover', suffixed), 'mouseenter').emitted(
+        IslandEvents.RowHovered({
+          phase: 'on',
+          row: {
+            id: suffixed,
+            thread: 'child-apples',
+            title: 'apples',
+            task: 'task',
+            doing: '',
+            waitsFor: '',
+            model: '',
+            account: '',
+            startedAt: 1_000,
+            since: 1_000,
+          },
+        }),
+      )
+      s.fire(Locator.attr('data-row-hover', suffixed), 'contextmenu', { x: 12, y: 34 }).emitted(IslandEvents.RowMenuAsked({ id: suffixed, x: 12, y: 34 }))
+      s.fire(Locator.attr('data-row-hover', suffixed), 'mouseleave').emitted(
+        IslandEvents.RowHovered({
+          phase: 'off',
+          row: {
+            id: suffixed,
+            thread: 'child-apples',
+            title: 'apples',
+            task: 'task',
+            doing: '',
+            waitsFor: '',
+            model: '',
+            account: '',
+            startedAt: 1_000,
+            since: 1_000,
+          },
+        }),
+      )
+    }),
+  )
 })

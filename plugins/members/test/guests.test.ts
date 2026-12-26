@@ -32,6 +32,24 @@ const cursorOn = (kernel: KernelShape, draftId: string, who: Invocation) =>
   kernel.invoke(draftsCursor, { draftId, session: 'tab-1', anchor: null, head: null }).pipe(withInvocation(who))
 
 describe('guests', () => {
+  it.effect('project roots show a guest only the shared child and its own project', () =>
+    Effect.gen(function* () {
+      const kernel = yield* guestKernel()
+      const parent = yield* kernel.invoke(threadsCreate, { title: 'Private', project: '/private' }).pipe(withInvocation(root))
+      const child = (project: string) => kernel.invoke(threadsCreate, { title: project, project, parent: parent.id }).pipe(withInvocation(root))
+      const invited = yield* child('/shared@home')
+      yield* child('/hidden')
+      yield* share(kernel, invited.id, ['read'])
+      for (const input of [{}, { roots: true, rootsPerProject: true }]) {
+        const page = yield* kernel.invoke(threadsList, input).pipe(withInvocation(guest))
+        assert.deepStrictEqual(
+          page.threads.map(thread => [thread.id, thread.project]),
+          [[invited.id, '/shared@home']],
+        )
+      }
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('a guest reaches only the thread its invitation granted, with no organization', () =>
     Effect.gen(function* () {
       const kernel = yield* guestKernel()

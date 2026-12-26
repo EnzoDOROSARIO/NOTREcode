@@ -810,6 +810,7 @@ const makeOwnStore = (options: StoreOptions) => {
     readonly includeArchived?: boolean | undefined
     readonly parent?: string | undefined
     readonly roots?: boolean | undefined
+    readonly rootsPerProject?: boolean | undefined
     readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
   }) =>
     sql.and([
@@ -818,11 +819,15 @@ const makeOwnStore = (options: StoreOptions) => {
       // In the query, not after it: a page holds `limit` kept rows and its cursor follows them (multiplayer M77).
       ...(input.startedBy === undefined ? [] : [startedByClause(input.startedBy)]),
       ...(input.parent === undefined ? [] : [sql`threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ${input.parent})`]),
-      // A child of an archived or missing parent stays a root: no opened row would ever read it.
+      // A child of an archived or missing parent stays a root: no opened row would ever read it. A list about projects
+      // also draws a child whose parent is another project's (or none) as a row of its own: `IS` is null-safe both ways.
       ...(input.roots === true
         ? [
-            sql`NOT EXISTS (SELECT 1 FROM thread_links JOIN threads AS parents ON parents.id = thread_links.parent_thread
-                WHERE thread_links.thread_id = threads.id AND parents.archived_at IS NULL)`,
+            input.rootsPerProject === true
+              ? sql`NOT EXISTS (SELECT 1 FROM thread_links JOIN threads AS parents ON parents.id = thread_links.parent_thread
+                  WHERE thread_links.thread_id = threads.id AND parents.archived_at IS NULL AND parents.project IS threads.project)`
+              : sql`NOT EXISTS (SELECT 1 FROM thread_links JOIN threads AS parents ON parents.id = thread_links.parent_thread
+                  WHERE thread_links.thread_id = threads.id AND parents.archived_at IS NULL)`,
           ]
         : []),
       ...(input.includeArchived === true ? [] : [sql`threads.archived_at IS NULL`]),
@@ -934,10 +939,22 @@ const makeOwnStore = (options: StoreOptions) => {
         Effect.mapError(storageFailure),
       ),
 
-    /** The thread `thread` was made from (`threads.link`), or `null` for a root. */
-    parentOf: (thread: string) =>
-      sql<{ readonly parent_thread: string }>`SELECT parent_thread FROM thread_links WHERE thread_id = ${thread}`.pipe(
-        Effect.map(rows => rows[0]?.parent_thread ?? null),
+    /**
+     * The thread `thread` was made from (`threads.link`), or `null` for a root, and whether its parent is in another
+     * project (or only one has a project): one read, `IS` null-safe as the `rootsPerProject` filter is.
+     */
+    parentPlacementOf: (thread: string) =>
+      sql<{ readonly parent: string | null; readonly parent_elsewhere: number }>`
+        SELECT l.parent_thread AS parent,
+          (l.parent_thread IS NOT NULL AND NOT (p.project IS t.project)) AS parent_elsewhere
+        FROM threads t
+        LEFT JOIN thread_links l ON l.thread_id = t.id
+        LEFT JOIN threads p ON p.id = l.parent_thread
+        WHERE t.id = ${thread}`.pipe(
+        Effect.map(rows => ({
+          parent: rows[0]?.parent ?? null,
+          parentElsewhere: rows[0]?.parent_elsewhere === 1,
+        })),
         Effect.mapError(storageFailure),
       ),
 
@@ -1013,12 +1030,16 @@ const makeOwnStore = (options: StoreOptions) => {
       sql<{
         readonly id: string
         readonly parent: string | null
+        readonly parent_elsewhere: number
         readonly pinned: number
         readonly done: number
         readonly snoozed_until: number | null
         readonly settled: number
         readonly newest_seq: number
-      }>`SELECT t.id AS id, l.parent_thread AS parent, COALESCE(k.pinned, 0) AS pinned,
+      }>`SELECT t.id AS id, l.parent_thread AS parent,
+          CASE WHEN l.parent_thread IS NULL THEN 0
+            ELSE (SELECT p.project FROM threads p WHERE p.id = l.parent_thread) IS NOT t.project END AS parent_elsewhere,
+          COALESCE(k.pinned, 0) AS pinned,
           (k.done_seq IS NOT NULL
             AND NOT ${othersWrote({ thread: 't.id', after: 'k.done_seq', participant: input.participant })}) AS done,
           CASE WHEN k.snoozed_until > ${input.now} THEN k.snoozed_until ELSE NULL END AS snoozed_until,
@@ -1040,6 +1061,15 @@ const makeOwnStore = (options: StoreOptions) => {
             settled: row.settled === 1,
             empty: row.newest_seq === 0,
             newestSeq: row.newest_seq,
+            state: 'idle' as const,
+            waitingOn: '',
+            inLine: false,
+            wake: null,
+            backgroundJobs: 0,
+            waitReason: '',
+            startedAt: null,
+            endedAt: null,
+            ...(row.parent_elsewhere === 1 ? { parentElsewhere: true as const } : {}),
           })),
         ),
         Effect.mapError(storageFailure),
@@ -1130,6 +1160,7 @@ const makeOwnStore = (options: StoreOptions) => {
       readonly includeArchived?: boolean | undefined
       readonly parent?: string | undefined
       readonly roots?: boolean | undefined
+      readonly rootsPerProject?: boolean | undefined
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
       readonly limit: number
       readonly cursor?: string | undefined

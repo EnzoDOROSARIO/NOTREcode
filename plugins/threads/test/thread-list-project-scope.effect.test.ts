@@ -56,7 +56,13 @@ const scene = (scope: string | undefined, threads: ReadonlyArray<Thread> = [], v
     const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
     s.expectHas(
       LoadThreadsPage.make(
-        scope !== undefined && scope !== '' ? { append: false, project: scope } : view === undefined ? { append: false } : { append: false, projects: view },
+        scope !== undefined && scope !== ''
+          ? { append: false, project: scope, rootsPerProject: true }
+          : view === undefined
+            ? scope === ''
+              ? { append: false, rootsPerProject: true }
+              : { append: false }
+            : { append: false, projects: view, rootsPerProject: true },
       ),
     )
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
@@ -72,7 +78,7 @@ describe('the thread list and the page’s project scope', () => {
       const s = yield* scene(undefined)
       s.expect(picker).toExist()
       choose(s, '/home/me/app')
-      s.expectHas(LoadThreadsPage.make({ append: false, project: '/home/me/app' }))
+      s.expectHas(LoadThreadsPage.make({ append: false, project: '/home/me/app', rootsPerProject: true }))
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       globalThis.history.replaceState(null, '', '/')
@@ -86,7 +92,7 @@ describe('the thread list and the page’s project scope', () => {
       s.expect(Locator.attr('data-add-project')).toBeAbsent()
 
       s.subscription('scoped-project', ThreadListMessage.ScopedProject({ project: '/home/me/lib' }))
-      s.expectHas(LoadThreadsPage.make({ append: false, project: '/home/me/lib' }))
+      s.expectHas(LoadThreadsPage.make({ append: false, project: '/home/me/lib', rootsPerProject: true }))
       assert.strictEqual(
         new URLSearchParams(globalThis.location.search).get('p.threads.project'),
         null,
@@ -123,7 +129,7 @@ describe('the thread list and the page’s project scope', () => {
       const first = yield* scene(undefined)
       const second = yield* scene(undefined)
       choose(first, '/home/me/app')
-      first.expectHas(LoadThreadsPage.make({ append: false, project: '/home/me/app' }))
+      first.expectHas(LoadThreadsPage.make({ append: false, project: '/home/me/app', rootsPerProject: true }))
       // The other list reads nothing: a pick in one does not reach into the other's state.
       second.expectNone()
       first.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
@@ -166,6 +172,77 @@ describe('the thread list and the page’s project scope', () => {
     }),
   )
 
+  it.effect('a layout limited to B, grouped by state, draws a lead of B whose parent is in A once as a top row, counted once', () =>
+    Effect.gen(function* () {
+      yield* Effect.sync(() => {
+        globalThis.localStorage.clear()
+        globalThis.history.replaceState(null, '', '/')
+      })
+      const s = yield* scene(undefined, [thread('lead', '/p/b')], ['/p/b'])
+      s.subscription(
+        Subscription.keyOf('facts', ['lead', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            {
+              thread: 'lead',
+              unread: false,
+              state: 'working',
+              activity: 'Baking',
+              notified: 0,
+              jobs: 0,
+              backgroundJobs: 0,
+              waitReason: '',
+              subagents: 0,
+              pinned: false,
+              done: false,
+              snoozedUntil: null,
+              settled: false,
+              parent: 'coord',
+              parentElsewhere: true as const,
+              empty: false,
+              host: '',
+              waitingOn: '',
+              inLine: false,
+              wake: null,
+              resumesAt: null,
+              startedAt: 1,
+              endedAt: null,
+              model: '',
+              account: '',
+            },
+          ],
+        }),
+      )
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({
+          counts: {
+            all: 9,
+            archived: 0,
+            pinned: 0,
+            done: 0,
+            unread: 0,
+            working: 4,
+            elsewhere: [],
+            settleAfter: 86_400_000,
+            sections: { 'needs-you': 0, pinned: 0, active: 4, failed: 0, idle: 5, done: 0 },
+            activeSubagents: [{ thread: 'lead', ancestors: ['coord'] }],
+          },
+        }),
+      )
+      const activeKey = s.subscriptions.find(key => key === 'active-subagents' || key.startsWith('active-subagents:'))
+      if (activeKey !== undefined) {
+        s.subscription(activeKey, ThreadListMessage.ReadingActiveSubagents({ ids: 'coord' }))
+        s.subscription(activeKey, ThreadListMessage.LoadedActiveSubagents({ threads: [thread('coord', '/p/a')], gone: [] }))
+      }
+      s.expect(Locator.attr('data-thread', 'lead')).toHaveCount(1)
+      s.expect(Locator.attr('data-child-of')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'lead'))).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.attr('data-part', 'section-count'))).toHaveText('1')
+      yield* Effect.sync(() => globalThis.history.replaceState(null, '', '/'))
+    }),
+  )
+
   it.effect('no view: the picker offers every project, as before', () =>
     Effect.gen(function* () {
       const s = yield* scene(undefined, [thread('a', '/home/me/app')])
@@ -188,11 +265,11 @@ describe('the thread list and the page’s project scope', () => {
     Effect.gen(function* () {
       const s = yield* scene('', [], ['/home/me/app'])
       s.subscription('layout-projects', ThreadListMessage.LayoutProjects({ projects: ['/home/me/lib'] }))
-      s.expectHas(LoadThreadsPage.make({ append: false, projects: ['/home/me/lib'] }))
+      s.expectHas(LoadThreadsPage.make({ append: false, projects: ['/home/me/lib'], rootsPerProject: true }))
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.subscription('layout-projects', ThreadListMessage.LayoutProjects({ projects: null }))
-      s.expectHas(LoadThreadsPage.make({ append: false }))
+      s.expectHas(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     }),
@@ -206,6 +283,28 @@ describe('the thread list and the page’s project scope', () => {
       s.subscription('scoped-project', ThreadListMessage.ScopedProject({ project: '' }))
       s.subscription('layout-projects', ThreadListMessage.LayoutProjects({ projects: ['/home/me/app'] }))
       s.expectNone()
+    }),
+  )
+
+  // A state-grouped list of all projects is not about projects: it reads roots without the new field and its counts
+  // are read whole. Grouping by project is about projects, so the page is read again with rootsPerProject and back.
+  it.effect('grouping by project re-reads with rootsPerProject, and grouping by state again reads without it', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      globalThis.localStorage.clear()
+      const s = yield* scene(undefined)
+      // The mount read `{ append: false }`: no rootsPerProject on a state-grouped all-project list.
+      s.childEmit(Menu, 'list-display', MenuEvents.Picked({ value: 'group:project' }))
+      s.expectExact(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.childEmit(Menu, 'list-display', MenuEvents.Picked({ value: 'group:state' }))
+      s.expectExact(LoadThreadsPage.make({ append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      globalThis.history.replaceState(null, '', '/')
     }),
   )
 })

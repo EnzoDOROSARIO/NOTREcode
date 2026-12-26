@@ -7,7 +7,7 @@ export type ThreadSection = 'needs-you' | 'pinned' | 'active' | 'failed' | 'idle
 type ThreadPlace = 'row' | 'child' | 'orphan' | 'draft'
 
 type SectionFacts = Pick<ThreadFacts, 'pinned' | 'done' | 'settled' | 'snoozedUntil' | 'waitingOn' | 'wake' | 'inLine'>
-type PlaceFacts = Pick<ThreadFacts, 'parent' | 'pinned' | 'done' | 'empty' | 'state'>
+type PlaceFacts = Pick<ThreadFacts, 'parent' | 'parentElsewhere' | 'pinned' | 'done' | 'empty' | 'state'>
 
 const order: ReadonlyArray<ThreadSection> = ['needs-you', 'pinned', 'active', 'failed', 'idle', 'done', 'archived']
 
@@ -55,21 +55,25 @@ const placeOf = (input: {
   readonly emptyMarked: boolean
   readonly open: boolean
   readonly archived: boolean
+  readonly byProject: boolean
 }): ThreadPlace => {
+  // Archived children have no live parent row to expand. Keep their actions mounted when facts arrive.
+  if (input.archived) return 'row'
   const facts = input.facts
   const parent = facts?.parent ?? null
-  if (parent !== null) return input.listed(parent) ? 'child' : 'orphan'
+  if (parent !== null && !(input.byProject && facts?.parentElsewhere === true)) return input.listed(parent) ? 'child' : 'orphan'
   // A thread the reader marked (pinned, done) is theirs to keep in its section, however empty.
   const marked = facts?.pinned === true || facts?.done === true
   // Facts can overrule the page: a thread with an agent message or a running or recorded turn was used.
   const used = facts !== undefined && (facts.empty === false || facts.state !== 'idle')
-  return input.emptyMarked && !used && !input.open && !marked && !input.archived ? 'draft' : 'row'
+  return input.emptyMarked && !used && !input.open && !marked ? 'draft' : 'row'
 }
 
 /** Each thread's ancestors root first, by the parents these facts name; a parent outside them ends the chain at its id. */
 const ancestorsIn = (facts: ReadonlyArray<Pick<ThreadFacts, 'thread' | 'parent'>>) => {
-  const parents = new Map(facts.map(each => [each.thread, each.parent]))
+  let parents: Map<string, string | null> | undefined
   return (thread: string): ReadonlyArray<string> => {
+    parents ??= new Map(facts.map(each => [each.thread, each.parent]))
     const chain: Array<string> = []
     const seen = new Set([thread])
     let parent = parents.get(thread) ?? null
@@ -109,25 +113,23 @@ const throughSubagents = (input: { readonly state: ThreadFacts['state']; readonl
  * Each section's rows over every unarchived thread and its facts, as the list would place them with all of them
  * loaded: a thread whose page says nothing was sent in it is a draft by its own facts (`empty`).
  */
-const count = (input: { readonly facts: ReadonlyArray<SectionFacts & PlaceFacts & Pick<ThreadFacts, 'thread'>>; readonly open: ReadonlyArray<string> }) => {
-  const listed = new Set(input.facts.map(facts => facts.thread))
+const count = (input: {
+  readonly facts: ReadonlyArray<SectionFacts & PlaceFacts & Pick<ThreadFacts, 'thread'>>
+  readonly open: ReadonlyArray<string>
+  readonly byProject: boolean
+}) => {
+  // Children and orphans both contribute zero top rows, so counting needs no index of listed ids.
+  const listed = () => false
   const open = new Set(input.open)
   const below = workingBelow(input.facts)
-  const rows = input.facts.flatMap(facts =>
-    placeOf({ facts, listed: thread => listed.has(thread), emptyMarked: facts.empty, open: open.has(facts.thread), archived: false }) === 'row'
-      ? [sectionOf({ archived: false, state: facts.state, facts, workingBelow: below.get(facts.thread) ?? 0 })]
-      : [],
-  )
-  const inside = (section: ThreadSection) => rows.filter(each => each === section).length
-
-  return {
-    'needs-you': inside('needs-you'),
-    pinned: inside('pinned'),
-    active: inside('active'),
-    failed: inside('failed'),
-    idle: inside('idle'),
-    done: inside('done'),
+  const totals = { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 0, done: 0 }
+  for (const facts of input.facts) {
+    const place = placeOf({ facts, listed, emptyMarked: facts.empty, open: open.has(facts.thread), archived: false, byProject: input.byProject })
+    if (place !== 'row') continue
+    const section = sectionOf({ archived: false, state: facts.state, facts, workingBelow: below.get(facts.thread) ?? 0 })
+    if (section !== 'archived') totals[section]++
   }
+  return totals
 }
 
 /** The most active subagents `threads.counts` names: a list past this is a fleet, not a glance. */

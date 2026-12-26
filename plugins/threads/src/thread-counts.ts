@@ -76,7 +76,7 @@ const ofShared = (input: {
     elsewhere: [],
     attention: 0,
     settleAfter: input.settleAfter,
-    sections: ThreadSections.count({ facts, open: input.open }),
+    sections: ThreadSections.count({ facts, open: input.open, byProject: false }),
     activeSubagents: [],
     subagents: [],
   }

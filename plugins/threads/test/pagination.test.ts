@@ -18,6 +18,7 @@ const walk = (
     readonly projects?: ReadonlyArray<string>
     readonly parent?: string
     readonly roots?: boolean
+    readonly rootsPerProject?: boolean
   },
 ) =>
   Effect.gen(function* () {
@@ -198,6 +199,52 @@ describe('threads.list pagination', () => {
         pages.map(page => page.length),
         [2, 1],
       )
+    }).pipe(Effect.provide(database)),
+  )
+
+  // A coordinator with no project starts a lead in project X, which starts executors there: the lead is a row of X,
+  // its executors stay nested under it, and `roots` alone keeps its exact meaning.
+  it.effect('`rootsPerProject` adds rows whose parent is in another project or none, null-safe, and pages them once', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const parentA = yield* createThread(kernel, { title: 'parent a', project: '/p/a' })
+      const parentNone = yield* createThread(kernel, { title: 'parent none' })
+      const childInB = yield* createThread(kernel, { title: 'child in b', project: '/p/b' })
+      const childOfNoneInA = yield* createThread(kernel, { title: 'child of none in a', project: '/p/a' })
+      const childInNoneOfA = yield* createThread(kernel, { title: 'child in none of a' })
+      const childSameA = yield* createThread(kernel, { title: 'child same a', project: '/p/a' })
+      const childSameNone = yield* createThread(kernel, { title: 'child same none' })
+      const archivedParent = yield* createThread(kernel, { title: 'archived parent', project: '/p/a' })
+      const childOfArchived = yield* createThread(kernel, { title: 'child of archived', project: '/p/a' })
+      const link = (child: typeof childInB, parent: typeof parentA) => kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'subagent' })
+      yield* Effect.forEach(
+        [
+          [childInB, parentA],
+          [childOfNoneInA, parentNone],
+          [childInNoneOfA, parentA],
+          [childSameA, parentA],
+          [childSameNone, parentNone],
+          [childOfArchived, archivedParent],
+        ] as const,
+        ([child, parent]) => link(child, parent),
+      )
+      yield* kernel.invoke(threadsArchive, { thread: archivedParent.id })
+
+      const rootsOnly = (yield* walk(kernel, { limit: 200, roots: true })).flat()
+      assert.sameMembers(rootsOnly, [parentA.id, parentNone.id, childOfArchived.id])
+      assert.notInclude(rootsOnly, childInB.id)
+
+      const expected = [parentA.id, parentNone.id, childInB.id, childOfNoneInA.id, childInNoneOfA.id, childOfArchived.id]
+      const pages = yield* walk(kernel, { limit: 2, roots: true, rootsPerProject: true })
+      assert.deepStrictEqual(
+        pages.map(page => page.length),
+        [2, 2, 2],
+      )
+      const rows = pages.flat()
+      assert.sameMembers(rows, expected)
+      assert.lengthOf(new Set(rows), expected.length, 'every row once across the pages')
+      assert.notInclude(rows, childSameA.id, 'a child of the same project stays nested')
+      assert.notInclude(rows, childSameNone.id, 'no project on both sides counts as the same project')
     }).pipe(Effect.provide(database)),
   )
 })
