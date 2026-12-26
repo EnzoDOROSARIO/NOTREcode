@@ -192,6 +192,35 @@ describe('who reaches a helper thread', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
+  // Planted fault: answer nothing in place of the `lost` rows of the watch, and the wait for the thread below never ends.
+  it.effect('a list opened without a snapshot takes back a thread linked under a private one, and the thread below it', () =>
+    Effect.gen(function* () {
+      const { kernel, main } = yield* team()
+      const kept = yield* createThread(kernel, alice, 'A plan kept private')
+      yield* kernel.invoke(threadsUnshare, { thread: kept.id }).pipe(withInvocation(alice))
+      const moved = yield* createThread(kernel, root, 'A plan of its own')
+      const below = yield* createThread(kernel, root, 'A plan below it')
+      yield* kernel.invoke(threadsLink, { threadId: below.id, parentId: moved.id, kind: 'delegation' }).pipe(withInvocation(root))
+      const list = yield* open(kernel.stream(threadsWatch, { limit: 0 }), bob)
+      assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })
+      const page = yield* kernel.invoke(threadsList, {}).pipe(withInvocation(bob))
+      assert.sameMembers(
+        page.threads.map(thread => thread.id),
+        [main, moved.id, below.id],
+      )
+
+      yield* kernel.invoke(threadsLink, { threadId: moved.id, parentId: kept.id, kind: 'delegation' }).pipe(withInvocation(root))
+      const removed = new Set<string>()
+      yield* Effect.repeat(list.take, {
+        until: event => {
+          if (event._tag === 'Removed') removed.add(event.thread)
+          return removed.has(moved.id) && removed.has(below.id)
+        },
+      })
+      assert.sameMembers([...removed], [moved.id, below.id])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   // Planted fault: leave `Policy.opensBelow` out of `gains`, and the wait for a second snapshot never ends.
   it.effect('a private thread opened to all puts the threads below it in the open list of a member who could read it alone', () =>
     Effect.gen(function* () {
