@@ -1074,7 +1074,7 @@ const versionActions = PluginManagerDef.fragment((h, model: PluginManagerModel, 
  * which asks first, because reverting changes what every caller of the plugin's operations gets.
  */
 const versionRow = PluginManagerDef.fragment((h, model: PluginManagerModel, file: string, entry: HistoryEntry) => {
-  const content = entry.files[file] ?? ''
+  const content = PluginVersions.versionIn(entry, file) ?? ''
   return h.li
     .key(String(entry.id))
     .class(styles.row)

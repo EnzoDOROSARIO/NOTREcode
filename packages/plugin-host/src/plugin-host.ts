@@ -33,7 +33,17 @@ import { type BridgedCall, type CallAs, type IsolationSettings, makeIsolatedPlug
 import { childFilesFor, isolationNode } from './isolation/child-files.ts'
 import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
 import { makeDefectMeter } from './defect-meter.ts'
-import { type ClosureOf, type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
+import {
+  type EntryStatus,
+  type FileHashes,
+  type HistoryEntry,
+  isPluginFile,
+  makePluginHistory,
+  type PluginSource,
+  type PluginVersion,
+  type ReadClosures,
+  type Snapshot,
+} from './history.ts'
 import { type PluginApiChildModule, PluginApiShimFailed } from './plugin-api.ts'
 
 export interface PluginHostOptions {
@@ -69,8 +79,8 @@ export interface PluginHostOptions {
    * it, and the files it imports by relative path stay the modules Node cached for the life of the process, so editing a
    * helper changes nothing until a restart. `'closure'`: every `.ts` file in a source is watched, a plugin is versioned by
    * its whole relative import graph, and each version loads through Vite's module runner so a helper edit answers on the
-   * next call. Vite is loaded only when this is `'closure'`, and a revert (`plugins.revert`) still restores plugin files
-   * only: helper files stay as they are on disk.
+   * next call, in every plugin that imports it, as one generation. The history keeps the helpers of each version, so going
+   * back runs the ones it had. Vite is loaded only when this is `'closure'`.
    */
   readonly imports?: 'file' | 'closure' | undefined
   /** How plugin files that export `isolated` (installed, untrusted plugins) run: see the README's isolation section. */
@@ -209,6 +219,12 @@ interface Settle {
   readonly refused?: FileHashes
 }
 
+/** The served version a changed plugin replaced, which a probation goes back to. */
+type Previous = Option.Option<{ readonly hash: string; readonly identity: string | undefined }>
+
+/** `a`, `a and b`, `a, b and c`. */
+const listed = (names: ReadonlyArray<string>) => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`)
+
 const isPlugin = (value: unknown): value is Plugin<unknown> =>
   typeof value === 'object' &&
   value !== null &&
@@ -263,24 +279,37 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   const encoder = new TextEncoder()
   const closures = followsImports ? yield* Digest.Digest : undefined
   /**
-   * One plugin file's graph hash. Only `imports: 'closure'` needs one: the plain loader versions a plugin by its own
-   * content, which the history hashes already.
+   * Reads plugin files' graphs. Only `imports: 'closure'` needs them: the plain loader versions a plugin by its own
+   * content, which the history hashes already. One reading keeps what it read, so ten plugins on a helper read it once.
    */
-  const closureOf: ClosureOf | undefined =
+  const readClosures: ReadClosures | undefined =
     closures === undefined
       ? undefined
-      : file =>
-          importClosure({
-            entry: file,
-            read: candidate => fs.readFileString(candidate),
-            hash: text => closures.digestHex(Digest.sha256, encoder.encode(text)),
-            list: directory => fs.readDirectory(directory, { recursive: true }),
-          }).pipe(
-            Effect.map(closure => closure.hash),
-            Effect.provideService(Path.Path, path),
-            Effect.orElseSucceed(() => undefined),
-          )
-  const history = yield* makePluginHistory({ root: options.historyDirectory, sources: active, limit: options.historyLimit, closureOf })
+      : () => {
+          const texts = new Map<string, Option.Option<string>>()
+          const hashes = new Map<string, string>()
+          const read = (file: string) =>
+            Effect.suspend(() => {
+              const known = texts.get(file)
+              return known === undefined
+                ? Effect.tap(Effect.option(fs.readFileString(file)), text => Effect.sync(() => texts.set(file, text)))
+                : Effect.succeed(known)
+            }).pipe(Effect.flatMap(text => Effect.fromOption(text)))
+          const hash = (text: string) =>
+            Effect.suspend(() => {
+              const known = hashes.get(text)
+              return known === undefined
+                ? Effect.tap(closures.digestHex(Digest.sha256, encoder.encode(text)), made => Effect.sync(() => hashes.set(text, made)))
+                : Effect.succeed(known)
+            })
+
+          return file =>
+            importClosure({ entry: file, read, hash, list: directory => fs.readDirectory(directory, { recursive: true }) }).pipe(
+              Effect.provideService(Path.Path, path),
+              Effect.orElseSucceed(() => undefined),
+            )
+        }
+  const history = yield* makePluginHistory({ root: options.historyDirectory, sources: active, limit: options.historyLimit, readClosures })
   const kernel = options.kernel
   /** The plugins that never reload; `reconfigure` replaces them (a built-in enabled, disabled or configured). */
   let base = options.base
@@ -288,7 +317,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   const lock = yield* Semaphore.make(1)
   const debounce = options.debounce ?? '30 millis'
   const serving = yield* Ref.make<Option.Option<Serving>>(Option.none())
-  /** Imported modules by `key@hash`. Node never unloads them, so serving one again costs no import. */
+  /** Imported modules by `key@hash`, those that run from the history apart. Node never unloads them, so serving one again costs no import. */
   const cache = new Map<string, LoadedPlugin>()
   /** Source directories whose plugin API shims are written, so a reload prepares a directory once. */
   const prepared = new Set<string>()
@@ -314,6 +343,24 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
 
       moduleGraphs.set(directory, graph)
       return graph
+    })
+  /** Helper files outside every source that the plugins on disk import: `watch` follows them beside the sources. */
+  const outside = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
+  /**
+   * One plugin version as the history kept it, in a graph of its own: its helpers may differ from the ones on disk that
+   * other plugins run, and a late `import()` in it must find its own too.
+   */
+  const importStored = (file: string, texts: ReadonlyMap<string, string>) =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.fork(graphScope)
+      const revision = { has: (name: string) => texts.has(name), textOf: (name: string) => texts.get(name) ?? '' }
+      const root = path.dirname(file)
+      return yield* makeModuleGraph({ root, cacheDir: path.join(options.historyDirectory, 'vite', path.basename(root)), revision: () => revision }).pipe(
+        Effect.provideService(Scope.Scope, scope),
+        Effect.flatMap(graph => graph.import(file)),
+        Effect.mapError(error => new PluginLoadFailed({ reason: error.message })),
+        Effect.onError(() => Scope.close(scope, Exit.void)),
+      )
     })
   /** What an isolated child registers so its plugin resolves the same modules this process runs. */
   let pluginApiChild: ReadonlyArray<PluginApiChildModule> = []
@@ -553,8 +600,10 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none(), declared } satisfies LoadedPlugin
     })
 
-  const importModule = (key: string, hash: string, identity: string) =>
+  /** Imports one plugin version: from disk, or with `stored` from the texts the history kept of it. */
+  const importModule = (request: PluginVersion & { readonly stored: ReadonlyMap<string, string> | undefined }) =>
     Effect.gen(function* () {
+      const { key, hash, identity, stored } = request
       const file = Option.getOrThrow(history.fileOf(key))
       if (options.admit !== undefined) {
         const refusal = yield* options.admit(file).pipe(Effect.catchCause(cause => Effect.succeed(`${key} was not checked: ${Cause.pretty(cause)}`)))
@@ -564,23 +613,27 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
        * `imports: 'closure'` goes through the source directory's Vite graph, which can drop a helper a plugin imports;
        * otherwise a fresh URL per attempt, since Node caches modules by URL and this host caches them by content.
        */
-      const load: Effect.Effect<PluginModuleLike, PluginLoadFailed> = followsImports
-        ? graphFor(path.dirname(file)).pipe(
-            Effect.flatMap(graph => graph.import(file)),
-            Effect.mapError(error => new PluginLoadFailed({ reason: error.message })),
-          )
-        : Effect.gen(function* () {
-            // A fresh URL per attempt: Node caches modules by URL, and this host caches them by verified content.
-            importCount++
-            const url = `${(yield* Effect.orDie(path.toFileUrl(file))).href}?v=${identity}&n=${importCount}`
-            return yield* Effect.tryPromise({
-              try: () => import(url),
-              catch: error => new PluginLoadFailed({ reason: `${key}: ${messageOf(error)}` }),
-            })
-          })
+      const load: Effect.Effect<PluginModuleLike, PluginLoadFailed> =
+        stored !== undefined
+          ? importStored(file, stored)
+          : followsImports
+            ? graphFor(path.dirname(file)).pipe(
+                Effect.flatMap(graph => graph.import(file)),
+                Effect.mapError(error => new PluginLoadFailed({ reason: error.message })),
+              )
+            : Effect.gen(function* () {
+                // A fresh URL per attempt: Node caches modules by URL, and this host caches them by verified content.
+                importCount++
+                const url = `${(yield* Effect.orDie(path.toFileUrl(file))).href}?v=${identity}&n=${importCount}`
+                return yield* Effect.tryPromise({
+                  try: () => import(url),
+                  catch: error => new PluginLoadFailed({ reason: `${key}: ${messageOf(error)}` }),
+                })
+              })
       const module = yield* load
       // The file can change between hashing and importing; a module is never kept under content it did not come from.
-      if ((yield* history.store(file)) !== hash) return yield* new PluginLoadFailed({ reason: `${key} changed while loading; the next file event loads it` })
+      if (stored === undefined && (yield* history.store(file)) !== hash)
+        return yield* new PluginLoadFailed({ reason: `${key} changed while loading; the next file event loads it` })
       if (module.isolated !== undefined) return yield* isolatedModule({ key, hash, identity, file, isolated: module.isolated, module })
       const loader = (options.loaders ?? []).find(each => module[each.export] !== undefined)
       if (loader !== undefined) return yield* loadedModule({ key, hash, identity, file, loader, value: module[loader.export], module })
@@ -595,7 +648,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       const setup = Effect.map(plugin.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
       const stamped: Plugin<unknown> = plugin.operations ? { id: plugin.id, version, operations: plugin.operations, setup } : { id: plugin.id, version, setup }
       return { key, hash, identity, plugin: stamped, owner, check: Option.fromNullishOr(module.check), declared } satisfies LoadedPlugin
-    }).pipe(Effect.withSpan('plugin import', { attributes: { key } }))
+    }).pipe(Effect.withSpan('plugin import', { attributes: { key: request.key } }))
 
   const runCheck = (loaded: LoadedPlugin) =>
     Option.match(loaded.check, {
@@ -698,27 +751,46 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       return kept
     })
 
+  /** The hash a file key's version goes by: its import graph's when the host follows imports, else its own. */
+  const versionIn = (set: { readonly files: FileHashes; readonly imports?: FileHashes | undefined }, key: string) => set.imports?.[key] ?? set.files[key]
+
   /**
    * Builds and swaps to a generation serving exactly `files`, importing only the ones not already in memory. Holds no
    * lock itself. `imports` is each plugin's import-graph hash when the host follows one (`imports: 'closure'`), so a
-   * helper file's edit is a change even though the plugin file's own content did not move.
+   * helper file's edit is a change even though the plugin file's own content did not move. `disk` is what the files hold
+   * now: a changed plugin whose graph is another one runs from the history.
    */
-  const load = (request: { readonly files: FileHashes; readonly settle?: Settle; readonly imports?: FileHashes }) =>
+  const load = (request: { readonly files: FileHashes; readonly imports: FileHashes; readonly disk: Snapshot; readonly settle?: Settle }) =>
     Effect.gen(function* () {
+      const { imports, disk } = request
       const current = yield* Ref.get(serving)
-      const before: FileHashes = Option.isSome(current) ? current.value.entry.files : {}
-      const beforeImports: FileHashes = Option.isSome(current) ? (current.value.entry.imports ?? {}) : {}
-      const imports = request.imports ?? (yield* history.importsOf(request.files))
+      const before: { readonly files: FileHashes; readonly imports?: FileHashes | undefined } = Option.isSome(current)
+        ? current.value.entry
+        : { files: {}, imports: {} }
+      const served = new Map(Option.isSome(current) ? current.value.plugins.map(loaded => [loaded.key, loaded] as const) : [])
       const keys = Object.keys(request.files).sort()
-      const changed = keys.filter(key => before[key] !== request.files[key] || beforeImports[key] !== imports[key])
+      const changed = keys.filter(key => before.files[key] !== request.files[key] || before.imports?.[key] !== imports[key])
       yield* prepareSources(changed.flatMap(key => Option.toArray(Option.map(history.fileOf(key), file => path.dirname(file)))))
-      const identityOf = (key: string) => imports[key] ?? request.files[key] ?? ''
-      const imported = keys.filter(key => !cache.has(`${key}@${identityOf(key)}`))
+      const versionOf = (key: string): PluginVersion => ({ key, hash: request.files[key] ?? '', identity: versionIn(request, key) ?? '' })
+      /** The changed plugins that run from the history, with the texts they run. */
+      const stored = new Map<string, ReadonlyMap<string, string>>()
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- empty unless a version goes back
+      for (const key of followsImports ? changed.filter(each => versionIn(request, each) !== versionIn(disk, each)) : []) {
+        const version = versionOf(key)
+        const texts = yield* history.textsOf(version)
+        if (Option.isNone(texts)) return yield* new PluginLoadFailed({ reason: `${key}: the history does not hold the files this version imported` })
+        // Alone in its graph, the module in memory is that version; with helpers it could still import today's late.
+        if (texts.value.size > 1 || !cache.has(`${key}@${version.identity}`)) stored.set(key, texts.value)
+      }
+      const cacheKeyOf = (key: string) => `${key}@${versionOf(key).identity}${stored.has(key) ? '#history' : ''}`
+      const inMemory = (key: string) => (changed.includes(key) ? undefined : served.get(key)) ?? cache.get(cacheKeyOf(key))
+      const imported = keys.filter(key => inMemory(key) === undefined)
+      const fromDisk = imported.filter(key => !stored.has(key))
       // A plugin whose content or graph changed must run what is on disk now: its source directory's graph drops what
       // it read first, so the import below reads the current files. A plugin that is not imported keeps its module.
-      if (followsImports && imported.length > 0)
+      if (followsImports)
         yield* Effect.forEach(
-          imported,
+          fromDisk,
           key =>
             Option.match(history.fileOf(key), {
               onNone: () => Effect.void,
@@ -729,12 +801,16 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       const plugins = yield* Effect.forEach(
         keys,
         key => {
-          const cached = cache.get(`${key}@${identityOf(key)}`)
-          if (cached !== undefined) return Effect.succeed(cached)
-          return importModule(key, request.files[key] ?? '', identityOf(key))
+          const known = inMemory(key)
+          return known === undefined ? importModule({ ...versionOf(key), stored: stored.get(key) }) : Effect.succeed(known)
         },
         { concurrency: 'unbounded' },
       )
+      // Like the plugin file itself (`importModule`): a helper saved while it loaded is not the version that was hashed.
+      const read = yield* history.graphsOf(fromDisk)
+      const moved = fromDisk.filter(key => read.imports[key] !== imports[key])
+      if (moved.length > 0)
+        return yield* new PluginLoadFailed({ reason: `a file that ${listed(moved)} imports changed while loading; the next file event loads it` })
       const clash = duplicateId(plugins)
       if (clash !== undefined) return yield* new PluginLoadFailed({ reason: clash })
       yield* Effect.forEach(
@@ -750,7 +826,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
           return Effect.fail(new PluginLoadFailed({ reason: reasons.join('; ') }))
         }),
       )
-      for (const loaded of plugins) cache.set(`${loaded.key}@${loaded.identity}`, loaded)
+      for (const loaded of plugins) if (changed.includes(loaded.key)) cache.set(cacheKeyOf(loaded.key), loaded)
       const append = {
         manifest: yield* history.manifestOf(request.files, imports),
         files: request.files,
@@ -780,32 +856,96 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
 
   type Loaded = Effect.Success<ReturnType<typeof load>>
 
-  const reject = (files: FileHashes, reason: string) =>
-    Effect.flatMap(history.manifestOf(files), manifest => history.commit({ append: { manifest, files, status: 'rejected', reason } }))
+  const reject = (set: { readonly files: FileHashes; readonly imports: FileHashes }, reason: string) =>
+    Effect.flatMap(history.manifestOf(set.files, set.imports), manifest =>
+      history.commit({ append: { manifest, files: set.files, imports: set.imports, status: 'rejected', reason } }),
+    )
 
-  /** Condemns a changed plugin version that threw too many defects: serves its previous version (or drops a new plugin) and refuses its content. */
-  const condemn = (loaded: LoadedPlugin, previous: Option.Option<string>, reason: string) =>
+  /** A helper as a person names it: `installation/lib/dates.ts`, or its path when it lies outside every source. */
+  const helperName = (file: string) =>
+    Effect.map(history.available, sources => {
+      const source = sources.find(each => file.startsWith(`${each.directory}${path.sep}`))
+      return source === undefined ? file : `${source.name}/${path.relative(source.directory, file)}`
+    })
+
+  const helpersOf = (set: { readonly files: FileHashes; readonly imports?: FileHashes | undefined }, key: string) =>
+    history
+      .helpersOf({ key, hash: set.files[key] ?? '', identity: versionIn(set, key) ?? '' })
+      .pipe(Effect.map(Option.getOrElse((): ReadonlyMap<string, string> => new Map())))
+
+  /** The helper files, not built views, whose content differs between one plugin's versions in two sets. */
+  const movedHelpers = (left: Parameters<typeof helpersOf>[0], right: Parameters<typeof helpersOf>[0], key: string) =>
+    Effect.gen(function* () {
+      const [from, to] = [yield* helpersOf(left, key), yield* helpersOf(right, key)]
+
+      return [...new Set([...from.keys(), ...to.keys()])].filter(file => from.get(file) !== to.get(file) && watchedFile(path.basename(file))).sort()
+    })
+
+  /** What a save that did not load adds to its reason: the helper that was saved and every plugin that waits for it. */
+  const waitingFor = (from: HistoryEntry, to: { readonly files: FileHashes; readonly imports: FileHashes }) =>
+    Effect.gen(function* () {
+      const users = new Map<string, Array<string>>()
+      const keys = Object.keys(to.files).filter(key => from.files[key] !== undefined && versionIn(from, key) !== versionIn(to, key))
+      const moved = yield* Effect.forEach(keys, key => Effect.map(movedHelpers(from, to, key), files => [key, files] as const))
+      for (const [key, files] of moved) for (const file of files) users.set(file, [...(users.get(file) ?? []), key])
+      return yield* Effect.forEach(
+        [...users].filter(([, waiting]) => waiting.length > 1),
+        ([file, waiting]) =>
+          Effect.map(
+            helperName(file),
+            name => `${listed(waiting)} import ${name}, which changed: they reload together, so all of them keep their earlier version until it loads`,
+          ),
+      )
+    })
+
+  /** Why one plugin went back alone, when what broke it is a helper file: which one, and who runs its new content. */
+  const ownCopy = (request: {
+    readonly loaded: LoadedPlugin
+    readonly from: HistoryEntry
+    readonly to: { readonly files: FileHashes; readonly imports: FileHashes }
+    readonly plugins: ReadonlyArray<LoadedPlugin>
+  }) =>
+    Effect.gen(function* () {
+      const { loaded, from, to } = request
+      const moved = to.files[loaded.key] === undefined ? [] : yield* movedHelpers(from, to, loaded.key)
+      if (moved.length === 0) return ''
+      const others = yield* Effect.filter(
+        request.plugins.filter(other => other.key !== loaded.key),
+        other => Effect.map(helpersOf(from, other.key), helpers => moved.some(file => helpers.has(file))),
+      )
+      const names = listed(yield* Effect.forEach(moved, helperName))
+      const keep = others.length === 0 ? '' : `, ${listed(others.map(other => other.plugin.id))} still ${others.length === 1 ? 'runs' : 'run'} the new content`
+
+      return `; ${loaded.plugin.id} runs ${names} as it was before${keep}, and the files on disk are as you saved them. Change ${names} or ${loaded.key} to try again`
+    })
+
+  /** Condemns a changed plugin version that threw too many defects: serves its previous version (or drops a new plugin) and refuses that version. */
+  const condemn = (loaded: LoadedPlugin, previous: Previous, defects: string) =>
     lock
       .withPermit(
         Effect.uninterruptible(
           Effect.gen(function* () {
             const current = yield* Ref.get(serving)
-            if (Option.isNone(current) || current.value.entry.files[loaded.key] !== loaded.hash) return
+            if (Option.isNone(current) || versionIn(current.value.entry, loaded.key) !== loaded.identity) return
             const from = current.value.entry
-            const files = Option.match(previous, {
-              onNone: () => Record.remove(from.files, loaded.key),
-              onSome: hash => ({ ...from.files, [loaded.key]: hash }),
+            const others = { files: Record.remove(from.files, loaded.key), imports: Record.remove(from.imports ?? {}, loaded.key) }
+            const to = Option.match(previous, {
+              onNone: () => others,
+              onSome: ({ hash, identity }) => ({
+                files: { ...others.files, [loaded.key]: hash },
+                imports: identity === undefined ? others.imports : { ...others.imports, [loaded.key]: identity },
+              }),
             })
-            // `imports: 'closure'` runs the files on disk, so the version that takes over is written back before it loads.
-            if (followsImports) yield* history.restore(files)
-            const attempt = yield* Effect.result(load({ files, settle: { status: 'reverted', reason, refused: { [loaded.key]: loaded.hash } } }))
+            const reason = `${defects}${yield* ownCopy({ loaded, from, to, plugins: current.value.plugins })}`
+            const settle = { status: 'reverted', reason, refused: { [loaded.key]: loaded.identity } } as const
+            const attempt = yield* Effect.result(load({ ...to, disk: yield* history.snapshot, settle }))
             const generation = (yield* kernel.generation).id
             if (attempt._tag === 'Failure')
               return yield* publish({
                 _tag: 'Kept',
                 entry: from.id,
                 generation,
-                reason: `${reason}, but serving its previous version failed: ${reasonOf(attempt.failure)}`,
+                reason: `${defects}, but serving its previous version failed: ${reasonOf(attempt.failure)}`,
               })
             return yield* publish({ _tag: 'Reverted', from: from.id, entry: attempt.success.entry.id, generation, reason, plugins: [loaded.plugin.id] })
           }),
@@ -814,7 +954,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       .pipe(Effect.withSpan('plugin condemn', { attributes: { plugin: loaded.owner } }))
 
   /** Event-driven: wakes on a defect count change or when the window closes, never polls. */
-  const probe = (loaded: LoadedPlugin, previous: Option.Option<string>, probation: NonNullable<PluginHostOptions['probation']>) =>
+  const probe = (loaded: LoadedPlugin, previous: Previous, probation: NonNullable<PluginHostOptions['probation']>) =>
     Effect.gen(function* () {
       yield* SubscriptionRef.update(meter.counts, counts => new Map(counts).set(loaded.owner, 0))
       const tooManyDefects = SubscriptionRef.changes(meter.counts).pipe(
@@ -830,7 +970,11 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     if (!probation) return Effect.void
     return Effect.forEach(
       result.plugins.filter(loaded => result.changed.includes(loaded.key)),
-      loaded => FiberMap.run(probations, loaded.plugin.id, Effect.orDie(probe(loaded, Option.fromNullishOr(result.before[loaded.key]), probation))),
+      loaded => {
+        const hash = result.before.files[loaded.key]
+        const previous: Previous = hash === undefined ? Option.none() : Option.some({ hash, identity: result.before.imports?.[loaded.key] })
+        return FiberMap.run(probations, loaded.plugin.id, Effect.orDie(probe(loaded, previous, probation)))
+      },
       { discard: true },
     )
   }
@@ -871,19 +1015,33 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
    * it reads what is already there — a no-op once the generation it builds matches the one serving.
    * A file that lands after that read but before events flow (macOS) is `watchTree`'s to report.
    */
-  const watchSource = (source: PluginSource) =>
+  const watchDirectory = (request: { readonly directory: string; readonly recursive: boolean; readonly wanted: (relative: string) => boolean }) =>
     Stream.unwrap(
       Effect.map(Latch.make(false), armed => {
-        const events = watchTree({ root: source.directory, recursive: followsImports, onReady: () => armed.openUnsafe() }).pipe(
+        const events = watchTree({ root: request.directory, recursive: request.recursive, onReady: () => armed.openUnsafe() }).pipe(
           Stream.provideService(FileSystem.FileSystem, fs),
           Stream.provideService(Path.Path, path),
           // Node's backend reports a path relative to the watched directory; another backend may report it absolute.
-          Stream.filter(event => watchedPath(path.isAbsolute(event.path) ? path.relative(source.directory, event.path) : event.path)),
+          Stream.filter(event => request.wanted(path.isAbsolute(event.path) ? path.relative(request.directory, event.path) : event.path)),
           Stream.debounce(debounce),
           Stream.mapEffect(() => reload),
         )
         return Stream.merge(events, Stream.fromEffect(Effect.andThen(armed.await, reconcileArmed)))
       }),
+    )
+
+  const watchSource = (source: PluginSource) => watchDirectory({ directory: source.directory, recursive: followsImports, wanted: watchedPath })
+
+  /** The folders of helper files outside every source, each for those files alone. One that cannot be watched stops only itself. */
+  const watchOutside = (files: ReadonlyArray<string>) =>
+    [...new Set(files.map(file => path.dirname(file)))].map(directory =>
+      watchDirectory({ directory, recursive: false, wanted: relative => files.includes(path.join(directory, relative)) }).pipe(
+        Stream.catch(error =>
+          Stream.fromEffectDrain(
+            Effect.logWarning(`helper files in ${directory} are not watched: ${messageOf(error)}. Save a plugin that imports them to reload, or restart.`),
+          ),
+        ),
+      ),
     )
 
   const sameSources = (left: ReadonlyArray<PluginSource>, right: ReadonlyArray<PluginSource>) =>
@@ -903,25 +1061,30 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     yield* activate
     const started = yield* Clock.currentTimeMillis
     const disk = yield* history.snapshot
+    if (disk.outside.join('\n') !== (yield* SubscriptionRef.get(outside)).join('\n')) yield* SubscriptionRef.set(outside, disk.outside)
     const current = yield* Ref.get(serving)
-    const served: FileHashes = Option.isSome(current) ? current.value.entry.files : {}
+    // A process that starts on refused files serves what the last one did: the history holds it, the disk does not.
+    const last = Option.isSome(current) ? current.value.entry : followsImports ? (yield* history.read).findLast(entry => entry.status === 'active') : undefined
     const refusals = yield* history.refusals
     const files: { [key: string]: string } = {}
     const imports = { ...disk.imports }
     const refused: Array<string> = []
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- effects only for a refused plugin at a process start
     for (const [key, hash] of Object.entries(disk.files)) {
-      if (!refusals.get(key)?.has(hash)) {
+      if (!refusals.get(key)?.has(versionIn(disk, key) ?? hash)) {
         files[key] = hash
         continue
       }
       // Keep serving what serves now; a refused file that never served stays out.
       refused.push(key)
-      const kept = served[key]
-      if (kept !== undefined) files[key] = kept
+      delete imports[key]
+      const kept = last?.files[key]
+      const identity = last?.imports?.[key]
+      if (kept === undefined) continue
+      if (Option.isNone(current) && Option.isNone(yield* history.helpersOf({ key, hash: kept, identity: identity ?? kept }))) continue
+      files[key] = kept
       // Its graph on disk is the refused version's, so the hash that serves is the one its entry recorded.
-      const servedImports = Option.isSome(current) ? current.value.entry.imports?.[key] : undefined
-      if (servedImports === undefined) delete imports[key]
-      else imports[key] = servedImports
+      if (identity !== undefined) imports[key] = identity
     }
     const manifest = yield* history.manifestOf(files, imports)
     if (Option.isSome(current) && current.value.entry.manifest === manifest) {
@@ -930,14 +1093,15 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         _tag: 'Kept',
         entry: current.value.entry.id,
         generation: (yield* kernel.generation).id,
-        reason: `${refused.join(', ')} holds a version that was reverted; edit the file to load it again, or call plugins.revert to serve it on purpose`,
+        reason: `${refused.join(', ')} holds a version that was reverted; change the file${followsImports ? ' or one it imports' : ''} to load it again, or call plugins.revert to serve it on purpose`,
       } satisfies ReloadOutcome
     }
-    const attempt = yield* Effect.result(load({ files, imports }))
+    const attempt = yield* Effect.result(load({ files, imports, disk }))
     if (attempt._tag === 'Failure') {
       const unavailable = Option.isNone(current) ? yield* ensureSystem : []
-      const reason = [reasonOf(attempt.failure), ...unavailable].join('; ')
-      const rejected = yield* reject(files, reason)
+      const waiting = Option.isSome(current) && followsImports ? yield* waitingFor(current.value.entry, { files, imports }) : []
+      const reason = [reasonOf(attempt.failure), ...waiting, ...unavailable].join('; ')
+      const rejected = yield* reject({ files, imports }, reason)
       return { _tag: 'Kept', entry: rejected.id, generation: (yield* kernel.generation).id, reason } satisfies ReloadOutcome
     }
     // The first load in a process is the baseline it booted with; only later edits are on probation.
@@ -1063,17 +1227,27 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
           reason: `version ${input.to} would remove plugin files: ${missing.join(', ')}`,
           hint: 'Use notre plugins history to pick a version that includes these plugins.',
         })
-      if (Option.isSome(current) && current.value.entry.manifest === target.value.manifest) {
-        if (input.restoreFiles && disk.manifest !== target.value.manifest) yield* history.restore(files)
-        return {
-          _tag: 'Kept',
-          entry: current.value.entry.id,
-          generation: (yield* kernel.generation).id,
-          reason: `version ${input.to} is already serving`,
-        } as const
-      }
-      const reason = `reverted to version ${input.to} on request`
-      if (!input.restoreFiles) {
+      const versions = yield* Effect.forEach(followsImports ? Object.keys(files) : [], key =>
+        Effect.map(history.identityOf(target.value, key), identity => [key, Option.getOrUndefined(identity)] as const),
+      )
+      const unknown = versions.flatMap(([key, identity]) => (identity === undefined ? [key] : []))
+      if (unknown.length > 0)
+        return yield* new RevertUnavailable({
+          id: input.to,
+          reason: `version ${input.to} was recorded before the files that ${listed(unknown)} import were kept, so it cannot be served as it ran`,
+          hint: 'Pick a newer version (`notre plugins history` lists them), or put those files back yourself and save.',
+        })
+      const imports = Object.fromEntries(versions.flatMap(([key, identity]) => (identity === undefined ? [] : [[key, identity]])))
+      const to = { files, imports }
+      const manifest = yield* history.manifestOf(files, imports)
+      const already = Option.isSome(current) && current.value.entry.manifest === manifest ? current.value.entry : undefined
+      const alreadyServing = (entry: HistoryEntry) =>
+        Effect.map(
+          kernel.generation,
+          info => ({ _tag: 'Kept', entry: entry.id, generation: info.id, reason: `version ${input.to} is already serving` }) as const,
+        )
+      if (already !== undefined && (!input.restoreFiles || disk.manifest === manifest)) return yield* alreadyServing(already)
+      if (!input.restoreFiles && !followsImports) {
         const missing = Object.entries(files)
           .filter(([key, hash]) => ![...cache.values()].some(loaded => loaded.key === key && loaded.hash === hash) && disk.files[key] !== hash)
           .map(([key]) => key)
@@ -1083,26 +1257,56 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
             reason: `${missing.join(', ')} of version ${input.to} is not loaded in this process and differs on disk; pass restoreFiles: true to write it back to disk`,
           })
       }
-      // With `imports: 'closure'` the loader reads the files on disk: a version served from history is written back.
-      if (followsImports) yield* history.restore(files)
-      // The edits on disk stay when files are not restored; refusing them keeps the next file event from undoing the revert.
-      const refused = Record.filter(disk.files, (hash, key) => files[key] !== hash)
-      const settle: Settle = input.restoreFiles || Object.keys(refused).length === 0 ? { status: 'reverted', reason } : { status: 'reverted', reason, refused }
+      // What the files hold now is overwritten: a state no version recorded becomes one, so it can be brought back too.
+      if (input.restoreFiles && !(yield* history.read).some(entry => entry.manifest === disk.manifest))
+        yield* history.commit({
+          append: {
+            manifest: disk.manifest,
+            files: disk.files,
+            imports: disk.imports,
+            status: 'reverted',
+            reason: `what the files on disk held when version ${input.to} was written back`,
+          },
+        })
       // Transactional: the directories end up holding either the version that now serves or the files they held before.
-      const attempt = yield* Effect.result(input.restoreFiles ? Effect.andThen(history.restore(files), load({ files, settle })) : load({ files, settle }))
+      const attempt = yield* Effect.result(
+        Effect.gen(function* () {
+          const written = input.restoreFiles ? yield* history.restore(files, imports) : []
+          const after = input.restoreFiles ? yield* history.snapshot : disk
+          // What stays on disk beside the version that serves is refused, so the next file event does not undo the revert.
+          const left = Object.keys(after.files).filter(key => versionIn(after, key) !== versionIn(to, key))
+          if (already !== undefined && left.length === 0) return undefined
+          const names = listed(yield* Effect.forEach(written, helperName))
+          const users = yield* Effect.filter(Object.keys(files), key => Effect.map(helpersOf(to, key), helpers => written.some(file => helpers.has(file))))
+          const reason = [
+            `reverted to version ${input.to} on request`,
+            ...(written.length === 0 ? [] : [`${names} written back, which ${listed(users)} ${users.length === 1 ? 'imports' : 'import'}`]),
+            ...(input.restoreFiles && left.length > 0
+              ? [
+                  `${listed(left)} ${left.length === 1 ? 'runs' : 'run'} from the history: a file imported there was left as it is on disk, because it lies outside the plugin folders or two plugins of that version ran different contents of it`,
+                ]
+              : []),
+          ].join('; ')
+          const refused = Object.fromEntries(left.map(key => [key, versionIn(after, key) ?? '']))
+          const settle: Settle = left.length === 0 ? { status: 'reverted', reason } : { status: 'reverted', reason, refused }
+
+          return { ...(yield* load({ ...to, disk: after, settle })), reason }
+        }),
+      )
       if (attempt._tag === 'Failure') {
-        if (input.restoreFiles) yield* history.restore(disk.files)
+        if (input.restoreFiles) yield* history.restore(disk.files, disk.imports)
         const failure = `version ${input.to} did not load: ${reasonOf(attempt.failure)}${input.restoreFiles ? '; the previous files were written back' : ''}`
-        const rejected = yield* reject(files, failure)
+        const rejected = yield* reject(to, failure)
         return { _tag: 'Kept', entry: rejected.id, generation: (yield* kernel.generation).id, reason: failure } as const
       }
+      if (attempt.success === undefined) return yield* alreadyServing(already ?? target.value)
 
       const reverted = {
         _tag: 'Reverted',
         target: input.to,
         entry: attempt.success.entry.id,
         generation: attempt.success.info.id,
-        reason,
+        reason: attempt.success.reason,
         plugins: hotChanges(attempt.success.info, systemPlugin.id),
       } as const
       return Option.isSome(current) ? { ...reverted, from: current.value.entry.id } : reverted
@@ -1129,6 +1333,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
    */
   const watch: Effect.Effect<void> = SubscriptionRef.changes(watching).pipe(
     Stream.switchMap(sources => Stream.mergeAll(sources.map(watchSource), { concurrency: 'unbounded' })),
+    Stream.merge(SubscriptionRef.changes(outside).pipe(Stream.switchMap(files => Stream.mergeAll(watchOutside(files), { concurrency: 'unbounded' })))),
     Stream.runDrain,
     Effect.catch(error => Effect.logWarning(`plugin watching stopped: ${messageOf(error)}. Fix the source directory, then restart the runtime.`)),
   )

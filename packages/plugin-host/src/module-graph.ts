@@ -1,4 +1,5 @@
 import { Effect, Schema, Scope } from 'effect'
+import { ImportTree } from './closure.ts'
 
 /**
  * The module loader one source directory needs but this process cannot provide: Vite is not installed, or it refused the
@@ -63,10 +64,14 @@ const fromRevision = (revision: () => ModuleRevision | undefined) => ({
   name: 'notrecode:revision',
   enforce: 'pre' as const,
   resolveId: (specifier: string, importer: string | undefined) => {
-    if (importer === undefined || !/^\.{1,2}\//u.test(specifier)) return null
-    const file = decodeURIComponent(new URL(specifier, `file://${encodeURI(importer)}`).pathname)
+    const from = revision()
+    if (from === undefined) return null
+    // The entry itself, which the revision may hold after the file left the disk.
+    if (importer === undefined) return from.has(specifier) ? specifier : null
+    if (!/^\.{1,2}\//u.test(specifier)) return null
+    const file = (name: string) => decodeURIComponent(new URL(name, `file://${encodeURI(importer)}`).pathname)
 
-    return revision()?.has(file) === true ? file : null
+    return ImportTree.candidates(specifier).map(file).find(from.has) ?? null
   },
   load: (id: string) => {
     const from = revision()
