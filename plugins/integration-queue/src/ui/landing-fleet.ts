@@ -840,7 +840,7 @@ const ownerLabel = (by: string, owners: Readonly<Record<string, typeof Owner.Typ
 const queueAttempt = (entry: LandingQueueEntry): Attempt => ({
   state: entry.status,
   at: entry.since,
-  atMs: ledgerTime(entry.since),
+  atMs: entry.sinceAt,
   gate: entry.gate,
   reds: entry.reds,
   firstRed: entry.firstRed,
@@ -887,7 +887,10 @@ const fleetLines = (input: { readonly entries: ReadonlyArray<LandingQueueEntry>;
   const lines = new Map<string, Line>()
   for (const entry of input.entries) {
     const past = (settled.get(entry.bookmark) ?? []).map(historyAttempt)
-    const open = openStates.has(entry.status)
+    // Queue and history refresh separately. A later result wins, but an older attempt cannot stop a retry.
+    const resultAt = past.at(-1)?.at
+    const hasNewerResult = resultAt !== undefined && resultAt !== null && entry.since !== null && resultAt > entry.since
+    const open = openStates.has(entry.status) && !hasNewerResult
     // A file line the ledger already settled is that verdict, already in the history; a line it never saw waits.
     const attempts = branchAttempts(open ? [...past, queueAttempt(entry)] : past.length === 0 ? [queueAttempt(entry)] : past)
     const current = attempts.at(-1) ?? queueAttempt(entry)
@@ -1060,8 +1063,11 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
   const repeat = repeatOf(line)
   const [glyph, tone] = glyphOf(line.state)
   const elapsed = line.state === 'running' && current.atMs !== null ? TextKit.elapsed({ since: current.atMs, now }) : null
-  const relative = line.state === 'running' ? null : relativeTime(current.atMs, now)
-  const laneText = [current.lane === null ? '' : `lane ${String(current.lane)}`, current.lander ?? '', elapsed ?? ''].filter(part => part !== '').join(' · ')
+  const stamp = line.state === 'running' ? null : relativeTime(current.atMs, now)
+  const relative = line.state === 'queued' && current.atMs !== null ? `waiting ${TextKit.elapsed({ since: current.atMs, now })}` : stamp
+  const laneText = [current.lane === null ? '' : `lane ${String(current.lane)}`, current.lander ?? '', elapsed === null ? '' : `landing ${elapsed}`]
+    .filter(part => part !== '')
+    .join(' · ')
   const gateText = line.state === 'pushed' && current.gateMillis !== null ? TextKit.duration({ millis: current.gateMillis }) : null
   const sha = line.state === 'pushed' ? current.sha : null
   const copied = sha !== null && model.copied === sha
@@ -1118,7 +1124,12 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
           .attr('data-fleet-lane', '')
           .attr('data-fleet-elapsed', elapsed ?? '')
           .children(laneText),
-    gateText === null ? null : h.span.class(styles.meta).attr('data-fleet-gate', '').attr('data-tip', 'gate time').children(gateText),
+    gateText === null
+      ? null
+      : h.span
+          .class(styles.meta)
+          .attr('data-fleet-gate', '')
+          .children(line.source === 'fleet' ? `checks ${gateText}` : `landing ${gateText}`),
     sha === null
       ? null
       : h.span

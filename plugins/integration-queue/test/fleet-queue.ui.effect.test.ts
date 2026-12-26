@@ -177,7 +177,7 @@ describe('Fleet landing queue panel', () => {
       s.expect(Locator.attr('data-fleet-group', 'next')).toHaveText('Next2')
       s.expect(Locator.attr('data-fleet-group', 'attention')).toHaveText('Needs attention1')
       s.expect(Locator.attr('data-fleet-group', 'recent')).toHaveText('Recent1')
-      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveText('lane 1 · mac-1 · 2m 05s')
+      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveText('lane 1 · mac-1 · landing 2m 05s')
       s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveAttribute('data-fleet-elapsed', '2m 05s')
       // A running row's elapsed time replaces the last-event stamp.
       s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-meta'))).toBeAbsent()
@@ -185,16 +185,28 @@ describe('Fleet landing queue panel', () => {
       s.expect(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-verdict'))).toHaveText('#1')
       s.expect(Locator.inside(row('l-r124-boardcli'), Locator.attr('data-fleet-verdict'))).toHaveText('#2')
       // The stamp is relative, with the ledger's own timestamp in its tooltip.
-      s.expect(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-meta'))).toHaveText('2m ago')
+      s.expect(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-meta'))).toHaveText('waiting 2m 05s')
       s.expect(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-meta'))).toHaveAttribute('data-tip', '2026-12-08 23:30:00')
       s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-verdict'))).toHaveText('Pushed')
-      s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-gate'))).toHaveText('2m 22s')
+      s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-gate'))).toHaveText('checks 2m 22s')
       s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-sha'))).toHaveText('3d9f1e0Copy')
       s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-sha'))).toHaveAttribute('data-fleet-sha', fullSha)
       s.expect(Locator.attr('data-fleet-copy', fullSha)).toHaveAttribute('data-tip', `Copy ${fullSha}`)
       // A settled verdict is not drawn twice when the file still holds its line.
       s.expect(row('l-r124-delta')).toHaveCount(1)
       s.expect(Locator.attr('data-fleet-section', 'waiting')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a newer push stops a stale running clock, but an older push leaves a retry running', () =>
+    Effect.gen(function* () {
+      const result = { ...pushed, bookmark: gamma.bookmark, at: '2026-12-08 23:31:00', gateSeconds: 45 }
+      const s = yield* opened([gamma], [result])
+      s.expect(Locator.attr('data-fleet-verdict')).toHaveText('Pushed')
+      s.expect(Locator.attr('data-fleet-gate')).toHaveText('checks 45s')
+      s.expect(Locator.attr('data-fleet-elapsed', '2m 05s')).toBeAbsent()
+      const retry = yield* opened([gamma], [{ ...pushed, bookmark: gamma.bookmark }])
+      retry.expect(Locator.attr('data-fleet-verdict')).toHaveText('Landing')
     }),
   )
 
