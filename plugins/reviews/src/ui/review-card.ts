@@ -164,6 +164,8 @@ const styles = {
   title: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', flex: 'none' }),
   status: css.class({ fontSize: 'xs', color: 'fg-muted', fontFamily: 'mono', flex: 'none', overflowWrap: 'anywhere' }),
   stats: css.class({ marginLeft: 'auto', fontSize: 'sm', color: 'fg-muted', flex: 'none' }),
+  /** A phone has no room beside the status: the size reads as the title's second line, past the fold control. */
+  reviewSize: css.class({ phone: { flex: '1 1 100%', lineHeight: 'snug', $raw: { marginLeft: '50px', marginTop: '-14px' } } }),
   actions: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -179,7 +181,7 @@ const styles = {
       marginLeft: 1,
       marginRight: 0.5,
       marginBottom: 1,
-      '& > button': { width: '100%' },
+      '& > button, & > [data-slot-item] > button': { width: '100%' },
     },
   }),
   body: css.class({
@@ -623,7 +625,7 @@ export const ReviewCardNoDeps = Def.make({
               .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
             h.h2.attr('data-review-part', 'title').class(styles.title).children(`Review · ${review.agent}`),
             statusNode,
-            h.span.attr('data-review-part', 'stats').class(styles.stats).children(`${filesLabel} · +${additions} −${deletions}`),
+            h.span.attr('data-review-part', 'stats').class(classes(styles.stats, styles.reviewSize)).children(`${filesLabel} · +${additions} −${deletions}`),
             ...actions,
           ),
         ...body,

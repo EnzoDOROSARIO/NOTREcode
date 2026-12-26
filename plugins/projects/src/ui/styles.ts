@@ -234,7 +234,7 @@ export const styles = {
   reviewLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, color: 'warning-ink', fontSize: 'sm' }),
   reviewTitle: css.class({ fontSize: 'base', fontWeight: 'medium', lineHeight: 'snug', overflowWrap: 'anywhere' }),
   reviewMeta: css.class({ fontSize: 'sm', color: 'fg-muted', overflowWrap: 'anywhere' }),
-  reviewActions: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginTop: 1.25, flexWrap: 'wrap' }),
+  reviewActions: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginTop: 1.25, flexWrap: 'wrap', phone: { '& > button': { flex: 1 } } }),
   section: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, marginTop: 0.5 }),
   sectionHead: css.class({
     display: 'flex',
