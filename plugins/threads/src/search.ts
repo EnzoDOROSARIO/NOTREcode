@@ -254,7 +254,8 @@ export class ThreadSearchIndex {
    * The watermark follows the order of storing, so a message stored late with an older time is found. It misses a text
    * changed in place, an entry that vanished, and a message under a rowid used before (the newest thread was purged, or
    * a compaction numbered the rows again). `every: 'message'` looks at all of them, with a watermark of its own: a walk
-   * cut by a restart goes on, and one that ended starts over the next time.
+   * cut by a restart goes on, and one that ended starts over the next time. That walk runs for minutes, so it is one span
+   * with what it looked at and its longest piece without the rest; a cut one says how far it came.
    */
   static backfill(sql: SqlClient.SqlClient, options: { readonly rest?: Effect.Effect<void>; readonly every?: 'message' } = {}) {
     const rest = options.rest ?? Effect.sleep('100 millis')
@@ -287,7 +288,11 @@ export class ThreadSearchIndex {
         return written.length
       }).pipe(sql.withTransaction)
 
-    return Effect.gen(function* () {
+    let pieces = 0
+    let messages = 0
+    let longestMs = 0
+
+    const check = Effect.gen(function* () {
       // whole-table-read: every title is compared with the index once per start.
       const untitled = yield* sql`SELECT 1 FROM threads
         WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id) LIMIT 1`
@@ -301,7 +306,8 @@ export class ThreadSearchIndex {
       let checked = saved
       let written = 0
       while (true) {
-        const [chunk] = yield* sql<{ up_to: number | null }>`SELECT max(rowid) AS up_to
+        const started = yield* Clock.currentTimeMillis
+        const [chunk] = yield* sql<{ up_to: number | null; messages: number }>`SELECT max(rowid) AS up_to, count(*) AS messages
           FROM (SELECT rowid FROM messages WHERE rowid > ${checked} ORDER BY rowid LIMIT ${backfillChunkRows})`
         const upTo = chunk?.up_to
         if (upTo === undefined || upTo === null) break
@@ -315,6 +321,9 @@ export class ThreadSearchIndex {
           yield* saveWatermark(source, checked)
           saved = checked
         }
+        pieces += 1
+        messages += chunk?.messages ?? 0
+        longestMs = Math.max(longestMs, (yield* Clock.currentTimeMillis) - started)
         yield* rest
       }
       if (options.every !== undefined) {
@@ -324,6 +333,12 @@ export class ThreadSearchIndex {
       } else if (checked > saved) yield* saveWatermark(source, checked)
       if (written > 0) yield* Effect.logWarning(`threads: search did not know the present text of ${written} messages; it was added, and search finds them now`)
     })
+    if (options.every === undefined) return check
+
+    return check.pipe(
+      Effect.ensuring(Effect.suspend(() => Effect.annotateCurrentSpan({ pieces, messages, longestMs }))),
+      Effect.withSpan('threads search check'),
+    )
   }
 }
 

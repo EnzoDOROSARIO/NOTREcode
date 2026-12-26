@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { migrate } from '@notrecode/storage'
 import { scanOf, StatementCounts } from '@notrecode/storage/statement-counts'
-import { Effect, Logger } from 'effect'
+import { Effect, Logger, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ThreadSearchIndex } from '../src/search.ts'
 import { migrations } from '../src/store.ts'
@@ -144,6 +144,51 @@ describe('thread search backfill', () => {
       yield* ThreadSearchIndex.backfill(sql, { rest: Effect.sync(() => void (pieces += 1)), every: 'message' })
       assert.strictEqual(pieces, 2)
       assert.strictEqual((yield* entryIds(sql)).length, 450)
+    }).pipe(Effect.provide(database)),
+  )
+
+  // 2026-12-26: a stop of 646 ms fell in the walk's 17 minutes, and nothing kept said how far it was or how long a piece took.
+  it.live('a walk over all messages is one span that counts what it looked at, also when it was cut; a check of the newest has none', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'threads', migrations })
+      assert.isTrue(yield* ThreadSearchIndex.prepare(sql))
+      yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at)
+        VALUES ('t', 'Mirrored', NULL, ${participant}, 1000, 1000, NULL)`
+      yield* sql.withTransaction(
+        Effect.forEach(
+          Array.from({ length: 450 }, (_, index) => index + 1),
+          seq => mirrored(sql, seq),
+          { discard: true },
+        ),
+      )
+      const spans: Array<Tracer.NativeSpan> = []
+      const recording = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          if (span.name.startsWith('threads ')) spans.push(span)
+          return span
+        },
+      })
+      const walk = (options: Parameters<typeof ThreadSearchIndex.backfill>[1]) =>
+        Effect.exit(ThreadSearchIndex.backfill(sql, options)).pipe(Effect.provideService(Tracer.Tracer, recording))
+
+      yield* walk({ rest: Effect.interrupt, every: 'message' })
+      yield* walk({ rest: Effect.void, every: 'message' })
+      yield* walk({ rest: Effect.void })
+
+      assert.deepStrictEqual(
+        spans.map(span => [span.name, span.attributes.get('pieces'), span.attributes.get('messages')]),
+        [
+          ['threads search check', 1, 200],
+          ['threads search check', 2, 250],
+        ],
+      )
+      assert.isTrue(spans.every(span => typeof span.attributes.get('longestMs') === 'number'))
+      assert.deepStrictEqual(
+        spans.map(span => span.status._tag),
+        ['Ended', 'Ended'],
+      )
     }).pipe(Effect.provide(database)),
   )
 
