@@ -112,7 +112,8 @@ From the second boot of a plugin set on, a unit test's new home starts from a co
 (`tooling/vitest/database-template.ts`). A test about migrations, backups, setup or the first start never does; it is
 recognised by its path (`migratesItself` in that file), so name such a file after its subject.
 `NOTRECODE_TEST_DATABASE_COPY=0` turns copies off for a whole run: use it when a boot fails only in a test.
-main-check's run after every push has them off, so a fault a copy would hide is red on main the same day.
+No run sets it by itself today: the run after every push, which had copies off, is on hold. A fault a copy hides shows only
+in a run that sets it, so set it once when you change how a home is created or migrated.
 
 ### A test boots only the plugins it uses
 
