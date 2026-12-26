@@ -10,7 +10,7 @@ interface SessionSpool {
 
 /** What the lines a warm session printed before a turn say to that turn. */
 export interface SessionReading {
-  /** The lines that say which background tasks run. */
+  /** The lines that say which background tasks run, and where the output of each goes. */
   readonly tasks: ReadonlyArray<{ readonly seq: number; readonly line: SessionLine }>
   /** The lines from the first one that names a message of the turn: the session took it already. */
   readonly own: ReadonlyArray<SpooledLine>
@@ -19,6 +19,9 @@ export interface SessionReading {
   /** The last line a server acknowledged. */
   readonly acked: number
 }
+
+const saysOfTasks = (line: SessionLine) =>
+  line.type === 'system' ? line.task_id !== undefined || line.tasks !== undefined : SessionLines.outputsNamed(line).length > 0
 
 /**
  * Reads a warm session's spool once and decodes each line once, for all a turn that joins it asks; none without a spool.
@@ -41,7 +44,7 @@ const read = Effect.fnUntraced(function* (
     input.onLine?.(line, decoded)
     if (line.seq > through) return
     // Thousands of system lines only say the CLI thinks: none of those is kept.
-    if (decoded?.type === 'system' && (decoded.task_id !== undefined || decoded.tasks !== undefined)) tasks.push({ seq: line.seq, line: decoded })
+    if (decoded !== undefined && saysOfTasks(decoded)) tasks.push({ seq: line.seq, line: decoded })
     const named = decoded === undefined ? [] : SessionLines.named(decoded)
     if (own.length === 0 && !named.some(uuid => input.uuids.includes(uuid))) return
     own.push(line)

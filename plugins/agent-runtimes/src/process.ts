@@ -137,6 +137,8 @@ interface WarmSession {
         readonly after: number
         readonly taskIds: ReadonlyArray<string>
         readonly names: ReadonlyArray<string>
+        /** The file each task's output goes to, by task id, where the CLI said it. */
+        readonly outputs: Readonly<Record<string, string>>
       }) => Effect.Effect<void>)
     | undefined
   /** Stores what the session's last keeper, which is gone, printed and no turn stored: its file is about to be removed. False when it could not. */
@@ -225,6 +227,11 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   const running = new Set<string>()
   /** What each task is, as its start line says. */
   const names = new Map<string, string>()
+  /** The file each command's output goes to, as the answer to its call says. */
+  const outputs = new Map<string, string>()
+  const noteOutputs = (line: SessionLine) => {
+    for (const { taskId, file } of SessionLines.outputsNamed(line)) outputs.set(taskId, file)
+  }
   const ended: Array<string> = []
   /** Messages the CLI completed without starting a turn: its resumed session already held them, so no result answers them. */
   const held: Array<string> = []
@@ -260,7 +267,10 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   }
   /** The session's lines before this turn read any: they say which tasks already run. */
   const seed = (lines: ReadonlyArray<SessionLine>) => {
-    for (const line of lines) if (line.type === 'system') countTasks(line)
+    for (const line of lines) {
+      if (line.type === 'system') countTasks(line)
+      noteOutputs(line)
+    }
   }
   /** Adds a message synchronously, so no line can settle the turn between the check and the add. */
   const expectNow = (uuid: string) => {
@@ -342,6 +352,10 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
         // Printed before the answer to the ask that moved it (claude 2.1.354, recorded).
         if (task !== undefined && line.value.patch?.is_backgrounded === true && !subagentOwned.has(task)) for (const move of moves.values()) move.moved = true
         if (task !== undefined && line.value.subtype === 'task_notification' && !subagentOwned.has(task)) ended.push(task)
+        return false
+      }
+      if (line.value.type === 'user') {
+        noteOutputs(line.value)
         return false
       }
       if (line.value.type === 'control_response') {
@@ -456,6 +470,15 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
     running: () => [...running],
     /** The names of the running tasks that have one, oldest first. */
     runningNames: () => [...running].flatMap(id => names.get(id) ?? []),
+    /** The file each running task's output goes to, by task id, for the ones the CLI said it of. */
+    runningOutputs: () =>
+      Object.fromEntries(
+        [...running].flatMap(id => {
+          const file = outputs.get(id)
+
+          return file === undefined ? [] : [[id, file] as const]
+        }),
+      ),
     ended: () => [...ended],
     held: () => [...held],
     working: () => working,
@@ -1224,7 +1247,14 @@ export const runExternalProcess = <E>(
           const watched = Effect.suspend(() =>
             session?.onBackground === undefined || tracker === undefined || cli === undefined
               ? Effect.void
-              : session.onBackground({ keeperId, cli, after: lastSeq, taskIds: tracker.running(), names: tracker.runningNames() }),
+              : session.onBackground({
+                  keeperId,
+                  cli,
+                  after: lastSeq,
+                  taskIds: tracker.running(),
+                  names: tracker.runningNames(),
+                  outputs: tracker.runningOutputs(),
+                }),
           )
           if (spoolRead.answered) {
             yield* watched

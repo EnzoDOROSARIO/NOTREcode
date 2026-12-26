@@ -54,6 +54,31 @@ const replay = (uuids: ReadonlyArray<string>, lines: ReadonlyArray<string>) =>
 
 describe('the warm session tracker', () => {
   // Owner 2026-12-24: "Its background work still runs" said nothing, though the CLI had named the job.
+  it.effect('knows the file with the output of a job that still runs, in the turn that started it and in a later one', () =>
+    Effect.gen(function* () {
+      const started = (task_id: string) => JSON.stringify({ type: 'system', subtype: 'task_started', task_id })
+      const answered = (content: string) => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'call', content }] } })
+      const lines = [
+        ...['asked', 'moved', 'late', 'silent', 'over'].map(started),
+        answered('Command running in background with ID: asked. Output is being written to: /tmp/a b/asked.output. You will be notified when it completes.'),
+        answered('half the lines\nCommand was manually backgrounded by user with ID: moved. Output is being written to: /tmp/moved.output.'),
+        answered(
+          'Command was moved to the background (ID: late) so that a message that arrived while it was running can reach you; it was not interrupted. Output is being written to: /tmp/late.output. Wait for it.',
+        ),
+        answered('Command running in background with ID: silent.'),
+        answered('Command running in background with ID: over. Output is being written to: /tmp/over.output.'),
+        JSON.stringify({ type: 'system', subtype: 'task_notification', task_id: 'over' }),
+      ]
+      const files = { asked: '/tmp/a b/asked.output', moved: '/tmp/moved.output', late: '/tmp/late.output' }
+      const first = yield* makeTracker(['m1'], false)
+      yield* Effect.forEach(lines, first.observe)
+      assert.deepStrictEqual(first.runningOutputs(), files)
+      const later = yield* makeTracker(['m2'], false)
+      later.seed(lines.flatMap(line => Option.toArray(SessionLines.decode(line))))
+      assert.deepStrictEqual(later.runningOutputs(), files)
+    }),
+  )
+
   it.effect('names the background jobs that still run, by the words the CLI gave them', () =>
     Effect.gen(function* () {
       const tracker = yield* makeTracker(['m1'], false)

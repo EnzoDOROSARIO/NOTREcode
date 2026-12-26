@@ -517,6 +517,8 @@ export interface TurnDeps {
     readonly taskIds: ReadonlyArray<string>
     /** What those tasks are, for the ones the CLI named. */
     readonly names: ReadonlyArray<string>
+    /** The file each task's output goes to, by task id, for the ones the CLI said it of. */
+    readonly outputs: Readonly<Record<string, string>>
   }) => Effect.Effect<void, never, Kernel>
 }
 
@@ -1986,6 +1988,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 readonly after: number
                 readonly taskIds: ReadonlyArray<string>
                 readonly names: ReadonlyArray<string>
+                readonly outputs: Readonly<Record<string, string>>
               }) => deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
@@ -2295,6 +2298,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   readonly after: number
                   readonly taskIds: ReadonlyArray<string>
                   readonly names: ReadonlyArray<string>
+                  readonly outputs: Readonly<Record<string, string>>
                 }) => deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
               },
             },

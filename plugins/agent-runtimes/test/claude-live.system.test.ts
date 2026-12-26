@@ -3735,7 +3735,8 @@ describe('warm sessions with a process killed', () => {
       const path = yield* Path.Path
       const host = yield* Host
       const files = yield* filesOf(dirs)
-      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const output = path.join(dirs.home, 'task-1.output')
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks, FAKE_WARM_TASK_OUTPUT: output })
       const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
       const wakesOf = fs.readDirectory(keepers).pipe(
         Effect.map(names => names.filter(name => name.endsWith('.wake.json'))),
@@ -3746,6 +3747,7 @@ describe('warm sessions with a process killed', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'wake keeper killed' })
+          yield* fs.writeFileString(output, '12 passed')
           assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
           yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }), Effect.timeout('10 seconds'))
           const record = yield* sessionKeeper(dirs.home)
@@ -3755,7 +3757,9 @@ describe('warm sessions with a process killed', () => {
             .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
           yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: names => names.length === 0 }), Effect.timeout('15 seconds'))
           // Its CLI ended with the keeper, and the job with the CLI: the turn that reads so runs before the session closes.
-          assert.include(yield* lostJobRead(thread.id), 'has ended, and no report was received')
+          const read = yield* lostJobRead(thread.id)
+          assert.include(read, 'has ended, and no report was received')
+          assert.include(read, `Its output is in \`${output}\`.`)
         }),
       )
     }),

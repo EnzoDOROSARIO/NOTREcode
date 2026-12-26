@@ -31,6 +31,10 @@ const decodeLine = Schema.decodeUnknownOption(
         /** What a `task_updated` changes: a command that moved to the background says so here. */
         patch: Schema.optionalKey(Schema.Struct({ is_backgrounded: Schema.optionalKey(Schema.Boolean) })),
       }),
+      Schema.Struct({
+        type: Schema.Literal('user'),
+        message: Schema.Struct({ content: Schema.Array(Schema.Struct({ content: Schema.optionalKey(Schema.Unknown) })) }),
+      }),
     ]),
   ),
 )
@@ -69,6 +73,23 @@ const named = (line: SessionLine): ReadonlyArray<string> => {
 const givenBack = (line: SessionLine): string | undefined =>
   line.type === 'control_response' && line.response.response?.cancelled === true ? line.response.response.message_uuid : undefined
 
+/**
+ * How the CLI answers a command that runs in the background, whether the agent asked for it, a person moved it there, its
+ * time was over or a message had to get in: only this answer says where the output goes (claude 2.1.354). What the
+ * command printed so far may stand above it.
+ */
+const outputNote = /^Command [^\n]{0,300}?\bID: ([\w-]+)[^\n]{0,300}? Output is being written to: ([^\n]+?\.output)\./gmu
+
+/** The background jobs the results of tool calls started, each with the file its output goes to; none for any other line. */
+const outputsNamed = (line: SessionLine): ReadonlyArray<{ readonly taskId: string; readonly file: string }> =>
+  line.type !== 'user'
+    ? []
+    : line.message.content.flatMap(({ content }) =>
+        typeof content === 'string'
+          ? [...content.matchAll(outputNote)].flatMap(([, taskId, file]) => (taskId === undefined || file === undefined ? [] : [{ taskId, file }]))
+          : [],
+      )
+
 /** The one reader of a warm session's JSON lines: which line it is, and the messages that line names. */
 export class SessionLines {
   /** The line a text is, or `none` when the CLI wrote a shape this build does not read. */
@@ -87,4 +108,6 @@ export class SessionLines {
   static readonly named = named
 
   static readonly givenBack = givenBack
+
+  static readonly outputsNamed = outputsNamed
 }

@@ -87,15 +87,31 @@ const present = Effect.fn(function* (dirs: Scratch, printed: ReadonlyArray<strin
 /** Writes down the wake a turn left for `cli`, as a server that ended since did. */
 const leaveWake = Effect.fn(function* (
   dirs: Scratch,
-  wake: { readonly threadId: string; readonly cli: number; readonly after: number; readonly groups?: ReadonlyArray<number>; readonly task?: string },
+  wake: {
+    readonly threadId: string
+    readonly cli: number
+    readonly after: number
+    readonly groups?: ReadonlyArray<number>
+    readonly task?: string
+    readonly output?: string
+  },
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const { threadId, task, ...place } = wake
+  const { threadId, task, output, ...place } = wake
+  const taskId = task ?? 'task-1'
   const turn = { threadId, agent: 'claude-code', user: { id: 'user:local', kind: 'human' }, after: 0, through: 0, sessionId: 'cli-session' }
   yield* fs.writeFileString(
     path.join(dirs.home, 'agent-runtimes', 'keepers', WarmSpool.wakeFileOf({ keeperId, ...place })),
-    JSON.stringify({ turn, keeperId, ...place, taskIds: [task ?? 'task-1'], names: [task ?? 'Run the slow tests'], armedPid: ended }),
+    JSON.stringify({
+      turn,
+      keeperId,
+      ...place,
+      taskIds: [taskId],
+      names: [task ?? 'Run the slow tests'],
+      armedPid: ended,
+      ...(output === undefined ? {} : { outputs: { [taskId]: output } }),
+    }),
   )
 })
 
@@ -277,6 +293,37 @@ describe('a wake an earlier helper of the session left', () => {
           assert.deepStrictEqual(yield* turnsOf(threadId), ['completed', 'completed'], 'one turn reads it')
           const last = (yield* messagesOf(threadId)).at(-1)
           assert.strictEqual(last?.author.id, 'agent:claude-code', 'the agent answered after it')
+        }),
+      )
+    }),
+  )
+
+  live('names the file with the output of its job, whichever turn knew it, and none that is gone', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const output = path.join(dirs.home, 'task-1.output')
+      const gone = path.join(dirs.home, 'lint.output')
+      yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          const [one, two] = [yield* newThread, yield* newThread]
+          yield* present(dirs)
+          yield* fs.writeFileString(output, '12 passed')
+          yield* leaveWake(dirs, { threadId: one, cli: ended, after: 3, groups: [ended] })
+          yield* leaveWake(dirs, { threadId: one, cli: ended, after: 5, groups: [ended], output })
+          yield* recover
+          yield* closed(dirs, one)
+          assert.include(textOf(yield* postedByRuntime(one)), `Its output is in \`${output}\`.`)
+          yield* leaveWake(dirs, { threadId: two, cli: ended, after: 7, groups: [ended], task: 'build', output })
+          yield* leaveWake(dirs, { threadId: two, cli: ended, after: 9, groups: [ended], task: 'lint', output: gone })
+          yield* recover
+          yield* closed(dirs, two)
+          const told = textOf(yield* postedByRuntime(two))
+          assert.include(told, `- "build": \`${output}\``)
+          assert.include(told, '"lint"')
+          assert.notInclude(told, gone)
         }),
       )
     }),

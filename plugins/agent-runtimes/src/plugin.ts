@@ -149,6 +149,8 @@ const PendingWake = Schema.Struct({
   taskIds: Schema.Array(Schema.String),
   /** What those tasks are; absent on a wake left by a build that kept no names. */
   names: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The file each task's output goes to, by task id; absent on a wake left by a build that kept none. */
+  outputs: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   /** The process groups of that CLI and its commands as last seen: whether a job may still run once its keeper is gone. */
   groups: Schema.optionalKey(Schema.Array(Schema.Int)),
   /**
@@ -569,7 +571,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             const run = yield* kernel.invoke(runsGet, { runId: BackgroundRuns.runIdOf(other) }).pipe(Effect.option)
             if (Option.exists(run, each => each.state === 'cancelled')) return []
 
-            return [{ cli: other.cli, taskIds: other.taskIds, names: other.names, ended: state === 'gone' }]
+            return [{ cli: other.cli, taskIds: other.taskIds, names: other.names, outputs: other.outputs, ended: state === 'gone' }]
           }),
         )
 
@@ -725,7 +727,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               tasks: wake.taskIds.length,
               state,
             })
-            if (state !== 'reported') yield* tellLost(wake, { cli: wake.cli, taskIds: wake.taskIds, names: wake.names, ended: state === 'gone' })
+            if (state !== 'reported')
+              yield* tellLost(wake, { cli: wake.cli, taskIds: wake.taskIds, names: wake.names, outputs: wake.outputs, ended: state === 'gone' })
 
             return true
           }).pipe(Effect.catch(error => Effect.as(followFailed(Cause.fail(error)), false)))
@@ -1216,7 +1219,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         queueAdd: agentQueueAdd,
         onBackground: wake =>
           watchBackground(
-            { turn: wake.turn, keeperId: wake.keeperId, cli: wake.cli, after: wake.after, taskIds: [...wake.taskIds], names: [...wake.names] },
+            {
+              turn: wake.turn,
+              keeperId: wake.keeperId,
+              cli: wake.cli,
+              after: wake.after,
+              taskIds: [...wake.taskIds],
+              names: [...wake.names],
+              outputs: wake.outputs,
+            },
             wake.runId,
           ),
         warmSessions:

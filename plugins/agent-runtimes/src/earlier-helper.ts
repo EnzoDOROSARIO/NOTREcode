@@ -23,6 +23,8 @@ export interface LostJobs {
   readonly cli?: number | undefined
   readonly taskIds: ReadonlyArray<string>
   readonly names?: ReadonlyArray<string> | undefined
+  /** The file each job's output goes to, by its id, where the CLI said it. */
+  readonly outputs?: Readonly<Record<string, string>> | undefined
   /** Whether they have ended. False when they may still run: the wait for them is over. */
   readonly ended: boolean
 }
@@ -31,6 +33,17 @@ interface LostJob {
   readonly key: string
   readonly name: string
   readonly ended: boolean
+  /** The file with its output, while it is there. */
+  readonly output?: string | undefined
+}
+
+/** Where to read each job's output, for the ones whose file is known. */
+const outputsOf = (jobs: ReadonlyArray<LostJob>) => {
+  const known = jobs.flatMap(({ name, output }) => (output === undefined ? [] : [{ name, output }]))
+  if (jobs.length === 1) return known.map(({ output }) => ` Its output is in \`${output}\`.`).join('')
+  if (known.length === 0) return ''
+
+  return ` Their output:\n${known.map(({ name, output }) => `- ${name === '' ? 'the one without a name' : `"${name}"`}: \`${output}\``).join('\n')}`
 }
 
 /** What the agent reads: one sentence for one job, a list for several. */
@@ -38,6 +51,7 @@ const wordsOf = (jobs: ReadonlyArray<LostJob>, ended: boolean) => {
   const [first, ...more] = jobs.filter(job => job.ended === ended)
   if (first === undefined) return []
   const one = more.length === 0
+  const outputs = outputsOf([first, ...more])
   const subject = one
     ? first.name === ''
       ? 'A background job'
@@ -45,11 +59,11 @@ const wordsOf = (jobs: ReadonlyArray<LostJob>, ended: boolean) => {
     : `${String(more.length + 1)} background jobs (${[first, ...more].map(job => (job.name === '' ? 'one without a name' : `"${job.name}"`)).join(', ')})`
   if (ended)
     return [
-      `${subject} ${one ? 'has' : 'have'} ended, and no report was received: the session that ran ${one ? 'it' : 'them'} closed first. Check ${one ? 'its result, or start it' : 'their results, or start them'} again.`,
+      `${subject} ${one ? 'has' : 'have'} ended, and no report was received: the session that ran ${one ? 'it' : 'them'} closed first. Check ${one ? 'its result, or start it' : 'their results, or start them'} again.${outputs}`,
     ]
 
   return [
-    `${subject} sent no report, and the session that ran ${one ? 'it' : 'them'} has closed. ${one ? 'It' : 'They'} may still be running. Look for ${one ? 'it' : 'them'}, or start ${one ? 'it' : 'them'} again.`,
+    `${subject} sent no report, and the session that ran ${one ? 'it' : 'them'} has closed. ${one ? 'It' : 'They'} may still be running. Look for ${one ? 'it' : 'them'}, or start ${one ? 'it' : 'them'} again.${outputs}`,
   ]
 }
 
@@ -111,6 +125,7 @@ export class EarlierHelper {
     readonly lost: ReadonlyArray<LostJobs>
   }) {
     const kernel = yield* Kernel
+    const fs = yield* FileSystem.FileSystem
     const { threadId: thread, user } = input.turn
     const earlier = yield* kernel.invoke(messagesList, { thread, extension: lostJobsKind, order: 'desc', within: 10_000, limit: 100 })
     const told = new Set(
@@ -123,10 +138,15 @@ export class EarlierHelper {
       ),
     )
     const jobs = new Map<string, LostJob>()
-    for (const { cli, taskIds, names, ended } of input.lost)
+    for (const { cli, taskIds, names, outputs, ended } of input.lost)
       for (const [index, taskId] of taskIds.entries()) {
         const key = `${input.keeperId}:${String(cli ?? 'unnamed')}:${taskId}`
-        if (!told.has(key) && !jobs.has(key)) jobs.set(key, { key, name: names?.[index]?.replaceAll(/\s+/gu, ' ').trim() ?? '', ended })
+        const known = jobs.get(key)
+        // Two turns may each have left a wake for one job, and only the later one know its file.
+        if (told.has(key) || known?.output !== undefined) continue
+        const file = outputs?.[taskId]
+        const output = file !== undefined && (yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false))) ? file : undefined
+        jobs.set(key, { ...(known ?? { key, name: names?.[index]?.replaceAll(/\s+/gu, ' ').trim() ?? '', ended }), output })
       }
     const untold = [...jobs.values()]
     const [first] = untold

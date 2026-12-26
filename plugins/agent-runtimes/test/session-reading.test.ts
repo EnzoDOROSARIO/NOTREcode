@@ -57,7 +57,9 @@ const readWhole = (spool: Spooled, uuids: ReadonlyArray<string>, through: number
   return {
     tasks: prior.flatMap(line => {
       const decoded = Option.getOrUndefined(SessionLines.decode(line.text))
-      return decoded?.type === 'system' && (decoded.task_id !== undefined || decoded.tasks !== undefined) ? [{ seq: line.seq, line: decoded }] : []
+      if (decoded === undefined) return []
+      const ofTasks = decoded.type === 'system' && (decoded.task_id !== undefined || decoded.tasks !== undefined)
+      return ofTasks || SessionLines.outputsNamed(decoded).length > 0 ? [{ seq: line.seq, line: decoded }] : []
     }),
     own,
     taken: new Set(own.flatMap(line => SessionLines.uuidsNamed(line.text))),

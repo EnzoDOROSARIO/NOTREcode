@@ -34,6 +34,7 @@
 //                         turn of the CLI's own (incident 2026-12-12-warm-unposted); one containing POLLS too starts the
 //                         task from a shell loop that only waits
 // FAKE_WARM_TASK_NAME=<text> what that task's `task_started` describes it as; `background task` when unset
+// FAKE_WARM_TASK_OUTPUT=<file> the call that started the task is answered, as claude does, with the file its output goes to
 // FAKE_WARM_REPORT_GATE=<file> holds the report's own output lines (assistant text and result) after its
 //                         `task_notification` until this file exists, so a wake turn can be caught waiting for them
 // FAKE_WARM_WORK_GATE=<file> holds the CLI's own turn (the report's) after its `init` until this file exists: a tool that
@@ -174,6 +175,10 @@ const next = async () => {
       description: process.env.FAKE_WARM_TASK_NAME ?? 'background task',
     })
     backgroundTasks.add(task)
+    if (process.env.FAKE_WARM_TASK_OUTPUT !== undefined) {
+      const content = `Command running in background with ID: ${task}. Output is being written to: ${process.env.FAKE_WARM_TASK_OUTPUT}. You will be notified when it completes.`
+      write({ type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu-${task}`, content, is_error: false }] } })
+    }
   }
   if (tasks.length > 0) write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })
   if (text.includes('TOOL') && resumed < 0 && toolFile !== undefined) {
