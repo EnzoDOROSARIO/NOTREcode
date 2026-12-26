@@ -37,7 +37,7 @@ export const defaultMaxDepth = 3
 type FireMode = 'live' | 'test' | 'dryRun'
 
 /** The automation participant a trigger acts as: its own identity, on behalf of whoever created it. */
-const triggerParticipant = (trigger: Trigger): Participant => ({
+export const triggerParticipant = (trigger: Trigger): Participant => ({
   id: `trigger:${trigger.id}`,
   kind: 'automation',
   onBehalfOf: trigger.creator ?? { id: trigger.createdBy, kind: trigger.createdBy.startsWith('agent:') ? 'agent' : 'human' },

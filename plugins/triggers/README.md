@@ -69,6 +69,10 @@ check run's `conclusion`.
 ref another machine pushed fires once a `jj git fetch` or `git fetch` brought it in. A revset that names no revision, or
 several, fails with that reason and is observed again next interval.
 
+Every source watches as its automation, on behalf of whoever created it, the way the action runs. A `poll` on an
+`operation` takes only a read that is not kept for a person: anything else is refused when the trigger is saved, and
+again before each look, where the refusal stands in `triggers.history`.
+
 `guard` runs `guards.eval` (plan 32 G5) and fires when the guard flips between `met` and `unmet`, once `stable` reads in
 a row agree. An `unknown` read never fires and breaks the streak, so one failed or stray read cannot fire. The first
 settled status is a baseline that only moves the cursor: the trigger fires on a change it saw, not on the state it was

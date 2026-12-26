@@ -38,6 +38,12 @@ interface SourceDescription {
   readonly operations?: ReadonlyArray<string>
 }
 
+/** Why a source would not watch what its config names, and what to do instead. */
+export interface SourceRefusal {
+  readonly message: string
+  readonly hint: string
+}
+
 interface SourceDefinition<C> {
   readonly type: string
   readonly description: string
@@ -51,6 +57,8 @@ interface SourceDefinition<C> {
   readonly describe: (config: C) => SourceDescription
   /** A problem the Schema cannot express (exactly one of two fields, a bad regular expression), as a message. */
   readonly validate?: (config: C) => string | null
+  /** What only this installation can say (what kind of operation the config names): asked when the trigger is saved. */
+  readonly refusal?: (config: C) => Effect.Effect<SourceRefusal | null, never, Kernel>
   readonly events: (config: C, context: SourceContext) => Stream.Stream<SourceEvent, SourceFailed, Kernel>
 }
 
@@ -107,6 +115,9 @@ export const triggerSource = <C>(definition: SourceDefinition<C>): ReadonlyArray
               message: `invalid ${definition.type} source config: ${problem}`,
               hint: `Fix source.config; triggers.sources lists what ${definition.type} accepts.`,
             })
+
+          const refused = definition.refusal === undefined ? null : yield* definition.refusal(config)
+          if (refused !== null) return yield* new InvalidTrigger(refused)
 
           const described = definition.describe(config)
           return {

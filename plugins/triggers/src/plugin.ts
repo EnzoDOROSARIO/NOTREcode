@@ -1,6 +1,6 @@
 import { Clauses } from '@notrecode/kernel/clause'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { raiseNotice } from '@notrecode/kernel/notices'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -59,7 +59,7 @@ import {
 import { triggerExposures } from './exposures.ts'
 import { triggerActivity } from './activity.ts'
 import { catalogEntries as catalogRows } from './exposures.ts'
-import { defaultMaxDepth, makePipeline } from './pipeline.ts'
+import { defaultMaxDepth, makePipeline, triggerParticipant } from './pipeline.ts'
 import { SourceEnd, triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
 import { eventSource, pluginSource, processSource, runSource, threadSource } from './sources/kernel.ts'
@@ -792,6 +792,9 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                 quietMillis,
               })
               .pipe(
+                // It watches as the automation, like its action runs: never with the rights of the server that holds it open.
+                Stream.provideService(CurrentInvocation, { participant: triggerParticipant(trigger), scope: {}, correlationId: `trigger:${trigger.id}` }),
+                Stream.provideService(CallerOwner, false),
                 Stream.runForEach(event =>
                   Effect.suspend(() => {
                     emitted = true

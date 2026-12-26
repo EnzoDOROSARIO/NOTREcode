@@ -5,7 +5,7 @@ import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SourceFailed, type SourceEvent } from '../contracts.ts'
 import { Durations } from '../duration.ts'
-import { SourceEnd, type SourceContext, triggerSource } from '../source.ts'
+import { SourceEnd, type SourceContext, type SourceRefusal, triggerSource } from '../source.ts'
 import { type Json, Template } from '../template.ts'
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
@@ -47,7 +47,8 @@ const numberOf = (value: Json | undefined): number | undefined => (typeof value 
 
 /**
  * Observes `observe` every `every` milliseconds and emits when the observed value changes. The first observation only
- * records the value, unless `fireOnStart`; a failed observation is skipped (logged) and retried next round. A trigger that
+ * records the value, unless `fireOnStart`; a failed observation is skipped (logged) and retried next round, and a
+ * `SourceFailed` stops the source, which its history tells. A trigger that
  * waits for one event ends when nothing can bring it: `over` says so, or every look failed for the quiet limit, or, with
  * `stale`, the value did not move for as long. A standing watch never ends.
  */
@@ -59,7 +60,7 @@ const changes = (options: {
   /** Ends a one-time wait whose value stays the same: for a command, which cannot say it is finished. */
   readonly stale?: boolean
   readonly fireOnStart: boolean
-  readonly observe: Effect.Effect<Json, string, Kernel>
+  readonly observe: Effect.Effect<Json, string | SourceFailed, Kernel>
   readonly toEvents: (current: Json, previous: Json | null) => ReadonlyArray<SourceEvent>
   readonly label: string
 }) => {
@@ -69,12 +70,13 @@ const changes = (options: {
   const start: Look = { previous: saved['last'] ?? null, movedAt: numberOf(saved['at']) ?? context.createdAt, seenAt: undefined, first: true }
   const end = (why: string) => [[SourceEnd.event(why)], Option.none<Look>()] as const
 
-  return Stream.paginate(start, (state): Effect.Effect<readonly [ReadonlyArray<SourceEvent>, Option.Option<Look>], never, Kernel> =>
+  return Stream.paginate(start, (state): Effect.Effect<readonly [ReadonlyArray<SourceEvent>, Option.Option<Look>], SourceFailed, Kernel> =>
     Effect.gen(function* () {
       if (!state.first) yield* Effect.sleep(Duration.millis(options.everyMs))
       const now = yield* Clock.currentTimeMillis
       const observed = yield* Effect.result(options.observe)
       if (observed._tag === 'Failure') {
+        if (typeof observed.failure !== 'string') return yield* observed.failure
         yield* Effect.logWarning(`${options.label}: ${observed.failure}; it is observed again in ${Durations.describe(options.everyMs)}`)
         // Counted from this start: what failed while nothing ran was never looked at.
         const seenAt = state.seenAt ?? now
@@ -106,7 +108,7 @@ const changes = (options: {
 const PollConfig = Schema.Struct({
   every: Schema.optionalKey(Schema.String).annotate({ description: 'Interval, default 1m.' }),
   command: Schema.optionalKey(Schema.String).annotate({ description: 'A shell command; its stdout (JSON when it parses) is the observed value.' }),
-  operation: Schema.optionalKey(Schema.String).annotate({ description: 'Or an operation id whose output is the observed value.' }),
+  operation: Schema.optionalKey(Schema.String).annotate({ description: 'Or the id of an operation that only reads; its output is the observed value.' }),
   input: Schema.optionalKey(Schema.Json),
   cwd: Schema.optionalKey(Schema.String),
   select: Schema.optionalKey(Schema.String).annotate({ description: 'A dotted path into the JSON value; only that part counts as a change.' }),
@@ -209,6 +211,30 @@ const prEvents = (current: Json, previous: Json | null): ReadonlyArray<{ readonl
 const failed = (type: string, hint: string) => (cause: unknown) =>
   new SourceFailed({ type, message: cause instanceof Error ? cause.message : String(cause), hint })
 
+/**
+ * Why a poll may not call `operation`, or null. Asked when the trigger is saved and again before each look, because a
+ * plugin's next version may change what an operation is. One this process does not know is not refused: a narrowed
+ * command boot loads few plugins, and a look at an operation nobody provides fails and is tried again.
+ */
+const pollRefusal = Effect.fn('poll operation check')(function* (operation: string) {
+  const kernel = yield* Kernel
+  const found = yield* Effect.option(kernel.operation(operation))
+  if (Option.isNone(found)) return null
+  const { approval, kind, ownerOnly, personOnly } = found.value
+  if (kind !== 'query')
+    return {
+      message: `${operation} is not a read, and a poll only reads`,
+      hint: `Poll an operation \`notre ops list\` shows as a query, or run ${operation} as the action of a timer or cron automation.`,
+    } satisfies SourceRefusal
+  if (personOnly !== undefined || ownerOnly === true || approval === true)
+    return {
+      message: `${operation} is for only a person to call, and a poll calls it as an automation`,
+      hint: 'Poll another operation `notre ops list` shows as a query.',
+    } satisfies SourceRefusal
+
+  return null
+})
+
 /** Sources that run commands: `poll` (a command or operation, fire on change), `script` (stdout lines), `github.pr` (gh) and `vcs.ref` (jj or git). */
 export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) => [
   ...triggerSource({
@@ -221,19 +247,21 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
       if (config.every !== undefined && Durations.parse(config.every) === undefined) return `every: cannot read "${config.every}" as a duration`
       return null
     },
+    refusal: config => (config.operation === undefined ? Effect.succeed(null) : pollRefusal(config.operation)),
     describe: config => ({
       summary: `poll ${config.command ?? config.operation ?? ''}${config.select === undefined ? '' : ` .${config.select}`} every ${Durations.describe(Durations.parse(config.every ?? '1m') ?? 60_000)}`,
     }),
     events: (config, context) => {
       const select = (value: Json): Json => (config.select === undefined ? value : (Template.readPath(value, config.select) ?? null))
       const timeoutMs = (config.timeoutSeconds ?? 60) * 1000
-      const observe: Effect.Effect<Json, string, Kernel> =
-        config.operation !== undefined
+      const { operation } = config
+      const observe: Effect.Effect<Json, string | SourceFailed, Kernel> =
+        operation !== undefined
           ? Effect.gen(function* () {
+              const refused = yield* pollRefusal(operation)
+              if (refused !== null) return yield* new SourceFailed({ type: 'poll', ...refused })
               const kernel = yield* Kernel
-              const output = yield* kernel
-                .invokeEncoded(config.operation ?? '', config.input ?? {})
-                .pipe(Effect.mapError(error => `${config.operation}: ${error._tag}`))
+              const output = yield* kernel.invokeEncoded(operation, config.input ?? {}).pipe(Effect.mapError(error => `${operation}: ${error._tag}`))
 
               return select(yield* Effect.mapError(toJson(output), error => error.message))
             })
