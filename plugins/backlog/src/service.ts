@@ -49,9 +49,6 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { callerDecides } from '@notrecode/runtime-contracts/person-only'
 import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
-const nonHumanKinds: ReadonlySet<string> = new Set(['agent', 'automation', 'bot', 'webhook', 'worker', 'service'])
-const isPerson = (principal: Principal) => !nonHumanKinds.has(principal.kind)
-
 const backlogService: Principal = { id: 'service:backlog', kind: 'service' }
 
 /** Who created an imported item: the other app's backlog, as a service, never a made-up person. */
@@ -973,9 +970,17 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
           })
         const holder = input.holder ?? actor
         const next = yield* claimFor(item, holder, input.leaseMinutes, now)
-        return yield* commit(next, { actor, kind: 'claimed', text: `claimed by ${holder.id}` })
+        const renews = item.claim !== null && item.claim.until > now
+        return yield* commit(next, { actor, kind: renews ? 'renewed' : 'claimed', text: `${renews ? 'renewed' : 'claimed'} by ${holder.id}` })
       }),
     )
+
+  /** Whether the caller took the claim the item has now: whoever starts an item takes it for the agent that works on it. */
+  const tookClaim = (item: Item, actor: Principal) =>
+    Effect.map(store.activity(item.id), activity => {
+      const taken = activity.findLast(entry => entry.kind === 'claimed')?.actor
+      return taken !== undefined && taken.id === actor.id && taken.kind === actor.kind
+    })
 
   const release = (input: { readonly id: string }) =>
     serialized(
@@ -984,12 +989,13 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         const now = yield* Clock.currentTimeMillis
         const item = yield* load(input.id)
         if (item.claim === null) return item
-        if (item.claim.holder.id !== actor.id && !isPerson(actor) && item.claim.until > now)
+        const may = item.claim.until <= now || item.claim.holder.id === actor.id || (yield* callerDecides) || (yield* tookClaim(item, actor))
+        if (!may)
           return yield* new ClaimConflict({
             id: item.id,
             holder: item.claim.holder,
             until: item.claim.until,
-            hint: 'only the holder or a person can release a claim',
+            hint: 'only its holder, who took it, or a person can release a claim: ask the person with a question, or pick other work (backlog.list ready: true)',
           })
         return yield* commit({ ...item, claim: null }, { actor, kind: 'released', text: `released (held by ${item.claim.holder.id})` })
       }),

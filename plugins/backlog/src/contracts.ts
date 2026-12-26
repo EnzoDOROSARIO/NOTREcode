@@ -137,6 +137,8 @@ export const ActivityKind = Schema.Literals([
   'updated',
   'moved',
   'claimed',
+  /** The same holder's lease, made longer: it says nothing about who took the claim. */
+  'renewed',
   'released',
   'started',
   'review',
@@ -528,7 +530,7 @@ export const backlogRelease = defineOperation({
   id: 'backlog.release',
   kind: 'mutation',
   exposure: ['default'],
-  description: `Give up a claim. ${userAsked} Only the holder or a person can release it.`,
+  description: `Give up a claim. ${userAsked} Only its holder, who took it (a start is held by the agent it runs) or a person can release it.`,
   input: Schema.Struct({ id: Schema.String }),
   output: Item,
   error: Schema.Union([ClaimConflict, ...WriteError.members]),

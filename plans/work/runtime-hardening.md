@@ -391,6 +391,7 @@ every line is applied again as before, each message still posted once.
 ## Names on a paired machine (2026-12-26, mail 18a245fc)
 
 - [ ] "Mark all as read" on a paired machine names who pressed it, like a message does. Recorded only, by the orchestrator's decision; starts with the next change to the list of paired threads ^mrkpd4rd
+- [ ] A backlog claim records the thread it was taken from, not only the client's name, so two threads of one client are told apart when a claim is given up. Recorded only, by the orchestrator's decision: too rare today to be worth the change; starts when several threads start backlog items themselves ^bkcmthrd
 
 ## A guest's message starts its own turn: not checked yet (2026-12-26, mail 35871627)
 
