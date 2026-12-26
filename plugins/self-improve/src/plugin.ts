@@ -355,6 +355,8 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
       const recentAuthors = new Map<string, string>()
       const observeMessage = (message: Message) =>
         Effect.gen(function* () {
+          // Mails and wakes come from an automation: one between an agent's answer and the person's reply changes neither.
+          if (message.author.kind !== 'human' && message.author.kind !== 'agent') return
           const previous = recentAuthors.get(message.thread)
           recentAuthors.delete(message.thread)
           recentAuthors.set(message.thread, message.author.kind)
