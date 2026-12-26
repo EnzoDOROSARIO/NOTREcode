@@ -48,6 +48,24 @@ it.effect("an operation's first fingerprint needs no later task once the compile
   }),
 )
 
+it.effect('a server that meets a page from before protocol 5 and one from after it builds each contract once', () =>
+  Effect.gen(function* () {
+    const defined = defineOperation({ id: 'example.once', kind: 'query', input: Example, output: Schema.String })
+    let builds = 0
+    const counted = Object.defineProperty({ ...defined }, 'input', {
+      get: () => {
+        builds += 1
+        return defined.input
+      },
+    })
+    const older = yield* ContractFingerprint.of(counted, supportedProtocol.max - 1)
+    const newer = yield* ContractFingerprint.of(counted, supportedProtocol.max)
+    assert.strictEqual(builds, 1)
+    assert.strictEqual(older, yield* ContractFingerprint.of(defined, supportedProtocol.max - 1))
+    assert.strictEqual(newer, yield* ContractFingerprint.of(defined, supportedProtocol.max))
+  }),
+)
+
 const Tag = Schema.NonEmptyString.annotate({ identifier: 'Tag' })
 const Level = Schema.Literals(['low', 'high'])
 

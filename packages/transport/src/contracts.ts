@@ -124,19 +124,23 @@ const fingerprintAt = (contract: OperationContract, version: number): Effect.Eff
   return Effect.map(compiler, documents => hashOf(documents, parts))
 }
 
-/** Fingerprints are pure in the definition object, so each one is computed once per process. */
-const fingerprints = { plain: new WeakMap<AnyOperation, string>(), withHelp: new WeakMap<AnyOperation, string>() }
+/**
+ * Fingerprints are pure in the definition object, so each one is computed once per process. Both come from one build of
+ * the contract, the slow part: after an upgrade a server meets open pages of both kinds, and each would wait for its own.
+ */
+const fingerprints = new WeakMap<AnyOperation, { readonly plain: string; readonly withHelp: string }>()
 
 /** What a connection of protocol `version` calls the fingerprint of a contract. */
 export class ContractFingerprint {
   /** One operation's; cached per definition. */
   static readonly of = (operation: AnyOperation, version: number): Effect.Effect<string> => {
-    const known = version >= plainFingerprintVersion ? fingerprints.plain : fingerprints.withHelp
-    const cached = known.get(operation)
-    if (cached !== undefined) return Effect.succeed(cached)
+    const spoken = version >= plainFingerprintVersion ? 'plain' : 'withHelp'
+    const cached = fingerprints.get(operation)
+    if (cached !== undefined) return Effect.succeed(cached[spoken])
     return contractOf(operation).pipe(
-      Effect.flatMap(contract => fingerprintAt(contract, version)),
-      Effect.tap(fingerprint => Effect.sync(() => known.set(operation, fingerprint))),
+      Effect.flatMap(contract => Effect.map(fingerprintAt(contract, plainFingerprintVersion - 1), withHelp => ({ plain: contract.fingerprint, withHelp }))),
+      Effect.tap(both => Effect.sync(() => fingerprints.set(operation, both))),
+      Effect.map(both => both[spoken]),
     )
   }
 
