@@ -23,6 +23,7 @@ import {
 } from '@notrecode/threads/follow-contracts'
 import { type ThreadFacts, threadsFacts } from '../facts-contracts.ts'
 import { ThreadTitles } from '../titles.ts'
+import { ModelChanges } from '../model-changes.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { changeEvents, changeSignals } from '@notrecode/web-plugin/change-signals'
@@ -112,6 +113,9 @@ import { onServerMachine } from '@notrecode/web-plugin/viewer'
 
 /** The setting a thread's model route lives in (the models picker writes it with `models.route.set`). */
 const routeSetting = 'agent-loop.modelRoute'
+
+/** What the thread's next turn runs on, read by id: the models plugin owns it, and the shell takes no contract from it. */
+const routeOperation = 'models.route.get'
 
 /** The setting a thread's agent profile lives in (`agents.ofThread` reads it; `''` runs the installation's default one). */
 const roleSetting = 'agent-loop.agent'
@@ -252,6 +256,10 @@ const RoutePick = Schema.Struct({
 
 /** The pick in a seat item's `picker.applied`, or none when it carries another shape. */
 export const decodeRoutePick = Schema.decodeUnknownOption(RoutePick)
+
+/** Why the page reads a thread's model route: see `ReceivedModelRoute`. */
+const RouteReadFor = Schema.Literals(['opened', 'moved', 'written'])
+type RouteReadFor = typeof RouteReadFor.Type
 
 const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
 
@@ -531,6 +539,8 @@ export const ThreadViewModel = Schema.Struct({
   agent: Schema.Struct({ id: Schema.String, model: Schema.String }),
   /** The agent was picked on this page: the last run's agent and model no longer replace it. */
   agentPicked: Schema.Boolean,
+  /** A person picked the route in this box and no route written on the thread has replaced it: only such a one may. */
+  routePicked: Schema.Boolean,
   route: Schema.NullOr(ThreadModelRoute),
   accountName: Schema.String,
   /** The reasoning effort picked for this thread's turns (a `ReasoningEffort`); `''` sends none and the provider decides. */
@@ -653,6 +663,8 @@ export const ThreadViewModel = Schema.Struct({
    * then the cursor of the last event read, so a tab back on screen resumes there and draws nothing twice.
    */
   agentFrom: Schema.NullOr(Schema.Union([Schema.Literal('run'), Schema.Int])),
+  /** How often this page saw the thread record another model: its route is read again each time. */
+  modelMoves: Schema.Number,
   /**
    * Image thumbnails by uri: sent attachments (`artifact:`) and the images messages name once read (a workspace path or
    * an artifact); `''` while loading or when unavailable.
@@ -1109,8 +1121,11 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
    * still queued, running or parked on a person, so the thread is working (Stop, the working line) until it settles.
    */
   ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean, agent: Schema.String, model: Schema.String },
-  /** `changed`: read again because the route was written (`page.models.effort`, the CLI), so it wins over a pick here. */
-  ReceivedModelRoute: { thread: Schema.String, route: ThreadModelRoute, accountName: Schema.String, runtime: Schema.String, changed: Schema.Boolean },
+  /**
+   * `why` it was read: the thread `opened`; it `moved` to another model by itself, which never replaces a pick made here;
+   * or its own route was `written` (`page.models.effort`, the CLI, another tab), which wins over a pick here.
+   */
+  ReceivedModelRoute: { thread: Schema.String, route: ThreadModelRoute, accountName: Schema.String, runtime: Schema.String, why: RouteReadFor },
   /**
    * The composer's model seat kept a pick for this thread (`picker.applied`): an existing thread's route is written first
    * (`models.route.set`) and a new one takes it with its first message, so the panel — not the shell — shows it.
@@ -3888,15 +3903,21 @@ const sameThread = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage>):
   return newestIn(page) >= newestSeq(model) && page.every(item => (drawn.get(item.seq) ?? item.id) === item.id)
 }
 
-const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadViewStep => {
+const receivedMessages = (before: ThreadViewModel, event: MessagesEvent): ThreadViewStep => {
+  // A thread that names no model goes on with the one it last answered on, so one it records moves what the box names.
+  const moved = event._tag === 'Delta' && ModelChanges.changeOf(event.message) !== undefined
+  return joinedMessages(moved ? { ...before, modelMoves: before.modelMoves + 1 } : before, event)
+}
+
+const joinedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadViewStep => {
   const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
   const queued = personLanded(model, arrived) ? model.queued + 1 : model.queued
   if (model.stale) {
     // What the new log holds is unknown until its newest page arrives: a message alone would join rows that may be gone.
     if (event._tag === 'Delta') return only({ ...model, queued })
     // The server restarted: the thread is the same one, so a reader further up keeps the rows they are reading.
-    if (!model.following && sameThread(model, event.messages)) return receivedMessages({ ...model, stale: false }, event)
-    const read = receivedMessages(
+    if (!model.following && sameThread(model, event.messages)) return joinedMessages({ ...model, stale: false }, event)
+    const read = joinedMessages(
       { ...model, stale: false, messages: [], kept: noneKept, earlier: null, later: null, latest: 0, latestDrawn: 0, trimmed: true },
       event,
     )
@@ -3923,7 +3944,7 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
   const reaches = pageStart === undefined || pageStart === null || model.messages.some(item => item.seq >= pageStart - 1)
   // The page starts past the rows of a reader further up: theirs stay, and the messages in between are read when they come
   // back down (`later`). Only a reader at the newest message is shown the new page.
-  if (!reaches && !model.following && model.messages.length > 0) return receivedMessages({ ...model, later: newestSeq(model), trimmed: true }, event)
+  if (!reaches && !model.following && model.messages.length > 0) return joinedMessages({ ...model, later: newestSeq(model), trimmed: true }, event)
   const kept = reaches ? model.messages : model.messages.filter(item => item.seq >= pageStart)
   // A resumed watch (a redialed socket) pages from its cursor, so its `earlier` says nothing of the pages before the
   // cached rows: while those rows stay the oldest loaded, the page before them is still theirs to read.
@@ -5088,12 +5109,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         agent: model.agent.id === '' ? { id: message.agentId, model: message.model } : model.agent,
       }),
     ReceivedModelRoute: (message): ThreadViewStep =>
-      message.thread !== model.threadId || (model.agentPicked && !message.changed)
+      message.thread !== model.threadId || (model.agentPicked && message.why === 'opened') || (model.routePicked && message.why !== 'written')
         ? only(model)
         : only({
             ...model,
             agent: { id: message.runtime || model.agent.id, model: message.route.model },
             agentPicked: true,
+            routePicked: false,
             route: message.route,
             accountName: message.accountName,
             effort: message.route.effort ?? '',
@@ -5107,6 +5129,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           ...model,
           agent: { id: message.agent, model: message.model },
           agentPicked: true,
+          routePicked: true,
           route: pickedRoute({ model: message.model, account: message.account, effort: message.effort }),
           accountName: message.accountName,
           effort,
@@ -5573,13 +5596,18 @@ const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, 
 
 const routeNamesWithin = '10 seconds'
 
-const readModelRoute = (thread: string, changed: boolean): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+const readModelRoute = (thread: string, why: RouteReadFor): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   thread === ''
     ? Stream.empty
     : Stream.unwrap(
         KernelClient.use(client =>
           Effect.gen(function* () {
-            const found = yield* pageSettings.of().thread({ thread, key: routeSetting })
+            const saved = pageSettings.of().thread({ thread, key: routeSetting })
+            // The server decides what the next turn runs on (its own pick, its agent's, the one it last ran on, else "Use for
+            // new threads"). A paired server's thread, or a server without the models plugin, answers the setting alone.
+            const found = yield* ThreadRow.hostOf(thread) === ''
+              ? client.invokeById(routeOperation, { target: { _tag: 'Thread', thread } }, { readOnly: true }).pipe(Effect.catch(() => saved))
+              : saved
             const decoded = Schema.decodeUnknownOption(ThreadModelRoute)(found)
             if (Option.isNone(decoded)) return Stream.empty
             const route = decoded.value
@@ -5611,18 +5639,34 @@ const readModelRoute = (thread: string, changed: boolean): Stream.Stream<ThreadV
             // The CLI that runs the model; none for a model the native loop runs.
             const runtime = agents.find(agent => agent.external === true)?.id ?? ''
             const accountName = accounts.find(view => view.account.id === route.account)?.account.displayName ?? route.account ?? ''
-            return Stream.make(ThreadViewMessage.ReceivedModelRoute({ thread, route, accountName, runtime, changed }))
+            return Stream.make(ThreadViewMessage.ReceivedModelRoute({ thread, route, accountName, runtime, why }))
           }),
         ).pipe(Effect.orElseSucceed(() => Stream.empty)),
       )
 
-/** The thread's route, then again each time a route is written anywhere (`page.models.effort`, the CLI, another tab). */
-const followModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+/**
+ * The thread's route, then again each time a route is written anywhere (`page.models.effort`, the CLI, another tab). One
+ * written elsewhere (another thread, "Use for new threads") may move a thread that keeps none, and is no route of its own.
+ * `moved`: the thread recorded that it runs on another model since the page opened it.
+ */
+const followModelRoute = (thread: string, moved: boolean): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   thread === ''
     ? Stream.empty
     : Stream.concat(
-        readModelRoute(thread, false),
-        changeSignals({ settings: key => key === routeSetting }).pipe(Stream.switchMap(() => readModelRoute(thread, true))),
+        readModelRoute(thread, moved ? 'moved' : 'opened'),
+        changeSignals({ settings: key => key === routeSetting }).pipe(
+          Stream.switchMap(() =>
+            Stream.unwrap(
+              pageSettings
+                .of()
+                .threadSets({ thread, key: routeSetting })
+                .pipe(
+                  Effect.orElseSucceed(() => false),
+                  Effect.map(own => readModelRoute(thread, own ? 'written' : 'moved')),
+                ),
+            ),
+          ),
+        ),
       )
 
 /**
@@ -5872,7 +5916,9 @@ const subscriptions = <M>(
                 ),
               ]),
           Subscription.make(`${prefix}lastRun`, [model.threadId, model.opened], ([threadId]) => readLastRun(threadId).pipe(Stream.map(wrap))),
-          Subscription.make(`${prefix}modelRoute`, model.threadId, threadId => followModelRoute(threadId).pipe(Stream.map(wrap))),
+          Subscription.make(`${prefix}modelRoute`, [model.threadId, model.modelMoves], ([threadId, moves]) =>
+            followModelRoute(threadId, moves > 0).pipe(Stream.map(wrap)),
+          ),
           ...(model.replay
             ? []
             : [
@@ -5965,6 +6011,7 @@ const emptyModel: ThreadViewModel = {
   me: '',
   agent: { id: '', model: '' },
   agentPicked: false,
+  routePicked: false,
   route: null,
   accountName: '',
   effort: '',
@@ -6009,6 +6056,7 @@ const emptyModel: ThreadViewModel = {
   drafted: {},
   setup: null,
   agentFrom: null,
+  modelMoves: 0,
   near: [],
   ahead: [],
   aheadDone: [],
@@ -6306,7 +6354,7 @@ export const Recording = {
     { operation: messagesWatch.id, stream: model.threadId === '' ? Stream.empty : watchMessages(model.threadId, model.opened, model.replay, model.since) },
     { operation: agentEventsOperation, stream: model.threadId === '' ? Stream.empty : watchAgent(model.threadId, model.replay) },
     { operation: runsList.id, stream: model.threadId === '' ? Stream.empty : readLastRun(model.threadId) },
-    { operation: 'config.get', stream: readModelRoute(model.threadId, false) },
+    { operation: routeOperation, stream: readModelRoute(model.threadId, 'opened') },
   ],
   /** What the timeline draws at one waypoint: the replay page shows one per recorded input. */
   timeline: (model: ThreadViewModel): TimelineFacts => timelineFactsOf(model),

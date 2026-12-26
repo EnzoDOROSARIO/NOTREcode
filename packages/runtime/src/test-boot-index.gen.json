@@ -2014,7 +2014,7 @@
     "models.providers": ["policies","relay","tracing"],
     "models.readiness": ["policies","relay","tracing"],
     "models.recommend": ["ai-accounts","policies","relay","tracing"],
-    "models.route.get": ["policies","relay","tracing"],
+    "models.route.get": ["agent-loop","policies","relay","tracing"],
     "models.route.set": ["mcp","policies","relay","self-improve","tracing"],
     "models.routes": ["policies","relay","tracing"],
     "models.unserved": ["ai-accounts","policies","tracing"],

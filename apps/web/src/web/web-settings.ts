@@ -100,13 +100,16 @@ export const followWebSettings = (keys: ReadonlyArray<string>): Stream.Stream<Re
 // What a plugin's panel reads of the same settings (`@notrecode/web-plugin/page-settings`): the `web.*` values it follows,
 // and one thread's setting (a thread's model route) as Settings stores it. A plugin may not depend on `config`
 // (`config → plugin-manager → threads` is a cycle), and the panel moves into `plugins/threads` (`4f-panel`).
+const threadSetting = (options: { readonly thread: string; readonly key: string }) =>
+  configContracts.pipe(
+    Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.configGet, { thread: options.thread, key: options.key }))),
+    Effect.map(result => result.settings[0]),
+  )
+
 pageSettings.provide({
   follow: followWebSettings,
-  thread: options =>
-    configContracts.pipe(
-      Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.configGet, { thread: options.thread, key: options.key }))),
-      Effect.map(result => result.settings[0]?.value),
-    ),
+  thread: options => Effect.map(threadSetting(options), setting => setting?.value),
+  threadSets: options => Effect.map(threadSetting(options), setting => setting?.source === 'thread'),
   setThread: options =>
     configContracts.pipe(
       Effect.flatMap(contracts =>

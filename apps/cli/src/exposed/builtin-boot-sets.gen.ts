@@ -422,6 +422,7 @@ export const builtinContributors: Contributors = {
   "models.list.render": ["ai-accounts"],
   "models.payers": ["models"],
   "models.recommend": ["ai-accounts"],
+  "models.route.get": ["agent-loop"],
   "models.route.set": ["mcp","self-improve"],
   "models.unserved": ["ai-accounts"],
   "notifications.audience": ["members"],

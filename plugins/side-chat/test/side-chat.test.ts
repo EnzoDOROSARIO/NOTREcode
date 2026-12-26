@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@notrecode/agent-loop'
 import { instructionsResolve } from '@notrecode/instructions/contracts'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -8,6 +9,7 @@ import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { lockedThreads } from '@notrecode/threads/ancestry'
 import { messagesList, threadsArchive, threadsGet, threadsList, threadsPurge, threadsTree, threadsUnarchive } from '@notrecode/threads/contracts'
+import { runsList } from '@notrecode/runs/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Exit, FileSystem, Option, Path, Schema } from 'effect'
 import { operations, sideChatLinkKind, sideChatNoteExtension, threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../src/index.ts'
@@ -211,6 +213,31 @@ describe('side chat', () => {
             const refused = yield* Effect.flip(kernel.invoke(threadsSideAsk, { thread: parent.id, text: 'where should I look?', wait: true }))
             assert.strictEqual(refused._tag, 'SideChatRefused')
             assert.include(refused.hint, 'model picker')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'a question about a thread with no saved model is answered on the model that thread last answered on',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script, unrouted: true },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* createThread(kernel, 'Started by an agent', dirs.folder)
+            yield* say(kernel, parent.id, 'the parser drops the last line')
+            yield* kernel.invoke(agentRun, { threadId: parent.id, model: 'scripted/other', wait: true })
+            // What a thread an agent started looks like: it answered, and no model is saved on it.
+            const saved = yield* (yield* LiveConfig).resolve({ key: 'agent-loop.modelRoute', threadId: parent.id })
+            assert.notStrictEqual(saved.source, 'thread')
+            const asked = yield* kernel.invoke(threadsSideAsk, { thread: parent.id, text: 'where should I look?', wait: true })
+            assert.strictEqual(asked.state, 'completed')
+            const [run] = yield* kernel.invoke(runsList, { threadId: asked.sideChat.threadId, limit: 1 })
+            assert.strictEqual(run?.agent?.model, 'scripted/other')
           }),
         )
       }),

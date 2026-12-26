@@ -126,6 +126,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         '(when loaded) finalize expose-agent-loop-catalog',
         'agent.events impl live',
         'agent.threadRoute impl native strength=default',
+        '(when loaded) around last-answered',
         'agent.prompt impl native strength=default',
         'agent.writers impl none strength=default',
         'agent.onlyReads impl report strength=default',

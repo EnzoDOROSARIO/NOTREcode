@@ -27,6 +27,7 @@ import { Conversation } from '../history.ts'
 import { publishLostRoute } from '../notification.ts'
 import { AgentPresets } from '../presets.ts'
 import type { ResolvedAgent } from '../settings.ts'
+import { RanRoute } from '../ran-route.ts'
 import { fallbackCovers, harnessMove, routeLoss } from '../route-loss.ts'
 import { ThreadSettings } from '../thread-settings.ts'
 import { hasPending, TurnInput, TurnOutput } from '../turn.ts'
@@ -419,13 +420,12 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     }
     // Naming the default agent when it has no model, preset or harness of its own picks nothing: a caller echoing
     // what agents.list marked default (a composer before any pick) gets the same start as one naming no agent.
-    const ownsNothing = (id: string) => {
-      const entry = settings.agents.find(agent => agent.id === id)
-      return id === settings.defaultAgentId && entry !== undefined && entry.model === undefined && entry.presetId === undefined && entry.harness === undefined
-    }
-    // Nothing names a route or an agent: neither the call nor the thread. Only a person starting the thread from a surface
-    // runs on the installation's start choice ("Use for new threads", else its `defaultModel`), and the thread keeps it;
-    // anyone else is refused (owner, 2026-12-15: no turn starts without a model or an agent profile).
+    const ownsNothing = (id: string) => RanRoute.picksNothing(settings.agents.find(agent => agent.id === id))
+    // Nothing names a route or an agent: neither the call nor the thread. A thread that ran before goes on with the model
+    // it last answered on, whoever starts the turn (ask a41krges); it is read each time, never saved. Else only a person
+    // starting the thread from a surface runs on the installation's start choice ("Use for new threads", else its
+    // `defaultModel`), and the thread keeps it; anyone else is refused (owner, 2026-12-15: no turn starts without a model
+    // or an agent profile).
     const unchosen =
       input.route === undefined &&
       savedRoute === undefined &&
@@ -433,8 +433,10 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
       (named === undefined || ownsNothing(named)) &&
       Option.isNone(overrides.model)
     const person = unchosen ? yield* callerIsPerson : false
-    const startRoute = person ? ((yield* ThreadSettings.startRoute) ?? settings.startRoute) : undefined
-    if (startRoute !== undefined) {
+    const last = unchosen && RanRoute.namesNoModel(settings, overrides) ? yield* RanRoute.of(input.threadId) : undefined
+    if (last?.runtime !== undefined) return yield* handoff({ ...input, agent: last.runtime, route: last.route })
+    const startRoute = last?.route ?? (person ? ((yield* ThreadSettings.startRoute) ?? settings.startRoute) : undefined)
+    if (startRoute !== undefined && last === undefined) {
       // A CLI's model (`codex/gpt-6-sol`) runs on that CLI: its runtime serves the turn on that route.
       const runtime = (yield* kernel.invoke(agentsList, {})).find(agent => agent.external === true && startRoute.model.startsWith(`${agent.id}/`))
       if (runtime !== undefined) {
@@ -510,7 +512,8 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     const route = asked ?? (startRoute !== undefined && model === startRoute.model ? startRoute : undefined)
     // The route the thread keeps when it has none: the call's, or the start choice a person's turn ran on.
     const pickedRoute = input.route ?? (asked === undefined ? route : undefined)
-    const threadChose = savedRoute !== undefined || Option.isSome(overrides.model) || threadAgent !== undefined
+    // The model it last answered on is followed, not kept: saving it would pin a thread that later moves.
+    const threadChose = savedRoute !== undefined || Option.isSome(overrides.model) || threadAgent !== undefined || last !== undefined
     const kept = switched ? explicitRoute : threadChose ? undefined : keptOf({ route: pickedRoute, model: input.model })
     const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
     // The caller's message is posted under the claim, once nothing refuses the turn: a refused run leaves no message.
