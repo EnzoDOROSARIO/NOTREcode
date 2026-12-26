@@ -219,7 +219,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
        */
       const parentMode = (thread: string, ofProjects: ReadonlyMap<string, ApprovalMode>) =>
         Effect.gen(function* () {
-          const { ancestors } = yield* invoke(threadsAncestry, { threadId: thread })
+          const { ancestors, complete } = yield* invoke(threadsAncestry, { threadId: thread })
           let mode: ApprovalMode = 'full-access'
           for (const above of ancestors) {
             const own = yield* threads.of(above.threadId)
@@ -228,7 +228,8 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
             if (mode === 'ask') return mode
           }
 
-          return mode
+          // Nobody can say what the threads past a break in the way up ask, so it asks.
+          return complete ? mode : 'ask'
         }).pipe(
           // A thread nobody recorded has no parents, and neither has any without the threads plugin.
           Effect.catchTag(['ThreadNotFound', 'ResolutionError'], () => Effect.succeed<ApprovalMode>('full-access')),

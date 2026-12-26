@@ -46,6 +46,17 @@ export const threadPurgingMigration: Migration = {
   ),
 }
 
+/**
+ * What a thread hung under, kept when that thread or the one above it is deleted: ids and the project, no words of either.
+ * The page draws no line to a deleted thread, but a rule of the threads above one still finds its way up.
+ */
+export const threadParentsKeptMigration: Migration = {
+  id: '034-thread-parents-kept',
+  run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+    Effect.asVoid(sql`CREATE TABLE thread_parents_kept (thread_id TEXT PRIMARY KEY, parent_thread TEXT, kind TEXT, project TEXT) WITHOUT ROWID`),
+  ),
+}
+
 /** The seqs past `after`, up to and with `upto`. */
 export interface SeqRange {
   readonly after: number

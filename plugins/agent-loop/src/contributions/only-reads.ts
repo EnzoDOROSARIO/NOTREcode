@@ -23,7 +23,7 @@ const reaches = Effect.fnUntraced(function* (threadId: string, other: string) {
     // A thread nobody recorded was started from none, and so was any without the threads plugin.
     Effect.catchIf(
       error => error._tag === 'ThreadNotFound' || error._tag === 'ResolutionError',
-      () => Effect.succeed({ ancestors: [] }),
+      () => Effect.succeed({ ancestors: [], complete: true }),
     ),
   )
   if (!ancestors.some(each => each.threadId === threadId)) return false

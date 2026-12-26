@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { ConfigStore } from '@notrecode/runtime-contracts/services'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
-import { threadsCreate, threadsFork, threadsList } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsCreate, threadsFork, threadsList, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer } from 'effect'
 import { local, type ProfileOptions } from '../src/index.ts'
 import { onlyBuiltins } from '../src/testing.ts'
@@ -98,6 +98,49 @@ describe('a thread started from one that a person sets to only read', () => {
         yield* setTo(made.lead, false)
         for (const thread of [made.child, made.grandchild]) assert.strictEqual(yield* OnlyReads.stateOf(thread, threadsAncestry), 'free')
         assert.strictEqual(yield* OnlyReads.stateOf(made.kept, threadsAncestry), 'held')
+      }).pipe(Effect.provide(booted(dirs)))
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('is held as before once a thread between them, or the one above, is deleted, also after a restart', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const setTo = (thread: string, onlyReads: boolean) =>
+        Effect.flatMap(Effect.service(ConfigStore), store => store.write({ scope: 'thread', thread }, { approvals: { onlyReads } }))
+      const remove = (thread: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(threadsArchive, { thread })
+          assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [thread], confirm: true })).purged, [thread])
+        })
+      const made = yield* Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const startedBy = (thread: string) =>
+          Effect.map(
+            kernel.invoke(threadsCreate, { title: 'sub' }).pipe(withInvocation({ ...agentCaller('agent:default', { correlationId: 'c' }), scope: { thread } })),
+            each => each.id,
+          )
+        const lead = (yield* kernel.invoke(threadsCreate, { title: 'lead' })).id
+        const child = yield* startedBy(lead)
+        const grandchild = yield* startedBy(child)
+        const other = (yield* kernel.invoke(threadsCreate, { title: 'other' })).id
+        const below = yield* startedBy(other)
+        yield* setTo(lead, true)
+        yield* remove(child)
+        assert.strictEqual(yield* OnlyReads.stateOf(grandchild, threadsAncestry), 'held', 'the thread between them is gone')
+        yield* remove(lead)
+        assert.strictEqual(yield* OnlyReads.stateOf(grandchild, threadsAncestry), 'held', 'both are gone')
+        yield* remove(other)
+        assert.strictEqual(yield* OnlyReads.stateOf(below, threadsAncestry), 'free', 'nobody above it only read')
+
+        return { lead, grandchild, below }
+      }).pipe(Effect.provide(booted(dirs)))
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* OnlyReads.stateOf(made.grandchild, threadsAncestry), 'held', 'after the restart')
+        assert.strictEqual(yield* OnlyReads.stateOf(made.below, threadsAncestry), 'free')
+        // The setting of a deleted thread can still be changed, so a person can let the ones below write again.
+        yield* setTo(made.lead, false)
+        assert.strictEqual(yield* OnlyReads.stateOf(made.grandchild, threadsAncestry), 'free')
       }).pipe(Effect.provide(booted(dirs)))
     }).pipe(Effect.provide(platform)),
   )

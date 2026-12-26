@@ -15,10 +15,13 @@ const key = 'approvals.onlyReads'
 /** `unknown`: the thread's settings could not be read. It refuses like `held`: a lock that cannot be checked stays shut. */
 type OnlyReadsState = 'free' | 'held' | 'unknown'
 
-/** The read of the threads one was made from, nearest first. `kind` says how the thread below each of them came from it. */
+/** The read of the threads one was made from, nearest first; not `complete` when the way up breaks off. `kind` says how the thread below each of them came from it. */
 type AncestryRead = OperationDef<
   { readonly threadId: string },
-  { readonly ancestors: ReadonlyArray<{ readonly threadId: string; readonly project: string | null; readonly kind: string }> },
+  {
+    readonly ancestors: ReadonlyArray<{ readonly threadId: string; readonly project: string | null; readonly kind: string }>
+    readonly complete: boolean
+  },
   { readonly _tag: string },
   'query'
 >
@@ -27,6 +30,8 @@ type AncestryRead = OperationDef<
 interface Hold {
   readonly state: OnlyReadsState
   readonly by: string
+  /** `unknown` because the way up breaks off at a thread nothing is known of, not because a setting is damaged. */
+  readonly cut?: true
 }
 
 /** The operations the rule treats apart, named by the caller. One that is left out is refused like any other change. */
@@ -79,19 +84,21 @@ const holdOf = (threadId: string, above: AncestryRead): Effect.Effect<Hold, neve
     let own = yield* ownState(threadId)
     if (own === 'held' || own === 'unknown') return { state: own, by: threadId }
     const kernel = yield* Kernel
-    const { ancestors } = yield* kernel.invoke(above, { threadId }).pipe(
+    const { ancestors, complete } = yield* kernel.invoke(above, { threadId }).pipe(
       withInvocation(reader),
       // A thread nobody recorded has no parents, and neither has any without the threads plugin.
       Effect.catchIf(
         error => error._tag === 'ThreadNotFound' || error._tag === 'ResolutionError',
-        () => Effect.succeed({ ancestors: [] }),
+        () => Effect.succeed({ ancestors: [], complete: true }),
       ),
     )
     for (const parent of ancestors) {
-      if (own === 'let-write' && copies.has(parent.kind)) break
+      if (own === 'let-write' && copies.has(parent.kind)) return { state: 'free' as const, by: threadId }
       own = yield* ownState(parent.threadId)
       if (own === 'held' || own === 'unknown') return { state: own, by: parent.threadId }
     }
+    // Nobody can say what the threads past the break say, so the stricter answer holds.
+    if (!complete) return { state: 'unknown' as const, by: ancestors.at(-1)?.threadId ?? threadId, cut: true as const }
 
     return { state: 'free' as const, by: threadId }
   }).pipe(
@@ -111,6 +118,9 @@ const reasonOf = (options: { readonly hold: Hold; readonly threadId: string; rea
   const inherited = by !== options.threadId
   if (state === 'held')
     return `this thread only reads${inherited ? `, because thread ${by} above it does` : ''}, so ${options.operationId} was not run. Answer with what you found, or say what you would change; only a person can let this thread write (\`notre config set ${key} false --thread ${by}\`).`
+
+  if (options.hold.cut === true)
+    return `nothing is known any more of thread ${by} above this one, so ${options.operationId} was not run: that thread may be one that only reads. Ask the user to put this thread below another one (\`notre ops run threads.link '{"threadId":"${options.threadId}","parentId":"<thread>","kind":"subagent"}'\`).`
 
   return `the settings of ${inherited ? `thread ${by}, above this one,` : 'this thread'} could not be read, so ${options.operationId} was not run: the thread may be one that only reads. Ask the user to check \`notre config get ${key} --thread ${by}\`.`
 }

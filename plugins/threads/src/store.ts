@@ -22,7 +22,7 @@ import {
 import { type SearchWord, ThreadSearch } from './search.ts'
 import { makeSearchReads } from './search-reads.ts'
 import { briefText } from './message-view.ts'
-import { type SeqRange, sharing, type Stretch, threadPurgingMigration, threadSharedMigration } from './thread-shared.ts'
+import { type SeqRange, sharing, type Stretch, threadParentsKeptMigration, threadPurgingMigration, threadSharedMigration } from './thread-shared.ts'
 import { makeThreadTurns, threadTurnsMigration, threadTurnWorkMigration, threadTurnSpansMigration, turnAuthorsMigration } from './thread-turns.ts'
 
 /** The title of a thread lives in its own search entry, so renaming updates one row and the fork keeps the title. */
@@ -341,6 +341,7 @@ export const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  threadParentsKeptMigration,
 ]
 
 /**
@@ -355,6 +356,17 @@ const PartsJson = Schema.fromJsonString(Schema.Array(MessagePart))
 const ForkJson = Schema.fromJsonString(ThreadFork)
 const ImportJson = Schema.fromJsonString(ThreadImport)
 const decodePurges = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ purged_at: Schema.Number, forked_from: Schema.NullOr(ForkJson) })))
+const decodeStepsUp = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      project: Schema.NullOr(Schema.String),
+      parent: Schema.NullOr(Schema.String),
+      kind: Schema.NullOr(Schema.String),
+      imported: Schema.NullOr(Schema.String),
+      forked: Schema.NullOr(Schema.String),
+    }),
+  ),
+)
 const decodeForkEnds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, upto: Schema.Number })))
 
 const ThreadRow = Schema.Struct({
@@ -782,6 +794,32 @@ const makeOwnStore = (options: StoreOptions) => {
           ORDER BY asked ${order} LIMIT ${input.limit}`)
     })
   const updateThread = (thread: string, query: Effect.Effect<ReadonlyArray<unknown>, SqlError>) => Effect.flatMap(threads(query), oneThread(thread))
+
+  /**
+   * The project of a thread and what it hangs under: its link, the one kept when the thread above was deleted, or the thread
+   * it was imported or forked from. Undefined for a thread nothing is known of; a source nothing is known of is no parent.
+   */
+  const stepUp = Effect.fnUntraced(function* (thread: string) {
+    const [row] = yield* sql`SELECT COALESCE(t.project, k.project) AS project, COALESCE(l.parent_thread, k.parent_thread) AS parent,
+          CASE WHEN l.thread_id IS NULL THEN k.kind ELSE l.kind END AS kind,
+          json_extract(t.imported_from, '$.threadId') AS imported, json_extract(t.forked_from, '$.threadId') AS forked
+        FROM (SELECT ${thread} AS id) a LEFT JOIN threads t ON t.id = a.id LEFT JOIN thread_links l ON l.thread_id = a.id
+          LEFT JOIN thread_parents_kept k ON k.thread_id = a.id
+        WHERE t.id IS NOT NULL OR k.thread_id IS NOT NULL`.pipe(Effect.flatMap(decodeStepsUp))
+    if (row === undefined) return undefined
+    const { project } = row
+    if (row.parent !== null && row.kind !== null) return { project, parent: { thread: row.parent, kind: row.kind } }
+    for (const { source, kind } of [
+      { source: row.imported, kind: 'import' },
+      { source: row.forked, kind: 'fork' },
+    ]) {
+      if (source === null) continue
+      const known = yield* sql`SELECT id FROM threads WHERE id = ${source} UNION ALL SELECT thread_id FROM thread_parents_kept WHERE thread_id = ${source}`
+      if (known.length > 0) return { project, parent: { thread: source, kind } }
+    }
+
+    return { project, parent: null }
+  }, Effect.mapError(storageFailure))
 
   const getThread = (thread: string) => Effect.flatMap(threads(sql`SELECT ${threadFields} FROM threads WHERE id = ${thread}`), oneThread(thread))
 
@@ -1378,6 +1416,9 @@ const makeOwnStore = (options: StoreOptions) => {
           ON CONFLICT (thread_id) DO UPDATE SET parent_thread = excluded.parent_thread, kind = excluded.kind, seq = excluded.seq, created_at = excluded.created_at`
       }).pipe(Effect.catchTag('SqlError', failStorage)),
 
+    /** A thread's project and the thread above it, also when either is deleted; undefined when nothing is known of it. */
+    stepUp,
+
     /** One thread with its recorded link, or undefined when it does not exist. */
     linkedThread: (thread: string) =>
       sql`SELECT ${joinedThreadFields}, thread_links.parent_thread AS link_parent, thread_links.kind AS link_kind, thread_links.seq AS link_seq
@@ -1509,6 +1550,11 @@ const makeOwnStore = (options: StoreOptions) => {
         const archived = known.length > 0 && (yield* sql`SELECT id FROM threads WHERE id = ${thread} AND archived_at IS NOT NULL`).length > 0
         if (!archived) return { purged: false, known: known.length > 0 }
         yield* sql`DELETE FROM thread_search_entries WHERE thread_id = ${thread}`
+        const own = yield* stepUp(thread)
+        yield* sql`INSERT OR REPLACE INTO thread_parents_kept (thread_id, parent_thread, kind, project)
+          VALUES (${thread}, ${own?.parent?.thread ?? null}, ${own?.parent?.kind ?? null}, ${own?.project ?? null})`
+        yield* sql`INSERT OR REPLACE INTO thread_parents_kept (thread_id, parent_thread, kind)
+          SELECT thread_id, parent_thread, kind FROM thread_links WHERE parent_thread = ${thread}`
         yield* sql`DELETE FROM thread_links WHERE thread_id = ${thread} OR parent_thread = ${thread}`
         yield* sql`DELETE FROM messages WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM message_once WHERE thread_id = ${thread}`

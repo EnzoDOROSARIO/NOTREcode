@@ -54,7 +54,7 @@ const settings = definePlugin({
   setup: Effect.succeed([
     contribute(threadsAncestry).impl({
       name: 'one-level',
-      run: input => Effect.succeed({ ancestors: input.threadId === 'below' ? [{ threadId: 'held', project: null, kind: 'delegation' }] : [] }),
+      run: input => Effect.succeed({ ancestors: input.threadId === 'below' ? [{ threadId: 'held', project: null, kind: 'delegation' }] : [], complete: true }),
     }),
     contribute(configResolve).impl({
       name: 'threads',
