@@ -289,6 +289,7 @@ node --run test:select -- --run             # run them, and record the map again
 node --run test:select -- --base origin/main
 node --run test:select -- --json --budget 900 --durations results.json   # a landing's run: nearest files first
 node --run test:select -- --json --budget 900 --related --durations results.json   # without what no moved name reaches
+node --run test:select -- --json --budget 120 --sample-unrecorded   # pnpm test's cut of a partial record
 node --run test:select -- --why --hosts shard-hosts.tsv --wall 600 --durations results.json   # bounded by wall time
 node --run test:select -- --help
 notre checks select --base origin/main     # the same answer on every channel, from any folder of the checkout
@@ -299,7 +300,7 @@ files, unrecorded files and tree guards always, then files that read a changed f
 first, 15 % of the budget at most), then the files of a package the change touched, then the other readers, then files whose own source imports a changed module or that are at most two imports from
 one, then files that import its package, then the rest, then the files `--related` calls far, each tier shortest first, until `<s>` recorded seconds (`--durations`, a
 Vitest `results.json`) are spent; `--file-overhead <s>` adds what each file costs beyond its recorded time (import,
-transform, setup; the lander passes 1 s). No file over `--max-file` (90 s) runs. What is left is `Selected.deferred`, which the
+transform, setup; the lander passes 1 s). `--sample-unrecorded` (with `--budget`; `node --run test` passes it) treats the answer as no record when there is no record, or one that leaves out too many unit files: if its unrecorded files alone would cost more than `<s>`, touched tests and the tree guards run first, while unrecorded tests of a touched package and what the record connects to the change run within the budget, before the sampled rest. No file over `--max-file` (90 s) runs. What is left is `Selected.deferred`, which the
 whole unit project main-check runs after the push covers.
 
 Three test files go first whenever the change selects them (`cutThenRed`): `compaction.test.ts`, `agent-presets.test.ts` and

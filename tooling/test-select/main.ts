@@ -17,7 +17,7 @@ import { recordOf, type Selection, select, TestSelectCore, TestSelectFailed, tra
  */
 
 const usage = [
-  'node tooling/test-select/main.ts [--base <rev>] [--json] [--why] [--run] [--budget <seconds>] [--wall <seconds> --hosts <shard-hosts.tsv>] [--max-file <seconds>] [--file-overhead <seconds>] [--related] [--red-before <file>] [--no-refill] [--durations <results.json>]',
+  'node tooling/test-select/main.ts [--base <rev>] [--json] [--why] [--run] [--budget <seconds>] [--sample-unrecorded] [--wall <seconds> --hosts <shard-hosts.tsv>] [--max-file <seconds>] [--file-overhead <seconds>] [--related] [--red-before <file>] [--no-refill] [--durations <results.json>]',
   'node tooling/test-select/main.ts --advise [--json] [--durations <results.json>]',
   '',
   "`node --run test:select`: the unit test files this checkout's change has to run, from the record of what every test",
@@ -34,6 +34,9 @@ const usage = [
   '              selected a full run); no file selected starts no Vitest at all, and `0` exits mean that',
   '--budget <s>  run the files closest to the change until <s> recorded seconds are spent (touched tests and tree guards',
   '              always), and list the rest as `deferred` for the full run after the push',
+  '--sample-unrecorded  with --budget, treat a record whose unrecorded files alone would cost more than <s> as no record:',
+  '              touched tests and the tree guards run first; unrecorded tests of a touched package and what the record',
+  '              connects to the change run within the budget, before the sampled rest (`node --run test` passes it)',
   '--wall <s>    bound the whole run to <s> seconds of wall time over the --hosts, split by duration (default 600 when',
   '              --hosts is given); what does not fit is deferred and --why says why each file was selected',
   '--hosts <tsv> the shard hosts file (`<name> <target> <port> <cores> <max-workers> <speed>` per line)',
@@ -84,11 +87,23 @@ interface Options {
   related: boolean
   redBefore?: string | undefined
   refill: boolean
+  sampleUnrecorded: boolean
 }
 
 /** `--base <rev>`, `--base=<rev>`, `--json`, `--run`, `--help`; anything else is a usage error, never a silent default. */
 const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<string>) {
-  const parsed: Options = { json: false, why: false, run: false, help: false, maxFile: 90, fileOverhead: 0, advise: false, related: false, refill: true }
+  const parsed: Options = {
+    json: false,
+    why: false,
+    run: false,
+    help: false,
+    maxFile: 90,
+    fileOverhead: 0,
+    advise: false,
+    related: false,
+    refill: true,
+    sampleUnrecorded: false,
+  }
   const seconds = (flag: string, value: string | undefined) => {
     const number = Number(value)
     return value === undefined || !Number.isFinite(number) || number < 0 ? Effect.fail(unknown(`${flag} needs a number of seconds`)) : Effect.succeed(number)
@@ -129,9 +144,15 @@ const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<
     else if (arg === '--advise') parsed.advise = true
     else if (arg === '--related') parsed.related = true
     else if (arg === '--no-refill') parsed.refill = false
+    else if (arg === '--sample-unrecorded') parsed.sampleUnrecorded = true
     else if (arg === '--help') parsed.help = true
     else return yield* unknown(arg)
   }
+  if (parsed.sampleUnrecorded && parsed.budget === undefined)
+    return yield* new UsageError({
+      message: 'test-select: --sample-unrecorded needs --budget <seconds>',
+      hint: 'Add `--budget <seconds>` beside `--sample-unrecorded`, for example `--sample-unrecorded --budget 120`.',
+    })
 
   return parsed
 })
@@ -139,7 +160,7 @@ const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<
 const unknown = (arg: string) =>
   new UsageError({
     message: `test-select: unknown argument \`${arg}\``,
-    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --why, --run, --budget, --wall, --hosts, --max-file, --file-overhead, --related, --red-before, --no-refill and --durations.',
+    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --why, --run, --budget, --sample-unrecorded, --wall, --hosts, --max-file, --file-overhead, --related, --red-before, --no-refill and --durations.',
   })
 /**
  * What the answer adds beyond the record, in the words the `Selection` uses: a change that touches a contributed command
@@ -233,7 +254,16 @@ const program = Effect.gen(function* () {
   // the change does reach (2026-12-23).
   // A refusal becomes its bounded selection before that too, or nobody knows which of its files are direct tests
   // (2026-12-24, landing 3642: a lockfile patch, 2,921 files deferred and no word on the direct ones).
-  const whole = bound && answer.selection._tag === 'Full' ? yield* boundedOf({ root: answer.root, refused: answer.selection }) : answer.selection
+  const boundedRecord =
+    answer.selection._tag === 'Selected' && flags.sampleUnrecorded && flags.budget !== undefined
+      ? TestShards.boundedPartialRecord({
+          selection: answer.selection,
+          changed: answer.changed,
+          budgetSeconds: flags.budget,
+          unknownSeconds,
+        })
+      : answer.selection
+  const whole = bound && boundedRecord._tag === 'Full' ? yield* boundedOf({ root: answer.root, refused: boundedRecord }) : boundedRecord
   const reached = flags.related && whole._tag === 'Selected' ? yield* related({ answer, selection: whole, flags }) : whole
   const selection = bound && reached._tag === 'Selected' ? yield* budget({ answer, selection: reached, flags }) : reached
   yield* Console.log(flags.json ? JSON.stringify(selection) : summary(selection))

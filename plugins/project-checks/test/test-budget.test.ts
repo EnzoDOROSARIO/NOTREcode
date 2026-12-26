@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { expect } from 'vitest'
 import { budgeted, TestShards } from '../src/test-budget.ts'
 
-const { boundedFrom, parseHosts, planShards, startupSeconds } = TestShards
+const { boundedFrom, boundedPartialRecord, parseHosts, planShards, startupSeconds } = TestShards
 import { whyLines } from '../src/test-select.ts'
 
 /**
@@ -421,6 +421,210 @@ describe('a budgeted landing run', () => {
         expect(answer.files.filter(file => deferred.includes(file))).toEqual([])
         expect(answer.recorded).toBe(answer.files.length)
       }
+    }),
+  )
+
+  it.effect('treats a record with more unrecorded files than the budget as no record, keeping connected files before the sample', () =>
+    Effect.gen(function* () {
+      const touched = 'plugins/a/test/a.test.ts'
+      const guard = 'apps/cli/test/command-table.test.ts'
+      const connected = 'plugins/b/test/connected.test.ts'
+      const sample = ['plugins/c/test/sample-one.test.ts', 'plugins/c/test/sample-two.test.ts', 'plugins/c/test/sample-three.test.ts']
+      const selection = {
+        _tag: 'Selected' as const,
+        files: [touched, guard, connected, ...sample].sort(),
+        recorded: 3,
+        unrecorded: [...sample].sort(),
+        added: ['table-readers' as const],
+        inert: [{ path: 'docs/note.md', why: 'docs-only' as const }],
+        why: {
+          [touched]: ['changed plugins/a/test/a.test.ts'],
+          [guard]: ['tree-guard'],
+          [connected]: ['imports plugins/a/src/thing.ts'],
+          ...Object.fromEntries(sample.map(file => [file, ['unrecorded']])),
+        },
+      }
+      const record = new Map([
+        [touched, 2],
+        [guard, 11],
+        [connected, 4],
+      ])
+      const bounded = boundedPartialRecord({ selection, changed: ['plugins/a/src/thing.ts', touched], budgetSeconds: 4, unknownSeconds: 3 })
+      expect(bounded.bounded).toEqual({ reason: 'no-record', paths: [] })
+      expect(bounded.files).toEqual(selection.files)
+      expect(bounded.unrecorded).toEqual([])
+      expect(bounded.added).toEqual(['table-readers'])
+      expect(bounded.inert).toEqual([{ path: 'docs/note.md', why: 'docs-only' }])
+      expect(bounded.why?.[connected]).toEqual(['imports plugins/a/src/thing.ts'])
+      for (const file of sample) expect(bounded.why?.[file]).toEqual(['bounded no-record'])
+      const answer = yield* budgeted({
+        selection: bounded,
+        changed: ['plugins/a/src/thing.ts', touched],
+        durations: { seconds: record, unknownSeconds: 3 },
+        budgetSeconds: 4,
+        maxFileSeconds: 90,
+        fileOverheadSeconds: 0,
+        text: () => Effect.succeed(''),
+      })
+      expect(answer.files).toEqual([guard, touched, connected].sort())
+      expect(answer.deferred?.files).toEqual([...sample].sort())
+      expect([...answer.files, ...(answer.deferred?.files ?? [])].sort()).toEqual(selection.files)
+      const budgetedCost = answer.files.filter(file => file !== touched && file !== guard).reduce((sum, file) => sum + (record.get(file) ?? 3), 0)
+      expect(budgetedCost).toBeLessThanOrEqual(4)
+    }),
+  )
+
+  it.effect('runs a touched test file without a record even when the record is too partial to answer', () =>
+    Effect.gen(function* () {
+      const touched = 'plugins/a/test/new.test.ts'
+      const others = ['plugins/a/test/one.test.ts', 'plugins/a/test/two.test.ts', 'plugins/a/test/three.test.ts']
+      const unrecorded = [touched, ...others].sort()
+      const selection = {
+        _tag: 'Selected' as const,
+        files: unrecorded,
+        recorded: 0,
+        unrecorded,
+        why: Object.fromEntries(unrecorded.map(file => [file, ['unrecorded']])),
+      }
+      const bounded = boundedPartialRecord({ selection, changed: ['plugins/a/src/new.ts', touched], budgetSeconds: 0, unknownSeconds: 3 })
+      expect(bounded.bounded).toEqual({ reason: 'no-record', paths: [] })
+      const answer = yield* budgeted({
+        selection: bounded,
+        changed: ['plugins/a/src/new.ts', touched],
+        durations: { seconds: new Map(), unknownSeconds: 3 },
+        budgetSeconds: 0,
+        maxFileSeconds: 90,
+        fileOverheadSeconds: 0,
+        text: () => Effect.succeed(''),
+      })
+      expect(answer.files).toEqual([touched])
+      expect(answer.deferred?.files).toEqual([...others].sort())
+    }),
+  )
+
+  it.effect('keeps a record with only a few unrecorded files, which still always run', () =>
+    Effect.gen(function* () {
+      const recorded = 'plugins/a/test/a.test.ts'
+      const unrecorded = ['plugins/a/test/u-one.test.ts', 'plugins/a/test/u-two.test.ts']
+      const selection = {
+        _tag: 'Selected' as const,
+        files: [recorded, ...unrecorded].sort(),
+        recorded: 1,
+        unrecorded: [...unrecorded].sort(),
+        why: {
+          [recorded]: ['changed plugins/a/test/a.test.ts'],
+          ...Object.fromEntries(unrecorded.map(file => [file, ['unrecorded']])),
+        },
+      }
+      const kept = boundedPartialRecord({ selection, changed: ['plugins/a/src/thing.ts'], budgetSeconds: 10, unknownSeconds: 3 })
+      expect(kept).toBe(selection)
+      expect(boundedPartialRecord({ selection, changed: ['plugins/a/src/thing.ts'], budgetSeconds: 6, unknownSeconds: 3 })).toBe(selection)
+      const answer = yield* budgeted({
+        selection: kept,
+        changed: [],
+        durations: { seconds: new Map([[recorded, 20]]), unknownSeconds: 3 },
+        budgetSeconds: 10,
+        maxFileSeconds: 90,
+        fileOverheadSeconds: 0,
+        text: () => Effect.succeed(''),
+      })
+      expect(answer.files).toEqual([...unrecorded].sort())
+      expect(answer.recorded).toBe(0)
+      expect(answer.deferred?.files).toEqual([recorded])
+    }),
+  )
+
+  it('keeps the real reasons of an unrecorded file and gives the bounded reason only to one with no reason left', () => {
+    const marks = 'plugins/c/test/marks.test.ts'
+    const plain = 'plugins/c/test/plain.test.ts'
+    const more = ['plugins/c/test/more-one.test.ts', 'plugins/c/test/more-two.test.ts']
+    const unrecorded = [marks, plain, ...more].sort()
+    const selection = {
+      _tag: 'Selected' as const,
+      files: unrecorded,
+      recorded: 0,
+      unrecorded,
+      why: {
+        [marks]: ['unrecorded', 'marks plugins/a/src/thing.ts'],
+        [plain]: ['unrecorded'],
+        ...Object.fromEntries(more.map(file => [file, ['unrecorded']])),
+      },
+    }
+    const bounded = boundedPartialRecord({ selection, changed: ['plugins/a/src/thing.ts'], budgetSeconds: 4, unknownSeconds: 3 })
+    expect(bounded.bounded).toEqual({ reason: 'no-record', paths: [] })
+    expect(bounded.why?.[marks]).toEqual(['marks plugins/a/src/thing.ts'])
+    expect(bounded.why?.[plain]).toEqual(['bounded no-record'])
+    for (const file of more) expect(bounded.why?.[file]).toEqual(['bounded no-record'])
+  })
+
+  it.effect("keeps an unrecorded test of a touched package in that package's tier, inside the budget and before loosely linked recorded files", () =>
+    Effect.gen(function* () {
+      const touched = 'plugins/a/test/new.test.ts'
+      const loose = Array.from({ length: 12 }, (_, index) => `plugins/b/test/loose-${String(index).padStart(2, '0')}.test.ts`)
+      const distant = ['plugins/c/test/sample-one.test.ts', 'plugins/c/test/sample-two.test.ts']
+      const selection = {
+        _tag: 'Selected' as const,
+        files: [touched, ...distant, ...loose].sort(),
+        recorded: loose.length,
+        unrecorded: [touched, ...distant].sort(),
+        why: {
+          [touched]: ['unrecorded'],
+          ...Object.fromEntries(distant.map(file => [file, ['unrecorded']])),
+          ...Object.fromEntries(loose.map(file => [file, ['imports plugins/a/src/thing.ts']])),
+        },
+      }
+      const bounded = boundedPartialRecord({ selection, changed: ['plugins/a/src/thing.ts'], budgetSeconds: 3, unknownSeconds: 3 })
+      expect(bounded.unrecorded).toEqual([])
+      expect(bounded.why?.[touched]).toEqual(['unrecorded'])
+      expect(bounded.why?.[distant[0] ?? '']).toEqual(['bounded no-record'])
+      const answer = yield* budgeted({
+        selection: bounded,
+        changed: ['plugins/a/src/thing.ts'],
+        durations: { seconds: new Map(loose.map(file => [file, 2] as const)), unknownSeconds: 3 },
+        budgetSeconds: 3,
+        maxFileSeconds: 90,
+        fileOverheadSeconds: 0,
+        text: () => Effect.succeed(''),
+      })
+      expect(answer.files).toEqual([touched])
+      expect(answer.deferred?.files).toContain(loose[0])
+    }),
+  )
+
+  it.effect("keeps 120 s of a touched package's unrecorded tests plus connected recorded files at or under a 120 s budget", () =>
+    Effect.gen(function* () {
+      const touched = Array.from({ length: 40 }, (_, index) => `plugins/a/test/many-${String(index).padStart(2, '0')}.test.ts`)
+      const outside = 'plugins/c/test/outside.test.ts'
+      const connected = Array.from({ length: 10 }, (_, index) => `plugins/b/test/connected-${String(index).padStart(2, '0')}.test.ts`)
+      const selection = {
+        _tag: 'Selected' as const,
+        files: [...touched, outside, ...connected].sort(),
+        recorded: connected.length,
+        unrecorded: [...touched, outside].sort(),
+        why: {
+          ...Object.fromEntries(touched.map(file => [file, ['unrecorded']])),
+          [outside]: ['unrecorded'],
+          ...Object.fromEntries(connected.map(file => [file, ['imports plugins/a/src/thing.ts']])),
+        },
+      }
+      const bounded = boundedPartialRecord({ selection, changed: ['plugins/a/src/thing.ts'], budgetSeconds: 120, unknownSeconds: 3 })
+      const times = new Map(connected.map(file => [file, 12] as const))
+      const answer = yield* budgeted({
+        selection: bounded,
+        changed: ['plugins/a/src/thing.ts'],
+        durations: { seconds: times, unknownSeconds: 3 },
+        budgetSeconds: 120,
+        maxFileSeconds: 90,
+        fileOverheadSeconds: 0,
+        text: () => Effect.succeed(''),
+      })
+      const spent = answer.files.reduce((sum, file) => sum + (times.get(file) ?? 3), 0)
+      expect(spent).toBeLessThanOrEqual(120)
+      expect(bounded.unrecorded).toEqual([])
+      expect(bounded.why?.[touched[0] ?? '']).toEqual(['unrecorded'])
+      expect(bounded.why?.[outside]).toEqual(['bounded no-record'])
+      expect(answer.files).toEqual(touched.sort())
+      expect(answer.deferred?.files).toEqual([...connected, outside].sort())
     }),
   )
 })
