@@ -1,5 +1,5 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { modelsRouteGet } from '@notrecode/models/picker-contracts'
@@ -65,7 +65,7 @@ export const threadRouteDomain: ContributionDomain = {
             ownDefault !== undefined && (ownDefault.model !== undefined || ownDefault.presetId !== undefined || ownDefault.harness !== undefined)
           if (Option.isSome(overrides.agent) || defaultOwnsOne) return { source: 'thread' as const, route: null }
           const invocation = yield* CurrentInvocation
-          const person = invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined
+          const person = Participants.actsAsPerson(invocation.participant)
           const creator = person
             ? ((yield* ThreadSettings.startRoute) ?? sources.settings.startRoute)
             : invocation.participant.kind === 'agent'

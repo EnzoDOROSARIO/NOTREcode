@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import type { WireError } from '@notrecode/kernel/errors'
-import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Participant, withInvocation, Participants } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -2084,14 +2084,14 @@ export const questionContributions = Effect.fn('question contributions')(functio
 
   /** The person calling, refused for anyone who is not one. */
   const personCalling = Effect.flatMap(CurrentInvocation, ({ participant }) =>
-    participant.kind !== 'human' || participant.onBehalfOf !== undefined
-      ? Effect.fail(
+    Participants.actsAsPerson(participant)
+      ? Effect.succeed(participant)
+      : Effect.fail(
           new QuestionRefused({
             message: 'answering a question is a person’s decision: an agent, a service, a paired device or a peer does not answer for them',
             hint: 'Answer it in the thread, or `notre questions answer` on the installation.',
           }),
-        )
-      : Effect.succeed(participant),
+        ),
   )
 
   /**
@@ -2512,8 +2512,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (Option.isNone(found)) return yield* notFound(input.id)
       const question = found.value
       const agentAsked = invocation.participant.id === question.askedBy
-      const personWaits =
-        invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined && humanBehind(invocation.participant) === question.recipient
+      const personWaits = Participants.actsAsPerson(invocation.participant) && humanBehind(invocation.participant) === question.recipient
       if (!agentAsked && !personWaits)
         return yield* new QuestionRefused({
           message: `question ${question.id} waits on ${question.recipient}: only the agent that asked it, or that person, withdraws it`,
@@ -2575,7 +2574,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
           message: `question ${question.id} holds no ${input.kind} link to ${value}`,
           hint: 'Read its links with `notre questions get`.',
         })
-      const person = invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined
+      const person = Participants.actsAsPerson(invocation.participant)
       if (!person && held.by !== invocation.participant.id)
         return yield* new QuestionRefused({
           message: `a ${input.kind} link to ${value} was added by ${held.by}: only that agent or the person removes it`,

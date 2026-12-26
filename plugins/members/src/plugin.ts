@@ -3,7 +3,7 @@ import { agentTurnAdmits } from '@notrecode/runtime-contracts/turn-admission'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { composerAudience, headerAudience, membersSettingsSection, rowAudience } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CallerGrant, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation, type Participant, Participants } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -116,7 +116,7 @@ const failure = (reason: MembersFailure['reason'], message: string, hint: string
  * answers its own organization.
  */
 const requireHuman = (options: { readonly participant: Participant; readonly action: string; readonly hint: string }): Effect.Effect<void, MembersFailure> =>
-  options.participant.kind === 'human' && options.participant.onBehalfOf === undefined
+  Participants.actsAsPerson(options.participant)
     ? Effect.void
     : Effect.fail(failure('forbidden', `only a person can ${options.action}; ${options.participant.kind} "${options.participant.id}" is not one`, options.hint))
 
