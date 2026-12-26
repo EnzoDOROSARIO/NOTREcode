@@ -16,6 +16,7 @@ import { runsGet, RunStates } from '@notrecode/runs/contracts'
 import { CurrentRunScope } from '@notrecode/runs/scope'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsGet, threadsTree } from '@notrecode/threads/contracts'
+import { threadsReadable } from '@notrecode/threads/facts'
 import { Cause, Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Semaphore, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { LastTurn, nextTurnOf } from './last-turn.ts'
@@ -2754,6 +2755,27 @@ export const questionContributions = Effect.fn('question contributions')(functio
     contribute(questionsWatch).impl({ name: 'pubsub', run: watch }),
     contribute(questionsList).impl({ name: 'sqlite', strength: 'default', run: list }),
     contribute(questionsBoard).impl({ name: 'sqlite', strength: 'default', run: board }),
+    whenLoaded(
+      contribute(questionsBoard).finalize({
+        name: 'readable-threads',
+        // After every plugin that adds rows of its own.
+        band: 'policy',
+        map: output =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threads = [...new Set(output.rows.flatMap(row => (row.threadId === null ? [] : [row.threadId])))]
+            if (threads.length === 0 || !(yield* isLoaded(kernel, threadsReadable.id))) return output
+            const read = new Set((yield* kernel.invoke(threadsReadable, { threads })).threads)
+            if (threads.every(thread => read.has(thread))) return output
+
+            return questionBoardOf(
+              output.rows.filter(row => row.threadId === null || read.has(row.threadId)),
+              { now: yield* Clock.currentTimeMillis, viewer: output.viewer },
+            )
+            // Threads that cannot be decided end the call rather than leave the rows whole.
+          }).pipe(Effect.orDie),
+      }),
+    ),
     contribute(questionsReviewed).impl({ name: 'sqlite', strength: 'default', run: reviewed }),
     contribute(questionsMark).impl({ name: 'sqlite', strength: 'default', run: mark }),
     contribute(questionsSendReview).impl({ name: 'sqlite', strength: 'default', run: sendReview }),

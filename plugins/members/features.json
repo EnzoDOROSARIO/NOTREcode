@@ -219,6 +219,31 @@
           "kind": "unit",
           "file": "plugins/members/test/thread-facts.test.ts",
           "test": "live counts start with the caller’s threads and follow each change of a thread or of a right"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-words.test.ts",
+          "test": "turns, questions and triggers"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-words.test.ts",
+          "test": "what a thread plans, works on and changed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-words.test.ts",
+          "test": "a review shows its changes to who reads its thread, and is no row for anyone else"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-words.test.ts",
+          "test": "a trigger that names a run is read by who reads the run’s thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-words.test.ts",
+          "test": "what is kept of a deleted thread is the owner’s to read"
         }
       ]
     },

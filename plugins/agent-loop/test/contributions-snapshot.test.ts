@@ -71,6 +71,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'questions.watch impl pubsub',
         'questions.list impl sqlite strength=default',
         'questions.board impl sqlite strength=default',
+        '(when loaded) finalize readable-threads band=policy',
         'questions.reviewed impl sqlite strength=default',
         'questions.mark impl sqlite strength=default',
         'questions.sendReview impl sqlite strength=default',

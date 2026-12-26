@@ -45,6 +45,8 @@ import { type ApprovalPolicy, MembersFailure, type Right, type Visibility } from
 import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 import type { MembersStore } from './store.ts'
 import { makeThreadChanges } from './thread-changes.ts'
+import { makeReviewReads } from './review-reads.ts'
+import { makeTriggerReads } from './trigger-reads.ts'
 import { WatchResumes, watchResumesOf } from './watch-resume.ts'
 
 /** Published after every membership or sharing change, so guards in every process re-read and live subscriptions re-check. */
@@ -78,6 +80,19 @@ const filteredWhenUnscoped = new Set(['runs.list', 'runs.watch', 'agent.events']
  * thread-naming portal operations (`open`, `list`, `audit`) stay guarded normally.
  */
 const resolvesOwnThread = new Set(['portals.close', 'portals.extend', 'portals.ticket', 'portals.link', 'portals.connect'])
+
+/** Reads a server job makes for the installation itself (a landing, a swarm check): one that acts for nobody is not narrowed. */
+const readByJobs = new Set([
+  'threads.turns',
+  'todos.get',
+  'workstream.thread',
+  'reviews.waiting',
+  'reviews.changes',
+  'reviews.threadDiff',
+  'workspaces.diff',
+  'workspaces.paths',
+  'workspaces.status',
+])
 
 export interface CachedSnapshot {
   readonly snapshot: Snapshot
@@ -617,7 +632,8 @@ export const makeAccess = (options: AccessOptions) => {
   /**
    * The thread and project a call names: directly, through its run, through its shared draft, through the scope a new
    * space names, or through the scope `spaces.scopeOf` resolves for a page or a space. `missing` when a named thread does
-   * not exist (a guest is refused as on any thread not its own, anyone else gets the operation's own not-found);
+   * not exist (a guest is refused as on any thread not its own, and so is a member on what outlives a thread, `readByJobs`;
+   * for the rest anyone else gets the operation's own not-found);
    * `unresolved` when a named page or space could not be resolved at all, which a guard refuses rather than guess.
    */
   const targetOf = (decoded: Target | undefined, invocation: Invocation) =>
@@ -683,12 +699,16 @@ export const makeAccess = (options: AccessOptions) => {
       const invocation = yield* CurrentInvocation
       if (invocation.participant === lookup) return Verdict.allow
       const snapshot = yield* current
-      if (exempt(snapshot, invocation)) return Verdict.allow
+      if (exempt(snapshot, invocation) || (readByJobs.has(operation) && (yield* actsForNobody(invocation)))) return Verdict.allow
       const target = yield* targetOf(decoded, invocation)
       const subject = subjectOf(invocation)
       const guest = Policy.isGuest(subject)
 
-      if (target.missing) return guest ? Verdict.deny(Policy.guestRefused({ subject, right }).reason) : Verdict.allow
+      if (target.missing && guest) return Verdict.deny(Policy.guestRefused({ subject, right }).reason)
+      // What a thread planned and changed outlives its row, and nobody can say any more who may read it.
+      if (target.missing && readByJobs.has(operation))
+        return Verdict.deny(`there is no such thread any more; what ${operation} kept of it is the owner’s to read`)
+      if (target.missing) return Verdict.allow
       if (target.unresolved)
         return Verdict.deny(
           `${operation} names a page or a space whose scope could not be resolved, so its access could not be checked; nothing was changed. Read the tree with \`notre spaces list\` (or enable spaces with \`notre plugins enable spaces\`), then retry.`,
@@ -1092,6 +1112,15 @@ export const makeAccess = (options: AccessOptions) => {
       ? callerRootedAtOwner
       : Effect.succeed(false)
 
+  /** Whether no read is narrowed for this caller; one that cannot be decided is narrowed. */
+  const readsAll = (invocation: Invocation) =>
+    Effect.gen(function* () {
+      return exempt(yield* current, invocation) || (yield* actsForNobody(invocation))
+    }).pipe(Effect.orElseSucceed(() => false))
+
+  /** One element each time a right is given or taken, decided on fresh state from then on. */
+  const rightsChanged = Stream.unwrap(state.bus.subscribe(changesTopic)).pipe(Stream.mapEffect(() => invalidate))
+
   /** Of these thread ids, the ones the caller reads, decided as `readableThreads` decides a row; none when it cannot be decided. */
   const readableIds = (threads: ReadonlyArray<string>): Effect.Effect<ReadonlySet<string>, never, Kernel> =>
     Effect.gen(function* () {
@@ -1362,6 +1391,15 @@ export const makeAccess = (options: AccessOptions) => {
   const isGuarded = (operation: string) => Object.hasOwn(options.operationRights, operation)
   const rightOf = (operation: string): Right => options.operationRights[operation] ?? 'read'
 
+  const threadReads = {
+    readsAll,
+    isGuest: (invocation: Invocation) => Policy.isGuest(subjectOf(invocation)),
+    readableIds,
+    threadOfRun,
+    rightsChanged,
+    asLookup,
+  }
+
   const contributions: ReadonlyArray<EachContribution> = [
     // Multiplayer D24: a caller without `approve` on the thread reads every tool call's arguments and results as the
     // markers, on every read and stream path and every channel (web, MCP and CLI call these as that caller). The output
@@ -1521,9 +1559,11 @@ export const makeAccess = (options: AccessOptions) => {
       contribute(threadsCountsChanges).around({
         name: 'members-changes',
         wrap: next => input =>
-          Stream.merge(next(input), Stream.unwrap(state.bus.subscribe(changesTopic)).pipe(Stream.mapEffect(() => Effect.as(invalidate, {}))), {
-            haltStrategy: 'left',
-          }),
+          Stream.merge(
+            next(input),
+            Stream.map(rightsChanged, () => ({})),
+            { haltStrategy: 'left' },
+          ),
       }),
     ),
     whenLoaded(
@@ -1622,6 +1662,8 @@ export const makeAccess = (options: AccessOptions) => {
     ),
     whenLoaded(contribute(approvalsTakeBack).admit({ name: 'admit-approvals-take-back', guard: takesBack })),
     ...makeThreadChanges({ current, exempt, administers, decide, factsOf, threadOfRun, subjectOf, asLookup }),
+    ...makeTriggerReads(threadReads),
+    ...makeReviewReads(threadReads),
     whenLoaded(
       contribute(threadsWatch).around({
         name: 'filter-threads-watch',
