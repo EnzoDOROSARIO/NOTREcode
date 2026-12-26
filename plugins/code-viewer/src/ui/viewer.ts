@@ -14,6 +14,7 @@ import { markdownNodes } from '@notrecode/web-plugin/markdown'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { slotSource } from '@notrecode/web-plugin/page-sources'
+import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { CodeSource, SourceSide, vcsResolveSource, vcsSourceTrust } from '@notrecode/workspace/vcs-source-contracts'
 import { Effect, Match, Option, Schema, Stream } from 'effect'
@@ -2547,7 +2548,12 @@ const sheetRows = (h: Html.H<ViewerMessage>, model: Model, sheet: Sheet) => {
 const sheetBodyView = (h: Html.H<ViewerMessage>, model: Model, sheet: Sheet) => {
   switch (sheet.kind) {
     case 'review':
-      return []
+      return slotItems(h, {
+        slot: 'viewer.review',
+        params: { threadId: threadOf(model.source) ?? '', source: model.sourceText },
+        key: model.panel === '' ? model.sourceText : model.panel,
+        onEmit: event => ViewerMessage.SlotAsked({ event }),
+      })
     case 'help':
       return keyHelp.map(([keys, what]) => h.div.class(styles.keyRow).children(h.span.children(what), h.kbd.class(styles.kbd).children(keys)))
     default:

@@ -1,4 +1,3 @@
-import { threadChanged } from '@notrecode/threads/latest-messages'
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
@@ -17,7 +16,6 @@ import {
   type DiffLine,
   Review,
   type ReviewComment,
-  reviewPartKind,
   reviewsAccept,
   reviewsComment,
   reviewsGet,
@@ -25,6 +23,7 @@ import {
   reviewsReject,
   reviewsRequestChanges,
 } from '../contracts.ts'
+import { reviewMoved } from './review-moved.ts'
 
 /**
  * The review card in a thread's body (`thread.body`, where the run's card ends): the thread's newest review as one
@@ -160,19 +159,6 @@ const isOpen = (review: Review | null) => review !== null && (review.status === 
 const mayRequestChanges = (model: ReviewCardModel) =>
   model.review !== null && (model.changes.trim() !== '' || model.review.comments.some(comment => !comment.delivered))
 
-/** A message carrying a review card part (in the snapshot or as it arrives) means the thread's newest review moved. */
-const watchCards = (threadId: string) =>
-  threadChanged({
-    thread: threadId,
-    changes: event =>
-      (event._tag === 'Snapshot' ? event.messages : [event.message]).some(message =>
-        message.parts.some(part => part._tag === 'Extension' && part.kind === reviewPartKind),
-      ),
-  }).pipe(
-    Stream.map(() => ReviewCardMessage.Refreshed()),
-    Stream.catchCause(() => Stream.empty),
-  )
-
 const styles = {
   card: css.class({ marginTop: 1.5 }),
   title: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', flex: 'none' }),
@@ -302,7 +288,11 @@ export const ReviewCardNoDeps = Def.make({
       commandsOpen: false,
       diffOpen: false,
     }).run(LoadReview.make()),
-  subscriptions: ({ model }) => [model.threadId === '' ? false : Subscription.make('cards', model.threadId, watchCards)],
+  subscriptions: ({ model }) => [
+    model.threadId === ''
+      ? false
+      : Subscription.make('cards', model.threadId, threadId => Stream.map(reviewMoved(threadId), () => ReviewCardMessage.Refreshed())),
+  ],
   update: {
     Loaded: ($, { threadId, review }) => {
       const moved = review?.id !== $.model.review?.id

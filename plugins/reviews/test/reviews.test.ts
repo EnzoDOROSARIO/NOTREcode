@@ -304,6 +304,29 @@ describe('review gates', () => {
     }),
   )
 
+  live('an agent participant calling reviews.accept is still denied', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          reviews: { mode: 'human' },
+          turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'g.txt', content: 'hello\n' } }] }, { text: ['wrote g.txt'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('write g.txt')
+          const held = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(held.state, 'waiting')
+          const review = yield* pendingReview(threadId)
+          const denied = yield* Effect.flip(kernel.invoke(reviewsAccept, { reviewId: review.id }).pipe(asAgent(threadId)))
+          assert.strictEqual(denied._tag, 'OperationDenied')
+        }),
+      )
+    }),
+  )
+
   live('a gated turn is held in review, not completed; a forged wake or an agent cannot release it; accept completes it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

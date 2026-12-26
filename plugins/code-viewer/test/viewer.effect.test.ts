@@ -5,6 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { vcsResolveSource } from '@notrecode/workspace/vcs-source-contracts'
 import { Effect } from 'effect'
 import { CodeView, defaultHighlightMax } from '@notrecode/web-plugin/code-view'
@@ -365,6 +366,31 @@ describe('the viewer panel', () => {
           }),
         )
     }),
+  )
+
+  it.effect('the review key is hidden without a viewer.review item and opens its sheet when the slot has one', () =>
+    Effect.gen(function* () {
+      const hidden = yield* openedWith({ phoneBar: ['files', 'review'] })
+      hidden.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) })).expectMount(codeArgs(first))
+      assert.deepStrictEqual(barIds(hidden), ['files'])
+
+      const before = slotSource()
+      pageSlots.provide({
+        ordered: slot => (slot === 'viewer.review' ? [{ id: 'reviews.decide' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const s = yield* openedWith({ phoneBar: ['files', 'outline', 'previous', 'next', 'review'] })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) })).expectMount(codeArgs(first))
+      assert.deepStrictEqual(barIds(s), ['files', 'outline', 'previous', 'next', 'review'])
+      s.click(Locator.attr('data-code-viewer-bar', 'review'))
+        .expect(Locator.attr('data-code-viewer-sheet', 'review'))
+        .toExist()
+        .expect(Locator.attr('data-slot-item', 'reviews.decide'))
+        .toExist()
+    }).pipe(Effect.scoped),
   )
 
   it.effect('a click on a name opens its card on desktop, Cmd/Ctrl-click asks for the definition, a phone tap only places', () =>
