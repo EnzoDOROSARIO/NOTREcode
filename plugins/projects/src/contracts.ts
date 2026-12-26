@@ -67,14 +67,14 @@ export type HistoryPart = typeof HistoryPartValue.Type
 
 const UnknownReason = Schema.Literals(['off', 'denied', 'failed', 'noToken', 'notRepository', 'noRemote'])
 
-const UnknownPartValue = Schema.TaggedStruct('Unknown', {
+export const UnknownPartValue = Schema.TaggedStruct('Unknown', {
   reason: UnknownReason,
   message: Schema.String,
   hint: Schema.String,
 })
 export type UnknownPart = typeof UnknownPartValue.Type
 
-const PartValue = Schema.Union([ThreadsPartValue, ReviewsPartValue, PullRequestsPartValue, HistoryPartValue, UnknownPartValue])
+export const PartValue = Schema.Union([ThreadsPartValue, ReviewsPartValue, PullRequestsPartValue, HistoryPartValue, UnknownPartValue])
 export type PartValue = typeof PartValue.Type
 
 export const projectsSummary = defineOperation({

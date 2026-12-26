@@ -7,13 +7,19 @@
   "exports": {
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/projects": "./src/ui/projects.ts",
+    "./ui/overview": "./src/ui/overview.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },

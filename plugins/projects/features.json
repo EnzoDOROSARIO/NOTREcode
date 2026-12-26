@@ -44,6 +44,50 @@
           "test": "is on by default and exposes projects.summary on every channel"
         }
       ]
+    },
+    {
+      "id": "panel",
+      "title": "Projects panel and project page",
+      "summary": "The Projects list sorted by what needs you first with each project's four lines painted as they arrive, a calm line, short Unknown facts with notices above the list, and failing pull requests; a project page with a roving tablist from the project.tabs slot, project actions and an Overview tab whose pull request rows open repository-pull-request, whose loading sections read separately, and whose URL follows browser Back and Forward while each part follows its own change signals.",
+      "surfaces": ["web"],
+      "operations": ["projects.summary"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/ui/projects.test.ts",
+          "test": "two panel instances keep their own project and their own tab"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/ui/projects.test.ts",
+          "test": "a project row opens its page, a tab click selects its body, and back returns to the list"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/ui/projects.test.ts",
+          "test": "an Unknown part shows one notice above the list per distinct message and hint, and rows say the short fact"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/ui/projects.test.ts",
+          "test": "shows Reading projects… until the list answers, then No projects yet only for an empty answer, and a failed read names its message and hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/ui/projects.test.ts",
+          "test": "the project tabs are a roving tablist reachable with Left, Right, Home and End"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/ui/projects.test.ts",
+          "test": "pull request rows are buttons that open the repository pull request panel, and say the check words"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/ui/projects.test.ts",
+          "test": "a runs.watch event reads threads again and never calls the pull requests part again"
+        }
+      ]
     }
   ]
 }

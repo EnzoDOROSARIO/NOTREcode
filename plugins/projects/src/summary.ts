@@ -23,6 +23,9 @@ const reviewsLimit = 100
 /** The most rows `vcs.pullRequest.list` answers: a full page says there may be more. */
 const pullRequestsLimit = 50
 
+/** How long one forge answer for a repository is shared: many project summary reads within a minute cost one. */
+const pullRequestCacheMillis = 60_000
+
 /** Concurrency of project reads: one summary never fans out past four projects at once. */
 const projectConcurrency = 4
 
@@ -157,7 +160,7 @@ const readReviews = Effect.fn('projects summary reviews')(function* (project: st
 
 const readPullRequests = Effect.fn('projects summary pull requests')(function* (project: string) {
   const kernel = yield* Kernel
-  const { rows } = yield* kernel.invoke(vcsPullRequestList, { root: project, state: 'open' })
+  const { rows } = yield* kernel.invoke(vcsPullRequestList, { root: project, state: 'open', maxAge: pullRequestCacheMillis })
   const value: PullRequestsPart = {
     _tag: 'PullRequests',
     open: rows.length,

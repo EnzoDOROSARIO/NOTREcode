@@ -486,7 +486,7 @@ describe('projects.summary', () => {
       )
       assert.isFalse(value.capped)
       const calls = yield* Ref.get(asked)
-      assert.deepInclude(calls, { root: projectA, state: 'open' })
+      assert.deepInclude(calls, { root: projectA, state: 'open', maxAge: 60_000 })
     }).pipe(Effect.scoped),
   )
 

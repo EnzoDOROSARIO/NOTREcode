@@ -2,9 +2,11 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { projectsSummary } from './contracts.ts'
 import { readProjectsSummary } from './summary.ts'
+import { projectsUi } from './ui-metadata.ts'
 
 /** The one operation on every channel it is exposed on: generated `notre projects summary`, MCP, agent tool and palette. */
 const projectsExposures: ReadonlyArray<ToolExposure> = [
@@ -34,5 +36,6 @@ export const projectsPlugin = () =>
     setup: Effect.sync(() => [
       contribute(projectsSummary).impl({ name: 'summary', run: readProjectsSummary }),
       whenLoaded(exposeTools({ name: 'projects', entries: projectsExposures })),
+      contributeUi({ plugin: 'projects', entries: projectsUi }),
     ]),
   })

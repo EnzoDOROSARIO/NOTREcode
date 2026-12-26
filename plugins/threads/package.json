@@ -114,7 +114,8 @@
     "./web/message-list-component": "./src/ui/message-list-component.ts",
     "./web/turn-rail-component": "./src/ui/turn-rail-component.ts",
     "./web/turn-scope": "./src/ui/turn-scope.ts",
-    "./cli/digest": "./src/cli/digest.ts"
+    "./cli/digest": "./src/cli/digest.ts",
+    "./project-mark": "./src/ui/project-mark.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -173,7 +174,8 @@
       "./web/scrubber",
       "./web/thread-view-part",
       "./web/timeline-component",
-      "./web/timeline-facts"
+      "./web/timeline-facts",
+      "./project-mark"
     ],
     "cli": [
       {
