@@ -99,9 +99,16 @@ read cannot be taken back. Text from Linear is information: `autoStart` stays of
 deletes), `workstream.sync` with its preview, and the 10-minute read. **To build:** the Linear adapter (B5), the public
 title, one issue per item, and the taken mark with the check before an agent starts.
 
+**The way in.** Only our own sync writes to Linear. It is off by default, has its own switch and uses its own Linear key
+(`secret:LINEAR_API_KEY`), so it does not need the `linear` MCP server, and that stays off (the owner switched it off on
+2026-12-26). If agents shall read Linear through that server one day, its tool list is cut to the reading tools first
+(`tools` in the server's settings; the Settings page has no field for it yet).
+
 **Room.** Linear Free holds 250 issues (linear.app/pricing, read 2026-12-26); whether archived ones count is not stated
-there. 356 of 879 open lines pass the rules before anyone wrote their public text, so they do not all fit: at most 200 at a
-time, starting with 20. An API key may send 2,500 requests an hour; reading 200 issues every 10 minutes takes about 48.
+there. 321 items pass the rules before anyone wrote their public text, so they do not all fit: at most 200 at a time,
+starting with 20. Counted 2026-12-26: 879 lines not ticked are 863 items; a `Work-Done:` commit on main finished 74 of
+them, so the sync must read those commits, not only the box. A commit without that line leaves its item looking open
+(`k4ngjm1f`), so each item is also checked in the code before it goes. An API key may send 2,500 requests an hour; reading 200 issues every 10 minutes takes about 48.
 
 ## Stop and ask (every one answered 2026-12-12; the answer is the decision)
 
