@@ -1292,11 +1292,10 @@ export const presetsApply = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Apply a named preset (a pack: plugins, switches and config in one reload) after previewing it with presets.preview: `choices` answers who applies a write it would need to undo (`patched`: edit the live config in place, so the preset's other values survive; `restored`: remove the preset installation and restore the values it changed, whatever changed since). Default `patched`; a preset never disables a plugin. Refuses when what it previewed changed since (`token`): preview again. Idempotent: an unchanged preset applies nothing. Requires confirm: true. Runs only when the user asked.",
+    'Apply a named preset (a pack: plugins, switches and config in one reload) after previewing it with presets.preview. A preset sets only the config keys it names: every other key a plugin has stays, and presets.leave puts back those keys alone. Refuses when what it previewed changed since (`token`): preview again. Idempotent: an unchanged preset applies nothing. Requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({
     name: Schema.String,
     ...Scope,
-    choices: Schema.optionalKey(Schema.Array(PresetChoice)),
     /** The `token` presets.preview returned for this preset: applying refuses when what it saw changed since. */
     token: Schema.optionalKey(Schema.String),
     confirm: Schema.Literal(true),

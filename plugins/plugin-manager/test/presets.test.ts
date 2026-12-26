@@ -62,7 +62,7 @@ describe('presets', () => {
             const listed = yield* kernel.invoke(presetsList, {})
             assert.deepStrictEqual(
               listed.map(preset => preset.name),
-              ['essentials', 'daily', 'team', 'review-first', 'offline'],
+              ['essentials', 'daily', 'team', 'review-first', 'offline', 'zen'],
             )
             assert.deepStrictEqual(listed.find(preset => preset.name === 'essentials')?.plugins, ['agent-loop'])
             assert.deepStrictEqual(listed.find(preset => preset.name === 'team')?.plugins, ['agent-loop', 'threads', 'runs', 'inbox'])
@@ -302,7 +302,7 @@ describe('presets', () => {
             const listed = yield* kernel.invoke(presetsList, {})
             assert.deepStrictEqual(
               listed.map(preset => preset.name),
-              ['essentials', 'daily', 'team', 'review-first', 'offline'],
+              ['essentials', 'daily', 'team', 'review-first', 'offline', 'zen'],
             )
             // The trap: a recipe that switched every plugin would switch back ones the user turned off by hand.
             assert.isFalse(Presets.has('everything'), 'everything is a pack, never a preset')
@@ -502,6 +502,75 @@ describe('presets exposure, active and leave', () => {
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     // One runtime boot, an apply, a config edit, a preview and a leave.
+    30_000,
+  )
+
+  it.live(
+    'a preset sets only its own config keys, and leaving keeps what changed beside them',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const settingsOf = (id: string) => Effect.map(kernel.invoke(pluginsInfo, { id }), info => info.settings.installation)
+            yield* kernel.invoke(pluginsConfigure, { id: 'reviews', config: { mode: 'off', reviewer: 'mine' } })
+            const checksBefore = yield* settingsOf('project-checks')
+
+            yield* kernel.invoke(presetsApply, { name: 'review-first', confirm: true })
+            assert.deepStrictEqual((yield* settingsOf('reviews')).config, { mode: 'human', reviewer: 'mine' }, 'the key the preset does not name stays')
+
+            // Two changes made while the preset is on: a key beside the preset's, and another plugin entirely.
+            yield* kernel.invoke(pluginsConfigure, { id: 'reviews', config: { mode: 'human', reviewer: 'mine', markViewedOnScroll: true } })
+            yield* kernel.invoke(pluginsDisable, { id: 'inbox' })
+
+            // Applied a second time: nothing made since is lost, and the record keeps the values from before the first.
+            yield* kernel.invoke(presetsApply, { name: 'review-first', confirm: true })
+            assert.deepStrictEqual((yield* settingsOf('reviews')).config, { mode: 'human', reviewer: 'mine', markViewedOnScroll: true })
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'inbox' })).status, 'disabled', 'a second apply leaves another plugin alone')
+
+            yield* kernel.invoke(presetsLeave, { name: 'review-first', confirm: true })
+            assert.deepStrictEqual((yield* settingsOf('reviews')).config, { mode: 'off', reviewer: 'mine', markViewedOnScroll: true })
+            assert.deepStrictEqual(yield* settingsOf('project-checks'), checksBefore, 'the plugin the preset switched on is as before the first apply')
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'inbox' })).status, 'disabled')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // One runtime boot, three config edits, two applies and a leave.
+    30_000,
+  )
+
+  it.live(
+    'zen sets the options of the plugins that draw it, keeps the ones a person set, and leaving puts the page back',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          // `ai-accounts` finds the signed-in CLIs from the user's home: here an empty one.
+          env: { HOME: dirs.home },
+          profile,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const ids = Presets.pluginsOf('zen')
+            const settings = Effect.forEach(ids, id => Effect.map(kernel.invoke(pluginsInfo, { id }), info => [id, info.settings.installation] as const))
+            yield* kernel.invoke(pluginsConfigure, { id: 'web', config: { subagentsMore: 7 } })
+            const before = yield* settings
+
+            yield* kernel.invoke(presetsApply, { name: 'zen', confirm: true })
+            assert.deepStrictEqual(yield* kernel.invoke(presetsActive, { name: 'zen' }), ['zen'])
+            const web = (yield* kernel.invoke(pluginsInfo, { id: 'web' })).settings.installation.config
+            assert.deepInclude(web, { subagentsMore: 7, searchOpensIn: 'screen' })
+            for (const id of ids) assert.include(['enabled', 'settings-only'], (yield* kernel.invoke(pluginsInfo, { id })).status, `${id} is on in zen`)
+
+            yield* kernel.invoke(presetsLeave, { name: 'zen', confirm: true })
+            assert.deepStrictEqual(yield* settings, before)
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // One runtime boot, an apply over nine plugins and a leave.
     30_000,
   )
 

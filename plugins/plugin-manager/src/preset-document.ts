@@ -32,6 +32,36 @@ const offline: ReadonlyArray<PackPlugin> = [
   { id: 'relay', enabled: false },
 ]
 
+/**
+ * Zen mode (plans/work/zen-mode.md): the phone-first way to use this installation, as options of the plugins that draw
+ * it. Every option's default is the behaviour outside zen, so leaving puts the page back.
+ */
+const zen: ReadonlyArray<PackPlugin> = [
+  {
+    id: 'web',
+    config: {
+      phoneBar: {
+        places: ['threads', 'new', 'projects', 'search'],
+        badges: { threads: 'notification-inbox' },
+        current: { threads: ['thread'] },
+        hides: 'scroll',
+      },
+      searchOpensIn: 'screen',
+      quickActions: ['new-thread'],
+    },
+  },
+  { id: 'threads', config: { listSort: 'needs-you', newPageHeading: true, newPageTint: true, projectTiles: true } },
+  { id: 'projects' },
+  // The bar's Projects place chooses projects on a phone, so the chip over the panel would be a second chooser.
+  { id: 'bubblify', config: { phoneChip: false } },
+  // A run a person started waits for their review; the subagents it starts do not.
+  { id: 'reviews', config: { mode: 'human', delegated: 'off' } },
+  { id: 'annotations', config: { showSent: true } },
+  { id: 'code-viewer', config: { phoneBar: ['files', 'outline', 'previous', 'next', 'review'], phoneTapCard: true } },
+  { id: 'processes' },
+  { id: 'ai-accounts', config: { quotaRing: true, limitCard: true } },
+]
+
 /** One named recipe: a pack document, with one sentence and a stable version. */
 export interface Preset {
   readonly name: string
@@ -94,6 +124,13 @@ const builtinPresets: ReadonlyArray<Preset> = [
     version: '1.0.0',
     description: 'No network: web fetch and search and the transports that dial another machine are off.',
     plugins: offline,
+  }),
+  preset({
+    name: 'zen',
+    version: '1.0.0',
+    description:
+      'Zen mode: a phone-first page with Threads, New, Projects and Search in the bottom bar, and every run you start waits for your review. Leaving puts the earlier settings back; reviews already waiting keep waiting.',
+    plugins: zen,
   }),
 ]
 

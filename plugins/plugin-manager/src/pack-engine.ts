@@ -189,6 +189,12 @@ const patchedConfig = (current: JsonObject, packSet: JsonObject, before: Schema.
   return Object.keys(kept).length === 0 ? undefined : kept
 }
 const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+
+/** A record item a preset wrote: it set only its own config keys, so its undo touches only those. */
+const isMerged = (item: RecordItem | undefined) => item !== undefined && isJsonObject(item.applied) && item.applied['merged'] === true
+
+/** The config keys a plugin's record item set, or none when it only switched the plugin. */
+const keysSetBy = (item: RecordItem): JsonObject => (isJsonObject(item.applied) && isJsonObject(item.applied['config']) ? item.applied['config'] : {})
 const decodeAgent = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }))
 
 /** What a record item says it applied or replaced, read back when the pack is removed. */
@@ -198,6 +204,9 @@ const decodeSkillPrevious = Schema.decodeUnknownOption(
   Schema.Struct({ files: Schema.Record(Schema.String, Schema.String), pack: Schema.NullOr(Schema.String) }),
 )
 const decodePluginPrevious = Schema.decodeUnknownOption(Schema.Struct({ installed: Schema.Boolean, enabled: Schema.Json, config: Schema.Json }))
+
+/** The config a plugin had before the pack, as its record item keeps it. */
+const configBefore = (item: RecordItem) => Option.getOrUndefined(decodePluginPrevious(item.previous))?.config ?? undefined
 
 /** The git HEAD of the checkout holding `folder`, or null when it is no git checkout or git cannot say. */
 const headOf = (folder: string): Effect.Effect<string | null, never, ChildProcessSpawner.ChildProcessSpawner> =>
@@ -256,6 +265,8 @@ interface Resolved {
   readonly folder: string | null
   /** The git HEAD of the checkout the pack folder was read from; null for a document, a non-git folder or a failed read. */
   readonly commit: string | null
+  /** A preset: its config keys go over what the plugin has, where any other pack states the plugin's whole config. */
+  readonly merge?: boolean
 }
 
 /** One planned item and the work that applies it. `apply` returns the record item, or null when there is nothing to undo. */
@@ -553,6 +564,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       readonly source?: string | undefined
       readonly plugin?: string | undefined
       readonly path?: string | undefined
+      readonly merge?: boolean | undefined
     },
     stage: string,
   ) =>
@@ -567,6 +579,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           selector: null,
           folder: null,
           commit: null,
+          merge: input.merge === true,
         } satisfies Resolved
       if (input.source !== undefined) return yield* fromSource({ source: input.source, plugin: input.plugin, path: input.path, stage })
       const found = (yield* knownPacks).find(each => each.document.name === input.name)
@@ -685,6 +698,19 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         const carried = earlierItem(kind, id)
         return carried === undefined ? current : carried.previous
       }
+      const merge = resolved.merge === true || earlier.some(isMerged)
+      /** The config `plugin` ends with in this scope: a preset's keys over the present ones, less those it no longer sets. */
+      const nextConfigOf = (plugin: PackPlugin, now: Schema.Json | undefined): Schema.Json | undefined => {
+        const own: JsonObject | undefined = isJsonObject(plugin.config) ? plugin.config : undefined
+        if (!merge || own === undefined) return plugin.config
+        const present = isJsonObject(now) ? now : {}
+        const before = earlierItem('plugin', plugin.id)
+        const base = before === undefined ? present : patchedConfig(present, keysSetBy(before), configBefore(before))
+
+        const under: JsonObject = isJsonObject(base) ? base : {}
+
+        return { ...under, ...own }
+      }
       const items: Array<PlanItem> = []
       const steps: Array<Step> = []
       /** Unchanged items the previous installation applied: kept in the record as they are, never re-applied. */
@@ -735,11 +761,14 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           continue
         }
         const target = known ?? placeholderKnown(plugin.id)
-        if (known !== undefined && plugin.config !== undefined) yield* deps.validateConfig(known, plugin.config)
+        const nextConfig = nextConfigOf(plugin, settings['config'])
+        if (known !== undefined && nextConfig !== undefined) yield* deps.validateConfig(known, nextConfig)
         if (known === undefined) toInstall.push(plugin)
+        const effective = known === undefined ? null : (deps.effectiveConfig(view, known) ?? null)
         const configChanges =
-          plugin.config !== undefined &&
-          !sameJson(canonical(plugin.config), canonical(known === undefined ? null : (deps.effectiveConfig(view, known) ?? null)))
+          nextConfig !== undefined &&
+          !sameJson(canonical(merge && isJsonObject(effective) ? (nextConfigOf(plugin, effective) ?? null) : nextConfig), canonical(effective))
+        const applied = { enabled, config: plugin.config ?? null, ...(merge ? { merged: true } : {}) }
         const enableChanges = known === undefined || known.configured !== enabled
         const action = known === undefined ? 'add' : configChanges || enableChanges ? 'change' : 'unchanged'
         // A plan line shows the pack's config as its caller may read it (`PersonalConfig.planned`); the comparison stays whole.
@@ -768,21 +797,21 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             kind: 'plugin',
             id: plugin.id,
             previous: previousOf('plugin', plugin.id, current),
-            applied: { enabled, config: plugin.config ?? null },
+            applied,
           })
           continue
         }
         pluginEdits.push(deps.settingEdit({ file, known: target, key: 'enabled', value: enabled }))
-        if (plugin.config !== undefined)
+        if (nextConfig !== undefined)
           pluginEdits.push(
-            deps.settingEdit({ file, known: target, key: 'config', value: plugin.config, shown: yield* PersonalConfig.shown(plugin.id, plugin.config) }),
+            deps.settingEdit({ file, known: target, key: 'config', value: nextConfig, shown: yield* PersonalConfig.shown(plugin.id, nextConfig) }),
           )
         // `previous` stays the pre-pack value across an update, so a removal before re-applying a preset still sees it.
         pluginRecords.push({
           kind: 'plugin',
           id: plugin.id,
           previous: previousOf('plugin', plugin.id, current),
-          applied: { enabled, config: plugin.config ?? null },
+          applied,
         })
       }
 
@@ -1127,7 +1156,10 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
    * `restored` writes the pre-pack value from the record, whatever is there now. `patched` puts back only the option the
    * pack changed and keeps the rest of the value (`config` merges the keys the pack set, `enabled` is a boolean the pack
    * is the only writer of), and a plugin the pack merely switched on is left on: an undo never disables a plugin unless
-   * the record shows it was off before the pack. That is what a preset undo uses, so a later edit is not lost.
+   * the record shows it was off before the pack.
+   *
+   * An item a preset wrote (`merged`) set only its own keys, so both strategies put back those keys alone, over the file
+   * as it is now: an account signed in or a setting changed since stays.
    */
   const revertConfig = (
     items: ReadonlyArray<RecordItem>,
@@ -1145,7 +1177,10 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       // An option left to `restored` (the default, and what a preset's own file edit is not) writes the value the record
       // holds back. `patched` starts from the file as it was before the record was written, so only the option the pack
       // set is put back and every later edit to the same file survives.
-      const mirrored = items.some(item => strategy(item.kind, item.id, 'config') === 'patched' || strategy(item.kind, item.id, 'enabled') === 'patched')
+      const scopeNow = yield* readScopeObject(file)
+      const mirrored = items
+        .filter(item => !isMerged(item))
+        .some(item => strategy(item.kind, item.id, 'config') === 'patched' || strategy(item.kind, item.id, 'enabled') === 'patched')
       const snapshots = mirrored ? yield* readBefore(scope) : undefined
       // A `restored` option re-imposes the file from the record, so it drops every key it does not name: the writes are
       // applied in order, the `patched` ones first, and the `restored` ones start from the file they already wrote.
@@ -1172,7 +1207,11 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         const before = Option.getOrUndefined(previous)
         const enabledNow = known.configured
         const enabledThen = before !== undefined && typeof before.enabled === 'boolean' ? before.enabled : undefined
-        const configNow = view.known.find(each => each.id === item.id) === undefined ? undefined : deps.effectiveConfig(view, known)
+        const merged = isMerged(item)
+        const present = view.known.find(each => each.id === item.id) === undefined ? undefined : deps.effectiveConfig(view, known)
+        const configNow = merged
+          ? (Store.pluginSettings(scopeNow, known.kind === 'builtin' ? 'builtin' : 'installed', known.id)['config'] ?? undefined)
+          : present
         const configThen = before?.config ?? undefined
         const enabledStrategy = strategy('plugin', item.id, 'enabled')
         const configStrategy = strategy('plugin', item.id, 'config')
@@ -1181,12 +1220,10 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         // `patched` never disables a plugin: a switch that is on stays on and one that is off stays off, so its only
         // write is the config. `restored` writes the recorded value of each option back.
         const nextEnabled = enabledStrategy === 'restored' ? enabledThen : enabledNow
-        const nextConfig =
-          configStrategy === 'restored'
-            ? configThen
-            : isJsonObject(configNow) && packSet !== undefined
-              ? patchedConfig(configNow, packSet, configThen)
-              : configThen
+        // A merged item puts back its own keys with either strategy; `restored` otherwise writes the whole config back.
+        const undoneKeys = merged ? keysSetBy(item) : configStrategy === 'restored' ? undefined : packSet
+        const undoneFrom = isJsonObject(configNow) ? configNow : merged ? {} : undefined
+        const nextConfig = undoneKeys === undefined || undoneFrom === undefined ? configThen : patchedConfig(undoneFrom, undoneKeys, configThen)
         const writesConfig = !sameJson(toJson(nextConfig ?? null), toJson(configNow ?? null))
         const writesEnabled = !sameJson(toJson(nextEnabled ?? null), toJson(enabledNow))
         if (enabledStrategy === 'patched' && enabledThen === false && enabledNow === true) {
@@ -1208,7 +1245,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           const change = `plugins.${section}.${known.id}.${key} ${shown === undefined ? 'removed' : `= ${JSON.stringify(shown)}`}`
           // A `restored` write re-imposes the whole file from the record: every key it does not name goes, which is what
           // restoring the value means. The file written from here on is that value, so a later `patched` write merges it.
-          if (snapshots === undefined) return edits.push(deps.settingEdit({ file, known, key, value, shown }))
+          if (merged || snapshots === undefined) return edits.push(deps.settingEdit({ file, known, key, value, shown }))
           if (restored) {
             const fromRecord: JsonObject = {}
             written.set(file, fromRecord)
@@ -1341,6 +1378,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     readonly source?: string | undefined
     readonly plugin?: string | undefined
     readonly path?: string | undefined
+    readonly merge?: boolean | undefined
   }
 
   const preview = (input: Selection & { readonly scope?: ConfigScope | undefined }) =>
