@@ -300,6 +300,10 @@ const describeError = (error: unknown): string =>
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
+/** An object key's value, or `undefined` when the key is absent. */
+const valueAt = (object: JsonObject | undefined, key: string): Schema.Json | undefined =>
+  object !== undefined && Object.hasOwn(object, key) ? object[key] : undefined
+
 /** Keys in a fixed order, so two equal values compare equal however they were written. */
 const canonical = (value: Schema.Json): Schema.Json => {
   if (isJsonArray(value)) return value.map(canonical)
@@ -1142,8 +1146,11 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       }
     })
 
-  /** What undo puts back: `restored` writes the recorded pre-pack value, `patched` only the option the pack changed. */
-  type Strategy = 'restored' | 'patched'
+  /**
+   * What undo puts back: `restored` writes the recorded pre-pack value, `patched` only the option the pack changed,
+   * `unedited` a preset's values only while they still hold what the preset applied.
+   */
+  type Strategy = 'restored' | 'patched' | 'unedited'
 
   const strategyFor =
     (options: { readonly strategy: Strategy; readonly choices: ReadonlyArray<PresetChoice> }) =>
@@ -1159,7 +1166,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
    * the record shows it was off before the pack.
    *
    * An item a preset wrote (`merged`) set only its own keys, so both strategies put back those keys alone, over the file
-   * as it is now: an account signed in or a setting changed since stays.
+   * as it is now: an account signed in or a setting changed since stays. `unedited` puts a key back only while its value
+   * still equals what the preset applied, and a switch back only while it still holds the switch the preset set.
    */
   const revertConfig = (
     items: ReadonlyArray<RecordItem>,
@@ -1188,6 +1196,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const edits: Array<Edit> = []
       const outcomes = new Map<string, RevertedItem['outcome']>()
       const reasons = new Map<string, string>()
+      const edited = new Map<string, ReadonlyArray<string>>()
       const uninstall: Array<string> = []
       for (const item of items.filter(each => each.kind === 'plugin')) {
         const previous = decodePluginPrevious(item.previous)
@@ -1217,15 +1226,48 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         const configStrategy = strategy('plugin', item.id, 'config')
         // The keys the pack set: those the `patched` undo puts back, every other key keeping what it is now.
         const packSet = isJsonObject(item.applied) && isJsonObject(item.applied['config']) ? item.applied['config'] : undefined
+        const appliedEnabled = isJsonObject(item.applied) && typeof item.applied['enabled'] === 'boolean' ? item.applied['enabled'] : undefined
+        const editedKeys: Array<string> = []
+        if (merged) {
+          const appliedKeys = keysSetBy(item)
+          const nowObject = isJsonObject(configNow) ? configNow : undefined
+          const thenObject = isJsonObject(configThen) ? configThen : undefined
+          for (const key of Object.keys(appliedKeys)) {
+            const nowValue = valueAt(nowObject, key)
+            if (sameJson(nowValue, appliedKeys[key])) continue
+            if (sameJson(nowValue, valueAt(thenObject, key))) continue
+            editedKeys.push(key)
+          }
+          if (appliedEnabled !== undefined && !sameJson(enabledNow, appliedEnabled) && !sameJson(enabledNow, before?.enabled ?? null))
+            editedKeys.push('enabled')
+        }
+        const reportsEdited =
+          merged && (enabledStrategy === 'restored' || enabledStrategy === 'unedited' || configStrategy === 'restored' || configStrategy === 'unedited')
+        if (reportsEdited && editedKeys.length > 0) edited.set(`plugin:${item.id}`, editedKeys)
         // `patched` never disables a plugin: a switch that is on stays on and one that is off stays off, so its only
-        // write is the config. `restored` writes the recorded value of each option back.
-        const nextEnabled = enabledStrategy === 'restored' ? enabledThen : enabledNow
+        // write is the config. `restored` writes the recorded value of each option back; `unedited` only what still
+        // equals what the preset applied.
+        const nextEnabled =
+          enabledStrategy === 'restored'
+            ? enabledThen
+            : enabledStrategy === 'unedited' && merged
+              ? appliedEnabled !== undefined && sameJson(enabledNow, appliedEnabled)
+                ? enabledThen
+                : enabledNow
+              : enabledNow
         // A merged item puts back its own keys with either strategy; `restored` otherwise writes the whole config back.
-        const undoneKeys = merged ? keysSetBy(item) : configStrategy === 'restored' ? undefined : packSet
+        const undoneKeys = merged
+          ? configStrategy === 'unedited'
+            ? Record.filter(keysSetBy(item), (appliedValue, key) => sameJson(valueAt(isJsonObject(configNow) ? configNow : undefined, key), appliedValue))
+            : keysSetBy(item)
+          : configStrategy === 'restored'
+            ? undefined
+            : packSet
         const undoneFrom = isJsonObject(configNow) ? configNow : merged ? {} : undefined
         const nextConfig = undoneKeys === undefined || undoneFrom === undefined ? configThen : patchedConfig(undoneFrom, undoneKeys, configThen)
         const writesConfig = !sameJson(toJson(nextConfig ?? null), toJson(configNow ?? null))
         const writesEnabled = !sameJson(toJson(nextEnabled ?? null), toJson(enabledNow))
+        const strategyOutcome = (used: Strategy): RevertedItem['outcome'] => (used === 'patched' ? 'patched' : 'restored')
         if (enabledStrategy === 'patched' && enabledThen === false && enabledNow === true) {
           // One the pack switched on: left on, and the report says what it was and how to get that back.
           outcomes.set(`plugin:${item.id}`, 'kept')
@@ -1233,9 +1275,12 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             `plugin:${item.id}`,
             'left on: a preset undo never disables a plugin, and the record says it was off (notre plugins disable to turn it off)',
           )
-        } else if (writesEnabled) outcomes.set(`plugin:${item.id}`, enabledStrategy === 'restored' ? 'restored' : 'patched')
-        else if (writesConfig) outcomes.set(`plugin:${item.id}`, configStrategy === 'restored' ? 'restored' : 'patched')
-        else outcomes.set(`plugin:${item.id}`, 'kept')
+        } else if (writesEnabled) outcomes.set(`plugin:${item.id}`, strategyOutcome(enabledStrategy))
+        else if (writesConfig) outcomes.set(`plugin:${item.id}`, strategyOutcome(configStrategy))
+        else {
+          outcomes.set(`plugin:${item.id}`, 'kept')
+          if (editedKeys.length > 0) reasons.set(`plugin:${item.id}`, `changed since: ${editedKeys.join(', ')}`)
+        }
         // The `patched` writes all share one file object (the pre-pack file), so they merge; a `restored` write adds an
         // edit of its own that re-imposes the file from the record. Runs after every `patched` write, a `restored` option
         // next to a `patched` one still keeps the keys the pack never set, unless the two touch the same option.
@@ -1274,9 +1319,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             ),
         })
       }
-      if (edits.length === 0 && uninstall.length === 0) return { files: [], generation: null, outcomes, reasons }
+      if (edits.length === 0 && uninstall.length === 0) return { files: [], generation: null, outcomes, reasons, edited }
       // A preview answers the same outcomes the write would, and writes nothing.
-      if (options.dryRun === true) return { files: [], generation: null, outcomes, reasons }
+      if (options.dryRun === true) return { files: [], generation: null, outcomes, reasons, edited }
       const lock: Lockfile = yield* Store.readLock(deps.lockFile)
       const extra = uninstall.length === 0 ? [] : [{ file: deps.lockFile, previous: yield* Store.snapshot(deps.lockFile) }]
       if (uninstall.length > 0)
@@ -1292,6 +1337,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         generation: deps.changeOf(result.info),
         outcomes,
         reasons,
+        edited,
       }
     })
 
@@ -1314,14 +1360,17 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const config = items.filter(each => each.kind === 'plugin' || each.kind === 'agent')
       const result = yield* revertConfig(config, scope, dryRun ? { ...options, dryRun: true } : options)
 
-      for (const item of config)
+      for (const item of config) {
+        const changed = result.edited.get(`${item.kind}:${item.id}`)
         reverted.push({
           kind: item.kind,
           id: item.id,
           outcome:
             result.outcomes.get(`${item.kind}:${item.id}`) ?? (item.previous === null || isUninstall(item) ? ('removed' as const) : ('restored' as const)),
           reason: result.reasons.get(`${item.kind}:${item.id}`) ?? null,
+          ...(changed === undefined ? {} : { edited: changed }),
         })
+      }
       return { reverted, files: result.files, generation: result.generation }
     })
 

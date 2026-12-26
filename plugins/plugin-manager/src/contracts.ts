@@ -1149,10 +1149,12 @@ export const RevertedItem = Schema.Struct({
   /**
    * `removed`: the pack added it; `restored`: the pack changed it and the previous value is back; `patched`: the switch
    * the pack changed is back and every other value of it keeps what changed since; `kept`: it was left as it is (a preset
-   * never disables a plugin), or it failed (see `reason`).
+   * never disables a plugin, or every value it set was changed since), or it failed (see `reason`).
    */
   outcome: Schema.Literals(['removed', 'restored', 'patched', 'kept']),
   reason: Schema.NullOr(Schema.String),
+  /** Config keys (and `enabled` for the switch) changed since a preset applied them; names only, never values. */
+  edited: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type RevertedItem = typeof RevertedItem.Type
 
@@ -1179,7 +1181,12 @@ export const packsRemove = defineOperation({
     "Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. `restore` says what puts an option back: `restored` writes the value from the installation record as it was before the pack (default, the whole option is the pack's); `patched` puts back only the option the pack changed and keeps what changed since, and a switch the pack turned on that the record shows was off is left as it is (`kept`: a preset never disables a plugin) unless `choices` names it as `restored`. Destructive: requires confirm: true. Runs only when the user asked.",
   input: Schema.Struct({
     name: Schema.String,
-    restore: Schema.optionalKey(Schema.Literals(['patched', 'restored'])),
+    restore: Schema.optionalKey(
+      Schema.Literals(['patched', 'restored']).annotate({
+        description:
+          '`restored` (default) writes the recorded value from before the pack back, edited ones too; `patched` puts back only the option the pack changed and keeps what changed since.',
+      }),
+    ),
     /** Per option, which strategy undoes it; defaults to `restore`. */
     choices: Schema.optionalKey(Schema.Array(PresetChoice)),
     confirm: Schema.Literal(true),
@@ -1332,10 +1339,15 @@ export const presetsLeave = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Leave a preset by putting back what it changed: without `confirm` it answers the preview (every item, with what leaving does to it) and writes nothing; with `confirm: true` it removes the preset's installation record and undoes it as `packs.remove` does. `restore` defaults to `restored`: a plugin the preset switched on from off goes back off and every value it set goes back to what was there before, including one changed since; `patched` keeps later edits to other keys and leaves a plugin the preset switched on. Runs only when the user asked.",
+    "Leave a preset by putting back what it changed: without `confirm` it answers the preview (every item, with what leaving does to it and any keys changed since in `edited`) and writes nothing; with `confirm: true` it removes the preset's installation record and undoes it as `packs.remove` does. `restore` defaults to `unedited`: each config key the preset set goes back to what was there before only while it still holds the value the preset applied, and a switch the preset set goes back only while it still holds that switch, so changes made since stay; `restored` puts every value and switch the preset changed back, edited ones too; `patched` keeps later edits to other keys and leaves a plugin the preset switched on. Runs only when the user asked.",
   input: Schema.Struct({
     name: Schema.String,
-    restore: Schema.optionalKey(Schema.Literals(['patched', 'restored'])),
+    restore: Schema.optionalKey(
+      Schema.Literals(['unedited', 'restored', 'patched']).annotate({
+        description:
+          '`unedited` (default) puts back only what still holds the value the preset set, so edits made since stay; `restored` puts back every value the preset changed, edited ones too; `patched` keeps later edits to other keys and leaves a switch the preset turned on.',
+      }),
+    ),
     confirm: Schema.optionalKey(Schema.Literal(true)),
   }),
   output: PresetLeaveResult,

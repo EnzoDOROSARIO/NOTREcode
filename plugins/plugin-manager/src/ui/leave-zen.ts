@@ -17,7 +17,8 @@ import { PresetLeaveResult, RevertedItem, presetsActive, presetsLeave } from '..
  * The Leave zen mode control (`threads.list-toolbar`): drawn only while `presets.active` names `zen`, so today's toolbar
  * is unchanged without it. A press previews what leaving puts back (`presets.leave` without `confirm`, writing nothing),
  * asks in the page dialog with what goes back and what stays, and only the dialog's confirm calls `presets.leave` with
- * `confirm: true`. A failure says why and the next step in the dialog.
+ * `confirm: true`. When the person changed values since, a second question offers to put them back too; its cancel keeps
+ * them and still leaves. A failure says why and the next step in the dialog.
  */
 
 const zen = 'zen'
@@ -27,8 +28,10 @@ export const LeaveZenMessage = UiSchema.TaggedEnum({
   Loaded: { active: Schema.Boolean },
   Clicked: {},
   Previewed: { result: PresetLeaveResult },
-  /** The person said yes in the page dialog. */
+  /** The person said yes in the page dialog, keeping any changes made since. */
   LeaveConfirmed: {},
+  /** The person said yes to putting their changes back too. */
+  LeaveRestored: {},
   /** The person said no: nothing runs. */
   Declined: {},
   Left: { result: PresetLeaveResult },
@@ -68,9 +71,15 @@ export class PreviewLeave extends Command.Service<PreviewLeave>()('leave-zen/Pre
   )
 }
 
-/** One item under its heading: a plugin by its name alone, anything else with its kind. */
-const itemLine = (item: RevertedItem): string =>
-  `• ${item.kind === 'plugin' ? item.id : `${item.kind} ${item.id}`}${item.reason === null ? '' : ` — ${item.reason}`}`
+/** One item by its name: a plugin's id alone, anything else with its kind. */
+const itemName = (item: RevertedItem): string => (item.kind === 'plugin' ? item.id : `${item.kind} ${item.id}`)
+
+/** One item under its heading. */
+const itemLine = (item: RevertedItem): string => `• ${itemName(item)}${item.reason === null ? '' : ` — ${item.reason}`}`
+
+/** One line per item with a key changed since the preset: its name and the changed keys, never values. */
+const editedLines = (items: ReadonlyArray<RevertedItem>): ReadonlyArray<string> =>
+  items.flatMap(item => (item.edited === undefined || item.edited.length === 0 ? [] : [`• ${itemName(item)} — ${item.edited.join(', ')}`]))
 
 /** What leaving does, grouped by what happens to each item; an empty group is not drawn. */
 export const leaveWords = (items: ReadonlyArray<RevertedItem>): string => {
@@ -78,10 +87,12 @@ export const leaveWords = (items: ReadonlyArray<RevertedItem>): string => {
     const listed = items.filter(item => outcomes.includes(item.outcome))
     return listed.length === 0 ? [] : [[heading, ...listed.map(itemLine)].join('\n')]
   }
+  const changed = editedLines(items)
   const groups = [
     ...group('Back to how it was before zen mode:', ['restored', 'patched']),
     ...group('Removed:', ['removed']),
     ...group('Stays as it is now:', ['kept']),
+    ...(changed.length === 0 ? [] : [['You changed these since, they stay:', ...changed].join('\n')]),
   ]
   return groups.length === 0 ? 'Nothing else changes.' : groups.join('\n\n')
 }
@@ -99,25 +110,44 @@ export class AskLeave extends Command.Service<AskLeave>()('leave-zen/AskLeave', 
         askPerson<typeof LeaveZenMessage.Type>(dialogs, {
           plugin: 'plugin-manager',
           title: 'Leave zen mode?',
-          body: leaveWords(items),
+          body: `This changes every device that uses this server.\n\n${leaveWords(items)}`,
           confirmLabel: 'Leave',
           tone: 'primary',
           yes: LeaveZenMessage.LeaveConfirmed(),
           no: LeaveZenMessage.Declined(),
           busy: message => LeaveZenMessage.Failed({ message }),
-        })
+        }).pipe(
+          Effect.flatMap(message => {
+            const changed = editedLines(items)
+            if (message._tag !== 'LeaveConfirmed' || changed.length === 0) return Effect.succeed(message)
+
+            return askPerson<typeof LeaveZenMessage.Type>(dialogs, {
+              plugin: 'plugin-manager',
+              title: 'Put your changes back too?',
+              body: `${changed.join('\n')}\n\nCancel keeps them. Closing this still leaves zen mode.`,
+              confirmLabel: 'Put them back',
+              tone: 'primary',
+              yes: LeaveZenMessage.LeaveRestored(),
+              no: LeaveZenMessage.LeaveConfirmed(),
+              busy: message => LeaveZenMessage.Failed({ message }),
+            })
+          }),
+        )
     }),
   )
 }
 
 /** `presets.leave` with `confirm: true`: puts back what zen set and switches off what it turned on from off. */
-export class LeaveZen extends Command.Service<LeaveZen>()('leave-zen/LeaveZen', { args: {}, success: LeaveZenMessage }) {
+export class LeaveZen extends Command.Service<LeaveZen>()('leave-zen/LeaveZen', {
+  args: { restore: Schema.optionalKey(Schema.Literals(['restored'])) },
+  success: LeaveZenMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return () =>
-        client.invoke(presetsLeave, { name: zen, confirm: true }).pipe(
+      return ({ restore }: { readonly restore?: 'restored' | undefined }) =>
+        client.invoke(presetsLeave, restore === undefined ? { name: zen, confirm: true } : { name: zen, confirm: true, restore }).pipe(
           Effect.match({
             onSuccess: result => LeaveZenMessage.Left({ result }),
             onFailure: error => LeaveZenMessage.Failed({ message: describeError(error) }),
@@ -187,6 +217,7 @@ export const leaveZenComponent = Html.component({ name: 'LeaveZen', model: Model
     Previewed: ($, { result }) => $.evolve({ busy: false }).run(AskLeave.make({ items: result.items })),
     Declined: $ => $.evolve({ busy: false }),
     LeaveConfirmed: $ => ($.model.busy ? $ : $.evolve({ busy: true, error: '' }).run(LeaveZen.make())),
+    LeaveRestored: $ => ($.model.busy ? $ : $.evolve({ busy: true, error: '' }).run(LeaveZen.make({ restore: 'restored' }))),
     Left: $ => $.evolve({ active: false, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }).run(ExplainFailure.make({ message })),
     Acknowledged: $ => $,

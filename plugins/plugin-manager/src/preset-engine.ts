@@ -35,7 +35,7 @@ export interface PresetDeps<E, R> {
   readonly install: (input: { readonly pack: AnyPack; readonly merge: true; readonly scope?: ConfigScope | undefined }) => Effect.Effect<PackApplyResult, E, R>
   readonly remove: (input: {
     readonly name: string
-    readonly restore: 'patched' | 'restored'
+    readonly restore: 'patched' | 'restored' | 'unedited'
     readonly choices?: ReadonlyArray<PresetChoice> | undefined
   }) => Effect.Effect<
     {
@@ -50,7 +50,7 @@ export interface PresetDeps<E, R> {
   /** What leaving would do, read without writing a file or a record. */
   readonly previewRemove: (input: {
     readonly name: string
-    readonly restore: 'patched' | 'restored'
+    readonly restore: 'patched' | 'restored' | 'unedited'
     readonly choices?: ReadonlyArray<PresetChoice> | undefined
   }) => Effect.Effect<{ readonly pack: string; readonly items: ReadonlyArray<RevertedItem> }, E, R>
   /** The plugins this installation has, with the lock entry a restart reinstalls (a built-in has none). */
@@ -287,12 +287,13 @@ export const makePresets = <E, R>(deps: PresetDeps<E, R>) => {
     Effect.map(list, listed => listed.filter(preset => preset.applied && (input.name === undefined || preset.name === input.name)).map(preset => preset.name))
 
   /**
-   * Leaving is `packs.remove <name>` with `restored` by default: without `confirm` the same read answers the preview and
-   * writes nothing (golden rule 17), with `confirm: true` the removal writes and returns the files and generation.
+   * Leaving is `packs.remove <name>` with `unedited` by default, keeping values changed since: without `confirm` the same
+   * read answers the preview and writes nothing (golden rule 17), with `confirm: true` the removal writes and returns
+   * the files and generation.
    */
-  const leave = (input: { readonly name: string; readonly restore?: 'patched' | 'restored' | undefined; readonly confirm?: true | undefined }) =>
+  const leave = (input: { readonly name: string; readonly restore?: 'patched' | 'restored' | 'unedited' | undefined; readonly confirm?: true | undefined }) =>
     Effect.gen(function* () {
-      const restore = input.restore ?? 'restored'
+      const restore = input.restore ?? 'unedited'
       if (input.confirm !== true) {
         const previewed = yield* deps.previewRemove({ name: input.name, restore })
         return { pack: previewed.pack, items: previewed.items, files: [], generation: null } satisfies PresetLeaveResult

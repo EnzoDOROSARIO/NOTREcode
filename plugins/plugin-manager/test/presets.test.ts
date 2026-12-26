@@ -459,7 +459,7 @@ describe('presets exposure, active and leave', () => {
   )
 
   it.live(
-    'a value the person changed while the preset was on goes back with restored, and the preview lists it before the confirmation',
+    'leaving by default keeps a value changed since and puts the others back; restored puts them all back',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -471,37 +471,67 @@ describe('presets exposure, active and leave', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const configOf = (id: string) => Effect.map(kernel.invoke(pluginsInfo, { id }), info => info.settings.installation.config)
-            const before = yield* configOf('reviews')
+            const statusOf = (id: string) => Effect.map(kernel.invoke(pluginsInfo, { id }), info => info.status)
+            // The preset sets two config keys (reviews.mode, project-checks.afterTurn) and one switch (project-checks on).
+            yield* kernel.invoke(pluginsConfigure, { id: 'reviews', config: { mode: 'off' } })
+            const checksBefore = yield* configOf('project-checks')
+            assert.strictEqual(yield* statusOf('project-checks'), 'disabled')
+
             yield* kernel.invoke(presetsApply, { name: 'review-first', confirm: true })
             assert.deepStrictEqual(yield* configOf('reviews'), { mode: 'human' })
-            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'project-checks' })).status, 'enabled')
+            assert.deepStrictEqual(yield* configOf('project-checks'), { afterTurn: 'verify' })
+            assert.strictEqual(yield* statusOf('project-checks'), 'enabled')
 
-            // Changed while the preset is on: on a key the preset set, leaving puts the earlier value back.
-            yield* kernel.invoke(pluginsConfigure, { id: 'reviews', config: { mode: 'off' } })
-            assert.deepStrictEqual(yield* configOf('reviews'), { mode: 'off' })
+            // Edited while the preset is on: one of the two config keys the preset set.
+            yield* kernel.invoke(pluginsConfigure, { id: 'reviews', config: { mode: 'agent' } })
+            assert.deepStrictEqual(yield* configOf('reviews'), { mode: 'agent' })
 
             const preview = yield* kernel.invoke(presetsLeave, { name: 'review-first' })
-            assert.strictEqual(
-              preview.items.find(item => item.kind === 'plugin' && item.id === 'reviews')?.outcome,
-              'restored',
-              'the changed value is listed as going back',
+            const previewReview = preview.items.find(item => item.kind === 'plugin' && item.id === 'reviews')
+            assert.deepStrictEqual(previewReview?.edited, ['mode'], 'the preview names the key changed since')
+            assert.deepStrictEqual(
+              preview.items.find(item => item.kind === 'plugin' && item.id === 'project-checks')?.edited,
+              undefined,
+              'an item with nothing changed since carries no edited keys',
             )
             assert.strictEqual(
               preview.items.find(item => item.kind === 'plugin' && item.id === 'project-checks')?.outcome,
               'restored',
               'the plugin the preset switched on from off goes back off',
             )
-            assert.deepStrictEqual(yield* configOf('reviews'), { mode: 'off' }, 'a preview writes nothing')
+            assert.deepStrictEqual(preview.files, [], 'a preview writes nothing')
+            assert.isNull(preview.generation, 'a preview builds no generation')
+            assert.deepStrictEqual(yield* configOf('reviews'), { mode: 'agent' }, 'a preview writes nothing')
             assert.isTrue(yield* fs.exists(path.join(dirs.home, 'packs', 'installed', 'review-first.json')))
 
-            yield* kernel.invoke(presetsLeave, { name: 'review-first', confirm: true })
-            assert.deepStrictEqual(yield* configOf('reviews'), before, 'the value from before the preset is back')
-            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'project-checks' })).status, 'disabled')
+            const left = yield* kernel.invoke(presetsLeave, { name: 'review-first', confirm: true })
+            assert.deepStrictEqual(
+              left.items.find(item => item.kind === 'plugin' && item.id === 'reviews')?.edited,
+              ['mode'],
+              'leaving reports what was changed since under the default too',
+            )
+            assert.deepStrictEqual(yield* configOf('reviews'), { mode: 'agent' }, 'the edited value stays')
+            assert.deepStrictEqual(yield* configOf('project-checks'), checksBefore, 'the key not edited goes back')
+            assert.strictEqual(yield* statusOf('project-checks'), 'disabled', 'the switch goes back')
             assert.deepStrictEqual(yield* kernel.invoke(presetsActive, {}), [])
+
+            // With `restored`, the edited key goes back too.
+            yield* kernel.invoke(presetsApply, { name: 'review-first', confirm: true })
+            yield* kernel.invoke(pluginsConfigure, { id: 'reviews', config: { mode: 'off' } })
+            const restoredPreview = yield* kernel.invoke(presetsLeave, { name: 'review-first', restore: 'restored' })
+            assert.deepStrictEqual(
+              restoredPreview.items.find(item => item.kind === 'plugin' && item.id === 'reviews')?.edited,
+              ['mode'],
+              'restored still reports the key changed since',
+            )
+            yield* kernel.invoke(presetsLeave, { name: 'review-first', restore: 'restored', confirm: true })
+            assert.deepStrictEqual(yield* configOf('reviews'), { mode: 'agent' }, 'restored puts the edited value back to before')
+            assert.deepStrictEqual(yield* configOf('project-checks'), checksBefore)
+            assert.strictEqual(yield* statusOf('project-checks'), 'disabled')
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
-    // One runtime boot, an apply, a config edit, a preview and a leave.
+    // One runtime boot, two applies, config edits, previews and two leaves.
     30_000,
   )
 
