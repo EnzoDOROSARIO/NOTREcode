@@ -72,12 +72,18 @@ const summarize = (review: Review): ReviewSummary => ({
   runId: review.runId,
   threadId: review.threadId,
   agent: review.agent,
+  project: review.project ?? null,
   mode: review.mode,
   status: review.status,
   round: review.round,
   createdAt: review.createdAt,
   files: review.changes.files.length,
+  additions: review.stats?.additions ?? null,
+  deletions: review.stats?.deletions ?? null,
   comments: review.comments.length,
+  tests: review.stats?.tests ?? null,
+  decidedAt: review.decidedAt,
+  decidedBy: review.decidedBy,
 })
 
 /** The text an agent reads for line comments: one bullet per comment, with the quoted line when there is one. */
@@ -438,11 +444,13 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           // Only a read that came back empty skips the gate; a failed read above keeps it.
           if (changes.files.length === 0) return { _tag: 'Off' } satisfies GateOutcome
           const messages = yield* RunChanges.messages(input.threadId, input.runId)
+          const commands = RunChanges.commands(messages)
           const draft: Review = {
             id,
             runId: input.runId,
             threadId: input.threadId,
             agent: input.agent,
+            project: input.project,
             mode,
             status: mode === 'human' ? 'pending' : 'reviewing',
             round: input.round,
@@ -452,7 +460,12 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             note: null,
             summary: RunChanges.summary(messages),
             changes,
-            commands: RunChanges.commands(messages),
+            commands,
+            stats: {
+              additions: changes.files.reduce((total, file) => total + file.additions, 0),
+              deletions: changes.files.reduce((total, file) => total + file.deletions, 0),
+              tests: RunChanges.testsOf(commands),
+            },
             comments: [],
             reviewer: null,
             agentVerdict: null,
@@ -732,6 +745,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             if (input.status !== undefined) filter.status = input.status
             if (input.threadId !== undefined) filter.threadId = input.threadId
             if (input.runId !== undefined) filter.runId = input.runId
+            if (input.project !== undefined) filter.project = input.project
             return Effect.map(store.list(filter), reviews => reviews.map(summarize))
           },
         }),

@@ -47,6 +47,13 @@ const commandsOf = (messages: ReadonlyArray<Message>): ReadonlyArray<CommandRun>
   )
 }
 
+/** What the run's test commands ended on: each command once, judged by its last run (a red one fixed since is green). */
+const testsOf = (commands: ReadonlyArray<CommandRun>) => {
+  const exits = [...new Map(commands.flatMap(run => (run.isTest ? [[run.command, run.exitCode] as const] : []))).values()]
+  if (exits.some(exit => exit !== null && exit !== 0)) return { count: exits.length, passed: false }
+  return { count: exits.length, passed: exits.length === 0 || exits.includes(null) ? null : true }
+}
+
 /** The agent's last prose of the run: what it says it did. */
 const summaryOf = (messages: ReadonlyArray<Message>) =>
   messages
@@ -210,6 +217,7 @@ export class RunChanges {
   static readonly messages = runMessages
   static readonly commands = commandsOf
   static readonly summary = summaryOf
+  static readonly testsOf = testsOf
   static readonly diff = defaultChanges
   static readonly thread = threadChanges
   static readonly stats = statsOf

@@ -484,7 +484,7 @@ export const ReviewCardNoDeps = Def.make({
                 threadId: review.threadId,
                 runId: review.runId,
                 reviewId: review.id,
-                project: '',
+                project: review.project ?? '',
                 status: review.status,
               },
               key: review.id,

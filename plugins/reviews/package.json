@@ -53,7 +53,7 @@
           "reviews.list"
         ],
         "capabilities": [],
-        "json": "ReviewSummary[] {id, runId, threadId, agent, mode, status, round, createdAt, files, comments}",
+        "json": "ReviewSummary[] {id, runId, threadId, agent, mode, status, round, createdAt, files, comments, project, additions, deletions, tests, decidedAt, decidedBy}",
         "replaces": [
           "reviews.list"
         ]
