@@ -192,11 +192,10 @@
   margin: 8px;
   border-radius: var(--notre-radius-lg);
 }
-/* The page's skeleton is the shell's box, not a card inside it: 8 px in and 55vh tall, it moved 0,0063 when the shell
+/* The page's skeleton is the shell's box, not a card inside it: 8 px in and 55vh tall, it moved 0.0063 when the shell
    took its place (`load-steady.system`: 8,8 1264×440 -> 0,0 1280×800, the largest shift left on every reload), and its
    margin escaped the body, which laid the page out 8 px taller than the window (808 over 800). So its box is the shell's
-   own — the shell's height (`chrome.ts`), the 8 px as padding — and only its drawing changes when the shell arrives. The
-   three blocks are drawn in the content box, so they start at the same 8 px they did when they were margins. */
+   own — the shell's height (`chrome.ts`), the 8 px as padding — and only its drawing changes when the shell arrives. */
 #app:empty {
   box-sizing: border-box;
   min-height: var(--app-height, 100dvh);
