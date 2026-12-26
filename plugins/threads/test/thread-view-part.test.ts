@@ -75,6 +75,16 @@ describe('thread view preferences', () => {
     assert.strictEqual(model.fontSize, 14, 'the default before the setting is read')
     assert.strictEqual(send(model, ThreadViewPart.preferencesOf({ toolCalls: 'open', busyEnter: 'steer', fontSize: 17 })).model.fontSize, 17)
   })
+
+  it('keeps the settings it read when another thread opens: their stream says nothing again', () => {
+    const settings = ThreadViewPart.preferencesOf({ toolCalls: 'open', busyEnter: 'steer', fontSize: 17, forceStopAfter: 30, threadMarks: 'list' })
+    const read = send(threadViewInitial('t1', 'Fix login'), settings).model
+    const { foldsOpen, busyEnter, fontSize, forceStopAfterMillis, threadMarks } = openThread(read, 't2', 'Add an index', undefined)
+    assert.deepStrictEqual(
+      { foldsOpen, busyEnter, fontSize, forceStopAfterMillis, threadMarks },
+      { foldsOpen: true, busyEnter: 'steer', fontSize: 17, forceStopAfterMillis: 30_000, threadMarks: 'list' },
+    )
+  })
 })
 
 describe('thread view recall', () => {
