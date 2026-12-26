@@ -604,6 +604,7 @@ vcs.file
 vcs.log
 vcs.new
 vcs.paths
+vcs.pullRequest.list
 vcs.pullRequest.refs
 vcs.push
 vcs.rebase
