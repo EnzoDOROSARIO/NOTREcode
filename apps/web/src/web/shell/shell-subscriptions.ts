@@ -46,7 +46,6 @@ import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { ShellToast } from './shell-toast.ts'
-import { threadListChanges } from './thread-titles.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
 import { sideChatLabel } from './side-chat-state.ts'
@@ -71,6 +70,12 @@ const sideChatNames = (unnamed: string) =>
     Stream.filter(named => named.title !== '' && named.title !== sideChatLabel),
     Stream.map(named => ShellMessage.NamedSideChat(named)),
   )
+
+/**
+ * The newest threads' titles. Their code (the feed's ordering, the guesses drawn over it) is fetched beside the connection,
+ * not with the page: nothing it draws is there before the server answered.
+ */
+const threadTitles = Stream.unwrap(pageCode(() => import('./thread-titles.ts')).pipe(Effect.map(chunk => chunk.threadListChanges)))
 
 /** The setting a route lives in (`models.route.set` writes a thread's, or what new threads start on). */
 const routeSetting = 'agent-loop.modelRoute'
@@ -636,7 +641,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         ),
       ),
       // Open through a drop: the transport resumes it from its cursor, where a new watch would start from a snapshot.
-      Subscription.make('thread-titles', model.status !== 'closed', on => (on ? threadListChanges : Stream.empty)),
+      Subscription.make('thread-titles', model.status !== 'closed', on => (on ? threadTitles : Stream.empty)),
       Subscription.make('thread-order', threadOrderChannel.changes.pipe(Stream.map(threads => ShellMessage.ReceivedThreadOrder({ threads: [...threads] })))),
       Subscription.make('thread-pins', threadPinsChannel.changes.pipe(Stream.map(pins => ShellMessage.ReceivedThreadPins({ pins: { ...pins } })))),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),

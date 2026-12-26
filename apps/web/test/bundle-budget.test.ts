@@ -109,6 +109,12 @@ describe('web bundle budget', () => {
           [],
           'the members contract loads with the page: import what the page starts with from thread-access.ts',
         )
+        // The newest threads' titles say nothing before the server answered, so their code is fetched beside the connection.
+        assert.deepStrictEqual(
+          initialModules.filter(id => /\/(shell\/thread-titles|runtime-contracts\/src\/thread-feed|web-plugin\/src\/thread-guesses)\.ts$/u.test(id)),
+          [],
+          'the thread titles and their feed rules load with the page: keep them behind the import() in shell-subscriptions.ts',
+        )
         // The dev-only sync inspector is not a build artifact: `import.meta.env.DEV` is a literal false in a build, so
         // neither its entry nor its chunk ships.
         assert.deepStrictEqual(
