@@ -68,6 +68,7 @@ const scene = (scope: string | undefined, threads: ReadonlyArray<Thread> = [], v
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+    s.subscription('list-display', ThreadListMessage.LoadedListDisplay({ display: {} }))
 
     return s
   })

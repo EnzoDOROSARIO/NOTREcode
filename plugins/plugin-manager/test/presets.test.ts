@@ -570,6 +570,7 @@ describe('presets exposure, active and leave', () => {
               newPageTint: true,
               projectTiles: true,
               phoneLanding: false,
+              listDisplay: { dense: false, creators: false, projectIcon: true },
             })
             for (const id of ids) assert.include(['enabled', 'settings-only'], (yield* kernel.invoke(pluginsInfo, { id })).status, `${id} is on in zen`)
 

@@ -69,3 +69,18 @@ describe('threads’ phoneLanding option', () => {
     assert.include(document, 'Default true')
   })
 })
+
+describe('threads’ listDisplay option', () => {
+  it('describes listDisplay as an optional struct of optional switches, every field left out keeping today’s list', () => {
+    assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({}), {})
+    assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({ listDisplay: {} }), { listDisplay: {} })
+    assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({ listDisplay: { dense: false, creators: false, projectIcon: true } }), {
+      listDisplay: { dense: false, creators: false, projectIcon: true },
+    })
+    assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({ listDisplay: { projectName: true } }), {
+      listDisplay: { projectName: true },
+    })
+    const document = JSON.stringify(Schema.toJsonSchemaDocument(ThreadsConfig))
+    assert.include(document, 'The defaults of the thread list’s Display menu')
+  })
+})
