@@ -126,6 +126,8 @@ export const Trigger = Schema.Struct({
   onMissed: MissedPolicy,
   once: Schema.Boolean,
   enabled: Schema.Boolean,
+  /** Archiving the thread it wakes turned it off: restoring the thread offers it back, enabling or disabling it clears the mark. */
+  offBy: Schema.optionalKey(Schema.Literal('archive')),
   origin: TriggerOrigin,
   /** The file a config-as-data trigger came from (`origin: 'file'`). */
   file: Schema.NullOr(Schema.String),
@@ -299,7 +301,8 @@ export const triggersEnable = defineOperation({
   id: 'triggers.enable',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Enables a trigger (triggers.disable reverses it). Runs only when the user asked.',
+  description:
+    'Enables a trigger (triggers.disable reverses it). Refused while the thread it wakes is archived: restore the thread first. Runs only when the user asked.',
   input: Id,
   output: Trigger,
   error: TriggerError,

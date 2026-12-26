@@ -12,7 +12,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { runsGet, runsKinds, runsList } from '@notrecode/runs/contracts'
-import { threadsGet } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import {
   type Leftover,
   leftoverFailure,
@@ -55,8 +55,8 @@ import {
   triggersWebhook,
   type WebhookResult,
   type WakeInput,
-  wakeThreadOf,
   wakeMe,
+  wakeThreadOf,
   type Writable,
 } from './contracts.ts'
 import { triggerExposures } from './exposures.ts'
@@ -658,15 +658,38 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           )
         })
 
+      /** A wake turned on for an archived thread would be used up by its first fire, which an archived thread never gets. */
+      const refuseArchived = (trigger: Trigger) =>
+        Effect.gen(function* () {
+          const threadId = wakeThreadOf(trigger.action)
+          if (threadId === null) return
+          const kernel = yield* Kernel
+          const thread = yield* Effect.option(kernel.invoke(threadsGet, { thread: threadId }))
+          if (Option.isNone(thread) || thread.value.archivedAt === null) return
+          return yield* new InvalidTrigger({
+            message: `${trigger.name} wakes an archived thread, so it stays off`,
+            hint: `Restore the thread first: notre threads unarchive ${threadId}`,
+          })
+        })
+
       const setEnabled = (id: string, enabled: boolean) =>
         Effect.gen(function* () {
-          yield* load(id)
+          const stored = yield* load(id)
+          if (enabled) yield* refuseArchived(stored.trigger)
           yield* store.setEnabled(id, enabled)
           yield* rewatch
           yield* notify
 
           return (yield* load(id)).trigger
         })
+
+      /** Archiving a thread turns its wakes off: left on, each would fire once into a thread that takes no message. */
+      const wakesOffWithThread = (threadId: string) =>
+        Effect.gen(function* () {
+          if ((yield* store.archiveWakes(threadId)) === 0) return
+          yield* rewatch
+          yield* notify
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`the wakes of archived thread ${threadId} could not be turned off`, cause)))
 
       // ── Sources that live in this plugin's process state ─────────────────────────────────────────────
       const operationEventsFor = (operation: string, outcome: string) =>
@@ -1123,6 +1146,34 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             name: 'triggers',
             match: { keys: ['trigger'] },
             run: input => reapWakes(input).pipe(Effect.mapError(leftoverFailure)),
+          }),
+        ].map(whenLoaded),
+        ...[
+          // Before the answer, not observed after it: a wake armed once the thread reads as archived is not one of these.
+          contribute(threadsArchive).finalize({
+            name: 'wakes-off',
+            map: thread => Effect.as(wakesOffWithThread(thread.id), thread),
+          }),
+          contribute(threadsArchiveHolds).finalize({
+            name: 'armed-wake',
+            map: (output, input) =>
+              store.list({ enabled: true, threadId: input.thread }).pipe(
+                Effect.map(([armed]) =>
+                  armed === undefined
+                    ? output
+                    : {
+                        holds: [
+                          ...output.holds,
+                          {
+                            by: 'triggers',
+                            reason: `"${armed.trigger.name.slice(0, 300)}" will still wake it`,
+                            hint: `Turn it off with notre triggers disable ${armed.trigger.id}, or archive the thread by hand.`,
+                          },
+                        ],
+                      },
+                ),
+                Effect.mapError(error => new ThreadsStorageFailure({ message: error.message, hint: error.hint })),
+              ),
           }),
         ].map(whenLoaded),
         contribute(triggersEnable).impl({ name: 'store', run: input => setEnabled(input.id, true) }),

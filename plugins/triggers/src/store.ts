@@ -129,6 +129,10 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '009-triggers-off-repeating',
     run: statements(`CREATE INDEX triggers_off_repeating ON triggers (created_at) WHERE enabled = 0 AND once = 0`),
   },
+  {
+    id: '010-triggers-off-by',
+    run: statements(`ALTER TABLE triggers ADD COLUMN off_by TEXT`),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))
@@ -144,6 +148,7 @@ const TriggerRow = Schema.Struct({
   on_missed: MissedPolicy,
   once: Schema.Number,
   enabled: Schema.Number,
+  off_by: Schema.NullOr(Schema.Literal('archive')),
   origin: TriggerOrigin,
   file: Schema.NullOr(Schema.String),
   created_by: Schema.String,
@@ -222,7 +227,11 @@ const toTrigger = (row: TriggerRow): Trigger => {
     fires: row.fires,
     lastFiredAt: row.last_fired_at,
   }
-  return row.creator === null ? trigger : { ...trigger, creator: row.creator }
+  return {
+    ...trigger,
+    ...(row.off_by === null ? {} : { offBy: row.off_by }),
+    ...(row.creator === null ? {} : { creator: row.creator }),
+  }
 }
 
 const toFire = (row: typeof FireRow.Type): Fire => ({
@@ -325,13 +334,26 @@ export const makeStore = Effect.gen(function* () {
             ON CONFLICT (id) DO UPDATE SET name = excluded.name,
               cursor = CASE WHEN triggers.source = excluded.source THEN triggers.cursor ELSE NULL END,
               source = excluded.source, conditions = excluded.conditions, action = excluded.action, dedup_key = excluded.dedup_key,
-              rate_limit = excluded.rate_limit, on_missed = excluded.on_missed, once = excluded.once, enabled = excluded.enabled, origin = excluded.origin, file = excluded.file, creator = excluded.creator,
+              rate_limit = excluded.rate_limit, on_missed = excluded.on_missed, once = excluded.once, enabled = excluded.enabled,
+              off_by = CASE WHEN excluded.enabled = 1 THEN NULL ELSE triggers.off_by END, origin = excluded.origin, file = excluded.file, creator = excluded.creator,
               updated_at = excluded.updated_at, summary = excluded.summary, wake_thread = excluded.wake_thread`
         }),
       ),
 
     setEnabled: (id: string, enabled: boolean) =>
-      query('setEnabled')(Effect.flatMap(now, at => sql`UPDATE triggers SET enabled = ${enabled ? 1 : 0}, updated_at = ${at} WHERE id = ${id}`)),
+      query('setEnabled')(Effect.flatMap(now, at => sql`UPDATE triggers SET enabled = ${enabled ? 1 : 0}, off_by = NULL, updated_at = ${at} WHERE id = ${id}`)),
+
+    /** Turns off every wake of an archived thread and marks it. One from a file stays: the file says whether it is on. */
+    archiveWakes: (threadId: string) =>
+      query('archiveWakes')(
+        Effect.flatMap(now, at =>
+          Effect.map(
+            sql`UPDATE triggers SET enabled = 0, off_by = 'archive', updated_at = ${at}
+              WHERE wake_thread = ${threadId} AND enabled = 1 AND origin = 'api' RETURNING id`,
+            rows => rows.length,
+          ),
+        ),
+      ),
 
     /** Disables the trigger only while it is still the version the caller judged; false when it changed or is gone. */
     disableIfUnchanged: (input: { readonly id: string; readonly updatedAt: number }) =>
