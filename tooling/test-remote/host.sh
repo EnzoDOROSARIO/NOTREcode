@@ -36,6 +36,8 @@ starve_seconds=${NOTRECODE_TEST_DETACHED_STARVE_SECONDS:-20}
 # the file `overtake-seconds` of a host says another number there, read each time a run is picked.
 short_seconds=${NOTRECODE_TEST_DETACHED_SHORT_SECONDS:-60}
 overtake_seconds=${NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS:-900}
+# And one that waited for so long goes once before the landing and urgent runs too (`next_run`).
+patience_seconds=${NOTRECODE_TEST_DETACHED_PATIENCE_SECONDS:-2700}
 # A unit run of at most this many recorded seconds may start beside the long ones of a host with no room (`short_seat`).
 seat_seconds=${NOTRECODE_TEST_DETACHED_SEAT_SECONDS:-240}
 # So many commands of one owner may wait here; the next one is refused. A long queue of one workspace is runs it could have sent as one.
@@ -417,7 +419,10 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT
   [[ $2 -lt 1 ]] && gate_runs && total=$((total + gate_seconds))
   echo "$total"
 }
-# The next run: a landing run, in the order they were sent, because a line on main ends the runs other lines still need. Then
+# The next run: the oldest one that waited past `patience_seconds`, if no other unranked run is going on and no landing or
+# urgent run that waits was `passed` by one before: so they keep every place but one, and wait for one such run at most. It
+# has to be able to start now, or they would wait for its memory as well.
+# Then a landing run, in the order they were sent, because a line on main ends the runs other lines still need. Then
 # one named urgent, in that order too. Then one that waited past the bound, short or long, the oldest first: by turns alone an
 # owner whose other runs start goes to the back each time (the nightly run has no bound: it gives way). Then the short ones,
 # then the rest. Among those the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
@@ -425,11 +430,12 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT
 # A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while as many
 # heavy runs of its kind as the host takes are running; else it keeps its turn, so small runs do not take its memory for ever.
 next_run() {
-  local id project owner order busy r workers last seconds class now rank got overtake taken= pass=" " seat=yes others=yes
+  local id project owner order busy r workers last seconds class now rank got overtake patient=yes spare= taken= pass=" " seat=yes others=yes
   now=$(date +%s)
   line_of "$root/overtake-seconds"; overtake=$got; [[ $overtake =~ ^(0|[1-9][0-9]*)$ ]] || overtake=$overtake_seconds
   # Read once, not for each run that waits: this is asked every second, and a look goes through every run the host keeps.
-  for r in $(ids running); do { read -r owner <"$runs/$r/owner" && read -r workers <"$runs/$r/workers"; } 2>/dev/null && taken="$taken $owner $workers"; done
+  for r in $(ids running); do { read -r owner <"$runs/$r/owner" && read -r workers <"$runs/$r/workers"; } 2>/dev/null && taken="$taken $owner $workers"; rank_of "$r"; [[ $got != 2 ]] || patient=; done
+  [[ -z $patient ]] || for r in $(ids waiting); do rank_of "$r"; [[ $got = 2 || ! -e $runs/$r/passed ]] || { patient=; break; }; done
   if [[ -z $taken ]]; then [[ $(spare_mb) -lt $heavy_mb ]] && pass=" typecheck tests "
   else for r in typecheck tests; do heavy_full "$r" && pass="$pass$r "; done; fi
   # Beside a gate a typecheck waits for all the memory its limit allows it, and the runs behind it go on.
@@ -450,6 +456,11 @@ next_run() {
     last=$order; { read -r last <"$root/served/$owner"; } 2>/dev/null
     class=4; rank_of "$id"; rank=$got
     if [[ $rank != 2 ]]; then class=$rank busy=0 last=0; elif [[ $owner != nightly-main && $((now - order / 1000)) -ge $overtake ]]; then class=2 busy=0 last=0; elif is_short "$id"; then class=3; fi
+    # The oldest is read first, so the first one that may is the one.
+    if [[ -n $patient && $rank = 2 && $owner != nightly-main && $((now - order / 1000)) -ge $patience_seconds ]]; then
+      ! is_heavy "$project" || spare=${spare:-$(spare_mb)}
+      if ! is_heavy "$project" || [[ $spare -ge $heavy_mb ]]; then class=-1 busy=0 last=0 patient=; fi
+    fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$class" "$busy" "$last" "$order" "$id"
   done | sort -t"$(printf '\t')" -k1,1n -k2,2n -k3,3n -k4,4n | head -1 | cut -f5
 }
@@ -739,6 +750,7 @@ drain() {
         fi
         take "$id" taken || { exec 7>&-; continue; } # its client took it back this moment
         rm -f -- "$root/owed" "$runs/$id"/{limit,lost}
+        rank_of "$id"; [[ $got != 2 ]] || for r in $(ids waiting); do rank_of "$r"; [[ $got = 2 ]] || : >"$runs/$r/passed"; done
         # A gate that ended since this look at the queue owes its start to this run, not to a second one.
         last_gate=
         if [[ -n $gate ]] && limits_memory; then

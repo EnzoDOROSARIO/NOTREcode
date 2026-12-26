@@ -94,6 +94,9 @@ Two reads answer what an agent otherwise opens an ssh session for:
   goes before both, the oldest first. `echo 1800 > ~/.cache/notrecode/test-remote/detached/overtake-seconds` on a host makes that 30 there, at the next pick. On a host with no room, one unit run of at most 240 seconds
   (`NOTRECODE_TEST_DETACHED_SEAT_SECONDS`) at a time still starts,
   with one worker, beside the long ones but not beside a gate, and only while its memory is free. The nightly run never goes ahead this way.
+- **A landing run waits for one old run at most.** Landing runs and urgent ones go first, but a run that has waited 45 minutes
+  (`NOTRECODE_TEST_DETACHED_PATIENCE_SECONDS`) goes before them, the oldest first, while no other unranked run is going on and
+  none of the landing or urgent runs that wait was passed this way before. The nightly run is left out here too.
 - **A run starts only in memory that is free for it.** A worker counts as 900 MB (`NOTRECODE_TEST_DETACHED_WORKER_MB`), a typecheck, a handover check, a preflight
   and a system or acceptance run as at least 3 GB (`NOTRECODE_TEST_DETACHED_HEAVY_MB`), and 1.5 GB always stay free
   (`NOTRECODE_TEST_DETACHED_RESERVE_MB`). In a run's first 60 s (`NOTRECODE_TEST_DETACHED_GROW_SECONDS`) the memory it has not taken yet is

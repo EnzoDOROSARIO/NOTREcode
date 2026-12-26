@@ -550,6 +550,40 @@ looks=$(env HOME="$T/a" NOTRECODE_TEST_DETACHED_ROOT="$T/a/d" bash -x "$v" statu
 check "one question about the host looks at an ended run once, not once per answer ($looks)" '[ "$looks" = 1 ]'
 fi
 
+if want patience; then
+# A run that waited 45 minutes against landing runs, asked like `turns`.
+{ cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; now=$(date +%s)
+run() { # ID STATE PROJECT OWNER MINUTES [landing|passed…]
+  local dir=$T/line/runs/$1 mark; mkdir -p "$dir"; echo "$2" >"$dir/state"; echo "$3" >"$dir/project"; echo 90 >"$dir/seconds"; echo "$4" >"$dir/owner"; echo 1 >"$dir/workers"; echo $(((now - $5 * 60) * 1000)) >"$dir/order"
+  shift 5; for mark in "$@"; do : >"$dir/$mark"; done
+}
+next() { # ID [SPARE_MB]
+  local said; said=$(HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/line NOTRECODE_TEST_DETACHED_HEAVY_MB=3000 SPARE=${2:-99999} bash -c '. "$1"; gate_runs() { return 1; }; spare_mb() { echo "$SPARE"; }; next_run' _ "$T/functions.sh")
+  rm -rf "$T/line"; [ "$said" = "$1" ]
+}
+run fix waiting unit lead 9 landing; run old waiting unit one 46; run older waiting unit two 50
+check "the oldest run that waited 45 minutes goes before a landing run" 'next older'
+run going running unit lead 9 landing; run fix waiting unit lead 9 landing; run old waiting unit one 46
+check "also beside a landing run that is going on" 'next old'
+run going running unit two 5; run fix waiting unit lead 9 landing; run old waiting unit one 46
+check "but not beside another thread's run: the landing runs keep every place but one" 'next fix'
+run fix waiting unit lead 9 landing passed; run new waiting unit lead 1 landing; run old waiting unit one 46
+check "nor before a landing run that waited for one already" 'next fix'
+run fix waiting unit lead 9 landing; run nightly waiting unit nightly-main 200
+check "nor when it is the nightly run" 'next fix'
+run going running unit lead 9 landing; run fix waiting unit lead 9 landing; run old waiting system one 46
+check "nor when the memory for it is not there yet" 'next fix 2000'
+fi
+
+if want passed; then
+hosts a=a; mkdir -p "$T/a/d" .notrecode
+for f in one two three silent; do echo "// passed" >"t/$f.test.ts"; done
+old=$(NOTRECODE_TEST_DETACHED_OWNER=p queue unit t/one.test.ts); second=$(NOTRECODE_TEST_DETACHED_OWNER=q queue unit t/two.test.ts)
+: >.notrecode/landing-runs; fix=$(queue unit t/three.test.ts); last=$(queue unit t/silent.test.ts); rm .notrecode/landing-runs
+serve NOTRECODE_TEST_DETACHED_PATIENCE_SECONDS=0
+check "one old run goes first, then the landing runs that waited for it, then the next old one" '[ "$(at "$old" picked)" -lt "$(at "$fix" picked)" ] && [ "$(at "$fix" picked)" -lt "$(at "$last" picked)" ] && [ "$(at "$last" picked)" -lt "$(at "$second" picked)" ]'
+fi
+
 if want turns; then
 # Whose turn it is with the host's own bounds, asked of the functions themselves over run folders written here: nothing is started.
 { cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"
@@ -568,9 +602,9 @@ waits longer 90 one 16; waits short 60 two 1; echo 1200 >"$T/turns/overtake-seco
 check "the host's file overtake-seconds says another number" 'next short'
 waits longer 90 one 16; waits short 60 two 1; echo soon >"$T/turns/overtake-seconds"
 check "and changes nothing without a whole number in it" 'next longer'
-waits longer 90 one 200; waits raised 90 two 1; : >"$T/turns/runs/raised/urgent"
-check "an urgent run goes before one that has waited for hours" 'next raised'
-waits longer 90 one 200; waits raised 90 two 9; : >"$T/turns/runs/raised/urgent"; waits fix 90 three 1; : >"$T/turns/runs/fix/landing"
+waits longer 90 one 44; waits raised 90 two 1; : >"$T/turns/runs/raised/urgent"
+check "an urgent run goes before one that has waited 44 minutes" 'next raised'
+waits longer 90 one 44; waits raised 90 two 9; : >"$T/turns/runs/raised/urgent"; waits fix 90 three 1; : >"$T/turns/runs/fix/landing"
 check "and a landing run before both" 'next fix'
 waits short 30 one 63; waits longer 90 two 16; served one 1; served two 50
 check "a short run that has waited so long gains by it too: the oldest goes first, though its owner was served last" 'next short'
