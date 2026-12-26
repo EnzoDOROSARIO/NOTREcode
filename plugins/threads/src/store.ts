@@ -772,6 +772,16 @@ const makeOwnStore = (options: StoreOptions) => {
 
   const getThread = (thread: string) => Effect.flatMap(threads(sql`SELECT ${threadFields} FROM threads WHERE id = ${thread}`), oneThread(thread))
 
+  /**
+   * Refuses a thread that does not exist, as `getThread` does, without reading its row: an imported thread's row holds the
+   * id of every message it came with, megabytes for a long one, and a page read needs none of them.
+   */
+  const requireThread = (thread: string) =>
+    sql`SELECT id FROM threads WHERE id = ${thread}`.pipe(
+      Effect.mapError(storageFailure),
+      Effect.flatMap(rows => (rows.length === 0 ? Effect.fail(threadNotFound(thread)) : Effect.void)),
+    )
+
   /** The ids starting with `prefix`, for resolving the short id a list prints (`resolveIdPrefix`). */
   const threadIdsStartingWith = (prefix: string) =>
     sql`SELECT id FROM threads WHERE id >= ${prefix} AND id < ${prefix + '\uffff'}`.pipe(
@@ -909,6 +919,7 @@ const makeOwnStore = (options: StoreOptions) => {
 
   return {
     getThread,
+    requireThread,
 
     /** The threads whose exact id is one of `ids`, in one read; an id no row has is absent. */
     threadsOf: (ids: ReadonlyArray<string>) =>

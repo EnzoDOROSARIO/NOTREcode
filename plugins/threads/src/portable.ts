@@ -1641,7 +1641,7 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              yield* store.getThread(input.thread)
+              yield* store.requireThread(input.thread)
               const limit = input.limit ?? defaultPageSize
               const start =
                 input.around === undefined ? undefined : yield* store.seqAhead({ thread: input.thread, message: input.around, before: Math.floor(limit / 4) })
@@ -1707,14 +1707,14 @@ export const makePortableThreadsPlugin = (
             return Effect.succeed(input.maxBytes === undefined ? page : MessageViews.bounded(page, input.maxBytes))
           },
         }),
-        // One light row per turn, for a rail over the whole thread: the same thread guard and redactions as a page
-        // (`store.getThread` refuses a thread this caller may not read), and none of the bodies.
+        // One light row per turn, for a rail over the whole thread: the same refusal of an unknown thread and the same
+        // redactions as a page, and none of the bodies.
         contribute(threadsTurns).impl({
           name: 'sqlite',
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              yield* store.getThread(input.thread)
+              yield* store.requireThread(input.thread)
 
               return { thread: input.thread, ...(yield* store.listTurns(input)) }
             }),
@@ -1728,7 +1728,7 @@ export const makePortableThreadsPlugin = (
                 // Subscribe before reading the snapshot: a message committed before the read is in the snapshot and its
                 // delta is dropped by seq; one committed after is only a delta.
                 const changes = yield* live.bus.subscribe(messagesTopic)
-                yield* store.getThread(input.thread)
+                yield* store.requireThread(input.thread)
                 const after = input.cursor ?? 0
                 // A watch with a cursor resumes: its first page is the oldest it missed, and the rest follow as deltas.
                 // Every other watch opens on the thread's end: `desc` from there, reversed to seq ascending so every
@@ -1827,7 +1827,7 @@ export const makePortableThreadsPlugin = (
         contribute(presenceGet).impl({
           name: 'actor',
           strength: 'default',
-          run: input => Effect.map(store.getThread(input.thread), () => live.presence.read(input.thread)),
+          run: input => Effect.map(store.requireThread(input.thread), () => live.presence.read(input.thread)),
         }),
       ]
     }),

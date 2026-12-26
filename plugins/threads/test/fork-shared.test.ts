@@ -13,6 +13,7 @@ import {
   threadsArchive,
   threadsExport,
   threadsFork,
+  threadsImport,
   threadsPurge,
   threadsPurgeable,
   threadsSearch,
@@ -320,6 +321,28 @@ describe('a caller who does not read a thread as it is stored', () => {
       const own = (yield* fork(kernel, source)).id
       assert.strictEqual(yield* stored(own), 0)
       assert.include(JSON.stringify(yield* read(kernel, own)), secret)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('gets a copy of what they read of an imported thread too, and a page of it hides the same words', () =>
+    Effect.gen(function* () {
+      const secret = 'sk-live1234567890abcdef'
+      const kernel = yield* makeKernelWithBus([threadsPlugin, agentRedactionPlugin()])
+      const written = (yield* createThread(kernel)).id
+      yield* send(kernel, written, 'plain')
+      yield* send(kernel, written, `key ${secret}`)
+      const document = yield* kernel.invoke(threadsExport, { threadId: written }).pipe(withInvocation(alice))
+      const source = (yield* kernel.invoke(threadsImport, { document, asNew: true }).pipe(withInvocation(alice))).id
+      const asAgent = withInvocation({ ...agent, scope: { thread: source } })
+
+      const seen = (yield* kernel.invoke(messagesList, { thread: source }).pipe(asAgent)).messages
+      assert.lengthOf(seen, 2)
+      assert.notInclude(JSON.stringify(seen), secret)
+      assert.include(JSON.stringify(yield* read(kernel, source)), secret, 'the person still reads it')
+
+      const copy = (yield* kernel.invoke(threadsFork, { threadId: source }).pipe(asAgent)).id
+      assert.strictEqual(yield* stored(copy), 2)
+      assert.notInclude(JSON.stringify(yield* read(kernel, copy)), secret)
     }).pipe(Effect.provide(database)),
   )
 })

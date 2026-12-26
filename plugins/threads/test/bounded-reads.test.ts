@@ -9,7 +9,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { statementPlans } from '@notrecode/storage/testing'
 import { Cause, Effect, Exit, Logger, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { messagesList, threadsDiff, threadsExport, threadsFork, threadsTurns } from '../src/contracts.ts'
+import { messagesList, presenceGet, threadsDiff, threadsExport, threadsFork, threadsImport, threadsTurns } from '../src/contracts.ts'
 import { makeThreadsPlugin } from '../src/index.ts'
 import { MessagePages } from '../src/message-pages.ts'
 import { makeStore } from '../src/store.ts'
@@ -141,6 +141,26 @@ describe('reads of a long thread', () => {
         if (/^\s*SELECT id, thread_id/u.test(statement)) assert.match(statement, /LIMIT \?\s*$/u)
       }
     }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('a page of an imported thread leaves the ids it was imported with unread, and an unknown thread is still refused', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([makeThreadsPlugin()])
+      const document = yield* kernel.invoke(threadsExport, { threadId: yield* longThread(kernel, 20) })
+      const thread = (yield* kernel.invoke(threadsImport, { document, asNew: true })).id
+      const sql = yield* SqlClient.SqlClient
+      // An import record without its fields: whatever reads it fails, so a page that answers has not read it.
+      yield* sql`UPDATE threads SET imported_from = '{}' WHERE id = ${thread}`
+      assert.lengthOf((yield* kernel.invoke(messagesList, { thread })).messages, 20)
+      assert.lengthOf((yield* kernel.invoke(threadsTurns, { thread })).turns, 2)
+      assert.deepStrictEqual(seqs((yield* watchMessages(kernel, { thread, tail: 5 })).first), range(16, 20))
+      yield* kernel.invoke(presenceGet, { thread })
+
+      const unknown = { thread: 'nope' }
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(messagesList, unknown)))._tag, 'ThreadNotFound')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsTurns, unknown)))._tag, 'ThreadNotFound')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(presenceGet, unknown)))._tag, 'ThreadNotFound')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(database)),
   )
 
   it.live('a caller that walks a long thread by hand is named once; a declared read is not', () =>
