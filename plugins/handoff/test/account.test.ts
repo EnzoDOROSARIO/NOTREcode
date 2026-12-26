@@ -135,6 +135,39 @@ describe('threads.handoff with an account', () => {
   )
 
   it.live(
+    'continue sends the parked message once on the account handed off to',
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* scratchFixture()
+        yield* session(
+          {
+            home: fixture.dirs.home,
+            script: () => ({ text: ['never asked'] }),
+            external: { fakeCli: fixture.dirs.fakeCli, workspace: fixture.dirs.workspace, quotaResume: true },
+            plugins: [fixture.plugin],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* threadWith(kernel, 'work')
+            const parked = yield* parkedAfterSpend(kernel, thread.id)
+            const moved = yield* kernel.invoke(threadsHandoff, {
+              threadId: thread.id,
+              to: { agent: 'claude-code', account: 'ok' },
+              mode: 'continue',
+            })
+            assert.isTrue(moved.started)
+            yield* settled(kernel, moved.runId ?? '')
+            assert.strictEqual((yield* kernel.invoke(runsGet, { runId: parked.runId })).state, 'cancelled')
+            const text = textsOf(yield* messagesOf(kernel, thread.id)).join('\n')
+            assert.strictEqual(text.split('prompt:work').length - 1, 1)
+            assert.include(text, `profile:${fixture.profiles}/ok`)
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    timeout,
+  )
+
+  it.live(
     'a refused pin changes nothing and names the next step',
     () =>
       Effect.gen(function* () {

@@ -14,6 +14,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { stackCard } from '@notrecode/web-plugin/stack-card'
+import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { AccountKind, accountsNext, accountsThread, NextPick } from '../contracts.ts'
 import { defaultAgents } from '../default-agents.ts'
@@ -22,12 +23,13 @@ import { accountWatch } from './account-changes.ts'
 
 /**
  * The usage-limit card above the composer (`thread.composer.dock`), set by `ai-accounts.limitCard` (off by default; off
- * keeps today's one-line note in the queue). It shows while a message waits in the thread's queue behind a spent limit:
- * which account has no quota left, when it resets, that the message is kept, and the other account with its room left.
+ * keeps today's one-line note in the queue). It shows while a message waits in the thread's queue behind a spent limit
+ * or the thread's newest turn is parked on a quota reset: which account has no quota left, when it resets, that the
+ * message is kept, and the other account with its room left.
  *
  * `Continue with <name>` hands the thread off to that account in one press (`threads.handoff` in `continue` mode, which
  * pins the account, ends the parked wait, runs its own turn and then lets the queue send the held message once on it).
- * `Wait until HH:MM` closes the card for that hold only (keyed by `held.runId`; a later hold shows it again) since the
+ * `Wait until HH:MM` closes the card for that hold only (keyed by the run; a later hold shows it again) since the
  * resume is automatic. With no other account with room, or without the handoff plugin, Wait and Pick a model
  * (`page.picker.open`) are the way out. It reads once per change of the thread's runs, messages and accounts, never on
  * a timer, and never switches an account by itself.
@@ -86,6 +88,15 @@ const QueueListed = Schema.Struct({
   ),
 })
 
+/** What this plugin reads of the thread's newest run (`runs.list`): its state and the wait it is parked on. */
+const ListedRun = Schema.Struct({
+  runId: Schema.String,
+  state: Schema.String,
+  pendingWait: Schema.NullOr(Schema.Struct({ key: Schema.String, until: Schema.NullOr(Schema.Number) })),
+})
+const ListedRuns = Schema.Array(ListedRun)
+type ListedRun = typeof ListedRun.Type
+
 /** What this plugin needs of `threads.handoff`'s answer, decoded from the by-id call. */
 const HandoffAnswer = Schema.Struct({ started: Schema.Boolean })
 
@@ -109,9 +120,10 @@ const otherAccount = (answer: { readonly next: NextPick | null; readonly others:
   [answer.next, ...answer.others].find((pick): pick is NextPick => pick !== null && pick.account !== spent)
 
 /**
- * The card's read: the setting, then the thread's queue (`agent.queue.list`), then only while a message waits behind a
- * spent limit the accounts (`accounts.next { thread }`), the held run's account (`runs.get`, `accounts.thread`) and
- * the clock. A setting that is off, a queue with no hold and a refused read all draw nothing.
+ * The card's read: the setting, the thread's queue (`agent.queue.list`) and its newest run (`runs.list`), then only
+ * while a message waits behind a spent limit or a turn is parked on a quota reset the accounts (`accounts.next
+ * { thread }`), the run's account (`runs.get`, `accounts.thread`) and the clock. A setting that is off, neither hold
+ * and a refused read all draw nothing.
  */
 export const readLimitCard = (threadId: string) =>
   Effect.gen(function* () {
@@ -122,13 +134,27 @@ export const readLimitCard = (threadId: string) =>
     const settings = new Map(configured.settings.map(entry => [entry.key, entry.value] as const))
     if (settings.get(limitCardKey) !== true) return LimitCardMessage.Hidden()
     const listed = yield* client.invokeById('agent.queue.list', { threadId }, { readOnly: true }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(QueueListed)))
-    const held = listed.held
-    if (held === null || (!held.limit && held.continuesAt === null)) return LimitCardMessage.Hidden()
-    if (!listed.messages.some(message => message.state === 'queued')) return LimitCardMessage.Hidden()
+    const newest = yield* client.invokeById('runs.list', { threadId, limit: 1 }, { readOnly: true }).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(ListedRuns)),
+      Effect.orElseSucceed((): ReadonlyArray<ListedRun> => []),
+    )
+    const parked = newest[0]
+    const parkedUntil = parked === undefined ? null : QuotaWait.until(parked)
+    const queuedHold =
+      listed.held !== null && (listed.held.limit || listed.held.continuesAt !== null) && listed.messages.some(message => message.state === 'queued')
+        ? listed.held
+        : null
+    const hold =
+      parked !== undefined && parkedUntil !== null
+        ? { runId: parked.runId, continuesAt: parkedUntil }
+        : queuedHold === null
+          ? null
+          : { runId: queuedHold.runId, continuesAt: queuedHold.continuesAt }
+    if (hold === null) return LimitCardMessage.Hidden()
     const agents = agentsOf(settings.get(agentsKey))
     const [answer, run, routed, now] = yield* Effect.all([
       client.invoke(accountsNext, { thread: threadId }),
-      client.invokeById('runs.get', { runId: held.runId }, { readOnly: true }).pipe(
+      client.invokeById('runs.get', { runId: hold.runId }, { readOnly: true }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(HeldRun)),
         Effect.orElseSucceed(() => null),
       ),
@@ -155,8 +181,8 @@ export const readLimitCard = (threadId: string) =>
       const agent = Object.entries(agents).find(([, kind]) => kind === other.kind)?.[0]
       return agent === undefined ? null : { label: `Continue with ${other.name}`, to: { agent, account: other.account } }
     })()
-    const reset = QuotaSummary.nextReset(held.continuesAt, now)
-    const waitLabel = held.continuesAt !== null && held.continuesAt - now < 86_400_000 ? `Wait until ${QuotaSummary.clockOf(held.continuesAt)}` : 'Wait'
+    const reset = QuotaSummary.nextReset(hold.continuesAt, now)
+    const waitLabel = hold.continuesAt !== null && hold.continuesAt - now < 86_400_000 ? `Wait until ${QuotaSummary.clockOf(hold.continuesAt)}` : 'Wait'
     const otherWords =
       other === undefined
         ? null
@@ -167,7 +193,7 @@ export const readLimitCard = (threadId: string) =>
 
     return LimitCardMessage.Loaded({
       card: {
-        runId: held.runId,
+        runId: hold.runId,
         title: spentEntry === undefined ? 'This account has no quota left' : `${spentEntry.name} has no quota left`,
         reset,
         keep,

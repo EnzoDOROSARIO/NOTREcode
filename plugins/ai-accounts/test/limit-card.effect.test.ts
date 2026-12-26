@@ -77,6 +77,12 @@ const cardClient = (options: {
   readonly others?: ReadonlyArray<ReturnType<typeof pick>>
   readonly spent?: ReadonlyArray<ReturnType<typeof spentAccount>>
   readonly run?: { readonly id?: string; readonly account?: string } | null
+  readonly runs?: ReadonlyArray<{
+    readonly runId: string
+    readonly state: string
+    readonly pendingWait: { readonly key: string; readonly until: number | null } | null
+  }>
+  readonly runsListFails?: boolean
   readonly routed?: ReadonlyArray<{ readonly kind: AccountKind; readonly account: string; readonly pinned?: boolean }>
   readonly handoff?: (input: Schema.Json) => Effect.Effect<Schema.Json, OperationFailed>
 }) => {
@@ -112,6 +118,11 @@ const cardClient = (options: {
             ],
           })
         if (operation === 'agent.queue.list') return Effect.succeed(queue(options))
+        if (operation === 'runs.list') {
+          if (options.runsListFails === true)
+            return Effect.fail(new OperationFailed({ operationId: 'runs.list', error: 'the runs read failed', hint: 'Try again.' }))
+          return Effect.succeed(options.runs ?? [])
+        }
         if (operation === 'runs.get') {
           if (options.run === undefined || options.run === null) return Effect.succeed({})
           return Effect.succeed({ agent: { id: options.run.id ?? 'claude-code', account: options.run.account } })
@@ -149,6 +160,17 @@ const card = (over: Partial<LimitCardContent> = {}): LimitCardContent => ({
   ...over,
 })
 
+const runIdOf = (input: Schema.Json): string | null =>
+  typeof input === 'object' && input !== null && !Array.isArray(input) && 'runId' in input && typeof input.runId === 'string' ? input.runId : null
+
+const parkedQuota = (
+  over: { readonly runId?: string; readonly until: number; readonly key?: string; readonly state?: string } = { runId: 'run-parked', until: 1 },
+) => ({
+  runId: over.runId ?? 'run-parked',
+  state: over.state ?? 'waiting',
+  pendingWait: { key: over.key ?? 'quota-reset:1', until: over.until },
+})
+
 const scene = (shown: LimitCardContent | null, threadId = 't1') =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(LimitCardNoDeps, {})
@@ -174,9 +196,9 @@ describe('the usage-limit card', () => {
     )
   })
 
-  it.effect('draws nothing while the setting is off, before reading the queue or the accounts', () =>
+  it.effect('draws nothing while the setting is off, before reading the queue, the newest run or the accounts', () =>
     Effect.gen(function* () {
-      const mock = cardClient({ on: false, held: { runId: 'run-1' } })
+      const mock = cardClient({ on: false, held: { runId: 'run-1' }, runs: [parkedQuota({ until: 1 })] })
       const message = yield* read(mock.client)
       assert.strictEqual(message._tag, 'Hidden')
       assert.deepStrictEqual(
@@ -198,6 +220,108 @@ describe('the usage-limit card', () => {
       assert.strictEqual((yield* read(noHold.client))._tag, 'Hidden')
       assert.notInclude(
         noHold.calls.map(entry => entry.call),
+        accountsNext.id,
+      )
+    }),
+  )
+
+  it.effect('a parked quota turn draws the card with Continue even with an empty queue, and the parked run wins over a queue hold', () =>
+    Effect.gen(function* () {
+      const until = (yield* Clock.currentTimeMillis) + hour
+      const empty = cardClient({
+        runs: [parkedQuota({ until })],
+        held: null,
+        states: [],
+        spent: [spentAccount('claude-work', 'Claude Work')],
+        next: pick({ account: 'claude-2', name: 'Claude Two', kind: 'claude', usedPercent: 10 }),
+        run: { id: 'claude-code', account: 'claude-work' },
+      })
+      const shown = loaded(yield* read(empty.client))
+      assert.strictEqual(shown.runId, 'run-parked')
+      assert.strictEqual(shown.title, 'Claude Work has no quota left')
+      assert.strictEqual(shown.keep, 'Your message is kept. Claude Two has 90% left.')
+      assert.match(shown.reset, /^It resets at /u)
+      assert.match(shown.waitLabel, /^Wait until /u)
+      assert.deepStrictEqual(shown.resume, { label: 'Continue with Claude Two', to: { account: 'claude-2' } })
+      assert.isTrue(empty.calls.some(entry => entry.call === 'runs.list'))
+      assert.isTrue(empty.calls.some(entry => entry.call === 'runs.get' && runIdOf(entry.input) === 'run-parked'))
+      const s = yield* scene(shown)
+      s.expect(Locator.attr('data-limit-action', 'continue')).toHaveText('Continue with Claude Two')
+      s.expect(Locator.attr('data-limit-action', 'wait')).toExist()
+
+      const both = cardClient({
+        runs: [parkedQuota({ runId: 'run-parked-2', until })],
+        held: { runId: 'run-1', limit: true, continuesAt: null },
+        spent: [spentAccount('claude-work', 'Claude Work')],
+        next: pick({ account: 'claude-2', name: 'Claude Two', kind: 'claude' }),
+        run: { id: 'claude-code', account: 'claude-work' },
+      })
+      assert.strictEqual(loaded(yield* read(both.client)).runId, 'run-parked-2')
+    }),
+  )
+
+  it.effect('a parked run waiting for anything other than a quota reset draws nothing', () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const waits = [
+        { runId: 'r1', state: 'waiting', pendingWait: { key: 'agent.retry-now:1', until: now + 60_000 } },
+        { runId: 'r2', state: 'waiting', pendingWait: { key: 'sign-in:1', until: now + 60_000 } },
+        { runId: 'quota-resume-1-r2', state: 'waiting', pendingWait: { key: 'sign-in:1', until: now + 60_000 } },
+        { runId: 'r3', state: 'waitingApproval', pendingWait: null },
+        { runId: 'r4', state: 'waiting', pendingWait: null },
+        { runId: 'r5', state: 'completed', pendingWait: { key: 'quota-reset:1', until: now + 60_000 } },
+      ]
+      for (const run of waits) {
+        const mock = cardClient({ runs: [run], held: null, states: [] })
+        assert.strictEqual((yield* read(mock.client))._tag, 'Hidden')
+        assert.notInclude(
+          mock.calls.map(entry => entry.call),
+          accountsNext.id,
+        )
+      }
+    }),
+  )
+
+  it.effect('a parked run keeps its dismissal only for that run, and the run settling hides the card', () =>
+    Effect.gen(function* () {
+      const until = (yield* Clock.currentTimeMillis) + hour
+      const base = {
+        held: null,
+        states: [],
+        spent: [spentAccount('claude-work', 'Claude Work')],
+        next: pick({ account: 'claude-2', name: 'Claude Two', kind: 'claude', usedPercent: 10 }),
+        run: { id: 'claude-code', account: 'claude-work' },
+      }
+      const parked = parkedQuota({ runId: 'run-7', until })
+      const shown = loaded(yield* read(cardClient({ ...base, runs: [parked] }).client))
+      assert.strictEqual(shown.runId, 'run-7')
+      const closing = yield* scene(shown)
+      closing.click(Locator.attr('data-limit-action', 'wait'))
+      closing.expect(Locator.attr('data-limit-card', 'off')).toHaveAttribute('hidden')
+      closing.subscription(Subscription.keyOf('limit-card', ['t1', 0]), LimitCardMessage.Loaded({ card: shown }))
+      closing.expect(Locator.attr('data-limit-card', 'off')).toHaveAttribute('hidden')
+      closing.subscription(Subscription.keyOf('limit-card', ['t1', 0]), LimitCardMessage.Loaded({ card: card({ runId: 'run-8' }) }))
+      closing.expect(Locator.attr('data-limit-card', 'run-8')).toExist()
+
+      const settled = cardClient({ ...base, runs: [{ ...parked, state: 'completed', pendingWait: null }] })
+      assert.strictEqual((yield* read(settled.client))._tag, 'Hidden')
+    }),
+  )
+
+  it.effect('a failed runs.list falls back to the queue hold alone', () =>
+    Effect.gen(function* () {
+      const fallback = cardClient({
+        runsListFails: true,
+        held: { runId: 'run-1', limit: true, continuesAt: null },
+        spent: [spentAccount('claude-work', 'Claude Work')],
+        next: pick({ account: 'claude-2', name: 'Claude Two', kind: 'claude' }),
+        run: { id: 'claude-code', account: 'claude-work' },
+      })
+      assert.strictEqual(loaded(yield* read(fallback.client)).runId, 'run-1')
+      const nothing = cardClient({ runsListFails: true, held: null, states: [] })
+      assert.strictEqual((yield* read(nothing.client))._tag, 'Hidden')
+      assert.notInclude(
+        nothing.calls.map(entry => entry.call),
         accountsNext.id,
       )
     }),
