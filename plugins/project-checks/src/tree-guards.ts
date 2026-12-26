@@ -131,6 +131,9 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/typecheck/test/coverage.test.ts',
   // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).
   'tooling/workspace-cycles/test/ui-peer-declared.test.ts',
+  // Every unit test file belongs to exactly one test scope: a folder the table does not name fails here by path alone
+  // (0.7 s, measured 2026-12-26).
+  'tooling/test-scope/test/*.test.ts',
   // Builds: the bundler reads the modules, the test process never imports them.
   'apps/cli/test/entry-chunk.test.ts',
   'apps/cli/test/thin-import-graph.test.ts',

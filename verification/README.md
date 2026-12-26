@@ -22,6 +22,26 @@ invokes each, `verification/test/cli.system.test.ts` the exit code and listing o
 Never part of `pnpm test`, `pnpm run test:system` or `pnpm run test:acceptance`: a run may spend tokens, a subscription
 or minutes of machine time.
 
+### Run the unit tests of one part
+
+`pnpm test` runs the unit tests a change needs (120 s budget) and `pnpm test:unit` runs the whole `unit` project. One
+part at a time, each command running only its own folders (together every file of the `unit` project, once):
+
+| command             | folders                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `pnpm test:web`     | `apps/web`                                                                                                 |
+| `pnpm test:cli`     | `apps/cli`                                                                                                 |
+| `pnpm test:tui`     | `apps/tui`                                                                                                 |
+| `pnpm test:core`    | `packages`                                                                                                 |
+| `pnpm test:plugins` | `plugins`; `pnpm test:plugins threads backlog` runs only those plugin folders                              |
+| `pnpm test:tooling` | `tooling`, `verification`, `deploy`, `docs`, `poc`, `apps/chat-bridge-worker`, `apps/landing-store-worker` |
+
+Flags after the scope go to Vitest unchanged, in order (`pnpm test:tui --maxWorkers 2`, `-t "some name"`): everything from
+the first flag on goes to Vitest, so put plugin names before the flags (`pnpm test:plugins threads --coverage`). A name
+after the flags is refused. Only `test:plugins` takes names (`plugins/threads` and `plugins/threads/` mean `threads`); a
+named file elsewhere runs with `pnpm test:unit <file>`. On a machine with fleet workers, a whole scope with no plugin name
+is refused: run `node --run test:remote -- unit --changed` or set `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`.
+
 ## Run heavy tests on a remote worker
 
 From the root of any notrecode jj workspace with dependencies installed:

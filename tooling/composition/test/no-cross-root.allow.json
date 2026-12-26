@@ -193,6 +193,7 @@
     "tooling/regen/alias-levels.ts → ../../apps/cli/src/command-aliases.ts",
     "tooling/test-remote/detached-main.ts → ../../plugins/fleet/src/host-roster.ts",
     "tooling/test-remote/snapshot.ts → ../../plugins/fleet/src/snapshot.ts",
+    "tooling/test-scope/main.ts → ../../apps/cli/src/obvious-command.ts",
     "tooling/test-select/main.ts → ../../plugins/project-checks/src/related.ts",
     "tooling/test-select/main.ts → ../../plugins/project-checks/src/test-advise.ts",
     "tooling/test-select/main.ts → ../../plugins/project-checks/src/test-budget.ts",

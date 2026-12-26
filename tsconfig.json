@@ -41,6 +41,7 @@
     "tooling/*/test",
     "tooling/antislop/notrecode/*.ts",
     "tooling/tree-rules/rules",
+    "tooling/test-scope",
     "vitest.config.ts"
   ]
 }

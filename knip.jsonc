@@ -29,6 +29,8 @@
         "tooling/typecheck/test/fixtures/one-file/answer.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
         "tooling/test-select/main.ts",
+        // `pnpm test:web` and the other scopes run it by path, with the scope as its first argument.
+        "tooling/test-scope/main.ts",
         // The enqueue runs it on a host by path (`LANDQ_PREFLIGHT_COMMAND`).
         "tooling/preflight/line.ts",
         // `node --run burst:plan|precheck|tally` is the burst kit's one command: the skill and the workflow template run it by path.
