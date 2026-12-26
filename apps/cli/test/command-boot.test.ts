@@ -310,8 +310,9 @@ describe('a narrowed hand-written boot answers like the full one', () => {
         const result = yield* compared(each)
         assert.deepStrictEqual(result.narrowed, result.full, `notre ${each.command.join(' ')} answers the same`)
         assert.isBelow(result.narrowedIds.length, result.fullIds.length, `notre ${each.command.join(' ')} boots fewer built-ins`)
-        // Every entry its row derived is up; the boot may add one a derived entry requires.
-        for (const id of result.only) assert.include(result.narrowedIds, id, `${id} was derived but not booted`)
+        // Every derived entry the installation has on is up; the boot may add one a derived entry requires.
+        for (const id of result.only.filter(derived => result.fullIds.includes(derived)))
+          assert.include(result.narrowedIds, id, `${id} was derived but not booted`)
       }
     }),
   )
