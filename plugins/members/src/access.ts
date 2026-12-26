@@ -1389,7 +1389,15 @@ export const makeAccess = (options: AccessOptions) => {
       // A thread linked under another is as private as that one from now on, and so are those below it: an open watch is checked again.
       contribute(threadsLink).finalize({
         name: 'follow-linked-threads',
-        map: output => Effect.as(Effect.ignore(changed), output),
+        map: output =>
+          Effect.gen(function* () {
+            // Where no thread is private a link closes none, and every place read before stands.
+            const read = Option.getOrUndefined(yield* Effect.option(cached))
+            if (read?.keepsPrivate !== false) resumes.relinked()
+            yield* Effect.ignore(changed)
+
+            return output
+          }),
       }),
     ),
     whenLoaded(
@@ -1634,7 +1642,8 @@ export const makeAccess = (options: AccessOptions) => {
                 )
               /**
                * Whether the change may let this caller read a thread it could not. A thread's own setting is checked on that
-               * thread; a role, a membership or a rule can open any thread, so it counts as a gain without a look at them all.
+               * thread; a role, a membership or a rule can open any thread, and a thread opened to all the ones below it, so
+               * those count as a gain without a look at them all.
                */
               const gains = (before: Snapshot | undefined, after: Snapshot) =>
                 Effect.gen(function* () {
@@ -1642,6 +1651,7 @@ export const makeAccess = (options: AccessOptions) => {
                   const changed = [...new Set([...before.threads.keys(), ...after.threads.keys()])].filter(
                     id => JSON.stringify(before.threads.get(id)) !== JSON.stringify(after.threads.get(id)),
                   )
+                  if (changed.some(thread => Policy.opensBelow({ before, after, thread }))) return true
                   const gained = yield* Effect.filter(changed, id => Effect.zipWith(mayRead(id, before), mayRead(id, after), (could, can) => !could && can))
 
                   return gained.length > 0

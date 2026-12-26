@@ -64,6 +64,11 @@ export class WatchResumes {
     return this.rules.access
   }
 
+  /** A thread was linked under another: that can close the threads below it without a change of the rules, so no place read before stands. */
+  relinked(): void {
+    if (this.rules !== undefined) this.rules = { ...this.rules, text: '' }
+  }
+
   /** What this subject was sent, by any list or watch: a new, empty record when none is kept. */
   sentTo(subject: string): SentThreads {
     const known = this.sent.get(subject)

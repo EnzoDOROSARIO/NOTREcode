@@ -341,11 +341,21 @@ export interface DecideOptions {
 const keepsPrivate = (options: { readonly snapshot: Snapshot; readonly defaultVisibility: Visibility }): boolean =>
   options.defaultVisibility === 'private' || options.snapshot.threads.values().some(setting => setting.visibility === 'private' && setting.unchosen !== true)
 
+const chosenFor = (snapshot: Snapshot, thread: string): ThreadSetting | undefined => {
+  const setting = snapshot.threads.get(thread)
+  return setting === undefined || setting.unchosen === true ? undefined : setting
+}
+
+/** Whether a changed setting may open the threads below this one, which follow it while nobody chose for them. */
+const opensBelow = (options: { readonly before: Snapshot; readonly after: Snapshot; readonly thread: string }): boolean => {
+  const before = chosenFor(options.before, options.thread)?.visibility
+  const after = chosenFor(options.after, options.thread)?.visibility
+
+  return before !== after && after !== 'private'
+}
+
 const settingOf = (options: { readonly snapshot: Snapshot; readonly thread: ThreadFacts; readonly defaultVisibility: Visibility }): ThreadSetting => {
-  const chosen = (thread: string) => {
-    const setting = options.snapshot.threads.get(thread)
-    return setting === undefined || setting.unchosen === true ? undefined : setting
-  }
+  const chosen = (thread: string) => chosenFor(options.snapshot, thread)
   const own = chosen(options.thread.id)
   if (own !== undefined) return own
   const named: ThreadSetting = { grants: [], ...options.snapshot.threads.get(options.thread.id), visibility: options.defaultVisibility, unchosen: true }
@@ -490,6 +500,7 @@ export const Policy = {
   roleIn,
   settingOf,
   keepsPrivate,
+  opensBelow,
   approvalPolicyOf,
   asksApproval,
 }

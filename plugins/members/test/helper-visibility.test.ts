@@ -11,6 +11,7 @@ import {
   threadsLink,
   threadsList,
   threadsSearch,
+  threadsWatch,
 } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -167,6 +168,47 @@ describe('who reaches a helper thread', () => {
       yield* kernel.invoke(threadsUnshare, { thread: main }).pipe(withInvocation(alice))
       assert.include(JSON.stringify(yield* Effect.flip(Effect.forever(ofFirst.take))), 'OperationDenied')
     }).pipe(Effect.provide(database)),
+  )
+
+  // Planted fault: leave out `resumes.relinked()`, and bob resumes: the history tells of the linked thread, never of those below it.
+  it.effect('what is below a thread linked under a private one while a member was away is gone from the list they come back to', () =>
+    Effect.gen(function* () {
+      const { kernel, main } = yield* team()
+      const kept = yield* createThread(kernel, alice, 'A plan kept private')
+      yield* kernel.invoke(threadsUnshare, { thread: kept.id }).pipe(withInvocation(alice))
+      const moved = yield* createThread(kernel, root, 'A plan of its own')
+      const below = yield* createThread(kernel, root, 'A plan below it')
+      yield* kernel.invoke(threadsLink, { threadId: below.id, parentId: moved.id, kind: 'delegation' }).pipe(withInvocation(root))
+      const first = yield* (yield* open(kernel.stream(threadsWatch, {}), bob)).take
+      if (first._tag !== 'Snapshot') return assert.fail('expected a snapshot')
+      assert.sameMembers(
+        first.threads.map(thread => thread.id),
+        [main, moved.id, below.id],
+      )
+
+      yield* kernel.invoke(threadsLink, { threadId: moved.id, parentId: kept.id, kind: 'delegation' }).pipe(withInvocation(root))
+      const back = yield* (yield* open(kernel.stream(threadsWatch, { since: threadsWatch.resume?.cursor(first) ?? '' }), bob)).take
+      assert.deepStrictEqual(back._tag === 'Snapshot' ? back.threads.map(thread => thread.id) : back._tag, [main])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // Planted fault: leave `Policy.opensBelow` out of `gains`, and the wait for a second snapshot never ends.
+  it.effect('a private thread opened to all puts the threads below it in the open list of a member who could read it alone', () =>
+    Effect.gen(function* () {
+      const { kernel, main } = yield* team()
+      yield* kernel.invoke(threadsUnshare, { thread: main }).pipe(withInvocation(alice))
+      yield* kernel.invoke(threadsShare, { thread: main, with: 'bob', rights: ['read'] }).pipe(withInvocation(alice))
+      const below = (yield* createThread(kernel, root, 'A plan below it')).id
+      yield* kernel.invoke(threadsLink, { threadId: below, parentId: main, kind: 'delegation' }).pipe(withInvocation(root))
+      const list = yield* open(kernel.stream(threadsWatch, {}), bob)
+      const nextList = Effect.repeat(list.take, { until: event => event._tag === 'Snapshot' }).pipe(
+        Effect.map(event => (event._tag === 'Snapshot' ? event.threads.map(thread => thread.id) : [])),
+      )
+      assert.deepStrictEqual(yield* nextList, [main])
+
+      yield* kernel.invoke(threadsShare, { thread: main }).pipe(withInvocation(alice))
+      assert.sameMembers(yield* nextList, [main, below])
+    }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
   it.effect('a helper whose way up is not known in full counts as private: it breaks off, or is longer than one read follows', () =>
