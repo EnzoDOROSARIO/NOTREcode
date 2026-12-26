@@ -11,9 +11,11 @@ import type { SettingsFormComponent } from './settings-form.ts'
  * carries it.
  */
 
-/** One slot item as a view that must choose reads it: its id, and what decides it may draw. */
+/** One slot item as a view that must choose reads it: its id, its `title` when it declared one, and what decides it may draw. */
 export interface SlotEntry {
   readonly id: string
+  /** The item's `SlotItem.title` (a tab's label, a row's word); absent when it declared none. */
+  readonly title?: string | undefined
   /** Operation ids its body reads (`SlotItem.requires`); empty: it draws. */
   readonly requires?: ReadonlyArray<string> | undefined
   /** The `setting.control:<kind>` a settings field draws instead while `requires` is not served (`SlotItem.fallback`). */

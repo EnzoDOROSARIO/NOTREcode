@@ -155,6 +155,16 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'thread.context', params: ['threadId'], what: "The context column beside a thread's conversation: the cards plugins declare (ContextCard)." },
   { name: 'thread.row.badges', params: ['threadId', 'inPanel', 'selected'], what: "Beside a thread row's title in the thread list (inline)." },
   {
+    name: 'project.tabs',
+    params: ['project'],
+    what: "A project page's tabs: each item is a tab (its `title` is the label) and the project page draws the selected item's body; `project` is the project's absolute path.",
+  },
+  {
+    name: 'pull-request.sections',
+    params: ['root', 'number'],
+    what: 'Under a pull request in its detail panel: `root` is the repository root and `number` the pull request number.',
+  },
+  {
     name: 'thread.row.children',
     params: ['threadId', 'working'],
     what: 'Under a thread row in the thread list: what its running turn started (its subagents).',
