@@ -9,7 +9,7 @@ const StartersConfig = Schema.Struct({
   screens: Schema.optionalKey(StarterScreens).annotate({
     title: 'Where they show',
     description:
-      '`phone` (default): above the message box of a new thread on a phone, read by your own page only. `everywhere`: on a wide page and in the terminal too, and `starters.list` becomes a tool for agents, MCP and the `notre starters` command.',
+      '`phone` (default): above the message box of a new thread on a phone, read by your own page only. `everywhere`: on a wide page and in the terminal too, and `starters.list` becomes a tool for agents, MCP and the command line (`starters`).',
   }),
 })
 type StartersConfig = typeof StartersConfig.Type
@@ -27,7 +27,7 @@ export const startersBuiltin = {
   config: StartersConfig,
   manifest: { tags: ['ui', 'agents'] as const, area: 'general' as const, capabilities: { operations: ['starters.list'], permissions: ['fs'] as const } },
   load: async (config: StartersConfig) => {
-    const [{ startersPlugin }, { startersExposureEntries }] = await Promise.all([import('./plugin.ts'), import('./exposures.ts')])
+    const [{ startersPlugin }, { startersExposureEntries, startersPageOnlyEntries }] = await Promise.all([import('./plugin.ts'), import('./exposures.ts')])
     const screens = config.screens ?? 'phone'
     const plugin = startersPlugin({ screens })
     return [
@@ -40,7 +40,9 @@ export const startersBuiltin = {
 
           return [
             ...(yield* plugin.setup),
-            ...(screens === 'everywhere' && active.builtin.includes('mcp') ? [exposeTools({ name: 'starters', entries: startersExposureEntries })] : []),
+            ...(active.builtin.includes('mcp')
+              ? [exposeTools({ name: 'starters', entries: screens === 'everywhere' ? startersExposureEntries : startersPageOnlyEntries })]
+              : []),
           ]
         }),
       }),

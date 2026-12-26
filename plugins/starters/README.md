@@ -58,6 +58,6 @@ Picking a row runs `page.composer.type` with its prompt; nothing is sent.
 The setting **Where they show** (`screens`) is `phone` by default. `everywhere` draws the rows on a wide page too, and opens
 the read past the owner's page: the terminal reads the plugin's
 `DraftSuggestion` (the same file), draws the same three rows above the composer and takes `Ctrl+1`..`Ctrl+3`, or a
-click, to fill it; it names no starters operation itself. The operation is also a
-`notre starters` command, an MCP tool and a palette action, from the one exposure declaration
+click, to fill it; it names no starters operation itself. The operation is also
+the command `starters`, an MCP tool and a palette action, from the one exposure declaration
 ([src/exposures.ts](src/exposures.ts)).

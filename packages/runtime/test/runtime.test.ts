@@ -165,6 +165,7 @@ describe('local profile', () => {
               'annotations',
               'cli-repl',
               'keep-awake',
+              'starters',
               'side-chat',
               'leftovers',
               'activity',
