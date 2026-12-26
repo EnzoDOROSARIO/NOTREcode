@@ -639,6 +639,7 @@ export const builtinContributors: Contributors = {
   "threads.markAllRead": ["mcp","paired-servers","self-improve"],
   "threads.model": ["members"],
   "threads.mute": ["mcp","self-improve"],
+  "threads.personWaits": ["members"],
   "threads.placementFacts": ["agent-loop","delegation","members","triggers"],
   "threads.purge": ["artifacts","drafts","mcp","members","self-improve","sessions"],
   "threads.readable": ["members"],

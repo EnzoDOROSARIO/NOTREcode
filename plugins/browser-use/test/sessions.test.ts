@@ -145,6 +145,18 @@ describe('opening a page in the owner’s Chrome', () => {
       assert.strictEqual(yield* refusal(kernel.invoke(BrowserUse.picture, t1).pipe(other)), 'other-thread')
       assert.strictEqual(yield* refusal(kernel.invoke(BrowserUse.stop, t1).pipe(other)), 'other-thread')
     }))
+
+  test('tells who may not read a thread that something changed at a time, never which thread or what', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* opened()
+      const guest = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+        call.pipe(withInvocation(human('guest', { channel: 'web' })), Effect.provideService(CallerGrant, new Set([BrowserUse.watch.id, BrowserUse.session.id])))
+      for (const as of [guest, withInvocation(agentOf('t2'))]) {
+        const told = yield* as(kernel.stream(BrowserUse.watch, {}).pipe(Stream.take(1), Stream.runCollect))
+        assert.deepStrictEqual(told.map(Object.keys), [['at']])
+        assert.strictEqual(yield* refusal(as(kernel.invoke(BrowserUse.session, t1))), 'other-thread')
+      }
+    }))
 })
 
 describe('a stop by the owner', () => {

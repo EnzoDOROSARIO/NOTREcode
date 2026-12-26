@@ -2484,7 +2484,7 @@
     "threads.messagesAway": ["policies","tracing"],
     "threads.model": ["members","policies","relay","tracing"],
     "threads.mute": ["mcp","policies","self-improve","tracing"],
-    "threads.personWaits": ["browser-use","policies","relay","tracing"],
+    "threads.personWaits": ["browser-use","members","policies","relay","tracing"],
     "threads.placementFacts": ["agent-loop","browser-use","delegation","members","policies","tracing","triggers"],
     "threads.purge": ["agent-browser","artifacts","browser-use","drafts","mcp","members","policies","relay","self-improve","sessions","tracing"],
     "threads.purgeable": ["policies","tracing"],

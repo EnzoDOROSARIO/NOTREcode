@@ -26,7 +26,7 @@ import {
   threadsWatch,
 } from '@notrecode/threads/contracts'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
-import { type PlacementFacts, threadsCountsChanges, threadsFacts, threadsPlacementFacts, threadsReadable } from '@notrecode/threads/facts'
+import { type PlacementFacts, threadsCountsChanges, threadsFacts, threadsPersonWaits, threadsPlacementFacts, threadsReadable } from '@notrecode/threads/facts'
 import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
 import { workspaceChangeIds } from '@notrecode/tools-core/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
@@ -1642,6 +1642,15 @@ export const makeAccess = (options: AccessOptions) => {
             if (input.threadId !== undefined) return output
             return yield* Effect.filter(output, run => visible({ element: run, invocation, operation: runsGet.id }))
           }),
+      }),
+    ),
+    // Each element names a thread, the ones already waiting when it opens too: a caller hears of those it may read, as in `threads.list`.
+    whenLoaded(
+      contribute(threadsPersonWaits).around({
+        name: 'filter-threads-person-waits',
+        band: 'policy',
+        wrap: next => input =>
+          Stream.unwrap(Effect.map(CurrentInvocation, invocation => filteredFeed({ next: next(input), invocation, operation: threadsGet.id }))),
       }),
     ),
     whenLoaded(

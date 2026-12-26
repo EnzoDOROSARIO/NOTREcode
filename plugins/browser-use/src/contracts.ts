@@ -78,7 +78,7 @@ const chromeSession = defineOperation({
 const chromeWatch = defineOperation({
   id: 'chrome.watch',
   kind: 'subscription',
-  exposure: ['default'],
+  exposure: ['ui'],
   description:
     'Once when it opens, then each time a thread’s use of the person’s Chrome changes, with when: what a live view follows to read `chrome.session` again. Read-only.',
   input: Schema.Struct({}),
