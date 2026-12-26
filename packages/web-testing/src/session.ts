@@ -7,6 +7,7 @@ import { workerBrowser } from './engine.ts'
 import { builtPage } from './built-page.ts'
 import { printFailureRecord } from './failure-record.ts'
 import { seedAt } from './paired.ts'
+import { takePicture } from './picture.ts'
 import { sessionEnv } from './session-env.ts'
 import { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervisor'
 import { writeScreenshotReported } from './screenshot-write.ts'
@@ -32,7 +33,7 @@ const layout = Effect.fn('web session layout')(function* (artifactsRoot?: string
     shoot: (page: Page, name: string) =>
       screenshots
         ? Effect.gen(function* () {
-            const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
+            const bytes = yield* takePicture(page)
             yield* writeScreenshotReported({ file: path.join(artifacts, name), bytes })
           })
         : Effect.void,
