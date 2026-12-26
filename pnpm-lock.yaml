@@ -5727,18 +5727,12 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
-      '@notrecode/runs':
-        specifier: workspace:*
-        version: link:../runs
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../threads
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -5951,6 +5945,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/thread-titles':
+        specifier: workspace:*
+        version: link:../../thread-titles
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -10513,6 +10510,12 @@ importers:
 
   plugins/thread-titles:
     dependencies:
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@notrecode/ai-accounts':
+        specifier: workspace:*
+        version: link:../ai-accounts
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -10531,9 +10534,15 @@ importers:
 
   plugins/thread-titles/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
@@ -10546,6 +10555,12 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/thread-titles':
         specifier: workspace:*
         version: link:..
