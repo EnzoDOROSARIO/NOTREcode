@@ -53,6 +53,7 @@ import {
   triggersAdmit,
   triggersWebhook,
   type WebhookResult,
+  type WakeInput,
   wakeMe,
   type Writable,
 } from './contracts.ts'
@@ -435,6 +436,39 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
 
           return ids.join(',')
         })
+
+      /** The whole id of the thread a wake names: a short one would be saved as it is and never match a message. */
+      const wholeThreadId = (given: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = given.trim().replace(/^thread:/u, '')
+          if (threadId === '' || threadId.includes('{{')) return threadId
+
+          return yield* kernel.invoke(threadsGet, { thread: threadId }).pipe(
+            Effect.map(thread => thread.id),
+            // A thread that cannot be read right now says nothing about this one: the wake keeps the id as it was given.
+            Effect.catch(error =>
+              error._tag === 'ThreadNotFound'
+                ? Effect.fail(new InvalidTrigger({ message: `no thread ${threadId} here, so this wake could never fire`, hint: error.hint }))
+                : Effect.succeed(threadId),
+            ),
+          )
+        })
+
+      const wakeWithWholeThreads = (input: WakeInput) =>
+        Effect.gen(function* () {
+          const threadId = input.threadId === undefined ? undefined : yield* wholeThreadId(input.threadId)
+          const target = input.on !== 'thread' || input.target === undefined ? undefined : yield* wholeThreadId(input.target)
+
+          return { ...(threadId === undefined ? {} : { threadId }), ...(target === undefined ? {} : { target }) }
+        }).pipe(Effect.map(whole => ({ ...input, ...whole })))
+
+      /** A thread as a wake's answer names it: the whole id, and its title when the caller may read it. */
+      const threadNamed = (threadId: string) =>
+        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(threadsGet, { thread: threadId })).pipe(
+          Effect.map(thread => `${threadId} (${thread.title})`),
+          Effect.orElseSucceed(() => threadId),
+        )
 
       /** Refuses a template path this source's declared events cannot render, naming the paths that source sends. */
       const validateTemplates = (
@@ -1106,6 +1140,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           run: () => Stream.merge(Stream.fromPubSub(fires), Stream.fromEffect(supervisorLock.withPermit(supervise)).pipe(Stream.drain)),
         }),
         contribute(triggersWebhook).impl({ name: 'verify', run: webhook }),
+        // Before the guards decide: they read the whole id, never the short one.
+        contribute(wakeMe).prepare({ name: 'whole-ids', map: wakeWithWholeThreads }),
         contribute(wakeMe).impl({
           name: 'expand',
           run: input =>
@@ -1122,7 +1158,12 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               if (expanded._tag === 'Invalid') return yield* new InvalidTrigger({ message: expanded.message, hint: expanded.hint })
               const trigger = yield* save(expanded.spec, { origin: 'api', file: null })
 
-              return { trigger, summary: `${trigger.name}: ${trigger.summary}${trigger.once ? ' (once)' : ''} → wakes ${threadId}` }
+              const watched = input.on === 'thread' && target !== undefined && target !== threadId ? `, on messages in ${yield* threadNamed(target)}` : ''
+
+              return {
+                trigger,
+                summary: `${trigger.name}: ${trigger.summary}${trigger.once ? ' (once)' : ''} → wakes ${yield* threadNamed(threadId)}${watched}`,
+              }
             }),
         }),
         // The observe tap exists only for operations a trigger watches (see rewatch).

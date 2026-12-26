@@ -444,7 +444,9 @@ export const WakeSource = Schema.Literals(wakeSources)
 export type WakeSource = typeof WakeSource.Type
 
 export const WakeInput = Schema.Struct({
-  threadId: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Defaults to the calling thread.' }),
+  threadId: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'Defaults to the calling thread. May be shortened to 8 or more characters that name exactly one thread.',
+  }),
   on: WakeSource,
   target: Schema.optionalKey(Schema.String).annotate({
     description:
