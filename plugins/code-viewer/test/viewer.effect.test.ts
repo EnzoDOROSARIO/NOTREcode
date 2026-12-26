@@ -3,11 +3,16 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { vcsResolveSource } from '@notrecode/workspace/vcs-source-contracts'
-import { Effect } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { CodeView, defaultHighlightMax } from '@notrecode/web-plugin/code-view'
 import {
   AddComment,
@@ -17,6 +22,7 @@ import {
   LoadHighlightMax,
   LoadSource,
   Navigate,
+  ReadPanel,
   ReadParams,
   Trust,
   ViewerRecovery,
@@ -80,12 +86,15 @@ const openedWith = (
     readonly phoneBar?: ReadonlyArray<PhoneBarItem>
     readonly phoneTapCard?: boolean
     readonly title?: string
+    readonly project?: string
+    readonly panel?: string
   } = {},
 ) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(CodeViewerNoDeps, {})
     s.resolve(ReadParams, ViewerMessage.Located({ sourceText, path: '', side: 'head', line: 0 }))
       .resolve(viewerUrl.reading, viewerUrl.defaults)
+      .resolve(ReadPanel, ViewerMessage.InstanceRead({ instance: options.panel ?? 'p1' }))
       .resolve(
         LoadHighlightMax,
         ViewerMessage.ReadHighlightMax({
@@ -94,7 +103,10 @@ const openedWith = (
           ...(options.phoneTapCard === undefined ? {} : { phoneTapCard: options.phoneTapCard }),
         }),
       )
-      .resolve(LoadSource, ViewerMessage.Resolved({ resolved: options.answer ?? resolved, title: options.title ?? 'Fix login redirect' }))
+      .resolve(
+        LoadSource,
+        ViewerMessage.Resolved({ resolved: options.answer ?? resolved, title: options.title ?? 'Fix login redirect', project: options.project ?? '' }),
+      )
       .emitted(IslandEvents.TitleChanged({ title: options.title ?? 'Fix login redirect' }))
 
     s.expectMount(FrameNarrow({}))
@@ -107,6 +119,10 @@ const barIds = (scene: {
   readonly all: (locator: Locator.Locator) => ReadonlyArray<{ readonly attrs?: Readonly<Record<string, string | undefined>> | undefined }>
 }) => scene.all(Locator.attr('data-code-viewer-bar')).map(node => node.attrs?.['data-code-viewer-bar'])
 
+/** Where an element sits in the rendered view, in document order. */
+const indexOfAttr = (scene: { readonly root: Locator.Node }, name: string, value?: string) =>
+  Locator.elements(scene.root).findIndex(node => node.attrs?.[name] !== undefined && (value === undefined || node.attrs[name] === value))
+
 const first = 'src/routes/health.ts'
 
 describe('the viewer panel', () => {
@@ -115,6 +131,7 @@ describe('the viewer panel', () => {
       const s = yield* HtmlScene.make(CodeViewerNoDeps, {})
       s.resolve(ReadParams, ViewerMessage.Refused({ hint: 'Open a viewer from a thread’s menu.' }))
         .resolve(viewerUrl.reading, viewerUrl.defaults)
+        .resolve(ReadPanel, ViewerMessage.InstanceRead({ instance: 'p1' }))
         .resolve(LoadHighlightMax, ViewerMessage.ReadHighlightMax({ max: defaultHighlightMax }))
         .expect(Locator.attr('data-code-viewer-empty'))
         .toExist()
@@ -127,6 +144,7 @@ describe('the viewer panel', () => {
       const s = yield* HtmlScene.make(CodeViewerNoDeps, {})
       s.resolve(ReadParams, ViewerMessage.Located({ sourceText, path: '', side: 'head', line: 0 }))
         .resolve(viewerUrl.reading, viewerUrl.defaults)
+        .resolve(ReadPanel, ViewerMessage.InstanceRead({ instance: 'p1' }))
         .resolve(LoadHighlightMax, ViewerMessage.ReadHighlightMax({ max: defaultHighlightMax }))
         .expect(Locator.attr('data-code-viewer-loading'))
         .toExist()
@@ -147,6 +165,7 @@ describe('the viewer panel', () => {
       const s = yield* HtmlScene.make(CodeViewerNoDeps, {})
       s.resolve(ReadParams, ViewerMessage.Located({ sourceText, path: '', side: 'head', line: 0 }))
         .resolve(viewerUrl.reading, viewerUrl.defaults)
+        .resolve(ReadPanel, ViewerMessage.InstanceRead({ instance: 'p1' }))
         .resolve(LoadHighlightMax, ViewerMessage.ReadHighlightMax({ max: defaultHighlightMax }))
         .resolve(
           LoadSource,
@@ -616,7 +635,7 @@ describe('the viewer panel', () => {
         .toExist()
         .click(Locator.attr('data-code-viewer-trust-button'))
         .resolve(Trust, ViewerMessage.Trusted())
-        .resolve(LoadSource, ViewerMessage.Resolved({ resolved, title: 'Fix login redirect' }))
+        .resolve(LoadSource, ViewerMessage.Resolved({ resolved, title: 'Fix login redirect', project: '' }))
         .emitted(IslandEvents.TitleChanged({ title: 'Fix login redirect' }))
         .expect(Locator.attr('data-code-viewer-trust'))
         .toBeAbsent()
@@ -640,7 +659,7 @@ describe('the viewer panel', () => {
         .expect(Locator.attr('data-code-viewer-tree'))
         .toBeAbsent()
         .expectMount(codeArgs(first, { narrow: true }))
-        .click(Locator.attr('data-code-viewer-tree-toggle'))
+        .click(Locator.attr('data-code-viewer-bar', 'files'))
         .expect(Locator.attr('data-code-viewer-tree'))
         .toExist()
         .expect(Locator.attr('data-code-viewer-bar', 'definition'))
@@ -755,6 +774,293 @@ describe('the viewer panel', () => {
         .keydown(Locator.attr('data-code-viewer-panel'), 'c')
         .expect(Locator.attr('data-code-viewer-comment', 'base:1'))
         .toExist()
+    }),
+  )
+
+  it.effect('the phone head has Close, the project and More; Files and the VCS graph move out of the head', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith({
+        phoneBar: ['files', 'outline', 'previous', 'next', 'review'],
+        phoneTapCard: true,
+        project: 'Potager',
+        panel: 'p7',
+      })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .mounted(FrameNarrow, true)
+        .expectMount(codeArgs(first, { narrow: true }))
+        .expect(Locator.attr('data-code-viewer-close'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-close'))
+        .toHaveAccessibleName('Close viewer')
+        .expect(Locator.attr('data-code-viewer-project'))
+        .toHaveText('Potager')
+        .expect(Locator.attr('data-code-viewer-vcs'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-tree-toggle'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-more'))
+        .toExist()
+        .childEmit(Menu, 'code-viewer-more-menu', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: null }))
+        .expect(Locator.attr('data-code-viewer-more-action', 'history'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-more-action', 'copy'))
+        .toExist()
+        .childEmit(Menu, 'code-viewer-more-menu', MenuEvents.Picked({ value: 'history' }))
+        .emitted(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'vcs-history', params: { threadId: 'th_viewer' } } }))
+        .click(Locator.attr('data-code-viewer-close'))
+        .emitted(IslandEvents.RunCommand({ command: 'tab.close', input: { panel: 'p7' } }))
+
+      const noFiles = yield* openedWith({ phoneBar: ['outline'], panel: 'p8' })
+      noFiles.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) })).expectMount(codeArgs(first))
+      noFiles.mounted(FrameNarrow, true)
+      noFiles.expectMount(codeArgs(first, { narrow: true }))
+      noFiles.expect(Locator.attr('data-code-viewer-tree-toggle')).toExist()
+      noFiles.expect(Locator.attr('data-code-viewer-project')).toBeAbsent()
+      noFiles.expect(Locator.attr('data-code-viewer-close')).toExist()
+    }),
+  )
+
+  it.effect('the phone file row names the file place, counts only when known, and arrows only where there is somewhere to go', () =>
+    Effect.gen(function* () {
+      const files = [
+        { path: 'src/server.ts', status: 'modified' as const, additions: 6, deletions: 2, oldPath: null, binary: false },
+        { path: 'src/routes/health.ts', status: 'modified' as const, additions: 3, deletions: 2, oldPath: null, binary: false },
+        { path: 'README.md', status: 'modified' as const, additions: null, deletions: null, oldPath: null, binary: false },
+      ]
+      const s = yield* openedWith({ answer: { ...resolved, files }, phoneBar: ['files', 'outline', 'review'] })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .mounted(FrameNarrow, true)
+        .expectMount(codeArgs(first, { narrow: true }))
+        .expect(Locator.attr('data-code-viewer-file-place'))
+        .toHaveText('File 1 of 3, +3 −2')
+        .expect(Locator.attr('data-code-viewer-file-previous'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-file-next'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-copy-path'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-viewed-box'))
+        .toExist()
+        .keydown(Locator.attr('data-code-viewer-panel'), 'j')
+        .resolve(viewerUrl.writing, undefined)
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts('src/server.ts') }))
+        .expectMount(codeArgs('src/server.ts', { reveal: 3, narrow: true }))
+        .expect(Locator.attr('data-code-viewer-file-place'))
+        .toHaveText('File 2 of 3, +6 −2')
+        .expect(Locator.attr('data-code-viewer-file-previous'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-file-next'))
+        .toExist()
+        .keydown(Locator.attr('data-code-viewer-panel'), 'j')
+        .resolve(viewerUrl.writing, undefined)
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts('README.md') }))
+        .expectMount(codeArgs('README.md', { reveal: 5, narrow: true }))
+        .expect(Locator.attr('data-code-viewer-file-place'))
+        .toHaveText('File 3 of 3')
+        .expect(Locator.attr('data-code-viewer-file-previous'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-file-next'))
+        .toBeAbsent()
+
+      const stepped = yield* openedWith({ answer: { ...resolved, files }, phoneBar: ['previous', 'next'] })
+      stepped
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .mounted(FrameNarrow, true)
+        .expectMount(codeArgs(first, { narrow: true }))
+        .expect(Locator.attr('data-code-viewer-file-next'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('a wide viewer keeps today’s head and file row', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith({ phoneBar: ['files', 'outline', 'previous', 'next', 'review'], project: 'Potager' })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .expect(Locator.attr('data-code-viewer-vcs'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-tree-toggle'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-title'))
+        .toHaveText('Fix login redirect')
+        .expect(Locator.attr('data-code-viewer-project'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-close'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-copy-path'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-file-place'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-file-previous'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-file-next'))
+        .toExist()
+    }),
+  )
+
+  it.effect('a narrow viewer with an empty phoneBar keeps today’s head, file row and hint under the head', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith({ phoneBar: [], phoneTapCard: true, project: 'Potager' })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .mounted(FrameNarrow, true)
+        .expectMount(codeArgs(first, { narrow: true }))
+        .expect(Locator.attr('data-code-viewer-vcs'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-tree-toggle'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-project'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-close'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-copy-path'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-file-place'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-file-previous'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-file-next'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-tap-hint'))
+        .toExist()
+      assert.isBelow(indexOfAttr(s, 'data-code-viewer-tap-hint'), indexOfAttr(s, 'data-code-viewer-file-bar'), 'the hint stays under the head')
+    }),
+  )
+
+  it.effect('on a phone the tap hint sits right above the bottom bar', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith({ phoneBar: ['files', 'outline', 'previous', 'next', 'review'], phoneTapCard: true })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .mounted(FrameNarrow, true)
+        .expectMount(codeArgs(first, { narrow: true }))
+        .expect(Locator.attr('data-code-viewer-tap-hint'))
+        .toHaveText('Touch a name for its definition and references')
+      assert.strictEqual(
+        indexOfAttr(s, 'data-code-viewer-tap-hint') + 1,
+        indexOfAttr(s, 'data-code-viewer-bottom-bar'),
+        'the hint is the last thing before the bottom bar',
+      )
+    }),
+  )
+
+  it.effect('a source with one file says 1 file on the wide head too', () =>
+    Effect.gen(function* () {
+      const one = {
+        ...resolved,
+        files: [{ path: 'src/server.ts', status: 'modified' as const, additions: 1, deletions: 0, oldPath: null, binary: false }],
+      }
+      const s = yield* openedWith({ answer: one })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts('src/server.ts') }))
+        .expectMount(codeArgs('src/server.ts'))
+        .expect(Locator.attr('data-code-viewer-tree-toggle'))
+        .toHaveText('1 file')
+    }),
+  )
+})
+
+const testThreadsGet = defineOperation({
+  id: 'threads.get',
+  kind: 'query',
+  description: 'test: one thread with its project',
+  input: Schema.Struct({ thread: Schema.String }),
+  output: Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.NullOr(Schema.String) }),
+})
+
+const testProjectsList = defineOperation({
+  id: 'projects.list',
+  kind: 'query',
+  description: 'test: known projects with their names',
+  input: Schema.Struct({ images: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({ projects: Schema.Array(Schema.Struct({ path: Schema.String, name: Schema.String })) }),
+})
+
+const fixedProjectRepository = definePlugin({
+  id: 'fixed-project-repository',
+  version: '0.0.0',
+  operations: [vcsResolveSource],
+  setup: Effect.succeed([contribute(vcsResolveSource).impl({ name: 'fixed', strength: 'default', run: () => Effect.succeed(resolved) })]),
+})
+
+const threadsWithProject = (project: string | null) =>
+  definePlugin({
+    id: 'test-threads-with-project',
+    version: '0.0.0',
+    operations: [testThreadsGet],
+    setup: Effect.succeed([
+      contribute(testThreadsGet).impl({
+        name: 'fixed',
+        strength: 'default',
+        run: ({ thread }: { readonly thread: string }) => Effect.succeed({ id: thread, title: 'Fix login redirect', project }),
+      }),
+    ]),
+  })
+
+const projectsWithNames = (projects: ReadonlyArray<{ readonly path: string; readonly name: string }>) =>
+  definePlugin({
+    id: 'test-projects-with-names',
+    version: '0.0.0',
+    operations: [testProjectsList],
+    setup: Effect.succeed([contribute(testProjectsList).impl({ name: 'fixed', strength: 'default', run: () => Effect.succeed({ projects }) })]),
+  })
+
+const connection = (kernel: KernelShape) =>
+  KernelClient.of({
+    participant: { id: 'local', kind: 'human' },
+    invoke: (operation, input) => kernel.invoke(operation, input),
+    invokeById: (operation, input) => kernel.invokeEncoded(operation, input),
+    stream: (operation, input) => kernel.stream(operation, input),
+    generations: Stream.empty,
+    status: Stream.empty,
+    nextAttempt: Stream.empty,
+    retryNow: Effect.void,
+    protocol: Effect.succeed(2),
+    backlog: Effect.succeed({ streams: 0, queued: 0 }),
+  })
+
+/** The project name the viewer reads for a change set through the plugins that are on. */
+const projectOfChangeSet = (options: {
+  readonly project: string | null
+  readonly projects?: ReadonlyArray<{ readonly path: string; readonly name: string }>
+  readonly withThreads?: boolean
+  readonly withProjects?: boolean
+}) =>
+  Effect.gen(function* () {
+    const kernel = yield* makeKernel(
+      [
+        fixedProjectRepository,
+        ...(options.withThreads === false ? [] : [threadsWithProject(options.project)]),
+        ...(options.withProjects === false || options.projects === undefined ? [] : [projectsWithNames(options.projects)]),
+      ],
+      {},
+    )
+    const client = connection(kernel)
+    const load = yield* Effect.gen(function* () {
+      const command = yield* LoadSource
+
+      // SAFETY: LoadSource reads only the kernel client; the page framework services its type names are never touched.
+      return yield* command({ source }) as Effect.Effect<ViewerMessage>
+    }).pipe(Effect.provide(LoadSource.layer.pipe(Layer.provide(Layer.succeed(KernelClient, client)))))
+
+    return load
+  })
+
+describe('the phone viewer’s project', () => {
+  it.effect('is read from threads.get and projects.list by id, with a folder fallback and no line when unknown', () =>
+    Effect.gen(function* () {
+      const named = yield* projectOfChangeSet({ project: '/home/ada/potager', projects: [{ path: '/home/ada/potager', name: 'Potager' }] })
+      assert.strictEqual(named._tag === 'Resolved' ? named.project : '', 'Potager')
+      const folder = yield* projectOfChangeSet({ project: '/home/ada/potager', projects: [] })
+      assert.strictEqual(folder._tag === 'Resolved' ? folder.project : '', 'potager')
+      const noList = yield* projectOfChangeSet({ project: '/home/ada/potager', withProjects: false })
+      assert.strictEqual(noList._tag === 'Resolved' ? noList.project : '', 'potager')
+      const noProject = yield* projectOfChangeSet({ project: null })
+      assert.strictEqual(noProject._tag === 'Resolved' ? noProject.project : '', '')
+      const noThreads = yield* projectOfChangeSet({ project: '/home/ada/potager', withThreads: false })
+      assert.strictEqual(noThreads._tag === 'Resolved' ? noThreads.project : '', '')
     }),
   )
 })

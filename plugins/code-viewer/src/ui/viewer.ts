@@ -17,6 +17,7 @@ import { slotSource } from '@notrecode/web-plugin/page-sources'
 import { readThreadTitles, titleOfThread } from '@notrecode/web-plugin/thread-titles'
 import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { CodeSource, SourceSide, vcsResolveSource, vcsSourceTrust } from '@notrecode/workspace/vcs-source-contracts'
 import { Effect, Match, Option, Queue, Schema, Stream } from 'effect'
 import { ViewerRequest, viewerWatch } from '../contracts.ts'
@@ -126,8 +127,8 @@ export const ViewerMessage = UiSchema.TaggedEnum({
   Located: { sourceText: Schema.String, path: Schema.String, side: SourceSide, line: Schema.Int },
   /** The params named no source the viewer can read: the empty state, with the next step. */
   Refused: { hint: Schema.String },
-  /** The resolved source and the words its head and tab title read. */
-  Resolved: { resolved: Resolved, title: Schema.String },
+  /** The resolved source, the words its head and tab title read, and the project's name under the title. */
+  Resolved: { resolved: Resolved, title: Schema.String, project: Schema.String },
   /** The source could not be read; `recovery` is the next step, which names the workspace plugin when it is off. */
   Failed: { message: Schema.String, recovery: Schema.String },
   Read: { file: FileTexts },
@@ -135,6 +136,8 @@ export const ViewerMessage = UiSchema.TaggedEnum({
   ReadUrl: { q: Schema.String, file: Schema.String, at: Schema.String },
   /** The panel's watch started under this id. */
   Attached: { panel: Schema.String },
+  /** The layout panel this view is drawn in (`IslandInstance`), so Close runs `tab.close` on it. */
+  InstanceRead: { instance: Schema.String },
   /** `viewer.open` or `viewer.goto` sent this panel a request. */
   Requested: { request: ViewerRequest },
   Filtered: { text: Schema.String },
@@ -166,6 +169,7 @@ export const ViewerMessage = UiSchema.TaggedEnum({
   Asked: { kind: SheetKind },
   Answered: { kind: SheetKind, sheet: Sheet, shown: Schema.String, side: SourceSide },
   ClosedSheet: {},
+  CloseViewer: {},
   /** The references' or the outline's own filter. */
   SheetFiltered: { text: Schema.String },
   /** The filter menu or the header's overflow menu opened or closed. */
@@ -206,8 +210,12 @@ const Model = Schema.Struct({
   source: Schema.NullOr(CodeSource),
   /** The id `viewer.open` names this panel by; empty until its watch starts. */
   panel: Schema.String,
+  /** The layout panel this view is drawn in (`IslandInstance`), for Close; empty outside a layout. */
+  instance: Schema.String,
   resolved: Schema.NullOr(Resolved),
   title: Schema.String,
+  /** The project's name the phone head shows under the title; empty when unknown. */
+  project: Schema.String,
   path: Schema.String,
   side: SourceSide,
   /** 0: no line asked for. */
@@ -291,6 +299,13 @@ export class ReadParams extends Command.Service<ReadParams>()('code-viewer/ReadP
   )
 }
 
+/** The layout panel this view is drawn in (`IslandInstance`), so Close runs `tab.close` on it; `''` outside a layout. */
+export const ReadPanel = Command.make('code-viewer/ReadPanel', { args: {} }, () =>
+  Effect.serviceOption(IslandInstance).pipe(
+    Effect.map(found => ViewerMessage.InstanceRead({ instance: Option.match(found, { onNone: () => '', onSome: instance => instance.id }) })),
+  ),
+)
+
 /** The operation is unregistered, or not exposed to this page: the plugin that serves it is off. */
 const OffFailure = Schema.Union([
   Schema.Struct({ kind: Schema.Literal('UnknownOperation') }),
@@ -305,6 +320,9 @@ export class ViewerRecovery {
 const workspaceOffRecovery = 'The viewer reads code through the workspace plugin, which is off: notre plugins enable workspace.'
 const sourceRecovery = 'Check the source names a revision, range or pull request of this repository.'
 
+const ThreadProject = Schema.Struct({ project: Schema.optionalKey(Schema.NullOr(Schema.String)) })
+const ProjectNames = Schema.Struct({ projects: Schema.Array(Schema.Struct({ path: Schema.String, name: Schema.String })) })
+
 /** `vcs.resolveSource`: the pinned base and head and the files between them. */
 export class LoadSource extends Command.Service<LoadSource>()('code-viewer/LoadSource', {
   args: { source: CodeSource },
@@ -317,12 +335,41 @@ export class LoadSource extends Command.Service<LoadSource>()('code-viewer/LoadS
 
       return ({ source }: { readonly source: CodeSource }) =>
         client.invoke(vcsResolveSource, { source }).pipe(
-          Effect.flatMap(resolved =>
-            (source._tag === 'ChangeSet'
-              ? readThreadTitles(client, [source.thread]).pipe(Effect.map(titles => titleOfThread(titles, source.thread)))
-              : Effect.succeed('')
-            ).pipe(Effect.map(threadTitle => ViewerMessage.Resolved({ resolved, title: describeSource(source, threadTitle) }))),
-          ),
+          Effect.flatMap(resolved => {
+            const thread = 'thread' in source ? source.thread : undefined
+            const title =
+              source._tag === 'ChangeSet'
+                ? readThreadTitles(client, [source.thread]).pipe(Effect.map(titles => titleOfThread(titles, source.thread)))
+                : Effect.succeed('')
+            const projectPath =
+              thread === undefined
+                ? Effect.succeed(resolved.root)
+                : client.invokeById('threads.get', { thread }, { readOnly: true }).pipe(
+                    Effect.flatMap(Schema.decodeUnknownEffect(ThreadProject)),
+                    Effect.map(({ project }) => project ?? ''),
+                    Effect.option,
+                    Effect.map(Option.getOrElse(() => '')),
+                  )
+            const project = projectPath.pipe(
+              Effect.flatMap(path => {
+                if (path === '') return Effect.succeed('')
+                const folder =
+                  path
+                    .split('/')
+                    .filter(segment => segment !== '')
+                    .at(-1) ?? ''
+                return client.invokeById('projects.list', { images: false }, { readOnly: true }).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(ProjectNames)),
+                  Effect.map(({ projects }) => projects.find(entry => entry.path === path)?.name ?? folder),
+                  Effect.option,
+                  Effect.map(Option.getOrElse(() => folder)),
+                )
+              }),
+            )
+            return Effect.all({ title, project }, { concurrency: 2 }).pipe(
+              Effect.map(({ title, project }) => ViewerMessage.Resolved({ resolved, title: describeSource(source, title), project })),
+            )
+          }),
           Effect.match({
             onSuccess: answered => answered,
             onFailure: error =>
@@ -880,6 +927,9 @@ const styles = {
     fontSize: 'sm',
   }),
   title: css.class({ fontWeight: 'semibold', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  /** On a phone the title and its project share one flexible column, cut before the buttons ever are. */
+  phoneTitle: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0 }),
+  project: css.class({ color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   sides: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', phone: { display: 'none' } }),
   spacer: css.class({ flex: '1 1 auto' }),
   banner: css.class({
@@ -1049,6 +1099,16 @@ const styles = {
     fontFamily: 'mono',
     direction: 'rtl',
     textAlign: 'left',
+  }),
+  /** The open file's path and its place in the list, stacked on a phone so the path keeps its width. */
+  fileText: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0 }),
+  filePlace: css.class({
+    color: 'fg-muted',
+    fontSize: 'xs',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    fontVariantNumeric: 'tabular-nums',
   }),
   progress: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', phone: { display: 'none' } }),
   check: css.class({
@@ -1327,6 +1387,15 @@ const styles = {
     color: 'info-ink',
     fontSize: 'xs',
   }),
+  /** The same hint on a phone with a bottom bar: right above it, in the code column. */
+  tapHintBar: css.class({
+    margin: 0,
+    paddingBlock: 0.5,
+    paddingInline: 1.5,
+    color: 'fg-muted',
+    fontSize: 'xs',
+    textAlign: 'center',
+  }),
   /** The thumb's keys on a phone: 44 px targets along the bottom (Working Copy's and GitHub mobile's bar). */
   bottomBar: css.class({
     display: 'none',
@@ -1391,8 +1460,10 @@ export const CodeViewerNoDeps = ViewerDef.make({
       sourceText: '',
       source: null,
       panel: '',
+      instance: '',
       resolved: null,
       title: '',
+      project: '',
       path: '',
       side: 'head',
       line: 0,
@@ -1434,6 +1505,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
     }).run(
       viewerUrl.load(values => ViewerMessage.ReadUrl(values)),
       ReadParams.make(),
+      ReadPanel.make(),
       LoadHighlightMax.make(),
     ),
   update: {
@@ -1453,12 +1525,12 @@ export const CodeViewerNoDeps = ViewerDef.make({
           }).run(LoadSource.make({ source })),
       }),
     Refused: ($, { hint }) => $.evolve({ loading: false, refused: hint }),
-    Resolved: ($, { resolved, title }) => {
+    Resolved: ($, { resolved, title, project }) => {
       const order = treeOrder(resolved.files.map(file => file.path))
       const viewed = new Set($.model.viewed)
       const file = resolved.source._tag === 'File' ? resolved.source.path : $.model.path
       const path = file !== '' ? file : (order.find(each => !viewed.has(each)) ?? order[0] ?? '')
-      const next = $.evolve({ resolved, title, loading: false, error: '', path, file: null, fileLoading: path !== '' }).emit(
+      const next = $.evolve({ resolved, title, project, loading: false, error: '', path, file: null, fileLoading: path !== '' }).emit(
         IslandEvents.TitleChanged({ title }),
       )
       return path === '' ? next : next.run(loadFile(resolved, path))
@@ -1477,6 +1549,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       return moved && $.model.resolved !== null ? next.evolve({ fileLoading: true, symbols: null }).run(loadFile($.model.resolved, file)) : next
     },
     Attached: ($, { panel }) => $.evolve({ panel }),
+    InstanceRead: ($, { instance }) => $.evolve({ instance }),
     Requested: ($, { request }) => {
       if (request._tag === 'Goto') {
         const place = { side: request.side, line: request.line ?? 0, col: request.col ?? 0 }
@@ -1601,6 +1674,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       return $.evolve({ sheet, ...(kind === 'outline' && current ? { symbols: sheet.rows } : {}) })
     },
     ClosedSheet: $ => $.evolve({ sheet: null, pendingG: false }),
+    CloseViewer: $ => ($.model.instance === '' ? $ : $.emit(IslandEvents.RunCommand({ command: 'tab.close', input: { panel: $.model.instance } }))),
     SheetFiltered: ($, { text }) => ($.model.sheet === null ? $ : $.evolve({ sheet: { ...$.model.sheet, filter: text } })),
     ToggledMenu: ($, { menu, open }) => $.evolve({ menu: open ? menu : $.model.menu === menu ? null : $.model.menu }),
     PickedMenu: ($, { value }) => {
@@ -1746,6 +1820,83 @@ export const CodeViewerNoDeps = ViewerDef.make({
       const button = barButtonOf(h, model, id, hasReview)
       return button === undefined ? [] : [button]
     })
+    const phoneHead = model.narrow && model.phoneBar.length > 0
+    const listed = shownPaths(model)
+    const listedAt = listed.indexOf(model.path)
+    const place = [listedAt >= 0 ? `File ${listedAt + 1} of ${listed.length}` : '', placeCounts(current)].filter(part => part !== '').join(', ')
+    const filesLabel =
+      kept.length < resolved.files.length
+        ? `${kept.length} of ${TextKit.plural({ count: resolved.files.length, one: 'file' })}`
+        : TextKit.plural({ count: resolved.files.length, one: 'file' })
+    const tapHint =
+      model.phoneTapCard && model.narrow && !model.hintSeen
+        ? h.p
+            .attr('data-code-viewer-tap-hint', '')
+            .class(phoneHead ? styles.tapHintBar : styles.tapHint)
+            .children('Touch a name for its definition and references')
+        : []
+    const fileStep = (direction: 'previous' | 'next') =>
+      h.button
+        .attr('type', 'button')
+        .attr(direction === 'previous' ? 'data-code-viewer-file-previous' : 'data-code-viewer-file-next', '')
+        .attr('aria-label', direction === 'previous' ? 'Previous file' : 'Next file')
+        .attr('aria-keyshortcuts', direction === 'previous' ? 'k' : 'j')
+        .class(classes(buttonClasses.ghostXs, styles.iconButton))
+        .on('click', () => ViewerMessage.MovedFile({ delta: direction === 'previous' ? -1 : 1 }))
+        .children(h.span.class(direction === 'previous' ? iconMasks.arrowLeft : iconMasks.arrowRight).attr('aria-hidden', 'true'))
+    const backButton = () =>
+      crumb === undefined
+        ? []
+        : [
+            h.button
+              .attr('type', 'button')
+              .attr('data-code-viewer-crumb', '')
+              .attr('aria-label', `Back to ${crumb.path}:${crumb.line}`)
+              .attr('aria-keyshortcuts', 'Alt+ArrowLeft')
+              .class(classes(buttonClasses.ghostXs, styles.crumb))
+              .on('click', () => ViewerMessage.Back())
+              .children(
+                h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true'),
+                // A phone keeps the arrow alone: the file bar's path already names where the reader is.
+                h.span.class(styles.crumbText).children(`from ${crumb.path.split('/').at(-1) ?? crumb.path}${crumb.line > 0 ? `:${crumb.line}` : ''}`),
+              ),
+          ]
+    const treeButton = () =>
+      h.button
+        .attr('type', 'button')
+        .attr('data-code-viewer-tree-toggle', '')
+        .attr('aria-expanded', String(!drawer || model.treeOpen))
+        .attr('data-tip', 'Files (t)')
+        .class(buttonClasses.ghostSm)
+        .on('click', () => ViewerMessage.ToggledTree())
+        .children(filesLabel)
+    const filePathLabel = () =>
+      h.span
+        .attr('data-code-viewer-file-path', '')
+        .attr('data-tip', model.path)
+        .class(styles.filePath)
+        .children(h.bdi.children(current?.oldPath === null || current === undefined ? model.path : `${current.oldPath} → ${model.path}`))
+    const copyButton = () =>
+      h.button
+        .attr('type', 'button')
+        .attr('data-code-viewer-copy-path', '')
+        .attr('aria-label', model.copied ? 'Path copied' : 'Copy path')
+        .class(classes(buttonClasses.ghostXs, styles.iconButton))
+        .on('click', () => ViewerMessage.PressedCopy())
+        .children(h.span.class(model.copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true'))
+    const viewedBox = () =>
+      h.label
+        .attr('data-code-viewer-viewed', '')
+        .attr('aria-keyshortcuts', 'v')
+        .class(styles.check)
+        .children(
+          h.input
+            .attr('type', 'checkbox')
+            .attr('data-code-viewer-viewed-box', '')
+            .checked(viewedSet.has(model.path))
+            .on('change', () => ViewerMessage.ToggledViewed()),
+          'Viewed',
+        )
     return h.section
       .attrs(root)
       .onMount(narrowMount())
@@ -1761,44 +1912,61 @@ export const CodeViewerNoDeps = ViewerDef.make({
       .class(styles.panel)
       .children(
         h.div.class(styles.bar).children(
-          // Back to the repository's history the source came from (GitHub's PR files keep the PR one tap away).
-          h.button
-            .attr('type', 'button')
-            .attr('data-code-viewer-vcs', '')
-            .attr('aria-label', 'Open the VCS graph')
-            .attr('data-tip', 'VCS graph')
-            .class(classes(buttonClasses.ghostSm, styles.iconButton))
-            .on('click', () => ViewerMessage.OpenedHistory())
-            .children(h.span.class(iconMasks.graph).attr('aria-hidden', 'true')),
-          h.button
-            .attr('type', 'button')
-            .attr('data-code-viewer-tree-toggle', '')
-            .attr('aria-expanded', String(!drawer || model.treeOpen))
-            .attr('data-tip', 'Files (t)')
-            .class(buttonClasses.ghostSm)
-            .on('click', () => ViewerMessage.ToggledTree())
-            .children(kept.length < resolved.files.length ? `${kept.length} of ${resolved.files.length} files` : `${resolved.files.length} files`),
-          h.span.attr('data-code-viewer-title', '').class(styles.title).children(model.title),
-          h.span.class(styles.sides).children(resolved.base === null ? resolved.head.label : `${resolved.base.label} → ${resolved.head.label}`),
-          h.span.class(styles.spacer),
-          // A phone or a narrow panel is always unified: the switch would do nothing there, so it is not drawn.
-          model.narrow
-            ? []
-            : PanelParts.segmented(h, {
-                label: 'Layout',
-                value: model.layout,
-                options: [
-                  { value: 'split', label: 'Split', tip: 'Base and head side by side (s)' },
-                  { value: 'unified', label: 'Unified', tip: 'One column (s)' },
-                ],
-                onPick: layout => ViewerMessage.SetLayout({ layout }),
-                marker: 'data-code-viewer-layout',
-              }),
-          moreMenu(h, model),
+          phoneHead
+            ? [
+                ...(model.instance === ''
+                  ? []
+                  : [
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-code-viewer-close', '')
+                        .attr('aria-label', 'Close viewer')
+                        .class(classes(buttonClasses.ghostSm, styles.iconButton))
+                        .on('click', () => ViewerMessage.CloseViewer())
+                        .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+                    ]),
+                h.div
+                  .class(styles.phoneTitle)
+                  .children(
+                    h.span.attr('data-code-viewer-title', '').class(styles.title).children(model.title),
+                    model.project === '' ? [] : h.span.attr('data-code-viewer-project', '').class(styles.project).children(model.project),
+                  ),
+                ...(model.phoneBar.includes('files') ? [] : [treeButton()]),
+                moreMenu(h, model, true),
+              ]
+            : [
+                // Back to the repository's history the source came from (GitHub's PR files keep the PR one tap away).
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-code-viewer-vcs', '')
+                  .attr('aria-label', 'Open the VCS graph')
+                  .attr('data-tip', 'VCS graph')
+                  .class(classes(buttonClasses.ghostSm, styles.iconButton))
+                  .on('click', () => ViewerMessage.OpenedHistory())
+                  .children(h.span.class(iconMasks.graph).attr('aria-hidden', 'true')),
+                treeButton(),
+                h.span.attr('data-code-viewer-title', '').class(styles.title).children(model.title),
+                h.span.class(styles.sides).children(resolved.base === null ? resolved.head.label : `${resolved.base.label} → ${resolved.head.label}`),
+                h.span.class(styles.spacer),
+                // A phone or a narrow panel is always unified: the switch would do nothing there, so it is not drawn.
+                ...(model.narrow
+                  ? []
+                  : [
+                      PanelParts.segmented(h, {
+                        label: 'Layout',
+                        value: model.layout,
+                        options: [
+                          { value: 'split', label: 'Split', tip: 'Base and head side by side (s)' },
+                          { value: 'unified', label: 'Unified', tip: 'One column (s)' },
+                        ],
+                        onPick: layout => ViewerMessage.SetLayout({ layout }),
+                        marker: 'data-code-viewer-layout',
+                      }),
+                    ]),
+                moreMenu(h, model),
+              ],
         ),
-        model.phoneTapCard && model.narrow && !model.hintSeen
-          ? h.p.attr('data-code-viewer-tap-hint', '').class(styles.tapHint).children('Touch a name for its definition and references')
-          : [],
+        phoneHead ? [] : tapHint,
         resolved.trusted
           ? []
           : h.p
@@ -1945,77 +2113,43 @@ export const CodeViewerNoDeps = ViewerDef.make({
                 .attr('data-code-viewer-file-bar', '')
                 .class(styles.fileBar)
                 .children(
-                  crumb === undefined
-                    ? []
-                    : h.button
-                        .attr('type', 'button')
-                        .attr('data-code-viewer-crumb', '')
-                        .attr('aria-label', `Back to ${crumb.path}:${crumb.line}`)
-                        .attr('aria-keyshortcuts', 'Alt+ArrowLeft')
-                        .class(classes(buttonClasses.ghostXs, styles.crumb))
-                        .on('click', () => ViewerMessage.Back())
-                        .children(
-                          h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true'),
-                          // A phone keeps the arrow alone: the file bar's path already names where the reader is.
-                          h.span
-                            .class(styles.crumbText)
-                            .children(`from ${crumb.path.split('/').at(-1) ?? crumb.path}${crumb.line > 0 ? `:${crumb.line}` : ''}`),
-                        ),
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-code-viewer-file-previous', '')
-                    .attr('aria-label', 'Previous file')
-                    .attr('aria-keyshortcuts', 'k')
-                    .class(classes(buttonClasses.ghostXs, styles.iconButton))
-                    .on('click', () => ViewerMessage.MovedFile({ delta: -1 }))
-                    .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true')),
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-code-viewer-file-next', '')
-                    .attr('aria-label', 'Next file')
-                    .attr('aria-keyshortcuts', 'j')
-                    .class(classes(buttonClasses.ghostXs, styles.iconButton))
-                    .on('click', () => ViewerMessage.MovedFile({ delta: 1 }))
-                    .children(h.span.class(iconMasks.arrowRight).attr('aria-hidden', 'true')),
-                  // Cut from the left, so the file name stays when the path is long (VS Code's breadcrumbs).
-                  h.span
-                    .attr('data-code-viewer-file-path', '')
-                    .attr('data-tip', model.path)
-                    .class(styles.filePath)
-                    .children(h.bdi.children(current?.oldPath === null || current === undefined ? model.path : `${current.oldPath} → ${model.path}`)),
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-code-viewer-copy-path', '')
-                    .attr('aria-label', model.copied ? 'Path copied' : 'Copy path')
-                    .class(classes(buttonClasses.ghostXs, styles.iconButton))
-                    .on('click', () => ViewerMessage.PressedCopy())
-                    .children(h.span.class(model.copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true')),
-                  h.span.attr('data-code-viewer-progress', '').class(styles.progress).children(`${viewedCount} / ${resolved.files.length} viewed`),
-                  h.label
-                    .attr('data-code-viewer-viewed', '')
-                    .attr('aria-keyshortcuts', 'v')
-                    .class(styles.check)
-                    .children(
-                      h.input
-                        .attr('type', 'checkbox')
-                        .attr('data-code-viewer-viewed-box', '')
-                        .checked(viewedSet.has(model.path))
-                        .on('change', () => ViewerMessage.ToggledViewed()),
-                      'Viewed',
-                    ),
+                  phoneHead
+                    ? [
+                        ...backButton(),
+                        ...(listedAt > 0 && !model.phoneBar.includes('previous') ? [fileStep('previous')] : []),
+                        ...(listedAt >= 0 && listedAt < listed.length - 1 && !model.phoneBar.includes('next') ? [fileStep('next')] : []),
+                        h.div
+                          .class(styles.fileText)
+                          .children(
+                            filePathLabel(),
+                            place === '' ? [] : h.span.attr('data-code-viewer-file-place', '').class(styles.filePlace).children(place),
+                          ),
+                        viewedBox(),
+                      ]
+                    : [
+                        ...backButton(),
+                        fileStep('previous'),
+                        fileStep('next'),
+                        // Cut from the left, so the file name stays when the path is long (VS Code's breadcrumbs).
+                        filePathLabel(),
+                        copyButton(),
+                        h.span.attr('data-code-viewer-progress', '').class(styles.progress).children(`${viewedCount} / ${resolved.files.length} viewed`),
+                        viewedBox(),
+                      ],
                 ),
               h.div.class(styles.codeWrap).children(fileBody(h, model), model.sheet === null || outlineColumn ? [] : sheetView(h, model, model.sheet)),
               model.comment === null ? [] : commentView(h, model.comment),
             ),
           outlineColumn && model.sheet !== null ? outlineView(h, model, model.sheet) : [],
         ),
+        phoneHead ? tapHint : [],
         h.nav
           .attr('data-code-viewer-bottom-bar', '')
           .attr('data-panel-bottom-bar', '')
           .attr('aria-label', 'Viewer keys')
           .style({ '--bar-n': String(bar.length) })
           .class(styles.bottomBar)
-          .children(...bar),
+          .children(bar),
       )
   },
 })
@@ -2096,11 +2230,20 @@ const commentView = (h: Html.H<ViewerMessage>, comment: NonNullable<Model['comme
       ),
     )
 
-/** A file row's size: its +/− counts, or "renamed" for a rename that changed no line. */
+/** A file row's size: its +/− counts, or "renamed" for a rename that changed no line; an unknown count is left out. */
 const fileCount = (file: { readonly status: string; readonly additions: number | null; readonly deletions: number | null } | undefined) => {
   if (file === undefined || file.additions === null) return ''
-  const deletions = file.deletions ?? 0
-  return file.status === 'renamed' && file.additions === 0 && deletions === 0 ? 'renamed' : `+${file.additions} −${deletions}`
+  if (file.status === 'renamed' && file.additions === 0 && file.deletions === 0) return 'renamed'
+  return `+${file.additions}${file.deletions === null ? '' : ` −${file.deletions}`}`
+}
+
+/** The open file's counts on the phone file row: only the counts that are known, and no minus for none removed. */
+const placeCounts = (file: { readonly status: string; readonly additions: number | null; readonly deletions: number | null } | undefined) => {
+  if (file === undefined) return ''
+  if (file.status === 'renamed' && file.additions === 0 && file.deletions === 0) return 'renamed'
+  return [...(file.additions === null ? [] : [`+${file.additions}`]), ...(file.deletions === null || file.deletions === 0 ? [] : [`−${file.deletions}`])].join(
+    ' ',
+  )
 }
 
 const barButton = (
@@ -2248,16 +2391,24 @@ const filterMenu = (h: Html.H<ViewerMessage>, model: Model, files: ReadonlyArray
   })
 }
 
-/** The header's overflow: the outline, the keys and, on a phone, nothing else to crowd its one row. */
-const moreMenu = (h: Html.H<ViewerMessage>, model: Model) => {
+/** The header's overflow: the outline and the keys; on a phone the VCS graph and copy path stay reachable here. */
+const moreMenu = (h: Html.H<ViewerMessage>, model: Model, phone = false) => {
   const items = [
+    ...(phone ? [{ value: 'history', label: 'VCS graph' }] : []),
+    ...(phone && model.path !== '' ? [{ value: 'copy', label: 'Copy path' }] : []),
     { value: 'outline', label: 'Outline (o)' },
     { value: 'help', label: 'Keys (?)' },
   ]
+  const picked = (value: string): ViewerMessage | undefined => {
+    if (value === 'history') return ViewerMessage.OpenedHistory()
+    if (value === 'copy') return ViewerMessage.PressedCopy()
+    if (value === 'outline' || value === 'help') return ViewerMessage.Asked({ kind: value })
+    return undefined
+  }
   return Menu(h, {
     key: 'code-viewer-more-menu',
     props: { open: model.menu === 'more', id: 'code-viewer-more-menu', items, side: 'bottom', align: 'end' },
-    onEmit: menuEvents('more', value => (value === 'outline' || value === 'help' ? ViewerMessage.Asked({ kind: value }) : undefined)),
+    onEmit: menuEvents('more', picked),
     view: (menu: MenuParts) =>
       h.span.children(
         menu
