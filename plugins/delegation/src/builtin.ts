@@ -11,10 +11,10 @@ const DelegationConfig = Schema.Struct({
     description:
       'Children one thread may have working or queued at once, its subagents started in the same call included. Default 8. A child that waits for a person, a timer or a landing takes no place, and neither does one that ended with its result still unread.',
   }),
-  /** Children of one thread whose result it never collected. Default 32. */
+  /** Children of one thread that ended and whose result it never collected. Default 32. */
   maxUncollected: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))).annotate({
     description:
-      'How many subagent results one thread may leave unread at once. Default 32. A coordinator reads them when its turn ends (delegation.report), so this bounds the pile rather than the concurrency: a full one refuses a new task until the results are read.',
+      'How many results of ended children one thread may leave uncollected at once. Default 32. Their report posts them in the thread once their batch ends, and a child whose turn still works is no uncollected result: this bounds a pile of results, not the concurrency (maxChildren does that).',
   }),
   /** Refuse `agent.delegate` while the host 1-minute load average is at or above this. Unset (default) is off. */
   loadBelow: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))).annotate({

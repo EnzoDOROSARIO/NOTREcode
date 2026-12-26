@@ -9,8 +9,8 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { runsWatch } from '@notrecode/runs'
-import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
+import { JournalError, runKind, runsList, runsStart, runsWatch } from '@notrecode/runs'
+import { builtin, local } from '@notrecode/runtime'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
@@ -19,10 +19,11 @@ import { agentChildren, agentDelegate } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/index.ts'
 
 /**
- * What `delegation.maxChildren` counts: children that work or wait for a slot, never children whose result nobody read
- * yet. A coordinator can only collect results once its own turn ends, so counting the unread ones made it wait for
- * something only that end could cause — 26 children held a place while about 5 had a running turn, and a start of 6 more
- * was refused under a slot cap of 20. `delegation.maxUncollected` bounds that pile instead, in its own refusal.
+ * What `delegation.maxChildren` counts: children whose turn works or waits for a slot, never children whose result nobody
+ * collected yet. A coordinator can only collect results once its own turn ends, so counting the unread ones made it wait
+ * for something only that end could cause — 26 children held a place while about 5 had a running turn, and a start of 6
+ * more was refused under a slot cap of 20. `delegation.maxUncollected` bounds the ended ones nobody collected, in its own
+ * refusal, so a working child fills no pile.
  */
 
 const NoConfig = Schema.Struct({})
@@ -46,6 +47,42 @@ const holdPlugin = (released: Deferred.Deferred<void>) =>
     operations: [hold],
     setup: Effect.succeed([contribute(hold).impl({ name: 'hold', run: () => Effect.as(Deferred.await(released), { released: true }) })]),
   })
+
+/**
+ * Makes `runs.list` fail while `broken.failing` is true. Counts come from that journal, and a read that failed must refuse
+ * the call: read as "nothing works" it would overfill a batch, read as "everything works" it would refuse work this thread
+ * can do.
+ */
+const brokenReads = (broken: { failing: boolean }) =>
+  definePlugin({
+    id: 'fixture-broken-reads',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(runsList).around({
+        name: 'broken',
+        wrap: next => input =>
+          broken.failing
+            ? Effect.fail(new JournalError({ operation: 'runs.list', message: 'the journal is unreadable (test)' }))
+            : next(input),
+      }),
+    ]),
+  })
+
+/** A run kind whose body does nothing: a thousand of them fill a child thread's journal without a model call. */
+const tickPlugin = definePlugin({
+  id: 'fixture-tick',
+  version: '1.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: 'fixture.tick',
+      description: 'A journaled run that does nothing, to fill a thread with runs.',
+      input: Schema.Struct({}),
+      output: Schema.Struct({}),
+      startOperation: null,
+      run: () => Effect.succeed({}),
+    }),
+  ),
+})
 
 /** QUICK answers at once, HELD holds its tool open, CAREFUL asks a person before it writes anything. */
 const router = (request: ModelRequest): ScriptedTurn => {
@@ -142,8 +179,8 @@ const started = (kernel: KernelShape, threadId: string, agents: readonly [string
     .pipe(withInvocation(agent('coordinator', { scope: { thread: threadId }, correlationId })))
 }
 
-const live = (name: string, test: () => Effect.Effect<void, unknown, Scope.Scope | NodeServices.NodeServices>) =>
-  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), caseLimit)
+const live = (name: string, test: () => Effect.Effect<void, unknown, Scope.Scope | NodeServices.NodeServices>, limit = caseLimit) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), limit)
 
 describe('what delegation.maxChildren counts', () => {
   live('a child that ended with its result still unread holds no place', () =>
@@ -208,6 +245,48 @@ describe('what delegation.maxChildren counts', () => {
     }),
   )
 
+  live('children still working fill no pile, so a second call of two starts beside the first two', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const released = yield* Deferred.make<void>()
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, delegation: { maxChildren: 6, maxUncollected: 3 }, fixtures: [holdPlugin(released)] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'four working' })
+          const first = yield* started(kernel, thread.id, ['held', 'held'], 'two-held')
+          assert.lengthOf(first.children, 2)
+          // Two results could arrive and fill a pile of 3: counting the two children that still work as uncollected would
+          // refuse this call, though nothing has been produced to collect yet.
+          const more = yield* started(kernel, thread.id, ['held', 'held'], 'two-more-held')
+          assert.lengthOf(more.children, 2, 'a child whose turn runs is no uncollected result')
+        }),
+      )
+    }),
+  )
+
+  live('a count that cannot be read refuses the call, and starts nothing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const broken = { failing: false }
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, delegation: { maxChildren: 4 }, fixtures: [brokenReads(broken)] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'unreadable counts' })
+          const first = yield* started(kernel, thread.id, ['quick'], 'the-child')
+          for (const child of first.children) yield* untilState(kernel, child.runId, 'completed')
+          broken.failing = true
+          const refused = yield* Effect.flip(started(kernel, thread.id, ['quick'], 'while-unreadable'))
+          broken.failing = false
+          assert.strictEqual(refused._tag, 'DelegationRefused')
+          if (refused._tag === 'DelegationRefused') assert.include(refused.message, 'could not be read')
+          assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), 1, 'the refused call started no child')
+        }),
+      )
+    }),
+  )
+
   live('uncollected results have their own bound, and its refusal names it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -227,6 +306,41 @@ describe('what delegation.maxChildren counts', () => {
     }),
   )
 
+  // A coordinator's children are woken many times, so a page of the batch's newest runs holds none of an old child's. Ask
+  // the rows their runs instead: a page left out of the answer once read as "asked for a moment ago", and held a place for
+  // ever. The flood is a thousand runs in the child's own thread, one more than a `runs.list` page.
+  live(
+    'a child whose run fell out of the newest page still holds no place',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, delegation: { maxChildren: 1, maxUncollected: 8 }, fixtures: [tickPlugin] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'a long-lived child' })
+            const first = yield* started(kernel, thread.id, ['quick'], 'the-child')
+            const child = first.children[0]
+            assert.isDefined(child)
+            yield* untilState(kernel, child.runId, 'completed')
+            yield* Effect.forEach(
+              Array.from({ length: 1_001 }, () => undefined),
+              () => kernel.invoke(runsStart, { kind: 'fixture.tick', input: {}, threadId: child.threadId }),
+              { discard: true },
+            )
+            const more = yield* started(kernel, thread.id, ['quick'], 'past-the-page')
+            assert.lengthOf(more.children, 1, 'a settled child stays no place however many runs its thread has')
+          }),
+        )
+      }),
+    // A thousand journaled runs, one after another: the case is one second of work per hundred on a fast host, and this
+    // only caps a loaded one.
+    120_000,
+  )
+
+  // What this protects is the wiring: that `agent.delegate` reads its counts and starts its children inside one lock.
+  // It does not prove the lock itself — on the count read twice this case can still pass, because one call may insert its
+  // row before the other reads. The overlap is proven in `lock.test.ts`, where an interrupted waiter leaves no permit.
   live('two delegations at once never both pass the limit', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

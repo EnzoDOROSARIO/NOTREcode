@@ -38,6 +38,7 @@ import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
 import { CliSubagentCheck } from './cli-subagent-check.ts'
 import { keepFollowing } from './follow-loop.ts'
+import { keyedLock } from './lock.ts'
 import { SweepOwner } from './sweep-owner.ts'
 import { type FollowedChild, settledSteps } from './settled.ts'
 import { openFailures, openFailuresText, TurnRuns } from './open-failures.ts'
@@ -391,6 +392,19 @@ const failure = (what: string) => (error: { readonly _tag: string; readonly mess
     hint: 'Check the plugin that provides it (threads, runs, agent-loop, triggers), then delegate again.',
   })
 
+/** The states a turn has ended in: its result waits for whoever asked for it. */
+const endedStates: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled'])
+
+/**
+ * A count `agent.delegate` could not read refuses the call, and says so. Read as "nothing works" it would start a batch
+ * beside a full one; read as "everything works" it would refuse work the thread can do. Either way nothing was started.
+ */
+const countUnreadable = (what: string) => (error: { readonly _tag: string; readonly message?: string }) =>
+  new DelegationRefused({
+    message: `agent.delegate started none of them: ${what} could not be read (${error._tag}${error.message === undefined ? '' : `: ${error.message}`})`,
+    hint: 'Retry agent.delegate; until the runs journal answers, neither limit can be counted. agent.children lists the subagents this thread has.',
+  })
+
 const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
 const decodeInner = Schema.decodeUnknownOption(InnerFailure)
 
@@ -475,17 +489,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const limitResumeEveryMillis = limitResume.checkEveryMillis ?? 60_000
       const tellsSpent = limitResume.enabled ?? true
       const fillLock = yield* Semaphore.make(1)
-      /**
-       * One `agent.delegate` at a time per coordinator: what a call counts and the children it starts are one step, and two
-       * calls at once would both read the count before either wrote a row. Keyed by the coordinator, so two threads that
-       * delegate side by side never wait for each other.
-       */
-      const delegateLocks = new Map<string, Semaphore.Semaphore>()
-      const delegateLock = (parent: string) => {
-        const lock = delegateLocks.get(parent) ?? Semaphore.makeUnsafe(1)
-        delegateLocks.set(parent, lock)
-        return lock
-      }
+      /** One `agent.delegate` at a time per coordinator: what a call counts and the children it starts are one step. */
+      const delegateLock = keyedLock()
       const storage = (what: string) => (cause: unknown) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
 
@@ -730,21 +735,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           Effect.withSpan('agent delegate undo', { attributes: { threads: made.threads.length, started: made.started.length, keepStarted } }),
         )
 
-      const delegate = (input: typeof agentDelegate.input.Type) => {
+      /** One call's worth of work, from its counts to its starts: what `delegate` holds the coordinator's lock around. */
+      const delegateBatch = (input: typeof agentDelegate.input.Type, parentId: string) => {
         const made: DelegateBatch = { threads: [], workspaces: [], started: [], trigger: undefined }
-        /** The coordinator's lock, once this call knows which coordinator it runs for: released however the call ends. */
-        const held: { lock?: Semaphore.Semaphore } = {}
         return Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
-          const parentId = input.threadId ?? invocation.scope.thread
-          if (parentId === undefined)
-            return yield* new DelegationRefused({ message: 'agent.delegate needs a coordinator thread', hint: 'Pass threadId, or call it from an agent turn.' })
-          // One call at a time per coordinator: the counts below and the children they admit are one step, and two calls
-          // at once would both read them before either wrote a row. Released by the `ensuring` at the end of this call.
-          const callLock = delegateLock(parentId)
-          held.lock = callLock
-          yield* callLock.take(1)
           if (input.tasks.length > maxTasksPerCall)
             return yield* new DelegationRefused({
               message: `${input.tasks.length} tasks in one call exceed the limit of ${maxTasksPerCall}`,
@@ -757,7 +753,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               message: `delegation depth ${depth} exceeds the limit ${maxDepth}`,
               hint: 'Do this task yourself, or raise plugins.builtin.delegation.config.maxDepth.',
             })
-          // A child no run ever started for, once the stalled sweep took it out of its batch, holds no slot (#63).
           const maxChildren = Option.getOrElse(yield* resolveSetting({ key: 'delegation.maxChildren', schema: Schema.Int }), () => options.maxChildren ?? 8)
           const maxUncollected = Option.getOrElse(
             yield* resolveSetting({ key: 'delegation.maxUncollected', schema: Schema.Int }),
@@ -765,23 +760,40 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           )
           const childRows = yield* byParent(parentId)
           const childThreads = [...new Set(childRows.map(row => row.child_thread))]
-          const childRuns =
-            childThreads.length === 0 ? [] : yield* kernel.invoke(runsList, { threadIds: childThreads, limit: 1000 }).pipe(Effect.orElseSucceed(() => []))
+          /**
+           * The children whose turn is live now, asked by state: a page of the batch's newest runs says nothing about a
+           * child woken long ago, and a row left out of such a page reads as one asked for a moment ago (below), which
+           * holds a place for ever.
+           */
+          const liveRuns =
+            childThreads.length === 0
+              ? []
+              : yield* kernel
+                  .invoke(runsList, { threadIds: childThreads, states: ['queued', 'running'], limit: 1000 })
+                  .pipe(Effect.mapError(countUnreadable('the live turns of its subagents')))
           /**
            * The children that hold a place: those whose turn works or waits for a slot now. A child that ended with its
            * result still unread, or that waits for a person, a timer or a landing, holds none — the coordinator cannot
            * collect a result before its own turn ends, so counting those made it wait for something it could not cause.
            */
           const working = new Set(
-            childRuns
-              .filter(run => (run.state === 'queued' || run.state === 'running') && run.pendingWait === null && run.pendingApproval === null)
-              .flatMap(run => (run.threadId === null ? [] : [run.threadId])),
+            liveRuns.filter(run => run.pendingWait === null && run.pendingApproval === null).flatMap(run => (run.threadId === null ? [] : [run.threadId])),
           )
-          // A child whose run is not journaled yet was asked for a moment ago: it holds a place until its turn appears.
-          const journaled = new Set(childRuns.map(run => run.runId))
+          // A child no run ever started for, once the stalled sweep took it out of its batch, holds no slot (#63).
           const stalled = (row: (typeof childRows)[number]) => row.stalled_at !== null && row.trigger_id === null
-          for (const row of childRows) if (!journaled.has(row.run_id) && !stalled(row)) working.add(row.child_thread)
-          const uncollected = childRows.filter(row => row.reported_at === null && !stalled(row)).length
+          /** The rows nobody collected yet: each one's own run says whether it works, ended, or was only asked for. */
+          const open = childRows.filter(row => row.reported_at === null && !stalled(row))
+          const journal = yield* runsByIds(open.map(row => row.run_id)).pipe(Effect.mapError(countUnreadable('the runs of its subagents')))
+          for (const row of open) {
+            // A child whose run is not journaled yet was asked for a moment ago: it holds a place until its turn appears.
+            if (!journal.has(row.run_id)) working.add(row.child_thread)
+          }
+          /** The results of children that ended and nobody collected: the pile `maxUncollected` bounds, never a turn's place. */
+          const uncollected = open.filter(row => {
+            const run = journal.get(row.run_id)
+
+            return run !== undefined && endedStates.has(run.state)
+          }).length
           if (working.size + input.tasks.length > maxChildren)
             return yield* new DelegationRefused({
               message: `${TextKit.plural({ count: working.size, one: 'subagent' })} working or queued (of ${maxChildren} allowed) and ${input.tasks.length} more would exceed maxChildren`,
@@ -790,7 +802,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           if (uncollected + input.tasks.length > maxUncollected)
             return yield* new DelegationRefused({
               message: `${TextKit.plural({ count: uncollected, one: 'subagent result' })} uncollected (of ${maxUncollected} allowed) and ${input.tasks.length} more would exceed maxUncollected`,
-              hint: 'Read them with delegation.report, or raise plugins.builtin.delegation.config.maxUncollected.',
+              // `delegation.report` is not a tool an agent may call: their batch's report posts them here when its last
+              // child ends, and `agent.children` shows one without taking it.
+              hint: 'Their report posts them in this thread once their batch ends (wake: "each" posts each as it ends); agent.children reads one now without collecting it. Otherwise raise plugins.builtin.delegation.config.maxUncollected, or delegate fewer at once.',
             })
           if (loadBelow !== undefined) {
             const metrics = yield* kernel.invokeEncoded('host.metrics', {}).pipe(Effect.option)
@@ -1015,7 +1029,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }
         }).pipe(
           Effect.onError(cause => undoBatch({ made, keepStarted: Cause.hasInterruptsOnly(cause) })),
-          Effect.ensuring(Effect.suspend(() => (held.lock === undefined ? Effect.void : held.lock.release(1)))),
           Effect.ensuring(
             Effect.sync(() => {
               for (const thread of made.threads) starting.delete(thread)
@@ -1024,6 +1037,18 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           Effect.withSpan('agent delegate', { attributes: { tasks: input.tasks.length } }),
         )
       }
+
+      const delegate = (input: typeof agentDelegate.input.Type) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const parentId = input.threadId ?? invocation.scope.thread
+          if (parentId === undefined)
+            return yield* new DelegationRefused({ message: 'agent.delegate needs a coordinator thread', hint: 'Pass threadId, or call it from an agent turn.' })
+
+          // The counts this call reads and the children they admit are one step: the lock is taken and released by the
+          // coordinator's own semaphore, so an interrupted wait leaves no permit behind.
+          return yield* delegateLock.hold(parentId, delegateBatch(input, parentId))
+        })
 
       /** Wakes the coordinator with the agent and model of its latest turn (any runtime): the run it delegated from, `null` when it was left asleep. */
       const wakeCoordinator = (parentThreadId: string) =>
@@ -1532,15 +1557,23 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return messages
         }).pipe(Effect.orElseSucceed((): ReadonlyArray<Message> => []))
 
-      /** Many known runs' summaries in one `runs.list` per thousand ids, keyed by run id; an unreadable batch reads as none. */
-      const summariesOf = (runIds: ReadonlyArray<string>) =>
+      /**
+       * The runs these ids name, by run id, a thousand at a time. A row's own run says whether the child it records works,
+       * ended or was only asked for; a page of its thread's newest runs says none of that, since a child woken many times
+       * pushes a sibling's run past any page. A batch that cannot be read is an error here, never an empty answer.
+       */
+      const runsByIds = (runIds: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const batches = Array.from({ length: Math.ceil(runIds.length / 1000) }, (_, index) => runIds.slice(index * 1000, (index + 1) * 1000))
-          const found = yield* Effect.forEach(batches, batch => Effect.orElseSucceed(kernel.invoke(runsList, { runIds: batch, limit: batch.length }), () => []))
+          const unique = [...new Set(runIds)]
+          const batches = Array.from({ length: Math.ceil(unique.length / 1000) }, (_, index) => unique.slice(index * 1000, (index + 1) * 1000))
+          const found = yield* Effect.forEach(batches, batch => kernel.invoke(runsList, { runIds: batch, limit: batch.length }))
 
-          return new Map(found.flat().map(run => [run.runId, run]))
+          return new Map(found.flat().map(run => [run.runId, run] as const))
         })
+
+      /** Many known runs' summaries in one `runs.list` per thousand ids, keyed by run id; an unreadable batch reads as none. */
+      const summariesOf = (runIds: ReadonlyArray<string>) => runsByIds(runIds).pipe(Effect.orElseSucceed((): ReadonlyMap<string, RunSummary> => new Map()))
 
       /** Each child thread's current state, read once for a batch of rows; without the threads' facts a row falls back to its run. */
       const placementsOf = (threads: ReadonlyArray<string>) =>
