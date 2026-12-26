@@ -41,6 +41,8 @@ const CodeArgs = {
   narrow: Schema.optionalKey(Schema.Boolean),
   /** The phone head's row height in px: code and diff rows read at this height, with the quieter phone diff chrome. */
   rowHeight: Schema.optionalKey(Schema.Int),
+  /** One plain file, not a diff (the viewer's `File` source): the phone density keeps it scrolling sideways. */
+  plain: Schema.optionalKey(Schema.Boolean),
 }
 
 /** `highlightMaxBytes` when nobody set it: what the page's thread could colour before the worker, kept. */
@@ -88,6 +90,7 @@ const sameDoc = (a: Args, b: Args, narrowA: boolean, narrowB: boolean) =>
   a.collapse === b.collapse &&
   a.highlightMax === b.highlightMax &&
   a.rowHeight === b.rowHeight &&
+  a.plain === b.plain &&
   layoutOf(a, narrowA) === layoutOf(b, narrowB)
 
 const sameMarks = (a: Args['marks'], b: Args['marks']) =>
@@ -123,6 +126,7 @@ export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: 
             collapse: args.collapse,
             highlightMax: args.highlightMax,
             ...(args.rowHeight === undefined ? {} : { rowHeight: args.rowHeight }),
+            ...(args.plain === undefined ? {} : { plain: args.plain }),
           },
           {
             onPlace: place => Queue.offerUnsafe(queue, { _tag: 'Placed', ...place }),

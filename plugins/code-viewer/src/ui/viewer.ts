@@ -913,6 +913,34 @@ const codeMessage = (event: CodeEvent): ViewerMessage =>
 
 const filterHint = 'Filter: status:a lang:ts path:src is:unviewed changed:only generated:hide'
 
+const fileBarBase = {
+  position: 'relative',
+  zIndex: 1,
+  display: 'flex',
+  alignItems: 'center',
+  gap: 0.5,
+  minHeight: '32px',
+  paddingInline: 1,
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
+  borderBottomColor: 'border',
+  backgroundColor: 'bg-raised',
+  fontSize: 'xs',
+} as const
+
+const checkBase = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 0.5,
+  minHeight: '32px',
+  paddingInlineStart: '4px',
+  paddingInlineEnd: '4px',
+  color: 'fg',
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+  phone: { minHeight: '44px' },
+} as const
+
 const styles = {
   panel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, boxSizing: 'border-box', backgroundColor: 'bg', color: 'fg' }),
   bar: css.class({
@@ -1078,20 +1106,9 @@ const styles = {
   count: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   main: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0 }),
   /** The open file's header, opaque over the code like GitHub's sticky file header. */
-  fileBar: css.class({
-    position: 'relative',
-    zIndex: 1,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 0.5,
-    minHeight: '32px',
-    paddingInline: 1,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-    backgroundColor: 'bg-raised',
-    fontSize: 'xs',
-  }),
+  fileBar: css.class(fileBarBase),
+  /** The phone head's file row: the path and place start 16 px in; Viewed ends 16 px from the right. */
+  fileBarPhone: css.class(fileBarBase, { paddingInline: 2 }),
   filePath: css.class({
     flex: '1 1 auto',
     minWidth: 0,
@@ -1136,17 +1153,8 @@ const styles = {
     fontVariantNumeric: 'tabular-nums',
   }),
   progress: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', phone: { display: 'none' } }),
-  check: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.5,
-    minHeight: '32px',
-    paddingInline: 0.5,
-    color: 'fg',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    phone: { minHeight: '44px' },
-  }),
+  check: css.class(checkBase),
+  checkPhone: css.class(checkBase, { paddingInlineEnd: '0px' }),
   crumb: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -1938,7 +1946,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       h.label
         .attr('data-code-viewer-viewed', '')
         .attr('aria-keyshortcuts', 'v')
-        .class(styles.check)
+        .class(phoneHead ? styles.checkPhone : styles.check)
         .children(
           h.input
             .attr('type', 'checkbox')
@@ -2161,7 +2169,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
             .children(
               h.div
                 .attr('data-code-viewer-file-bar', '')
-                .class(styles.fileBar)
+                .class(phoneHead ? styles.fileBarPhone : styles.fileBar)
                 .children(
                   phoneHead
                     ? [
@@ -2235,6 +2243,7 @@ const fileBody = (h: Html.H<ViewerMessage>, model: Model, phoneHead: boolean) =>
         highlightMax: model.highlightMax,
         narrow: model.narrow,
         ...(phoneHead ? { rowHeight: phoneRowHeight } : {}),
+        ...(phoneHead && model.resolved?.source._tag === 'File' ? { plain: true } : {}),
       }).pipe(Mount.map(codeMessage)),
     )
 }

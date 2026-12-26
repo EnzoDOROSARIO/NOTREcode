@@ -875,6 +875,22 @@ describe('the viewer panel', () => {
     }),
   )
 
+  it.effect('a plain file on a phone passes the plain flag so it keeps scrolling sideways', () =>
+    Effect.gen(function* () {
+      const plain = {
+        ...resolved,
+        source: { _tag: 'File' as const, revision: 'main', path: 'src/server.ts' },
+        base: null,
+        files: [{ path: 'src/server.ts', status: 'modified' as const, additions: null, deletions: null, oldPath: null, binary: false }],
+      }
+      const s = yield* openedWith({ answer: plain, phoneBar: ['files', 'outline'] })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: { path: 'src/server.ts', base: null, head: 'const a = 1\n', binary: false, truncated: false } }))
+        .expectMount(codeArgs('src/server.ts', { base: null, head: 'const a = 1\n' }))
+        .mounted(FrameNarrow, true)
+        .expectMount(codeArgs('src/server.ts', { base: null, head: 'const a = 1\n', narrow: true, rowHeight: 24, plain: true }))
+    }),
+  )
+
   it.effect('a wide viewer keeps today’s head and file row', () =>
     Effect.gen(function* () {
       const s = yield* openedWith({ phoneBar: ['files', 'outline', 'previous', 'next', 'review'], project: 'Potager' })
