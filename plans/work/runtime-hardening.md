@@ -297,7 +297,7 @@ sandbox than it applies; the run waits with the reason and the command that runs
 - [ ] The approval mode when one agent steers another agent's thread; not built, the owner decides it together with apmfcapp below ^apm8strz
 - [ ] When a changed approval mode reaches a CLI turn that is running; recorded, not started ^apm9mdtn
 - [ ] Purging a thread also removes its plan and its reviews. Recorded, not started; waits for a decision on what is deleted with it. ^apm9prge
-- [ ] Opening a review works in an organization too. Starts once a goal's and a plan's budget follow their thread. ^apm9rvrg
+- [x] Opening a review works in an organization too. Proof: `plugins/members/test/review-open.test.ts`, red before the change (2026-12-26). ^apm9rvrg
 - [ ] Every operation that names a thread asks for its right there: the changes first, then the reads that show words. `counted` in `apps/cli/test/thread-rights-list.ts` goes down with each. ^apm9rght
 - [ ] A forced workspace removal keeps the unlanded work on a `keep/` bookmark first. Low priority, not started (orchestrator, 2026-12-26: "cheap insurance"); waits for somebody to work on workspace removal. ^apm9wkp7
 - [ ] Proposal for the line above, with the tests it still needs; not started ^apmamdpr

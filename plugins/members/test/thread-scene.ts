@@ -4,7 +4,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
-import { modelsPlugin, scriptedModels } from '@notrecode/models'
+import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { builtin, type BuiltinPlugin, local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -24,17 +24,20 @@ export const agentOf = (person: Invocation) => agent('agent:default', { onBehalf
 export const job: Invocation = { participant: { id: 'automation:sweep', kind: 'automation' }, scope: {}, correlationId: 'sweep' }
 
 const always = ['threads', 'runs', 'usage', 'decide', 'inbox', 'members', 'agent-loop', 'triggers', 'workstream', 'agent-plan', 'workspace', 'reviews']
-const models = builtin({
-  id: 'models',
-  description: 'Scripted models.',
-  enabledByDefault: true,
-  config: Schema.Struct({}),
-  plugins: () => [modelsPlugin(), scriptedModels({ turns: [{ text: ['done'] }] })],
-})
+const models = (turns: ReadonlyArray<ScriptedStep>) =>
+  builtin({
+    id: 'models',
+    description: 'Scripted models.',
+    enabledByDefault: true,
+    config: Schema.Struct({}),
+    plugins: () => [modelsPlugin(), scriptedModels({ turns })],
+  })
 
 /**
  * One runtime on a scratch home whose agent loop can wake a thread. `also` names the built-ins a file needs besides,
  * `own` adds its own plugins and `settings` configures some; `inProject` runs it in an empty project, which holds the asks.
+ * `turns` is what the model says, and a second boot on the same `home` is the process after a restart.
+ * `unasked` lets an agent's tools run without the asks that need a person.
  */
 export const boot = <A, E, R>(
   use: Effect.Effect<A, E, R>,
@@ -43,19 +46,26 @@ export const boot = <A, E, R>(
     inProject = false,
     own = [],
     settings = {},
+    turns = [{ text: ['done'] }],
+    home: kept,
+    unasked = false,
   }: {
     readonly also?: ReadonlyArray<string>
     readonly inProject?: boolean
     readonly own?: ReadonlyArray<BuiltinPlugin>
     readonly settings?: Readonly<Record<string, Schema.Json>>
+    readonly turns?: ReadonlyArray<ScriptedStep>
+    readonly home?: string
+    readonly unasked?: boolean
   } = {},
 ) =>
   Effect.gen(function* () {
     const booted = onlyBuiltins([...always, ...also])
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-words-' })
+    const home = kept ?? (yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-words-' }))
     const config: Schema.Json = {
+      ...(unasked ? { approvals: { mode: 'full-access' } } : {}),
       plugins: {
         builtin: {
           triggers: { enabled: true },
@@ -79,7 +89,7 @@ export const boot = <A, E, R>(
         local({
           project,
           pluginLoad: 'off',
-          builtins: distribution => withConfigBuiltin([...booted.entries(distribution).filter(entry => entry.id !== 'models'), models, ...own]),
+          builtins: distribution => withConfigBuiltin([...booted.entries(distribution).filter(entry => entry.id !== 'models'), models(turns), ...own]),
         }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, NOTRECODE_HOME: home } }))), Layer.provide(NodeServices.layer)),
       ),
       booted.named,

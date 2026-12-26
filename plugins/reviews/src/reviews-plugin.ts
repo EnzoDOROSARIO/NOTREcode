@@ -1,6 +1,6 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -54,10 +54,12 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 /** `ReviewListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
 type ReviewFilterFields = { -readonly [Key in keyof ReviewListFilter]: ReviewListFilter[Key] }
 
-const service = (thread: string, correlationId: string): Invocation => ({
-  participant: { id: 'service:reviews', kind: 'service' },
-  scope: { thread },
-  correlationId,
+/** The folder the reviewed thread works in, read as whoever the review is made for: they read its messages and changes too. */
+const rootOf = Effect.fn('review root')(function* (thread: string) {
+  const kernel = yield* Kernel
+  const invocation = yield* CurrentInvocation
+
+  return yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread } }))
 })
 
 const openStatuses: ReadonlyArray<ReviewStatus> = ['reviewing', 'pending']
@@ -283,8 +285,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
        */
       const readWorkspaceFile = (threadId: string, file: string) =>
         Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const root = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(service(threadId, `reviews:quotes:${threadId}`)))
+          const root = yield* rootOf(threadId)
           const absolute = path.resolve(root.root, file)
           const relative = path.relative(root.root, absolute)
           if (relative.startsWith('..') || path.isAbsolute(relative)) return undefined
@@ -298,8 +299,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
       /** A REVIEW.md of the reviewed workspace, or `undefined` when there is none there; a read that fails is logged. */
       const readGuideline = (threadId: string, file: string) =>
         Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const root = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(service(threadId, `reviews:guidelines:${threadId}`)))
+          const root = yield* rootOf(threadId)
           const absolute = path.join(root.root, file)
           if (!(yield* fs.exists(absolute))) return undefined
           return yield* fs.readFileString(absolute)
