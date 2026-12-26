@@ -2,8 +2,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents } from '@notrecode/agent-loop/contracts'
 import { uiContextCardsChanges } from '@notrecode/runtime-contracts/context-cards'
+import type { ConnectionStatus } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Fiber, Schema, Stream } from 'effect'
+import { pageSignalTiming } from '@notrecode/web-plugin/page-signal-timing'
+import { signalTiming } from '@notrecode/web-plugin/signal-timing'
+import { Effect, Fiber, Schema, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
 import { changes, every30s, unreadRetry, watched } from '../src/web/views/context-column-component.ts'
 
@@ -38,7 +41,7 @@ const busyClient = KernelClient.of({
 })
 
 /** Follows the four sources, each counted on its own, in a tab the test hides and shows. */
-const followed = Effect.gen(function* () {
+const followedOn = Effect.fn('followed on')(function* (client: KernelClient['Service']) {
   const asked = { changes: 0, watched: 0, unread: 0, every: 0 }
   const count = (source: keyof typeof asked) => () =>
     Effect.sync(() => {
@@ -52,7 +55,7 @@ const followed = Effect.gen(function* () {
       Stream.runForEach(every30s, count('every')),
     ],
     { concurrency: 'unbounded', discard: true },
-  ).pipe(Effect.provideService(KernelClient, busyClient), Effect.forkChild)
+  ).pipe(Effect.provideService(KernelClient, client), Effect.forkChild)
   const settled = Effect.repeat(Effect.yieldNow, { times: 20 })
   yield* settled
 
@@ -88,6 +91,8 @@ const followed = Effect.gen(function* () {
   }
 })
 
+const followed = followedOn(busyClient)
+
 const setVisibility = (state: 'hidden' | 'visible') =>
   Effect.sync(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
@@ -121,6 +126,51 @@ describe('the side cards of a hidden tab', () => {
       const cards = yield* followed
       assert.deepStrictEqual(yield* cards.during(60), nothing)
       assert.deepStrictEqual(yield* cards.turn('visible'), { ...nothing, every: 1 })
+      yield* Fiber.interrupt(cards.running)
+    }).pipe(Effect.ensuring(setVisibility('visible'))),
+  )
+
+  // Planted fault: `watched` left open while hidden. The held change of the shared feed adds a second read half a second after the first.
+  it.effect('a change made while the tab was hidden adds no second read when it is shown again', () =>
+    Effect.gen(function* () {
+      pageSignalTiming.now = signalTiming
+      const cards = yield* followed
+      yield* cards.during(1)
+      yield* cards.turn('hidden')
+      yield* cards.during(12)
+      assert.deepStrictEqual(yield* cards.turn('visible'), { ...nothing, every: 1 })
+      // Shorter than the server's next change, which is a read of its own.
+      assert.deepStrictEqual(yield* cards.during(1), nothing)
+      yield* Fiber.interrupt(cards.running)
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          delete pageSignalTiming.now
+        }),
+      ),
+      Effect.ensuring(setVisibility('visible')),
+    ),
+  )
+})
+
+describe('the side cards after a lost connection', () => {
+  it.effect('a shown column reads its cards again once, and a hidden one leaves it to its return', () =>
+    Effect.gen(function* () {
+      const status = yield* SubscriptionRef.make<ConnectionStatus>('connected')
+      const quiet = KernelClient.of({ ...busyClient, stream: () => Stream.never, status: SubscriptionRef.changes(status) })
+      const cards = yield* followedOn(quiet)
+      const drop = Effect.gen(function* () {
+        yield* SubscriptionRef.set(status, 'reconnecting')
+        yield* cards.during(1)
+        yield* SubscriptionRef.set(status, 'connected')
+      })
+      yield* drop
+      assert.strictEqual((yield* cards.during(3)).watched, 1, 'back, it reads what it missed')
+      yield* cards.turn('hidden')
+      yield* drop
+      assert.deepStrictEqual(yield* cards.during(3), nothing)
+      assert.deepStrictEqual(yield* cards.turn('visible'), { ...nothing, every: 1 })
+      assert.strictEqual((yield* cards.during(3)).watched, 0)
       yield* Fiber.interrupt(cards.running)
     }).pipe(Effect.ensuring(setVisibility('visible'))),
   )

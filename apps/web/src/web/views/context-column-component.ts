@@ -5,7 +5,9 @@ import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { uiContextCards, uiContextCardsChanges } from '@notrecode/runtime-contracts/context-cards'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { copyText } from '@notrecode/web-plugin/clipboard'
+import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { HoverIntent, hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
@@ -300,13 +302,16 @@ export const changes = (threadId: string) =>
     Stream.catch(() => Stream.empty),
   )
 
-/** A change a card watches (a draft annotation added, a landing settled): read again at once, at most every half second. */
+/**
+ * A change a card watches (a draft annotation added, a landing settled), or the connection back after a drop: read again at
+ * once, at most every half second. Followed only while the tab is shown: the shared feed keeps a hidden tab's change for its
+ * return, where `every30s` already reads.
+ */
 export const watched = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(uiContextCardsChanges, { threadId })))).pipe(
+  PageVisibility.follow(changeEvents({ watch: [watchOf(uiContextCardsChanges, { input: { threadId } })], reloads: true })).pipe(
     Stream.debounce('500 millis'),
     PageVisibility.only,
     Stream.map(() => ContextColumnMessage.Refresh()),
-    Stream.catch(() => Stream.empty),
   )
 
 /** A card the server had no time for is read again soon, quietly, instead of waiting for the next change or the 30 s tick. */

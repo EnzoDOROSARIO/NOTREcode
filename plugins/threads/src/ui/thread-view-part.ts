@@ -25,7 +25,8 @@ import { type ThreadFacts, threadsFacts } from '../facts-contracts.ts'
 import { ThreadTitles } from '../titles.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
-import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { changeEvents, changeSignals } from '@notrecode/web-plugin/change-signals'
+import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/copied-message'
@@ -57,7 +58,7 @@ import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { toasts } from '@notrecode/web-plugin/toast'
-import { Connection, KernelClient } from '@notrecode/web-plugin/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Intent } from '@notrecode/web-plugin/client'
 import { HostCall } from '@notrecode/web-plugin/host-call'
 import { FleetLink, fleetLink } from '@notrecode/web-plugin/fleet-link'
@@ -308,10 +309,10 @@ class OpenThreadFacts {
             Effect.tap(facts => (typeof facts?.parent === 'string' ? Deferred.succeed(parentKnown, facts.parent) : Effect.void)),
             Effect.map(facts => OpenThreadFacts.messagesOf(threadId, facts)),
           )
-          const lifecycle = client.stream(runsWatch, { threadId, fromNow: true }).pipe(
-            Stream.filter(entry => entry.event._tag === 'Lifecycle'),
-            Stream.as(undefined),
-          )
+          // It says a reconnect too: a thread that only waits on its jobs is quiet, and its watch holds no cursor to resume from.
+          const lifecycle = changeEvents({
+            watch: [watchOf(runsWatch, { input: { threadId, fromNow: true }, about: entry => entry.event._tag === 'Lifecycle' })],
+          })
           // Nothing is watched for a thread with no parent: it mirrors no subagent.
           const family = Stream.unwrap(
             Effect.map(Deferred.await(parentKnown), parent =>
@@ -321,11 +322,7 @@ class OpenThreadFacts {
               ),
             ),
           )
-          // A thread that only waits on its jobs is quiet: its watch holds no cursor to resume from after a drop.
-          const changes = Stream.mergeAll(
-            [OpenThreadFacts.quietly(lifecycle), OpenThreadFacts.quietly(Connection.returns(client)), OpenThreadFacts.quietly(family)],
-            { concurrency: 'unbounded' },
-          )
+          const changes = Stream.merge(lifecycle, OpenThreadFacts.quietly(family))
 
           // A failed read skips only this update: the next change reads again.
           return LiveRead.follow({ changes, read }).pipe(Stream.flattenIterable)
