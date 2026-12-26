@@ -3,12 +3,13 @@ import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
+import { ThreadBands } from '@notrecode/runtime-contracts/thread-bands'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect } from 'effect'
 import type { TurnChild } from '../src/contracts.ts'
-import { threadSubagentsItem, turnSubagentsItem } from '../src/ui-metadata.ts'
+import { subagentsBand, threadSubagentsItem, turnSubagentsItem } from '../src/ui-metadata.ts'
 import { SubagentLabels } from '../src/ui/subagent-labels.ts'
 import turnSubagentsIsland, {
   AskStopTurnSubagent,
@@ -645,6 +646,18 @@ describe('the subagents under a turn', () => {
       s.expect(head).toHaveAttribute('aria-label', '3 subagents · 2 running · 1 finished')
       reads([])
       s.expect(head).toBeAbsent()
+    }),
+  )
+
+  // The thread's one line folds the open bands only once no row is left (`StatusPlace.empty`): its own words end sooner.
+  it.effect('the row stays with its heading while all it lists has finished, though the line says nothing of them', () =>
+    Effect.gen(function* () {
+      const { s, reads } = yield* docked({ threadId: 'all-finished', rows: [child('a'), done('b')] })
+      assert.strictEqual(ThreadBands.view(subagentsBand, { running: 1, waiting: 0 })?.text, '1 subagent running')
+      reads([done('a'), done('b')])
+      assert.isNull(ThreadBands.view(subagentsBand, { running: 0, waiting: 0 }))
+      s.expect(Locator.attr('data-banner-title', '')).toHaveText('Subagents')
+      s.expect(head).toHaveAttribute('aria-label', '2 subagents · 2 finished')
     }),
   )
 

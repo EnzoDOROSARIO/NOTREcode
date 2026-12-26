@@ -301,6 +301,8 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   ClosedStatus: {},
   /** The thread's line has nothing left to say while the bands are open. */
   EmptiedStatus: {},
+  /** And none of the bands has a row left. */
+  FoldedEmptyStatus: {},
 })
 
 /**
@@ -382,6 +384,13 @@ const EnterStatus = Command.make('EnterStatus', { args: { statusId: Schema.Strin
   statusPlace.pipe(
     Effect.flatMap(({ StatusPlace }) => StatusPlace.opener(statusId, fallback)),
     Effect.map(opener => ThreadPanelMessage.EnteredStatus({ opener })),
+  ),
+)
+
+/** The line says nothing more: the bands fold only once none has a row, so finished subagents stay until the person folds them. */
+const FoldEmptyStatus = Command.make('FoldEmptyStatus', { args: { statusId: Schema.String } }, ({ statusId }) =>
+  statusPlace.pipe(
+    Effect.map(({ StatusPlace }) => (StatusPlace.empty(statusId) ? ThreadPanelMessage.FoldedEmptyStatus() : ThreadPanelMessage.ScrolledToTurn())),
   ),
 )
 
@@ -860,8 +869,12 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
         ? { model: { ...model, status: { open: true, opener: message.opener } }, commands: [FocusDraft.make({ elementId: scopedId('thread-status') })] }
         : { model, commands: [] },
     ClosedStatus: (): ThreadPanelStep => (model.status.open ? closedStatus(model) : { model, commands: [] }),
-    // Opened from the line, the bands fold with it; the Status button opens them on "Nothing is running" too, so there they stay.
-    EmptiedStatus: (): ThreadPanelStep =>
+    // Opened from the line, the bands fold once they are empty; the Status button opens them on "Nothing is running" too, so there they stay.
+    EmptiedStatus: (): ThreadPanelStep => ({
+      model,
+      commands: model.status.open && model.status.opener === scopedId('thread-line') ? [FoldEmptyStatus.make({ statusId: scopedId('thread-status') })] : [],
+    }),
+    FoldedEmptyStatus: (): ThreadPanelStep =>
       model.status.open && model.status.opener === scopedId('thread-line')
         ? closedStatus({ ...model, status: { open: true, opener: scopedId('status-button') } })
         : { model, commands: [] },

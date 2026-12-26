@@ -318,14 +318,36 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     assert.deepStrictEqual(shown(open, 't2').status, { open: false, opener: '' }, 'another thread starts folded')
   })
 
-  it('the bands opened from the line fold when it empties; opened from the Status button they stay', () => {
-    const shown = showThread(ThreadPanelPart.init().model, { threadId: 't1', title: 'Fix login', choice: undefined, runId: '' })
-    const emptied = (opener: string) =>
-      ThreadPanelPart.update(ThreadPanelPart.update(shown, ThreadPanelMessage.ToggledStatus({ opener })).model, ThreadPanelMessage.EmptiedStatus()).model.status
-        .open
-    assert.isFalse(emptied('thread-line'))
-    assert.isTrue(emptied('status-button'))
-  })
+  // Owner 2026-12-23: the subagents list opens and closes only by a press. The line says nothing of finished subagents, so
+  // the bands folded over them a second after the last one ended while the turn waited on a person.
+  it.effect('the bands opened from the line fold only once no row is left; opened from the Status button they stay', () =>
+    Effect.gen(function* () {
+      const box = document.createElement('div')
+      box.id = 'thread-status'
+      document.body.append(box)
+      yield* Effect.addFinalizer(() => Effect.sync(() => box.remove()))
+      const kernel = Layer.succeed(KernelClient, KernelClient.of((yield* SceneKernel.make({ scene: 'thread-panel-status-empties', fixtures: [] })).client))
+      const shown = showThread(ThreadPanelPart.init().model, { threadId: 't1', title: 'Fix login', choice: undefined, runId: '' })
+      const openAfter = (opener: string, rows: string) =>
+        Effect.gen(function* () {
+          box.innerHTML = `<div data-ui-region="thread.composer.dock"><div data-ui-item="delegation.subagents">${rows}</div></div>`
+          const open = ThreadPanelPart.update(shown, ThreadPanelMessage.ToggledStatus({ opener })).model
+          let step = ThreadPanelPart.update(open, ThreadPanelMessage.EmptiedStatus())
+          for (const command of step.commands) {
+            if (command._tag !== 'Effect') continue
+            step = ThreadPanelPart.update(step.model, yield* command.effect)
+          }
+
+          return step.model.status.open
+        }).pipe(Effect.provide(Layer.provideMerge(ThreadPanelPart.layer, kernel)))
+      const finished = '<button aria-label="2 subagents · 2 finished"></button><span data-banner-title>Subagents</span>'
+
+      assert.isTrue(yield* openAfter('thread-line', finished), 'finished subagents are still listed')
+      assert.isTrue(yield* openAfter('status-button', finished))
+      assert.isFalse(yield* openAfter('thread-line', ''), 'nothing is left to show')
+      assert.isTrue(yield* openAfter('status-button', ''))
+    }).pipe(Effect.scoped),
+  )
 
   it.effect('Status opened by a key takes the focus and gives it back, but never takes it from the message field', () =>
     Effect.gen(function* () {

@@ -232,8 +232,15 @@ const every30s = Stream.tick('30 seconds').pipe(
   Stream.map(() => ThreadLineMessage.Refresh()),
 )
 
-/** An answer just pressed takes its band away, and a refused one brings it back: only what stays empty is told. */
-const emptied = () => Stream.fromEffect(Effect.as(Effect.sleep('1 second'), ThreadLineMessage.Emptied()))
+/**
+ * An answer just pressed takes its band away, and a refused one brings it back: only what stays empty is told. Told again
+ * while it lasts, since a list the line says nothing of (subagents that all finished) can keep the bands open for longer.
+ */
+const emptied = () =>
+  Stream.tick('1 second').pipe(
+    Stream.drop(1),
+    Stream.map(() => ThreadLineMessage.Emptied()),
+  )
 
 /** Whether a question is docked on this tab's message box; two tabs of a thread each ask their own. */
 const dockedIn = (panel: string) =>
@@ -293,7 +300,7 @@ export const ThreadLine = Html.component({
     const working = asks ? undefined : h.props.working
     const known = withOwn(model.views, h.props.own)
     const views = asks ? known.filter(view => view.state !== 'live') : known
-    // Nothing to say, no line, its bands open or not: they fold with it (`Emptied`), and opened from the message box's
+    // Nothing to say, no line, its bands open or not: they fold once no row is left either (`Emptied`), and opened from the message box's
     // Status button they say that nothing runs, and that button folds them.
     if (views.length === 0 && working === undefined) return h.span.attr('hidden', '')
     const urgent = model.views.filter(view => view.state === 'failed' || view.state === 'needs')

@@ -174,5 +174,14 @@ const leave = (statusId: string, openerId: string): void => {
   if (at === null || at === document.body || document.getElementById(statusId)?.contains(at) === true) document.getElementById(openerId)?.focus()
 }
 
-/** The open Status box: where it sits, and where the focus comes from and goes back to. */
-export const StatusPlace = { over, room, follow, opener, leave } as const
+/** A row of any band but the context strip: what the panel's "Nothing is running" sentence goes by too (`statusEmpty`). */
+const rowSelector = '[data-ui-region] > [data-ui-item]:not([data-ui-item="core:context"]) :is(button, a, li, [data-banner-title])'
+
+/** Whether no band in the box has a row. A box that is not on the page is not known to be empty. */
+const empty = (statusId: string): boolean => {
+  const status = document.getElementById(statusId)
+  return status !== null && status.querySelector(rowSelector) === null
+}
+
+/** The open Status box: whether it has rows, where it sits, and where the focus comes from and goes back to. */
+export const StatusPlace = { over, room, follow, opener, leave, empty } as const
