@@ -691,7 +691,8 @@ const styles = {
   cardFocus: css.class({
     '&:has(:focus-visible[data-card-title])': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '1px' },
   }),
-  relative: css.class({ position: 'relative' }),
+  // Its own layers: the switch sits above the card's hit area, never above the page's sticky title.
+  layered: css.class({ position: 'relative', isolation: 'isolate' }),
   pitch: css.class({
     margin: 0,
     color: 'fg-muted',
@@ -702,7 +703,8 @@ const styles = {
   // Two lines of pitch, so every card in a row has the same height.
   pitchShort: css.class({ maxHeight: '2.8em' }),
   meta: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
-  cardSwitch: css.class({ position: 'relative', zIndex: 1, phone: { minHeight: '44px' } }),
+  switch: css.class({ phone: { minHeight: '44px' } }),
+  cardSwitch: css.class({ position: 'relative', zIndex: 1 }),
   // Steam's store search: the results left, Narrow by … right, at the panel's own top while the results scroll.
   split: css.class({ display: 'flex', alignItems: 'flex-start', gap: 3, minWidth: 0 }),
   results: css.class({ flex: '1 1 auto', minWidth: 0 }),
@@ -1058,6 +1060,7 @@ const stateWord = (entry: MarketEntry): string => {
 /** The switch on a card or a page: nothing for a core plugin, which cannot be disabled. */
 const switchButton = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: { readonly pending: boolean; readonly page: boolean }) => {
   if (entry.core) return h.span.class(panelClasses.chip).attr('data-state', 'core').children('Core')
+  const look = `${buttonClasses.secondarySm} ${styles.switch}${options.page ? '' : ` ${styles.cardSwitch}`}`
   if (entry.install !== null) {
     const label = options.pending ? 'Installing…' : 'Install'
     return h.button
@@ -1066,7 +1069,7 @@ const switchButton = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: {
       .attr('data-install', entry.id)
       .attr('aria-label', `${label} ${entry.name}`)
       .attr('aria-disabled', options.pending ? 'true' : 'false')
-      .class(`${buttonClasses.secondarySm} ${styles.cardSwitch}`)
+      .class(look)
       .on('click', DiscoverMessage.Install({ id: entry.id, source: entry.install, path: entry.path, grant: [], integrity: entry.integrity }))
       .children(label)
   }
@@ -1079,7 +1082,7 @@ const switchButton = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: {
     .attr('data-state', entry.status)
     .attr('aria-label', `${label} ${entry.name}`)
     .attr('aria-disabled', options.pending ? 'true' : 'false')
-    .class(`${buttonClasses.secondarySm} ${styles.cardSwitch}`)
+    .class(look)
     .on('click', DiscoverMessage.Toggle({ id: entry.id, enable }))
     .children(label)
 }
@@ -1220,7 +1223,7 @@ const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Discove
   }
   return h.li
     .key(entry.id)
-    .class(`${styles.card} ${styles.relative} ${styles.cardFocus}`)
+    .class(`${styles.card} ${styles.layered} ${styles.cardFocus}`)
     .attr('data-plugin', entry.id)
     .attr('data-state', entry.status)
     .children(...body())
@@ -1963,16 +1966,17 @@ const onPhone = () => globalThis.matchMedia?.('(max-width: 767px)').matches ?? f
 /**
  * A plugin's page, after the App Store's product page: the name, its state and the switch; one summary; the screenshot
  * strip, each opening full screen; the key features as short bullets; the setup; then the long parts folded. A phone shows
- * one part at a time, so there the setup comes before the pictures.
+ * one part at a time, so there a setup with a step left to do comes before the pictures; a finished one stays below them.
  */
 const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) => {
   const anatomy = model.anatomy?.id === entry.id ? model.anatomy : null
   const impact = model.impact?.id === entry.id ? model.impact : null
   const goesWith = impact === null ? [] : [...impact.turnsOff, ...impact.degrades]
   const files = stripShots(entry, model.shots)
-  const setup = stepsView(h, DiscoverSteps.of(model.steps, entry.id), model)
+  const steps = DiscoverSteps.of(model.steps, entry.id)
+  const setup = stepsView(h, steps, model)
   // Placed, not only drawn there: a screen reader and the Tab key meet the parts in the order the eye does.
-  const setupFirst = onPhone()
+  const setupFirst = onPhone() && steps.some(step => step.status === 'todo')
   return h.section
     .attr('id', 'discover-detail')
     .attr('data-view', 'detail')

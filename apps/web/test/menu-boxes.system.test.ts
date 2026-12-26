@@ -39,7 +39,7 @@ import {
  *
  * On both: every effort of the model picker is whole, the agent menu keeps its height while the pointer moves, a running
  * tool leaves the composer's row inside its card with Stop on Send's seat, the agent chip is whole or its mark alone, and
- * Discover fits its pane, where a press on a card's pitch opens it.
+ * Discover fits its pane, where a press on a card's pitch opens it and, on a phone, a switch scrolls under the title.
  */
 
 const menu = '[role="listbox"][aria-label="Mentions and commands"]'
@@ -340,6 +340,23 @@ const sidebarKeepsItsWidths = (page: Page) =>
     yield* seeAttached(page, '[data-wb-dock="left"]')
   })
 
+/** What a press meets where a switch scrolled up to Discover's sticky title overlaps it. */
+const overTitle = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.locator(selector).evaluate(target => {
+      const header = document.querySelector('#discover [data-panel-header]')
+      if (header === null) return 'no title'
+      target.scrollIntoView({ block: 'start', behavior: 'instant' })
+      const title = header.getBoundingClientRect()
+      const box = target.getBoundingClientRect()
+      const [left, right] = [Math.max(title.left, box.left), Math.min(title.right, box.right)]
+      const [top, bottom] = [Math.max(title.top, box.top), Math.min(title.bottom, box.bottom)]
+      if (left >= right || top >= bottom) return `no overlap: title ${JSON.stringify(title)}, switch ${JSON.stringify(box)}`
+      const met = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+      return header.contains(met) ? 'title' : (met?.outerHTML.slice(0, 200) ?? 'nothing')
+    }),
+  )
+
 /** Discover with a release only a catalog lists: its display options are inline or folded, and a card opens from its pitch. */
 const discoverFitsItsPane = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
@@ -372,6 +389,15 @@ const discoverFitsItsPane = (page: Page, viewport: Viewport) =>
     const pitch = yield* boxOf(page, `${card} p`)
     yield* Effect.promise(() => page.mouse.click(pitch.x + pitch.width / 2, pitch.y + pitch.height / 2))
     yield* seeVisible(page, '#discover-detail', 10_000)
+    if (viewport.name === 'phone') {
+      // The first card and a built-in's long page both have enough below them to bring their switch up to the title.
+      yield* clickOn(page, '#discover-back')
+      yield* seeVisible(page, '#discover-plugins [data-toggle="activity"]')
+      assert.strictEqual(yield* overTitle(page, '#discover-plugins [data-toggle="activity"]'), 'title')
+      yield* clickOn(page, '#discover-open-config')
+      yield* seeVisible(page, '#discover-detail[data-plugin="config"] #discover-features')
+      assert.strictEqual(yield* overTitle(page, '#discover-toggle'), 'title')
+    }
     yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
   })
 

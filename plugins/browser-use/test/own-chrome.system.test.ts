@@ -136,6 +136,8 @@ describe('web: Browser use', () => {
             Effect.gen(function* () {
               yield* openPlugin(page)
               yield* seeVisible(page, step('sites', 'done'), 20_000)
+              // Nothing is left to do, so the pictures come first again, on a phone too.
+              yield* seeAttached(page, '#discover-shots ~ #discover-steps')
               yield* showSteps(page)
               yield* shoot(page, viewport, 'ready')
             }),

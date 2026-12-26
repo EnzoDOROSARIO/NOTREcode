@@ -584,10 +584,10 @@ describe('Discover marketplace', () => {
     }),
   )
 
-  it.effect('a plugin page shows its pictures before its setup on a wide screen, and its setup first on a phone', () =>
+  it.effect('a plugin page shows its pictures before its setup on a wide screen, and a setup with a step left to do first on a phone', () =>
     Effect.gen(function* () {
       const parts = ['discover-summary', 'discover-shots', 'discover-features', 'discover-steps', 'discover-technical']
-      const shown = Effect.fn('parts shown')(function* (phone: boolean, order: ReadonlyArray<string>) {
+      const shown = Effect.fn('parts shown')(function* (phone: boolean, status: 'todo' | 'done', order: ReadonlyArray<string>) {
         const media = globalThis.matchMedia
         yield* Effect.acquireRelease(
           Effect.sync(() => {
@@ -600,7 +600,7 @@ describe('Discover marketplace', () => {
           plugin: 'backlog',
           id: 'one',
           title: 'Step one',
-          status: 'todo' as const,
+          status,
           optional: false,
           unattended: 'leave' as const,
           hint: 'Do one.',
@@ -625,8 +625,10 @@ describe('Discover marketplace', () => {
           })
           .toExist()
       }, Effect.scoped)
-      yield* shown(false, parts)
-      yield* shown(true, ['discover-summary', 'discover-steps', 'discover-shots', 'discover-features', 'discover-technical'])
+      yield* shown(false, 'todo', parts)
+      yield* shown(false, 'done', parts)
+      yield* shown(true, 'done', parts)
+      yield* shown(true, 'todo', ['discover-summary', 'discover-steps', 'discover-shots', 'discover-features', 'discover-technical'])
     }),
   )
 
