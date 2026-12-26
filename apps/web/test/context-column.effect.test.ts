@@ -18,6 +18,7 @@ import {
   CopyFact,
   LoadLateCards,
   rememberedCards,
+  RereadCards,
   SheetCloseButton,
   StripButton,
 } from '../src/web/views/context-column-component.ts'
@@ -762,13 +763,13 @@ it.effect('a row action that says it works keeps the column open and takes no se
     scene.expect(working).toHaveText('Stopping…')
     scene.expect(Locator.attr('aria-label', 'Stop tail')).toHaveCount(1)
     // A second passes: only that card is read again, and one read at a time.
-    const read = LoadLateCards.make({ threadId: 't1', since: null, cards: ['delegation.background-jobs'] })
+    const read = RereadCards.make({ threadId: 't1', since: null, cards: ['delegation.background-jobs'] })
     scene.subscription(Subscription.keyOf('working'), ContextColumnMessage.WaitedOnAction())
     scene.expectHas(read)
-    scene.resolve(LoadLateCards, stillLate(jobs('dev', 'tail')))
+    scene.resolve(RereadCards, stillLate(jobs('dev', 'tail')))
     scene.expect(working).toHaveCount(1)
     scene.subscription(Subscription.keyOf('working'), ContextColumnMessage.WaitedOnAction())
-    scene.resolve(LoadLateCards, stillLate(jobs('tail')))
+    scene.resolve(RereadCards, stillLate(jobs('tail')))
     scene.expect(working).toBeAbsent()
     scene.expect(Locator.attr('data-context-row-action', 'stop')).toHaveCount(1)
     assert.notInclude([...scene.subscriptions], Subscription.keyOf('working'))
@@ -784,7 +785,7 @@ it.effect('a row action whose command did not work is offered again after its la
     scene.click(Locator.attr('data-context-row-action', 'stop')).emitted(ContextColumnEvents.Ran({ command: 'x.stop', input: {} }))
     for (let second = 0; second < 10; second += 1) {
       scene.subscription(Subscription.keyOf('working'), ContextColumnMessage.WaitedOnAction())
-      scene.resolve(LoadLateCards, stillLate(jobs))
+      scene.resolve(RereadCards, stillLate(jobs))
     }
     scene.expect(Locator.attr('data-busy', '')).toHaveCount(1)
     scene.subscription(Subscription.keyOf('working'), ContextColumnMessage.WaitedOnAction())

@@ -45,8 +45,8 @@ interface Seen {
   answers: Answers
 }
 
-/** A server that takes 300 ms to answer the cards, and says each change through `by`. */
-const serverOf = (by: 'cards' | 'tools') =>
+/** A server that takes 300 ms to answer the cards, or answers them with `answer`, and says each change through `by`. */
+const serverOf = (by: 'cards' | 'tools', answer?: (input: typeof uiContextCards.input.Type) => Effect.Effect<ReadonlyArray<object>>) =>
   Effect.gen(function* () {
     const changes = yield* PubSub.unbounded<void>()
     const status = yield* SubscriptionRef.make<'connected' | 'reconnecting'>('connected')
@@ -73,7 +73,7 @@ const serverOf = (by: 'cards' | 'tools') =>
       invoke: (operation, input) =>
         operation.id === uiContextCards.id
           ? Schema.decodeUnknownEffect(uiContextCards.input)(input).pipe(
-              Effect.flatMap(read),
+              Effect.flatMap(input => (answer ?? read)(input)),
               Effect.flatMap(Schema.decodeUnknownEffect(operation.output)),
               Effect.orDie,
             )
@@ -120,7 +120,7 @@ const columnOf = (server: Server, { panel, threadId }: { readonly panel: string;
       threadId,
       since: null,
       open: true,
-      folds: { 'host-open.where': { open: true, attention: null } },
+      folds: { 'host-open.where': { open: true, attention: null }, 'x.jobs': { open: true, attention: null } },
       width: 320,
       phone: false,
       answering: false,
@@ -267,6 +267,31 @@ describe('the side cards when the server does not answer', () => {
       seen.answers = 'soon'
       yield* PageTime.pass(5_000, 100)
       assert.strictEqual(column.change(), 1)
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('the side cards while an action is at work', () => {
+  it.effect('a slow card is drawn when it answers, and the card of the action is read each second meanwhile', () =>
+    Effect.gen(function* () {
+      let reread = 0
+      const row = { label: 'dev', detail: null, value: null, state: null, since: null, new: false, divider: null, avatar: null, open: null, links: [] }
+      const stop = { id: 'stop', title: 'Stop', icon: null, busy: 'Stopping…', command: 'page.x.stop', input: {}, primary: false, places: true, quiet: false }
+      const jobs = { ...card('t1', 0, false), id: 'x.jobs', title: 'Jobs', summary: null, rows: [{ ...row, actions: [stop] }] }
+      const server = yield* serverOf('cards', ({ cards }) => {
+        if (cards === undefined) return Effect.delay(Effect.succeed([jobs, card('t1', 0, true)]), '100 millis')
+        if (cards.includes(jobs.id)) reread += 1
+
+        return cards.includes(jobs.id) ? Effect.delay(Effect.succeed([jobs]), '100 millis') : Effect.delay(Effect.succeed([card('t1', 0, false)]), '3 seconds')
+      })
+      const column = yield* columnOf(server, { panel: 'p1', threadId: 't1' })
+      yield* PageTime.pass(500)
+      const action = column.element.querySelector<HTMLElement>('[data-context-row-action="stop"]')
+      assert.isNotNull(action)
+      action?.click()
+      yield* PageTime.pass(3_300)
+      assert.strictEqual(column.element.querySelector('[data-busy]')?.textContent, 'Stopping…')
+      assert.deepStrictEqual([column.drawn(), reread], ['t1-change-0', 3])
     }).pipe(Effect.scoped),
   )
 })

@@ -13,7 +13,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity, Meta } from '@notrecode/web-plugin/identity'
-import { Duration, Effect, Predicate, Queue, Schema, Stream } from 'effect'
+import { Duration, Effect, Layer, Predicate, Queue, Schema, Stream } from 'effect'
 import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import { classes, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
@@ -242,27 +242,39 @@ const readBudget = Duration.seconds(15)
  */
 const firstAnswerMillis = 400
 
-/**
- * Reads the late cards within the server's own budget per card. The server shares a query that still runs, so this waits
- * for the read already under way and starts none. One that fails says nothing: the next read of the column asks again.
- */
+const cardsAsked = { threadId: Schema.String, since: Schema.NullOr(Schema.Number), cards: Schema.Array(Schema.String) }
+
+/** Reads only the cards asked for, within the server's own budget per card. One that fails says nothing: the next read of the column asks again. */
+const readAsked = Effect.gen(function* () {
+  const client = yield* KernelClient
+
+  return ({ threadId, since, cards: asked }: { readonly threadId: string; readonly since: number | null; readonly cards: ReadonlyArray<string> }) =>
+    client.invoke(uiContextCards, { threadId, cards: asked, ...(since === null ? {} : { since }) }).pipe(
+      Effect.timeout(readBudget),
+      Effect.map(cards => ContextColumnMessage.LoadedLate({ threadId, asked, cards })),
+      Effect.catch(() => Effect.succeed(ContextColumnMessage.LoadedLate({ threadId, asked: [], cards: [] }))),
+    )
+})
+
+/** Reads the late cards. The server shares a query that still runs, so this waits for the read already under way and starts none. */
 export class LoadLateCards extends Command.Service<LoadLateCards>()('context-column/LoadLateCards', {
-  args: { threadId: Schema.String, since: Schema.NullOr(Schema.Number), cards: Schema.Array(Schema.String) },
+  args: cardsAsked,
   success: ContextColumnMessage,
   mode: 'switch',
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
+  static readonly layer = this.toLayer(readAsked)
+}
 
-      return ({ threadId, since, cards: asked }) =>
-        client.invoke(uiContextCards, { threadId, cards: asked, ...(since === null ? {} : { since }) }).pipe(
-          Effect.timeout(readBudget),
-          Effect.map(cards => ContextColumnMessage.LoadedLate({ threadId, asked, cards })),
-          Effect.catch(() => Effect.succeed(ContextColumnMessage.LoadedLate({ threadId, asked: [], cards: [] }))),
-        )
-    }),
-  )
+/**
+ * Reads the cards of the actions at work. A command of its own: a new run stops the one before, so as `LoadLateCards` the
+ * read of each second would stop a slow card's, which then loads on for as long as the action works.
+ */
+export class RereadCards extends Command.Service<RereadCards>()('context-column/RereadCards', {
+  args: cardsAsked,
+  success: ContextColumnMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(readAsked)
 }
 
 /** A tool call that ended or a turn that finished may change any card. */
@@ -2628,7 +2640,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       const working = $.model.working.flatMap(each => (each.reads === 0 ? [] : [{ ...each, reads: each.reads - 1 }]))
       if (working.length === 0) return $.evolve({ working })
       const cards = [...new Set(working.map(each => each.card))]
-      return $.evolve({ working, rereading: true }).run(LoadLateCards.make({ threadId: $.props.threadId, since: $.props.since, cards }))
+      return $.evolve({ working, rereading: true }).run(RereadCards.make({ threadId: $.props.threadId, since: $.props.since, cards }))
     },
     PickedPlace: ($, { command, input }) => $.evolve({ sheet: false, placing: '' }).emit(ContextColumnEvents.Ran({ command: commandName(command), input })),
     PressedPlace: ($, { action }) => $.evolve({ placing: action }),
@@ -2718,4 +2730,4 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
 })
 
 /** The context column on Effect UI: its reads go through the page's connection, provided by the panel at mount. */
-export const ContextColumn = ContextColumnNoDeps.pipe(Component.provide(LoadLateCards.layer))
+export const ContextColumn = ContextColumnNoDeps.pipe(Component.provide(Layer.merge(LoadLateCards.layer, RereadCards.layer)))
