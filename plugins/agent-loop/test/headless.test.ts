@@ -90,9 +90,13 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'threads',
         // Its row kind: Mod+. on a thread row lists the operations that take a thread.
         'threads.thread',
+        // Its Threads tab on a project's page.
+        'threads.project',
         'threads:landing',
         // Its setup-project command: start a thread in a fresh project folder.
         'threads.setup-project',
+        // Its page command that sets a project's picture.
+        'page.threads.project.image',
         // Its thread header breadcrumb: the parent, the sub-threads and the work the thread is linked to.
         'threads.breadcrumb',
         // Its command palette tabs: Threads and Messages.

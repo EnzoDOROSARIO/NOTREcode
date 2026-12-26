@@ -62,6 +62,20 @@ export const threadBreadcrumb = {
   source: { _tag: 'Island', module: '@notrecode/threads/ui/breadcrumb' },
 } satisfies UiContribution
 
+/**
+ * The project page's Threads tab (`project.tabs`, contract C5): the thread list pinned to the project its island param
+ * names, after the overview.
+ */
+export const projectThreads = {
+  _tag: 'SlotItem',
+  plugin: 'threads',
+  slot: 'project.tabs',
+  id: 'threads.project',
+  title: 'Threads',
+  after: ['projects.overview'],
+  source: { _tag: 'Island', module: '@notrecode/threads/ui/project-threads' },
+} satisfies UiContribution
+
 /** A phone's new-thread page opens on the threads to resume, above its composer (plans/09-decisions.md, Phone landing). */
 export const phoneLandingThreads = {
   _tag: 'SlotItem',

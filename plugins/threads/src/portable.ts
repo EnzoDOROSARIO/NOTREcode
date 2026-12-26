@@ -4,6 +4,7 @@ import {
   messagesPaletteScope,
   phoneLandingThreads,
   projectImage,
+  projectThreads,
   projectsMentionSource,
   searchMessagesFallback,
   setupProjectPicker,
@@ -705,6 +706,7 @@ export const makePortableThreadsPlugin = (
           entries: [
             threadListPanel,
             threadRowKind,
+            projectThreads,
             phoneLandingThreads,
             setupProjectPicker,
             projectImage,
