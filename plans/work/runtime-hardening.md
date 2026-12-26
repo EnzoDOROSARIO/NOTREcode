@@ -299,6 +299,10 @@ sandbox than it applies; the run waits with the reason and the command that runs
 - [ ] Purging a thread also removes its plan and its reviews. Recorded, not started; waits for a decision on what is deleted with it. ^apm9prge
 - [x] Opening a review works in an organization too. Proof: `plugins/members/test/review-open.test.ts`, red before the change (2026-12-26). ^apm9rvrg
 - [ ] Every operation that names a thread asks for its right there: the changes first, then the reads that show words. `counted` in `apps/cli/test/thread-rights-list.ts` goes down with each. ^apm9rght
+- [ ] A change to a run (`runs.cancel`, `runs.pause`, `runs.resume`, `runs.retry`, `runs.signal`) answers with the same view of the run as `runs.get`. Recorded, not started; starts after the thread rights (apm9rght) are on main (orchestrator, 2026-12-26). ^apm9jnam
+- [ ] The current line kept in a subagent's row is read again with each change to the thread, not only with the subagent's next message. Recorded, not started; starts after apm9rght is on main (orchestrator, 2026-12-26). ^apm9crnt
+- [ ] The shared watch of where threads run hears of a change at once; today it keeps its answer for up to 30 s. Recorded, not started; starts after apm9rght is on main (orchestrator, 2026-12-26). ^apm9pwch
+- [ ] The message about background jobs an earlier helper left (`earlier-helper.ts`) becomes a row of its own kind, drawn like the other rows about background jobs. Recorded, not started; starts after apm9rght is on main (orchestrator, 2026-12-26). ^apm9hmsg
 - [ ] A forced workspace removal keeps the unlanded work on a `keep/` bookmark first. Low priority, not started (orchestrator, 2026-12-26: "cheap insurance"); waits for somebody to work on workspace removal. ^apm9wkp7
 - [ ] Proposal for the line above, with the tests it still needs; not started ^apmamdpr
 - [ ] Which thread an agent's mailbox thread hangs under; recorded, not started ^apmbmbxp

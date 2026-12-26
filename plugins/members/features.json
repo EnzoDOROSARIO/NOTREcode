@@ -282,6 +282,21 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/watched-commands.test.ts",
+          "test": "is shown to whoever may approve in its thread, and everyone else reads the rest of the row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/watched-commands.test.ts",
+          "test": "is shown to who may approve in every thread the trigger names; one that names none, to an admin"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/watched-commands.test.ts",
+          "test": "is moved or replaced only by who may approve in every thread the trigger names"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/thread-lists.test.ts",
           "test": "goals, plans, drafts, boards, files and mails"
         },

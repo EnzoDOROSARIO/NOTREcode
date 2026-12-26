@@ -3,11 +3,12 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Array, Effect, Option, Ref, Schema, Stream } from 'effect'
 import { narrowed, rest, type ThreadReadsOptions } from './thread-rows.ts'
+import { WatchedCommands } from './watched-commands.ts'
 
 export const TriggerRow = Schema.StructWithRest(Schema.Struct({ source: Schema.Json, action: Schema.Json }), rest)
 export type TriggerRow = typeof TriggerRow.Type
 const FireRow = Schema.StructWithRest(Schema.Struct({ triggerId: Schema.String, event: Schema.Json, result: Schema.Json }), rest)
-type FireRow = typeof FireRow.Type
+export type FireRow = typeof FireRow.Type
 const Named = Schema.Struct({ id: Schema.String })
 const Count = Schema.Struct({ count: Schema.Number })
 
@@ -60,14 +61,14 @@ export class TriggerNames {
  * A trigger carries words of the threads it names: the message it wakes one with, what it watches, what a fire saw. So
  * reading it, its fires or their number follows the right to read every one of them, as `threads.list` decides. A run
  * it names stands for the run's thread, and one that is not known leaves it to an owner. A trigger that names no thread
- * belongs to the installation, which a guest is no part of. Operations are selected by id: members
- * does not depend on the triggers plugin.
+ * belongs to the installation, which a guest is no part of. The command it runs is a tool call's argument, and what the
+ * command printed is that call's result: both are shown to who may approve in every thread it names, or to an admin when
+ * it names none. Operations are selected by id: members does not depend on the triggers plugin.
  */
 export const makeTriggerReads = (options: ThreadReadsOptions): ReadonlyArray<EachContribution> => {
-  /** The rows whose threads the caller reads, all of them; one whose threads are not known is left out. */
-  const readable = <Row>(rows: ReadonlyArray<Row>, namedBy: (row: Row) => ReadonlyArray<Name> | undefined) =>
+  /** Each row with the threads it names; `undefined` when they are not known. */
+  const placed = <Row>(rows: ReadonlyArray<Row>, namedBy: (row: Row) => ReadonlyArray<Name> | undefined) =>
     Effect.gen(function* () {
-      const guest = options.isGuest(yield* CurrentInvocation)
       const named = rows.map(row => ({ row, names: namedBy(row) }))
       const runs = new Set(named.flatMap(({ names = [] }) => names.flatMap(({ kind, id }) => (kind === 'run' && !template.test(id) ? [id] : []))))
       const found = yield* Effect.forEach(
@@ -86,7 +87,14 @@ export const makeTriggerReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
         const threads = fixed.map(({ kind, id }) => (kind === 'thread' ? id : threadOf.get(id)))
         return threads.includes(undefined) ? undefined : threads.filter(thread => typeof thread === 'string')
       }
-      const each = named.map(({ row, names }) => ({ row, threads: names === undefined ? undefined : threadsOf(names) }))
+
+      return named.map(({ row, names }) => ({ row, threads: names === undefined ? undefined : threadsOf(names) }))
+    })
+  /** The rows whose threads the caller reads, all of them; one whose threads are not known is left out. */
+  const readable = <Row>(rows: ReadonlyArray<Row>, namedBy: (row: Row) => ReadonlyArray<Name> | undefined) =>
+    Effect.gen(function* () {
+      const guest = options.isGuest(yield* CurrentInvocation)
+      const each = yield* placed(rows, namedBy)
       const known = yield* options.readableIds([...new Set(each.flatMap(({ threads = [] }) => threads))])
 
       return each.flatMap(({ row, threads }) => {
@@ -96,8 +104,35 @@ export const makeTriggerReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
     })
   const namedByTrigger = ({ source, action }: TriggerRow) => [...namesIn(source), ...namesIn(action)]
   const readableTriggers = (rows: ReadonlyArray<TriggerRow>) => readable(rows, namedByTrigger)
+  /** The rows, without the command in those that hold one, unless the caller may approve in every thread the row names. */
+  const withCommands = <Row>(
+    rows: ReadonlyArray<Row>,
+    {
+      namedBy,
+      hasOne,
+      hide,
+    }: { readonly namedBy: (row: Row) => ReadonlyArray<Name> | undefined; readonly hasOne: (row: Row) => boolean; readonly hide: (row: Row) => Row },
+  ) =>
+    Effect.gen(function* () {
+      const held = yield* placed(rows.filter(hasOne), namedBy)
+      if (held.length === 0) return rows
+      const threads = [...new Set(held.flatMap(({ threads: named = [] }) => named))]
+      const approved = new Set(yield* Effect.filter(threads, options.approvesIn, { concurrency: 8 }))
+      const administers = yield* options.administers
+      const whole = new Set(
+        held.flatMap(({ row, threads: named }) => {
+          if (named === undefined) return []
+          return (named.length === 0 ? administers : named.every(thread => approved.has(thread))) ? [row] : []
+        }),
+      )
 
-  const readableFires = (rows: ReadonlyArray<FireRow>) =>
+      return rows.map(row => (hasOne(row) && !whole.has(row) ? hide(row) : row))
+    })
+  const shownTriggers = (rows: ReadonlyArray<TriggerRow>) =>
+    withCommands(rows, { namedBy: namedByTrigger, hasOne: WatchedCommands.inTrigger, hide: WatchedCommands.hideInTrigger })
+  const shownTrigger = (row: TriggerRow) => Effect.map(shownTriggers([row]), ([shown = WatchedCommands.hideInTrigger(row)]) => shown)
+
+  const shownFires = (rows: ReadonlyArray<FireRow>) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       // A fire whose trigger is gone names nothing to decide on, so only an owner still reads it.
@@ -107,22 +142,35 @@ export const makeTriggerReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
           kernel.invokeEncoded('triggers.get', { id }).pipe(
             options.asLookup,
             Effect.flatMap(decodeTrigger),
-            Effect.map(trigger => [id, namedByTrigger(trigger)] as const),
+            Effect.map(trigger => [id, trigger] as const),
             Effect.option,
           ),
         { concurrency: 8 },
       )
       const triggers = new Map(Array.getSomes(found))
 
-      return yield* readable(rows, ({ triggerId, event, result }) => {
-        const names = triggers.get(triggerId)
-        return names === undefined ? undefined : [...names, ...namesIn(event), ...namesIn(result)]
+      const namedBy = ({ triggerId, event, result }: FireRow) => {
+        const trigger = triggers.get(triggerId)
+        return trigger === undefined ? undefined : [...namedByTrigger(trigger), ...namesIn(event), ...namesIn(result)]
+      }
+
+      return yield* withCommands(yield* readable(rows, namedBy), {
+        namedBy,
+        hasOne: fire => WatchedCommands.inFire(fire, triggers.get(fire.triggerId)),
+        hide: fire => WatchedCommands.hideInFire(fire, triggers.get(fire.triggerId)),
       })
     })
 
   return [
-    narrowed(options, 'triggers.list', Schema.Unknown, Schema.Array(TriggerRow), readableTriggers),
-    narrowed(options, 'triggers.history', Schema.Unknown, Schema.Array(FireRow), readableFires),
+    narrowed(options, 'triggers.list', Schema.Unknown, Schema.Array(TriggerRow), rows => Effect.flatMap(readableTriggers(rows), shownTriggers)),
+    narrowed(options, 'triggers.history', Schema.Unknown, Schema.Array(FireRow), shownFires),
+    // A change answers with the trigger, to who may steer there.
+    ...['triggers.get', 'triggers.update', 'triggers.enable', 'triggers.disable', 'triggers.remove'].map(operation =>
+      narrowed(options, operation, Schema.Unknown, TriggerRow, shownTrigger),
+    ),
+    narrowed(options, 'triggers.fire', Schema.Unknown, FireRow, fire =>
+      Effect.map(shownFires([fire]), ([shown = WatchedCommands.hideInFire(fire, undefined)]) => shown),
+    ),
     contributeEach({
       select: operation => operation.id === 'triggers.get',
       build: () => ({

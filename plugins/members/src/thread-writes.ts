@@ -3,6 +3,7 @@ import { Effect, Option, Schema } from 'effect'
 import type { Right } from './contracts.ts'
 import { beyondThread, makeThreadGuards, namesNone, type Needs, type ThreadGuardsOptions, type Who } from './thread-guards.ts'
 import { type Name, TriggerNames, TriggerRow } from './trigger-reads.ts'
+import { WatchedCommands } from './watched-commands.ts'
 
 /** What a trigger does: the threads and runs its action names, and the ones its source watches. */
 interface Armed {
@@ -11,7 +12,14 @@ interface Armed {
 }
 
 const Named = Schema.Struct({ id: Schema.String })
-const TriggerChange = Schema.Struct({ id: Schema.String, source: Schema.optionalKey(Schema.Json), action: Schema.optionalKey(Schema.Json) })
+const TriggerChange = Schema.Struct({
+  id: Schema.String,
+  source: Schema.optionalKey(Schema.Json),
+  action: Schema.optionalKey(Schema.Json),
+  where: Schema.optionalKey(Schema.Json),
+  dedupKey: Schema.optionalKey(Schema.Json),
+})
+const NewTrigger = Schema.Struct({ id: Schema.optionalKey(Schema.String), source: Schema.Json, action: Schema.Json })
 const Wake = Schema.Struct({ threadId: Schema.optionalKey(Schema.String), on: Schema.String, target: Schema.optionalKey(Schema.String) })
 const MaybeThread = Schema.Struct({ threadId: Schema.optionalKey(Schema.String) })
 const Links = Schema.Struct({ threadId: Schema.optionalKey(Schema.String), nodes: Schema.Array(Schema.String), root: Schema.optionalKey(Schema.String) })
@@ -27,6 +35,13 @@ const Entries = Schema.Array(Schema.Struct({ thread: Schema.String }))
 const ReviewRow = Schema.Struct({ threadId: Schema.String })
 /** One answer for a run nobody knows and for one the caller may not see, so the answer tells nobody which runs exist. */
 export const hiddenRun = (run: string) => Verdict.deny(`there is no run ${run} you may name here; \`notre runs list\` shows the ones you read`)
+
+const approversCommand = Verdict.deny(
+  'this trigger runs a command, so only somebody who may approve in every thread it names changes what it watches or does. Ask one of them; you can still rename it or turn it off.',
+)
+const adminsCommand = Verdict.deny(
+  'this trigger runs a command and names no thread, so only an owner or admin of the organization changes what it watches or does. Ask one of them.',
+)
 
 /** What an action names stands where it acts; one that acts in what its source saw acts in every thread the source watches. */
 const armedBy = ({ source, action }: Pick<TriggerRow, 'source' | 'action'>): Armed => {
@@ -81,17 +96,39 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
     })
   const hiddenTrigger = (id: string) => Verdict.deny(`there is no trigger ${id} you may change; \`notre triggers list\` shows the ones you read`)
   const storedTrigger = (id: string) => known(lookedUp('triggers.get', { id }, TriggerRow))
-  const changesTrigger = (operation: string) =>
-    guarded(operation, TriggerChange, ({ id, source, action }, who) =>
-      Effect.gen(function* () {
-        const found = yield* storedTrigger(id)
-        if (Option.isNone(found)) return Verdict.allow
-        const stored = yield* arms(who, operation, armedBy(found.value), hiddenTrigger(id))
-        if (stored._tag !== 'Allow' || (source === undefined && action === undefined)) return stored
+  /**
+   * What a command prints goes where the trigger's action sends it, and its filter and its deduplication key read it,
+   * while the row says nothing of the command to who may not approve. So whoever changes one of them approves in every
+   * thread the trigger names, or is an admin when it names none.
+   */
+  const movesCommand = (who: Who, operation: string, { source, action }: TriggerRow) =>
+    Effect.gen(function* () {
+      const names = [...TriggerNames.namedIn(source), ...TriggerNames.namedIn(action)]
+      if (names.length === 0) return administers(who) ? Verdict.allow : adminsCommand
+      const fixed = names.filter(name => name.kind === 'thread' || !TriggerNames.isTemplate(name))
+      if (fixed.length === 0) return approversCommand
+      const verdicts = yield* Effect.forEach(fixed, name =>
+        Effect.map(threadOf(name), thread => {
+          if (thread === null) return Effect.succeed(Verdict.allow)
+          return thread === undefined ? Effect.succeed(approversCommand) : judge(who, thread, { operation, right: 'approve' })
+        }),
+      )
+      const verdict = yield* worst(verdicts)
 
-        return yield* arms(who, operation, armedBy({ source: source ?? found.value.source, action: action ?? found.value.action }))
-      }),
-    )
+      return verdict._tag === 'Allow' ? verdict : approversCommand
+    })
+  const changesStored = (operation: string, { id, source, action, where, dedupKey }: typeof TriggerChange.Type, who: Who) =>
+    Effect.gen(function* () {
+      const found = yield* storedTrigger(id)
+      if (Option.isNone(found)) return Verdict.allow
+      const stored = yield* arms(who, operation, armedBy(found.value), hiddenTrigger(id))
+      if (stored._tag !== 'Allow' || [source, action, where, dedupKey].every(part => part === undefined)) return stored
+      const moved = WatchedCommands.inTrigger(found.value) ? yield* movesCommand(who, operation, found.value) : Verdict.allow
+      if (moved._tag !== 'Allow') return moved
+
+      return yield* arms(who, operation, armedBy({ source: source ?? found.value.source, action: action ?? found.value.action }))
+    })
+  const changesTrigger = (operation: string) => guarded(operation, TriggerChange, (change, who) => changesStored(operation, change, who))
 
   /**
    * An ask captured from a thread holds a person's message, so changing it needs the right in every thread it is linked
@@ -124,7 +161,13 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
     )
 
   return [
-    guarded('triggers.create', Schema.Struct({ source: Schema.Json, action: Schema.Json }), (spec, who) => arms(who, 'triggers.create', armedBy(spec))),
+    // Made under the id of one that exists, it takes that one's place.
+    guarded('triggers.create', NewTrigger, ({ id, source, action }, who) =>
+      worst([
+        ...(id === undefined ? [] : [changesStored('triggers.create', { id, source, action }, who)]),
+        arms(who, 'triggers.create', armedBy({ source, action })),
+      ]),
+    ),
     ...['triggers.update', 'triggers.enable', 'triggers.disable', 'triggers.remove', 'triggers.fire'].map(changesTrigger),
     guarded('wake.me', Wake, ({ threadId, on, target }, who) => {
       const woken = threadId ?? who.invocation.scope.thread

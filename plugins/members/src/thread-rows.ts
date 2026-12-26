@@ -21,6 +21,8 @@ export interface ThreadReadsOptions {
   readonly readsProject: (project: string | null) => Effect.Effect<boolean, never, Kernel>
   /** Whether the caller may read what the thread's tools were asked and answered (D24). */
   readonly approvesIn: (thread: string) => Effect.Effect<boolean, never, Kernel>
+  /** Whether the caller runs the organization that holds what belongs to no thread. */
+  readonly administers: Effect.Effect<boolean, never, Kernel>
 }
 
 /** Keeps the fields a check does not read, so a filtered answer is the answer it was given. */
