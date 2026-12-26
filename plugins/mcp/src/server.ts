@@ -1,3 +1,4 @@
+import { withApproval } from '@notrecode/kernel/approval'
 import { OperationDenied, WireError } from '@notrecode/kernel/errors'
 import { CallerGrant, CallerOwner, type Invocation, type Participant, type ScopeChain, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -8,6 +9,7 @@ import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { Cause, Context, Effect, Layer, Match, Option, Predicate, Result, Schedule, Schema, Scope, Semaphore, Sink, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { CardApprovals } from './card-approvals.ts'
 import { forwardedCallerHeader, forwardedClaimFor } from './forward.ts'
 import { shellWord } from '@notrecode/runtime-contracts/notre-command'
 import { type ResourceDescriptor, type ToolDescriptor, toolsList, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
@@ -242,8 +244,42 @@ const errorResult = (error: WireError, deferred = false, input: Schema.Json = {}
 const encodeWireError = Schema.encodeSync(Schema.toCodecJson(WireError))
 
 /**
- * Calls the operation as the MCP caller. An `Ask` verdict is returned as an error with the command the user can run, and
- * never put to the client: only a person's own answer approves a call.
+ * Tells the turn's program that a call of its thread waits under `id`: a form of one field whose only value is that id,
+ * which the turn finds the call by (`CardApprovals`). Whatever the program answers is dropped.
+ */
+const tellTurn = (reverse: McpSchema.McpServerClient['Service'], operation: string) => (id: string) =>
+  McpServer.elicit({ message: `${operation} waits for approval on the thread's card`, schema: Schema.Struct({ approval: Schema.Literal(id) }) }).pipe(
+    Effect.provideService(McpSchema.McpServerClient, reverse),
+    Effect.exit,
+  )
+
+/** The grant a person's yes on the thread's own card left for this call, or none when the turn that made it cannot ask there. */
+const cardApproval = Effect.fn('mcp card approval ask')(function* (options: {
+  readonly kernel: KernelShape
+  readonly threadId: string | undefined
+  readonly operation: string
+  readonly input: Schema.Json
+  readonly reason: string
+}) {
+  const reverse = yield* Effect.serviceOption(McpSchema.McpServerClient)
+  const context = yield* McpSchema.McpRequestContext
+  if (Option.isNone(reverse) || context.clientCapabilities.elicitation === undefined) return undefined
+  return yield* CardApprovals.approve({
+    threadId: options.threadId,
+    call: Effect.gen(function* () {
+      const operation = yield* options.kernel.operation(options.operation)
+      const input = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(options.input)
+
+      return { operationId: options.operation, input, shown: options.input, reason: options.reason }
+    }).pipe(Effect.orDie),
+    ask: tellTurn(reverse.value, options.operation),
+  })
+})
+
+/**
+ * Calls the operation as the MCP caller. An `Ask` verdict waits on the thread's approval card when the turn that made the
+ * call can ask there (`CardApprovals`), and is an error with the command the user can run everywhere else. The client's
+ * own answer never approves: only a person's does.
  */
 const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schema.Json | undefined, deferred = false) =>
   Effect.gen(function* () {
@@ -271,7 +307,18 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
         deferred,
       )
     const call = granted(caller, ownerEffect(caller, options.kernel.invokeEncoded(tool.operation, payload ?? {}))).pipe(withInvocation(invocation))
-    const ran = yield* Effect.result(call)
+    const first = yield* Effect.result(call)
+    const approval =
+      first._tag === 'Failure' && first.failure._tag === 'ApprovalRequired'
+        ? yield* cardApproval({
+            kernel: options.kernel,
+            threadId: invocation.scope.thread,
+            operation: tool.operation,
+            input: payload ?? {},
+            reason: first.failure.reason,
+          })
+        : undefined
+    const ran = approval === undefined ? first : yield* Effect.result(call.pipe(withApproval(approval)))
 
     return ran._tag === 'Success' ? toolResult(Option.getOrElse(jsonOf(ran.success), () => null)) : errorResult(ran.failure, deferred, payload)
   }).pipe(Effect.withSpan('mcp tool serve', { attributes: { operation: tool.operation } }))
@@ -297,7 +344,7 @@ const MetaCall = Schema.Struct({ operation: Schema.String, input: Schema.optiona
 const decodeMetaCall = Schema.decodeUnknownOption(MetaCall)
 
 /**
- * `tools.call` on MCP runs the named tool exactly as a direct `tools/call` would (same caller, elicited approval for that
+ * `tools.call` on MCP runs the named tool exactly as a direct `tools/call` would (same caller, same approval for that
  * tool and input), so a tool the progressive surface does not list behaves like one it does.
  */
 const metaCall = (options: McpServeOptions, tools: ReadonlyMap<string, ToolDescriptor>, payload: Schema.Json | undefined) =>

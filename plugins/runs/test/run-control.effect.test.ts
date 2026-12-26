@@ -68,6 +68,24 @@ const opened = (panel: string, facts: RunControlFacts, views: ReadonlyArray<Appr
 describe('the run control card draws the run the thread panel publishes', () => {
   // Owner round 38: the action and its file first, what will change, why it asks, then Reject · Allow for this thread ·
   // Allow once (Claude Code's and Codex's choices); ⌘/Ctrl+Enter in the card allows once.
+  it.effect('an approval that covers one call only offers Reject and Allow once', () =>
+    Effect.gen(function* () {
+      const request = { tool: 'agentPresets.create', input: { preset: 'mine' }, cwd: null, agent: 'codex', account: null, digest: 'd1', once: true as const }
+      const reason = 'codex wants to run agentPresets.create — {"preset":"mine"} · presets need a person'
+      const once = { ...parked, call: null, pendingApproval: { key: 'call:1', reason, request } }
+      const s = yield* opened('rc-once', once)
+      s.expect(Locator.attr('id', 'approval-reason')).toHaveText('{"preset":"mine"} · presets need a person')
+      s.expect(Locator.attr('id', 'approve-thread')).toBeAbsent()
+      s.expect(Locator.attr('id', 'reject')).toExist()
+      s.click(Locator.attr('id', 'approve')).emitted(RunControlEvents.Approve())
+
+      // The sentence holds the call's input: a viewer who may not answer reads neither.
+      const viewer = yield* opened('rc-once-viewer', { ...once, mayDecide: false })
+      viewer.expect(Locator.attr('id', 'approval-args-hidden')).toExist()
+      viewer.expect(Locator.attr('id', 'approval-reason')).toBeAbsent()
+    }),
+  )
+
   it.effect('a parked call leads with the action and its file, previews the change, and each answer reports itself', () =>
     Effect.gen(function* () {
       const s = yield* opened('rc-parked', parked)

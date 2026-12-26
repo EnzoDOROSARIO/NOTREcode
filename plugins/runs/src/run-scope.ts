@@ -341,6 +341,8 @@ export interface ApprovalRequestInput {
   readonly account?: string | null | undefined
   /** The call's id in the thread, when it has one; no part of the digest. */
   readonly callId?: string | undefined
+  /** The body asks again for the next call whatever is answered, so the card offers this call only. */
+  readonly once?: boolean | undefined
 }
 
 export function awaitApproval(

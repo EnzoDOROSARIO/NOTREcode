@@ -19,4 +19,5 @@ export const approvalRequestOf = (request: ApprovalRequestInput): ApprovalReques
   account: request.account ?? null,
   ...(request.callId === undefined ? {} : { callId: request.callId }),
   digest: approvalDigest(request),
+  ...(request.once === true ? { once: true as const } : {}),
 })

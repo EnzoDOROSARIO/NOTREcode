@@ -153,7 +153,7 @@ static per-channel allowlist would silently drop a new plugin's tools, so neithe
    Without the three meta-tools exposed (`defaultExposures: false`) it stays flat, so no tool becomes unreachable.
 2. The MCP server registers every tool and hides the deferred ones in `tools/list` per client: `flatClients` (default
    `claude-code`, which defers MCP tools with its own tool search, and `notrecode`, whose agents search `mcp.*`) see all.
-   `tools.call` is served by the named tool's own handler (same caller, guards and elicited approval).
+   `tools.call` is served by the named tool's own handler (same caller, guards and approval).
 3. Configure under `plugins.builtin.mcp.config.surface` (`notre config set plugins.builtin.mcp.config.surface.mode flat`);
    WebMCP has its own `webmcp.surface`. With the `full` profile a client without tool search now gets 11 tools, ~1.9k
    tokens ([apps/cli/artifacts/tool-context-mcp.txt](../../apps/cli/artifacts/tool-context-mcp.txt)); the WebMCP thread
@@ -171,8 +171,9 @@ static per-channel allowlist would silently drop a new plugin's tools, so neithe
    `{ type: 'object', properties: {} }`; other non-object inputs and streaming operations are not tools.
 2. **Same participants, guards and approvals.** The server never bypasses the kernel: stdio callers run as
    `{ kind: 'mcp', id: 'mcp:<client name>', onBehalfOf: <installation participant> }`, HTTP callers as their bearer
-   token's participant. An `Ask` verdict returns `isError` with the reason and the command the user can run; the
-   client is never asked to approve. Denials, invalid input and operation failures are tool errors with the encoded `WireError`. The bearer
+   token's participant. An `Ask` verdict returns `isError` with the reason and the command the user can run, and what
+   the client answers never approves. A Codex turn's own call waits on the thread's approval card instead
+   (`CardApprovals`): a person's yes covers that call with that input, once, and goes with the turn. Denials, invalid input and operation failures are tool errors with the encoded `WireError`. The bearer
    token's grant travels with the call (`CallerGrant`), so `runs.start` refuses a kind the token was not granted, exactly
    as over the transport.
 3. **The MCP server follows generations.** Tools and resources are re-synced on every `kernel.generations` change; added

@@ -24,6 +24,7 @@ import {
   Redacted,
   Ref,
   Schema,
+  type Scope,
   Stream,
 } from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
@@ -575,6 +576,11 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   readonly askQuestion?:
     | ((questions: ReadonlyArray<CliQuestion>, callId?: string, gone?: Effect.Effect<void>) => Effect.Effect<ReadonlyArray<CliAnswer>>)
     | undefined
+  /**
+   * Asks the person about a NOTREcode call this turn's CLI made over MCP, on the run's approval card: `listen` for as long
+   * as the turn runs, `ask` by the id the call waits under. Only Codex's app-server turns read it; the others are not wired.
+   */
+  readonly askCall?: { readonly listen: Effect.Effect<void, never, Scope.Scope>; readonly ask: (id: string) => Effect.Effect<boolean | undefined> } | undefined
   /** With `askPermission`: the thread's mode lets file edits run unasked (`auto-edit`), so only commands ask. */
   readonly editsAllowed?: boolean
   /** What the turn is kept away from (`ExternalProtocolArgs.isolation`); nothing when null or absent. */

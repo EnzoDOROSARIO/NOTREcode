@@ -24,6 +24,8 @@ import {
   threadsLink,
   ThreadTitles,
 } from '@notrecode/threads/contracts'
+import type { ApprovalIssuerShape } from '@notrecode/kernel/approval'
+import { CardApprovals, type ParkedCall } from '@notrecode/mcp/card-approvals'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { projectsList } from '@notrecode/threads/projects'
@@ -144,6 +146,17 @@ const askedReason = (input: { readonly agent: string; readonly request: Permissi
     return patch === undefined ? head : `${head} — ${patch}`
   }
   return `${head} — $ ${command.replaceAll(/\s+/gu, ' ').trim()} · in ${asked?.cwd ?? input.root}`
+}
+
+/** The longest input a card prints whole; a longer one says how much is missing. */
+const shownCallInput = 2000
+
+/** What the card says of a NOTREcode call: who wants it, the operation, its input and the guard's reason. */
+const parkedCallReason = (input: { readonly agent: string; readonly call: ParkedCall }) => {
+  const json = JSON.stringify(input.call.shown)
+  const shown = json.length <= shownCallInput ? json : `${json.slice(0, shownCallInput)}… (${json.length - shownCallInput} more characters)`
+
+  return `${input.agent} wants to run ${input.call.operationId} — ${shown} · ${input.call.reason}`
 }
 
 /**
@@ -472,6 +485,8 @@ export interface TurnDeps {
    * stored rows (agent-loop's grants): the same tool then runs unasked, including after a server takeover.
    */
   readonly remembered: ApprovalGrantsShape
+  /** Mints the grant a person's yes gives one call; absent where the kernel does not let this runtime hand approvals on. */
+  readonly approvals?: ApprovalIssuerShape | undefined
   /**
    * The installation home a local CLI turn's keeper records itself under, or null to run the CLI in this process as
    * before (a runtime nobody gave a home: a test, a third-party boot).
@@ -697,6 +712,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * the server log (quality-web-real finding 3). It is recorded settled: a fact, not a call the hung-call watchdog waits on.
      */
     if (!fullAccess) yield* scope.progress({ key: approvalPolicyProgressKey, label: approvalPolicyLabel(mode), phase: 'succeeded' })
+    /** The card points at the call's row (its command or diff), as the agent loop's own approvals do. */
+    const announceApproval = (callId: string, reason: string) =>
+      Effect.flatMap(Ref.get(step), current => deps.publish({ _tag: 'ApprovalNeeded', runId, threadId: input.threadId, step: current + 1, callId, reason }))
     /**
      * A CLI that can ask mid-turn (the Codex app-server) asks the person on this run's own approval card, live: its process
      * waits for the answer, which is journaled under the call and its digest, so a replay of the same call never asks
@@ -718,19 +736,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               const rememberKey = [input.threadId, input.agent, request.tool, input.user.id].join('\u0000')
               // "Allow for this thread" is a stored row: a server that took this thread over still honours it (R7).
               if ((yield* deps.remembered.find(rememberKey)) !== undefined) return true
-              // The card points at the call's row (its command or diff), as the agent loop's own approvals do.
-              const announce = Effect.flatMap(Ref.get(step), current =>
-                deps.publish({
-                  _tag: 'ApprovalNeeded',
-                  runId,
-                  threadId: input.threadId,
-                  step: current + 1,
-                  callId: request.callId,
-                  reason,
-                }),
-              )
               const decision = yield* Effect.andThen(
-                announce,
+                announceApproval(request.callId, reason),
                 awaitApproval(reason, {
                   key: `cli:${request.callId}:${approvalDigest(asked).slice(0, 12)}`,
                   request: { ...asked, callId: request.callId },
@@ -754,6 +761,42 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
               return true
             })
+    /**
+     * A NOTREcode call this turn's CLI made over MCP, which a guard says needs a person: asked on this run's own card, with
+     * the call as the server decoded it. The yes mints a grant for that call with that input, never one for the thread.
+     */
+    const { approvals } = deps
+    const askCall =
+      approvals === undefined || !approvalsLoaded || isolation !== undefined
+        ? undefined
+        : {
+            listen: CardApprovals.listen(input.threadId),
+            ask: (id: string) =>
+              Effect.gen(function* () {
+                const at = { threadId: input.threadId, id }
+                const call = CardApprovals.find(at)
+                if (call === undefined) return undefined
+                const asked = {
+                  tool: call.operationId,
+                  input: call.shown,
+                  cwd: root.root,
+                  agent: input.agent,
+                  account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
+                }
+                const reason = parkedCallReason({ agent: input.agent, call })
+                const decision = yield* Effect.andThen(
+                  announceApproval(id, reason),
+                  awaitApproval(reason, { key: `call:${id}`, request: { ...asked, callId: id, once: true }, live: true }),
+                ).pipe(
+                  Effect.provideService(RunScope, scope),
+                  Effect.catch(() => Effect.succeed(undefined)),
+                )
+                if (decision?._tag !== 'Approved') return false
+                yield* CardApprovals.settle({ ...at, grant: approvals.issue({ operationId: call.operationId, input: call.input, by: decision.by }) })
+
+                return true
+              }),
+          }
     /** A full-access thread lets a call run unasked; only a request no turn was there to answer still asks (`askMissed`). */
     const askPermission = fullAccess ? undefined : askMissed
     /** Whether this CLI can ask that person mid-turn: a permission prompt, an app-server, or Codex's app-server under a mode that asks. */
@@ -2581,6 +2624,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               askPermission,
               askMissed,
               askQuestion,
+              askCall,
               editsAllowed: mode === 'auto-edit',
               isolation: isolation ?? null,
               onlyReads: held ? { threadId: input.threadId, by: hold.by } : undefined,

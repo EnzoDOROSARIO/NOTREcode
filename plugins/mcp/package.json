@@ -16,6 +16,7 @@
     "./contracts/tools": "./src/contracts/tools.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./http-mount": "./src/http-mount.ts",
+    "./card-approvals": "./src/card-approvals.ts",
     "./plugin": "./src/plugin.ts",
     "./forward-http": "./src/forward-http.ts",
     "./cli/mcp": "./src/cli/mcp.ts",
@@ -39,6 +40,7 @@
   "notrecode": {
     "id": "mcp",
     "extends": [
+      "./card-approvals",
       "./forward-http"
     ],
     "mounts": [

@@ -13,6 +13,7 @@ import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/a
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { EventBus } from '@notrecode/events-bus'
 import { Host, LaunchPriority } from '@notrecode/host'
+import { claimApprovalIssuer } from '@notrecode/kernel/approval-claim'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { callerIsPerson, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
@@ -360,6 +361,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           ? [agentCodexGuardHook]
           : [],
     setup: Effect.gen(function* () {
+      // First statement: the claim closes when setup ends.
+      const approvals = yield* claimApprovalIssuer
       const definition = yield* Schema.decodeUnknownEffect(ExternalAgentDefinitionSchema)(options)
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const bus = yield* EventBus
@@ -1279,6 +1282,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         },
         keeperHome,
         remembered: yield* makeApprovalGrants,
+        approvals: Option.getOrUndefined(approvals),
         unregister: runId => {
           const pid = cliProcesses.get(runId)?.pid
           if (pid !== undefined) ledger.forget(pid)

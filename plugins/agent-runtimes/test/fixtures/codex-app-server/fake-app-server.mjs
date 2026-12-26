@@ -180,6 +180,48 @@ const finishTurn = (threadId, turnId, prompt, decision) => {
   notify('turn/completed', { threadId, turn: { id: turnId, status: 'completed' } })
 }
 
+/**
+ * `--fake-parked-call=<directory>`: the turn made a NOTREcode call over MCP that needs a person, and the server passes the
+ * MCP server's form on. The test, which plays that MCP server, writes the call's id to `<directory>/call`.
+ */
+const parkedDirectory = argv.find(arg => arg.startsWith('--fake-parked-call='))?.slice('--fake-parked-call='.length)
+
+const askParked = ({ threadId, turnId, prompt }) => {
+  const file = `${parkedDirectory}/call`
+  const ask = () => {
+    if (!fs.existsSync(file)) return
+    const id = fs.readFileSync(file, 'utf8')
+    if (id === '') return
+    watcher.close()
+    fs.rmSync(file)
+    // The program tells the MCP server what it was answered (`<directory>/answer`), and the turn goes on until `<directory>/end`.
+    pending.set(approvalRequestId, (_decision, message) => {
+      const end = () => {
+        if (!fs.existsSync(`${parkedDirectory}/end`)) return
+        ending.close()
+        finishTurn(threadId, turnId, prompt, JSON.stringify(message.result))
+      }
+      const ending = fs.watch(parkedDirectory, end)
+      fs.writeFileSync(`${parkedDirectory}/answer`, JSON.stringify(message.result))
+      end()
+    })
+    write({
+      id: approvalRequestId,
+      method: 'mcpServer/elicitation/request',
+      params: {
+        threadId,
+        turnId,
+        serverName: 'notrecode',
+        mode: 'form',
+        message: 'waits for approval',
+        requestedSchema: { type: 'object', properties: { approval: { type: 'string', enum: [id] } }, required: ['approval'] },
+      },
+    })
+  }
+  const watcher = fs.watch(parkedDirectory, ask)
+  ask()
+}
+
 const runTurn = (id, params) => {
   seen.turns += 1
   const threadId = String(params.threadId)
@@ -204,6 +246,10 @@ const runTurn = (id, params) => {
     completedItem('worker', turnId, { id: 'stop', type: 'subAgentActivity', kind: 'interrupted', agentThreadId: 'nested' })
     completedItem(threadId, turnId, { ...collab, id: 'wait', tool: 'wait', agentsStates: { worker: { status: 'errored', message: 'boom' } } })
     notify('turn/completed', { threadId, turn: { id: turnId, status: 'completed' } })
+    return
+  }
+  if (parkedDirectory !== undefined) {
+    askParked({ threadId, turnId, prompt })
     return
   }
   if (otherRequest !== undefined) {

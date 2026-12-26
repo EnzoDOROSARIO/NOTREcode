@@ -457,6 +457,8 @@ export interface CodexAppServerOptions {
    * question. Absent answers nothing, and the server gets an empty answer instead of waiting.
    */
   readonly question?: ((questions: ReadonlyArray<CliQuestion>) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
+  /** Asks the person about a NOTREcode call this server's turn made over MCP (`CardApprovals`). */
+  readonly parkedCall?: ((id: string) => Effect.Effect<boolean | undefined>) | undefined
   /** Registers the way to stop the server (an interrupt); the release below drops it. */
   readonly register?: ((started: StartedCli) => void) | undefined
   readonly unregister?: () => void
@@ -578,7 +580,12 @@ export const codexAppServerThread = (
                     : message.params
                 yield* write({
                   id: message.id,
-                  ...(yield* answerServerRequest({ permission: options.permissions?.ask, question: options.question }, message.id, message.method, params)),
+                  ...(yield* answerServerRequest(
+                    { permission: options.permissions?.ask, question: options.question, parkedCall: options.parkedCall },
+                    message.id,
+                    message.method,
+                    params,
+                  )),
                 })
               }
               yield* Queue.offer(messages, message)
@@ -795,6 +802,7 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
             : ask(asked)
   const turn = Effect.scoped(
     Effect.gen(function* () {
+      if (request.askCall !== undefined) yield* request.askCall.listen
       yield* ensureCodexHookTrust({
         spawner,
         binary: request.binary,
@@ -823,6 +831,7 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
         fullAccess: fullAccess && !held,
         permissions: held || askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
         question: request.askQuestion,
+        parkedCall: request.askCall?.ask,
         register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),
         unregister: request.unregister,
       })

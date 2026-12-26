@@ -819,7 +819,9 @@ export const RunControl = RunControlDef.make({
               .class(styles.where)
               .children(whereText),
           ]
-    const why = declared !== null || askedCommand !== null ? '' : (afterAsk(pending.reason) ?? pending.reason)
+    // An approval for one call names its input in the sentence it parked with, so a viewer who may not decide does not read it.
+    const namesArgs = askedCommand !== null || (pending.request?.once === true && !facts.mayDecide)
+    const why = declared !== null || namesArgs ? '' : (afterAsk(pending.reason) ?? pending.reason)
     // ⌘/Ctrl+Enter answers with the card's main button: Allow once, or the primary answer a declared wait offers.
     const primaryIndex = declared === null ? -1 : declared.findIndex(each => each.primary)
     // A question answered in place sends with Send when it has one (several choices); its own words go in the composer.
@@ -973,7 +975,9 @@ export const RunControl = RunControlDef.make({
       declared === null
         ? [
             answer(facts.rejectReason.trim() === '' ? 'Reject' : 'Reject with reason', buttonClasses.secondarySm, 'reject', RunControlMessage.ClickedReject()),
-            answer('Allow for this thread', buttonClasses.secondarySm, 'approve-thread', RunControlMessage.ClickedApproveForThread()),
+            ...(facts.pendingApproval?.request?.once === true
+              ? []
+              : [answer('Allow for this thread', buttonClasses.secondarySm, 'approve-thread', RunControlMessage.ClickedApproveForThread())]),
             answer('Allow once', buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove(), 'Allow once (⌘/Ctrl+Enter)'),
           ]
         : declaredAnswers(declared)

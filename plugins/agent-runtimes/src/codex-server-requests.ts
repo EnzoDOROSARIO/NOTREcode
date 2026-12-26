@@ -9,6 +9,8 @@ import type { CliAnswer, CliQuestion, PermissionRequest } from './process.ts'
 interface ServerRequestAnswerers {
   readonly permission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
   readonly question?: ((questions: ReadonlyArray<CliQuestion>) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
+  /** Asks about the NOTREcode call parked under an id, on the run's approval card; `undefined` when no call waits under it. */
+  readonly parkedCall?: ((id: string) => Effect.Effect<boolean | undefined>) | undefined
 }
 
 /** What the client writes back for one server request: the method's own result, or a JSON-RPC error. */
@@ -105,8 +107,9 @@ const decline = { action: 'decline', content: null } as const
 
 /**
  * An MCP server's elicitation: a URL to open becomes an approval (the card shows the URL; approving says the person
- * went through it), a one-field form becomes a question whose answer is the field. Anything else (a device proof, a
- * form of several fields) is declined, because no notrecode surface can fill it.
+ * went through it), NOTREcode's own call that needs a person is asked on that card too (`parkedCall`), and any other
+ * one-field form becomes a question whose answer is the field. Anything else (a device proof, a form of several fields) is
+ * declined, because no notrecode surface can fill it.
  */
 const elicitationAnswer = Effect.fn('codex elicitation answer')(function* (
   answerers: ServerRequestAnswerers,
@@ -127,6 +130,11 @@ const elicitationAnswer = Effect.fn('codex elicitation answer')(function* (
     return approved ? { action: 'accept', content: null } : decline
   }
   const fields = Object.entries(request.requestedSchema?.properties ?? {})
+  const parked = fields.length === 1 && fields[0]?.[0] === 'approval' ? fields[0][1].enum?.[0] : undefined
+  if (parked !== undefined && answerers.parkedCall !== undefined) {
+    const approved = yield* answerers.parkedCall(parked)
+    if (approved !== undefined) return approved ? { action: 'accept', content: { approval: parked } } : decline
+  }
   if (fields.length !== 1 || answerers.question === undefined) return answerers.question === undefined ? cancel : decline
   const [name, field] = fields[0] ?? ['', {}]
   const replied = yield* answerers.question([

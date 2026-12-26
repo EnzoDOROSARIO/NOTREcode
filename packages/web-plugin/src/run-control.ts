@@ -19,6 +19,8 @@ const RunApprovalRequest = Schema.Struct({
   /** The AI account the run spends, when known (`notre accounts list`). */
   account: Schema.optionalKey(Schema.NullOr(Schema.String)),
   digest: Schema.String,
+  /** An approval covers this one call: the card offers no "Allow for this thread". */
+  once: Schema.optionalKey(Schema.Literal(true)),
 })
 type RunApprovalRequest = typeof RunApprovalRequest.Type
 
