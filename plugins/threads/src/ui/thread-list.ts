@@ -63,6 +63,7 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { type CreatorNaming, ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 import { RowUsage, rowCardLines } from './thread-row-card.ts'
 import { projectNames } from './project-names.ts'
+import { projectDragData, projectDragSource } from '@notrecode/web-plugin/project-drag'
 import { maxActiveSubagents, type ThreadSection, ThreadSections } from '../thread-sections.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { SlotWords } from '@notrecode/runs/slot-place'
@@ -7213,31 +7214,31 @@ const makeThreadList = (compact: boolean) =>
 
       const projectSection = (group: ThreadProjectGroup) => {
         const key = group.key === '' ? 'none' : group.key
+        const header = h.button
+          .attr('type', 'button')
+          .attr('id', `project-${key}`)
+          .class(styles.groupHeader)
+          .attr('aria-expanded', group.collapsed ? 'false' : 'true')
+          .attr('aria-controls', `project-rows-${key}`)
+          .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
+          .children(
+            group.key === ''
+              ? h.span.class(classes(iconMasks.folder, styles.groupIcon)).attr('aria-hidden', 'true')
+              : ProjectMark.draw(h, { name: ThreadRow.projectLabel(group.key), icon: model.icons[group.key] }),
+            h.span
+              .class(classes(styles.groupLabel, truncate))
+              .attr('data-tip', group.key === '' ? undefined : group.key)
+              .children(group.label),
+            h.span.class(classes(iconMasks.chevron, styles.foldChevron, group.collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
+          )
         return h.li
           .key(`project:${group.key}`)
           .class(styles.group)
           .attr('data-project', key)
           .children(
-            h.div.class(classes(rowClass, styles.projectHead)).children(
-              h.button
-                .attr('type', 'button')
-                .attr('id', `project-${key}`)
-                .class(styles.groupHeader)
-                .attr('aria-expanded', group.collapsed ? 'false' : 'true')
-                .attr('aria-controls', `project-rows-${key}`)
-                .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
-                .children(
-                  group.key === ''
-                    ? h.span.class(classes(iconMasks.folder, styles.groupIcon)).attr('aria-hidden', 'true')
-                    : ProjectMark.draw(h, { name: ThreadRow.projectLabel(group.key), icon: model.icons[group.key] }),
-                  h.span
-                    .class(classes(styles.groupLabel, truncate))
-                    .attr('data-tip', group.key === '' ? undefined : group.key)
-                    .children(group.label),
-                  h.span.class(classes(iconMasks.chevron, styles.foldChevron, group.collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
-                ),
-              projectActions(group),
-            ),
+            h.div
+              .class(classes(rowClass, styles.projectHead))
+              .children(group.key === '' ? header : header.draggable(projectDragData({ paths: [group.key] }), projectDragSource), projectActions(group)),
             ...(group.collapsed
               ? []
               : [

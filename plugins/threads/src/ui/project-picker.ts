@@ -18,6 +18,7 @@ import { projectName, projectNames } from './project-names.ts'
 export { projectName } from './project-names.ts'
 import { ThreadRow } from './thread-list-helpers.ts'
 import { ProjectMark } from './project-mark.ts'
+import { projectDropTarget, projectTargetAttribute, readProjectDrop } from '@notrecode/web-plugin/project-drag'
 
 /**
  * t3code's project picker, as a combobox over the server's folders: an empty search lists the recent projects, a typed
@@ -170,7 +171,7 @@ export class LoadProjects extends Command.Service<LoadProjects>()('project-picke
   )
 }
 
-class LoadThread extends Command.Service<LoadThread>()('project-picker/Thread', { args: { threadId: Schema.String }, success: PickerMessage }) {
+export class LoadThread extends Command.Service<LoadThread>()('project-picker/Thread', { args: { threadId: Schema.String }, success: PickerMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -634,8 +635,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
         Highlighted: () => undefined,
         Settled: () => undefined,
       },
-      view: combobox =>
-        h.span.children(
+      view: combobox => {
+        const trigger =
           props.mode === 'add' && props.returnFocus !== undefined
             ? combobox
                 .trigger(h.button)
@@ -665,7 +666,19 @@ export const ProjectPickerNoDeps = PickerDef.make({
                     h.span.class(iconMasks.folder).attr('aria-hidden', 'true'),
                     h.span.class(truncate).children(triggerLabel),
                     h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
-                  ),
+                  )
+        const target =
+          props.mode === 'choose' && !forThread
+            ? trigger
+                .attr(projectTargetAttribute, 'choose')
+                .dropTarget(projectDropTarget('copy'))
+                .on('drop', drop => {
+                  const path = readProjectDrop(drop)?.paths[0]
+                  return path !== undefined && model.projects.some(project => project.path === path) ? PickerMessage.Picked({ value: pick(path) }) : undefined
+                })
+            : trigger
+        return h.span.children(
+          target,
           combobox.positioner(h.div.class(styles.positioner)).children(
             combobox
               .popup(h.div.class(styles.popup))
@@ -695,7 +708,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
                 model.error !== '' && h.p.class(styles.error).attr('role', 'alert').children(model.error),
               ),
           ),
-        ),
+        )
+      },
     })
   },
 })
