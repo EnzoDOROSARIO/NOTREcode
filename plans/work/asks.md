@@ -195,7 +195,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Evals for agent tool descriptions, and cut their context cost ^ask00087 state:open owner:agent
 - [ ] Step-by-step walkthrough for toolbars and new features ^ask00088 state:open owner:agent
 - [ ] Show the call path of a change as a tree in code review ^ask00089 state:open owner:agent
-- [ ] Reasoning effort, provider and workspace in the persona prompt (optional) ^ask00090 state:open owner:agent
+- [ ] Reasoning effort, provider and workspace in the persona prompt (optional) ^ask00090 state:built owner:agent
 - [ ] Tab switcher that shows tab previews ^ask00091 state:open owner:agent
 - [ ] Audit log flow with charts in the activity timeline ^ask00092 state:open owner:agent
 - [ ] Run parallel browser test agents on a project ^ask00093 state:open owner:agent

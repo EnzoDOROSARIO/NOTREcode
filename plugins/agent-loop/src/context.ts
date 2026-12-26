@@ -4,6 +4,7 @@ import { processState } from '@notrecode/kernel/process-state'
 import { followable, instructionsResolve } from '@notrecode/instructions/contracts'
 import type { ModelMessage } from '@notrecode/models/contracts'
 import { runsList } from '@notrecode/runs/contracts'
+import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { type Message, messagesList, PromptRead, threadsGet, threadsSearch } from '@notrecode/threads/contracts'
 import { historyHint } from '@notrecode/threads/history-hint'
 import { MessagePages } from '@notrecode/threads/message-pages'
@@ -148,9 +149,10 @@ export const messagesThatLoadTools = Effect.fn('messages that load tools')(funct
  * The instruction files for the thread's workspace. Both operations are optional: without a workspace or instructions
  * plugin the agent runs on its own system prompt. The root is asked for in the thread's scope: a turn assembles its
  * prompt under the run's caller (often scoped to the project only), and `agent.context` under whoever asks, yet both
- * must read the AGENTS.md the thread's tools see.
+ * must read the AGENTS.md the thread's tools see. The model and effort ride along for a plugin that tells the agent what
+ * it runs on (`environment` in the instructions plugin).
  */
-const instructionsFor = Effect.fn('instructions for')(function* (threadId: string, model: string) {
+const instructionsFor = Effect.fn('instructions for')(function* (threadId: string, model: string, reasoningEffort?: ReasoningEffort) {
   const kernel = yield* Kernel
   if (!(yield* registered(workspaceRoot.id)) || !(yield* registered(instructionsResolve.id))) return []
   const invocation = yield* CurrentInvocation
@@ -165,7 +167,9 @@ const instructionsFor = Effect.fn('instructions for')(function* (threadId: strin
     orNoFolder(() => Effect.succeed(Option.none<{ readonly root: string }>())),
   )
   if (Option.isNone(root)) return []
-  const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.value.root, model }).pipe(inThread)
+  const resolved = yield* kernel
+    .invoke(instructionsResolve, { cwd: root.value.root, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
+    .pipe(inThread)
 
   return resolved.documents
 })
@@ -280,6 +284,8 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
   readonly threadId: string
   readonly agent: ResolvedAgent
   readonly model: string
+  /** The effort this turn asks the provider for, told to whoever tells the agent what it runs on. */
+  readonly reasoningEffort?: ReasoningEffort | undefined
   readonly messages?: ReadonlyArray<Message>
   readonly memory: ResolvedMemory
   /** The thread's project; `undefined` lets `memory.digest` default it from the invocation scope. */
@@ -323,10 +329,12 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
     yield* activeGoalTools(input.threadId),
   )
   const callable = new Set([...alwaysLoaded, ...catalogIds])
-  const liveInstructions = followable(yield* instructionsFor(input.threadId, input.model), operation => callable.has(operation)).map(({ path, content }) => ({
-    path,
-    content,
-  }))
+  const liveInstructions = followable(yield* instructionsFor(input.threadId, input.model, input.reasoningEffort), operation => callable.has(operation)).map(
+    ({ path, content }) => ({
+      path,
+      content,
+    }),
+  )
   const history = Conversation.of(messages, input.agent.participantId)
   const origins = yield* ForkOrigins.of(input.threadId)
   const lineage = yield* lineageOf({ threadId: input.threadId, origins })

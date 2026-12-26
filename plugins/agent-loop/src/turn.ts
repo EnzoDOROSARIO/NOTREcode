@@ -535,6 +535,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       reader,
       agent,
       model: input.model,
+      reasoningEffort,
       memory: deps.settings.memory,
       project,
       role: memoryRole,

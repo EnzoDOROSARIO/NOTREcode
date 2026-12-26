@@ -2629,7 +2629,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // A worker's CLI and an isolated one get no gateway (see `mcpGateway` below): text that asks for a tool stays out.
         const reachesTools = local && isolation === undefined
         const contributed =
-          input.wake === undefined ? yield* ContributedInstructions.read({ threadId: input.threadId, cwd: root.root, as, reachesTools }) : null
+          input.wake === undefined
+            ? yield* ContributedInstructions.read({
+                threadId: input.threadId,
+                cwd: root.root,
+                as,
+                reachesTools,
+                ...(runModel === null ? {} : { model: runModel }),
+                ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
+              })
+            : null
         const handedOver =
           contributed === null
             ? { system: stored?.system ?? null, message: null, state: stored, changed: false }
