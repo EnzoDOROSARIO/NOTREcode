@@ -57,7 +57,8 @@ export const makeRunningWork = (now: () => number) => {
     if (span !== current) change(span)
     const result = primitive['~effect/Effect/evaluate'](fiber)
     // What runs next may be no fiber of ours: its time must not count for this span.
-    if (Object.is(result, yielded)) change(undefined)
+    // Nor may what this fiber goes on with after a traced call: it is under another tracer then, and no step of it is heard here.
+    if (current !== undefined && (Object.is(result, yielded) || fiber.cache.tracerContext !== context)) change(undefined)
     return result
   }
 

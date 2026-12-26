@@ -106,6 +106,33 @@ describe('server stops', () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer))),
   )
 
+  // 2026-12-26: a stop of 646 ms read as 683 ms of `shell-hook check`, whose own call had long ended.
+  it.effect.each(['succeeds', 'fails'] as const)('counts untraced work after a traced call that %s for nobody, and names its statements', how =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* StatementCounts.start(sql)
+      const stops = yield* recorder()
+      const slow = sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000) SELECT max(i) AS top FROM n`
+      const call = stops.traced('op shell.guard', Effect.andThen(stops.hold(40), how === 'fails' ? Effect.fail('refused') : Effect.void))
+      yield* Effect.exit(call).pipe(Effect.withSpan('shell-hook check'))
+      yield* stops.hold(646)
+      yield* slow.pipe(Effect.withSpan('threads search check'))
+      yield* stops.look
+
+      const answer = yield* stops.read({})
+      const work = answer.stops.flatMap(stop => stop.work)
+      assert.sameMembers(
+        work.map(piece => `${piece.caller} ${piece.name.split(' ')[0]}`),
+        ['null op', 'threads search check WITH'],
+      )
+      assert.include(
+        work.find(piece => piece.name === 'op shell.guard'),
+        { ms: 40, longestMs: 40 },
+      )
+      assert.isAtLeast(answer.unnamedMs, 1, 'the rest belongs to nobody')
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer))),
+  )
+
   it.effect('says how many of one name there were, and how long the longest took', () =>
     Effect.gen(function* () {
       const stops = yield* recorder()
