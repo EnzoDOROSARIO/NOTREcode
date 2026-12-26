@@ -1081,8 +1081,9 @@ export const questionContributions = Effect.fn('question contributions')(functio
   /**
    * Wakes the agent that delegated the asking thread with the questions, in its own thread: it answers them from its
    * context (`questions.answerSubagent`) or passes them up (`questions.escalate`). The turn runs on the
-   * agent program that served that thread last: named by nobody, it is refused where no agent was picked. False when no turn
-   * could start there.
+   * agent program that served that thread last: named by nobody, it is refused where no agent was picked. The message is
+   * the question's own, for whoever asks: as the asker's, a parent run by the same agent took it for its own words and had
+   * nothing to answer. False when no turn could start there.
    */
   const tellParent = (questions: ReadonlyArray<Question>) =>
     Effect.gen(function* () {
@@ -1106,7 +1107,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
         `Answer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them one level up with questions.escalate (id, reason): to the agent that delegated your thread, or to the user when none did. Without either, they go up in ${Math.max(0, Math.round((held.until - (yield* Clock.currentTimeMillis)) / 1_000))} s.`,
       ].join('\n')
       const last = yield* LastTurn.of(held.threadId)
-      yield* kernel.invoke(agentRun, { ...nextTurnOf(held.threadId, Option.getOrUndefined(last)), message: { parts: [{ _tag: 'Text', text }] } })
+      const invocation = yield* CurrentInvocation
+      const sender: Participant = { id: `question:${invocation.participant.id}`, kind: 'automation', onBehalfOf: invocation.participant }
+      yield* kernel
+        .invoke(agentRun, { ...nextTurnOf(held.threadId, Option.getOrUndefined(last)), message: { parts: [{ _tag: 'Text', text }] } })
+        .pipe(withInvocation({ ...invocation, participant: sender }))
 
       return true
     }).pipe(

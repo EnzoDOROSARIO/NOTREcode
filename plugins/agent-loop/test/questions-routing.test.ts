@@ -2,8 +2,8 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
-import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
@@ -12,7 +12,7 @@ import { makeHttpApp, mcpPlugin } from '@notrecode/mcp'
 import { inboxList } from '@notrecode/inbox/contracts'
 import { runKind, runsPlugin, runsStart } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesList, messagesSend, threadsArchive, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
@@ -36,6 +36,7 @@ import {
 } from '../src/question-contracts.ts'
 import { questionNotificationKinds } from '../src/notification.ts'
 import { questionContributions } from '../src/questions.ts'
+import { hasPending } from '../src/turn.ts'
 import { type DecideOutcome, decideAsk } from '../../decide/src/contracts.ts'
 import { forwardedCallerHeader } from '../../mcp/src/forward.ts'
 
@@ -56,8 +57,16 @@ const exposureBase = definePlugin({
   setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
 })
 
+/** One `agent.run` as the fake agent program got it. */
+interface Wake {
+  readonly threadId: string
+  readonly text: string
+  readonly parts?: ReadonlyArray<MessagePart>
+  readonly from?: Participant
+}
+
 /** Records each turn started to wake a parent agent: the thread it woke and the message it was woken with. */
-const wakesPlugin = (wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>) =>
+const wakesPlugin = (wakes: Ref.Ref<ReadonlyArray<Wake>>) =>
   definePlugin({
     id: 'wakes',
     version: '1.0.0',
@@ -67,10 +76,17 @@ const wakesPlugin = (wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; r
         name: 'wakes',
         strength: 'default',
         run: input =>
-          Ref.update(wakes, seen => [
-            ...seen,
-            { threadId: input.threadId, text: (input.message?.parts ?? []).map(part => (part._tag === 'Text' ? part.text : '')).join('') },
-          ]).pipe(Effect.as({ runId: `wake-${input.threadId}`, started: true, state: 'queued' as const })),
+          Effect.flatMap(CurrentInvocation, ({ participant }) =>
+            Ref.update(wakes, seen => [
+              ...seen,
+              {
+                threadId: input.threadId,
+                text: (input.message?.parts ?? []).map(part => (part._tag === 'Text' ? part.text : '')).join(''),
+                parts: input.message?.parts ?? [],
+                from: participant,
+              },
+            ]),
+          ).pipe(Effect.as({ runId: `wake-${input.threadId}`, started: true, state: 'queued' as const })),
       }),
     ]),
   })
@@ -79,7 +95,7 @@ const cliAgent = 'fixture-cli'
 const cliTurn = `agent.external.${cliAgent}`
 
 /** Threads served by one agent program: a turn starts only when its agent is named, as in a thread that never picked one. */
-const cliPlugin = (wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>) =>
+const cliPlugin = (wakes: Ref.Ref<ReadonlyArray<Wake>>) =>
   definePlugin({
     id: 'fixture-cli',
     version: '1.0.0',
@@ -135,20 +151,17 @@ const agentIn = (thread: string, runId: string, id = 'agent:coder'): Invocation 
 
 const withQuestions = <A, E>(
   options: QuestionsOptions & { readonly wake?: boolean | 'cli'; readonly mcp?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
-  body: (
-    kernel: KernelShape,
-    wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>,
-  ) => Effect.Effect<A, E, Scope.Scope | SqlClient.SqlClient>,
+  body: (kernel: KernelShape, wakes: Ref.Ref<ReadonlyArray<Wake>>) => Effect.Effect<A, E, Scope.Scope | SqlClient.SqlClient>,
 ) =>
   Effect.gen(function* () {
-    const wakes = yield* Ref.make<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>([])
+    const wakes = yield* Ref.make<ReadonlyArray<Wake>>([])
     const kernel = yield* questionsKernel(options, wakes)
     return yield* body(kernel, wakes)
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer))
 
 const questionsKernel = (
   options: QuestionsOptions & { readonly wake?: boolean | 'cli'; readonly mcp?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
-  wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>,
+  wakes: Ref.Ref<ReadonlyArray<Wake>>,
 ) => {
   const { wake, mcp, judge, ...settings } = options
   return makeKernelWithBus([
@@ -382,6 +395,28 @@ describe.concurrent("a subagent's question goes to its parent agent first", () =
         assert.strictEqual(outcome.answers[0]?.via, 'parent')
         assert.include(outcome.note, 'Your parent agent answered')
         assert.deepStrictEqual(yield* questionRows(kernel), [], 'no inbox row: the person was never asked')
+      }),
+    ),
+  )
+
+  it.live('a parent run by the same agent as its subagent has the question to answer, not a message of its own', () =>
+    withQuestions({ pollMillis: 10, parentWindowSeconds: 60 }, (kernel, wakes) =>
+      Effect.gen(function* () {
+        const parent = yield* createThread(kernel, 'Plan')
+        const child = yield* delegated(kernel, parent.id, 'Migrate the schema')
+        yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Which region?', options: [{ label: 'eu' }, { label: 'us' }] }], wait: false })
+          .pipe(withInvocation(agentIn(child.id, 'run-child')))
+        const [wake] = yield* Ref.get(wakes)
+        const from = wake?.from ?? alice.participant
+        // As `agent.run` does with the message it is given, before it looks for something to answer.
+        yield* kernel
+          .invoke(messagesSend, { thread: parent.id, parts: wake?.parts ?? [] })
+          .pipe(withInvocation({ participant: from, scope: { thread: parent.id }, correlationId: 'wake' }))
+        assert.isTrue(
+          yield* hasPending({ threadId: parent.id, seenThrough: 0, selfId: 'agent:coder' }).pipe(Effect.provideService(Kernel, kernel), withInvocation(alice)),
+        )
+        assert.deepStrictEqual(from.onBehalfOf?.id, 'agent:coder', 'it still says who asks')
       }),
     ),
   )
@@ -804,7 +839,7 @@ describe('a question asked before questions climbed', () => {
   it.live('is withdrawn, settled, kept for the person or sent climbing once, by a pass before the first sweep', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      const wakes = yield* Ref.make<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>([])
+      const wakes = yield* Ref.make<ReadonlyArray<Wake>>([])
       const ask = (kernel: KernelShape, thread: string, question: string) =>
         kernel.invoke(questionsAsk, { questions: [{ question, options: [{ label: 'Yes', recommended: true }, { label: 'No' }] }], wait: false }).pipe(
           withInvocation(agentIn(thread, `run-${question}`)),
