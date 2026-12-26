@@ -88,6 +88,7 @@ budgets.remove
 budgets.resume
 budgets.set
 budgets.status
+budgets.threadOf
 budgets.watch
 capabilities.accept
 capabilities.grant

@@ -26,8 +26,8 @@ export interface ThreadChangesOptions {
   readonly asLookup: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }
 
-/** How far a change reaches: one thread, one run (its thread decides), or more than one thread. */
-type Reach = { readonly thread: string } | { readonly run: string } | 'beyond'
+/** How far a change reaches: one thread, one run or trigger (its thread decides), or more than one thread. */
+type Reach = { readonly thread: string } | { readonly run: string } | { readonly trigger: string } | 'beyond'
 
 /** The settings that hold a thread's agent and its budgets, and the profile that may carry both. */
 const ownedPlugins: ReadonlySet<string> = new Set(['agent-presets', 'budgets'])
@@ -78,6 +78,7 @@ const DocumentWrite = Schema.StructWithRest(
 )
 const DocumentChanges = Schema.Struct({ changes: Schema.Array(Schema.Struct({ key: Schema.String, action: Schema.String })) })
 const Named = Schema.Struct({ id: Schema.String })
+const SubjectThread = Schema.Struct({ threadId: Schema.NullOr(Schema.String) })
 const SettingRead = Schema.StructWithRest(
   Schema.Struct({
     key: Schema.optionalKey(Schema.String),
@@ -92,6 +93,7 @@ const SettingRead = Schema.StructWithRest(
 const SettingChange = Schema.Struct({ key: Schema.String, scope: Schema.String })
 
 const decodeBudgetRows = Schema.decodeUnknownEffect(Schema.Array(BudgetRow))
+const decodeSubjectThread = Schema.decodeUnknownEffect(SubjectThread)
 const decodeHistory = Schema.decodeUnknownEffect(Schema.Array(HistoryRow))
 const decodeDocumentChanges = Schema.decodeUnknownEffect(DocumentChanges)
 const decodeSettingRead = Schema.decodeUnknownOption(SettingRead)
@@ -100,6 +102,7 @@ const decodeSettingChange = Schema.decodeUnknownOption(SettingChange)
 const reachOfBudget = ({ scope, subject }: BudgetTarget): Reach => {
   if (subject !== undefined && scope === 'thread') return { thread: subject }
   if (subject !== undefined && scope === 'run') return { run: subject }
+  if (subject !== undefined && scope === 'trigger') return { trigger: subject }
   return 'beyond'
 }
 const reachOfSetting = (input: { readonly scope?: string | undefined; readonly thread?: string | undefined }): Reach =>
@@ -128,6 +131,20 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
   const knows = (who: Who, thread: string) =>
     Effect.map(factsOf(thread), facts => (facts === undefined ? administers(who) : reads(who, facts) || steers(who, facts).allowed))
 
+  /** The thread whoever started a trigger or a run says it belongs to, also before it exists; `null` when nobody does. */
+  const vouchedThread = (scope: 'run' | 'trigger', subject: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const { threadId } = yield* kernel.invokeEncoded('budgets.threadOf', { scope, subject }).pipe(options.asLookup, Effect.flatMap(decodeSubjectThread))
+
+      return threadId
+    })
+  const threadOf = (reach: Exclude<Reach, 'beyond'>) => {
+    if ('thread' in reach) return Effect.succeed(reach.thread)
+    if ('trigger' in reach) return vouchedThread('trigger', reach.trigger)
+    return Effect.flatMap(options.threadOfRun(reach.run), thread => (thread === undefined ? vouchedThread('run', reach.run) : Effect.succeed(thread)))
+  }
+
   /** Whether the caller reads every thread a run and the runs it started belong to: a sum over them says no more than those. */
   const knowsRun = (who: Who, run: string) =>
     Effect.gen(function* () {
@@ -146,7 +163,7 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
       if (administers(who)) return Verdict.allow
       if (reach === 'beyond') return beyondThread
       const hidden = 'thread' in reach ? unknownThread(reach.thread) : beyondThread
-      const thread = 'thread' in reach ? reach.thread : yield* options.threadOfRun(reach.run)
+      const thread = yield* threadOf(reach)
       const facts = typeof thread === 'string' ? yield* factsOf(thread) : undefined
       if (facts === undefined) return hidden
       const decision = steers(who, facts)
@@ -189,11 +206,12 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
 
       return rows.find(row => row.budget.id === id)?.budget
     })
-  /** A budget that names a thread or a run the caller cannot read is not theirs to know of. */
+  /** A budget that belongs to a thread or a run the caller cannot read is not theirs to know of. */
   const seesBudget = (who: Who, budget: BudgetTarget) => {
     const reach = reachOfBudget(budget)
     if (reach === 'beyond' || administers(who)) return Effect.succeed(true)
-    return 'thread' in reach ? knows(who, reach.thread) : knowsRun(who, reach.run)
+    if ('run' in reach) return knowsRun(who, reach.run)
+    return Effect.flatMap(threadOf(reach), thread => (thread === null ? Effect.succeed(true) : knows(who, thread)))
   }
 
   const changesBudget = (named: typeof BudgetNamed.Type, who: Who) =>

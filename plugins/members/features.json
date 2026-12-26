@@ -212,6 +212,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/thread-changes.test.ts",
+          "test": "a goal’s cost limit and a plan’s budget belong to their thread"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/thread-facts.test.ts",
           "test": "each caller gets the rows and the counts of the threads their list shows"
         },

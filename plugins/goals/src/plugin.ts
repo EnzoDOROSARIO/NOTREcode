@@ -1,3 +1,4 @@
+import { BudgetsStorageFailure, budgetsThreadOf } from '@notrecode/budgets/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
@@ -158,6 +159,8 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const changes = yield* PubSub.sliding<Goal>(64)
       // One writer at a time: a round, a tool call and a person's pause never interleave on one goal's row.
       const lock = yield* Semaphore.make(1)
+      // The thread of each goal being created, by trigger: its budget is set before the goal is stored.
+      const starting = new Map<string, string>()
 
       const refused = (message: string, hint: string) => new GoalsRefused({ message, hint })
 
@@ -620,6 +623,8 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               )
             }),
           )
+          const id = WallClock.randomId()
+          const triggerId = `${triggerPrefix}${id}`
           const created = yield* lock.withPermit(
             Effect.gen(function* () {
               const open = yield* store.latest(threadId)
@@ -628,8 +633,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   `thread ${threadId} already has ${open.value.goal.phase} goal ${open.value.goal.id}`,
                   'Complete, block or update that goal first (notre goals show / complete / update).',
                 )
-              const id = WallClock.randomId()
-              const triggerId = `${triggerPrefix}${id}`
+              starting.set(triggerId, threadId)
               const planId = yield* startWaits({ goalId: id, threadId, objective: input.objective, doneWhen: input.doneWhen })
               const budgetId = input.maxCostMicros === undefined ? null : `goal-${id.slice(0, 8)}`
               if (budgetId !== null)
@@ -696,7 +700,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 },
                 { kind: 'created', by: invocation.participant.id, detail: input.objective.slice(0, 500) },
               )
-            }),
+            }).pipe(Effect.ensuring(Effect.sync(() => starting.delete(triggerId)))),
           )
           // An agent creating a goal is inside its turn: the end of that turn starts round 1.
           if (input.start ?? invocation.participant.kind !== 'agent') yield* kick(created.goal, 'goal created')
@@ -1168,6 +1172,22 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
         contribute(goalsProgress).impl({ name: 'messages', strength: 'default', run: progress }),
         contribute(goalsBrief).impl({ name: 'sqlite', strength: 'default', run: brief }),
         contribute(goalsSweep).impl({ name: 'sqlite', strength: 'default', run: sweep }),
+        // A goal's rounds run on its own thread, so its cost limit belongs to that thread.
+        whenLoaded(
+          contribute(budgetsThreadOf).finalize({
+            name: 'goals-trigger',
+            map: (output, { scope, subject }) => {
+              if (output.threadId !== null || scope !== 'trigger') return Effect.succeed(output)
+              const threadId = starting.get(subject)
+              return threadId === undefined
+                ? store.threadOfTrigger(subject).pipe(
+                    Effect.map(stored => ({ threadId: stored })),
+                    Effect.mapError(({ message, hint }) => new BudgetsStorageFailure({ message, hint })),
+                  )
+                : Effect.succeed({ threadId })
+            },
+          }),
+        ),
         // A goal not yet complete is unfinished work: auto-archive would hide it from its owner.
         whenLoaded(
           contribute(threadsArchiveHolds).finalize({

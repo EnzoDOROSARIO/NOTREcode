@@ -28,7 +28,10 @@ const agentOf = (person: Invocation) => agent('agent:default', { onBehalfOf: per
 const missing = 'thread-that-never-was'
 const token = 'token-of-alice-0123456789'
 
-const booted = onlyBuiltins(['threads', 'runs', 'usage', 'decide', 'inbox', 'members', 'agent-loop', 'agent-presets', 'budgets'])
+const base = ['threads', 'runs', 'usage', 'decide', 'inbox', 'members', 'agent-loop', 'agent-presets', 'budgets'] as const
+const plain = onlyBuiltins([...base])
+/** With what sets a budget of its own: a goal's cost limit and a plan's budget. */
+const withGoals = onlyBuiltins([...base, 'triggers', 'goals', 'plans'])
 const models = builtin({
   id: 'models',
   description: 'Scripted models.',
@@ -38,7 +41,7 @@ const models = builtin({
 })
 
 /** One running server on a scratch home; `use` calls it as each person. */
-const boot = <A, E, R>(use: Effect.Effect<A, E, R>) =>
+const boot = <A, E, R>(use: Effect.Effect<A, E, R>, booted = plain) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -359,6 +362,85 @@ describe('changing a thread’s agent or budget', () => {
             assert.strictEqual(yield* answer(root, operation, input), 'done', operation)
           assert.include(JSON.stringify(yield* read(root, 'budgets.status')), 'everyone')
         }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'a goal’s cost limit and a plan’s budget belong to their thread',
+    () =>
+      boot(
+        Effect.gen(function* () {
+          const { read, answer, mine, theirs } = yield* scene
+          const goal = (threadId: string): Schema.Json => ({ threadId, objective: 'Paint the hall', maxCostMicros: 1_000, start: false })
+          const plan = (threadId: string): Schema.Json => ({
+            threadId,
+            plan: { title: 'Paint', budgetMicros: 1_000, steps: [{ key: 'ok', condition: { _tag: 'Approval', reason: 'requested-by-user' } }] },
+          })
+          const Made = Schema.Struct({ id: Schema.String })
+          const Rows = Schema.Array(
+            Schema.Struct({ budget: Schema.Struct({ id: Schema.String, scope: Schema.String, subject: Schema.optionalKey(Schema.String) }) }),
+          )
+          const listed = (who: Invocation) => Effect.flatMap(read(who, 'budgets.list'), Schema.decodeUnknownEffect(Rows))
+          const make = (who: Invocation, operation: string, input: Schema.Json) => Effect.flatMap(read(who, operation, input), Schema.decodeUnknownEffect(Made))
+
+          for (const who of [bob, erin, agentOf(erin)])
+            for (const [operation, input] of [
+              ['goals.create', goal(mine)],
+              ['plans.start', plan(mine)],
+            ] as const)
+              assert.notStrictEqual(yield* answer(who, operation, input), 'done', `${who.participant.id} ${operation}`)
+          assert.deepStrictEqual(yield* listed(root), [])
+
+          // Whoever may steer the thread sets both, and changes them later.
+          yield* make(alice, 'goals.create', goal(mine))
+          yield* make(alice, 'plans.start', plan(mine))
+          yield* make(dave, 'goals.create', goal(theirs))
+          yield* make(dave, 'plans.start', plan(theirs))
+          const rows = yield* listed(root)
+          const ofAlice = yield* listed(alice)
+          assert.deepStrictEqual(rows.map(({ budget: { scope } }) => scope).toSorted(), ['run', 'run', 'trigger', 'trigger'])
+          assert.deepStrictEqual(ofAlice.map(({ budget: { scope } }) => scope).toSorted(), ['run', 'trigger'])
+          assert.deepStrictEqual(yield* listed(erin), [])
+          const raised = ({ id, scope, subject }: (typeof rows)[number]['budget']): Schema.Json => ({
+            budget: { id, scope, metric: 'costMicros', limit: 9_000, window: 'total', ...(subject === undefined ? {} : { subject }) },
+          })
+          const changes = (row: (typeof rows)[number]): ReadonlyArray<readonly [string, Schema.Json]> => [
+            ['budgets.set', raised(row.budget)],
+            ['budgets.override', { id: row.budget.id }],
+            ['budgets.resume', { id: row.budget.id }],
+            ['budgets.remove', { id: row.budget.id, confirm: true }],
+          ]
+          const own = new Set(ofAlice.map(row => row.budget.id))
+          const others = rows.filter(row => !own.has(row.budget.id))
+          const before = yield* read(root, 'budgets.list')
+
+          // Not in another thread, and not by who only reads this one.
+          for (const row of others)
+            for (const who of [alice, guest, agentOf(alice)])
+              for (const [operation, input] of changes(row))
+                assert.notStrictEqual(yield* answer(who, operation, input), 'done', `${who.participant.id} ${row.budget.scope} ${operation}`)
+          for (const row of ofAlice)
+            for (const who of [bob, erin])
+              for (const [operation, input] of changes(row))
+                assert.notStrictEqual(yield* answer(who, operation, input), 'done', `${who.participant.id} ${row.budget.scope} ${operation}`)
+
+          // Nor a wider one: not under its id, and not on a trigger or a run that is no goal's and no plan's.
+          assert.strictEqual(yield* answer(root, 'budgets.set', { budget: forAll('wide') }), 'done')
+          for (const { budget: held } of ofAlice) {
+            assert.include(yield* answer(alice, 'budgets.set', raised({ ...held, id: 'wide' })), admins, held.scope)
+            assert.include(yield* answer(alice, 'budgets.set', raised({ id: 'fresh', scope: held.scope, subject: 'nobody-knows' })), admins, held.scope)
+            assert.include(yield* answer(alice, 'budgets.set', raised({ id: held.id, scope: held.scope })), admins, held.scope)
+            assert.include(yield* answer(alice, 'budgets.set', { budget: forAll(held.id) }), admins, held.scope)
+          }
+          assert.strictEqual(yield* answer(root, 'budgets.remove', { id: 'wide', confirm: true }), 'done')
+          assert.deepStrictEqual(yield* read(root, 'budgets.list'), before)
+
+          for (const row of ofAlice)
+            for (const [operation, input] of changes(row))
+              assert.strictEqual(yield* answer(alice, operation, input), 'done', `${row.budget.scope} ${operation}`)
+        }),
+        withGoals,
       ),
     60_000,
   )

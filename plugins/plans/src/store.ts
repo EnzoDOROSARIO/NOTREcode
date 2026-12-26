@@ -122,6 +122,9 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(error => storageFailure({ message: error instanceof Error ? error.message : String(error) })),
     )
 
+  /** The thread of the plan a run carries out, or `null` when it carries out none. */
+  const threadOfRun = (runId: string) => Effect.map(read(sql`SELECT * FROM plans WHERE run_id = ${runId}`), rows => rows[0]?.threadId ?? null)
+
   const insert = (plan: PlanRow, starter: PlanStarter) =>
     Effect.flatMap(
       encodeStarter(starter),
@@ -144,5 +147,5 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(error => storageFailure({ message: error.message })),
     )
 
-  return { byId, latest, list, matching, starterOf, insert, touch, remove }
+  return { byId, latest, list, matching, starterOf, threadOfRun, insert, touch, remove }
 }

@@ -271,4 +271,24 @@ export const budgetsWatch = defineOperation({
   error: BudgetsError,
 })
 
-export const operations = [budgetsList, budgetsGet, budgetsStatus, budgetsWatch, budgetsSet, budgetsRemove, budgetsOverride, budgetsResume] as const
+export const budgetsThreadOf = defineOperation({
+  id: 'budgets.threadOf',
+  kind: 'query',
+  description:
+    'The one thread everything a trigger or a run spends belongs to, or `null` when nobody vouches for one. A plugin that starts a trigger or a run for one thread finalizes it, and answers before the trigger or the run exists too: its budget is set first.',
+  input: Schema.Struct({ scope: Schema.Literals(['trigger', 'run']), subject: Schema.String }),
+  output: Schema.Struct({ threadId: Schema.NullOr(Schema.String) }),
+  error: BudgetsError,
+})
+
+export const operations = [
+  budgetsList,
+  budgetsGet,
+  budgetsStatus,
+  budgetsWatch,
+  budgetsSet,
+  budgetsRemove,
+  budgetsOverride,
+  budgetsResume,
+  budgetsThreadOf,
+] as const

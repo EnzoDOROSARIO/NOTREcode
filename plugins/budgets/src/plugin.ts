@@ -21,6 +21,7 @@ import {
   budgetsResume,
   budgetsSet,
   budgetsStatus,
+  budgetsThreadOf,
   budgetsWatch,
   operations,
 } from './contracts.ts'
@@ -246,6 +247,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
         }),
         contribute(budgetsStatus).impl({ name: 'store', run: input => engine.status(input) }),
         contribute(budgetsWatch).impl({ name: 'store', run: () => watch }),
+        contribute(budgetsThreadOf).impl({ name: 'nobody', run: () => Effect.succeed({ threadId: null }) }),
         contribute(budgetsSet).admit({ name: 'agents-ask-for-a-raise', guard: setBudget }),
         contribute(budgetsSet).impl({
           name: 'store',
@@ -328,6 +330,11 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
                 _tag: 'Internal',
                 operation: budgetsWatch.id,
                 reason: 'subscription: a live view follows it to read budgets.status again; budgets.status is the exposed read',
+              },
+              {
+                _tag: 'Internal',
+                operation: budgetsThreadOf.id,
+                reason: 'a seam: goals and plans say which thread their budget belongs to; budgets.get is the exposed read',
               },
             ],
           }),

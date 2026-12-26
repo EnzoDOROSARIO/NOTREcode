@@ -1,3 +1,4 @@
+import { BudgetsStorageFailure, budgetsThreadOf } from '@notrecode/budgets/contracts'
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
@@ -118,6 +119,8 @@ export const plansPlugin = (options: PlansOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'plans', migrations })
       const store = makeStore(sql)
+      // The thread of each plan being started, by run: its budget is set before the plan is stored.
+      const starting = new Map<string, string>()
       // A preview's digest hashes the packet's canonical bytes: WebCrypto when the runtime provides it, the same
       // implementation the plugin host records content hashes with otherwise.
       const provided = yield* Effect.serviceOption(Digest.Digest)
@@ -392,7 +395,6 @@ export const plansPlugin = (options: PlansOptions = {}) =>
               ),
             ),
           )
-          if (definition.budgetMicros !== undefined) yield* setBudget({ planId: id, runId, limitMicros: definition.budgetMicros })
           const grant = yield* CallerGrant
           const row: PlanRow = {
             id,
@@ -406,12 +408,12 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           }
           // runs.start drives the first round inline: the row goes in first so plans.get and plans.cancel find the plan
           // while that round runs, and comes out again when the run never starts.
-          yield* store.insert(row, {
-            participant: invocation.participant,
-            grant: grant === undefined ? null : [...grant],
-            rooted: yield* callerRootedAtOwner,
-            route,
-          })
+          const rooted = yield* callerRootedAtOwner
+          yield* Effect.gen(function* () {
+            starting.set(runId, threadId)
+            if (definition.budgetMicros !== undefined) yield* setBudget({ planId: id, runId, limitMicros: definition.budgetMicros })
+            yield* store.insert(row, { participant: invocation.participant, grant: grant === undefined ? null : [...grant], rooted, route })
+          }).pipe(Effect.ensuring(Effect.sync(() => starting.delete(runId))))
           yield* kernel.invoke(runsStart, { kind: planRunKind, input: runInput, threadId, runId }).pipe(Effect.tapError(() => Effect.ignore(store.remove(id))))
 
           return (yield* describe(row)).summary
@@ -623,6 +625,22 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           settings: { defaultStepRounds: settings.defaultStepRounds ?? defaultStepRounds, stallRounds: settings.stallRounds ?? 3 },
           starterOf: store.starterOf,
         }),
+        // A plan's steps run on its own thread, so its budget belongs to that thread.
+        whenLoaded(
+          contribute(budgetsThreadOf).finalize({
+            name: 'plans-run',
+            map: (output, { scope, subject }) => {
+              if (output.threadId !== null || scope !== 'run') return Effect.succeed(output)
+              const threadId = starting.get(subject)
+              return threadId === undefined
+                ? store.threadOfRun(subject).pipe(
+                    Effect.map(stored => ({ threadId: stored })),
+                    Effect.mapError(({ message, hint }) => new BudgetsStorageFailure({ message, hint })),
+                  )
+                : Effect.succeed({ threadId })
+            },
+          }),
+        ),
         ...[exposeTools({ name: 'plans', entries: planExposures })].map(whenLoaded),
         contributeUi({ plugin: 'plans', entries: [plansPanel] }),
       ]
