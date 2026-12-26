@@ -321,6 +321,12 @@ const styles = {
     '&[data-popup-open]': { backgroundColor: 'bg-active' },
     phone: { width: '44px', height: '44px' },
     touch: { width: '44px', height: '44px' },
+    // Under either phone setting the plus is bare: no fill, no border, a 20 px glyph in its 44 px target.
+    ':is([data-phone-header="project"], [data-new-page-choosers]) &': {
+      backgroundColor: 'transparent',
+      color: 'fg-muted',
+      '& > span': { width: '20px', height: '20px' },
+    },
   }),
   // While planning: a quiet accent chip in the row, its × leaving plan mode.
   planChip: css.class({

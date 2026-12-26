@@ -49,6 +49,8 @@ const MoreMessage = UiSchema.TaggedEnum({
     approve: Schema.Boolean,
     /** The works chooser's words while it is out of sight (`hidden` on a phone's New page), else `null`. */
     where: Schema.NullOr(Schema.String),
+    /** The folded agent chip's words while it is out of the row (the default profile under a quiet phone setting), else `null`. */
+    agent: Schema.NullOr(Schema.String),
   },
   ToggledUsage: { meter: Schema.Boolean },
   ToggledQuota: { quota: Schema.Boolean },
@@ -68,6 +70,8 @@ const quotaEntry = 'page:quota'
 const contextEntry = 'page:context'
 /** The works chooser, out of the row while "In the folder" is the default on a phone's New page (`threads.newPageHeading`). */
 const whereEntry = 'page:where'
+/** The agent chip, out of the row while the thread runs the default profile under a quiet phone setting. */
+const agentEntry = 'page:agent'
 /** The Status button, folded into this menu on a phone while a tool runs: its clock takes the room. */
 const statusEntry = 'page:status'
 /** Plan mode's Approve, folded into this menu on a phone while Stop, Steer and Queue take the room. */
@@ -93,6 +97,7 @@ const foldedOf = (panel: HTMLElement | null) => {
   const quotaButton = panel?.querySelector<HTMLElement>('[data-quota-toggle]')
   const contextButton = panel?.querySelector<HTMLElement>('[data-context-meter]')
   const whereChip = panel?.querySelector<HTMLElement>('[data-start-where]')
+  const agentChip = panel?.querySelector<HTMLElement>('[data-thread-tools]')
   const meter =
     toggle === null || toggle === undefined || toggle.checkVisibility({ visibilityProperty: true }) ? null : toggle.querySelector('input')?.checked === true
   const folder =
@@ -104,7 +109,8 @@ const foldedOf = (panel: HTMLElement | null) => {
   const context = hidden(contextButton) ? (contextButton?.getAttribute('data-percent') ?? '') : null
   const status = hidden(panel?.querySelector<HTMLElement>('[data-status-button]'))
   const approve = hidden(panel?.querySelector<HTMLElement>('[data-plan-approve]'))
-  return { folder, meter, quota, context, status, approve, where }
+  const agent = hidden(agentChip) ? agentChip.querySelector<HTMLElement>('[data-part="tools-label"]')?.textContent?.trim() || 'Agent' : null
+  return { folder, meter, quota, context, status, approve, where, agent }
 }
 
 const ReadFolder = Command.make('composer-more/ReadFolded', { args: { menuId: Schema.String } }, ({ menuId }) =>
@@ -164,6 +170,14 @@ const ApprovePlan = Command.make('composer-more/ApprovePlan', { args: { menuId: 
 /** The folded chip's entry: its picker opens where the chip sits, as a press on the chip would. */
 const OpenFolder = Command.make('composer-more/OpenFolder', { args: { pickerId: Schema.String } }, ({ pickerId }) =>
   Effect.sync(() => (folderPicker.open(pickerId), MoreMessage.Ran({ error: '' }))),
+)
+
+/** The folded agent chip: the same press its unseen trigger takes, so its menu opens above the card. */
+const OpenAgent = Command.make('composer-more/OpenAgent', { args: { menuId: Schema.String } }, ({ menuId }) =>
+  Effect.sync(() => {
+    panelOf(menuId)?.querySelector<HTMLButtonElement>('[data-thread-tools]')?.click()
+    return MoreMessage.Ran({ error: '' })
+  }),
 )
 
 /** The folded works chooser: opens the same sheet as a press on the chip does. */
@@ -284,6 +298,8 @@ const MoreDef = Html.component({
     approve: Schema.Boolean,
     /** The works chooser's words while it is out of sight, else `null`. */
     where: Schema.NullOr(Schema.String),
+    /** The folded agent chip's words while it is out of the row, else `null`. */
+    agent: Schema.NullOr(Schema.String),
     /** Whether the folded controls were read once; until then a new thread's ⋯ stays in sight. */
     read: Schema.Boolean,
   }),
@@ -308,6 +324,7 @@ const ComposerMoreNoDeps = MoreDef.make({
       status: false,
       approve: false,
       where: null,
+      agent: null,
       read: false,
     }).run(LoadEntries.make()),
   update: {
@@ -318,13 +335,15 @@ const ComposerMoreNoDeps = MoreDef.make({
             .run(ReadFolder.make({ menuId: $.props.id }))
         : $.evolve({ open }),
     Loaded: ($, { entries }) => $.evolve({ entries, loaded: true }),
-    Folded: ($, { folder, meter, quota, context, status, approve, where }) => $.evolve({ folder, meter, quota, context, status, approve, where, read: true }),
+    Folded: ($, { folder, meter, quota, context, status, approve, where, agent }) =>
+      $.evolve({ folder, meter, quota, context, status, approve, where, agent, read: true }),
     ToggledUsage: ($, { meter }) => $.evolve({ meter }),
     ToggledQuota: ($, { quota }) => $.evolve({ quota }),
     Picked: ($, { value }) => {
       const closed = $.evolve({ open: false })
       if (value === folderEntry) return $.model.folder?.choosable === true ? closed.run(OpenFolder.make({ pickerId: $.props.folderId })) : closed
       if (value === whereEntry) return closed.run(OpenWhere.make({ menuId: $.props.id }))
+      if (value === agentEntry) return closed.run(OpenAgent.make({ menuId: $.props.id }))
       if (value === usageEntry) return closed.run(ToggleUsage.make({ menuId: $.props.id }))
       if (value === quotaEntry) return closed.run(ToggleQuota.make({ menuId: $.props.id }))
       if (value === contextEntry) return closed.run(OpenContext.make({ menuId: $.props.id }))
@@ -373,6 +392,7 @@ const ComposerMoreNoDeps = MoreDef.make({
       ...(model.approve ? [{ value: approveEntry, label: 'Approve the plan and build it', icon: 'check', disabled: false }] : []),
       ...(model.status ? [{ value: statusEntry, label: 'Status', icon: 'activity', disabled: false }] : []),
       ...where,
+      ...(model.agent === null ? [] : [{ value: agentEntry, label: model.agent, icon: 'bot', disabled: false }]),
       ...folder,
       ...quota,
       ...context,

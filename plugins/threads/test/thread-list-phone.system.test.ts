@@ -244,7 +244,91 @@ describe('web: the zen Threads header and New page on a phone', () => {
               return problems
             }),
           )
+          // The default agent’s chip says nothing in the row under the quiet settings; its menu stays reachable in ⋯.
+          const agentChip = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const chip = document.querySelector('[data-thread-tools]')
+              return chip instanceof HTMLElement
+                ? { visibility: getComputedStyle(chip).visibility, visible: chip.checkVisibility({ visibilityProperty: true }) }
+                : null
+            }),
+          )
+          assert.isNotNull(agentChip, 'the default agent chip is drawn for its anchor')
+          if (agentChip !== null) {
+            assert.isFalse(agentChip.visible, 'the default agent chip is not drawn in the row')
+            assert.strictEqual(agentChip.visibility, 'hidden')
+          }
+          yield* Effect.promise(() => page.locator('[data-part="composer-bar"] button[id^="composer-more"]').click())
+          yield* seeVisible(page, '[data-more-entry="page:agent"]', 10_000)
+          assert.include((yield* Effect.promise(() => page.locator('[data-more-entry="page:agent"]').textContent())) ?? '', 'Agent')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
           assert.deepStrictEqual(startProblems, [], 'each chip is whole, on one line under the composer')
+          // Z20: the New page's quiet measurements, read from the boxes.
+          const quiet = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const panel = document.querySelector('[data-thread-panel][data-new-page-choosers]')
+              const card = panel?.querySelector('[data-part="composer-card"]')
+              const row = panel?.querySelector('[data-part="start-bar-row"]')
+              const heading = panel?.querySelector('[data-part="new-page-heading"]')
+              const mark = heading?.querySelector('[data-project-mark]')
+              const headline = heading?.querySelector('h2')
+              const field = panel?.querySelector('#message-draft, [data-part="composer-editor"]')
+              const plus = panel?.querySelector('[data-context-island="plus"] button')
+              const send = panel?.querySelector('[data-part="composer-seat"] button')
+              const chip = row?.querySelector('[data-chip], [data-project-chip]')
+              if (
+                !(panel instanceof HTMLElement) ||
+                !(card instanceof HTMLElement) ||
+                !(row instanceof HTMLElement) ||
+                !(field instanceof HTMLElement) ||
+                !(plus instanceof HTMLElement) ||
+                !(send instanceof HTMLElement)
+              )
+                return null
+              const cardBox = card.getBoundingClientRect()
+              const chipBox = row.querySelector('[data-project-chip]')?.getBoundingClientRect()
+              const markBox = mark?.getBoundingClientRect()
+              const headlineBox = headline?.getBoundingClientRect()
+              const plusGlyph = plus.querySelector('span')
+              return {
+                cardHeight: cardBox.height,
+                chooserGap: chipBox === undefined ? null : chipBox.top - cardBox.bottom,
+                headingGap: markBox === undefined || headlineBox === undefined ? null : headlineBox.top - markBox.bottom,
+                placeholder: getComputedStyle(field, '::before').content,
+                plus: {
+                  width: plus.getBoundingClientRect().width,
+                  height: plus.getBoundingClientRect().height,
+                  fill: getComputedStyle(plus).backgroundColor,
+                  border: getComputedStyle(plus).borderTopWidth,
+                  glyph: plusGlyph?.getBoundingClientRect().width ?? 0,
+                },
+                send: {
+                  width: send.getBoundingClientRect().width,
+                  height: send.getBoundingClientRect().height,
+                  radius: getComputedStyle(send).borderTopLeftRadius,
+                },
+                chipTag: chip?.tagName ?? null,
+              }
+            }),
+          )
+          assert.isNotNull(quiet, 'the New page draws its quiet panel, card, chooser row, field, plus and send')
+          if (quiet !== null) {
+            assert.isAtLeast(quiet.cardHeight, 108, `the New page card is taller: ${quiet.cardHeight}`)
+            assert.isAtMost(quiet.cardHeight, 124, `the New page card is about 116 px: ${quiet.cardHeight}`)
+            assert.isNotNull(quiet.chooserGap)
+            assert.closeTo(quiet.chooserGap ?? 0, 14, 1, 'the chooser row sits 14 px under the composer card')
+            assert.isNotNull(quiet.headingGap)
+            assert.closeTo(quiet.headingGap ?? 0, 20, 1, 'the project picture and the headline are 20 px apart')
+            assert.include(quiet.placeholder, 'Describe it in your words')
+            assert.isAtLeast(quiet.plus.width, 44)
+            assert.isAtLeast(quiet.plus.height, 44)
+            assert.strictEqual(quiet.plus.fill, 'rgba(0, 0, 0, 0)')
+            assert.strictEqual(quiet.plus.border, '0px')
+            assert.closeTo(quiet.plus.glyph, 20, 0.5)
+            assert.closeTo(quiet.send.width, 36, 0.5)
+            assert.closeTo(quiet.send.height, 36, 0.5)
+            assert.strictEqual(quiet.send.radius, '4px')
+          }
           yield* Effect.promise(() => page.close())
 
           // The desktop list is a narrow column too: a control past its edge is out of reach.

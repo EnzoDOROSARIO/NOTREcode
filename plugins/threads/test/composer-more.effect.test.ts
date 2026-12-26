@@ -87,6 +87,39 @@ const onlyHiddenWhere = () =>
         ),
   })
 
+/** A composer whose default agent chip is folded out of the row (unseen at the card's start). */
+const foldedAgent = () =>
+  Html.component({ name: 'FoldedAgentMenu', model: Schema.Null, message: HostMessage }).make({
+    init: () => null,
+    update: { Emitted: $ => $ },
+    view: h =>
+      h.section
+        .attr('data-thread-panel', 'p1')
+        .children(
+          h.button
+            .attr('data-thread-tools', '')
+            .attr('data-agent-default', '')
+            .attr('data-control', 'p1-agent')
+            .attr('hidden', '')
+            .children(h.span.attr('data-part', 'tools-label').children('Agent')),
+          ComposerMore(h, { key: 'more-p1', props: { id: 'composer-more-p1', threadId: 't-1', folderId: 'folder-p1' } }),
+        ),
+  })
+
+/** The same panel with the agent chip still in the row: the menu offers no second door. */
+const shownAgent = () =>
+  Html.component({ name: 'ShownAgentMenu', model: Schema.Null, message: HostMessage }).make({
+    init: () => null,
+    update: { Emitted: $ => $ },
+    view: h =>
+      h.section
+        .attr('data-thread-panel', 'p1')
+        .children(
+          h.button.attr('data-thread-tools', '').attr('data-control', 'p1-agent').children(h.span.attr('data-part', 'tools-label').children('Designer')),
+          ComposerMore(h, { key: 'more-p1', props: { id: 'composer-more-p1', threadId: 't-1', folderId: 'folder-p1' } }),
+        ),
+  })
+
 const settled = (element: Element, predicate: () => boolean) =>
   Effect.callback<void>(resume => {
     if (predicate()) return resume(Effect.void)
@@ -232,6 +265,48 @@ describe('the composer ⋯ menu in two panels', () => {
       yield* settled(element, () => element.querySelector('[data-more-entry="page:where"]') !== null).pipe(Effect.timeoutOption('2 seconds'))
       yield* pick(element, 'p1', 'page:where')
       assert.deepStrictEqual(clicked(element), ['p1:p1-where'], 'the entry opens the hidden works chooser')
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('a folded default agent chip is reachable as an Agent entry in ⋯, and its press opens the chip’s menu', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([])
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      yield* BrowserHost.mountEffect(foldedAgent(), {}, element, { head: false }).pipe(Effect.provideService(KernelClient, connection(kernel)))
+      yield* settled(element, () => element.querySelector('[data-composer-more]') !== null)
+      const agentChip = element.querySelector<HTMLButtonElement>('[data-thread-tools]')
+      assert.instanceOf(agentChip, HTMLButtonElement)
+      agentChip.addEventListener('click', () => agentChip.setAttribute('data-clicked', 'p1'))
+      const trigger = element.querySelector<HTMLButtonElement>('#composer-more-p1')
+      assert.instanceOf(trigger, HTMLButtonElement)
+      trigger.click()
+      yield* settled(element, () => element.querySelector('[data-more-entry="page:agent"]') !== null).pipe(Effect.timeoutOption('2 seconds'))
+      const entry = element.querySelector<HTMLElement>('[data-more-entry="page:agent"]')
+      assert.instanceOf(entry, HTMLElement, 'the folded default agent chip is listed in ⋯')
+      assert.strictEqual(entry.textContent?.trim(), 'Agent')
+      entry.click()
+      yield* settled(element, () => element.querySelector('[data-clicked]') !== null).pipe(Effect.timeoutOption('2 seconds'))
+      assert.strictEqual(element.querySelector('[data-clicked]')?.getAttribute('data-clicked'), 'p1', 'the entry presses the chip in its own panel')
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('with the agent chip in the row the ⋯ menu offers no Agent entry', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([])
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      yield* BrowserHost.mountEffect(shownAgent(), {}, element, { head: false }).pipe(Effect.provideService(KernelClient, connection(kernel)))
+      yield* settled(element, () => element.querySelector('[data-composer-more]') !== null)
+      const trigger = element.querySelector<HTMLButtonElement>('#composer-more-p1')
+      assert.instanceOf(trigger, HTMLButtonElement)
+      trigger.click()
+      yield* settled(element, () => element.querySelector('[data-more-entry="page:quota"]') !== null).pipe(Effect.timeoutOption('2 seconds'))
+      assert.isNull(element.querySelector('[data-more-entry="page:agent"]'), 'a chip in sight needs no second door')
     }).pipe(Effect.scoped),
   )
 })

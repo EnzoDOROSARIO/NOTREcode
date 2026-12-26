@@ -162,10 +162,20 @@ const mayRequestChanges = (model: ReviewCardModel) =>
 const styles = {
   card: css.class({ marginTop: 1.5 }),
   title: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', flex: 'none' }),
-  status: css.class({ fontSize: 'xs', color: 'fg-muted', fontFamily: 'mono', flex: 'none', overflowWrap: 'anywhere' }),
+  status: css.class({
+    fontSize: 'xs',
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    flex: 'none',
+    overflowWrap: 'anywhere',
+    phone: { fontFamily: 'sans' },
+    '[data-status="pending"] &': { phone: { color: 'warning-ink' } },
+  }),
   stats: css.class({ marginLeft: 'auto', fontSize: 'sm', color: 'fg-muted', flex: 'none' }),
   /** A phone has no room beside the status: the size reads as the title's second line, past the fold control. */
-  reviewSize: css.class({ phone: { flex: '1 1 100%', lineHeight: 'snug', marginLeft: 6, marginTop: -1.5 } }),
+  reviewSize: css.class({
+    phone: { flex: '1 1 100%', lineHeight: 'snug', marginLeft: 6, marginTop: -1.5, position: 'relative', left: '2px' },
+  }),
   actions: css.class({
     display: 'flex',
     alignItems: 'center',

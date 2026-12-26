@@ -665,6 +665,7 @@ const glyphs = {
   /** DSH's process group: a list with checks (lucide `list-checks`). */
   listChecks: css.class(glyphBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 5h8'/%3E%3Cpath d='M13 12h8'/%3E%3Cpath d='M13 19h8'/%3E%3Cpath d='M3 17l2 2 4-4'/%3E%3Cpath d='M3 7l2 2 4-4'/%3E%3C/svg%3E")`,
+    '[data-phone-header="project"] &': { display: 'none' },
   }),
   /** A step's thinking (lucide `lightbulb`): the Thought rows' glyph. */
   lightbulb: css.class(glyphBase, {
@@ -1657,12 +1658,34 @@ const styles = {
     lineHeight: 'none',
     textAlign: 'left',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg', '& > [data-part="calls-label"]': { textDecoration: 'underline' } },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    '& > [data-part="calls-icon"]': { color: 'fg-subtle' },
-    '&[data-status="running"] > [data-part="calls-icon"]': { color: 'accent' },
+    '&:focus-visible > [data-part="calls-label"]': { textDecoration: 'underline' },
+    '& > [data-part="calls-icon"], & > [data-part="calls-chevron"]': { color: 'fg-subtle' },
+    '&[data-status="running"] > [data-part="calls-icon"], &[data-status="running"] > [data-part="calls-chevron"]': { color: 'accent' },
+    '&[aria-expanded="true"] > [data-part="calls-chevron"]': { transform: 'rotate(90deg)' },
   }),
-  callsLabel: css.class({ textDecoration: 'underline', textDecorationColor: 'border-strong', textUnderlineOffset: '3px' }),
+  callsChevron: css.class({
+    display: 'none',
+    flex: 'none',
+    width: '16px',
+    height: '16px',
+    backgroundColor: 'currentColor',
+    maskRepeat: 'no-repeat',
+    maskPosition: 'center',
+    maskSize: 'contain',
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E")`,
+    transitionProperty: 'transform',
+    transitionDuration: 'fast',
+    '[data-phone-header="project"] &': { display: 'inline-flex' },
+  }),
+  callsLabel: css.class({
+    textDecoration: 'underline',
+    textDecorationColor: 'border-strong',
+    textUnderlineOffset: '3px',
+    // Under a phone's project header the tool line is quiet at rest; `callsHead` underlines it on hover or keyboard focus.
+    '[data-phone-header="project"] &': { textDecoration: 'none' },
+  }),
   /** The running call the head names, in mono like a call line; the head stays one line, so a long command is cut. */
   callsRunning: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs', color: 'fg' }),
   callsDone: css.class({ flex: 'none', '&::before': { content: '"· "', color: 'fg-subtle' } }),
@@ -2946,6 +2969,7 @@ export const Timeline = TimelineDef.make({
               .attr('aria-controls', bodyId)
               .on('click', TimelineMessage.ToggledCalls({ callId: group.calls[0]?.callId ?? '' }))
               .children(
+                h.span.class(styles.callsChevron).attr('data-part', 'calls-chevron').attr('aria-hidden', 'true'),
                 h.span.class(glyphs.listChecks).attr('data-part', 'calls-icon').attr('aria-hidden', 'true'),
                 ...(running === undefined
                   ? [h.span.class(styles.callsLabel).children(callsLabel(group.calls))]

@@ -258,7 +258,9 @@ const newPageChipBase = {
   boxShadow: 'raised',
   color: 'fg',
   fontWeight: 'medium',
-  phone: { height: '44px', maxWidth: '160px' },
+  // The row is 358 px on a 390 px phone: the two choosers and their 8 px gap fit, and the project's name is cut only once
+  // the row is really full (the project's chooser gives way before the machine's).
+  phone: { height: '44px', flexShrink: 100 },
 } as const
 
 const styles = {
