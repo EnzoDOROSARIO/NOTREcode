@@ -18,8 +18,8 @@ const scout = (request: ModelRequest) => {
   const seen = JSON.stringify(request.messages)
   const thread = /thread \\"([^\\]+)\\"/u.exec(seen)?.[1] ?? ''
   const entry = /- (\d{4}-\d\d-\d\d-[a-z0-9-]+): /u.exec(seen)?.[1] ?? ''
-  if (seen.includes('plan-0')) return { text: ['done'] }
-  if (seen.includes('verdict-0'))
+  if (seen.includes('"plan-0"')) return { text: ['done'] }
+  if (seen.includes('"verdict-0"'))
     return {
       toolCalls: [
         {
