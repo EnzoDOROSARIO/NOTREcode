@@ -178,7 +178,8 @@ export default definePlugin({
    nobody describes gets the generic row.
 3. **The body** (`ui/note.js`) is a prebuilt ES module whose default export receives the plugin UI API and returns what
    the page draws (`source: { _tag: 'Module', path: 'ui/note.js' }`). The API hands over the namespaces the module draws
-   with, since the module itself bundles no framework (it arrives over `data:`, so it cannot import one):
+   with, since the module itself bundles no framework (it arrives over `data:`, so it cannot import one). It may carry
+   WebAssembly as base64 and compile it: the page's policy allows that, and still refuses `eval`.
 
    - `api.html` (`@effect/ui/html`): `Html.component({ name, model, message, events }).make({ init, update, view })` —
      the component, its Schema model, its message union and its events union.

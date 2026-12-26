@@ -116,7 +116,7 @@ describe('web app route', () => {
       assert.strictEqual(page.headers['cache-control'], 'no-store')
       const csp = page.headers['content-security-policy'] ?? ''
       assert.include(csp, "default-src 'self'")
-      assert.include(csp, "script-src 'self' data:", 'a plugin UI module arrives as a data: module')
+      assert.include(csp, "script-src 'self' data: 'wasm-unsafe-eval';", 'a plugin UI module arrives as a data: module and may carry WebAssembly')
       assert.include(csp, "connect-src 'self'")
       assert.include(csp, "frame-ancestors 'none'")
       assert.strictEqual(page.headers['referrer-policy'], 'no-referrer')
