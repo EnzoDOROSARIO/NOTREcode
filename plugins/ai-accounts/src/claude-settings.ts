@@ -97,9 +97,11 @@ export interface ClaudeProfileOutcome {
   readonly wrote: boolean
   /** Our keys were already in the file and stay there: the caller says how to remove them by hand. */
   readonly leftInPlace: ReadonlyArray<string>
+  /** Nothing reached the file: the caller counts it and says so, instead of reporting the keys as written. */
+  readonly failed: boolean
 }
 
-const nothingDone: ClaudeProfileOutcome = { record: undefined, wrote: false, leftInPlace: [] }
+const nothingDone: ClaudeProfileOutcome = { record: undefined, wrote: false, leftInPlace: [], failed: false }
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
@@ -229,9 +231,9 @@ export class ClaudeProfileSettings {
         yield* writeSettings(target, plan.settings)
       }
 
-      return { record: plan.record, wrote: plan.settings !== undefined, leftInPlace: plan.leftInPlace }
+      return { record: plan.record, wrote: plan.settings !== undefined, leftInPlace: plan.leftInPlace, failed: false }
     }).pipe(
-      Effect.catchCause(() => Effect.succeed(nothingDone)),
+      Effect.catchCause(() => Effect.succeed({ ...nothingDone, failed: true })),
       Effect.withSpan('claude available models'),
     )
 }

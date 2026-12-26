@@ -17,7 +17,7 @@ import { agentExternalCli, agentExternalModels, type ExternalModelCatalog } from
 import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { following } from '@notrecode/kernel/following'
-import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { callerIsPerson, callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -90,9 +90,11 @@ import {
   accountsClearRefusal,
   guardHookOperations,
 } from './panel-contracts.ts'
-import { describeList, providerListAfter, providerListWrite, providerModelsAnswer } from './provider-models.ts'
+import { ProviderLists } from './provider-models.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
-import { ClaudeProfileSettings } from './claude-settings.ts'
+import { type ClaudeAllowRecord, ClaudeProfileSettings } from './claude-settings.ts'
+import { ApprovedChanges, type ChangedSetting, type ChangeStep, type ChangeUndo } from '@notrecode/runtime-contracts/approved-changes'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { carryClaudeTrust } from './claude-trust.ts'
 import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withAllowedModels } from './cli-catalog.ts'
 import { maintainedAliases, maintainedEffortsOf, maintainedModelIds } from './maintained-models.ts'
@@ -165,6 +167,19 @@ import { AiAccountsOptions } from './options.ts'
 export { AiAccountsOptions }
 
 const minute = 60_000
+
+/**
+ * The one setting a provider's list lives in: the `cli` field of this plugin's config, `cli.<kind>.only` under it. Every
+ * account of a provider follows it, so it is written whole and read at every call rather than copied into an account.
+ */
+const providerListKey = 'ai-accounts.cli'
+
+/** A call as a kept change stores it: the operation and its input, as JSON. */
+const step = <Input extends Schema.Codec<unknown, unknown>>(operation: { readonly id: string; readonly input: Input }, input: Input['Type']) =>
+  Effect.map(Effect.orDie(Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input)), (encoded): ChangeStep => ({
+    operationId: operation.id,
+    input: encoded,
+  }))
 
 /**
  * The owner at this machine plans and updates without asking anyone; a remote caller needs the grant its owner issued
@@ -455,19 +470,34 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           }),
         )
 
+      /** What one profile's pass left: the keys it could not give back, and whether that file has to be written again. */
+      interface ProfileSettled {
+        readonly left: ReadonlyArray<string>
+        readonly failed: boolean
+      }
+
+      const nothingSettled: ProfileSettled = { left: [], failed: false }
+      /** A profile whose settings could not be written: it keeps the earlier list, so it has to be written again. */
+      const unsettled: ProfileSettled = { left: [], failed: true }
+
       /**
        * One local Claude profile's `settings.json` carries the models this installation allows, so the CLI's own `/fast`
        * cannot switch the session onto another one, and says `fastMode: false` unless a person allows fast mode there, so
        * no turn pays its price — and a `claude` run beside us with that profile is held to both. What the file held
        * before the first write is recorded in this plugin's store, so taking our settings away gives a person their own
-       * values back — and a profile we never wrote, or one they changed since, is never touched.
+       * values back — and a profile we never wrote, or one they changed since, is never touched. What a pass could not
+       * finish is answered, never swallowed: `left` is what stays, `failed` a profile that has to be written again.
        */
-      const applyProfileSettings = (profileDir: string) =>
-        Effect.flatMap(settingsLockFor(profileDir), lock => lock.withPermit(applyProfileSettingsWithinLock(profileDir)))
+      const applyProfileSettings = (
+        profileDir: string,
+        /** The list to write there; the setting as this generation reads it when nobody names one. */
+        models?: ReadonlyArray<string> | undefined,
+      ): Effect.Effect<ProfileSettled> =>
+        Effect.flatMap(settingsLockFor(profileDir), lock => lock.withPermit(applyProfileSettingsWithinLock(profileDir, models)))
 
-      const applyProfileSettingsWithinLock = (profileDir: string) =>
+      const applyProfileSettingsWithinLock = (profileDir: string, models?: ReadonlyArray<string> | undefined) =>
         Effect.gen(function* () {
-          const { only: models, fastMode } = cliOf('claude')
+          const { only, fastMode } = cliOf('claude')
           const read = yield* Effect.result(store.claudeAllowRecord(profileDir))
           // A read that failed leaves the record alone: with keys to write they are still written, but recording them now
           // could overwrite what the file held before us with our own values.
@@ -477,19 +507,27 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               error: read.failure,
             })
           const record = Result.isSuccess(read) ? read.success : undefined
-          const outcome = yield* ClaudeProfileSettings.write(profileDir, { models, fastMode }, record)
+          const outcome = yield* ClaudeProfileSettings.write(profileDir, { models: models ?? only, fastMode }, record)
           if (outcome.leftInPlace.length > 0)
             yield* Effect.logWarning(
               `a Claude profile keeps the settings this installation never recorded writing (${profileDir}): remove ${outcome.leftInPlace.join(' and ')} from its settings.json by hand to lift them`,
             )
-          if (outcome.record === undefined || record === undefined) return
-          if (ClaudeProfileSettings.recordToStore(outcome.record) === ClaudeProfileSettings.recordToStore(record)) return
+          if (outcome.record === undefined || record === undefined) return { left: outcome.leftInPlace, failed: outcome.failed }
+          if (ClaudeProfileSettings.recordToStore(outcome.record) === ClaudeProfileSettings.recordToStore(record))
+            return { left: outcome.leftInPlace, failed: outcome.failed }
           yield* outcome.record === null ? store.forgetClaudeAllow(profileDir) : store.recordClaudeAllow(profileDir, outcome.record)
+
+          return { left: outcome.leftInPlace, failed: outcome.failed }
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.provideService(Path.Path, path),
+          // A profile we could not write is said out loud and counted: an answer that reads as done while a profile still
+          // carries the earlier list is the one thing a change must never say.
           Effect.catchCause(cause =>
-            Effect.logWarning('the settings were not written into a Claude profile; the next pass retries', { profile: profileDir, cause: String(cause) }),
+            Effect.as(
+              Effect.logWarning('the settings were not written into a Claude profile; the next pass retries', { profile: profileDir, cause: String(cause) }),
+              unsettled,
+            ),
           ),
         )
 
@@ -500,11 +538,20 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const prepareLease = (account: Account, host: string) =>
         account.kind === 'claude' && host === localHost && account.profileDir !== null
           ? carryClaudeTrust(account.profileDir).pipe(
-              Effect.andThen(applyProfileSettings(account.profileDir)),
+              Effect.andThen(Effect.asVoid(applyProfileSettings(account.profileDir))),
               Effect.provideService(FileSystem.FileSystem, fs),
               Effect.provideService(Path.Path, path),
             )
           : Effect.void
+
+      /**
+       * The profile a person just added, adopted or turned on carries these settings from that moment, before its first
+       * turn — an adopted login included, which otherwise waits for the next start.
+       */
+      const writeClaudeProfileOf = (account: Account): Effect.Effect<ProfileSettled> =>
+        account.kind === 'claude' && account.enabled && account.host === localHost && account.profileDir !== null
+          ? applyProfileSettings(account.profileDir)
+          : Effect.succeed(nothingSettled)
 
       /**
        * Every enabled local Claude profile, not only the one a turn is about to use: an account nobody has run yet has no
@@ -522,11 +569,47 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       )
       yield* Effect.forkScoped(applyProfileSettingsToEveryProfile)
 
-      /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
-      const leaseFor = (account: Account, host: string): Effect.Effect<ExternalAccountLease> =>
-        host === localHost
-          ? Effect.map(accounts.ownsProfile(account), ownsHome => ({ account: account.id, environment: accounts.leaseEnvironmentOf(account), ownsHome }))
-          : Effect.succeed({ account: account.id, environment: accounts.leaseEnvironmentOf(account), host })
+      /**
+       * The same pass, awaited by a change of the list so it takes effect on every Claude profile at once — answering the
+       * accounts whose profile keeps keys this installation cannot prove it wrote, which a cleared list does not lift,
+       * and counting the profiles the write did not reach, which the next start retries.
+       */
+      const settleEveryClaudeProfile = (models: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const stored = yield* store.list({ kind: 'claude', host: localHost, enabled: true })
+          const settled = yield* Effect.forEach(
+            stored,
+            entry =>
+              entry.account.profileDir === null
+                ? Effect.succeed({ account: entry.account.id, ...nothingSettled })
+                : Effect.map(applyProfileSettings(entry.account.profileDir, models), outcome => ({ account: entry.account.id, ...outcome })),
+            { concurrency: 2 },
+          )
+          const kept = settled.filter(entry => entry.left.length > 0)
+
+          return {
+            accounts: kept.map(entry => entry.account),
+            keys: [...new Set(kept.flatMap(entry => [...entry.left]))],
+            failed: settled.filter(entry => entry.failed).length,
+          }
+        })
+
+      /**
+       * The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. `model` is
+       * the id the turn runs when it named none and the provider's list decided one (`modelForUnnamed`), carried on the
+       * lease so the runtime passes it to the CLI and records it.
+       */
+      const leaseFor = (account: Account, host: string, model?: string | null | undefined): Effect.Effect<ExternalAccountLease> => {
+        const decided = model === null || model === undefined ? {} : { model }
+        return host === localHost
+          ? Effect.map(accounts.ownsProfile(account), ownsHome => ({
+              account: account.id,
+              environment: accounts.leaseEnvironmentOf(account),
+              ownsHome,
+              ...decided,
+            }))
+          : Effect.succeed({ account: account.id, environment: accounts.leaseEnvironmentOf(account), host, ...decided })
+      }
 
       /** One step of an agent's account set: the accounts tried together, `best` first or by the installation's strategy. */
       interface AccountTier {
@@ -619,6 +702,11 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           else yield* accounts.refreshInBackground({ kind, host })
           const tier = input.tier?.only
           const required = input.requiredAccount
+          // A turn that names no model runs one the list keeps: decided here, where the lease is made, so the id rides it
+          // however this path was entered (a bound turn, a re-lease after a spent account). `strictLease` already refused
+          // when nothing in the list can run, so a refusal here is only ever that one, answered once.
+          const decided = yield* modelForUnnamed({ agent, kind, model: input.model })
+          const runModel = decided._tag === 'chosen' ? decided.model : (input.model ?? null)
           const look = Effect.gen(function* () {
             const views = (yield* accounts.list({ kind, host })).filter(view => tier === undefined || tier.includes(view.account.id))
             const now = yield* Clock.currentTimeMillis
@@ -652,7 +740,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               })
               .pipe(
                 Effect.tap(selection => prepareLease(selection.account, host)),
-                Effect.flatMap(selection => leaseFor(selection.account, host)),
+                Effect.flatMap(selection => leaseFor(selection.account, host, decided._tag === 'chosen' ? decided.model : null)),
                 Effect.map((lease): StrictAnswer => ({ _tag: 'Lease', lease })),
                 Effect.catch(error =>
                   error._tag === 'NoAccountAvailable'
@@ -673,7 +761,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               const checked =
                 again === undefined
                   ? null
-                  : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, ...weighed, model: input.model, vibeAuth: input.vibeAuth })
+                  : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, ...weighed, model: runModel, vibeAuth: input.vibeAuth })
 
               if (checked === null) return noStrictAnswer(verdict.skipped, null, verdict.hint ?? undefined)
               if (checked._tag === 'Held') return noStrictAnswer([{ account: checked.id, reason: checked.reason }], checked.resetAt)
@@ -727,9 +815,22 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               const alternative = kind === 'codex' && resetAt !== null ? yield* healthyAlternative({ agents, list: accounts.list({}), refused: kind }) : null
               return yield* strictRefusal(agent, kind, skipped, resetAt, elsewhere, alternative ?? signInHint)
             })
-          // `cli.<kind>.only` bounds a strict turn exactly as it bounds a plain one: a model the allow-list leaves out takes
-          // no account, however fresh a reading is. Asked here, before any lease, so the routing is the first guard and the
-          // runtime's own model check is the second.
+          // `ai-accounts.cli.<kind>.only` bounds a strict turn exactly as it bounds a plain one: a model it leaves out takes
+          // no account, however fresh a reading is. A turn that names none runs one the list keeps, decided here, before any
+          // lease, so the routing is the first guard and the runtime's own model check is the second.
+          const unnamed = yield* modelForUnnamed({ agent, kind, model: input.model })
+          if (unnamed._tag === 'refused') {
+            const local = yield* store.list({ kind, host: localHost })
+            return yield* refuse(
+              local.length === 0
+                ? [{ account: kind, reason: unnamed.error.message }]
+                : local.map(stored => ({ account: stored.account.id, reason: unnamed.error.message })),
+              null,
+              [],
+              unnamed.error.hint,
+            )
+          }
+
           const { only } = cliOf(kind)
           if (input.model !== null && only.length > 0 && !only.includes(input.model)) {
             const reason = `${input.model} is not one of the models ai-accounts.cli.${kind}.only allows (${only.join(', ')})`
@@ -783,6 +884,40 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       type LeaseInput = typeof agentExternalAccount.input.Type
 
+      /**
+       * A turn that names no model on a provider whose list is set: the list decides, never whatever that CLI would run on
+       * its own. `named` when the turn names a model or no list is set; `chosen` with the id the turn runs otherwise — the
+       * first the list allows that the provider still offers, and the first of the list when nothing was ever read for it;
+       * `refused` only when every id of the list is one the provider no longer offers, so nothing in it can run.
+       *
+       * This is why a turn no longer stops for naming no model: the owner's own Claude list is set, and threads, wakes,
+       * titles and resumed sessions reach this with no model at all. The chosen id rides the lease, so the runtime hands it
+       * to the CLI and records it on the turn — a model nobody can name afterwards is the thing to avoid, not a nameless one.
+       */
+      const modelForUnnamed = (input: { readonly kind: CliKind; readonly agent: string; readonly model: string | null | undefined }) =>
+        Effect.gen(function* () {
+          const { only } = cliOf(input.kind)
+          if (only.length === 0 || (input.model !== null && input.model !== undefined)) return { _tag: 'named' } as const
+          const readings = Object.entries(yield* Ref.get(catalogs)).filter(
+            ([key, entry]) => key.startsWith(`${input.kind}:`) && entry.reading.state === 'discovered' && entry.reading.ids.length > 0,
+          )
+          const offered = [...new Set(readings.flatMap(([, entry]) => entry.reading.ids))]
+          const chosen = ProviderLists.runnable({ list: only, offered })
+          if (chosen !== null) return { _tag: 'chosen', model: chosen } as const
+          const held = yield* store.list({ kind: input.kind })
+
+          return {
+            _tag: 'refused',
+            error: new ExternalAccountUnavailable({
+              agent: input.agent,
+              message: `this installation allows ${ProviderLists.describe(only)} on ${input.kind}, and ${input.kind} offers none of them any more${
+                held.length === 0 ? `; no ${input.kind} account is added either, so the CLI's own login has nothing to run` : ''
+              }`,
+              hint: `Allow a model ${input.kind} still offers with \`notre accounts models allow ${input.kind} --only <id>\`, or allow every model again with \`--every\`.`,
+            }),
+          } as const
+        })
+
       /** The account of `kind` a turn of `agent` runs as, within `tier` when one is named. */
       const leaseOne = (agent: string, kind: CliKind, input: LeaseInput, tier: AccountTier | undefined) =>
         Effect.gen(function* () {
@@ -798,22 +933,38 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               tier,
               vibeAuth: input.vibeAuth,
             })
-          const configured = yield* store.list({ kind, host: localHost })
-          // No local account of that kind: the CLI keeps its own default login, as without this plugin (a remote one
-          // only when the installation opted in, since the turn then runs on that worker).
-          if (tier === undefined && configured.length === 0 && remoteTurns !== true) return { account: null, environment: {} }
           /**
            * A turn that asks for a model only lands on a profile whose recorded catalog lists it: a positive snapshot
            * from an earlier `agents.list { includeModels: true }`, never a read here. A profile nobody has read stays
            * eligible, so an unread account is never silently dropped for a model nobody checked.
            */
           const { extraModels, only } = cliOf(kind)
-          // `cli.<kind>.only` is an allow-list of what this kind may run at all: a model it leaves out lands on no
-          // profile, however fresh a read is, so a turn can never run one the installation did not bless.
-          const outsideAllowList = input.model !== undefined && only.length > 0 && !only.includes(input.model)
-          const unlisted = outsideAllowList
-            ? configured.map(stored => stored.account.id)
-            : input.model === undefined || extraModels.includes(input.model)
+          /**
+           * `ai-accounts.cli.<kind>.only` is an allow-list of what this kind may run at all. A model it leaves out takes no profile
+           * on this machine or on a worker, and it is never handed to the CLI's own login either: the refusal names the
+           * list and the two ways out, so a turn that would run an unblessed model says so before anything starts. A turn
+           * that names no model runs one the list keeps, decided here and carried on the lease.
+           */
+          const unnamed = yield* modelForUnnamed({ agent, kind, model: input.model })
+          if (unnamed._tag === 'refused') return yield* unnamed.error
+          if (input.model !== undefined && only.length > 0 && !only.includes(input.model)) {
+            const held = yield* store.list({ kind })
+            return yield* new ExternalAccountUnavailable({
+              agent,
+              message: `${input.model} is not one of the models ai-accounts.cli.${kind}.only allows (${ProviderLists.describe(only)}): ${
+                held.length === 0 ? `no ${kind} account is added, so the CLI's own login would have run it` : `no ${kind} account may run it`
+              }`,
+              hint: `Allow it again with \`notre accounts models allow ${kind} --allow ${input.model}\`, or run this turn on one of the models the list keeps (${ProviderLists.describe(only)}).`,
+            })
+          }
+          const configured = yield* store.list({ kind, host: localHost })
+          // No local account of that kind: the CLI keeps its own default login, as without this plugin (a remote one
+          // only when the installation opted in, since the turn then runs on that worker). A turn without a model still
+          // runs the one the list keeps, that login included.
+          if (tier === undefined && configured.length === 0 && remoteTurns !== true)
+            return { account: null, environment: {}, ...(unnamed._tag === 'chosen' ? { model: unnamed.model } : {}) }
+          const unlisted =
+            input.model === undefined || extraModels.includes(input.model)
               ? []
               : Object.entries(yield* Ref.get(catalogs))
                   // Only a reading the CLI itself answered can drop a profile: a declared list (`cli.<kind>.models`, or
@@ -846,7 +997,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 }),
               ),
               Effect.tap(selection => prepareLease(selection.account, host)),
-              Effect.flatMap(selection => leaseFor(selection.account, host)),
+              Effect.flatMap(selection => leaseFor(selection.account, host, unnamed._tag === 'chosen' ? unnamed.model : null)),
               Effect.result,
             )
           const local = yield* leaseAt(localHost)
@@ -1171,17 +1322,12 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           return reading
         })
       /**
-       * One provider's allowed models, for the row the Accounts page draws: the list a person set, the ids that
-       * provider's CLI answers (its recorded catalog, or the ids this build keeps when nobody read it), the accounts
-       * that follow it, and where it bites beyond this app. Never starts a CLI.
+       * What a provider's list is read from, and where it bites: the list set now (`null` when nobody set one), the ids
+       * that provider's CLI offers, the aliases among them, and the accounts that follow it. Reads the recorded catalog
+       * only, so it never starts a CLI.
        */
-      const providerModelsOf = (kind: AccountKind) =>
+      const providerListState = (kind: CliKind) =>
         Effect.gen(function* () {
-          if (!isCliKind(kind))
-            return yield* new InvalidAccount({
-              message: 'a provider list covers the subscription CLIs; an API key limits itself',
-              hint: 'Limit an API-key account to named models with `notre accounts update <id> --models …` (accounts.update).',
-            })
           const stored = yield* store.list({ kind })
           const { only, configured, configuredAliases } = cliOf(kind)
           const local = stored.filter(entry => entry.account.host === localHost && entry.account.enabled && entry.account.profileDir !== null)
@@ -1189,53 +1335,145 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const catalog =
             first === undefined
               ? { ids: configured, aliases: configuredAliases }
-              : yield* Effect.map(
-                  profileCatalogOf({ account: first.account, kind, profileDir: first.account.profileDir ?? '', read: false }),
-                  read => ({ ids: read.ids, aliases: read.aliases }),
-                )
-          const list = only.length === 0 ? null : [...only]
-          // A Claude profile that never carried this list is one whose own `claude` still offers every model.
+              : yield* Effect.map(profileCatalogOf({ account: first.account, kind, profileDir: first.account.profileDir ?? '', read: false }), read => ({
+                  ids: read.ids,
+                  aliases: read.aliases,
+                }))
+
+          return { stored, local, list: only.length === 0 ? null : [...only], offered: [...catalog.ids], aliases: catalog.aliases }
+        })
+
+      /**
+       * Whether a profile's record says it carries `list`: the list we wrote into it, or no list at all once it was
+       * cleared. A record that shows neither still leaves a list of ours in that file, so the profile counts as one that
+       * does not carry the list and a person is told rather than promised.
+       */
+      const profileCarriesList = (record: ClaudeAllowRecord | null, list: ReadonlyArray<string> | null) => {
+        const wrote = record?.wrote.availableModels
+        if (list === null) return wrote === undefined
+
+        return wrote !== undefined && JSON.stringify(wrote) === JSON.stringify(list)
+      }
+
+      /**
+       * One provider's allowed models, for the row the Accounts page draws: the list a person set, the ids that
+       * provider's CLI answers (its recorded catalog, or the ids this build keeps when nobody read it), the accounts
+       * that follow it, and how many of them do not carry it yet. Never starts a CLI.
+       */
+      const providerModelsOf = (kind: AccountKind, saved?: { readonly list: ReadonlyArray<string> | null }) =>
+        Effect.gen(function* () {
+          if (!isCliKind(kind))
+            return yield* new InvalidAccount({
+              message: 'a provider list covers the subscription CLIs; an API key limits itself',
+              hint: 'Limit an API-key account to named models with `notre accounts update <id> --models …` (accounts.update).',
+            })
+          const state = yield* providerListState(kind)
+          // A change answers the list it just saved: this generation read the setting before that write, and the next
+          // generation (the one a saved setting applies to) reads the same list from it.
+          const { stored, local, offered, aliases } = state
+          const list = saved === undefined ? state.list : saved.list
+          // A Claude profile carries the list itself, so one that cannot show it is one whose own `claude` still offers
+          // the models the list leaves out — a profile that never took it, and a profile still holding a cleared list.
           const outOfSync =
-            kind !== 'claude' || list === null
+            kind !== 'claude'
               ? 0
               : (yield* Effect.forEach(
                   local,
-                  entry =>
-                    Effect.map(
-                      store.claudeAllowRecord(entry.account.profileDir ?? ''),
-                      record => record === null || JSON.stringify(record.wrote.models) !== JSON.stringify(list),
-                    ),
+                  entry => Effect.map(store.claudeAllowRecord(entry.account.profileDir ?? ''), record => !profileCarriesList(record, list)),
                   { concurrency: 2 },
                 )).filter(missing => missing).length
 
-          return providerModelsAnswer({
+          return ProviderLists.answer({
             kind,
             accounts: stored.map(entry => entry.account.id),
             list,
-            catalog,
+            catalog: { ids: offered, aliases },
             enforcedBy: kind === 'claude' ? 'claude-profile' : 'app',
             outOfSync,
           })
         })
+      /** Where a change an agent asks for is kept; absent on a bare kernel, where a yes covers the call itself. */
+      const kept = Option.getOrUndefined(yield* Effect.serviceOption(ApprovedChanges))
       /**
-       * Writes one provider's list where every account reads it: the plugin's own setting, through the config plugin,
-       * which validates it before anything is stored. `null` takes the setting away, so every model is allowed again.
+       * The `ai-accounts.cli` field as it applies now, read through `config.resolve` so a profile's or a project's value
+       * counts: a write states the whole field, and stating one from the boot config alone would drop them.
+       */
+      const cliFieldNow: Effect.Effect<Schema.Json, never, Kernel> = Effect.gen(function* () {
+        if (!(yield* hasOperation(configResolve.id))) return null
+        const kernel = yield* Kernel
+
+        return yield* kernel.invoke(configResolve, { key: providerListKey }).pipe(
+          Effect.map(resolved => resolved.value),
+          Effect.orElseSucceed(() => null),
+        )
+      })
+      /**
+       * Writes one provider's list where every account reads it: the plugin's own `cli` setting, through the config
+       * plugin, which validates it before anything is stored. Every other provider and every other field of this one is
+       * written back as it stands, and `null` takes this provider's `only` away, so every model is allowed again.
        */
       const writeProviderList = (kind: CliKind, value: ReadonlyArray<string> | null) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const call = providerListWrite(kind, value)
+          const written = ProviderLists.write(yield* cliFieldNow, kind, value)
 
-          return yield* kernel.invokeEncoded(call.operationId, call.input).pipe(
+          return yield* kernel.invokeEncoded(written.step.operationId, written.step.input).pipe(
             Effect.mapError(
               error =>
                 new InvalidAccount({
-                  message: `the ${kind} list could not be saved: ${'message' in error && typeof error.message === 'string' ? error.message : error._tag}`,
-                  hint: `Every setting is written by the config plugin: \`notre plugins enable config\`, or \`notre config set ai-accounts.cli.${kind}.only …\` by hand.`,
+                  message: `the ${kind} list could not be saved: ${
+                    'message' in error && typeof error.message === 'string' && error.message !== '' ? error.message : error._tag
+                  }`,
+                  hint: 'Every setting is written by the config plugin: `notre plugins enable config`, or `notre accounts models allow` once it is on.',
                 }),
             ),
           )
         })
+
+      /**
+       * What one change of a list writes, as the card asks for it: the whole `ai-accounts.cli` field before and after,
+       * the query that says what holds now, and the call that puts the field back. The service writes the value a person
+       * was shown and refuses one that moved in between, so nobody approves one list and gets another.
+       */
+      const listSetting = (kind: CliKind, saved: ReadonlyArray<string> | null) =>
+        Effect.gen(function* () {
+          const before = yield* cliFieldNow
+          const written = ProviderLists.write(before, kind, saved)
+          const read = yield* step(configResolve, { key: providerListKey })
+          const back: ChangeStep =
+            before === null
+              ? { operationId: 'config.unset', input: { key: providerListKey } }
+              : { operationId: 'config.set', input: { key: providerListKey, value: before } }
+          const setting: ChangedSetting = { key: providerListKey, before, after: written.value, read, write: written.step }
+          const undo: ChangeUndo = { steps: [back], read }
+
+          return { setting, undo }
+        })
+
+      /**
+       * What a refused yes says: a field that moved after the person was asked is asked again, and any other refusal of
+       * the service (a yes already used, a day gone) keeps its own words and the next step it names.
+       */
+      const notSaved = (kind: CliKind, error: { readonly message: string; readonly hint: string }) =>
+        error.message.includes('changed after the person was asked')
+          ? new InvalidAccount({
+              message: `the ${kind} list changed since this was asked, ask again`,
+              hint: 'Nothing was written: ask for the change again, and the card shows the list as it stands now.',
+            })
+          : new InvalidAccount({ message: error.message, hint: error.hint })
+
+      /**
+       * What a settled change says when a profile did not take the list: the list is saved, so a person is not promised
+       * a limit that is not there yet.
+       */
+      const unsettledNote = (failed: number | null): string => {
+        if (failed === 0) return ''
+        if (failed === null) return 'The list is saved, but its Claude profiles could not be settled: they keep the earlier list until the next start.'
+
+        return `${failed === 1 ? '1 Claude profile' : `${failed} Claude profiles`} could not be written: ${
+          failed === 1 ? 'it keeps' : 'they keep'
+        } the earlier list until the next start.`
+      }
 
       /** The write one answered change makes, and the provider as it reads afterwards. */
       const applyProviderModels = (change: typeof accountsModelsAllow.input.Type) =>
@@ -1246,24 +1484,44 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               hint: 'Limit an API-key account to named models with `notre accounts update <id> --models …` (accounts.update).',
             })
           const kind = change.kind
-          const { only } = cliOf(kind)
-          const after = providerListAfter({ list: only.length === 0 ? null : only, change })
-          if (after._tag === 'mixed')
-            return yield* new InvalidAccount({
-              message: 'one change either names ids or takes the list away',
-              hint: 'Call it again with `every: true` alone, or with `allow` and `disallow` and no `every`.',
-            })
-          if (after._tag === 'empty')
-            return yield* new InvalidAccount({
-              message: `${kind} would allow no model at all, so every turn would be refused`,
-              hint: 'Allow at least one id, or take the provider’s accounts away instead (`notre accounts disable <id>`).',
-            })
-          yield* writeProviderList(kind, after._tag === 'every' ? null : after.ids)
+          const { list, offered, aliases } = yield* providerListState(kind)
+          const after = ProviderLists.after({ list, offered, aliases, change })
+          const refusal = ProviderLists.refusal({ kind, after })
+          // A change that cannot be applied never reaches a card: an answer would only be met with an error.
+          if (refusal !== null) return yield* new InvalidAccount(refusal)
+          if (after._tag === 'unchanged') {
+            const answer = yield* providerModelsOf(kind)
 
-          return yield* providerModelsOf(kind)
+            return {
+              ...answer,
+              note:
+                after.why === 'every model'
+                  ? `every ${kind} model is already allowed, so nothing changes`
+                  : `the ${kind} list already holds those models, so nothing changes`,
+            }
+          }
+          const saved = after._tag === 'list' ? after.ids : null
+          // What a person said yes to is what is written: the service stores the value the card showed, and refuses a
+          // field that moved since instead of writing under a yes nobody gave for it. A call with no yes behind it (a
+          // person's own change) writes the list as it stands now.
+          const request = yield* kept === undefined ? Effect.succeed(undefined) : kept.covered
+          if (kept === undefined || request === undefined) yield* writeProviderList(kind, saved)
+          else yield* kept.save(request).pipe(Effect.mapError(error => notSaved(kind, error)))
+          // Claude Code keeps its own copy of the list in every profile: a change of the list takes effect on all of them
+          // now, and a profile that keeps keys we cannot prove we wrote is named rather than reported as lifted.
+          const left: { readonly accounts: ReadonlyArray<string>; readonly keys: ReadonlyArray<string>; readonly failed: number | null } =
+            kind === 'claude'
+              ? yield* settleEveryClaudeProfile(saved ?? []).pipe(Effect.orElseSucceed(() => ({ accounts: [], keys: [], failed: null })))
+              : { accounts: [], keys: [], failed: 0 }
+          const note = [ProviderLists.leftInPlaceNote(left.accounts, left.keys), unsettledNote(left.failed)].filter(line => line !== '').join(' ')
+          const leftInPlace = { accounts: [...left.accounts], keys: [...left.keys] }
+          const answer = yield* providerModelsOf(kind, { list: saved })
+
+          return note === '' ? { ...answer, leftInPlace } : { ...answer, leftInPlace, note }
         })
 
-      /** The prefix the model catalog files a CLI's models under, so `models.limits` can name their windows (`gpt-6-luna`
+      /**
+       * The prefix the model catalog files a CLI's models under, so `models.limits` can name their windows (`gpt-6-luna`
        * → `openai/gpt-6-luna`); OpenCode's ids carry their own provider, Copilot's catalog names no single one.
        */
       const catalogPrefix = {
@@ -1639,11 +1897,22 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           run: () => Effect.map(workingNow(store, agents), byAccount => [...byAccount].map(([account, served]) => ({ account, threads: [...served] }))),
         }),
         contribute(accountsAdd).admit({ name: 'spending-person-only', guard: input => spendingIsForAPerson(input.id, input) }),
-        contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
+        contribute(accountsAdd).impl({
+          name: 'sqlite',
+          // A profile a person adds carries this installation's settings from that moment: a `claude` run beside us in it
+          // offers no model the list leaves out, and fast mode is off there too, before its first turn.
+          run: input => accounts.add(input).pipe(Effect.tap(added => writeClaudeProfileOf(added))),
+        }),
         contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),
         contribute(accountsAdopt).impl({
           name: 'sqlite',
-          run: input => Effect.map(accounts.adopt(input), adopted => ({ ...adopted, runtimesEnabled: false })),
+          // An adopted login is a profile a person may run from that moment, so it carries this installation's settings at
+          // once, as a profile `accounts.add` makes does — rather than waiting for the next start.
+          run: input =>
+            accounts.adopt(input).pipe(
+              Effect.tap(adopted => Effect.forEach(adopted.adopted, account => writeClaudeProfileOf(account), { concurrency: 2, discard: true })),
+              Effect.map(adopted => ({ ...adopted, runtimesEnabled: false })),
+            ),
         }),
         contribute(accountsMergeHomes).impl({
           name: 'sqlite',
@@ -1666,7 +1935,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsModels).impl({ name: 'opencode-cli', run: input => models.models(input.account) }),
         ...guardHookContributions(store),
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),
-        contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.enable(input) }),
+        contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.enable(input).pipe(Effect.tap(added => writeClaudeProfileOf(added))) }),
         contribute(accountsDisable).impl({ name: 'sqlite', run: input => accounts.setEnabled(false)(input.account) }),
         contribute(accountsUpdate).admit({ name: 'spending-person-only', guard: input => spendingIsForAPerson(input.account, input) }),
         contribute(accountsUpdate).impl({ name: 'sqlite', run: input => accounts.update(input) }),
@@ -1677,24 +1946,56 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsModelSettingsUpdate).impl({ name: 'catalog', run: input => curation.update(input) }),
         contribute(accountsModelsAllowed).impl({ name: 'allow-list', run: input => providerModelsOf(input.kind) }),
         contribute(accountsModelsAllow).impl({ name: 'allow-list', run: input => applyProviderModels(input) }),
-        // A provider's list changes what every account of it may run, so an agent asks and a person answers; the answer
-        // covers that one call, and the next change is asked again.
+        // A provider's list changes what every account of it may run, so an agent asks and a person answers: the card
+        // names the provider, every model before and after with every id written out, and says it covers every account of
+        // that provider. The answer covers that one request, and the next change is asked again.
         contribute(accountsModelsAllow).admit({
           name: 'a-person-answers',
           guard: change =>
             Effect.gen(function* () {
               const { participant } = yield* CurrentInvocation
-              if (participant.kind === 'human') return Verdict.allow
+              // A person acting for themselves answers their own change; an agent, and an agent acting for a person, is
+              // asked like any other caller (`callerIsPerson`).
+              if (yield* callerIsPerson) return Verdict.allow
               if (!isCliKind(change.kind)) return Verdict.allow
               const kind = change.kind
-              const { only } = cliOf(kind)
-              const after = providerListAfter({ list: only.length === 0 ? null : only, change })
-              const words = after._tag === 'every' ? 'every model, including new ones' : after._tag === 'list' ? describeList(after.ids) : 'nothing'
+              const { stored, list, offered, aliases } = yield* providerListState(kind)
+              const after = ProviderLists.after({ list, offered, aliases, change })
+              const refusal = ProviderLists.refusal({ kind, after })
+              // A change that cannot be applied asks nobody: a yes would be answered with an error.
+              if (refusal !== null) return Verdict.deny(`${refusal.message}. ${refusal.hint}`)
+              // Nothing to write, and nothing to answer: `allow` on a provider nobody limited leaves every model allowed.
+              if (after._tag === 'unchanged') return Verdict.allow
+              const saved = after._tag === 'list' ? after.ids : null
+              const card = {
+                title: `Change the models ${kind} allows`,
+                // One ask per provider: a second change of the same list is another ask against another stamp.
+                target: `provider-models:${kind}`,
+                stamp: ProviderLists.stamp({ kind, list, after }),
+                rows: [
+                  { label: 'Models allowed', now: ProviderLists.full(list, kind), after: ProviderLists.full(saved, kind) },
+                  { label: 'What changes', now: '—', after: ProviderLists.describeChange({ kind, before: list, after, offered, aliases }) },
+                ],
+                notes: [
+                  ...(kind === 'claude' ? ['Each Claude Code profile is rewritten at the same time, so its own picker offers the same models.'] : []),
+                  ...(stored.length === 0 ? [`No ${kind} account exists yet: the list applies to the first one added.`] : []),
+                ],
+              }
+              const reason = `${participant.kind} ${participant.id} asks to change which models ${kind} allows: ${ProviderLists.describeChange({ kind, before: list, after, offered, aliases })}. Applies to every ${kind} account, now and later.`
+              if (kept === undefined) return Verdict.ask(reason, card)
+              const { setting, undo } = yield* listSetting(kind, saved)
 
-              return Verdict.ask(
-                `${participant.kind} ${participant.id} asks to change which models ${kind} allows: ${describeList(only.length === 0 ? null : only)} → ${words}. Applies to every ${kind} account, now and later.`,
-              )
-            }),
+              return Verdict.ask(reason, yield* kept.open({ operationId: accountsModelsAllow.id, input: change, change: card, setting, undo }))
+            }).pipe(
+              // A guard answers a verdict, never an error: an accounts table this call cannot read refuses the change
+              // rather than letting it through unasked.
+              Effect.catchCause(cause =>
+                Effect.as(
+                  Effect.logWarning('the accounts could not be read, so a change of the list was not put to a person', { cause }),
+                  Verdict.deny('the accounts could not be read, so this change was not put to a person: retry when the accounts table is readable.'),
+                ),
+              ),
+            ),
         }),
         contribute(accountsRemove).impl({ name: 'sqlite', run: input => accounts.remove(input) }),
         contribute(accountsMarkRefused).impl({ name: 'sqlite', run: input => accounts.markRefused(input) }),

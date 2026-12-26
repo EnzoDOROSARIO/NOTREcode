@@ -421,7 +421,7 @@ describe('an account-backed CLI model catalog', () => {
   )
 
   it.live(
-    'cli.claude.only is an allow-list: an id it leaves out is not offered, whatever the CLI answered',
+    'ai-accounts.cli.claude.only is an allow-list: an id it leaves out is not offered, whatever the CLI answered',
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* accountsKernel({
@@ -442,7 +442,7 @@ describe('an account-backed CLI model catalog', () => {
           ],
           'the ids the list names, and no alias row whose own id it leaves out',
         )
-        assert.match(catalog.detail, /cli\.claude\.only/, 'the list that left them out is named')
+        assert.match(catalog.detail, /ai-accounts\.cli\.claude\.only/, 'the list that left them out is named')
         // The runtime asks the same list about the model a CLI reports before it adopts it.
         const refused = yield* kernel.invoke(agentExternalModelAllowed, { agent: 'claude-code', account: 'claude-1', model: 'claude-opus-8' })
         assert.isFalse(refused.allowed)

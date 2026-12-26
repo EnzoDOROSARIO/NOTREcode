@@ -20,7 +20,7 @@ const CliOverride = Schema.Struct({
    * The only model ids this CLI's profiles may offer, and the only ones a turn may run: an allow-list, so a model the
    * CLI lists later (an older release kept under "more", a new one) stays off until it is named here. Unset leaves every
    * id the read answers. Also the ids written into a Claude Code profile's `availableModels`, so its own `/fast` cannot
-   * switch a session onto a model outside the list.
+   * switch a session onto a model outside the list. Every account of the kind follows it, the ones added later too.
    */
   only: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /**
@@ -29,6 +29,19 @@ const CliOverride = Schema.Struct({
    * `fastMode: false` is given back and `/fast` works again in those profiles.
    */
   fastMode: Schema.optionalKey(Schema.Boolean),
+})
+
+/**
+ * The `cli` field whole: every kind's override, `only` included. It is one setting (`ai-accounts.cli`) because a
+ * plugin's settings stop one level deep, so a write states the whole field and only the entry it changes differs.
+ */
+const CliOverrides = Schema.Struct({
+  claude: Schema.optionalKey(CliOverride),
+  codex: Schema.optionalKey(CliOverride),
+  opencode: Schema.optionalKey(CliOverride),
+  copilot: Schema.optionalKey(CliOverride),
+  vibe: Schema.optionalKey(CliOverride),
+  antigravity: Schema.optionalKey(CliOverride),
 })
 const Millis = Schema.Int.check(Schema.isGreaterThan(0))
 const isZone = Schema.makeFilter<string>(zone =>
@@ -202,17 +215,9 @@ export const AiAccountsOptions = Schema.Struct({
     description: 'The time zone the days in a sign-in notice are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
   }),
   /** Override a CLI binary (and leading args) per kind. */
-  cli: Schema.optionalKey(
-    Schema.Struct({
-      claude: Schema.optionalKey(CliOverride),
-      codex: Schema.optionalKey(CliOverride),
-      opencode: Schema.optionalKey(CliOverride),
-      copilot: Schema.optionalKey(CliOverride),
-      vibe: Schema.optionalKey(CliOverride),
-      antigravity: Schema.optionalKey(CliOverride),
-    }),
-  ).annotate({
-    description: 'Override a CLI binary (and leading args) per kind; `models` replaces the model ids it offers, `extraModels` adds ids to the ones it lists.',
+  cli: Schema.optionalKey(CliOverrides).annotate({
+    description:
+      'Override a CLI binary (and leading args) per kind; `models` replaces the model ids it offers, `extraModels` adds ids to the ones it lists, `only` is the models that kind may run at all.',
   }),
   vibeAppServer: Schema.optionalKey(CliOverride).annotate({
     description: 'Override the vibe-app-server binary (and leading args) on the account host for status reads.',

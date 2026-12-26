@@ -220,17 +220,62 @@ and says which of its own lines it retracts.
 - [x] Build steps 1–3 of §6 (the query, the mutation, the three gaps), each with its test, and corrected where the real
       save proved the setting wrong: `ai-accounts.only` is one field the config plugin can carry, the card writes out
       every id it adds and takes away, a change that cannot be applied asks nobody, an answer applies to the list the
-      card was written against, and aliases resolve in one place. Proved by unit `4ebcbef550b3ce7a`, system
-      `e80f872e12a7704e` and typecheck `fcb434534e62cf7f` on the line, and by the mail of the lead's ten items. ^pm7k2rta
-- [ ] Make the line pass `preflight`: the asking-guard verdict (`personSettings: ['enabled']` in the entry, or a ruling
-      in `tooling/tree-rules/asking-guard-verdict.ts`), `provider-models.ts` as a namespace class with static methods
-      (the `no-export-bag` and `unused exports` findings), `Record.filter` in `providerListWrite`, and the pinned lists
-      those two operations come into (`command-budget`, `exposure-audiences` @ui and @admin, `person-only`,
-      `setting-kinds`, and the recorded lists the preflight names). Waits: the lead's call on the asking-guard verdict,
-      and a turn of its own. Starts again: the next mail from the lead on this thread. ^pmpr3fts
-- [ ] The provider row and its checkbox list on the Accounts page (steps 4–5), with rendered desktop and phone
-      pictures and the visual council. Waits on steps 1–2, and on the lead reading them. Starts again: the revision that
-      registers the operations. ^pm9x4kde
+      card was written against, and aliases resolve in one place. The setting stayed `ai-accounts.cli` (a live
+      installation holds a Claude list under it), the field is marked a person's setting in the entry, a change an agent
+      asks for is kept by the approved-changes service so a yes writes the value its card showed and a moved one is asked
+      again, and a change that cannot be applied is refused before anyone is asked. Three rules the reading of the diff
+      added: `disallow` refuses an id nobody knows (it would store the catalog as a fixed list) and a list that would not
+      move answers that nothing changes; a turn that names no model runs one the list keeps rather than stopping (below);
+      and the card is put to anyone who is not a person acting for themselves (`callerIsPerson`), so an agent acting for a
+      person answers one too. Proved by unit `c36601b2aafc488c` (31 tests on the line, before the model-less rule was
+      replaced), system `0e00868815a1a669` (23) and typecheck `d36d2874033ee5e3`. ^pm7k2rta
+- [x] A turn that names no model runs one from the list, not nothing. The refusal this plan first wrote would have stopped
+      live work: on this installation only Claude has a list, and of its 22,276 turns in the 7 days to 2026-12-27,
+      11,916 named their model, 10,352 carried the session's, and 8 named none anywhere — seven first turns of a new thread
+      with no model route, one a wake of such a turn — which the refusal would have stopped. So the account plugin decides
+      the model (`ProviderLists.runnable`: the first id the list keeps that the provider still offers, the first of the
+      list when nothing was read for it) and the lease answers it, so the runtime hands it to the CLI and records it on the
+      session marker and the usage rows; a list whose every id the provider stopped offering is still refused. Proved by
+      unit `f96c6d47931b491a` (44: the plain and strict path, the ambient login, a named model left alone, the retired
+      list), and by `ProviderLists.runnable`'s own cases. The ending of `^pm7k2rta`'s model-less sentence is this line:
+      the row now reads `a turn that names no model runs one of these`. ^pm4k9bxt
+- [x] Make the line pass `preflight`: green on `300027c140aff2` (preflight `5a20133ddbd2c1b8`), 25 changed files and
+      426 tests in 81 files, `fmt` included: the six files it named are formatted, so the lander has nothing to repair.
+      Earlier greens on the way: `55196c1a05c5` (preflight `ee2dfb4fd44dae3d`, 424 tests) and `306d9d20` (preflight
+      `b347868035dd32a2`, 420 tests), each before a later correction. What it took: the asking guard is settled by `personSettings: ['enabled', 'cli']` in the entry,
+      `provider-models.ts` is one namespace class over one named write contract, `Record.filter` and the `Object.keys`
+      emptiness checks are the named combinators, the export bag in `src/index.ts` is down to what other packages import,
+      the two operations reach `exposure-audiences` (@ui, @admin) and `command-budget`, the generated table is
+      regenerated, `plans/work/README.md` indexes this plan exactly once, and the type assertions oxlint named are
+      annotations or narrowed values instead. ^pmpr3fts
+- [ ] The test that says an agent cannot write the setting itself: `ai-accounts.cli` is marked `personSettings` in the
+      entry and the guarded store is what enforces it, but no test yet makes an agent's own `config.set`, `config.unset`
+      or `config.import` of it fail; the kernels on this line boot the guarded store, so the test is a call away. Waits:
+      the lead's ten items came before this one was written. Starts again: with the next revision on this line; step 4
+      went first. ^pmgk7n2r
+- [x] The Allowed models row on the Accounts page, over `accounts.models.allowed` and `accounts.models.allow`: under each
+      provider's group, one line with the ids it allows, `N of M models`, that every account of it follows the list (the
+      ones added later too), where the list bites, and the rule a list brings (a turn that names no model runs one of these);
+      Change opens the checklist in place, two modes as radios, every model the CLI offers and the ones it no longer
+      does, what the change applies to beside Save. Replicated from the group head (`panel-list.ts`), the models tab's
+      checkbox row and fold (`panel-models.ts`), the kit's failed-read strip and the design preset's radios. An alias got
+      no box and no count of its own after the council asked; a provider's read runs beside the others, since a `switch`
+      left the later groups reading forever. Pictures at 1280 and 390 on the fleet, before (`35fedfa03cf9`, main) and
+      after, in `.tmp/provider-models/2026-12-27/{before-main,after}`; the rendered words are proved by
+      `provider-models-row.test.ts` and the running page by `provider-models-row.system.test.ts`. The visual council's
+      round is `.tmp/provider-models/2026-12-27/council/round-3` (`node --run council:check`: Claude Opus 8, Codex 8,
+      Mistral Vibe 8, median 8); round 1 scored 6 and its four asks are in the row. The reads ride the list's own
+      subscription (`liveProviderModels`, six `accounts.models.allowed` beside one `accounts.list`): as commands they
+      were work the panel's scenes could not settle, and a `switch` left the later groups reading forever. Proved by unit
+      `230f694a75d4e6f5` (45, the panel's 35 scenes included), unit `862fa9c2355c12c3` (32), system `2b1737e8acb37dd6`,
+      typecheck `dcf35fee5d1936c6` and preflight `9589f5e62b4a598f` (green, 35 files, 446 tests, `fmt` included). After
+      the list took over the model-less turn, and the clause went to lower case: unit `6dfffe1779a4a8cb` (79, the row's
+      10 and the panel's 35 scenes), system `97fba0453d2ee403`, and the pictures retaken. ^pm9x4kde
+- [ ] The add-account line and the refused turn's way out (step 5): the add step shows `Follows Claude's allowed models: …`
+      read-only with Change beside it, and a thread parked on a model the list just dropped gets `Switch this thread` first
+      and `Allow … again` after. Waits: the row landed (`^pm9x4kde`) and the add dialog and model picker are two files of
+      their own; the lead has not asked for it yet. Starts again: one revision on the row's tip, its own render test and
+      pictures. ^pm5ts8qe
 - [ ] Other providers' own files (step 6): a per-kind test of whether that CLI documents an allow-list, or the label
       `Applies inside NOTREcode only` in writing. Waits: read in source only so far for codex, opencode, copilot, vibe, antigravity.
       Starts again: one kind at a time, its docs and a scratch profile. ^pm2w8nqf

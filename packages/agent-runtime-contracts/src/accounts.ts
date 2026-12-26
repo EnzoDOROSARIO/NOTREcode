@@ -47,6 +47,12 @@ export const ExternalAccountLease = Schema.Struct({
    * inherited, and only the person's explicit action writes to it.
    */
   ownsHome: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The model this turn runs, when the turn named none and the account plugin decided one from the list this installation
+   * allows for that provider: the runtime hands it to the CLI and records it on the turn, so no turn ever runs a model
+   * nobody can name afterwards. Absent: the turn named its own model, or no list is set.
+   */
+  model: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type ExternalAccountLease = typeof ExternalAccountLease.Type
 

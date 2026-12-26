@@ -645,7 +645,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * refuses `--model` on a resume (Vibe) keeps running that one; else what this runtime's profile configures. Naming
      * the session's alias keeps the turn's messages, its usage and its next marker on the model that really answered.
      */
-    const runModel = (asked === undefined ? (input.sessionModel ?? deps.model) : Option.getOrUndefined(cli)) ?? null
+    // `let`: a turn that names no model on a provider whose list is set runs one the list keeps, and the lease answers it
+    // (below). The CLI's `--model`, the session marker and the usage rows all read it, so what ran is always nameable.
+    let runModel = (asked === undefined ? (input.sessionModel ?? deps.model) : Option.getOrUndefined(cli)) ?? null
     // Only what the prompt reads: a turn's closures outlive it in a warm session's registration, and a whole thread held
     // there per turn grew the serve by hundreds of MB.
     // The agent's own messages since then are its last turn, tool results whole, and no prompt holds them.
@@ -2597,6 +2599,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         }
         const leased = candidate.success
         refused = undefined
+        // A lease that answers a model decided it from the provider's list, because this turn named none: run it, and let
+        // the marker, the plan check and the usage rows record it.
+        if (runModel === null && leased.model !== undefined && leased.model !== null && leased.model !== '') runModel = leased.model
         // A strict turn runs the account it proved, on the host it proved it on: a lease that moved is a refusal, never a
         // start. This is also where the profile environment is read, so it never had to be journaled.
         if (pinned !== null && (leased.account !== pinned.account || (leased.host ?? 'local') !== pinned.host))

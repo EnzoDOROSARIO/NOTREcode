@@ -67,7 +67,8 @@ describe('the model allow-list written into a Claude profile', () => {
         })
         yield* kernel.invoke(accountsAdd, { id: 'claude-a', kind: 'claude' })
         yield* kernel.invoke(accountsAdd, { id: 'claude-b', kind: 'claude' })
-        yield* kernel.invoke(accountsAdd, { id: 'claude-off', kind: 'claude' })
+        // Added off: `accounts.add` writes an enabled profile at once, and a disabled one is left to the person.
+        yield* kernel.invoke(accountsAdd, { id: 'claude-off', kind: 'claude', enabled: false })
         yield* kernel.invoke(accountsDisable, { account: 'claude-off' })
 
         // No turn and no lease: a server start, which is the same plugins built again over the same database.

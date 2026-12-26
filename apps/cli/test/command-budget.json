@@ -1208,6 +1208,7 @@
     "workstream recap": "the fixture cannot answer from",
     "accounts model-settings": "the fixture cannot answer the accounts.modelSettings operation (not registered in this boot)",
     "accounts recovery": "the fixture cannot answer the accounts.recovery operation (not registered in this boot)",
+    "accounts models allowed": "the fixture cannot answer the accounts.models.allowed operation (not registered in this boot)",
     "accounts thread": "the fixture cannot answer the accounts.thread operation (not registered in this boot)",
     "accounts working": "the fixture cannot answer the accounts.working operation (not registered in this boot)",
     "harness install-plan": "the fixture cannot answer the harness.installPlan operation (not registered in this boot)",

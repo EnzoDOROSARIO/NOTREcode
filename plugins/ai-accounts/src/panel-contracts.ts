@@ -201,6 +201,13 @@ export const ProviderModels = Schema.Struct({
   enforcedBy: Schema.Literals(['claude-profile', 'app']),
   /** Enabled accounts of this provider whose CLI profile does not carry the list yet. */
   outOfSync: Count,
+  /**
+   * Accounts whose CLI profile keeps settings this installation cannot prove it wrote: stopping the list cannot lift
+   * them from here, and a hand has to, so a person is told rather than promised the limit is gone.
+   */
+  leftInPlace: Schema.Struct({ accounts: Schema.Array(AccountId), keys: Schema.Array(Schema.String) }),
+  /** One sentence about what the last change left behind, for the panel to show; `null` when nothing was left. */
+  note: Schema.NullOr(Schema.String),
 })
 export type ProviderModels = typeof ProviderModels.Type
 
@@ -219,15 +226,23 @@ export const accountsModelsAllowed = defineOperation({
   error: AccountsError,
 })
 
-/** The ids one change names, or `every` on its own to take the list away. */
-export const ProviderModelsChange = Schema.Struct({
+/** The whole list one change states, the ids it adds or takes out, or `every` on its own to take the list away. */
+const ProviderModelsChange = Schema.Struct({
   kind: AccountKind.annotate({ description: 'The provider whose list changes: `claude`, `codex`, `opencode`, `copilot`, `vibe` or `antigravity`.' }),
-  allow: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
-    description: 'Model ids to add to this provider’s list, in this order, as that CLI names them.',
+  only: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    description:
+      'The whole list, replacing the one that stands, in this order: what “Only selected” saves. With no list set it states one from nothing. Not with `allow`, `disallow` or `every`.',
   }),
-  disallow: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({ description: 'Model ids to take out of this provider’s list.' }),
+  allow: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    description:
+      'Model ids to add to this provider’s list, in this order, as that CLI names them (an alias such as `opus` becomes the model it names). With no list set every model is already allowed, so it changes nothing.',
+  }),
+  disallow: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    description: 'Model ids to take out of this provider’s list. With no list set it starts from the models that provider’s CLI offers now.',
+  }),
   every: Schema.optionalKey(Schema.Boolean).annotate({
-    description: '`true`: take the list away, so every model this provider offers is allowed again, including the ones it ships later. Not with `allow` or `disallow`.',
+    description:
+      '`true`: take the list away, so every model this provider offers is allowed again, including the ones it ships later. Not with `only`, `allow` or `disallow`.',
   }),
 })
 export const accountsModelsAllow = defineOperation({
@@ -236,7 +251,7 @@ export const accountsModelsAllow = defineOperation({
   idempotent: true,
   exposure: ['admin'],
   description:
-    "Changes which models one provider allows: adds ids, takes ids out, or takes the list away so every model is allowed again, including the ones a provider ships later. Every account of that provider follows the new list, the ones added later too. A change is a person's answer: an agent asks, and nothing is written until that answer, each call; a list that would leave the provider allowing nothing is refused with the way out. Answers the provider as accounts.models.allowed does. Runs only when the user asked.",
+    "Changes which models one provider allows: states the whole list (`only`), adds ids, takes ids out, or takes the list away so every model is allowed again, including the ones a provider ships later. Every account of that provider follows the new list, the ones added later too. A change is a person's answer: an agent asks, and nothing is written until that answer, each call, and the card names every model it adds and takes away; a change that cannot be applied — two intents, a name no model resolves to, a list that would leave the provider allowing nothing — is refused before anyone is asked, with the way out. Answers the provider as accounts.models.allowed does. Runs only when the user asked.",
   input: ProviderModelsChange,
   output: ProviderModels,
   error: AccountsError,

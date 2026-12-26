@@ -470,7 +470,7 @@ const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => {
 /**
  * A reading as this installation offers it. First the installation's own additions (`cli.<kind>.extraModels`) after its
  * ids: an id the reading already lists keeps its own label, each new one is `extra`, and a reading that listed nothing
- * becomes `configured` with them. Then the allow-list (`cli.<kind>.only`), cut last so neither the read nor those
+ * becomes `configured` with them. Then the allow-list (`ai-accounts.cli.<kind>.only`), cut last so neither the read nor those
  * additions can offer an id it leaves out: an older release a CLI keeps under "more", or one it gains later, stays off
  * until someone names it. An alias row survives only while its own id is allowed — the exact ids a person blessed are
  * the rows. An unset (or empty) list leaves the reading whole, and a read that allowed nothing says so in `detail`.
@@ -511,8 +511,8 @@ export const withAllowedModels = ({
     state: ids.length === 0 ? 'unavailable' : added.state,
     detail:
       ids.length === 0
-        ? `${added.detail} None of its ids is one cli.${kind}.only allows (${allowed.join(', ')}).`
-        : `${added.detail} ${added.ids.length - ids.length} id(s) left out by cli.${kind}.only.`,
+        ? `${added.detail} None of its ids is one ai-accounts.cli.${kind}.only allows (${allowed.join(', ')}).`
+        : `${added.detail} ${added.ids.length - ids.length} id(s) left out by ai-accounts.cli.${kind}.only.`,
   }
 }
 

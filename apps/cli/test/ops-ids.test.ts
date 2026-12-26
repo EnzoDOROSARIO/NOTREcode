@@ -28,6 +28,8 @@ accounts.list
 accounts.login
 accounts.modelSettings
 accounts.modelSettings.update
+accounts.models.allow
+accounts.models.allowed
 accounts.move
 accounts.provision.approve
 accounts.provision.list
