@@ -14,7 +14,7 @@ import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText 
 import { staleLine } from '@notrecode/web-plugin/stale-line'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect, Schema, Stream } from 'effect'
-import { triggersDisable, triggersFire, triggersList, triggersWatch, wakeMe } from '../contracts.ts'
+import { triggersDisable, triggersEnable, triggersFire, triggersList, triggersWatch, wakeMe } from '../contracts.ts'
 
 /**
  * The thread's automations, the triggers plugin's slot item of `thread.composer.dock` (DSH's thread automations), under
@@ -25,6 +25,10 @@ import { triggersDisable, triggersFire, triggersList, triggersWatch, wakeMe } fr
  * and reads the list again, as does one armed, fired or cancelled anywhere else (`triggers.watch`) and a connection that
  * is back; the palette's `page.triggers.remind` and `notre wake` arm the same. Nothing armed draws nothing. Folded (owner 2026-12-17: the rows took too much of the stack) it is one line: how many, and the one that
  * fires next; a press unfolds every row with its actions.
+ *
+ * Archiving a thread turns its automations off. They stay listed here: while the thread is archived the line says so,
+ * and once it is restored each has Turn on (`triggers.enable`) and Dismiss, with one button for all of them on the line.
+ * None comes back by itself, because a timer that passed meanwhile would fire at once.
  */
 
 const Reminder = Schema.Struct({
@@ -52,12 +56,22 @@ const reminderOf = (trigger: {
   fires: trigger.fires,
 })
 
+/** Whether the thread is archived, through `threads.get`: the threads plugin stays an optional peer. */
+const ThreadArchived = Schema.Struct({ archivedAt: Schema.NullOr(Schema.Number) })
+
 const After = Schema.Literals(['30m', '2h', '1d'])
+
+const Off = {
+  /** What archiving the thread turned off. */
+  off: Schema.Array(Reminder),
+  /** Still archived: nothing can be turned on yet. */
+  archived: Schema.Boolean,
+}
 
 export const ThreadRemindersMessage = UiSchema.TaggedEnum({
   /** The slot's thread and the tab that draws the item, read from the island's params once it mounts. */
   Started: { threadId: Schema.String, panel: Schema.String },
-  Loaded: { reminders: Schema.Array(Reminder) },
+  Loaded: { reminders: Schema.Array(Reminder), ...Off },
   /** The person's own action (Run now, Cancel, + Remind) is done: the list is read at once. */
   Acted: {},
   /** Run now, Cancel or + Remind was refused. */
@@ -69,6 +83,8 @@ export const ThreadRemindersMessage = UiSchema.TaggedEnum({
   Asked: {},
   Cancelled: { id: Schema.String },
   RanNow: { id: Schema.String },
+  /** Turn on, for one automation archiving turned off, or for all of them. */
+  TurnedOn: { ids: Schema.Array(Schema.String) },
   ToggledRemind: {},
   ToggledOpen: {},
   PickedRemind: { after: After },
@@ -80,6 +96,7 @@ const Model = Schema.Struct({
   /** The tab that draws the item: two tabs on one thread fold apart. */
   panel: Schema.String,
   reminders: Schema.Array(Reminder),
+  ...Off,
   error: Schema.String,
   trouble: Schema.Literals(['none', 'waits', 'reads']),
   /** How often the person's own action asked for a read at once. */
@@ -100,10 +117,31 @@ const nextOf = (reminders: ReadonlyArray<typeof Reminder.Type>) =>
     return soonest.nextAt === null || reminder.nextAt < soonest.nextAt ? reminder : soonest
   }, undefined)
 
+/** What is on and what archiving turned off, without the wakes that fired. */
+const listInput = (threadId: string) => ({ threadId, spentLimit: 0 })
+
 /** One armed, changed, fired or disabled for the thread, here or anywhere else, or the connection is back after a drop. */
-const reminderChanges = (threadId: string) => changeEvents({ watch: [watchOf(triggersWatch, { input: { threadId, enabled: true }, retried: true })] })
+const reminderChanges = (threadId: string) => changeEvents({ watch: [watchOf(triggersWatch, { input: listInput(threadId), retried: true })] })
 
 const troubleOf = (threadId: string) => LiveTrouble.of(`automations ${threadId}`)
+
+const readReminders = (threadId: string) =>
+  KernelClient.use(client =>
+    Effect.gen(function* () {
+      const found = yield* client.invoke(triggersList, listInput(threadId))
+      const off = found.filter(trigger => trigger.offBy === 'archive').map(reminderOf)
+      // Only a thread with something to offer costs the second read.
+      const archived =
+        off.length > 0 &&
+        (yield* client.invokeById('threads.get', { thread: threadId }, { readOnly: true }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(ThreadArchived)),
+          Effect.map(thread => thread.archivedAt !== null),
+          Effect.orElseSucceed(() => false),
+        ))
+
+      return ThreadRemindersMessage.Loaded({ reminders: found.filter(trigger => trigger.enabled).map(reminderOf), off, archived })
+    }),
+  )
 
 /** What is armed for the thread, read again as it changes. A credential that cannot reach the triggers sees none. */
 const remindersRead = (threadId: string) =>
@@ -114,9 +152,7 @@ const remindersRead = (threadId: string) =>
       return LiveRead.follow({
         opensWithWord: true,
         changes: reminderChanges(threadId),
-        read: KernelClient.use(client => client.invoke(triggersList, { threadId, enabled: true })).pipe(
-          Effect.map(found => ThreadRemindersMessage.Loaded({ reminders: found.map(reminderOf) })),
-        ),
+        read: readReminders(threadId),
         trouble,
       })
     }),
@@ -179,6 +215,24 @@ export class CancelReminder extends Command.Service<CancelReminder>()('thread-re
   )
 }
 
+/** Turns on what archiving the thread turned off. */
+export class TurnRemindersOn extends Command.Service<TurnRemindersOn>()('thread-reminders/TurnOn', {
+  args: { ids: Schema.Array(Schema.String) },
+  success: ThreadRemindersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ ids }) =>
+        Effect.forEach(ids, id => client.invoke(triggersEnable, { id }), { discard: true }).pipe(
+          Effect.as(ThreadRemindersMessage.Acted()),
+          Effect.catch(error => Effect.succeed(ThreadRemindersMessage.Failed({ message: `Could not turn it on: ${describeError(error)}` }))),
+        )
+    }),
+  )
+}
+
 /** Arms a wake-up for the thread (`wake.me` on a timer). */
 export class SetReminder extends Command.Service<SetReminder>()('thread-reminders/Set', {
   args: { threadId: Schema.String, after: After },
@@ -199,6 +253,16 @@ export class SetReminder extends Command.Service<SetReminder>()('thread-reminder
 
 const styles = {
   picks: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, paddingInline: 1.5 }),
+  /** What is off and when it ran: side by side, and on a phone under each other, so two buttons do not cut the name away. */
+  offered: css.class({
+    display: 'grid',
+    flex: 1,
+    minWidth: 0,
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 1,
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingBlock: 0.5 },
+  }),
 }
 
 const picks = [
@@ -211,11 +275,13 @@ const Def = Html.component({ name: 'ThreadReminders', model: Model, message: Thr
 
 export const ThreadRemindersNoDeps = Def.make({
   init: $ =>
-    $.set({ threadId: '', panel: '', reminders: [], error: '', trouble: 'none', asked: 0, picking: false, open: false }).run(StartThreadReminders.make()),
+    $.set({ threadId: '', panel: '', reminders: [], off: [], archived: false, error: '', trouble: 'none', asked: 0, picking: false, open: false }).run(
+      StartThreadReminders.make(),
+    ),
   update: {
     Started: ($, { threadId, panel }) =>
       threadId === '' ? $.evolve({ threadId }) : $.evolve({ threadId, panel, open: StripFold.mount('automations', [{ panel, thread: threadId }]) }),
-    Loaded: ($, { reminders }) => $.evolve({ reminders }),
+    Loaded: ($, { reminders, off, archived }) => $.evolve({ reminders, off, archived }),
     Acted: $ => $.evolve({ asked: $.model.asked + 1, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     TroubleChanged: ($, { state }) => $.evolve({ trouble: state }),
@@ -223,6 +289,7 @@ export const ThreadRemindersNoDeps = Def.make({
     Asked: $ => $,
     Cancelled: ($, { id }) => $.run(CancelReminder.make({ id })),
     RanNow: ($, { id }) => $.run(CancelReminder.make({ id, now: true })),
+    TurnedOn: ($, { ids }) => $.run(TurnRemindersOn.make({ ids })),
     ToggledRemind: $ => $.evolve({ picking: !$.model.picking }),
     ToggledOpen: $ => {
       StripFold.press('automations', [{ panel: $.model.panel, thread: $.model.threadId }], !$.model.open)
@@ -236,9 +303,19 @@ export const ThreadRemindersNoDeps = Def.make({
     model.threadId === '' ? false : Subscription.make('trouble', model.threadId, troubles),
   ],
   view: (h, model) => {
-    if (model.reminders.length === 0 && model.error === '') return h.div.attr('data-part', 'reminders').attr('hidden', '')
-    const button = (options: { readonly label: string; readonly message: ThreadRemindersMessage; readonly attrs: Readonly<Record<string, string>> }) =>
-      h.button.attr('type', 'button').class(classes(stackBanner.action, phoneTargets)).attrs(options.attrs).on('click', options.message).children(options.label)
+    if (model.reminders.length === 0 && model.off.length === 0 && model.error === '') return h.div.attr('data-part', 'reminders').attr('hidden', '')
+    const button = (options: {
+      readonly label: string
+      readonly message: ThreadRemindersMessage
+      readonly attrs: Readonly<Record<string, string>>
+      readonly main?: boolean
+    }) =>
+      h.button
+        .attr('type', 'button')
+        .class(options.main === true ? stackBanner.button : classes(stackBanner.action, phoneTargets))
+        .attrs(options.attrs)
+        .on('click', options.message)
+        .children(options.label)
     const reminderRow = (reminder: typeof Reminder.Type) =>
       h.div
         .key(reminder.id)
@@ -263,7 +340,37 @@ export const ThreadRemindersNoDeps = Def.make({
             attrs: { 'data-reminder-action': 'cancel', 'aria-label': `Cancel: ${reminder.title}` },
           }),
         )
+    const offRow = (reminder: typeof Reminder.Type) =>
+      h.div
+        .key(reminder.id)
+        .class(stackBanner.row)
+        .attr('data-reminder-off', reminder.id)
+        .children(
+          h.span.class(iconMasks.clock).attr('aria-hidden', 'true'),
+          h.span
+            .class(styles.offered)
+            .children(
+              h.span.class(classes(stackBanner.title, stackText)).attrs(stackReadable(reminder.title)).children(reminder.title),
+              h.span.class(stackBanner.meta).children(`off · ${reminder.summary}`),
+            ),
+          !model.archived &&
+            button({
+              label: 'Turn on',
+              main: true,
+              message: ThreadRemindersMessage.TurnedOn({ ids: [reminder.id] }),
+              attrs: { 'data-reminder-action': 'on', 'aria-label': `Turn on: ${reminder.title}` },
+            }),
+          !model.archived &&
+            button({
+              label: 'Dismiss',
+              message: ThreadRemindersMessage.Cancelled({ id: reminder.id }),
+              attrs: { 'data-reminder-action': 'dismiss', 'aria-label': `Dismiss: ${reminder.title}` },
+            }),
+        )
     const next = nextOf(model.reminders)
+    const count = `${model.off.length} off`
+    // Open, the rows say what is on, and a phone's line has two buttons to fit: only what the first one turns on is counted.
+    const counted = model.off.length === 0 ? String(model.reminders.length) : model.open ? count : `${model.reminders.length} on · ${count}`
     return h.div
       .class(classes(stackCard, stackBanner.card))
       .attr('data-part', 'reminders')
@@ -287,12 +394,29 @@ export const ThreadRemindersNoDeps = Def.make({
                     h.span.class(stackIcons.chevron).attr('data-part', 'reminders-chevron').attr('data-banner-chevron', '').attr('aria-hidden', 'true'),
                   ),
                 h.span.class(stackRow.word).attr('data-banner-title', '').children('Automations'),
-                h.span.class(stackBanner.count).attr('data-part', 'reminders-count').children(String(model.reminders.length)),
+                (model.reminders.length !== 0 || (model.open && model.off.length !== 0)) &&
+                  h.span.class(stackBanner.count).attr('data-part', 'reminders-count').children(counted),
                 !model.open &&
                   next !== undefined &&
                   h.span.class(classes(stackBanner.title, stackText)).attr('data-part', 'reminders-next').children(next.title),
                 !model.open && next !== undefined && h.span.class(stackBanner.meta).children(next.nextText === null ? next.summary : `next ${next.nextText}`),
+                !model.open &&
+                  model.off.length !== 0 &&
+                  model.reminders.length === 0 &&
+                  h.span
+                    .class(classes(stackBanner.title, stackText))
+                    .attr('data-part', 'reminders-off')
+                    .children(`${count} ${model.archived ? 'while archived' : 'since archived'}`),
               ),
+            model.off.length !== 0 &&
+              !model.archived &&
+              button({
+                // The count beside it says how many: "Turn all on" does not fit an opened line on a phone with a wide font.
+                label: 'Turn on',
+                main: true,
+                message: ThreadRemindersMessage.TurnedOn({ ids: model.off.map(reminder => reminder.id) }),
+                attrs: { 'data-reminders-action': 'all-on', 'aria-label': `Turn on what archiving this thread turned off: ${model.off.length}` },
+              }),
             model.open &&
               button({
                 label: '+ Remind',
@@ -309,7 +433,7 @@ export const ThreadRemindersNoDeps = Def.make({
                 button({ label, message: ThreadRemindersMessage.PickedRemind({ after }), attrs: { 'data-remind-after': after } }),
               ),
             ),
-        model.open && h.div.class(stackBanner.rows).children(...bySoonest(model.reminders).map(reminderRow)),
+        model.open && h.div.class(stackBanner.rows).children(...bySoonest(model.reminders).map(reminderRow), ...model.off.map(offRow)),
         model.trouble !== 'none' &&
           h.div.class(stackBanner.row).children(staleLine(h, { what: 'Automations', state: model.trouble, onRetry: ThreadRemindersMessage.AskedAgain() })),
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
@@ -318,7 +442,7 @@ export const ThreadRemindersNoDeps = Def.make({
 })
 
 export const ThreadReminders = ThreadRemindersNoDeps.pipe(
-  Component.provide([StartThreadReminders.layer, CancelReminder.layer, SetReminder.layer, ReadRemindersAgain.layer], { local: true }),
+  Component.provide([StartThreadReminders.layer, CancelReminder.layer, TurnRemindersOn.layer, SetReminder.layer, ReadRemindersAgain.layer], { local: true }),
 )
 
 export default { component: ThreadReminders, events: IslandEvents } satisfies IslandModule

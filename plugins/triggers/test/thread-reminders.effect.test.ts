@@ -16,6 +16,7 @@ import threadRemindersIsland, {
   ThreadReminders,
   ThreadRemindersMessage,
   ThreadRemindersNoDeps,
+  TurnRemindersOn,
 } from '../src/ui/thread-reminders.ts'
 
 /**
@@ -27,11 +28,12 @@ import threadRemindersIsland, {
 const part = Locator.attr('data-part', 'reminders')
 
 type Scene = Effect.Success<ReturnType<typeof started>>
-type Armed = Parameters<typeof ThreadRemindersMessage.Loaded>[0]
+type Loaded = Parameters<typeof ThreadRemindersMessage.Loaded>[0]
+type Armed = Pick<Loaded, 'reminders'> & Partial<Loaded>
 
 /** The list as the thread's read answers it, after `asked` actions of the person. */
 const answered = (s: Scene, threadId: string, list: Armed, asked = 0) =>
-  s.subscription(Subscription.keyOf('triggers', [threadId, asked]), ThreadRemindersMessage.Loaded(list))
+  s.subscription(Subscription.keyOf('triggers', [threadId, asked]), ThreadRemindersMessage.Loaded({ off: [], archived: false, ...list }))
 
 const started = (threadId: string, panel = 'p1') =>
   Effect.gen(function* () {
@@ -163,6 +165,56 @@ describe('the thread automations dock item', () => {
       s.expect(Locator.attr('role', 'alert')).toHaveText(/The reminder was not set/u)
     }),
   )
+
+  describe('what archiving the thread turned off', () => {
+    const off = (id: string, title: string) => ({ id, title, nextAt: null, nextText: null, summary: 'after 30 minutes', fires: 0 })
+    const line = Locator.attr('data-reminders-action', 'toggle')
+    const allOn = Locator.attr('data-reminders-action', 'all-on')
+
+    it.effect('is offered back once the thread is restored: all at once, one by one, or dismissed', () =>
+      Effect.gen(function* () {
+        const s = yield* started('t1')
+        const both = [off('w1', 'Check the deploy'), off('w2', 'Weekday triage')]
+        answered(s, 't1', { reminders: [], off: both })
+        s.expect(line).toHaveText('Automations2 off since archived')
+        s.expect(allOn).toHaveText('Turn on')
+        s.click(allOn)
+        s.expectHas(TurnRemindersOn.make({ ids: ['w1', 'w2'] })).resolve(
+          TurnRemindersOn,
+          ThreadRemindersMessage.Failed({ message: 'Could not turn it on: the connection dropped' }),
+        )
+        s.expect(Locator.attr('role', 'alert')).toHaveText(/Could not turn it on/u)
+
+        s.click(line)
+        s.expect(line).toHaveText('Automations2 off')
+        s.expect(allOn).toHaveText('Turn on')
+        s.expect(Locator.attr('data-reminder-off', 'w1')).toHaveText('Check the deployoff · after 30 minutesTurn onDismiss')
+        s.click(Locator.attr('aria-label', 'Turn on: Check the deploy'))
+        s.expectHas(TurnRemindersOn.make({ ids: ['w1'] })).resolve(TurnRemindersOn, ThreadRemindersMessage.Acted())
+        answered(s, 't1', { reminders: [{ ...off('w1', 'Check the deploy'), nextAt: 1_800_000, nextText: 'in 30m' }], off: [off('w2', 'Weekday triage')] }, 1)
+        s.expect(line).toHaveText('Automations1 off')
+        s.expect(allOn).toHaveText('Turn on')
+        s.click(line)
+        s.expect(line).toHaveText(/^Automations1 on · 1 off/u)
+        s.click(line)
+        s.click(Locator.attr('aria-label', 'Dismiss: Weekday triage'))
+        s.expectHas(CancelReminder.make({ id: 'w2' })).resolve(CancelReminder, ThreadRemindersMessage.Acted())
+        answered(s, 't1', { reminders: [] }, 2)
+        s.expect(part).toHaveAttribute('hidden')
+      }),
+    )
+
+    it.effect('is only told while the thread is archived, because nothing can be turned on yet', () =>
+      Effect.gen(function* () {
+        const s = yield* started('t1')
+        answered(s, 't1', { reminders: [], off: [off('w1', 'Check the deploy')], archived: true })
+        s.expect(line).toHaveText('Automations1 off while archived')
+        s.expect(allOn).toBeAbsent()
+        s.click(line)
+        s.expect(Locator.attr('data-reminder-off', 'w1')).toHaveText('Check the deployoff · after 30 minutes')
+      }),
+    )
+  })
 
   it.effect('a list whose reads fail for a while keeps its rows under one quiet line, which goes when an answer comes', () =>
     Effect.gen(function* () {

@@ -240,7 +240,7 @@ export const triggersList = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Triggers, newest first: every one that is on or repeats, and the newest one-shots that are off (100 unless `spentLimit` says otherwise). Filter by enabled state or by the thread a wake action targets.',
+    'Triggers, newest first: every one that is on, repeats or was turned off by archiving its thread, and the newest other one-shots that are off (100 unless `spentLimit` says otherwise). Filter by enabled state or by the thread a wake action targets.',
   input: Schema.Struct({
     enabled: Schema.optionalKey(Schema.Boolean),
     threadId: Schema.optionalKey(Schema.String),

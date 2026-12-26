@@ -12,7 +12,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { runsGet, runsKinds, runsList } from '@notrecode/runs/contracts'
-import { threadsArchive, threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { type MovedThread, threadsArchive, threadsArchiveHolds, threadsGet, ThreadsStorageFailure, threadsUnarchive } from '@notrecode/threads/contracts'
 import {
   type Leftover,
   leftoverFailure,
@@ -686,10 +686,29 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       /** Archiving a thread turns its wakes off: left on, each would fire once into a thread that takes no message. */
       const wakesOffWithThread = (threadId: string) =>
         Effect.gen(function* () {
-          if ((yield* store.archiveWakes(threadId)) === 0) return
-          yield* rewatch
-          yield* notify
-        }).pipe(Effect.catchCause(cause => Effect.logWarning(`the wakes of archived thread ${threadId} could not be turned off`, cause)))
+          const off = yield* store.archiveWakes(threadId)
+          if (off > 0) {
+            yield* rewatch
+            yield* notify
+          }
+
+          return off
+        }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`the wakes of archived thread ${threadId} could not be turned off`, cause), 0)))
+
+      /** Restoring a thread turns nothing on: its lists are read again, and offer the wakes back. */
+      const offerWakesBack = (threadId: string) =>
+        Effect.gen(function* () {
+          const off = yield* store.offerWakes(threadId)
+          if (off > 0) yield* notify
+
+          return off
+        }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`the wakes of restored thread ${threadId} could not be offered back`, cause), 0)))
+
+      /** The archived or restored thread, saying what became of its wakes; as it was when it had none. */
+      const alsoWakes = (thread: MovedThread, count: number, became: string): MovedThread =>
+        count === 0
+          ? thread
+          : { ...thread, also: [...(thread.also ?? []), { by: 'triggers', text: `${count === 1 ? '1 automation' : `${count} automations`} ${became}` }] }
 
       // ── Sources that live in this plugin's process state ─────────────────────────────────────────────
       const operationEventsFor = (operation: string, outcome: string) =>
@@ -1152,7 +1171,11 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           // Before the answer, not observed after it: a wake armed once the thread reads as archived is not one of these.
           contribute(threadsArchive).finalize({
             name: 'wakes-off',
-            map: thread => Effect.as(wakesOffWithThread(thread.id), thread),
+            map: thread => Effect.map(wakesOffWithThread(thread.id), count => alsoWakes(thread, count, 'turned off')),
+          }),
+          contribute(threadsUnarchive).finalize({
+            name: 'wakes-offered',
+            map: thread => Effect.map(offerWakesBack(thread.id), count => alsoWakes(thread, count, 'still off')),
           }),
           contribute(threadsArchiveHolds).finalize({
             name: 'armed-wake',

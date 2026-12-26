@@ -266,8 +266,8 @@ const creatorGroups = (
     }))
 }
 
-/** The toast an archive shows: one line, the thread's own title, and Undo is the toast's action. */
-const archiveToast = (title: string): string => `Archived “${title}”`
+/** The toast an archive shows: the thread's own title, then what else archiving it changed. Undo is the toast's action. */
+const archiveToast = (title: string, also: ReadonlyArray<string> = []): string => [`Archived “${title}”`, ...also].join(' · ')
 
 /** What a typed rename sends: the trimmed title, or `null` when the field is blank and the rename cancels. */
 const renameTitle = (title: string): string | null => {

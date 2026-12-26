@@ -75,15 +75,21 @@ export const threadRemindersItem = {
   source: { _tag: 'Island', module: '@notrecode/triggers/ui/thread-reminders' },
 } satisfies UiContribution
 
-/** What the automations say while they are folded into the thread's one line: how many are armed. */
+/**
+ * What the automations say while they are folded into the thread's one line: how many are armed, or, with none armed, how
+ * many archiving the thread turned off, so a restored thread shows there is something to turn on again.
+ */
 export const threadAutomationsBand = {
   _tag: 'ThreadBand',
   plugin: 'triggers',
   id: 'automations',
   title: 'Automations',
   rank: 200,
-  query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true }, watch: 'triggers.watch' },
-  counts: [{ text: ['{count|plural:automation|automations}'] }],
+  query: { operation: 'triggers.list', input: { threadId: '{threadId}', spentLimit: 0 }, watch: 'triggers.watch' },
+  counts: [
+    { where: { field: 'enabled', equals: true }, text: ['{count|plural:automation|automations}'] },
+    { where: { field: 'offBy', equals: 'archive' }, text: ['{count|plural:automation|automations} off'] },
+  ],
 } satisfies UiContribution
 
 /**

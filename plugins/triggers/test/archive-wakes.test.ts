@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { threadsArchive, threadsArchiveHolds, threadsCreate, threadsUnarchive } from '@notrecode/threads/contracts'
-import { Effect, Ref } from 'effect'
-import { triggersCreate, triggersDisable, triggersEnable, triggersGet } from '../src/index.ts'
+import { Effect, Queue, Ref, Stream } from 'effect'
+import { triggersCreate, triggersDisable, triggersEnable, triggersGet, triggersList, triggersWatch } from '../src/index.ts'
+import { TestClock } from 'effect/testing'
 import { as, boot, type Recorded, scratch } from './harness.ts'
 
 /** Archiving a thread left its wakes armed: each fired once into a thread that takes no message, and was then gone. */
@@ -42,6 +43,22 @@ describe('archiving a thread', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('says so in the answer of the archive and of the restore, and says nothing for a thread without wakes', () =>
+    Effect.gen(function* () {
+      const { kernel, thread, other, arm } = yield* setup
+      yield* arm('look again', thread.id)
+      yield* arm('look at the errors', thread.id)
+
+      const archived = yield* as(kernel.invoke(threadsArchive, { thread: thread.id }))
+      assert.deepStrictEqual(archived.also, [{ by: 'triggers', text: '2 automations turned off' }])
+      const restored = yield* as(kernel.invoke(threadsUnarchive, { thread: thread.id }))
+      assert.deepStrictEqual(restored.also, [{ by: 'triggers', text: '2 automations still off' }])
+
+      const quiet = yield* as(kernel.invoke(threadsArchive, { thread: other.id }))
+      assert.notProperty(quiet, 'also')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('keeps them off until the thread is restored and somebody turns them on', () =>
     Effect.gen(function* () {
       const { kernel, thread, arm, state } = yield* setup
@@ -57,6 +74,37 @@ describe('archiving a thread', () => {
 
       yield* as(kernel.invoke(triggersEnable, { id: armed.id }))
       assert.deepStrictEqual(yield* state(armed.id), { enabled: true, offBy: null })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('lists them for the thread however many wakes fired since, and says when a restore offers them back', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* setup
+      const once = yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'look once',
+          source: { type: 'timer', config: { after: '1 hour' } },
+          action: { _tag: 'Wake', threadId: thread.id },
+        }),
+      )
+      const filter = { threadId: thread.id, spentLimit: 0 }
+      yield* as(kernel.invoke(threadsArchive, { thread: thread.id }))
+      const listed = yield* as(kernel.invoke(triggersList, filter))
+      assert.deepStrictEqual(
+        listed.map(trigger => [trigger.id, trigger.offBy]),
+        [[once.id, 'archive']],
+      )
+
+      const told = yield* Queue.unbounded<number>()
+      yield* kernel.stream(triggersWatch, filter).pipe(
+        Stream.runForEach(({ count }) => Queue.offer(told, count)),
+        Effect.forkScoped,
+      )
+      assert.strictEqual(yield* Queue.take(told), 1)
+      // The mark's row changes by its time, and the test clock stands still.
+      yield* TestClock.adjust('1 second')
+      yield* as(kernel.invoke(threadsUnarchive, { thread: thread.id }))
+      assert.strictEqual(yield* Queue.take(told), 1)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

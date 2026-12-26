@@ -534,14 +534,27 @@ export const threadsSetProject = defineOperation({
   error: Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure, ThreadProjectUnavailable]),
 })
 
+/**
+ * A thread as archiving or restoring it left it, with what else that changed: every plugin whose own things follow the
+ * thread (its wakes) appends one line with a `finalize`. The page's toast, the CLI and an agent read the same lines.
+ */
+const MovedThread = Schema.Struct({
+  ...Thread.fields,
+  /** Absent when nothing but the thread changed. */
+  also: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ by: Schema.String.check(Schema.isMaxLength(100)), text: Schema.String.check(Schema.isMaxLength(200)) })),
+  ),
+})
+export type MovedThread = typeof MovedThread.Type
+
 export const threadsArchive = defineOperation({
   id: 'threads.archive',
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Archive a thread: hidden from lists, read-only, nothing deleted. Its side chats are archived with it. Runs only when the user asked; `threads.unarchive` reverses it.',
+    'Archive a thread: hidden from lists, read-only, nothing deleted. Its side chats are archived with it. `also` names what else it changed (automations turned off). Runs only when the user asked; `threads.unarchive` reverses it.',
   input: ThreadId,
-  output: Thread,
+  output: MovedThread,
   error: ReadError,
 })
 
@@ -549,9 +562,10 @@ export const threadsUnarchive = defineOperation({
   id: 'threads.unarchive',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Restore an archived thread, with the side chats archived together with it. Runs only when the user asked.',
+  description:
+    'Restore an archived thread, with the side chats archived together with it. `also` names what stayed off since it was archived (automations). Runs only when the user asked.',
   input: ThreadId,
-  output: Thread,
+  output: MovedThread,
   error: ReadError,
 })
 

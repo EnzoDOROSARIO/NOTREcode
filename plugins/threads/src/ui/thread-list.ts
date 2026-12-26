@@ -516,7 +516,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The page registry changed: a plugin's row badge arrived or left. */
   RegistryChanged: { version: Schema.Number },
   ArchiveThread: { threadId: Schema.String },
-  Archived: { threadId: Schema.String },
+  /** `also`: what else archiving it changed, in the words of the plugins that changed it. */
+  Archived: { threadId: Schema.String, also: Schema.Array(Schema.String) },
   /** Restore, from an archived row's menu: the same `threads.unarchive` the toast's Undo runs. */
   RestoreThread: { threadId: Schema.String },
   Unarchived: { threadId: Schema.String },
@@ -1539,7 +1540,7 @@ export class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list
           write: client.invoke(threadsArchive, { thread: threadId }),
           at: thread => thread.updatedAt,
         }).pipe(
-          Effect.map(thread => ThreadListMessage.Archived({ threadId: thread.id })),
+          Effect.map(thread => ThreadListMessage.Archived({ threadId: thread.id, also: (thread.also ?? []).map(({ text }) => text) })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -4161,12 +4162,12 @@ const makeThreadList = (compact: boolean) =>
             })
           : $.evolve({ error }),
       ArchiveThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ArchiveThread.make({ threadId })),
-      Archived: ($, { threadId }) => {
+      Archived: ($, { threadId, also }) => {
         const title =
           [...$.model.threads, ...Object.values($.model.childPages).flatMap(page => page.threads)].find(thread => thread.id === threadId)?.title ?? threadId
         // The page's own toast, wherever the page is (`shell-toast.ts`), with the Undo it declares: the page runs
         // `page.thread.unarchive`, so it still works with the list unmounted (a phone's drawer put away).
-        toasts.show({ message: ThreadRow.archiveToast(title), action: { label: 'Undo', command: 'thread.unarchive', input: { threadId } } })
+        toasts.show({ message: ThreadRow.archiveToast(title, also), action: { label: 'Undo', command: 'thread.unarchive', input: { threadId } } })
         return $.evolve({
           feed: ThreadFeed.archivedHere($.model.feed, [threadId]),
           threads: $.model.threads.filter(thread => thread.id !== threadId),

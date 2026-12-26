@@ -30262,7 +30262,8 @@
                   "parentThreadId": "thr-nightly",
                   "title": "Why does the sweep wake the same thread twice?",
                   "created": false,
-                  "parentSeq": 12
+                  "parentSeq": 12,
+                  "createdAt": 1764000000000
                 },
                 "messages": [],
                 "leftOut": false
@@ -30346,7 +30347,8 @@
                   "parentThreadId": "thr-nightly",
                   "title": "Why does the sweep wake the same thread twice?",
                   "created": false,
-                  "parentSeq": 12
+                  "parentSeq": 12,
+                  "createdAt": 1764000000000
                 },
                 "messages": [
                   {
@@ -34106,10 +34108,12 @@
                 "elsewhere": [],
                 "attention": 0,
                 "settleAfter": 86400000,
+                "waitingAfter": 120000,
                 "sections": {
                   "needs-you": 0,
                   "pinned": 0,
                   "active": 0,
+                  "waiting": 0,
                   "failed": 0,
                   "idle": 0,
                   "done": 0
@@ -34403,10 +34407,12 @@
                 "elsewhere": [],
                 "attention": 1,
                 "settleAfter": 86400000,
+                "waitingAfter": 120000,
                 "sections": {
                   "needs-you": 1,
                   "pinned": 0,
                   "active": 1,
+                  "waiting": 0,
                   "failed": 0,
                   "idle": 3,
                   "done": 0
@@ -34699,10 +34705,12 @@
                 "elsewhere": [],
                 "attention": 1,
                 "settleAfter": 86400000,
+                "waitingAfter": 120000,
                 "sections": {
                   "needs-you": 1,
                   "pinned": 0,
                   "active": 1,
+                  "waiting": 0,
                   "failed": 0,
                   "idle": 3,
                   "done": 0
@@ -36194,7 +36202,8 @@
                   "lastFiredAt": 4000000000000,
                   "title": "nightly sweep",
                   "nextAt": null,
-                  "nextText": null
+                  "nextText": null,
+                  "problem": null
                 },
                 {
                   "id": "trg-pr",
@@ -36226,7 +36235,8 @@
                   "lastFiredAt": null,
                   "title": "pr review",
                   "nextAt": null,
-                  "nextText": null
+                  "nextText": null,
+                  "problem": null
                 }
               ]
             }
@@ -36287,7 +36297,8 @@
                   "lastFiredAt": null,
                   "title": "Check the deploy",
                   "nextAt": 1764001800000,
-                  "nextText": "in 30m"
+                  "nextText": "in 30m",
+                  "problem": null
                 },
                 {
                   "id": "trg-hourly",
@@ -36319,7 +36330,8 @@
                   "lastFiredAt": 4000000000000,
                   "title": "Hourly check",
                   "nextAt": 4000003600000,
-                  "nextText": "in 1h"
+                  "nextText": "in 1h",
+                  "problem": null
                 }
               ]
             }
@@ -36384,7 +36396,8 @@
                   "lastFiredAt": null,
                   "title": "Check the deploy",
                   "nextAt": 1764001800000,
-                  "nextText": "in 30m"
+                  "nextText": "in 30m",
+                  "problem": null
                 },
                 {
                   "id": "trg-hourly",
@@ -36416,9 +36429,222 @@
                   "lastFiredAt": 4000000000000,
                   "title": "Hourly check",
                   "nextAt": 4000003600000,
-                  "nextText": "in 1h"
+                  "nextText": "in 1h",
+                  "problem": null
                 }
               ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "triggers-reminders-restored",
+        "label": "A restored thread offers back the automations that archiving turned off",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "triggers.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "trg-remind",
+                  "name": "wake thr on timer 30m",
+                  "source": {
+                    "type": "timer",
+                    "config": {}
+                  },
+                  "where": [],
+                  "action": {
+                    "_tag": "Wake",
+                    "threadId": "t1",
+                    "message": "Check the deploy"
+                  },
+                  "dedupKey": null,
+                  "rateLimit": {
+                    "max": 30,
+                    "perSeconds": 3600
+                  },
+                  "onMissed": "latest",
+                  "once": false,
+                  "enabled": false,
+                  "origin": "api",
+                  "file": null,
+                  "createdBy": "local",
+                  "createdAt": 1764000000000,
+                  "updatedAt": 1764000000000,
+                  "summary": "after 30 minutes",
+                  "fires": 0,
+                  "lastFiredAt": null,
+                  "title": "Check the deploy",
+                  "nextAt": null,
+                  "nextText": null,
+                  "problem": null,
+                  "offBy": "archive"
+                },
+                {
+                  "id": "trg-hourly",
+                  "name": "Hourly check",
+                  "source": {
+                    "type": "timer",
+                    "config": {}
+                  },
+                  "where": [],
+                  "action": {
+                    "_tag": "Wake",
+                    "threadId": "t1"
+                  },
+                  "dedupKey": null,
+                  "rateLimit": {
+                    "max": 30,
+                    "perSeconds": 3600
+                  },
+                  "onMissed": "latest",
+                  "once": false,
+                  "enabled": false,
+                  "origin": "api",
+                  "file": null,
+                  "createdBy": "local",
+                  "createdAt": 1764000000000,
+                  "updatedAt": 1764000000000,
+                  "summary": "every 60 minutes",
+                  "fires": 3,
+                  "lastFiredAt": 4000000000000,
+                  "title": "Hourly check",
+                  "nextAt": null,
+                  "nextText": null,
+                  "problem": null,
+                  "offBy": "archive"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "threads.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "t1",
+                "title": "Fix the settings form validation",
+                "project": "/Users/me/dev/notrecode",
+                "createdBy": {
+                  "id": "local",
+                  "kind": "human",
+                  "installation": null
+                },
+                "createdAt": 1764000000000,
+                "updatedAt": 1764000000000,
+                "archivedAt": null,
+                "forkedFrom": null,
+                "importedFrom": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "triggers-reminders-restored-phone",
+        "label": "A restored thread offers its automations back on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "triggers.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "trg-remind",
+                  "name": "wake thr on timer 30m",
+                  "source": {
+                    "type": "timer",
+                    "config": {}
+                  },
+                  "where": [],
+                  "action": {
+                    "_tag": "Wake",
+                    "threadId": "t1",
+                    "message": "Check the deploy"
+                  },
+                  "dedupKey": null,
+                  "rateLimit": {
+                    "max": 30,
+                    "perSeconds": 3600
+                  },
+                  "onMissed": "latest",
+                  "once": false,
+                  "enabled": false,
+                  "origin": "api",
+                  "file": null,
+                  "createdBy": "local",
+                  "createdAt": 1764000000000,
+                  "updatedAt": 1764000000000,
+                  "summary": "after 30 minutes",
+                  "fires": 0,
+                  "lastFiredAt": null,
+                  "title": "Check the deploy",
+                  "nextAt": null,
+                  "nextText": null,
+                  "problem": null,
+                  "offBy": "archive"
+                },
+                {
+                  "id": "trg-hourly",
+                  "name": "Hourly check",
+                  "source": {
+                    "type": "timer",
+                    "config": {}
+                  },
+                  "where": [],
+                  "action": {
+                    "_tag": "Wake",
+                    "threadId": "t1"
+                  },
+                  "dedupKey": null,
+                  "rateLimit": {
+                    "max": 30,
+                    "perSeconds": 3600
+                  },
+                  "onMissed": "latest",
+                  "once": false,
+                  "enabled": false,
+                  "origin": "api",
+                  "file": null,
+                  "createdBy": "local",
+                  "createdAt": 1764000000000,
+                  "updatedAt": 1764000000000,
+                  "summary": "every 60 minutes",
+                  "fires": 3,
+                  "lastFiredAt": 4000000000000,
+                  "title": "Hourly check",
+                  "nextAt": null,
+                  "nextText": null,
+                  "problem": null,
+                  "offBy": "archive"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "threads.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "t1",
+                "title": "Fix the settings form validation",
+                "project": "/Users/me/dev/notrecode",
+                "createdBy": {
+                  "id": "local",
+                  "kind": "human",
+                  "installation": null
+                },
+                "createdAt": 1764000000000,
+                "updatedAt": 1764000000000,
+                "archivedAt": null,
+                "forkedFrom": null,
+                "importedFrom": null
+              }
             }
           }
         ]
@@ -36463,7 +36689,8 @@
                 "lastFiredAt": 4000000000000,
                 "title": "nightly sweep",
                 "nextAt": null,
-                "nextText": null
+                "nextText": null,
+                "problem": null
               }
             }
           }
@@ -37129,7 +37356,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@notrecode/web-plugin/stack-card'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/text-shimmer"],
+                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/row-fold", "@notrecode/web-plugin/text-shimmer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -40392,7 +40619,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@notrecode/web-plugin/stack-card'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/text-shimmer"],
+                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/row-fold", "@notrecode/web-plugin/text-shimmer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -43632,7 +43859,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@notrecode/web-plugin/stack-card'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/text-shimmer"],
+                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/row-fold", "@notrecode/web-plugin/text-shimmer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -48072,7 +48299,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@notrecode/web-plugin/stack-card'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/text-shimmer"],
+                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/row-fold", "@notrecode/web-plugin/text-shimmer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -62839,18 +63066,33 @@
             "reply": {
               "ok": true,
               "output": {
-                "address": null,
-                "hostname": "127.0.0.1",
-                "port": 0,
-                "build": "abc",
-                "builtAt": null,
-                "startedAt": 1766000000000,
-                "uptimeMs": 60000,
+                "profile": "server",
+                "home": "/home/dev/.notrecode",
                 "project": "/home/dev/storefront",
-                "plugins": [],
-                "operations": [],
-                "operationDetails": [],
-                "safeMode": false
+                "participant": {
+                  "id": "local",
+                  "kind": "human"
+                },
+                "sqlite": "/home/dev/.notrecode/notrecode.sqlite",
+                "plugins": {
+                  "load": "watch",
+                  "sources": [],
+                  "builtin": ["workspace", "workstream-github"]
+                },
+                "approvals": "ask",
+                "trust": null,
+                "bootMillis": 420,
+                "server": {
+                  "url": "http://127.0.0.1:7340",
+                  "wsUrl": "ws://127.0.0.1:7340"
+                },
+                "uptime": {
+                  "since": 1765999940000,
+                  "restarts": 0,
+                  "reloads": 0
+                },
+                "pendingRestart": [],
+                "hot": null
               }
             }
           },
@@ -62879,18 +63121,33 @@
             "reply": {
               "ok": true,
               "output": {
-                "address": null,
-                "hostname": "127.0.0.1",
-                "port": 0,
-                "build": "abc",
-                "builtAt": null,
-                "startedAt": 1766000000000,
-                "uptimeMs": 60000,
+                "profile": "server",
+                "home": "/home/dev/.notrecode",
                 "project": "/home/dev/storefront",
-                "plugins": [],
-                "operations": [],
-                "operationDetails": [],
-                "safeMode": false
+                "participant": {
+                  "id": "local",
+                  "kind": "human"
+                },
+                "sqlite": "/home/dev/.notrecode/notrecode.sqlite",
+                "plugins": {
+                  "load": "watch",
+                  "sources": [],
+                  "builtin": ["workspace", "workstream-github"]
+                },
+                "approvals": "ask",
+                "trust": null,
+                "bootMillis": 420,
+                "server": {
+                  "url": "http://127.0.0.1:7340",
+                  "wsUrl": "ws://127.0.0.1:7340"
+                },
+                "uptime": {
+                  "since": 1765999940000,
+                  "restarts": 0,
+                  "reloads": 0
+                },
+                "pendingRestart": [],
+                "hot": null
               }
             }
           }
@@ -62907,18 +63164,33 @@
             "reply": {
               "ok": true,
               "output": {
-                "address": null,
-                "hostname": "127.0.0.1",
-                "port": 0,
-                "build": "abc",
-                "builtAt": null,
-                "startedAt": 1766000000000,
-                "uptimeMs": 60000,
+                "profile": "server",
+                "home": "/home/dev/.notrecode",
                 "project": "/home/dev/storefront",
-                "plugins": [],
-                "operations": [],
-                "operationDetails": [],
-                "safeMode": false
+                "participant": {
+                  "id": "local",
+                  "kind": "human"
+                },
+                "sqlite": "/home/dev/.notrecode/notrecode.sqlite",
+                "plugins": {
+                  "load": "watch",
+                  "sources": [],
+                  "builtin": ["workspace", "workstream-github"]
+                },
+                "approvals": "ask",
+                "trust": null,
+                "bootMillis": 420,
+                "server": {
+                  "url": "http://127.0.0.1:7340",
+                  "wsUrl": "ws://127.0.0.1:7340"
+                },
+                "uptime": {
+                  "since": 1765999940000,
+                  "restarts": 0,
+                  "reloads": 0
+                },
+                "pendingRestart": [],
+                "hot": null
               }
             }
           },
@@ -62942,18 +63214,33 @@
             "reply": {
               "ok": true,
               "output": {
-                "address": null,
-                "hostname": "127.0.0.1",
-                "port": 0,
-                "build": "abc",
-                "builtAt": null,
-                "startedAt": 1766000000000,
-                "uptimeMs": 60000,
+                "profile": "server",
+                "home": "/home/dev/.notrecode",
                 "project": "/home/dev/storefront",
-                "plugins": [],
-                "operations": [],
-                "operationDetails": [],
-                "safeMode": false
+                "participant": {
+                  "id": "local",
+                  "kind": "human"
+                },
+                "sqlite": "/home/dev/.notrecode/notrecode.sqlite",
+                "plugins": {
+                  "load": "watch",
+                  "sources": [],
+                  "builtin": ["workspace", "workstream-github"]
+                },
+                "approvals": "ask",
+                "trust": null,
+                "bootMillis": 420,
+                "server": {
+                  "url": "http://127.0.0.1:7340",
+                  "wsUrl": "ws://127.0.0.1:7340"
+                },
+                "uptime": {
+                  "since": 1765999940000,
+                  "restarts": 0,
+                  "reloads": 0
+                },
+                "pendingRestart": [],
+                "hot": null
               }
             }
           },
@@ -63038,18 +63325,33 @@
             "reply": {
               "ok": true,
               "output": {
-                "address": null,
-                "hostname": "127.0.0.1",
-                "port": 0,
-                "build": "abc",
-                "builtAt": null,
-                "startedAt": 1766000000000,
-                "uptimeMs": 60000,
+                "profile": "server",
+                "home": "/home/dev/.notrecode",
                 "project": "/home/dev/storefront",
-                "plugins": [],
-                "operations": [],
-                "operationDetails": [],
-                "safeMode": false
+                "participant": {
+                  "id": "local",
+                  "kind": "human"
+                },
+                "sqlite": "/home/dev/.notrecode/notrecode.sqlite",
+                "plugins": {
+                  "load": "watch",
+                  "sources": [],
+                  "builtin": ["workspace", "workstream-github"]
+                },
+                "approvals": "ask",
+                "trust": null,
+                "bootMillis": 420,
+                "server": {
+                  "url": "http://127.0.0.1:7340",
+                  "wsUrl": "ws://127.0.0.1:7340"
+                },
+                "uptime": {
+                  "since": 1765999940000,
+                  "restarts": 0,
+                  "reloads": 0
+                },
+                "pendingRestart": [],
+                "hot": null
               }
             }
           },

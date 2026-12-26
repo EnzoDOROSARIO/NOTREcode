@@ -299,6 +299,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 35. ○ A pool of running agent turns is kept between a minimum and a maximum: one range with two handles beside the running count in the status bar sets both, the minimum starts only work a person asked for (a thread that stopped with work left first, then ready backlog items a person created or that carry a thread working on an open ask) and says why it started nothing, a turn waiting for a person, a landing, a timer or a slot takes no place, and nothing starts on a loaded machine, a spent account or a nearly full disk, or on the same item twice after it failed. missing: the minimum and its settings, the guards, the start on events, the range control and the corrected count of running children, all of it in plans/work/running-agents-range.md; the minimum stays off on a new installation, and 10 where the owner asked for it.
 
+36. ✓ Archiving a thread turns off the automations that would wake it and says how many; restoring it offers them back, each or all together, and none comes back by itself. missing: none.
+
 ## 8. Work management
 
 1. ✓ A backlog board shared by people and agents: columns and claims, and each item flows from a thread with its workspace and run, to review, to done.

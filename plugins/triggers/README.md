@@ -228,9 +228,11 @@ nothing), `quietLimitMillis` (86400000, a day: how long a one-time wait may see 
     thread, and no command run and no plain wake; given for a plain wake it covers no command. Nobody is asked when a
     trigger fires, so an operation that would be stopped there is refused when it is armed, with what to do instead.
 12. **Archiving a thread turns its wakes off.** Each is marked `offBy: "archive"` and kept; one a file declares stays as the
-    file says. Restoring the thread leaves them off: turn on the ones still wanted (`notre triggers enable <id>`, refused
-    while the thread is archived). Enabling or disabling one clears its mark. Automatic archiving skips a thread an armed
-    trigger will still wake, and says which one.
+    file says. The answer of `threads.archive` says how many (`also`), and the page's toast repeats it. Restoring the
+    thread leaves them off and offers them: its line reads "2 automations off", and the Automations strip above the
+    composer turns on each or all, or dismisses one. In a terminal it is `notre triggers enable <id>`, refused while the
+    thread is archived. Enabling or disabling one clears its mark. The side chats archived and restored with it
+    get the same. Automatic archiving skips a thread an armed trigger will still wake, and says which one.
 
 ## Tests
 
@@ -259,6 +261,9 @@ nothing), `quietLimitMillis` (86400000, a day: how long a one-time wait may see 
    armed.
 9. Arming a command: `plugins/agent-loop/test/armed-commands.test.ts` (asks by all three calls, a no, a yes that then
    fires, a mode that does not ask, an unchanged command, kept approvals, a stored trigger).
+10. `archive-wakes.test.ts`: archiving turns a thread's wakes off and says how many, restoring offers them back.
+    `archived-wakes.system.test.ts` does the same in the page, desktop and phone
+    ([pictures](artifacts/archived-wakes/)).
 
 ## Open
 

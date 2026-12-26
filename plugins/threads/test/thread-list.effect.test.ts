@@ -597,13 +597,15 @@ describe('the thread list tells the shell what was picked', () => {
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2), thread('b', 1)])
       const raised = raisedToasts()
-      s.send(ThreadListMessage.Archived({ threadId: 'a' }))
+      s.send(ThreadListMessage.Archived({ threadId: 'a', also: ['2 automations turned off'] }))
       raised.off()
       assert.deepStrictEqual(
         s.model.threads.map(entry => entry.id),
         ['b'],
       )
-      assert.deepStrictEqual(raised.seen, [{ message: 'Archived “a”', action: { label: 'Undo', command: 'thread.unarchive', input: { threadId: 'a' } } }])
+      assert.deepStrictEqual(raised.seen, [
+        { message: 'Archived “a” · 2 automations turned off', action: { label: 'Undo', command: 'thread.unarchive', input: { threadId: 'a' } } },
+      ])
     }),
   )
 })
@@ -4388,7 +4390,7 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
       const archived = raisedToasts()
       pick(s, 'sub-b', 'archive')
-      s.resolve(ArchiveThread, ThreadListMessage.Archived({ threadId: 'sub-b' }))
+      s.resolve(ArchiveThread, ThreadListMessage.Archived({ threadId: 'sub-b', also: [] }))
       archived.off()
       s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
       // The notice names the subagent by its title, not its id, and the page draws it (`shell-toast.ts`).

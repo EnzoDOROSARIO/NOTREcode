@@ -34,6 +34,11 @@ const twoAnswers = (request: ModelRequest) => {
   return { text: ['noted'] }
 }
 
+/** What this test reads of a wake: the triggers plugin is reached by operation id, the side chat does not depend on it. */
+const decodeWake = Schema.decodeUnknownEffect(
+  Schema.Struct({ id: Schema.String, enabled: Schema.Boolean, offBy: Schema.optional(Schema.NullOr(Schema.String)) }),
+)
+
 const sideOf = (kernel: KernelShape, thread: string) => kernel.invoke(threadsSideOpen, { thread })
 
 describe('side chat', () => {
@@ -488,6 +493,42 @@ describe('side chat', () => {
             // Restoring a thread that is not archived changes nothing.
             yield* kernel.invoke(threadsUnarchive, { thread: main.id })
             assert.deepStrictEqual(yield* open, [main.id, first, second, otherSide])
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    "archiving a thread turns its side chat's wakes off too, and restoring it leaves them off, ready to be turned on again",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const main = yield* createThread(kernel, 'Parser drops the last line', dirs.folder)
+            const side = (yield* sideOf(kernel, main.id)).sideChat.threadId
+            const armed = yield* kernel
+              .invokeEncoded('triggers.create', {
+                name: 'look again',
+                source: { type: 'timer', config: { every: '1 hour' } },
+                action: { _tag: 'Wake', threadId: side },
+              })
+              .pipe(Effect.flatMap(decodeWake))
+            const wake = Effect.map(Effect.flatMap(kernel.invokeEncoded('triggers.get', { id: armed.id }), decodeWake), ({ enabled, offBy }) => ({
+              enabled,
+              offBy: offBy ?? null,
+            }))
+            assert.deepStrictEqual(yield* wake, { enabled: true, offBy: null })
+
+            yield* kernel.invoke(threadsArchive, { thread: main.id })
+            assert.deepStrictEqual(yield* wake, { enabled: false, offBy: 'archive' })
+            yield* kernel.invoke(threadsUnarchive, { thread: main.id })
+            assert.deepStrictEqual(yield* wake, { enabled: false, offBy: 'archive' })
+            yield* kernel.invokeEncoded('triggers.enable', { id: armed.id })
+            assert.deepStrictEqual(yield* wake, { enabled: true, offBy: null })
           }),
         )
       }),
