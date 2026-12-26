@@ -725,7 +725,7 @@ their own between the floor and the rest. The deadline can cut them now, and nev
 line. The verdict names one that was cut (`likely-red files not run: …`), and the lander leaves its name for main-check
 (`unit-first/<sha>` beside the known reds). Its first round starts with those files, on the round's own budget
 (`main_check_first_seconds`; with 0 they run in the whole project's own order), and the list goes once a record is whole. Without an early floor they lead the
-floor. The others still run longest first. A file scores for being changed, for sharing a folder or a name with a changed path, and for being red in earlier gates (`changed.files` and `tests.failing` under the gate logs),
+floor. The others still run longest first inside each environment. A file scores for being changed, for sharing a folder or a name with a changed path, and for being red in earlier gates (`changed.files` and `tests.failing` under the gate logs),
 more so when those gates touched the same paths; a slow file ranks after a short one. With nothing to score, today's
 order stays. The gate still runs to its end: this shows a red sooner and makes the deadline less likely to cut it.
 

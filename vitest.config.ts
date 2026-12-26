@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import { HeavyQueue } from './tooling/heavy-queue/admit.ts'
 import { quarantinedFiles } from './tooling/quarantine/entries.ts'
+import { ByEnvironment } from './tooling/vitest/by-environment.ts'
 import { CacheKey } from './tooling/vitest/cache-key.ts'
 import FailureLoadReporter from './tooling/vitest/load-reporter.ts'
 import { FullRunGuard } from './tooling/vitest/full-run-guard.ts'
@@ -54,9 +55,9 @@ const shared = {
     './tooling/vitest/settle-imports.ts',
   ],
   pool: 'threads' as const,
-  // Six workers keeps the process-spawning files from thrashing each other on a loaded machine; the default sequencer
-  // still runs the longer files first, from the durations the previous run cached. An admitted heavy run lowers it to a
-  // quarter of the cores instead, so two slots leave half the machine for the person using it.
+  // Six workers keeps the process-spawning files from thrashing each other on a loaded machine; inside each environment
+  // the sequencer still runs the longer files first, from the durations the previous run cached. An admitted heavy run
+  // lowers it to a quarter of the cores instead, so two slots leave half the machine for the person using it.
   maxWorkers: 6,
 }
 
@@ -140,8 +141,9 @@ export default defineConfig({
     experimental: { recordDependencies: true },
     // The default reporter stays the reporter; the load one only adds stderr lines when something fails.
     reporters: ['default', ...failureLoadReport],
-    // Only a gate that names files gets the sequencer: a configured one also overrides `--sequence.shuffle`.
-    ...(redFirst.length > 0 ? { sequence: { sequencer: RedFirst.sequencer(redFirst) } } : {}),
+    // A configured sequencer overrides `--sequence.shuffle` (all its forms), so a run that asks for a shuffle keeps
+    // Vitest's random sequencer; otherwise files run grouped by environment, red-first files first.
+    ...(ByEnvironment.shuffleRequested(process.argv) ? {} : { sequence: { sequencer: ByEnvironment.sequencer(redFirst) } }),
     projects: [
       {
         plugins,
