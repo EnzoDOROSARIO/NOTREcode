@@ -1,16 +1,27 @@
 // @vitest-environment happy-dom
 import { Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
-import { Story } from '@effect/ui/testing'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story } from '@effect/ui/testing'
 import { assert, afterEach, describe, it } from '@effect/vitest'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
+import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { type Thread, threadsList } from '../../src/contracts.ts'
 import { ListUrl } from '../../src/ui/list-url.ts'
 import projectThreadsIsland, { ProjectThreads, ProjectThreadsNoDeps } from '../../src/ui/project-threads.ts'
 import { projectThreads } from '../../src/ui-metadata.ts'
-import { LoadThreadsPage, ReadClock, ReadPinnedProject, SearchThreads, ThreadList, ThreadListMessage, ThreadListNoDeps } from '../../src/ui/thread-list.ts'
+import {
+  LoadThreadsPage,
+  ReadClock,
+  ReadPinnedProject,
+  RowPrefetch,
+  SearchThreads,
+  ThreadList,
+  ThreadListMessage,
+  ThreadListNoDeps,
+} from '../../src/ui/thread-list.ts'
 
 /**
  * The project page's Threads tab (contract C5): the thread list pinned to the absolute path in its `project` island
@@ -132,6 +143,33 @@ describe('the project page’s Threads tab', () => {
       assert.strictEqual(pinned.model.filter, 'unread', 'the sidebar pick does not move the pinned list')
       assert.strictEqual(pinned.model.sort, 'title')
     }),
+  )
+
+  it.effect('leaves out its project picker and the list-toolbar items, keeps search, filters, sort, rows and Archived', () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      pageSlots.provide({
+        ordered: slot => (slot === 'threads.list-toolbar' ? [{ id: 'demo-ring' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const list = yield* HtmlScene.make(ProjectThreadsNoDeps, {})
+      list.resolve(ReadPinnedProject, ThreadListMessage.PinnedProject({ project }))
+      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('mine', project)], next: null, append: false, empty: [] }))
+      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      list.mounted(RowPrefetch)
+      list.expect(Locator.attr('data-slot-item', 'demo-ring')).toBeAbsent()
+      list.expect(Locator.attr('data-add-project')).toBeAbsent()
+      list.expect(Locator.inside(Locator.attr('id', 'project-thread-filters-menu'), Locator.attr('data-list-option', 'view:project'))).toBeAbsent()
+      list.expect(Locator.attr('id', 'project-thread-search')).toExist()
+      list.expect(Locator.attr('id', 'project-thread-filters')).toExist()
+      list.expect(Locator.inside(Locator.attr('id', 'project-thread-display-menu'), Locator.attr('data-list-option', 'view:sort'))).toExist()
+      list.expect(Locator.attr('data-thread', 'mine')).toExist()
+      list.expect(Locator.attr('id', 'project-thread-archived')).toExist()
+    }).pipe(Effect.scoped),
   )
 })
 

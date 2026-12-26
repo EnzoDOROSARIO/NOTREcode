@@ -82,6 +82,14 @@ describe('Leave zen mode', () => {
       const on = yield* HtmlScene.make(leaveZenComponent, {})
       on.subscription('active', LeaveZenMessage.Loaded({ active: true }))
       on.expect(button).toExist().expect(button).toHaveText('Leave zen mode')
+      on.expect(button).toHaveAttribute('aria-label', 'Leave zen mode')
+      on.expect(button).toHaveAttribute('data-tip', 'Leave zen mode')
+      const words = Locator.inside(button, Locator.attr('data-part', 'leave-zen-words'))
+      const icon = Locator.inside(button, Locator.attr('data-part', 'leave-zen-icon'))
+      on.expect(words).toExist()
+      on.expect(words).toHaveText('Leave zen mode')
+      on.expect(icon).toExist()
+      on.expect(icon).toHaveAttribute('aria-hidden', 'true')
     }),
   )
 

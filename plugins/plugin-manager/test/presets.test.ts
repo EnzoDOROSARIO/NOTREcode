@@ -563,6 +563,14 @@ describe('presets exposure, active and leave', () => {
             assert.deepStrictEqual(yield* kernel.invoke(presetsActive, { name: 'zen' }), ['zen'])
             const web = (yield* kernel.invoke(pluginsInfo, { id: 'web' })).settings.installation.config
             assert.deepInclude(web, { subagentsMore: 7, searchOpensIn: 'screen' })
+            const threads = (yield* kernel.invoke(pluginsInfo, { id: 'threads' })).settings.installation.config
+            assert.deepInclude(threads, {
+              listSort: 'needs-you',
+              newPageHeading: true,
+              newPageTint: true,
+              projectTiles: true,
+              phoneLanding: false,
+            })
             for (const id of ids) assert.include(['enabled', 'settings-only'], (yield* kernel.invoke(pluginsInfo, { id })).status, `${id} is on in zen`)
 
             yield* kernel.invoke(presetsLeave, { name: 'zen', confirm: true })

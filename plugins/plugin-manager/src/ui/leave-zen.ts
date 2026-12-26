@@ -4,6 +4,7 @@ import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -154,9 +155,11 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     _disabled: { opacity: 0.5, cursor: 'not-allowed' },
-    phone: { minHeight: '44px' },
+    phone: { minHeight: '44px', width: '44px', paddingInline: 0, gap: 0 },
     touch: { minHeight: '44px' },
   }),
+  leaveIcon: css.class({ display: 'none', alignItems: 'center', justifyContent: 'center', phone: { display: 'inline-flex' } }),
+  leaveWords: css.class({ phone: { display: 'none' } }),
   error: css.class({ fontSize: 'xs', color: 'danger-ink', overflowWrap: 'anywhere' }),
 }
 
@@ -191,8 +194,13 @@ export const leaveZenComponent = Html.component({ name: 'LeaveZen', model: Model
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: LeaveZenMessage.Clicked() })
               .attr('id', 'leave-zen')
               .attr('data-action', 'leave-zen')
+              .attr('aria-label', 'Leave zen mode')
+              .attr('data-tip', 'Leave zen mode')
               .class(styles.leave)
-              .children('Leave zen mode'),
+              .children(
+                h.span.class(styles.leaveIcon).attr('data-part', 'leave-zen-icon').attr('aria-hidden', 'true').children(h.span.class(iconMasks.collapse)),
+                h.span.class(styles.leaveWords).attr('data-part', 'leave-zen-words').children('Leave zen mode'),
+              ),
             model.error === '' ? [] : h.span.attr('role', 'alert').class(styles.error).children(model.error),
           ),
 })

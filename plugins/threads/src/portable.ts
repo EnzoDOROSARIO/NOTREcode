@@ -255,6 +255,8 @@ export interface ThreadsOptions {
   readonly detectProjectImages?: boolean
   /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
   readonly housekeeping?: ThreadsHousekeepingOptions
+  /** Show the phone's landing list above the new-thread composer (`threads.phoneLanding`). Default true. */
+  readonly phoneLanding?: boolean
   /** How long after a server answers it builds a missing search index and checks it for entries it misses. Default 1 minute. */
   readonly searchCheckAfter?: Duration.Input
   /** How the turns of long threads are worked out beside the reads. The defaults leave the server to everybody else. */
@@ -707,7 +709,8 @@ export const makePortableThreadsPlugin = (
             threadListPanel,
             threadRowKind,
             projectThreads,
-            phoneLandingThreads,
+            // The phone's landing hides where another place is calmer without it (`threads.phoneLanding: false`, zen).
+            ...(options.phoneLanding === false ? [] : [phoneLandingThreads]),
             setupProjectPicker,
             projectImage,
             threadBreadcrumb,

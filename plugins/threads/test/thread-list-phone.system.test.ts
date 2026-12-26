@@ -1,0 +1,265 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { openSession, openThreads, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+
+/**
+ * Zen mode on a 390 px phone: the Threads header keeps every control in the screen and apart from the others, its
+ * name whole unless a project's name is long, the slot items are 44 px targets with no words, the zen New page draws no
+ * landing, and the start bar under the composer wraps its chips whole instead of cutting them.
+ */
+
+const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+const Created = Schema.Struct({ id: Schema.String })
+const workspaceName = 'potager-voisin'
+const longName = 'potager-du-voisin-vert-et-du-jardin'
+
+/** Everything wrong with the Threads header's boxes on the current page: each inside the screen, no two controls overlapping. */
+const headerProblems = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const problems: string[] = []
+      const toolbar = document.querySelector('#thread-list-toolbar')
+      if (!(toolbar instanceof HTMLElement)) return ['no thread-list-toolbar']
+      const width = window.innerWidth
+      const boxOf = (element: Element) => element.getBoundingClientRect()
+      for (const child of toolbar.children) {
+        if (!(child instanceof HTMLElement)) continue
+        const box = boxOf(child)
+        if (box.width <= 0 || box.height <= 0) continue
+        const name = child.id || child.getAttribute('data-slot-item') || child.getAttribute('data-add-project') || child.tagName
+        if (box.left < -0.5 || box.right > width + 0.5) problems.push(`${name} leaves the screen: ${box.left}..${box.right}`)
+      }
+      const controls = [...toolbar.querySelectorAll('button, a')]
+        .map(element => ({ name: element.id || element.getAttribute('aria-label') || element.textContent?.trim() || element.tagName, box: boxOf(element) }))
+        .filter(({ box }) => box.width > 0 && box.height > 0)
+      for (const { name, box } of controls) {
+        if (box.left < -0.5 || box.right > width + 0.5) problems.push(`${name} leaves the screen: ${box.left}..${box.right}`)
+      }
+      for (const [index, first] of controls.entries()) {
+        for (const second of controls.slice(index + 1)) {
+          const overlapX = Math.min(first.box.right, second.box.right) - Math.max(first.box.left, second.box.left)
+          const overlapY = Math.min(first.box.bottom, second.box.bottom) - Math.max(first.box.top, second.box.top)
+          if (overlapX > 1 && overlapY > 1) problems.push(`${first.name} overlaps ${second.name} by ${overlapX} x ${overlapY}`)
+        }
+      }
+      return problems
+    }),
+  )
+
+/** The view trigger's label measured: its text, whether it is cut, where it ends, and its overflow rule. */
+const pickerLabel = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const trigger = document.querySelector('#thread-filters')
+      const label = trigger?.querySelector('span')
+      if (!(trigger instanceof HTMLElement) || !(label instanceof HTMLElement)) return null
+      const box = trigger.getBoundingClientRect()
+      return {
+        text: label.textContent ?? '',
+        scrollWidth: label.scrollWidth,
+        clientWidth: label.clientWidth,
+        cut: label.scrollWidth > label.clientWidth + 1,
+        left: box.left,
+        right: box.right,
+        viewport: window.innerWidth,
+        overflow: getComputedStyle(label).textOverflow,
+      }
+    }),
+  )
+
+describe('web: the zen Threads header and New page on a phone', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'the header fits 390 px with the ring and Leave zen mode, and the New page wraps its chips',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const fs = yield* FileSystem.FileSystem
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-phone-header-' })
+          const workspace = path.join(root, workspaceName)
+          const long = path.join(root, longName)
+          yield* fs.makeDirectory(workspace, { recursive: true })
+          yield* fs.makeDirectory(long, { recursive: true })
+          const session = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), {
+            devArgs: ['--project', workspace],
+            env: { NOTRECODE_TRUST_ALL: '1' },
+            lastFolder: workspace,
+          })
+          yield* session.invoke('presets.apply', { name: 'zen', confirm: true })
+          yield* session.invoke('projects.add', { path: workspace })
+          yield* session.invoke('projects.add', { path: long })
+          const created = yield* Effect.flatMap(
+            session.invoke('threads.create', { title: 'Cart counts tax twice', project: workspace }),
+            Schema.decodeUnknownEffect(Created),
+          )
+          yield* session.invoke('messages.send', { thread: created.id, parts: [{ _tag: 'Text', text: 'Cart counts tax twice' }] })
+
+          const page = yield* session.open(phone)
+          yield* openThreads(page, phone)
+          yield* seeVisible(page, '#thread-list-toolbar', 20_000)
+          yield* seeVisible(page, '#thread-list [data-thread]', 20_000)
+          yield* seeVisible(page, '#leave-zen', 20_000)
+          yield* seeVisible(page, '[data-quota-ring]', 20_000)
+          yield* session.paths.shoot(page, 'thread-list-phone/phone-threads-header.png')
+
+          assert.deepStrictEqual(yield* headerProblems(page), [])
+          const label = yield* pickerLabel(page)
+          assert.isNotNull(label)
+          if (label !== null) {
+            assert.strictEqual(label.text, 'All threads')
+            assert.isFalse(label.cut, `the picker's name reads whole: ${label.scrollWidth} > ${label.clientWidth}`)
+            assert.isAtLeast(label.left, -0.5)
+            assert.isAtMost(label.right, label.viewport + 0.5)
+            assert.notStrictEqual(label.overflow, 'clip')
+          }
+
+          const leave = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const button = document.querySelector('#leave-zen')
+              if (!(button instanceof HTMLElement)) return null
+              const icon = button.querySelector('[data-part="leave-zen-icon"]')
+              const words = button.querySelector('[data-part="leave-zen-words"]')
+              const box = button.getBoundingClientRect()
+              return {
+                width: box.width,
+                height: box.height,
+                label: button.getAttribute('aria-label'),
+                tip: button.getAttribute('data-tip'),
+                iconDisplay: icon instanceof HTMLElement ? getComputedStyle(icon).display : '',
+                iconWidth: icon instanceof HTMLElement ? icon.getBoundingClientRect().width : 0,
+                wordsDisplay: words instanceof HTMLElement ? getComputedStyle(words).display : '',
+              }
+            }),
+          )
+          assert.isNotNull(leave)
+          if (leave !== null) {
+            assert.isAtLeast(leave.width, 44)
+            assert.isAtLeast(leave.height, 44)
+            assert.strictEqual(leave.label, 'Leave zen mode')
+            assert.strictEqual(leave.tip, 'Leave zen mode')
+            assert.strictEqual(leave.wordsDisplay, 'none', 'the words are not drawn on a phone')
+            assert.notStrictEqual(leave.iconDisplay, 'none', 'the minimize icon is drawn')
+            assert.isAbove(leave.iconWidth, 0)
+          }
+
+          const ring = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const button = document.querySelector('button[data-quota-ring]')
+              if (!(button instanceof HTMLElement)) return null
+              const words = button.querySelector('[data-part="quota-words"]')
+              const box = button.getBoundingClientRect()
+              return {
+                width: box.width,
+                height: box.height,
+                label: button.getAttribute('aria-label') ?? '',
+                words: words instanceof HTMLElement ? words.textContent : null,
+                wordsDisplay: words instanceof HTMLElement ? getComputedStyle(words).display : null,
+              }
+            }),
+          )
+          assert.isNotNull(ring)
+          if (ring !== null) {
+            assert.isAtLeast(ring.width, 44)
+            assert.isAtLeast(ring.height, 44)
+            assert.isAbove(ring.label.length, 0)
+            if (ring.wordsDisplay !== null) assert.strictEqual(ring.wordsDisplay, 'none', 'no words beside the ring on a phone')
+          }
+
+          // A long project name is the one thing the picker cuts, with an ellipsis.
+          yield* Effect.promise(() => page.locator('#thread-filters').click())
+          yield* seeVisible(page, '[data-list-option="view:project"]', 10_000)
+          yield* Effect.promise(() => page.locator('[data-list-option="view:project"]').click())
+          yield* seeVisible(page, `[data-project-option="${long}"]`, 10_000)
+          yield* Effect.promise(() => page.locator(`[data-project-option="${long}"]`).click())
+          yield* Effect.promise(() =>
+            page.waitForFunction(name => document.querySelector('#thread-filters span')?.textContent === name, longName, { timeout: 10_000 }),
+          )
+          const longLabel = yield* pickerLabel(page)
+          assert.isNotNull(longLabel)
+          if (longLabel !== null) {
+            assert.strictEqual(longLabel.text, longName)
+            assert.isTrue(longLabel.cut, `a long project name is cut: ${longLabel.scrollWidth} > ${longLabel.clientWidth}`)
+            assert.strictEqual(longLabel.overflow, 'ellipsis')
+            assert.isAtLeast(longLabel.left, -0.5)
+            assert.isAtMost(longLabel.right, longLabel.viewport + 0.5)
+          }
+          assert.deepStrictEqual(yield* headerProblems(page), [])
+          // The phone shows the filters as a bottom sheet; Done puts it away before the bar is pressed.
+          yield* Effect.promise(() => page.locator('[data-sheet-done="Filter"]').click())
+          yield* Effect.promise(() => page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
+          yield* session.paths.shoot(page, 'thread-list-phone/phone-threads-long-project.png')
+
+          // The New page under zen: no landing, no toolbar items, and the start bar wraps its chips whole.
+          yield* Effect.promise(() => page.locator('#phone-nav-new').click())
+          yield* seeVisible(page, '[data-thread-empty="true"]', 15_000)
+          yield* seeVisible(page, '[data-part="start-bar-row"] [data-project-chip]', 20_000)
+          yield* seeVisible(page, '[data-part="start-bar-row"] [data-start-where]', 20_000)
+          yield* seeVisible(page, '[data-part="start-bar-row"] [data-start-host]', 20_000)
+          yield* session.paths.shoot(page, 'thread-list-phone/phone-new-page.png')
+          assert.strictEqual(
+            yield* Effect.promise(() => page.locator('[data-landing-threads] #thread-list-island').count()),
+            0,
+            'the zen New page draws no landing list',
+          )
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-thread-empty="true"] [data-quota-ring]').count()), 0)
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-thread-empty="true"] #leave-zen').count()), 0)
+
+          const startProblems = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const problems: string[] = []
+              const row = document.querySelector('[data-part="start-bar-row"]')
+              if (!(row instanceof HTMLElement)) return ['no start-bar-row']
+              if (row.scrollWidth > row.clientWidth + 1) problems.push(`the start bar scrolls sideways: ${row.scrollWidth} > ${row.clientWidth}`)
+              const chips = [...row.querySelectorAll('[data-project-chip], [data-start-where], [data-start-host]')].filter(element => {
+                const box = element.getBoundingClientRect()
+                return box.width > 0 && box.height > 0
+              })
+              if (chips.length !== 3) problems.push(`expected three chips, got ${chips.length}`)
+              const tops = new Set<number>()
+              for (const chip of chips) {
+                const box = chip.getBoundingClientRect()
+                tops.add(Math.round(box.top))
+                const name = chip.getAttribute('aria-label') ?? chip.textContent?.trim() ?? chip.tagName
+                if (box.left < -0.5 || box.right > window.innerWidth + 0.5) problems.push(`${name} is cut at the screen edge: ${box.left}..${box.right}`)
+                if (chip.scrollWidth > chip.clientWidth + 1) problems.push(`${name} is cut inside: ${chip.scrollWidth} > ${chip.clientWidth}`)
+                for (const span of chip.querySelectorAll('span')) {
+                  if (span.getAttribute('aria-hidden') === 'true') continue
+                  if (span.scrollWidth > span.clientWidth + 1)
+                    problems.push(`${name} text is cut: ${span.textContent} ${span.scrollWidth} > ${span.clientWidth}`)
+                }
+              }
+              if (tops.size < 2) problems.push(`the chips did not wrap: ${[...tops].join(',')}`)
+              return problems
+            }),
+          )
+          assert.deepStrictEqual(startProblems, [], 'each chip is whole, wrapped under the composer')
+          yield* Effect.promise(() => page.close())
+
+          // A wide screen keeps the words on both slot controls.
+          const wide = yield* session.open(desktop)
+          yield* seeVisible(wide, '#thread-filters', 20_000)
+          yield* seeVisible(wide, '#leave-zen', 20_000)
+          yield* seeVisible(wide, '[data-quota-ring]', 20_000)
+          const wideDisplays = yield* Effect.promise(() =>
+            wide.evaluate(() => {
+              const icon = document.querySelector('[data-part="leave-zen-icon"]')
+              const words = document.querySelector('[data-part="leave-zen-words"]')
+              const quota = document.querySelector('[data-part="quota-words"]')
+              return {
+                icon: icon instanceof HTMLElement ? getComputedStyle(icon).display : '',
+                words: words instanceof HTMLElement ? getComputedStyle(words).display : '',
+                quota: quota instanceof HTMLElement ? getComputedStyle(quota).display : '',
+              }
+            }),
+          )
+          assert.strictEqual(wideDisplays.icon, 'none', 'a wide screen draws no icon over the words')
+          assert.notStrictEqual(wideDisplays.words, 'none', 'a wide screen keeps Leave zen mode')
+          assert.notStrictEqual(wideDisplays.quota, 'none', 'a wide screen keeps the ring’s words')
+          assert.deepStrictEqual(session.pageErrors, [])
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+  })
+})

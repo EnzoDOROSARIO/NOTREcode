@@ -50,7 +50,7 @@ const zen: ReadonlyArray<PackPlugin> = [
       quickActions: ['new-thread'],
     },
   },
-  { id: 'threads', config: { listSort: 'needs-you', newPageHeading: true, newPageTint: true, projectTiles: true } },
+  { id: 'threads', config: { listSort: 'needs-you', newPageHeading: true, newPageTint: true, projectTiles: true, phoneLanding: false } },
   { id: 'projects' },
   // The bar's Projects place chooses projects on a phone, so the chip over the panel would be a second chooser.
   { id: 'bubblify', config: { phoneChip: false } },

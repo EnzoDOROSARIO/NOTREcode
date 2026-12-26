@@ -89,7 +89,7 @@ const styles = {
   withWords: css.class({
     width: 'auto',
     paddingInline: 0.75,
-    phone: { width: 'auto', paddingInline: 1 },
+    phone: { width: '44px', paddingInline: 0 },
   }),
   mark: css.class({ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }),
   svg: css.class({ display: 'block', flex: 'none' }),
@@ -106,7 +106,7 @@ const styles = {
     fontWeight: 'medium',
     lineHeight: 'none',
   }),
-  words: css.class({ fontSize: 'xs', color: 'fg-muted', whiteSpace: 'nowrap' }),
+  words: css.class({ fontSize: 'xs', color: 'fg-muted', whiteSpace: 'nowrap', phone: { display: 'none' } }),
 }
 
 /** The ring mark: a track and an arc for what is used. */
@@ -177,7 +177,14 @@ export const QuotaRing = Def.make({
       .attr('aria-label', ringWords(next, model.spent))
       .class(styles.button, next === null ? styles.withWords : '')
       .on('click', RingMessage.Pressed())
-      .children(mark, next === null && h.span.class(styles.words).children(model.spent ? 'No quota' : 'No account'))
+      .children(
+        mark,
+        next === null &&
+          h.span
+            .class(styles.words)
+            .attr('data-part', 'quota-words')
+            .children(model.spent ? 'No quota' : 'No account'),
+      )
   },
 })
 

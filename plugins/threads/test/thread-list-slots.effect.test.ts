@@ -63,12 +63,12 @@ describe("an item in the list's head", () => {
 
 /**
  * Inline at the end of the thread list's toolbar, a small status a plugin fills (the quota ring): drawn inside the
- * toolbar with its buttons, and on the phone's compact landing which leaves the buttons out.
+ * toolbar with its buttons, and never on the phone's compact landing, whose items belong to the Threads place's header.
  */
 describe("an item in the list's toolbar", () => {
   const toolbar = (id: string) => Locator.inside(Locator.attr('id', 'thread-list-toolbar'), Locator.attr('data-slot-item', id))
 
-  it.effect('draws inside the toolbar, and on the compact landing too', () =>
+  it.effect('draws inside the toolbar and never on the compact landing', () =>
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/')
       const before = slotSource()
@@ -88,7 +88,7 @@ describe("an item in the list's toolbar", () => {
       landing.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       landing.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       landing.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-      landing.expect(toolbar('demo-ring')).toExist()
+      landing.expect(toolbar('demo-ring')).toBeAbsent()
     }).pipe(Effect.scoped),
   )
 })
