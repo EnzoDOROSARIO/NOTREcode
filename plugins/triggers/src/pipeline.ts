@@ -10,6 +10,7 @@ import {
   type Trigger,
   type TriggerAction,
   triggersAdmit,
+  triggersWakeWords,
   triggersCheck,
   wakeOf,
   wakeThreadOf,
@@ -26,7 +27,7 @@ const toldItEnded = (trigger: Trigger): Trigger =>
         ...trigger,
         action: {
           ...trigger.action,
-          message: `This wait ended without the event it was set for, and nothing more will come: {{event.summary}}\n\nThe wait was set with this message:\n${trigger.action.message ?? trigger.name}`,
+          message: `This wait ended without the event it was set for, and nothing more will come: {{shown.event.summary}}\n\nThe wait was set with this message:\n${trigger.action.message ?? '{{shown.name}}'}`,
         },
       }
     : trigger
@@ -94,9 +95,9 @@ const onThreadRuntime = Effect.fn('trigger wake runtime')(
  * the rest is copied, so a wake naming no agent or model neither refuses the fresh thread nor switches its agent. It is
  * started below the woken thread, so it asks a person what that one asks.
  */
-const openFreshThread = Effect.fn('trigger fresh thread')(function* (trigger: Trigger, wake: Extract<StepAction, { _tag: 'Wake' }>) {
+const openFreshThread = Effect.fn('trigger fresh thread')(function* (name: string, wake: Extract<StepAction, { _tag: 'Wake' }>) {
   const kernel = yield* Kernel
-  const opened = yield* kernel.invoke(threadsCreate, { title: `Scheduled run of ${trigger.name}`.slice(0, 120), parent: wake.threadId })
+  const opened = yield* kernel.invoke(threadsCreate, { title: `Scheduled run of ${name}`.slice(0, 120), parent: wake.threadId })
   if (wake.agent === undefined) {
     const carried = yield* kernel.invokeEncoded('config.resolve', { key: 'agent-loop.agent', threadId: wake.threadId }).pipe(
       Effect.flatMap(decodeResolvedSetting),
@@ -200,7 +201,16 @@ export const makePipeline = (options: {
         Wake: armed =>
           Effect.gen(function* () {
             const wake: Extract<StepAction, { _tag: 'Wake' }> = yield* onThreadRuntime(armed)
-            const requested = Template.renderText(wake.message ?? 'Woken by trigger "{{trigger.name}}": {{event.summary}}', context)
+            // Everyone who reads the thread reads what the trigger writes there by itself; a message its author wrote stays theirs.
+            const shown = yield* kernel.invoke(triggersWakeWords, {
+              triggerId: trigger.id,
+              name: trigger.name,
+              event: Template.fieldOf(context, 'event'),
+            })
+            const requested = Template.renderText(wake.message ?? 'Woken by trigger "{{shown.name}}": {{shown.event.summary}}', {
+              ...Template.objectOf(context),
+              shown,
+            })
             if (wake.queue) {
               const clientId = Template.renderText('trigger:{{fire.id}}', context)
               // agent.queue.add answers once the row is stored; an idle thread sends it right after, a busy one on its next turn.
@@ -215,9 +225,9 @@ export const makePipeline = (options: {
             const text = typeof due === 'number' ? `${requested}\n\nScheduled run date: ${new Date(due).toISOString()}` : requested
             // `fresh` starts the run in a thread of its own, so the previous runs' output stays out of its context.
             const fresh = wake.context === 'fresh'
-            const threadId = fresh ? yield* openFreshThread(trigger, wake) : wake.threadId
+            const threadId = fresh ? yield* openFreshThread(shown.name, wake) : wake.threadId
             const previous: ReadonlyArray<Json> = fresh
-              ? [{ _tag: 'Extension', kind: 'trigger.previousRun', data: { threadId: wake.threadId, triggerId: trigger.id, trigger: trigger.name } }]
+              ? [{ _tag: 'Extension', kind: 'trigger.previousRun', data: { threadId: wake.threadId, triggerId: trigger.id, trigger: shown.name } }]
               : []
             const parts = [
               { _tag: 'Text', text },
@@ -227,9 +237,9 @@ export const makePipeline = (options: {
                 kind: 'trigger.fire',
                 data: {
                   triggerId: trigger.id,
-                  trigger: trigger.name,
+                  trigger: shown.name,
                   fire: Template.render('{{fire}}', context),
-                  event: Template.render('{{event}}', context),
+                  event: shown.event,
                 },
               },
             ] satisfies Json
@@ -514,7 +524,12 @@ export const makePipeline = (options: {
       const kernel = yield* Kernel
       if ((yield* kernel.invoke(threadsGet, { thread: wake.threadId })).archivedAt !== null)
         return `. Its thread is archived, so it was not told: restore the thread (notre threads unarchive ${wake.threadId}), then arm a new wake there`
-      const text = `Wake "${trigger.name}" ended: ${event.summary}. Nothing will wake this thread for it any more; arm a new one if you still need it.`
+      const shown = yield* kernel.invoke(triggersWakeWords, {
+        triggerId: trigger.id,
+        name: trigger.name,
+        event: { key: event.key, subject: event.subject, summary: event.summary, data: event.data },
+      })
+      const text = `Wake "${shown.name}" ended: ${Template.renderText('{{event.summary}}', { event: shown.event })}. Nothing will wake this thread for it any more; arm a new one if you still need it.`
       const note = kernel.invoke(messagesSend, {
         thread: wake.threadId,
         parts: [{ _tag: 'Text', text }],

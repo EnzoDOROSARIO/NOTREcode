@@ -51,6 +51,7 @@ import {
   triggersUpdate,
   triggersWatch,
   triggersAdmit,
+  triggersWakeWords,
   triggersWebhook,
   type WebhookResult,
   type WakeInput,
@@ -1156,6 +1157,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           run: input => store.history({ id: input.id, threadId: input.threadId, outcomes: input.outcomes, limit: input.limit ?? 50 }),
         }),
         contribute(triggersAdmit).impl({ name: 'pipeline', strength: 'default', run: () => Effect.succeed({}) }),
+        contribute(triggersWakeWords).impl({ name: 'pipeline', strength: 'default', run: ({ name, event }) => Effect.succeed({ name, event }) }),
         contribute(triggersRun).impl({
           name: 'supervisor',
           run: () => Stream.merge(Stream.fromPubSub(fires), Stream.fromEffect(supervisorLock.withPermit(supervise)).pipe(Stream.drain)),

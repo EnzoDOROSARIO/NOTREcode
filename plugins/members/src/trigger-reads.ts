@@ -1,7 +1,7 @@
 import { contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Array, Effect, Option, Ref, Schema, Stream } from 'effect'
+import { Effect, Option, Record, Ref, Schema, Stream } from 'effect'
 import { narrowed, rest, type ThreadReadsOptions } from './thread-rows.ts'
 import { WatchedCommands } from './watched-commands.ts'
 
@@ -9,11 +9,21 @@ export const TriggerRow = Schema.StructWithRest(Schema.Struct({ source: Schema.J
 export type TriggerRow = typeof TriggerRow.Type
 const FireRow = Schema.StructWithRest(Schema.Struct({ triggerId: Schema.String, event: Schema.Json, result: Schema.Json }), rest)
 export type FireRow = typeof FireRow.Type
+/** What a wake is about to say in its thread by itself. */
+const WakeWords = Schema.Struct({ triggerId: Schema.String, name: Schema.String, event: Schema.Json })
+export type WakeWords = typeof WakeWords.Type
+const Shown = Schema.Struct({ name: Schema.String, event: Schema.Json })
+const CleanupRow = Schema.StructWithRest(Schema.Struct({ id: Schema.String }), rest)
+type CleanupRow = typeof CleanupRow.Type
+const Cleanup = Schema.StructWithRest(Schema.Struct({ items: Schema.Array(CleanupRow) }), rest)
 const Named = Schema.Struct({ id: Schema.String })
 const Count = Schema.Struct({ count: Schema.Number })
 
 const decodeTrigger = Schema.decodeUnknownEffect(TriggerRow)
 const decodeTriggers = Schema.decodeUnknownEffect(Schema.Array(TriggerRow))
+const decodeWakeWords = Schema.decodeUnknownEffect(WakeWords)
+const decodeShown = Schema.decodeUnknownEffect(Shown)
+const decodePlan = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))
 const decodeNamed = Schema.decodeUnknownOption(Named)
 const decodeCount = Schema.decodeUnknownOption(Count)
 const decodeInput = Schema.decodeUnknownEffect(Schema.Json)
@@ -24,6 +34,13 @@ const runField = /runids?$/iu
 const runAddress = /^run:([^\s:]+)(?::\S*)?$/u
 /** Filled in when the trigger fires, from what its source saw. */
 const template = /\{\{.*\}\}/u
+
+/** A clean-up row of a trigger: one that wakes the thread, or one its agent declared. */
+const cleanupId = /^(?:owned:trigger\/|trigger:)(.+)$/u
+/** Where such a row says what the trigger is, itself or in its plan (`why`). */
+const cleanupWords = new Set(['title', 'detail', 'blocker', 'action', 'brief', 'keptAfter', 'note', 'why'])
+/** What its agent called it: all there is to go by once the trigger is gone. */
+const declaredWords = new Set(['title', 'detail', 'note'])
 
 const isList = (value: Schema.Json): value is ReadonlyArray<Schema.Json> => Array.isArray(value)
 
@@ -132,22 +149,36 @@ export const makeTriggerReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
     withCommands(rows, { namedBy: namedByTrigger, hasOne: WatchedCommands.inTrigger, hide: WatchedCommands.hideInTrigger })
   const shownTrigger = (row: TriggerRow) => Effect.map(shownTriggers([row]), ([shown = WatchedCommands.hideInTrigger(row)]) => shown)
 
-  const shownFires = (rows: ReadonlyArray<FireRow>) =>
+  /** The trigger as it is stored, to decide on; `undefined` when it is gone. */
+  const storedTrigger = (id: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
+      const found = yield* kernel.invokeEncoded('triggers.get', { id }).pipe(options.asLookup, Effect.flatMap(decodeTrigger), Effect.option)
+
+      return Option.getOrUndefined(found)
+    })
+  /** A trigger that is gone cannot be decided on, so its row says only that. */
+  const shownCleanupRow = (row: CleanupRow) =>
+    Effect.gen(function* () {
+      const id = cleanupId.exec(row.id)?.[1]
+      if (id === undefined) return row
+      const trigger = yield* storedTrigger(id)
+      if (trigger !== undefined && (yield* shownTrigger(trigger)) === trigger) return row
+      const [fields, words] =
+        trigger === undefined ? [declaredWords, () => 'a trigger that is gone'] : [cleanupWords, (text: string) => WatchedCommands.hideInText(text, trigger)]
+      const shown = <Value>(value: Value, field: string) => (fields.has(field) && typeof value === 'string' ? words(value) : value)
+      const plan = Option.getOrUndefined(decodePlan(row['plan']))
+
+      return { ...Record.map(row, shown), ...(plan === undefined ? {} : { plan: Record.map(plan, shown) }) }
+    })
+
+  const shownFires = (rows: ReadonlyArray<FireRow>) =>
+    Effect.gen(function* () {
       // A fire whose trigger is gone names nothing to decide on, so only an owner still reads it.
-      const found = yield* Effect.forEach(
-        new Set(rows.map(row => row.triggerId)),
-        id =>
-          kernel.invokeEncoded('triggers.get', { id }).pipe(
-            options.asLookup,
-            Effect.flatMap(decodeTrigger),
-            Effect.map(trigger => [id, trigger] as const),
-            Effect.option,
-          ),
-        { concurrency: 8 },
-      )
-      const triggers = new Map(Array.getSomes(found))
+      const found = yield* Effect.forEach(new Set(rows.map(row => row.triggerId)), id => Effect.map(storedTrigger(id), trigger => [id, trigger] as const), {
+        concurrency: 8,
+      })
+      const triggers = new Map(found)
 
       const namedBy = ({ triggerId, event, result }: FireRow) => {
         const trigger = triggers.get(triggerId)
@@ -171,6 +202,39 @@ export const makeTriggerReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
     narrowed(options, 'triggers.fire', Schema.Unknown, FireRow, fire =>
       Effect.map(shownFires([fire]), ([shown = WatchedCommands.hideInFire(fire, undefined)]) => shown),
     ),
+    // A thread's clean-up names the triggers that wake it.
+    ...['leftovers.list', 'leftovers.known', 'leftovers.preview'].map(operation =>
+      narrowed(
+        options,
+        operation,
+        Schema.Unknown,
+        Cleanup,
+        answer => Effect.map(Effect.forEach(answer.items, shownCleanupRow, { concurrency: 8 }), items => ({ ...answer, items })),
+        undefined,
+        'words',
+      ),
+    ),
+    // Asked by the trigger, for everyone who reads the thread now or later: nobody's own rights decide it.
+    contributeEach({
+      select: operation => operation.id === 'triggers.wakeWords',
+      build: () => ({
+        phase: 'around',
+        name: 'words-triggers.wakeWords',
+        band: 'policy',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const opened = next(input)
+            const said = yield* Stream.isStream(opened) ? Effect.die('triggers.wakeWords answers once') : opened
+            if (!(yield* options.organized)) return said
+            const { triggerId } = yield* decodeWakeWords(input).pipe(Effect.orDie)
+            const trigger = yield* storedTrigger(triggerId)
+            if (trigger !== undefined && !WatchedCommands.inTrigger(trigger)) return said
+            const shown = yield* decodeShown(said).pipe(Effect.orDie)
+
+            return WatchedCommands.hideInWake({ triggerId, ...shown }, trigger)
+          }),
+      }),
+    }),
     contributeEach({
       select: operation => operation.id === 'triggers.get',
       build: () => ({
@@ -181,10 +245,9 @@ export const makeTriggerReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
             const invocation = yield* CurrentInvocation
             const id = Option.getOrUndefined(decodeNamed(input))?.id
             if (id === undefined || (yield* options.readsAll(invocation))) return Verdict.allow
-            const kernel = yield* Kernel
-            const found = yield* kernel.invokeEncoded('triggers.get', { id }).pipe(options.asLookup, Effect.flatMap(decodeTrigger), Effect.option)
+            const found = yield* storedTrigger(id)
             // An id nobody knows goes on to the operation, which says so itself.
-            if (Option.isNone(found) || (yield* readableTriggers([found.value])).length > 0) return Verdict.allow
+            if (found === undefined || (yield* readableTriggers([found])).length > 0) return Verdict.allow
 
             return Verdict.deny(`there is no trigger ${id} you may read; \`notre triggers list\` shows the ones you do`)
           }),

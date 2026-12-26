@@ -574,6 +574,7 @@ triggers.run
 triggers.source
 triggers.sources
 triggers.update
+triggers.wakeWords
 triggers.watch
 triggers.webhook
 trust.grant

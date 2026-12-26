@@ -322,6 +322,16 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/command-words.test.ts",
+          "test": "names the command of a trigger to who may approve in its thread, and everyone else reads the rest of the row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/command-words.test.ts",
+          "test": "says that a command woke the thread, and where whoever may approve there reads what it printed"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/thread-lists.test.ts",
           "test": "goals, plans, drafts, boards, files and mails"
         },

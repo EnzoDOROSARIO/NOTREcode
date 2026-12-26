@@ -446,6 +446,19 @@ export const triggersAdmit = defineOperation({
   output: Schema.Struct({}),
 })
 
+/**
+ * Internal seam: asked by a wake whose words the trigger writes itself, because everyone who reads the thread reads them.
+ * The default says the trigger's name and its event as they are; members leaves out what a command printed.
+ */
+export const triggersWakeWords = defineOperation({
+  id: 'triggers.wakeWords',
+  kind: 'query',
+  description:
+    'Internal: the name and the event a wake shows in its thread, where its author wrote no message. A contribution may say less than the trigger saw; triggers.history keeps the whole event.',
+  input: Schema.Struct({ triggerId: Schema.String, name: Schema.String, event: Schema.Json }),
+  output: Schema.Struct({ name: Schema.String, event: Schema.Json }),
+})
+
 const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook', 'landing'] as const
 export const WakeSource = Schema.Literals(wakeSources)
 export type WakeSource = typeof WakeSource.Type
@@ -511,5 +524,6 @@ export const operations = [
   triggersRun,
   triggersWebhook,
   triggersAdmit,
+  triggersWakeWords,
   wakeMe,
 ]

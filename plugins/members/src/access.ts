@@ -1581,6 +1581,10 @@ export const makeAccess = (options: AccessOptions) => {
 
         return decide({ snapshot, invocation, operation: threadsGet.id, right: 'read', thread: undefined, project }).allowed
       }).pipe(Effect.orElseSucceed(() => false)),
+    organized: current.pipe(
+      Effect.map(snapshot => Policy.enforced(snapshot)),
+      Effect.orElseSucceed(() => true),
+    ),
     approvesIn: (threadId: string) => approves({ target: { threadId }, element: undefined }),
     administers: Effect.gen(function* () {
       return administers({ snapshot: yield* current, invocation: yield* CurrentInvocation })

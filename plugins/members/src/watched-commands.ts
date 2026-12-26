@@ -1,6 +1,6 @@
 import { redactedArguments } from '@notrecode/threads/contracts'
 import { Array, Record, Schema } from 'effect'
-import type { FireRow, TriggerRow } from './trigger-reads.ts'
+import type { FireRow, TriggerRow, WakeWords } from './trigger-reads.ts'
 
 const said = 'a command'
 const commandField = 'command'
@@ -69,6 +69,11 @@ const commandsIn = (value: Schema.Json): ReadonlyArray<string> => {
   const isRun = holdsRun(value)
   return Object.entries(value).flatMap(([field, each]) => (isRun(field) ? textsIn(each) : commandsIn(each)))
 }
+const textsReplaced = (value: Schema.Json, words: (text: string) => string): Schema.Json => {
+  if (typeof value === 'string') return words(value)
+  if (value === null || typeof value !== 'object') return value
+  return isList(value) ? value.map(each => textsReplaced(each, words)) : Record.map(value, each => textsReplaced(each, words))
+}
 const withoutCommands = (value: Schema.Json): Schema.Json => {
   if (value === null || typeof value !== 'object') return value
   if (isList(value)) return value.map(withoutCommands)
@@ -88,6 +93,24 @@ export class WatchedCommands {
 
   /** Whether a fire runs one; what the source runs, it runs by itself. */
   static readonly runsInAction = ({ action }: Pick<TriggerRow, 'action'>) => runsSomething(action)
+
+  /** The same words in a text another row says about the trigger: its name, what it watches and the commands themselves. */
+  static readonly hideInText = (text: string, row: TriggerRow) => {
+    const hidden = WatchedCommands.hideInTrigger(row)
+    const named = ['name', 'title', 'summary'].reduce((words, field) => {
+      const [before, after] = [row[field], hidden[field]]
+      return typeof before === 'string' && before !== '' && typeof after === 'string' ? words.replaceAll(before, after) : words
+    }, text)
+    return commandsOf(row).reduce((words, command) => words.replaceAll(command, said), named)
+  }
+
+  /** What a wake says by itself: what its source printed is left to the trigger's fires, any other event is said without the command. */
+  static readonly hideInWake = ({ triggerId, name, event }: WakeWords, trigger: TriggerRow | undefined) => {
+    if (trigger !== undefined && !runsSomething(trigger.source))
+      return { name: WatchedCommands.hideInText(name, trigger), event: textsReplaced(event, text => WatchedCommands.hideInText(text, trigger)) }
+    const summary = `what its command said is in triggers.history (id ${triggerId}), for whoever may approve in its thread`
+    return { name: trigger === undefined ? said : WatchedCommands.hideInText(name, trigger), event: { key: null, subject: null, summary, data: {} } }
+  }
 
   static readonly inFire = (fire: FireRow, trigger: TriggerRow | undefined) =>
     (trigger !== undefined && runsIn(trigger)) || isArmedName(fire['triggerName']) || (typeof fire['reason'] === 'string' && commandReason.test(fire['reason']))
