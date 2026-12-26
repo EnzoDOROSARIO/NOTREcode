@@ -505,6 +505,16 @@ const memoryActions = ['#memory-search', '#memory-text', '[data-memory-form] [da
 /** The Instructions panel's one control, measured at 44 px on a phone. */
 const instructionsActions = ['[data-action="reload"]']
 
+/** A hit's title keeps most of its row: the source and the facts go beside or under it, never squeeze it to a few letters. */
+const seeReadableHit = (page: Page, id: string) =>
+  Effect.gen(function* () {
+    const row = yield* Effect.promise(() => page.locator(`[data-session-hit="${id}"]`).first().boundingBox())
+    const open = yield* Effect.promise(() => page.locator(`[data-session-open="${id}"]`).first().boundingBox())
+    assert.isNotNull(row, 'the hit is drawn before it is measured')
+    assert.isNotNull(open, 'the title is drawn before it is measured')
+    assert.isAtLeast(open.width, row.width / 2, `the title has ${open.width} px of a ${row.width} px row`)
+  })
+
 /** The Past sessions section's controls, measured at 44 px on a phone: the search field, a row and the import action. */
 const pastSessionsActions = ['#past-sessions-search', '[data-session-open="claude:fixture-1"]', '[data-session-action="import"]']
 
@@ -676,6 +686,7 @@ describe('web: the Skills, Memory and Instructions panels and the Settings secti
             yield* attach(page, '[data-session-detail="claude:fixture-1"]')
             yield* read(page, '[data-session-detail="claude:fixture-1"]', 'why does the checkout test fail only on CI?')
             yield* read(page, '[data-session-detail="claude:fixture-1"]', 'A fixed seed would tell you.')
+            yield* seeReadableHit(page, 'claude:fixture-1')
             yield* shoot('past-sessions-03-detail')
             if (phone(viewport)) yield* Effect.forEach(pastSessionsActions, selector => seeTouchTarget(page, selector), { discard: true })
             // Import is the one write the section has, and it asks first: the thread is made only once confirmed.
