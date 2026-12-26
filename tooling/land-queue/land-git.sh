@@ -1643,8 +1643,10 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     local report=$1; shift
     timeout 1800 pnpm exec vitest run --project system "--maxWorkers=${LAND_SYSTEM_LANES:-4}" --reporter=default --reporter=json "--outputFile.json=$G/$report" "$@"
   }
+  # The rest runs whatever the floor answered, as floor_then_rest does for the unit files; red when either part is. Landing
+  # 3962 (2026-12-26): a floor test failed, its rerun alone passed, and the gate landed with 35 files never started or named.
   system_tests() { # the floor to completion, then the rest of the plan, which the deadline may stop (fast_wait)
-    local f floor="" extra="" rc first="$SYSTEM_ALWAYS $SYSTEM_OWN"
+    local f floor="" extra="" rc xrc first="$SYSTEM_ALWAYS $SYSTEM_OWN"
     printf '%s\n' $SYSTEM_RUN >"$G/system.files"
     [ -f "$G/system.floor.files" ] && first=$(tr '\n' ' ' <"$G/system.floor.files")
     date +%s >"$G/system.start"
@@ -1653,11 +1655,12 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     done
     rc=0; [ -n "$floor" ] && { system_vitest system.floor.vitest.json $floor; rc=$?; }
     echo "$rc" >"$G/system.floor.rc"
-    [ "$rc" = 0 ] || return "$rc"
-    [ -n "$extra" ] || return 0
+    [ -n "$extra" ] || return "$rc"
     printf '%s\n' $extra >"$G/system.extra.files"; date +%s >"$G/system.extra.start.next" && mv "$G/system.extra.start.next" "$G/system.extra.start"
     # In the plan's order: Vitest's own runs the longest first, and the limit would cut the short ones.
-    LAND_RED_FIRST=$extra system_vitest system.vitest.json $extra
+    xrc=0; LAND_RED_FIRST=$extra system_vitest system.vitest.json $extra || xrc=$?
+    [ "$rc" = 0 ] || return "$rc"
+    return "$xrc"
   }
   fast_wait() {
     local n p pending red
@@ -1852,12 +1855,13 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   fi
   if [ -f "$G/tests.refused" ]; then floor_refused_triage
   elif [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ]; then triage tests; fi
-  # The deadline stopped the system plan's rest after a green floor. As for the unit rest, a file that finished red before
+  # The deadline stopped the system plan's rest; the floor's own answer stands. As for the unit rest, a file that finished red before
   # the cut counts and is triaged (orchestrator, 2026-12-22); only the files it did not finish go to the deferred run. The floor
   # ran first into the same system.log, so the log holds both.
   if [ -f "$G/system.untested" ]; then
     local scut; scut=$(ask system deadline-cut "$G" system "$G/system.log" 2>"$G/system.cut.err") || scut=""
     [ -n "$scut" ] || scut="0 $(grep -c . "$G/system.extra.files" 2>/dev/null || echo '?')"
+    [ "${scut%% *}" != 0 ] || scut="$(cat "$G/system.floor.rc" 2>/dev/null || echo 0) ${scut#* }"  # a floor that died without a red line is red too
     echo "${scut%% *}" >"$G/system.rc"; echo $(( $(date +%s) - $(cat "$G/system.start") )) >"$G/system.secs"
     UNTESTEDNOTE="$UNTESTEDNOTE; untested ${scut#* } system file(s), stopped $(cat "$G/system.untested")s after the step started (LAND_SYSTEM_REACHED ${SYSTEM_REACHED_LIMIT}s, LAND_SYSTEM_DEADLINE ${SYSTEM_DEADLINE}s), listed for the deferred run after the push"
     # The same names the landing's list gets: a count alone hid which test nobody had run (land-rebuild qf4n8wzt).

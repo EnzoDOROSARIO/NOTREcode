@@ -675,7 +675,9 @@ cut the gate.
 The step runs its floor (always files, earlier reds, the changed files the plan kept) to completion, then the rest. The
 rest is stopped `LAND_SYSTEM_REACHED` seconds after it started, `LAND_SYSTEM_DEADLINE` (default `LAND_GATE_DEADLINE`,
 300 s) after the step started, or when the queue writes `landq.deadline`. The gate then lands with `untested N system
-file(s)` and their names (all in `system.unrun`), which the run after the push takes. A red floor still refuses. 2026-12-18, PR #36:
+file(s)` and their names (all in `system.unrun`), which the run after the push takes. A red floor still refuses, and
+the rest runs beside it all the same: in landing 3962 (2026-12-26) a floor test failed, passed when it ran alone, and the
+gate landed with 35 planned files never started and named nowhere. 2026-12-18, PR #36:
 before this, a plan priced at 300 s ran 432 s and every chunk lost three gates to the queue's 600 s kill.
 `test/system-deadline-stub.sh [<land-git.sh>]` proves the cut and the floor's wall against the real `gates()`.
 This stub and `test/gate-floor-stub.sh` end with the test run that started them (`test/stub-watch.sh`, proven by

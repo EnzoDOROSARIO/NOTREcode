@@ -110,6 +110,13 @@ set_case 0 0 1
 LAND_SYSTEM_DEADLINE=3 run_gate
 check "a red system floor refuses the gate at system" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = system ]'
 
+# 3b. The rest runs whatever the floor answered (landing 3962, 2026-12-26): one floor test failed, passed when it ran alone,
+# and the gate landed with 35 planned files that had never started, in no verdict and on no list.
+check "the rest of the plan runs after a red floor" 'sed -n 2p "$T/system-runs" | grep -q reached.system.test.ts'
+set_case 0 300 1
+LAND_SYSTEM_DEADLINE=3 run_gate
+check "a red floor still refuses when the rest is stopped, and the verdict names the file left out" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = system ] && echo "$GATETIME" | grep -q "untested 1 system file(s).*: reached.system.test.ts"'
+
 # 4. A rest file that finished red before the cut is a red like any (orchestrator, 2026-12-22): never excused as untested.
 set_case 0 30; : >"$T/extra-red"
 LAND_SYSTEM_DEADLINE=3 run_gate
