@@ -52,11 +52,17 @@ interface Spent {
 }
 
 /**
- * What the ping alone spent. A `--resume` restores the session's running totals (Claude Code 2.1.346), so the ping
- * reports the session's last totals plus its own; a report under them restored nothing and is the ping's whole spend.
+ * What the ping alone spent. A CLI that reports running totals (`ledger`) restores the session's on a `--resume` (Claude
+ * Code 2.1.346), so the ping reports the session's last totals plus its own; a report under them restored nothing. A CLI
+ * that reports each call alone names the ping's whole spend, and nothing comes off it.
  */
-export const pingSpend = (input: { readonly reported: Spent; readonly session: Spent }): Spent =>
-  input.reported.inputTokens < input.session.inputTokens ? input.reported : Spend.since(input.reported, input.session)
+export const pingSpend = ({
+  reported: { ledger, ...reported },
+  session,
+}: {
+  readonly reported: Spent & { readonly ledger?: 'process' | 'session' | undefined }
+  readonly session: Spent
+}): Spent => (ledger === undefined || reported.inputTokens < session.inputTokens ? reported : Spend.since(reported, session))
 
 /** Pings run in the plugin's scope, at most `concurrency` in flight across all threads. */
 export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (options: { readonly concurrency: number; readonly minPromptTokens: number }) {

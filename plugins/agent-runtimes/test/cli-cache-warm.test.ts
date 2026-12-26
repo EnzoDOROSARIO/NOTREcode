@@ -113,7 +113,7 @@ describe('what a ping spent', () => {
   const session = { inputTokens: 44_226, outputTokens: 108, cachedTokens: 44_124, cacheWriteTokens: 100, costMicros: 4_535 }
 
   it('is the ping alone: the session totals the resume restored are taken off', () => {
-    const reported = { inputTokens: 76_510, outputTokens: 121, cachedTokens: 76_332, cacheWriteTokens: 176, costMicros: 4_879 }
+    const reported = { inputTokens: 76_510, outputTokens: 121, cachedTokens: 76_332, cacheWriteTokens: 176, costMicros: 4_879, ledger: 'process' as const }
     assert.deepStrictEqual(pingSpend({ reported, session }), {
       inputTokens: 32_284,
       outputTokens: 13,
@@ -125,6 +125,13 @@ describe('what a ping spent', () => {
 
   it('is the whole report when the resume restored nothing', () => {
     const reported = { inputTokens: 32_286, outputTokens: 13, cachedTokens: 32_208, cacheWriteTokens: 76, costMicros: 344 }
+    assert.deepStrictEqual(pingSpend({ reported: { ...reported, ledger: 'process' }, session }), reported)
+  })
+
+  // Claude Code 2.1.354 reports what each call spent. A turn of one call read a little less than the ping after it, and
+  // taking it off left 270 input tokens at no cost (2026-12-26) for a ping that read the whole prompt.
+  it('is the whole report when the CLI reports each call alone, however little the turn before it spent', () => {
+    const reported = { inputTokens: 44_496, outputTokens: 4, cachedTokens: 44_400, cacheWriteTokens: 94, costMicros: 22_900 }
     assert.deepStrictEqual(pingSpend({ reported, session }), reported)
   })
 })

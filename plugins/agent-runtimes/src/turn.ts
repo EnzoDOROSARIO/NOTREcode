@@ -2722,6 +2722,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                             cachedTokens: usage.cachedTokens,
                             cacheWriteTokens: usage.cacheWriteTokens ?? 0,
                             costMicros: usage.costMicros,
+                            ledger: usage.ledger,
                           },
                           session: { ...session, cacheWriteTokens: session.cacheWriteTokens ?? 0 },
                         }),
