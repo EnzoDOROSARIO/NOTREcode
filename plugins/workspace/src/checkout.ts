@@ -3,13 +3,14 @@ import { Config, Effect, Semaphore, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { Jj } from './jj.ts'
 
-// Puts an APFS clone of the project's copy at each path whose bytes match JJ's Git blob, before JJ writes any file: JJ
+// Puts an APFS clone of another checkout's copy at each path whose bytes match JJ's Git blob, before JJ writes any file: JJ
 // leaves a file it finds alone, writes the others, and reads the found ones once at its next snapshot. A clone is checked
-// aside and moved in place, so a helper that stops halfway leaves no unchecked file. Any file that fails a check is JJ's.
+// aside and moved in place, so a helper that stops halfway leaves no unchecked file. The checkouts are only read, and tried
+// in order for every file: one may be edited, updated or removed meanwhile. A file that fails every check is JJ's.
 // Serial clones wait on filesystem metadata, not CPU: threads overlap them.
 const cloneFiles = String.raw`import ctypes, hashlib, os, stat, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
-source, target = map(os.path.realpath, sys.argv[1:])
+*sources, target = map(os.path.realpath, sys.argv[1:])
 libc = ctypes.CDLL(None)
 umask = os.umask(0)
 os.umask(umask)
@@ -19,6 +20,11 @@ records = [
     if not any(part.lower() in (b'', b'.', b'..', b'.jj', b'.git') for part in record[0].split(b'/'))
 ]
 def place(path, oid, mode, staging):
+    for source in sources:
+        size = clone(source, path, oid, mode, staging)
+        if size is not None:
+            return size
+def clone(source, path, oid, mode, staging):
     candidate = os.path.join(staging, str(threading.get_ident()))
     try:
         fd = os.open(os.path.join(source, os.fsdecode(path)), os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW_ANY', 0x20000000))
@@ -33,7 +39,8 @@ def place(path, oid, mode, staging):
         if length < 0 or attrs.raw[:length] not in (b'', b'com.apple.provenance\0'):
             return
         with open(candidate, 'rb') as copied:
-            digest = hashlib.new('sha256' if len(oid) == 64 else 'sha1', b'blob %d\0' % os.fstat(copied.fileno()).st_size)
+            size = os.fstat(copied.fileno()).st_size
+            digest = hashlib.new('sha256' if len(oid) == 64 else 'sha1', b'blob %d\0' % size)
             while chunk := copied.read(1048576):
                 digest.update(chunk)
         if digest.hexdigest().encode() != oid:
@@ -41,6 +48,7 @@ def place(path, oid, mode, staging):
         os.chmod(candidate, (0o777 if mode == b'x' else 0o666) & ~umask)
         os.utime(candidate)
         os.rename(candidate, os.path.join(target, os.fsdecode(path)))
+        return size
     except OSError:
         pass
     finally:
@@ -50,14 +58,46 @@ for folder in sorted({os.path.dirname(path) for path, _, _ in records}):
     os.makedirs(os.path.join(target, os.fsdecode(folder)), exist_ok=True)
 with tempfile.TemporaryDirectory(dir=os.path.join(target, '.jj')) as staging:
     with ThreadPoolExecutor(8) as pool:
-        for record in records:
-            pool.submit(place, *record, staging)`
+        placed = [pool.submit(place, *record, staging) for record in records]
+    cloned = [size for size in (each.result() for each in placed) if size is not None]
+    print(len(records), len(cloned), sum(cloned))`
 
 const manifest = String.raw`if(file_type == "file", path ++ "\0" ++ normal_value.object_id() ++ "\0" ++ if(executable, "x", "-") ++ "\0")`
 const cloneEnabled = Config.Boolean('NOTRECODE_WORKSPACE_CLONES').pipe(
   Config.withDefault(true),
   Effect.orElseSucceed(() => false),
 )
+
+/** How many other checkouts are tried for a file before the project's own copy. */
+const maxCloneSources = 3
+
+/**
+ * The folders to clone from, best first: the repository's checkouts without a change of their own, those on the newest
+ * commit of the wanted history first, and the project last. A project's own checkout can be days old, and every file that
+ * changed since then would cost its full size again. History decides which commit is the newest: git keeps times to the
+ * second, and a landed batch shares one. Among checkouts of one commit the oldest leads: a newer one may still be getting
+ * its files.
+ */
+export const cloneSources = Effect.fn('workspace clone sources')(function* (jj: Jj, input: { readonly project: string; readonly revision: string }) {
+  const bases = `::(${input.revision}) & parents(working_copies())`
+  const unchanged = `empty() & ~merges() & children(latest(${bases}, 8) | heads(${bases}))`
+  const newest = `children(heads(${bases}))`
+  const seconds = 'committer().timestamp().format("%s")'
+  const template = String.raw`if(target.contained_in(${JSON.stringify(unchanged)}), if(target.contained_in(${JSON.stringify(newest)}), "1", "0") ++ "\t" ++ target.parents().map(|c| c.${seconds}).join("") ++ "\t" ++ target.${seconds} ++ "\t" ++ root ++ "\0")`
+  const listed = yield* jj.raw(['workspace', 'list', '-T', template], { cwd: input.project, ignoreWorkingCopy: true }).pipe(Effect.orElseSucceed(() => ''))
+  const nearest = listed
+    .split('\0')
+    .flatMap(line => {
+      const [first, base, since, ...root] = line.split('\t')
+      const folder = root.join('\t')
+
+      return folder.startsWith('/') ? [{ first: Number(first), base: Number(base), since: Number(since), folder }] : []
+    })
+    .toSorted((left, right) => right.first - left.first || right.base - left.base || left.since - right.since)
+    .map(({ folder }) => folder)
+
+  return [...nearest.slice(0, maxCloneSources), input.project]
+})
 
 /** Whether the project checks out every file. An unreadable answer counts as no: jj then copies the project's own patterns. */
 export const checksOutWholeTree = (jj: Jj, project: string) =>
@@ -120,6 +160,9 @@ export const checkout = Effect.fn('workspace checkout')(function* (input: {
     full &&
     (yield* cloneEnabled) &&
     (yield* spawner.string(ChildProcess.make('/usr/bin/uname', ['-s'], { stdin: 'ignore' })).pipe(Effect.orElseSucceed(() => ''))).trim() === 'Darwin'
+  if (!cloned) return yield* addWorkspace(jj, { project, directory, name, revision, full })
+  // Chosen before the workspace exists, so it never names itself.
+  const sources = yield* cloneSources(jj, { project, revision })
   const clones = Effect.gen(function* () {
     // The new workspace's own revision: `revision` may name another commit by now (`@` of a project someone edits).
     const files = yield* jj
@@ -127,16 +170,20 @@ export const checkout = Effect.fn('workspace checkout')(function* (input: {
       .pipe(Effect.orElseSucceed(() => ''))
     if (files === '' || !files.endsWith('\0')) return
 
-    yield* spawner
-      .exitCode(
-        ChildProcess.make('python3', ['-I', '-c', cloneFiles, project, directory], {
-          stdin: Stream.make(new TextEncoder().encode(files)),
-          stdout: 'ignore',
-          stderr: 'ignore',
-        }),
-      )
-      .pipe(Effect.ignore)
-  }).pipe(Effect.withSpan('workspace clone files'))
+    const output = yield* spawner.string(
+      ChildProcess.make('python3', ['-I', '-c', cloneFiles, ...sources, directory], {
+        stdin: Stream.make(new TextEncoder().encode(files)),
+        stderr: 'ignore',
+      }),
+    )
+    const [compared = 0, shared = 0, bytes = 0] = output.trim().split(' ').map(Number)
+    yield* Effect.annotateCurrentSpan({
+      filesCompared: compared,
+      filesCloned: shared,
+      filesLeft: compared - shared,
+      clonedMb: Math.round(bytes / 1e5) / 10,
+    })
+  }).pipe(Effect.withSpan('workspace clone files', { attributes: { workspace: name, sources: sources.length } }), Effect.ignore)
 
-  return yield* addWorkspace(jj, { project, directory, name, revision, full }, cloned ? clones : undefined)
+  return yield* addWorkspace(jj, { project, directory, name, revision, full }, clones)
 })
