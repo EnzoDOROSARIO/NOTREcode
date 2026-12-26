@@ -10,6 +10,7 @@ import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { ConfigProvider, Effect, FileSystem, Layer, type Scope } from 'effect'
 import { backlogList, backlogStart, BacklogFailure, type Item, type StartResult } from '../../backlog/src/contracts.ts'
 import { hostMetrics, type HostMetrics } from '../../host-monitor/src/contracts.ts'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { runsList, type RunSummary } from '../../runs/src/contracts.ts'
 import { delegationFill } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
@@ -21,6 +22,8 @@ interface FillRun {
 
 interface FillState {
   readonly runs: Array<FillRun>
+  /** What `config.resolve` answers for the two settings the band is built from: `runs.minRunningTurns`, `runs.maxRunningTurns`. */
+  readonly settings?: Readonly<Record<string, number | null>>
   load: number | null
   readonly ready: ReadonlyArray<{ readonly id: string; readonly tag?: string; readonly createdBy?: { readonly id: string; readonly kind: string } }>
   readonly starts: Array<string>
@@ -79,6 +82,21 @@ const fixture = (state: FillState) =>
         strength: 'force',
         run: () => Effect.sync(() => state.runs.map(runOf)).pipe(Effect.flatMap(rows => Effect.yieldNow.pipe(Effect.as(rows)))),
       }),
+      contribute(configResolve).impl({
+        name: 'fixture-fill',
+        strength: 'force',
+        run: input => {
+          const value = state.settings?.[input.key] ?? null
+
+          return Effect.succeed({
+            key: input.key,
+            value,
+            source: value === null ? ('default' as const) : ('installation' as const),
+            apply: 'live' as const,
+            threadScoped: false,
+          })
+        },
+      }),
       contribute(hostMetrics).impl({
         name: 'fixture-fill',
         strength: 'force',
@@ -103,7 +121,10 @@ const fixture = (state: FillState) =>
         run: input =>
           Effect.succeed({
             columns: [],
-            items: state.ready.filter(entry => input.tag === undefined || entry.tag === input.tag).map(entry => itemOf(entry.id, entry.tag, entry.createdBy)),
+            // A started item is claimed, so it is no longer ready: the next fill offers the one after it.
+            items: state.ready
+              .filter(entry => (input.tag === undefined || entry.tag === input.tag) && !state.starts.includes(entry.id))
+              .map(entry => itemOf(entry.id, entry.tag, entry.createdBy)),
           }),
       }),
       contribute(backlogStart).impl({
@@ -206,7 +227,7 @@ describe('delegation.fill', () => {
           assert.strictEqual(started.length, 4)
           assert.strictEqual(new Set(started.map(entry => entry.itemId)).size, 4)
           assert.deepStrictEqual(state.starts, readyIds.slice(0, 4))
-          assert.deepStrictEqual(answers.map(answer => answer.refused).toSorted(), ['atTarget', 'none'])
+          assert.deepStrictEqual(answers.map(answer => answer.refused).toSorted(), ['atMinimum', 'none'])
         }),
       )
     }),
@@ -232,6 +253,106 @@ describe('delegation.fill', () => {
           assert.deepStrictEqual(answer.started, [{ itemId: 'aaaa', threadId: 'thread-aaaa' }])
           assert.strictEqual(answer.ready, 1)
           assert.deepStrictEqual(state.starts, ['aaaa'])
+        }),
+      )
+    }),
+  )
+
+  live('with no target and no minimum, nothing starts and the answer says off', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(8),
+        load: 1,
+        ready: readyIds.map(id => ({ id })),
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-off' })))
+
+          assert.deepStrictEqual(answer.started, [])
+          assert.strictEqual(answer.refused, 'off', 'the minimum is 0: nothing starts on its own')
+          assert.deepStrictEqual(state.starts, [])
+        }),
+      )
+    }),
+  )
+
+  live('the minimum starts the gap, only what a person asked for, and says so', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(8),
+        load: 1,
+        settings: { 'runs.minRunningTurns': 10 },
+        ready: [
+          ...readyIds.slice(0, 1).map(id => ({ id })),
+          { id: 'aaab', createdBy: { id: 'agent-1', kind: 'agent' } },
+          { id: 'aaac', tag: 'dshfiles', createdBy: { id: 'dshfiles', kind: 'service' } },
+        ],
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-minimum' })))
+
+          // Two of the ten places are free, and only the person's item may start on its own: the agent's own item and the
+          // tracker-synced one wait for a start by hand.
+          assert.deepStrictEqual(answer.started, [{ itemId: 'aaaa', threadId: 'thread-aaaa' }])
+          assert.deepStrictEqual(state.starts, ['aaaa'])
+          assert.strictEqual(answer.refused, 'none')
+          assert.strictEqual(answer.active, 8)
+        }),
+      )
+    }),
+  )
+
+  live('a restart starts only the deficit, and a stopped start hands its place back', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(8),
+        load: 1,
+        settings: { 'runs.minRunningTurns': 10 },
+        ready: readyIds.map(id => ({ id })),
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const call = (correlationId: string) =>
+            kernel.invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' }).pipe(withInvocation(agent('executor', { correlationId })))
+          const first = yield* call('test-fill-before-restart')
+          assert.deepStrictEqual(
+            first.started,
+            readyIds.slice(0, 2).map(id => ({ itemId: id, threadId: `thread-${id}` })),
+          )
+
+          // A restart reads the journal again: the two turns it started are working, so the band has no gap left.
+          const again = yield* call('test-fill-after-restart')
+          assert.deepStrictEqual(again.started, [])
+          assert.strictEqual(again.refused, 'atMinimum')
+          assert.strictEqual(again.active, 10)
+          assert.strictEqual(state.starts.length, 2, 'no item starts twice, whatever the process did in between')
+
+          // A start that is stopped gives its place back, and the next fill takes it: an ordinary turn, so `runs.cancel` is
+          // the whole of what a stop is.
+          state.runs.splice(
+            state.runs.findIndex(entry => entry.threadId === 'thread-aaaa'),
+            1,
+          )
+          const after = yield* call('test-fill-after-stop')
+          assert.deepStrictEqual(
+            after.started,
+            readyIds.slice(2, 3).map(id => ({ itemId: id, threadId: `thread-${id}` })),
+          )
         }),
       )
     }),

@@ -213,7 +213,8 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     the background never counts, and one with its own time limit (`timeoutMillis`: a `timeout` field or a coreutils
     `timeout 3500 …` command, read by agent-runtimes) counts only once that limit passed
     (`test/hung-call-watchdog.test.ts`).
-20. **Running agent turns are capped per installation.** `plugins.builtin.runs.config.maxRunningTurns` (unset: no cap)
+20. **A minimum of running turns starts work, and ships off.** `plugins.builtin.runs.config.minRunningTurns` (0, the default) is the other end of the cap below: while fewer agent turns work, `delegation.fill` reads `runs.pool` and starts ready backlog items a person asked for — an item a person made, or one an open ask stands behind — never an agent's own item and never a tracker-synced one, and never past `maxRunningTurns`. Its answer names why nothing started (`off`, `atMinimum`, `atMaximum`, `load`, `loadUnknown`, `emptyQueue`, `blocked`). A start is an ordinary turn: it shows in `runs.list` and its thread, and `runs.cancel` stops it, which hands its place back to the next fill.
+21. **Running agent turns are capped per installation.** `plugins.builtin.runs.config.maxRunningTurns` (unset: no cap)
     bounds how many runs of a kind `agent.run` starts (native and CLI turns, delegated ones and the ones a CLI's
     background work wakes included) run at once. The count is read from the runs table in the statement that takes the
     slot (`Journal.reserveSlot`), so every server on the database shares it and a server on an older build counts

@@ -21,6 +21,10 @@ export const RunsConfig = Schema.Struct({
     description:
       "How many agent turns (runs `agent.run` starts, delegated ones included) run at once in this installation, whichever of its servers drives them. A turn over it stays queued, says so in its thread ('Waiting to start: 5 ahead, 20 of 20 slots taken'), and starts when one frees: threads marked `runs.goesFirst` first, then oldest first; a message a person sent starts at once and still counts. Lowering it stops no running turn. Unset or null: no cap.",
   }),
+  minRunningTurns: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))).annotate({
+    description:
+      'How many agent turns this installation keeps running: while fewer work, `delegation.fill` starts ready backlog items a person asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the default) turns it off: nothing starts on its own. A start it makes is an ordinary turn, cancelled with `runs.cancel`. `runs.pool` is the decision it follows, and its answer names why nothing started.',
+  }),
   goesFirst: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       "This thread's turns go first in the line for a run slot (`runs.maxRunningTurns`), for a thread that others wait on, like a landing lead or a coordinator. It stops no running turn. Set per thread only (`--thread <id>`), and it counts within a second for a turn already in line. Default false.",

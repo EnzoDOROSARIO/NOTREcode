@@ -553,6 +553,8 @@ const decodeRunModel = Schema.decodeUnknownOption(Schema.Struct({ model: Schema.
 
 const FillRun = Schema.Struct({
   threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  state: Schema.optionalKey(Schema.String),
+  kind: Schema.optionalKey(Schema.String),
   pendingWait: Schema.optionalKey(Schema.Unknown),
   pendingApproval: Schema.optionalKey(Schema.Unknown),
 })
@@ -3467,17 +3469,29 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const excluded = new Set(input.exclude ?? [])
-            const active = yield* kernel.invokeEncoded('runs.list', { states: ['running'], kind: 'agent.turn', limit: 1000 }).pipe(
-              Effect.flatMap(decodeFillRuns),
-              Effect.mapError(failure('reading active turns')),
-              Effect.map(
-                runs =>
-                  runs.filter(run => {
-                    const thread = run.threadId ?? null
-                    return (run.pendingWait ?? null) === null && (run.pendingApproval ?? null) === null && (thread === null || !excluded.has(thread))
-                  }).length,
-              ),
-            )
+            // One read of the turns that hold a place or wait for one, so both counts come from the same answer: `working`
+            // is what the minimum keeps up (a parked turn does not work), `occupied` is what the maximum stops (a parked
+            // turn still holds its slot, and a queued one is in line).
+            const turns = yield* kernel
+              .invokeEncoded('runs.list', {
+                states: ['running', 'queued', 'waitingApproval', 'paused'],
+                limit: 1000,
+              })
+              .pipe(
+                Effect.flatMap(decodeFillRuns),
+                Effect.mapError(failure('reading active turns')),
+                Effect.map(runs => runs.filter(run => (run.kind ?? '').startsWith('agent.'))),
+              )
+            const working = turns.filter(run => {
+              const thread = run.threadId ?? null
+              return (
+                run.state === 'running' &&
+                (run.pendingWait ?? null) === null &&
+                (run.pendingApproval ?? null) === null &&
+                (thread === null || !excluded.has(thread))
+              )
+            }).length
+            const occupied = turns.length
             const load = yield* kernel.invokeEncoded('host.metrics', {}).pipe(
               Effect.map(encoded => Option.getOrNull(Option.map(decodeFillLoad(encoded), view => view.load?.one ?? null))),
               Effect.orElseSucceed(() => null),
@@ -3488,26 +3502,26 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               Effect.mapError(failure('reading the ready queue')),
             )
             const ready = items.filter(item => item.createdBy.kind !== 'service')
-            // The band's arithmetic and its words are `runs.pool`'s, here and on every other surface: a request keeps
-            // `target` turns working, is capped by `max`, and has no ceiling of its own. The pool decides; this starts
-            // what it answers.
+            // The band is the installation's own when nobody named a target: `runs.minRunningTurns` keeps that many turns
+            // working, and `runs.maxRunningTurns` is the ceiling the runs journal already enforces where a turn starts.
+            const minimum = input.target ?? Option.getOrElse(yield* resolveSetting({ key: 'runs.minRunningTurns', schema: Schema.Int }), () => 0)
+            const maximum = Option.getOrElse(yield* resolveSetting({ key: 'runs.maxRunningTurns', schema: Schema.NullOr(Schema.Int) }), () => null)
             const plan = yield* kernel
               .invoke(runsPool, {
-                trigger: 'request',
-                minimum: input.target,
-                maximum: null,
-                occupied: active,
-                working: active,
+                // A target somebody named is a person's call, so it may start an agent's own item; a minimum that runs on
+                // its own starts only what a person asked for.
+                trigger: input.target === undefined ? 'minimum' : 'request',
+                minimum,
+                maximum,
+                occupied,
+                working,
                 cap: input.max,
                 load,
                 loadBelow: input.loadBelow,
                 items: ready.map(item => ({ id: item.id, createdBy: creatorOf(item.createdBy.kind), ask: null })),
               })
               .pipe(Effect.mapError(failure('reading the pool decision')))
-            // The three words a request cannot answer — a minimum it always has, a ceiling it never has, and a queue it
-            // filtered to this board — read as the closed end each means; `blocked` means no item may start.
-            const refused: 'none' | 'atTarget' | 'load' | 'loadUnknown' | 'emptyQueue' =
-              plan.idle === 'atMinimum' || plan.idle === 'off' || plan.idle === 'atMaximum' ? 'atTarget' : plan.idle === 'blocked' ? 'emptyQueue' : plan.idle
+            const refused = plan.idle
             // Exactly the ids the pool answered, in the queue's order: no caller slices a list any more, so the items a
             // minimum may start are the items that start.
             const wanted = new Set(plan.start)
@@ -3544,7 +3558,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               started.push({ itemId: item.id, threadId: read.value.threadId })
             }
 
-            return { active, load, ready: ready.length, started, refused, failed }
+            return { active: working, load, ready: ready.length, started, refused, failed }
           }),
         )
       yield* Effect.forkScoped(

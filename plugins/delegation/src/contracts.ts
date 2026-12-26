@@ -174,7 +174,7 @@ export const delegationLineage = defineOperation({
 /**
  * Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced
  * ones, and never past the host load gate or `max`: reads active turns, host load and the ready queue itself, then
- * claims each item with `backlog.start`. Refuses (starting nothing) at target, on load at or past `loadBelow`, on
+ * claims each item with `backlog.start`. Refuses (starting nothing) at the band, on load at or past `loadBelow`, on
  * unknown load or an empty queue, with the arithmetic and the words `runs.pool` answers.
  */
 export const delegationFill = defineOperation({
@@ -183,8 +183,9 @@ export const delegationFill = defineOperation({
   description:
     'Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced ones, and never past the host load gate or `max`: reads active turns, host load and the ready queue itself, then claims each item with `backlog.start`. Refuses (starting nothing) at target, on load at or past `loadBelow`, on unknown load or an empty queue. Runs only when the user or an automation asked.',
   input: Schema.Struct({
-    target: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })).annotate({
-      description: 'How many active agent turns the band keeps; fill starts the gap up to it.',
+    target: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
+      description:
+        'How many active agent turns this call keeps working; fill starts the gap up to it. Left out, the installation’s `runs.minRunningTurns` decides, so an automation keeps the band a person set.',
     }),
     loadBelow: Schema.Number.annotate({ description: 'Host 1-minute load at or above which fill starts nothing.' }),
     max: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).annotate({ description: 'The most items one fill starts.' }),
@@ -200,7 +201,7 @@ export const delegationFill = defineOperation({
     load: Schema.NullOr(Schema.Number),
     ready: Schema.Int,
     started: Schema.Array(Schema.Struct({ itemId: Schema.String, threadId: Schema.String })),
-    refused: Schema.Literals(['none', 'atTarget', 'load', 'loadUnknown', 'emptyQueue']),
+    refused: Schema.Literals(['none', 'off', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked']),
     failed: Schema.Array(Schema.Struct({ itemId: Schema.String, message: Schema.String })),
   }),
   error: DelegationFailure,

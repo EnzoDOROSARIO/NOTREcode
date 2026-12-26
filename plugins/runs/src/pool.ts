@@ -100,7 +100,9 @@ export const planPool = (input: PoolInput): PoolPlan => {
   const places = input.maximum === null ? startable.length : Math.max(0, input.maximum - input.occupied)
   const start = startable.slice(0, Math.max(0, Math.min(input.minimum - input.working, places, input.cap)))
 
-  return { start: start.map(item => item.id), idle: 'none', words: `Starting ${start.length} of ${startable.length} asked-for items (${band}).` }
+  const what = input.trigger === 'minimum' ? 'asked-for items' : 'ready items'
+
+  return { start: start.map(item => item.id), idle: 'none', words: `Starting ${start.length} of ${startable.length} ${what} (${band}).` }
 }
 
 /**
