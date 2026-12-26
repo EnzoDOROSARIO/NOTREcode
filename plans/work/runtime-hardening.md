@@ -365,3 +365,4 @@ every line is applied again as before, each message still posted once.
 ## What a resumed Codex thread runs with (2026-12-26, mail d76c1879)
 
 - [ ] **NOT STARTED** A reasoning effort changed in the middle of a Codex thread on which no model was ever chosen reaches Codex. A resume that names no model keeps the session's effort and ignores `model_reasoning_effort` of the launch (codex-cli 0.179.0); one that names a model takes both. Not as `config` on the resume: that moved the thread to Codex's default model. To try: `effort` on `turn/start`, which the server's schema takes. ^cdxeff7k
+- [x] Only a person trusts or revokes Codex's guard hook, whichever way it is called; anyone may read its state (orchestrator, mail 4e806d46). Proof: `plugins/agent-runtimes/test/codex-guard-hook-person.test.ts`, `plugins/ai-accounts/test/codex-guard-hook.test.ts` ^cdxhk7rv

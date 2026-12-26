@@ -60,6 +60,7 @@ const open = {
     'policies.remove',
     'accounts.guardHook.trust',
     'accounts.guardHook.revoke',
+    'agent.codex.guardHook',
     'secrets.grants.approve',
     'accounts.provision.approve',
     'prSteward.merge',
@@ -109,7 +110,6 @@ const open = {
     'multiplayer.revokeAll',
     'cache.enroll',
   ],
-  'internal: no tool, command or page reaches it': ['agent.codex.guardHook'],
   'acts only in a project a person already trusts, asks that itself, and trusts none': ['runs.hostHeld'],
   'only mentions it': [
     'plans.start',

@@ -239,13 +239,13 @@ export type CodexGuardHookStatus = typeof CodexGuardHookStatus.Type
 /**
  * The seam the Codex runtime (`@notrecode/agent-runtimes`) fills: read, trust or revoke notrecode's guard hook in one
  * `CODEX_HOME`, through Codex's own app-server. An account plugin calls it for the person's explicit action; nothing
- * calls `trust` or `revoke` on its own.
+ * calls `trust` or `revoke` on its own, and a runtime registers `guardHookPersonOnly` beside its answer.
  */
 export const agentCodexGuardHook = defineOperation({
   id: 'agent.codex.guardHook',
   kind: 'mutation',
   description:
-    "Reads, trusts or revokes notrecode's guard hook in one Codex home through Codex's own app-server. Trust and revoke run only when the user asked.",
+    "Reads, trusts or revokes notrecode's guard hook in one Codex home through Codex's own app-server. Anyone may read it; only a person trusts or revokes, never an agent. Runs only when the user asked.",
   seam: true,
   input: Schema.Struct({
     codexHome: Schema.String,

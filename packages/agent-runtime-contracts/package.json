@@ -9,6 +9,7 @@
     "./cli": "./src/cli.ts",
     "./codex-state-store": "./src/codex-state-store.ts",
     "./events": "./src/events.ts",
+    "./guard-hook-caller": "./src/guard-hook-caller.ts",
     "./harness-processes": "./src/harness-processes.ts",
     "./ids": "./src/ids.ts",
     "./notifications": "./src/notifications.ts",

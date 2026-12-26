@@ -58,6 +58,7 @@ import {
   Stream,
 } from 'effect'
 import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
+import { guardHookPersonOnly } from '@notrecode/agent-runtime-contracts/guard-hook-caller'
 import { agentExternalCli, agentExternalModels, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, piProtocolId, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -1885,6 +1886,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       /** The person's own trust action on a Codex home: the CLI and hook command a turn of this runtime would run with. */
       const guardHook = isCodexProtocol(definition.protocol)
         ? [
+            guardHookPersonOnly,
             contribute(agentCodexGuardHook).impl({
               name: definition.id,
               run: input =>

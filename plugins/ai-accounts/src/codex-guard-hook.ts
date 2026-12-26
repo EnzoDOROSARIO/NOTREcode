@@ -1,6 +1,6 @@
 import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
-import { contribute, Verdict } from '@notrecode/kernel/contribution'
-import { CallerGrant, callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { guardHookCaller } from '@notrecode/agent-runtime-contracts/guard-hook-caller'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Option } from 'effect'
@@ -15,22 +15,6 @@ export const guardHookExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: accountsGuardHookTrust.id, title: 'Trust the Codex guard hook', render: { _tag: 'Text', lines } },
   { _tag: 'Tool', operation: accountsGuardHookRevoke.id, title: 'Revoke the Codex guard hook', destructive: true, render: { _tag: 'Text', lines } },
 ]
-
-const refusal = (asking: string) =>
-  `only a person at this installation may change which hooks Codex trusts (${asking} asked). Run \`notre accounts guard-hook trust <account>\` yourself, or press Trust in Settings › AI accounts.`
-
-/**
- * Trusting a hook lets it run on every shell command of that Codex home, so only the person at this machine (or a
- * credential the server granted this operation by name) changes it: never an agent, a guest or a project config.
- */
-const personOnly = Effect.fn('codex guard hook caller check')(function* (operation: string) {
-  const participant = (yield* CurrentInvocation).participant
-  if (participant.kind !== 'human') return Verdict.deny(refusal(`${participant.kind} ${participant.id}`))
-  if (yield* callerRootedAtOwner) return Verdict.allow
-  if ((yield* CallerGrant)?.has(operation) === true) return Verdict.allow
-
-  return Verdict.deny(refusal(`${participant.kind} ${participant.id}`))
-})
 
 /** The trust actions on one Codex account, answered by the Codex runtime's `agent.codex.guardHook`. */
 export const guardHookContributions = (store: Pick<Store, 'get'>) => {
@@ -70,9 +54,9 @@ export const guardHookContributions = (store: Pick<Store, 'get'>) => {
   })
   return [
     contribute(accountsGuardHook).impl({ name: 'codex', run: input => run(input.account, 'status') }),
-    contribute(accountsGuardHookTrust).admit({ name: 'person-only', guard: () => personOnly(accountsGuardHookTrust.id) }),
+    contribute(accountsGuardHookTrust).admit({ name: 'person-only', guard: () => guardHookCaller('trust') }),
     contribute(accountsGuardHookTrust).impl({ name: 'codex', run: input => run(input.account, 'trust') }),
-    contribute(accountsGuardHookRevoke).admit({ name: 'person-only', guard: () => personOnly(accountsGuardHookRevoke.id) }),
+    contribute(accountsGuardHookRevoke).admit({ name: 'person-only', guard: () => guardHookCaller('revoke') }),
     contribute(accountsGuardHookRevoke).impl({ name: 'codex', run: input => run(input.account, 'revoke') }),
   ]
 }
