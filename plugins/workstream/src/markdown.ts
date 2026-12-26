@@ -1,4 +1,5 @@
 import { Array, Result, Schema } from 'effect'
+import { AskLanguage } from './ask-language.ts'
 
 /**
  * A work file in the repository (plans/work/work-hierarchy.md §3): front matter with `work: workstream | phase | plan`,
@@ -407,7 +408,7 @@ const askOf = (input: {
     {
       id: ids[0],
       text: input.text,
-      title: titleOf(input.text),
+      title: AskLanguage.title(titleOf(input.text), reason?.startsWith('"Context: ') ? reason.slice(10, -1) : undefined),
       checked: input.checked,
       state,
       seen: marks.get('seen')?.[0] ?? null,

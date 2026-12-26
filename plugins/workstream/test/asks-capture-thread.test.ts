@@ -70,6 +70,7 @@ describe('workstream.asks.capture from a thread', () => {
       yield* post([said('Please review my change when you can')], { ...agent, participant: { id: 'lead', kind: 'mcp' } })
 
       const view = yield* kernel.invoke(workstreamAsksCapture, { root, apply: true }).pipe(withInvocation({ ...agent, scope: { thread } }))
+      assert.strictEqual(view.proposed[0]?.reason, 'Context: The passage they selected')
       const seen = `#${String(newest.seq)}`
       assert.deepStrictEqual(
         view.proposed.map(proposal => [proposal.text, proposal.seen]),
@@ -82,6 +83,29 @@ describe('workstream.asks.capture from a thread', () => {
       const fs = yield* FileSystem.FileSystem
       assert.include(yield* fs.readFileString(file), 'Show the landing queue in the sidebar')
       assert.deepStrictEqual([...view.linked].sort(), view.written.map(entry => entry.id).sort(), 'the calling thread works on them')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
+  )
+
+  it.effect('keeps a short yes to a proposal as an ask, with the last words of the answer it accepts', () =>
+    Effect.gen(function* () {
+      const { kernel, root, thread, post } = yield* setup
+      const first = yield* post([said('Why does the export take so long?')], alice)
+      yield* post([said('I will look at the export first.')], agent)
+      yield* post([said('The export reads every file twice; caching the first read would halve it.')], agent)
+      yield* post([said('do that for me')], alice)
+
+      const expected = [['do that for me', 'Context: The export reads every file twice; caching the first read would halve it.']]
+      const newest = yield* kernel.invoke(workstreamAsksCapture, { root, thread }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        newest.proposed.map(proposal => [proposal.text, proposal.reason]),
+        expected,
+      )
+      const later = yield* kernel.invoke(workstreamAsksCapture, { root, thread, cursor: first.seq }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        later.proposed.map(proposal => [proposal.text, proposal.reason]),
+        expected,
+        'a read after a cursor knows the answer too',
+      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
   )
 

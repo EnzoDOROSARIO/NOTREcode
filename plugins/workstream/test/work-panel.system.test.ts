@@ -82,7 +82,7 @@ const asksFile = (landedRev: string) =>
     front(['work: workstream', 'id: ws000003']),
     '# Asks',
     '',
-    `- [ ] Reveal a file in Finder from its row ^ak000001 state:landed seen:#3 rev:${landedRev}`,
+    `- [ ] Please implement this. ^ak000001 state:landed seen:#3 rev:${landedRev} reason:"Context: Reveal a file in Finder from its row"`,
     '- [ ] Diffs: a folder tree or a flat list ^ak000002 state:decided seen:#7 answer:#9 owner:person',
     '- [ ] Thread titles are too long on a phone ^ak000003 state:answered seen:#4 answer:#5 owner:person',
     '- [ ] Dark mode for diagrams ^ak000004 state:open seen:#11',

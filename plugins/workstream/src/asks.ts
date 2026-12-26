@@ -1,4 +1,5 @@
 import { ContentHash } from '@notrecode/kernel/hash'
+import { AskLanguage } from './ask-language.ts'
 import type { AskLine, WorkId } from './markdown.ts'
 
 /**
@@ -12,9 +13,12 @@ export interface CaptureMessage {
   readonly seq: number
   readonly text: string
   readonly reason?: string | undefined
+  /** The last words of the answer this message replies to. */
+  readonly answers?: string | undefined
 }
 
 export interface CaptureAnnotation extends CaptureMessage {
+  readonly quote?: string | undefined
   readonly message: number
 }
 
@@ -144,9 +148,22 @@ export const proposeCaptures = (input: {
   const proposals: Array<CaptureProposal> = []
   const held = new Set<WorkId>()
   let skipped = 0
-  const capture = (seq: number, text: string, reason: string | null) => {
-    for (const chunk of chunksOf(text)) {
-      if (chunk.length < shortestAsk) continue
+  let previous: string | undefined
+  const capture = (seq: number, text: string, reason: string | null, quote?: string) => {
+    const chunks = chunksOf(text)
+    let requested = false
+    let before =
+      text
+        .slice(0, text.indexOf(chunks[0] ?? ''))
+        .replace(/[-*+]\s*$/u, '')
+        .trim() || undefined
+    for (const chunk of chunks) {
+      if (AskLanguage.agrees(chunk)) continue
+      const context = quote || before || (/\b(?:this|that|it|here|these|those)\b/iu.test(chunk) ? previous : undefined)
+      if (AskLanguage.continues(chunk) && !quote && requested) continue
+      if (!AskLanguage.pointsBack(chunk)) before = chunk
+      if (chunk.length < shortestAsk && !AskLanguage.continues(chunk)) continue
+      requested = true
       const seen = `#${String(seq)}`
       const known = captured.get(`${seen}\u0000${normalize(chunk)}`)
       if (known !== undefined) {
@@ -154,12 +171,21 @@ export const proposeCaptures = (input: {
         held.add(known)
         continue
       }
-      proposals.push(proposalFor({ text: chunk, seen, reason, taken, canonicals }))
+      const description = context?.replace(/\s+/gu, ' ').replaceAll('"', '”').slice(0, 290).trim()
+      proposals.push(proposalFor({ text: chunk, seen, reason: reason ?? (description ? `Context: ${description}` : null), taken, canonicals }))
     }
   }
   for (const annotation of [...input.annotations].sort((left, right) => left.seq - right.seq))
-    if (annotation.seq > cursor) capture(annotation.seq, annotation.text, annotation.reason ?? null)
-  for (const message of [...input.messages].sort((left, right) => left.seq - right.seq))
-    if (message.seq > cursor) capture(message.seq, message.text, message.reason ?? null)
+    if (annotation.seq > cursor) capture(annotation.seq, annotation.text, annotation.reason ?? null, annotation.quote)
+  for (const message of [...input.messages].sort((left, right) => left.seq - right.seq)) {
+    // With the answer it replies to, a short yes accepts what that answer proposed: an ask of its own, never dropped.
+    const joins = message.answers === undefined && previous !== undefined && AskLanguage.continues(message.text.trim())
+    previous = message.answers ?? previous
+    if (message.seq > cursor && !joins) capture(message.seq, message.text, message.reason ?? null)
+    previous =
+      chunksOf(message.text)
+        .filter(chunk => !AskLanguage.agrees(chunk) && !AskLanguage.pointsBack(chunk))
+        .at(-1) ?? previous
+  }
   return { proposed: proposals, skipped, held: [...held] }
 }

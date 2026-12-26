@@ -75,6 +75,19 @@ describe('workstream.asks.capture', () => {
           Effect.map(kernel.invoke(workstreamAsksCapture, { root: scratch.root, messages: [{ seq: 1, text }], annotations: [] }), view =>
             view.proposed.map(proposal => proposal.text),
           )
+        assert.deepStrictEqual(yield* proposed('Why is the sidebar hidden? Megacook this. Ah yes exactly.'), ['Why is the sidebar hidden?'])
+        assert.deepStrictEqual(yield* proposed('Yes its fine. Ok done I think.'), [])
+        yield* kernel.invoke(workstreamAsksCapture, {
+          root: scratch.root,
+          messages: [{ seq: 3, text: 'The sidebar overlaps the list. Can you fix this? Or was it done?' }],
+          apply: true,
+        })
+        const board = yield* kernel.invoke(workstreamBoard, { roots: [scratch.root], changelog: false })
+        const row = board.rows.find(each => each.text === 'Can you fix this?')
+        assert.strictEqual(row?.title, 'Can you fix this? · The sidebar overlaps the list.')
+        assert.strictEqual(row?.body, 'The sidebar overlaps the list.')
+        const next = board.rows.find(each => each.text === 'Or was it done?')
+        assert.strictEqual(next?.title, 'Or was it done? · The sidebar overlaps the list.', 'a sentence that only points back names no subject for the next')
         const paused = 'you read the database by hand again.. just make a tool for it'
         assert.deepStrictEqual(yield* proposed(paused), [paused])
         const abbreviated = 'Show the slow calls, e.g. the runs list, in one report'

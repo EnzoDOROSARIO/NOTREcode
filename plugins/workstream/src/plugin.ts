@@ -68,6 +68,7 @@ import { type BoardFilter, WorkstreamFilters } from './filters.ts'
 import { type AskLine, AskState, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'
 import { proposeCaptures } from './asks.ts'
 import { type FieldChange, WorkstreamHistory } from './history.ts'
+import { AskLanguage } from './ask-language.ts'
 import { askRowsOf } from './question-rows.ts'
 import { waitingQuestionsOf } from './waiting-questions.ts'
 import { WorkstreamStale } from './stale.ts'
@@ -421,7 +422,16 @@ const threadOf = Effect.fn('workstream thread resolve')(function* (input: { read
 })
 
 const TurnsAnswer = Schema.Struct({
-  turns: Schema.Array(Schema.Struct({ id: Schema.String, seq: Schema.Int, at: Schema.Int, label: Schema.String, preview: Schema.String })),
+  turns: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      seq: Schema.Int,
+      at: Schema.Int,
+      label: Schema.String,
+      preview: Schema.String,
+      work: Schema.optionalKey(Schema.NullOr(Schema.Struct({ last: Schema.String }))),
+    }),
+  ),
   /** Turns before this place may still be missing. */
   missingBefore: Schema.optionalKey(Schema.Int),
 })
@@ -429,7 +439,11 @@ const MessagesAnswer = Schema.Struct({ messages: Schema.Array(Schema.Struct({ id
 /** The words of a message its reader sees: text meant for the agent only is not the person's. */
 const PersonText = Schema.Struct({ _tag: Schema.Literal('Text'), text: Schema.String, audience: Schema.optionalKey(Schema.Undefined) })
 /** What the person said about a passage they quoted; the passage itself is not their request. */
-const QuoteComment = Schema.Struct({ _tag: Schema.Literal('Extension'), kind: Schema.Literal('quote'), data: Schema.Struct({ comment: Schema.String }) })
+const QuoteComment = Schema.Struct({
+  _tag: Schema.Literal('Extension'),
+  kind: Schema.Literal('quote'),
+  data: Schema.Struct({ comment: Schema.String, text: Schema.optionalKey(Schema.String) }),
+})
 const decodeTurnsAnswer = Schema.decodeUnknownEffect(TurnsAnswer)
 const decodeMessagesAnswer = Schema.decodeUnknownEffect(MessagesAnswer)
 const decodePersonText = Schema.decodeUnknownOption(PersonText)
@@ -454,7 +468,7 @@ const threadUnread = (thread: string) =>
  */
 const personMessages = Effect.fn('workstream asks read thread')(function* (input: { readonly thread: string; readonly cursor?: number | undefined }) {
   const kernel = yield* Kernel
-  const window = input.cursor === undefined ? { last: 1 } : { from: input.cursor + 1 }
+  const window = input.cursor === undefined ? { last: 2 } : { from: input.cursor }
   const read = kernel.invokeEncoded('threads.turns', { thread: input.thread, ...window }).pipe(
     Effect.flatMap(decodeTurnsAnswer),
     Effect.mapError(() => threadUnread(input.thread)),
@@ -470,7 +484,11 @@ const personMessages = Effect.fn('workstream asks read thread')(function* (input
       hint: 'Run the same call again in a minute, or pass the messages yourself (`messages: [{ seq, text }]`).',
     })
   const { turns } = answer
-  const chosen = turns.slice(0, captureReads)
+  const cursor = input.cursor
+  const asked = cursor === undefined ? turns.slice(-1) : turns.filter(turn => turn.seq > cursor)
+  const chosen = asked.slice(0, captureReads)
+  /** The last words of the answer a message replies to: what its "do that" is about. */
+  const answers = new Map(turns.map((turn, index) => [turn.seq, turns[index - 1]?.work?.last || undefined]))
   const said = yield* Effect.forEach(
     chosen,
     turn =>
@@ -485,7 +503,7 @@ const personMessages = Effect.fn('workstream asks read thread')(function* (input
               .flatMap(part => Option.toArray(decodePersonText(part)))
               .map(part => part.text)
               .join('\n'),
-            comments: parts.flatMap(part => Option.toArray(decodeQuoteComment(part))).map(part => part.data.comment),
+            comments: parts.flatMap(part => Option.toArray(decodeQuoteComment(part))).map(part => part.data),
           }
         }),
       ),
@@ -493,12 +511,12 @@ const personMessages = Effect.fn('workstream asks read thread')(function* (input
   )
 
   return {
-    messages: said.map(({ seq, text }) => ({ seq, text })),
-    annotations: said.flatMap(({ seq, comments }) => comments.map(text => ({ seq, text, message: seq }))),
+    messages: said.map(({ seq, text }) => ({ seq, text, answers: answers.get(seq) })),
+    annotations: said.flatMap(({ seq, comments }) => comments.map(data => ({ seq, text: data.comment, quote: data.text, message: seq }))),
     read: {
       thread: input.thread,
       messages: chosen.map(turn => ({ seq: turn.seq, at: turn.at, label: turn.label, answered: turn.preview !== '' })),
-      more: turns.length - chosen.length,
+      more: asked.length - chosen.length,
     },
   }
 })
@@ -880,7 +898,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             nodes.set(file.id, { id: file.id, kind: file.kind, title: file.title, path: file.path, linkedAt: now })
             for (const item of file.items)
               if (item.id !== null) nodes.set(item.id, { id: item.id, kind: 'item', title: item.text, path: file.path, linkedAt: now })
-            for (const ask of file.asks) nodes.set(ask.id, { id: ask.id, kind: 'ask', title: ask.text, path: file.path, linkedAt: now })
+            for (const ask of file.asks) nodes.set(ask.id, { id: ask.id, kind: 'ask', title: ask.title, path: file.path, linkedAt: now })
           }
           const missing = ids.filter(id => !nodes.has(id))
           if (missing.length > 0)
@@ -1479,7 +1497,11 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   .invoke(workstreamBoard, { kind: 'ask', changelog: false, ...(input.threadId === undefined ? {} : { threadId: input.threadId }) })
                   .pipe(Effect.orElseSucceed(() => ({ rows: [], changelog: [], projects: [], threads: [], counts: WorkstreamBoard.counts([]), since: 0 })))
                 const status = input.status ?? 'all'
-                const asks = askRowsOf(read.rows).filter(row => status === 'all' || row.status === status)
+                const asks = askRowsOf(
+                  read.rows.filter(
+                    row => row.state === 'open' && (row.stage === 'queued' || row.stage === 'in-progress') && AskLanguage.asksForAnswer(row.text),
+                  ),
+                ).filter(row => status === 'all' || row.status === status)
                 const rows = input.direction === 'me-asked' ? asks : asks.length === 0 ? output.rows : [...output.rows, ...asks]
                 const board = questionBoardOf(rows, { now: yield* Clock.currentTimeMillis, viewer: output.viewer })
 
@@ -1598,7 +1620,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                     const linkedAt = yield* Clock.currentTimeMillis
                     const before = new Set((yield* store.list(thread)).map(node => node.id))
                     const held = files.flatMap(each =>
-                      each.asks.filter(ask => result.held.includes(ask.id)).map(ask => ({ id: ask.id, title: ask.text, path: each.path })),
+                      each.asks.filter(ask => result.held.includes(ask.id)).map(ask => ({ id: ask.id, title: ask.title, path: each.path })),
                     )
                     const nodes = [...held, ...written].filter(node => !before.has(node.id)).map(node => ({ ...node, kind: 'ask' as const, linkedAt }))
                     yield* store.link(thread, root, nodes)
@@ -1653,7 +1675,13 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   proposed: [...result.proposed],
                   written: fresh.map((proposal, index) => ({ id: proposal.id, path: target, line: firstLine + index })),
                   skipped: result.skipped + (result.proposed.length - fresh.length),
-                  linked: yield* linkAsks(fresh.map(proposal => ({ id: proposal.id, title: proposal.text, path: target }))),
+                  linked: yield* linkAsks(
+                    fresh.map(proposal => ({
+                      id: proposal.id,
+                      title: AskLanguage.title(proposal.text, proposal.reason?.startsWith('Context: ') ? proposal.reason.slice(9) : undefined),
+                      path: target,
+                    })),
+                  ),
                   ...read,
                 }
               }).pipe(askWriting)

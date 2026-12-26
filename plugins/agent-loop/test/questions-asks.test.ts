@@ -33,8 +33,9 @@ const asks = [
   '---',
   '# Asks',
   '',
-  '- [ ] Show the Questions card on a phone ^ak000001 state:built rev:940b0ff3 owner:agent',
-  '- [ ] Close the question once its commit lands ^ak000002 state:open owner:person',
+  '- [ ] Does the card fit on a phone? ^ak000001 state:built rev:940b0ff3 owner:agent',
+  '- [ ] Please publish the notes ^ak000003 state:open',
+  '- [ ] When will the patch land? ^ak000002 state:open owner:person',
 ].join('\n')
 
 const questionsUnderTest = (options: QuestionsOptions) =>
@@ -85,7 +86,7 @@ const seededQuestion = (kernel: KernelShape, root: string) =>
   })
 
 describe('questions.board: the asks the workstream contributes', () => {
-  it.live('a loaded workstream appends “You asked” rows with their stage and commits', () =>
+  it.live('a loaded workstream appends “You asked” rows only for outstanding questions', () =>
     withKernel({ withWorkstream: true }, (kernel, root) =>
       Effect.gen(function* () {
         const question = yield* seededQuestion(kernel, root)
@@ -93,22 +94,12 @@ describe('questions.board: the asks the workstream contributes', () => {
         assert.deepStrictEqual(
           board.rows.map(row => [row.source, row.directionText, row.status, row.text]),
           [
-            ['ask', 'You asked', 'open', 'Close the question once its commit lands'],
-            ['ask', 'You asked', 'built', 'Show the Questions card on a phone'],
+            ['ask', 'You asked', 'open', 'When will the patch land?'],
             ['question', 'Asked you', 'answered', 'Ship on Friday?'],
           ],
           'no id collides, the asks keep their stages, and the open ask comes first',
         )
-        const built = board.rows.find(row => row.text === 'Show the Questions card on a phone')
-        assert.deepStrictEqual([built?.mark, built?.detail], ['waiting', 'Built'], 'an ask shows its stage')
-        assert.strictEqual(built?.cardDetail, 'Built', 'the card names the same state word as the panel')
-        assert.deepStrictEqual(
-          built?.links.map(link => `${link.kind}:${link.value}`),
-          ['commit:940b0ff3'],
-          'an ask of a workstream file links the commit that did it; a plan row links its plan',
-        )
-        assert.strictEqual(built?.missingWorkLink, false, 'a commit is linked, so nothing is flagged')
-        const open = board.rows.find(row => row.text === 'Close the question once its commit lands')
+        const open = board.rows.find(row => row.text === 'When will the patch land?')
         assert.deepStrictEqual([open?.needsPerson, open?.missingWorkLink], [true, true], 'an ask the person owns with no commit is flagged')
         assert.strictEqual(open?.cardDetail, 'Needs you', 'one state word, the panel’s own')
         assert.strictEqual(question.question, 'Ship on Friday?', 'the question the agent asked is the row that reads “Asked you”')
@@ -123,7 +114,7 @@ describe('questions.board: the asks the workstream contributes', () => {
         const meAsked = yield* kernel.invoke(questionsBoard, { direction: 'me-asked' }).pipe(withInvocation(alice))
         assert.deepStrictEqual(
           meAsked.rows.map(row => row.source),
-          ['ask', 'ask'],
+          ['ask'],
         )
       }),
     ),
