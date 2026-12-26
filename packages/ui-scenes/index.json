@@ -422,12 +422,10 @@
                   "question": "Is the tighter Accounts list good?",
                   "options": [
                     {
-                      "label": "Good",
-                      "description": null
+                      "label": "Good"
                     },
                     {
-                      "label": "Change this",
-                      "description": null
+                      "label": "Change this"
                     }
                   ],
                   "multiSelect": false,
@@ -439,8 +437,17 @@
                   "createdAt": 1796490000000,
                   "expiresAt": 1796491800000,
                   "review": {
-                    "page": "artifact-page",
-                    "pictures": ["artifact-before", "artifact-after"]
+                    "pictures": ["artifact-before", "artifact-after"],
+                    "changes": [
+                      {
+                        "title": "The Accounts list is tighter",
+                        "note": "Two lines per account.",
+                        "before": "artifact-before",
+                        "after": "artifact-after",
+                        "mark": null,
+                        "replaced": null
+                      }
+                    ]
                   }
                 }
               ]
@@ -34524,7 +34531,7 @@
       },
       {
         "id": "triggers-reminders-error",
-        "label": "The thread's automations could not be read",
+        "label": "The thread's automations could not be read: nothing is shown above the composer",
         "state": "error",
         "viewport": "desktop",
         "fixtures": [
@@ -34535,7 +34542,8 @@
               "error": "TriggersStorageFailure: database is locked — check the SQLite file"
             }
           }
-        ]
+        ],
+        "drawsNothing": "with no automation read yet there is no row to call out of date"
       },
       {
         "id": "triggers-reminders-phone",
@@ -35274,6 +35282,26 @@
                         "id": "busy",
                         "label": "Running its step",
                         "states": ["loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "stale-line",
+                    "title": "Out-of-date line",
+                    "group": "Feedback",
+                    "source": "import { staleLine } from '@notrecode/web-plugin/stale-line'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/stale-line"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "between-tries",
+                        "label": "Between two tries",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]
@@ -38522,6 +38550,26 @@
                     ]
                   },
                   {
+                    "id": "stale-line",
+                    "title": "Out-of-date line",
+                    "group": "Feedback",
+                    "source": "import { staleLine } from '@notrecode/web-plugin/stale-line'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/stale-line"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "between-tries",
+                        "label": "Between two tries",
+                        "states": ["error"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "retry-button",
                     "title": "Retry button",
                     "group": "Feedback",
@@ -41737,6 +41785,26 @@
                         "id": "busy",
                         "label": "Running its step",
                         "states": ["loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "stale-line",
+                    "title": "Out-of-date line",
+                    "group": "Feedback",
+                    "source": "import { staleLine } from '@notrecode/web-plugin/stale-line'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/stale-line"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "between-tries",
+                        "label": "Between two tries",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]
@@ -46157,6 +46225,26 @@
                         "id": "busy",
                         "label": "Running its step",
                         "states": ["loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "stale-line",
+                    "title": "Out-of-date line",
+                    "group": "Feedback",
+                    "source": "import { staleLine } from '@notrecode/web-plugin/stale-line'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/stale-line"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "between-tries",
+                        "label": "Between two tries",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]

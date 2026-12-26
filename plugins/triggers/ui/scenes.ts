@@ -187,9 +187,10 @@ export default defineScenes({
     },
     {
       id: 'triggers-reminders-error',
-      label: "The thread's automations could not be read",
+      label: "The thread's automations could not be read: nothing is shown above the composer",
       state: 'error',
       viewport: 'desktop',
+      drawsNothing: 'with no automation read yet there is no row to call out of date',
       fixtures: [{ operation: 'triggers.list', reply: { ok: false, error: 'TriggersStorageFailure: database is locked — check the SQLite file' } }],
     },
     {
