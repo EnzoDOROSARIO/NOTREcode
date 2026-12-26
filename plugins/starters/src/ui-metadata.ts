@@ -5,9 +5,9 @@ import type { StarterScreens } from './screens.ts'
  * The empty thread's starter tasks, above its composer card: in the composer region after the send notices and before the
  * card. Only a new thread (`threadId` empty) whose first-run card is gone (`firstRun` `done`, the shell's word for "the
  * card handed over") draws it, so a thread that exists and the first-run page load none of its code. On `phone` screens a
- * wide page loads none of it either.
+ * wide page loads none of it either; `none` draws none on any screen.
  */
-export const startersSlot = (screens: StarterScreens) =>
+export const startersSlot = (screens: Exclude<StarterScreens, 'none'>) =>
   ({
     _tag: 'SlotItem',
     plugin: 'starters',

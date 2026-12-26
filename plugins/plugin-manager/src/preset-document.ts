@@ -64,6 +64,8 @@ const zen: ReadonlyArray<PackPlugin> = [
     },
   },
   { id: 'projects' },
+  // The New page has one focus, its composer: no starter tasks above it.
+  { id: 'starters', config: { screens: 'none' } },
   // The bar's Projects place chooses projects on a phone, so the chip over the panel would be a second chooser.
   { id: 'bubblify', config: { phoneChip: false } },
   // A run a person started waits for their review; the subagents it starts do not.

@@ -181,11 +181,10 @@ describe('web: the zen Threads header and New page on a phone', () => {
           assert.deepStrictEqual(yield* headerProblems(page), [])
           yield* session.paths.shoot(page, 'thread-list-phone/phone-threads-long-project.png')
 
-          // The New page under zen: no landing, no toolbar items, and the start bar wraps its chips whole.
+          // The New page under zen: no landing, no toolbar items, and two whole choosers on one line (the default works choice is in ⋯).
           yield* Effect.promise(() => page.locator('#phone-nav-new').click())
           yield* seeVisible(page, '[data-thread-empty="true"]', 15_000)
           yield* seeVisible(page, '[data-part="start-bar-row"] [data-project-chip]', 20_000)
-          yield* seeVisible(page, '[data-part="start-bar-row"] [data-start-where]', 20_000)
           yield* seeVisible(page, '[data-part="start-bar-row"] [data-start-host]', 20_000)
           yield* session.paths.shoot(page, 'thread-list-phone/phone-new-page.png')
           assert.strictEqual(
@@ -206,7 +205,7 @@ describe('web: the zen Threads header and New page on a phone', () => {
                 const box = element.getBoundingClientRect()
                 return box.width > 0 && box.height > 0
               })
-              if (chips.length !== 3) problems.push(`expected three chips, got ${chips.length}`)
+              if (chips.length !== 2) problems.push(`expected two chips, got ${chips.length}`)
               const tops = new Set<number>()
               for (const chip of chips) {
                 const box = chip.getBoundingClientRect()
@@ -220,11 +219,11 @@ describe('web: the zen Threads header and New page on a phone', () => {
                     problems.push(`${name} text is cut: ${span.textContent} ${span.scrollWidth} > ${span.clientWidth}`)
                 }
               }
-              if (tops.size < 2) problems.push(`the chips did not wrap: ${[...tops].join(',')}`)
+              if (tops.size !== 1) problems.push(`the chips are not on one line: ${[...tops].join(',')}`)
               return problems
             }),
           )
-          assert.deepStrictEqual(startProblems, [], 'each chip is whole, wrapped under the composer')
+          assert.deepStrictEqual(startProblems, [], 'each chip is whole, on one line under the composer')
           yield* Effect.promise(() => page.close())
 
           // The desktop list is a narrow column too: a control past its edge is out of reach.

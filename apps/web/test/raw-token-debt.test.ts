@@ -415,6 +415,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareSm', property: 'fontSize', value: '0', count: 1 },
   // Safari selects by the prefixed property only: a linked file's name is part of the sentence, so a quote or a copy holds it.
   { file: '../../plugins/threads/src/ui/timeline-component.ts', recipe: 'styles.pathOpen', property: 'WebkitUserSelect', value: 'text', count: 1 },
+  // The New page's heading is 26 px semibold (approved mockup 50-new): one step over the scale's 22 px `xl`.
+  {
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
+    recipe: 'styles.newPageHeadline',
+    property: 'fontSize',
+    value: '26px',
+    count: 1,
+  },
   // A long message's fold: the mask fades its last lines into the bubble, and no token spells a mask.
   {
     file: '../../plugins/threads/src/ui/timeline-component.ts',

@@ -17,12 +17,15 @@ const classified = Effect.gen(function* () {
   return exposed.find(candidate => candidate._tag !== 'Resource' && candidate.operation === 'starters.list')
 })
 
-/** Whether the terminal is told to draw the rows. */
-const inTerminal = Effect.gen(function* () {
+/** The UI entries the plugin declares: its page slot and the terminal's draft suggestion. */
+const declaredUi = Effect.gen(function* () {
   const entries = yield* (yield* Kernel).invoke(uiContributions, {})
 
-  return entries.some(entry => entry._tag === 'DraftSuggestion' && entry.plugin === 'starters')
+  return entries.filter(entry => entry.plugin === 'starters')
 })
+
+/** Whether the terminal is told to draw the rows. */
+const inTerminal = Effect.map(declaredUi, entries => entries.some(entry => entry._tag === 'DraftSuggestion'))
 
 /**
  * The starters built-in: three tasks for an empty thread, derived from the project the installation runs for. The plugin
@@ -86,6 +89,27 @@ describe('the starters built-in', () => {
         })
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // It boots the runtime (its plugins, storage and migrations) rather than calling the plugin alone.
+    15_000,
+  )
+
+  it.live(
+    'draws no starter task on any screen when screens is none, and keeps the read',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { starters: { config: { screens: 'none' } } } } })
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            assert.lengthOf((yield* kernel.invoke(startersList, {})).tasks, 3, 'the read stays')
+            assert.deepStrictEqual((yield* kernel.operation('starters.list')).exposure, ['ui'])
+            assert.deepStrictEqual(yield* declaredUi, [], 'neither the page slot nor the terminal rows are declared')
+            assert.strictEqual((yield* classified)?._tag, 'Internal', 'still no tool')
+          }),
+        })
+      }).pipe(Effect.scoped, Effect.provide(platform)),
     15_000,
   )
 

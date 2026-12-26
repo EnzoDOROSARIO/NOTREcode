@@ -68,6 +68,8 @@ const PickerProps = Schema.Struct({
   addLabel: Schema.optionalKey(Schema.String),
   /** Known projects the list leaves out (the project bubbles' `+` offers only the ones its view does not name yet). */
   exclude: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** A phone's New page with `threads.newPageHeading` on: the chooser is a bordered 44 px control wearing the project's picture. */
+  newPage: Schema.optionalKey(Schema.Boolean),
 })
 
 export const ProjectPickerEvents = UiSchema.TaggedEnum({
@@ -224,25 +226,46 @@ export class AddProject extends Command.Service<AddProject>()('project-picker/Ad
   )
 }
 
+const chipBase = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 0.75,
+  maxWidth: '220px',
+  height: '28px',
+  paddingInline: 1,
+  borderWidth: 0,
+  borderStyle: 'solid',
+  borderRadius: 'md',
+  backgroundColor: 'transparent',
+  color: 'fg-muted',
+  font: 'inherit',
+  fontSize: 'sm',
+  cursor: 'pointer',
+  _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  phone: { height: '44px', maxWidth: '160px' },
+} as const
+
+/** The New page's chooser on a phone: a bordered 44 px control, a raised surface and 13 px medium text. */
+const newPageChipBase = {
+  ...chipBase,
+  height: '44px',
+  minWidth: 0,
+  paddingInline: 1.5,
+  borderWidth: '1px',
+  borderColor: 'border',
+  backgroundColor: 'bg-raised',
+  boxShadow: 'raised',
+  color: 'fg',
+  fontWeight: 'medium',
+  phone: { height: '44px', maxWidth: '160px' },
+} as const
+
 const styles = {
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
-    maxWidth: '220px',
-    height: '28px',
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
-    phone: { height: '44px', maxWidth: '160px' },
-  }),
+  chip: css.class(chipBase),
+  newPageChip: css.class(newPageChipBase),
+  /** The project's picture inside the chooser: `ProjectMark` at 20 px, a step over its regular row size. */
+  chipMark: css.class({ flex: 'none', display: 'inline-flex', '& [data-project-mark]': { width: '20px', height: '20px' } }),
   quiet: css.class({ cursor: 'default', _hover: { backgroundColor: 'transparent', color: 'fg-muted' } }),
   positioner: css.class({
     margin: 0,
@@ -752,9 +775,11 @@ export const ProjectPickerNoDeps = PickerDef.make({
                   .attr('data-tip', forThread ? 'Pick a folder for this thread' : chosen === '' ? 'A plain chat: no folder' : chosen)
                   .attr('data-tip-side', 'top')
                   .attr('data-project-chip', chosen)
-                  .class(styles.chip)
+                  .class(props.newPage === true ? styles.newPageChip : styles.chip)
                   .children(
-                    h.span.class(iconMasks.folder).attr('aria-hidden', 'true'),
+                    props.newPage === true && chosen !== ''
+                      ? h.span.class(styles.chipMark).children(ProjectMark.draw(h, { name: triggerLabel, icon: model.icons[chosen] ?? null }))
+                      : h.span.class(iconMasks.folder).attr('aria-hidden', 'true'),
                     h.span.class(truncate).children(triggerLabel),
                     h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
                   )

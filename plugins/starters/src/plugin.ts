@@ -61,7 +61,7 @@ const keptFor = Duration.minutes(10)
 export interface StartersDependencies {
   /** Where the project is; default: `runtime.info` per call. A test passes its own directory. */
   readonly project?: Effect.Effect<string | null, never, Kernel>
-  /** `phone` (default) draws the tasks on a phone's new thread only; `everywhere` also on a wide page and in the terminal. */
+  /** `phone` (default) draws the tasks on a phone's new thread only; `everywhere` also on a wide page and in the terminal; `none` draws none. */
   readonly screens?: StarterScreens
 }
 
@@ -71,7 +71,7 @@ export const startersPlugin = (dependencies: StartersDependencies = {}) => {
   return definePlugin({
     id: 'starters',
     version: '0.1.0',
-    operations: [screens === 'phone' ? startersList : { ...startersList, exposure: ['default'] }],
+    operations: [screens === 'everywhere' ? { ...startersList, exposure: ['default'] } : startersList],
     setup: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -95,7 +95,10 @@ export const startersPlugin = (dependencies: StartersDependencies = {}) => {
               return { project: root, ...(yield* Cache.get(tasksOf, root)) }
             }),
         }),
-        contributeUi({ plugin: 'starters', entries: [startersSlot(screens), ...(screens === 'phone' ? [] : [starterSuggestions])] }),
+        contributeUi({
+          plugin: 'starters',
+          entries: screens === 'none' ? [] : [startersSlot(screens), ...(screens === 'everywhere' ? [starterSuggestions] : [])],
+        }),
       ]
     }),
   })

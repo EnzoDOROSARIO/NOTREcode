@@ -46,6 +46,7 @@ const panel = (h: Html.H<typeof HostMessage.Type>, id: string) =>
     h.button.attr('data-context-meter', '').attr('data-percent', '12').attr('data-control', `${id}-context`).style({ display: 'none' }).children('context'),
     h.button.attr('data-status-button', '').attr('data-control', `${id}-status`).style({ display: 'none' }).children('status'),
     h.button.attr('data-plan-approve', '').attr('data-control', `${id}-approve`).style({ display: 'none' }).children('approve'),
+    h.button.attr('data-start-where', 'folder').attr('data-control', `${id}-where`).attr('hidden', '').children('In the folder'),
     ComposerMore(h, { key: `more-${id}`, props: { id: `composer-more-${id}`, threadId: 'th-1', folderId: `folder-${id}` } }),
   )
 
@@ -54,6 +55,36 @@ const twoPanels = () =>
     init: () => null,
     update: { Emitted: $ => $ },
     view: h => h.div.children(panel(h, 'p1'), panel(h, 'p2')),
+  })
+
+/** The same panel with its works chip in the row (no `hidden`): the ⋯ menu offers no entry for it. */
+const visibleWhere = (h: Html.H<typeof HostMessage.Type>, id: string) =>
+  h.section
+    .attr('data-thread-panel', id)
+    .children(
+      h.button.attr('data-quota-toggle', '').style({ display: 'none' }).children('quota'),
+      h.button.attr('data-start-where', 'folder').attr('data-control', `${id}-where`).children('In the folder'),
+      ComposerMore(h, { key: `more-${id}`, props: { id: `composer-more-${id}`, threadId: '', folderId: `folder-${id}` } }),
+    )
+const oneVisibleWhere = () =>
+  Html.component({ name: 'VisibleWhereMenu', model: Schema.Null, message: HostMessage }).make({
+    init: () => null,
+    update: { Emitted: $ => $ },
+    view: h => h.div.children(visibleWhere(h, 'p1')),
+  })
+
+/** A new thread whose only folded control is the hidden works chooser: its ⋯ must still be drawn. */
+const onlyHiddenWhere = () =>
+  Html.component({ name: 'HiddenWhereMenu', model: Schema.Null, message: HostMessage }).make({
+    init: () => null,
+    update: { Emitted: $ => $ },
+    view: h =>
+      h.section
+        .attr('data-thread-panel', 'p1')
+        .children(
+          h.button.attr('data-start-where', 'folder').attr('data-control', 'p1-where').attr('hidden', '').children('In the folder'),
+          ComposerMore(h, { key: 'more-p1', props: { id: 'composer-more-p1', threadId: '', folderId: 'folder-p1' } }),
+        ),
   })
 
 const settled = (element: Element, predicate: () => boolean) =>
@@ -114,17 +145,20 @@ describe('the composer ⋯ menu in two panels', () => {
         const context = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-context"]`)
         const status = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-status"]`)
         const approve = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-approve"]`)
+        const where = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-where"]`)
         const usage = panelOf(element, id)?.querySelector<HTMLInputElement>('[data-meter-toggle] input')
         assert.instanceOf(quota, HTMLButtonElement)
         assert.instanceOf(context, HTMLButtonElement)
         assert.instanceOf(status, HTMLButtonElement)
         assert.instanceOf(approve, HTMLButtonElement)
         assert.instanceOf(usage, HTMLInputElement)
+        assert.instanceOf(where, HTMLButtonElement)
         quota.addEventListener('click', () => quota.setAttribute('data-clicked', id))
         context.addEventListener('click', () => context.setAttribute('data-clicked', id))
         status.addEventListener('click', () => status.setAttribute('data-clicked', id))
         approve.addEventListener('click', () => approve.setAttribute('data-clicked', id))
         usage.addEventListener('click', () => usage.setAttribute('data-clicked', id))
+        where.addEventListener('click', () => where.setAttribute('data-clicked', id))
       }
 
       yield* openMenu(element, 'p2')
@@ -150,6 +184,54 @@ describe('the composer ⋯ menu in two panels', () => {
       yield* openMenu(element, 'p2')
       yield* pick(element, 'p2', 'page:approve-plan')
       assert.deepStrictEqual(clicked(element), ['p2:p2-approve'], 'the second menu approves the second panel’s plan')
+      element.querySelector('[data-clicked]')?.removeAttribute('data-clicked')
+
+      // The works chooser leaves the row on a phone's new page: the menu holds it while it is out of sight.
+      yield* openMenu(element, 'p2')
+      yield* settled(element, () => panelOf(element, 'p2')?.querySelector('[data-more-entry="page:where"]') !== null).pipe(Effect.timeoutOption('2 seconds'))
+      yield* pick(element, 'p2', 'page:where')
+      assert.deepStrictEqual(clicked(element), ['p2:p2-where'], 'the menu opens the hidden works chooser in its own panel')
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('a works chooser drawn in the row has no menu entry', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([])
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      yield* BrowserHost.mountEffect(oneVisibleWhere(), {}, element, { head: false }).pipe(Effect.provideService(KernelClient, connection(kernel)))
+      yield* settled(element, () => element.querySelector('[data-composer-more]') !== null)
+      const trigger = element.querySelector<HTMLButtonElement>('#composer-more-p1')
+      assert.instanceOf(trigger, HTMLButtonElement)
+      trigger.click()
+      yield* settled(element, () => element.querySelector('[data-more-entry="page:quota"]') !== null).pipe(Effect.timeoutOption('2 seconds'))
+      assert.isNull(element.querySelector('[data-more-entry="page:where"]'), 'a chooser in sight needs no second door')
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('a new thread whose only folded control is the hidden works chooser still draws its ⋯', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([])
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      yield* BrowserHost.mountEffect(onlyHiddenWhere(), {}, element, { head: false }).pipe(Effect.provideService(KernelClient, connection(kernel)))
+      const trigger = yield* settled(element, () => element.querySelector('#composer-more-p1') !== null).pipe(
+        Effect.timeoutOption('2 seconds'),
+        Effect.map(() => element.querySelector<HTMLButtonElement>('#composer-more-p1')),
+      )
+      assert.instanceOf(trigger, HTMLButtonElement, 'the ⋯ is drawn for the one folded entry')
+      const where = element.querySelector<HTMLButtonElement>('[data-control="p1-where"]')
+      assert.instanceOf(where, HTMLButtonElement)
+      where.addEventListener('click', () => where.setAttribute('data-clicked', 'p1'))
+      if (trigger === null) return
+      trigger.click()
+      yield* settled(element, () => element.querySelector('[data-more-entry="page:where"]') !== null).pipe(Effect.timeoutOption('2 seconds'))
+      yield* pick(element, 'p1', 'page:where')
+      assert.deepStrictEqual(clicked(element), ['p1:p1-where'], 'the entry opens the hidden works chooser')
     }).pipe(Effect.scoped),
   )
 })

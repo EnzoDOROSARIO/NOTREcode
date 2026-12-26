@@ -129,6 +129,11 @@ const StartBarProps = Schema.Struct({
   pending: Schema.NullOr(Schema.Struct({ name: Schema.String, failed: Schema.Boolean })),
   /** Back from Add a machine…: the bar is drawn with Runs on open. */
   openHost: Schema.Boolean,
+  /**
+   * A phone's New page with `threads.newPageHeading` on: its two choosers are bordered 44 px controls, and the default
+   * works choice leaves the row for the page's ⋯ menu.
+   */
+  newPage: Schema.optionalKey(Schema.Boolean),
 })
 
 export const StartBarEvents = UiSchema.TaggedEnum({
@@ -244,6 +249,41 @@ export class Remember extends Command.Service<Remember>()('start-bar/Remember', 
   )
 }
 
+const chipBase = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 0.75,
+  maxWidth: '240px',
+  height: '28px',
+  paddingInline: 1,
+  borderWidth: 0,
+  borderStyle: 'solid',
+  borderRadius: 'md',
+  backgroundColor: 'transparent',
+  color: 'fg-muted',
+  font: 'inherit',
+  fontSize: 'sm',
+  cursor: 'pointer',
+  _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  phone: { height: '44px', maxWidth: '180px' },
+} as const
+
+/** The New page's chooser on a phone: a bordered 44 px control, a raised surface and 13 px medium text. */
+const newPageChipBase = {
+  ...chipBase,
+  height: '44px',
+  minWidth: 0,
+  paddingInline: 1.5,
+  borderWidth: '1px',
+  borderColor: 'border',
+  backgroundColor: 'bg-raised',
+  boxShadow: 'raised',
+  color: 'fg',
+  fontWeight: 'medium',
+  phone: { height: '44px', maxWidth: '180px' },
+} as const
+
 const styles = {
   // Its chips are the start row's own items: the row wraps or scrolls them with the folder chip.
   bar: css.class({ display: 'contents' }),
@@ -254,24 +294,10 @@ const styles = {
     '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
   }),
   failedDot: css.class({ backgroundColor: 'danger' }),
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
-    maxWidth: '240px',
-    height: '28px',
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
-    phone: { height: '44px', maxWidth: '180px' },
-  }),
+  chip: css.class(chipBase),
+  newPageChip: css.class(newPageChipBase),
+  /** The default "In the folder" choice out of the row: the page's ⋯ menu opens it. */
+  newPageChipHidden: css.class({ display: 'none' }),
   quiet: css.class({ cursor: 'default', _hover: { backgroundColor: 'transparent', color: 'fg-muted' } }),
   positioner: css.class({
     margin: 0,
@@ -654,15 +680,18 @@ export const StartBarNoDeps = StartBarDef.make({
         .on('mousedown', StartBarMessage.FilteredRefs({ refs: scope }), { preventDefault: true })
         .on('click', StartBarMessage.FilteredRefs({ refs: scope }))
         .children(label)
+    const whereHidden = props.newPage === true && props.mode === 'folder'
     const where =
       vcs === null
-        ? h.span
-            .attr('id', `${props.id}-where`)
-            .attr('data-start-where', 'folder')
-            .attr('data-tip', 'Not a repository: the thread works in the folder')
-            .attr('data-tip-side', 'top')
-            .class(classes(styles.chip, styles.quiet))
-            .children(h.span.class(iconMasks.folder).attr('aria-hidden', 'true'), h.span.class(truncate).children('In the folder'))
+        ? props.newPage === true
+          ? null
+          : h.span
+              .attr('id', `${props.id}-where`)
+              .attr('data-start-where', 'folder')
+              .attr('data-tip', 'Not a repository: the thread works in the folder')
+              .attr('data-tip-side', 'top')
+              .class(classes(styles.chip, styles.quiet))
+              .children(h.span.class(iconMasks.folder).attr('aria-hidden', 'true'), h.span.class(truncate).children('In the folder'))
         : Combobox(h, {
             key: 'start-where',
             props: {
@@ -699,7 +728,8 @@ export const StartBarNoDeps = StartBarDef.make({
                   .attr('data-start-where', props.mode)
                   .attr('data-tip', props.mode === 'workspace' ? 'The thread gets its own workspace' : 'The thread edits the folder itself')
                   .attr('data-tip-side', 'top')
-                  .class(styles.chip)
+                  .attr('hidden', whereHidden ? '' : undefined)
+                  .class(props.newPage === true ? (whereHidden ? styles.newPageChipHidden : styles.newPageChip) : styles.chip)
                   .children(
                     h.span.class(props.mode === 'workspace' ? iconMasks.folderPlus : iconMasks.folder).attr('aria-hidden', 'true'),
                     h.span.class(truncate).children(whereLabel),
@@ -746,7 +776,7 @@ export const StartBarNoDeps = StartBarDef.make({
       .attr('data-start-host', props.host === '' ? 'local' : props.host)
       .attr('data-tip', 'The machine the thread runs on')
       .attr('data-tip-side', 'top')
-      .class(styles.chip)
+      .class(props.newPage === true ? styles.newPageChip : styles.chip)
       .ref(HostChip)
       .attr('data-start-pending', pending === null ? undefined : pending.failed ? 'failed' : 'connecting')
       // A refusal opens the form again with its words under the fields; otherwise the chip opens Runs on.
