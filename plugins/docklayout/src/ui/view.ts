@@ -487,7 +487,8 @@ const styles = {
   slot: css.class({ display: 'contents' }),
   // The `⋯` of a budgeted slot (thread header, status bar): the menu's positioning box, next to the items it hides,
   // reaching 44 px targets on a phone.
-  center: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
+  // Shrink the saved sidebar width only after the pane has folded its optional columns.
+  center: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', flex: '1 1 0px', minWidth: '400px', minHeight: 0 }),
   stage: css.class({
     position: 'relative',
     display: 'flex',
@@ -605,7 +606,7 @@ const styles = {
     '&[data-target="true"]': { backgroundColor: 'accent-subtle', outlineWidth: '1px', outlineStyle: 'dashed', outlineColor: 'accent' },
   }),
   // A dock with a top bar (DSH's sidebar head): the bar across the rail and the list, then the two side by side.
-  dockColumn: css.class({ display: 'flex', flexDirection: 'column', flex: '0 0 auto', minHeight: 0, backgroundColor: 'bg-sidebar' }),
+  dockColumn: css.class({ display: 'flex', flexDirection: 'column', flex: '0 1 auto', minWidth: 0, minHeight: 0, backgroundColor: 'bg-sidebar' }),
   dockTop: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -628,7 +629,7 @@ const styles = {
     position: 'relative',
     display: 'flex',
     flexDirection: 'column',
-    flex: '0 0 auto',
+    flex: '0 1 auto',
     minWidth: 0,
     minHeight: 0,
     backgroundColor: 'bg-sidebar',

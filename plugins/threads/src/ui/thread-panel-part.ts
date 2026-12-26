@@ -1207,22 +1207,15 @@ const styles = {
     // Above the column handle (1), the composer's edge buttons (2) and the open Status (3): a mark's card opens over
     // them all, never under the rows at the transcript's foot.
     zIndex: 6,
-    // A narrow pane gives it a row of its own. Each offset is reset by name: as atoms, `inset: auto` lost to `top: 20px`
-    // and the bar sat 20 px down over the first transcript row (QA 2026-12-12 #4).
-    '@container (inline-size < 768px)': {
-      position: 'relative',
-      top: 'auto',
-      right: 'auto',
-      bottom: 'auto',
-      flex: 'none',
-      '&[data-find-open]': { top: 'auto' },
-    },
+    // A narrow pane on a desk gives its room to the conversation. A row of its own there was one line per turn: 18 turns
+    // made it 792 px tall in a 614 px pane, and the messages and the composer left the window (owner, 2026-12-26).
+    '@container (inline-size < 768px)': { display: 'none' },
     // A phone keeps the rail's marks in the conversation's own 44 px gutter (`conversation`): under the thumb, above the
     // composer and the back-to-newest pill, never over a word. The strip is always there — at the newest message is
     // exactly when a reader wants the turn twelve hours back (owner, 2026-12-22) — and scrolls when a day holds more
     // marks than fit. The composer's column anchors its foot, since its top moves with the draft.
     phoneLayout: {
-      position: 'absolute',
+      display: 'block',
       // A band with both ends named; the inner track is the single scroller (never nested overflow) so touch scrolling
       // stays contained inside it. The composer column holds the edge buttons now, so only a small 12 px gap is needed.
       top: '20px',
