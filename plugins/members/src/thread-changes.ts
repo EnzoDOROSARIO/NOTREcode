@@ -17,6 +17,7 @@ export interface ThreadChangesOptions {
   readonly current: Effect.Effect<Snapshot, MembersFailure>
   readonly exempt: (snapshot: Snapshot, invocation: Invocation) => boolean
   readonly administers: (who: Who) => boolean
+  readonly actsForNobody: (invocation: Invocation) => Effect.Effect<boolean, never, Kernel>
   readonly decide: (
     options: Who & { readonly operation: string; readonly right: Right; readonly thread: ThreadFacts; readonly project: string | null },
   ) => Decision
@@ -31,7 +32,32 @@ type Reach = { readonly thread: string } | { readonly run: string } | { readonly
 
 /** The settings that hold a thread's agent and its budgets, and the profile that may carry both. */
 const ownedPlugins: ReadonlySet<string> = new Set(['agent-presets', 'budgets'])
-const isOwned = (key: string) => ownedPlugins.has(key.split('.')[0] ?? key) || key === 'profile.default'
+const headOf = (key: string) => key.split('.')[0] ?? key
+const isOwned = (key: string) => ownedPlugins.has(headOf(key)) || key === 'profile.default'
+
+/**
+ * Settings that hold for everyone and that an admin writes: how turns run and ask, who is who and who may do what
+ * (members and what it needs), and the installation itself. The rest is not decided here.
+ */
+const turnPlugin = 'agent-loop'
+const rightsPlugins: ReadonlySet<string> = new Set(['members', 'threads'])
+const installationKeys: ReadonlySet<string> = new Set([
+  'approvals',
+  'participant',
+  'profile',
+  'sharing',
+  'trust',
+  'server',
+  'secrets',
+  'dataDir',
+  'sqlite',
+  'planCacheCapacity',
+  'events',
+  'storage',
+  'plugins',
+])
+const isGuardedPlugin = (id: string) => ownedPlugins.has(id) || id === turnPlugin || rightsPlugins.has(id)
+const isGuarded = (key: string) => isGuardedPlugin(headOf(key)) || installationKeys.has(headOf(key))
 
 /** Keeps the fields a check does not read, so a filtered answer is the answer it was given. */
 const rest = [Schema.Record(Schema.String, Schema.Unknown)] as const
@@ -77,7 +103,9 @@ const DocumentWrite = Schema.StructWithRest(
   [Schema.Record(Schema.String, Schema.Json)],
 )
 const DocumentChanges = Schema.Struct({ changes: Schema.Array(Schema.Struct({ key: Schema.String, action: Schema.String })) })
+const Refusal = Schema.Struct({ message: Schema.String, hint: Schema.String })
 const Named = Schema.Struct({ id: Schema.String })
+const PluginNamed = Schema.Struct({ id: Schema.optionalKey(Schema.String) })
 const SubjectThread = Schema.Struct({ threadId: Schema.NullOr(Schema.String) })
 const SettingRead = Schema.StructWithRest(
   Schema.Struct({
@@ -96,6 +124,7 @@ const decodeBudgetRows = Schema.decodeUnknownEffect(Schema.Array(BudgetRow))
 const decodeSubjectThread = Schema.decodeUnknownEffect(SubjectThread)
 const decodeHistory = Schema.decodeUnknownEffect(Schema.Array(HistoryRow))
 const decodeDocumentChanges = Schema.decodeUnknownEffect(DocumentChanges)
+const decodeRefusal = Schema.decodeUnknownEffect(Refusal)
 const decodeSettingRead = Schema.decodeUnknownOption(SettingRead)
 const decodeSettingChange = Schema.decodeUnknownOption(SettingChange)
 
@@ -108,24 +137,31 @@ const reachOfBudget = ({ scope, subject }: BudgetTarget): Reach => {
 const reachOfSetting = (input: { readonly scope?: string | undefined; readonly thread?: string | undefined }): Reach =>
   input.thread !== undefined && (input.scope === undefined || input.scope === 'thread') ? { thread: input.thread } : 'beyond'
 
+interface Needs {
+  readonly operation: string
+  readonly right: Right
+}
+const steering: Needs = { operation: 'agent.mode', right: 'steer' }
+const approving: Needs = { operation: 'runs.approve', right: 'approve' }
+
 const beyondThread = Verdict.deny('this holds beyond one thread, so only an owner or admin of the organization changes it')
 const unknownThread = (thread: string) => Verdict.deny(`there is no thread ${thread} you may change; \`notre threads list\` shows the ones you read`)
 const unknownBudget = (id: string) => Verdict.deny(`there is no budget ${id} you may read or change; \`notre budgets list\` shows the ones you see`)
 const unread = Verdict.deny('what this call changes could not be read, so nothing was changed. Try again.')
 
 /**
- * Changing a thread's agent or budget is steering that thread: the right `agent.mode` checks. What holds beyond one
- * thread (the default agent, a budget of a project, of a person or of the whole installation) needs an admin. The same
- * settings written through `config.*`, a profile or a plugin's switch follow the same two rules, and what a caller
- * cannot read answers like what does not exist. Operations are selected by id: members depends on none of these plugins.
+ * Changing a thread's agent, budget or any other setting of one thread is steering that thread: the right `agent.mode`
+ * checks. What holds beyond one thread (the default agent, a saved agent, a budget of a project, of a person or of the
+ * whole installation, and what decides who may do what) needs an admin. The same settings written through `config.*`,
+ * a profile or a plugin's switch follow the same two rules, and what a caller cannot read answers like what does not
+ * exist. Operations are selected by id: members depends on none of these plugins.
  */
 export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<EachContribution> => {
   const { administers, exempt, factsOf } = options
 
-  const allows = (who: Who, thread: ThreadFacts, needs: { readonly operation: string; readonly right: Right }) =>
-    options.decide({ ...who, ...needs, thread, project: thread.project })
+  const allows = (who: Who, thread: ThreadFacts, needs: Needs) => options.decide({ ...who, ...needs, thread, project: thread.project })
   const reads = (who: Who, thread: ThreadFacts) => allows(who, thread, { operation: threadsGet.id, right: 'read' }).allowed
-  const steers = (who: Who, thread: ThreadFacts) => allows(who, thread, { operation: 'agent.mode', right: 'steer' })
+  const steers = (who: Who, thread: ThreadFacts) => allows(who, thread, steering)
 
   /** Whether the caller may know what is set for a thread; an admin also knows it of a thread that is gone. */
   const knows = (who: Who, thread: string) =>
@@ -158,7 +194,7 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
       )
     }).pipe(Effect.orElseSucceed(() => false))
 
-  const judge = (who: Who, reach: Reach) =>
+  const judge = (who: Who, reach: Reach, needs: Needs = steering) =>
     Effect.gen(function* () {
       if (administers(who)) return Verdict.allow
       if (reach === 'beyond') return beyondThread
@@ -166,7 +202,7 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
       const thread = yield* threadOf(reach)
       const facts = typeof thread === 'string' ? yield* factsOf(thread) : undefined
       if (facts === undefined) return hidden
-      const decision = steers(who, facts)
+      const decision = allows(who, facts, needs)
 
       if (decision.allowed) return Verdict.allow
       return reads(who, facts) ? Verdict.deny(decision.reason) : hidden
@@ -177,6 +213,18 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
       Effect.forEach(reaches, reach => judge(who, reach)),
       verdicts => verdicts.find(verdict => verdict._tag !== 'Allow') ?? Verdict.allow,
     )
+
+  /**
+   * Writing one setting. For one thread it is steering that thread, and letting its agent do more unasked is approving
+   * there; a server job that acts for nobody sets up the threads it opens. Beyond one thread, `isGuarded` says what is an admin's.
+   */
+  const judgeSetting = (who: Who, key: string, reach: Reach) =>
+    Effect.gen(function* () {
+      if (reach === 'beyond') return isGuarded(key) ? yield* judge(who, reach) : Verdict.allow
+      if (!isOwned(key) && (yield* options.actsForNobody(who.invocation))) return Verdict.allow
+
+      return yield* judge(who, reach, headOf(key) === 'approvals' ? approving : steering)
+    })
 
   /** One guard: whoever no check applies to passes, and a check that cannot be made refuses. */
   const guarded = <A>(id: string, input: Schema.Codec<A, unknown>, check: (call: A, who: Who) => Effect.Effect<Verdict, unknown, Kernel>): EachContribution => {
@@ -253,7 +301,7 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
   /** Putting a value back is writing it: the remembered change says where. */
   const putsBack = (who: Who, row: typeof HistoryRow.Type | undefined) => {
     if (row === undefined) return judge(who, 'beyond')
-    return isOwned(row.key) ? judge(who, reachOfSetting(row)) : Effect.succeed(Verdict.allow)
+    return judgeSetting(who, row.key, reachOfSetting(row))
   }
 
   /** A whole document is judged by what its own preview says it changes. */
@@ -264,12 +312,17 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
         if (administers(who) || (imports ? write.apply !== true : write.dryRun === true)) return Verdict.allow
         const { apply: _apply, ...document } = write
         const kernel = yield* Kernel
-        const preview = yield* kernel.invokeEncoded(operation, imports ? document : { ...document, dryRun: true })
-        const { changes } = yield* decodeDocumentChanges(preview)
-        if (!changes.some(change => change.action !== 'unchanged' && isOwned(change.key))) return Verdict.allow
+        const { changes } = yield* kernel
+          .invokeEncoded(operation, imports ? document : { ...document, dryRun: true })
+          .pipe(Effect.flatMap(decodeDocumentChanges))
+        const written = changes.filter(change => change.action !== 'unchanged')
+        const verdicts = yield* Effect.forEach(written, ({ key }) => judgeSetting(who, key, imports ? 'beyond' : reachOfSetting(write)))
 
-        return yield* judge(who, imports ? 'beyond' : reachOfSetting(write))
-      }),
+        return verdicts.find(verdict => verdict._tag !== 'Allow') ?? Verdict.allow
+      }).pipe(
+        // The settings themselves refuse the document: their words say what to do about it.
+        Effect.catchTag('OperationFailed', failed => Effect.map(decodeRefusal(failed.error), ({ message, hint }) => Verdict.deny(`${message}. ${hint}`))),
+      ),
     )
 
   /** Filters an answer for whoever a check applies to; one that cannot be checked ends the call rather than leave whole. */
@@ -351,11 +404,10 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
   return [
     guarded('agentPresets.set', PresetTarget, ({ threadId }, who) => judge(who, threadId === undefined ? 'beyond' : { thread: threadId })),
     ...['agentPresets.create', 'agentPresets.update', 'agentPresets.remove', 'agentPresets.disable', 'agentPresets.enable'].map(beyond),
+    ...['agents.save', 'agents.enable', 'agents.remove'].map(beyond),
     guarded('budgets.set', BudgetRow, setsBudget),
     ...['budgets.remove', 'budgets.override', 'budgets.resume'].map(id => guarded(id, BudgetNamed, changesBudget)),
-    ...['config.set', 'config.unset'].map(id =>
-      guarded(id, SettingWrite, (write, who) => (isOwned(write.key) ? judge(who, reachOfSetting(write)) : Effect.succeed(Verdict.allow))),
-    ),
+    ...['config.set', 'config.unset'].map(id => guarded(id, SettingWrite, (write, who) => judgeSetting(who, write.key, reachOfSetting(write)))),
     guarded('config.revert', Named, ({ id }, who) =>
       Effect.flatMap(history(undefined), rows =>
         putsBack(
@@ -376,8 +428,11 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
     writesDocument('config.write'),
     ...['profiles.use', 'profiles.create', 'profiles.update', 'profiles.import', 'profiles.remove', 'installation.restore'].map(beyond),
     ...['plugins.enable', 'plugins.disable', 'plugins.configure', 'plugins.update', 'plugins.remove'].map(operation =>
-      guarded(operation, Named, ({ id }, who) => (ownedPlugins.has(id) ? judge(who, 'beyond') : Effect.succeed(Verdict.allow))),
+      // One that names none is about every plugin.
+      guarded(operation, PluginNamed, ({ id }, who) => (id === undefined || isGuardedPlugin(id) ? judge(who, 'beyond') : Effect.succeed(Verdict.allow))),
     ),
+    // Going back to one person's installation unloads what decides who may do what.
+    ...['sharing.start', 'sharing.stop'].map(beyond),
     // Refused rather than answered with the default: a turn that cannot read its thread's agent must not run as another.
     guarded('agentPresets.resolve', PresetTarget, ({ threadId }, who) =>
       threadId === undefined

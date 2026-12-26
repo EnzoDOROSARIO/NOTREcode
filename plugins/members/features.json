@@ -217,6 +217,16 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/thread-changes.test.ts",
+          "test": "any other setting of one thread is steering it, and what its agent may do unasked is approving there"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-changes.test.ts",
+          "test": "how everyone’s turns run, who is who and the installation’s own settings are an admin’s"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/thread-facts.test.ts",
           "test": "each caller gets the rows and the counts of the threads their list shows"
         },

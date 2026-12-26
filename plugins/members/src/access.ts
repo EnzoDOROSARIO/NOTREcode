@@ -1857,7 +1857,7 @@ export const makeAccess = (options: AccessOptions) => {
       }),
     ),
     whenLoaded(contribute(approvalsTakeBack).admit({ name: 'admit-approvals-take-back', guard: takesBack })),
-    ...makeThreadChanges({ current, exempt, administers, decide, factsOf, threadOfRun, subjectOf, asLookup }),
+    ...makeThreadChanges({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, subjectOf, asLookup }),
     ...makeThreadWrites({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
     ...makeThreadWork({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
     ...makeJobNames(threadReads),

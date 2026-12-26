@@ -25,6 +25,7 @@ const dave = human('dave')
 const erin = human('erin')
 const guest = human('guest:inv:1')
 const agentOf = (person: Invocation) => agent('agent:default', { onBehalfOf: person.participant })
+const job: Invocation = { participant: { id: 'automation:sweep', kind: 'automation' }, scope: {}, correlationId: 'sweep' }
 const missing = 'thread-that-never-was'
 const token = 'token-of-alice-0123456789'
 
@@ -235,6 +236,98 @@ describe('changing a thread’s agent or budget', () => {
           // Any other setting is not this rule's business.
           assert.strictEqual(yield* answer(alice, 'config.set', { key: 'inbox.enabled', value: true }), 'done')
           for (const [operation, input] of wideCalls(mine).slice(0, 8)) assert.strictEqual(yield* answer(dave, operation, input), 'done', operation)
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'any other setting of one thread is steering it, and what its agent may do unasked is approving there',
+    () =>
+      boot(
+        Effect.gen(function* () {
+          const { kernel, read, answer, mine, theirs } = yield* scene
+          const route = { model: 'scripted/default', account: null, effort: null }
+          const steered = (thread: string): ReadonlyArray<readonly [string, Schema.Json]> => [
+            ['config.set', { key: 'agent-loop.agent', value: 'worker', thread }],
+            ['config.set', { key: 'agent-loop.modelRoute', value: route, thread }],
+            ['config.set', { key: 'agent-loop.mode', value: 'plan', scope: 'thread', thread }],
+            ['config.unset', { key: 'agent-loop.mode', thread }],
+            ['config.write', { document: { plugins: { builtin: { 'agent-loop': { config: { mode: 'plan' } } } } }, scope: 'thread', thread }],
+          ]
+          const approved = (thread: string): ReadonlyArray<readonly [string, Schema.Json]> => [
+            ['config.set', { key: 'approvals.mode', value: 'full-access', thread }],
+            ['config.unset', { key: 'approvals.mode', thread }],
+          ]
+          const stored = (thread: string) =>
+            Effect.forEach(['agent-loop.agent', 'agent-loop.modelRoute', 'agent-loop.mode', 'approvals.mode'], key => read(root, 'config.get', { key, thread }))
+          const before = yield* stored(theirs)
+          for (const who of [alice, bob, erin, guest, agentOf(alice), agentOf(guest)])
+            for (const at of steered(theirs).keys()) {
+              const [operation, input] = steered(theirs)[at] ?? assert.fail('the same calls')
+              const [, nowhere] = steered(missing)[at] ?? assert.fail('the same calls')
+              const hidden = yield* answer(who, operation, input)
+              assert.include(hidden, 'you may change', `${who.participant.id} ${JSON.stringify(input)}`)
+              assert.strictEqual(hidden.replace(theirs, '…'), (yield* answer(who, operation, nowhere)).replace(missing, '…'), operation)
+            }
+          for (const who of [alice, bob, erin, guest])
+            for (const [operation, input] of approved(theirs)) assert.include(yield* answer(who, operation, input), 'you may change', who.participant.id)
+          assert.deepStrictEqual(yield* stored(theirs), before)
+
+          for (const [operation, input] of steered(mine)) {
+            assert.include(yield* answer(bob, operation, input), 'has no steer grant on it', operation)
+            for (const who of [alice, guest, agentOf(alice), dave, root, job])
+              assert.strictEqual(yield* answer(who, operation, input), 'done', `${who.participant.id} ${JSON.stringify(input)}`)
+          }
+          // The guest steers there and does not approve.
+          for (const [operation, input] of approved(mine)) {
+            for (const who of [bob, guest]) assert.notStrictEqual(yield* answer(who, operation, input), 'done', `${who.participant.id} ${operation}`)
+            for (const who of [alice, dave, root]) assert.strictEqual(yield* answer(who, operation, input), 'done', `${who.participant.id} ${operation}`)
+          }
+          yield* kernel.invoke(threadsShare, { thread: mine, with: 'guest:inv:*', rights: ['read', 'steer', 'approve'] }).pipe(withInvocation(alice))
+          for (const [operation, input] of approved(mine)) assert.strictEqual(yield* answer(guest, operation, input), 'done', operation)
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'how everyone’s turns run, who is who and the installation’s own settings are an admin’s',
+    () =>
+      boot(
+        Effect.gen(function* () {
+          const { read, answer } = yield* scene
+          const own: ReadonlyArray<readonly [string, Schema.Json]> = [
+            ['config.set', { key: 'agent-loop.mode', value: 'plan' }],
+            ['config.set', { key: 'agent-loop.enabled', value: false }],
+            ['config.unset', { key: 'agent-loop.mode' }],
+            ['config.set', { key: 'approvals.mode', value: 'full-access' }],
+            ['config.set', { key: 'members.enabled', value: false }],
+            ['config.set', { key: 'members.owners', value: ['alice'] }],
+            ['config.set', { key: 'threads.enabled', value: false }],
+            ['config.set', { key: 'participant', value: { id: 'alice', kind: 'human' } }],
+            ['config.set', { key: 'trust.default', value: 'trusted' }],
+            ['config.set', { key: 'server.tokens', value: [] }],
+            ['config.set', { key: 'sharing', value: false }],
+            ['config.write', { document: { sharing: false } }],
+            ['config.write', { document: { plugins: { builtin: { members: { enabled: false } } } } }],
+            ['config.write', { document: { participant: { id: 'alice', kind: 'human' } } }],
+          ]
+          const before = yield* read(root, 'config.location')
+          for (const who of [alice, bob, erin, guest, agentOf(alice), job])
+            for (const [operation, input] of own) {
+              const said = yield* answer(who, operation, input)
+              // Some of these only a person writes, and the settings say so before the right is asked.
+              const refusal =
+                operation === 'config.write' && who.participant.kind !== 'human' ? /only an owner or admin|Only a person changes/u : /only an owner or admin/u
+              assert.match(said, refusal, `${who.participant.id} ${JSON.stringify(input)}`)
+            }
+          assert.deepStrictEqual(yield* read(root, 'config.location'), before)
+          for (const who of [dave, root])
+            for (const at of [0, 2, 3]) {
+              const [operation, input] = own[at] ?? assert.fail('the call')
+              assert.strictEqual(yield* answer(who, operation, input), 'done', `${who.participant.id} ${JSON.stringify(input)}`)
+            }
         }),
       ),
     60_000,
