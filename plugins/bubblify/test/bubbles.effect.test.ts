@@ -112,7 +112,7 @@ describe('the bubblify plugin', () => {
       // The reorder a drag and Alt with an arrow run, as a page command the palette and WebMCP reach too.
       const commands = (yield* kernel.invoke(uiContributions, {})).flatMap(entry => (entry._tag === 'PageCommand' ? [entry.id] : []))
       assert.include(commands, 'page.bubblify.move')
-      // The picture sheet's command lives in the threads plugin (`page.threads.projectImage`): bubblify declares none.
+      // The picture sheet's command lives in the threads plugin (`page.threads.project.image`): bubblify declares none.
       assert.notInclude(commands, 'page.bubblify.image')
       // A drop of other plugins' projects, and the palette and WebMCP, add through one command too.
       assert.include(commands, 'page.bubblify.add')
@@ -658,7 +658,7 @@ describe('the project bubbles', () => {
 /**
  * A project's picture (owner, 2026-12-18; VP17): Discord's server icons. The bubble draws it in place of the initials, the
  * same size and shape, the pill and the ring unchanged, and falls back to the initials when it fails to load. A bubble's
- * menu opens the threads plugin's shared picture sheet (`page.threads.projectImage`, T11) and removes a set picture.
+ * menu opens the threads plugin's shared picture sheet (`page.threads.project.image`, T11) and removes a set picture.
  */
 describe('a project bubble’s picture', () => {
   const logo = 'data:image/png;base64,iVBORw0KGgo='
@@ -718,12 +718,12 @@ describe('a project bubble’s picture', () => {
     }),
   )
 
-  it.effect('Remove image clears it through page.threads.projectImage and draws the picture read again', () =>
+  it.effect('Remove image clears it through page.threads.project.image and draws the picture read again', () =>
     Effect.gen(function* () {
       const s = yield* withPictures
       s.fire(bubble(app.path), 'contextmenu')
       s.childEmit(Menu, 'project-menu-rail', MenuEvents.Picked({ value: 'bubblify:remove-image' })).emitted(
-        IslandEvents.RunCommand({ command: 'threads.projectImage', input: { path: app.path, image: null } }),
+        IslandEvents.RunCommand({ command: 'threads.project.image', input: { path: app.path, image: null } }),
       )
       s.expectHas(LoadProjects.make())
       s.resolve(LoadProjects, ProjectBubblesMessage.LoadedProjects({ projects: [{ ...app, image: null, imageSource: null }, detected, web] }))
@@ -732,7 +732,7 @@ describe('a project bubble’s picture', () => {
     }),
   )
 
-  it.effect('Change image… opens the shared picture sheet; Chosen sets it through page.threads.projectImage', () =>
+  it.effect('Change image… opens the shared picture sheet; Chosen sets it through page.threads.project.image', () =>
     Effect.gen(function* () {
       const s = yield* withPictures
       s.fire(bubble(app.path), 'contextmenu')
@@ -741,7 +741,7 @@ describe('a project bubble’s picture', () => {
       // comes back to the bubble as `Chosen`, which runs the page command and closes it.
       s.expectNone()
       s.childEmit(ProjectImageSheet, 'project-image-sheet', ProjectImageSheetEvents.Chosen({ path: app.path, image: picked })).emitted(
-        IslandEvents.RunCommand({ command: 'threads.projectImage', input: { path: app.path, image: picked } }),
+        IslandEvents.RunCommand({ command: 'threads.project.image', input: { path: app.path, image: picked } }),
       )
       assert.strictEqual(imageOf(s, app.path)[0]?.attrs?.['src'], picked, 'drawn at once')
       // The sheet is closed now: its child is no longer in the tree.

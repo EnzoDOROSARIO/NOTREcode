@@ -15,7 +15,7 @@ import { ProjectMark } from './project-mark.ts'
  * the Projects page. A project's mark before → after the pick, then what a person may pick: a photo from their device, a
  * camera shot on a touch screen, the icon the repository itself carries (when a set picture can go back to it) or the
  * initials. One button, "Use this picture", hands the pick up as `Chosen` (`null` clears a set picture); the page command
- * `page.threads.projectImage` applies it through `projects.setImage`, whose refusals the page shows with their hint.
+ * `page.threads.project.image` applies it through `projects.setImage`, whose refusals the page shows with their hint.
  *
  * A picked file is read or shrunk here (`ShrinkImage`): a picture of a type and size a project keeps is read as is, a
  * heavy photo is resized on a canvas to fit 256 KB, and anything else is refused in place with the hint.

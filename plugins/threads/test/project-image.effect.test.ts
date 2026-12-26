@@ -10,7 +10,7 @@ import { LoadDetected, ProjectImageMessage, ProjectImageSheetEvents, ProjectImag
  * The shared project picture sheet (T11, plan B B4): a project's picture before → after, the rows a person picks from
  * (photos, a camera on touch, the repository's own icon or initials when a set picture can go back to them) and one
  * "Use this picture" that hands the pick up as `Chosen`. Files go through `ShrinkImage`; the page command
- * `page.threads.projectImage` applies the pick through `projects.setImage`.
+ * `page.threads.project.image` applies the pick through `projects.setImage`.
  */
 
 const path = '/home/me/app'
@@ -137,10 +137,10 @@ describe('the shared project picture sheet', () => {
   )
 })
 
-describe('page.threads.projectImage', () => {
+describe('page.threads.project.image', () => {
   it('is a human page command that sets the project’s picture through projects.setImage', () => {
     assert.strictEqual(projectImage._tag, 'PageCommand')
-    assert.strictEqual(projectImage.id, 'page.threads.projectImage')
+    assert.strictEqual(projectImage.id, 'page.threads.project.image')
     assert.strictEqual(projectImage.authority, 'human')
     assert.deepInclude(projectImage.run, { _tag: 'Operation', operation: 'projects.setImage' })
     assert.include(projectImage.description, 'Runs only when the user asked')

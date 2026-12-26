@@ -8,7 +8,7 @@ import { addProjects, moveProject, projectApps, projectBubbles, projectChip } fr
  * Bubblify (views-and-projects V2, V3, VP19): the rail's project bubbles choose the project of the views that follow one
  * (Threads, VCS history), for layouts that turn it on (`page.layout.projectscope`). It adds no operation and no table:
  * the bubbles read `projects.list` and `threads.get`, reorder through `projects.move` (or the view's own order), set a
- * project's picture through the threads plugin's shared sheet (`page.threads.projectImage`, VP17), and the layout keeps
+ * project's picture through the threads plugin's shared sheet (`page.threads.project.image`, VP17), and the layout keeps
  * whether scope is on.
  */
 export const bubblifyPlugin = (options: BubblifyOptions = {}) =>

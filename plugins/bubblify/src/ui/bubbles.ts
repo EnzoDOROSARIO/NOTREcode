@@ -52,7 +52,7 @@ import { KnownProject, ScopeParts } from './parts.ts'
  * A project with a picture (VP17, Discord's server icons) draws it in place of the initials, the same size and shape, the
  * pill and the ring unchanged; a picture that fails to load falls back to the initials. Every project bubble's menu offers
  * Change image… (the threads plugin's shared picture sheet, T11) and, while a person set one, Remove image, both through
- * `page.threads.projectImage`; with `projects.setImage` not served, neither row shows. A picture the server found in the
+ * `page.threads.project.image`; with `projects.setImage` not served, neither row shows. A picture the server found in the
  * folder is not removed here: detection is the threads plugin's `detectProjectImages` setting.
  */
 
@@ -98,7 +98,7 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   RemovedFromBubbles: { path: Schema.String },
   /** Change image…, on the bubble whose menu is open: the shared picture sheet opens for that project. */
   ChoseImage: { path: Schema.String },
-  /** The picture sheet picked `image` for `path` (`null` clears a set picture): kept through `page.threads.projectImage`. */
+  /** The picture sheet picked `image` for `path` (`null` clears a set picture): kept through `page.threads.project.image`. */
   ImageChosen: { path: Schema.String, image: Schema.NullOr(Schema.String) },
   /** The picture sheet closed without a pick. */
   ImageSheetClosed: {},
@@ -375,7 +375,7 @@ const reorder = (step: Step, moved: string, onto: string, after: boolean): Step 
 
 /**
  * The project `path` draws `image` now (`null`: its initials, until the projects are read again for a logo in the
- * folder), kept through `page.threads.projectImage`.
+ * folder), kept through `page.threads.project.image`.
  */
 const withImage = (step: Step, path: string, image: string | null): Step => {
   const next = step
@@ -385,7 +385,7 @@ const withImage = (step: Step, path: string, image: string | null): Step => {
       ),
       broken: step.model.broken.filter(each => each !== path),
     })
-    .emit(IslandEvents.RunCommand({ command: 'threads.projectImage', input: { path, image } }))
+    .emit(IslandEvents.RunCommand({ command: 'threads.project.image', input: { path, image } }))
   return image === null ? next.run(LoadProjects.make()) : next
 }
 

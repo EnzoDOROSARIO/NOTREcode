@@ -257,7 +257,7 @@ export const projectsMentionSource = {
 export const projectImage = {
   _tag: 'PageCommand',
   plugin: 'threads',
-  id: 'page.threads.projectImage',
+  id: 'page.threads.project.image',
   title: "Set a project's picture",
   description:
     'Set the picture the project `path` draws instead of its initials (`image`, a base64 data URL of a PNG, JPEG, WebP or SVG of at most 256 KB), or clear it with `image: null`. Only the picture changes: the folder is never written. Runs only when the user asked.',
