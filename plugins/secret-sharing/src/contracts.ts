@@ -251,7 +251,7 @@ export const secretsRequest = defineOperation({
   id: 'secrets.request',
   kind: 'mutation',
   description:
-    'Send one HTTPS request with a key you never see: name the key and the address, and this machine’s key holder adds the key, sends the request and answers the status and the text with the key taken out. Works only for the host, paths and methods a person allowed for that key (`secrets.keys` lists them); anything else is refused and written down. A redirect is refused, never followed. Sends real requests: use one that changes something only when the user asked.',
+    'Send one HTTPS request with a key you never see: name the key and the address, and this machine’s key holder adds the key, sends the request and answers the status and the text with the key taken out. Works only for the host, paths and methods a person allowed for that key (`secrets.keys` lists them); anything else is refused and written down. A redirect is refused, never followed. Sends real requests: one that changes something runs only when the user asked.',
   input: KeyRequest,
   output: KeyAnswer,
   error: KeyRequestRefused,
