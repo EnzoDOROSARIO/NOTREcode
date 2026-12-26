@@ -39,3 +39,22 @@ describe("the thread's latest turn", () => {
     assert.isUndefined(ThreadTurns.latest([waiting]))
   })
 })
+
+// A phone drew the Status button as in an idle thread, then folded it into ⋯ once the last run answered: a press in between was lost.
+describe('whether a turn runs', () => {
+  const opened = openThread(ThreadViewPart.init().model, 't1', 'Fix', undefined)
+  const answered = (active: boolean) => send(opened, ThreadViewMessage.ReceivedLastRun({ runId: 'r1', active, agent: '', model: '' }))
+
+  it('is unknown until the last run is read, or the read fails', () => {
+    assert.isFalse(opened.turnKnown)
+    assert.isTrue(answered(false).turnKnown)
+    assert.deepInclude(answered(true), { turnKnown: true, busy: true })
+    assert.isTrue(send(opened, ThreadViewMessage.Failed({ message: 'offline' })).turnKnown)
+  })
+
+  it('stays known when an idle thread is shown again, and is asked again for a running or another one', () => {
+    assert.isTrue(openThread(answered(false), 't1', 'Fix', undefined).turnKnown)
+    assert.isFalse(openThread(answered(true), 't1', 'Fix', undefined).turnKnown)
+    assert.isFalse(openThread(answered(false), 't2', 'Other', undefined).turnKnown)
+  })
+})

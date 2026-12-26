@@ -12,6 +12,22 @@ import { fill, notreCli, openSession, openStatus, platform, press, seeText } fro
 
 const desktop = { name: 'desktop', width: 1280, height: 800 } as const
 
+/** Writes on the page's root, frame by frame from its first one, each time the Status button comes into sight or leaves it. */
+const watchStatusButton = () => {
+  let last: boolean | undefined
+  const look = () => {
+    const button = document.querySelector('[data-ui-item="core:status"] button')
+    const drawn = button?.checkVisibility({ visibilityProperty: true })
+    if (drawn !== undefined && drawn !== last) {
+      const root = document.documentElement
+      root.setAttribute('data-status-seen', `${root.getAttribute('data-status-seen') ?? ''} ${drawn ? 'drawn' : 'folded'}`.trim())
+      last = drawn
+    }
+    requestAnimationFrame(look)
+  }
+  requestAnimationFrame(look)
+}
+
 describe('web: the Working card names the tool call it holds', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -147,7 +163,17 @@ describe('web: the Working card names the tool call it holds', () => {
           const steps = yield* Effect.promise(() => card.locator('[data-step]').evaluateAll(rows => rows.map(row => row.getAttribute('data-status'))))
           assert.deepStrictEqual(steps, ['running', 'done'])
           yield* paths.shoot(page, 'working-row/desktop-03-unfolded.png')
+          // Loaded while a turn runs, the page draws Status once where it stays: a phone drew it in the row and folded it into
+          // ⋯ a moment later, so a press in between was lost.
+          yield* Effect.promise(() => page.addInitScript(watchStatusButton))
+          const seenOnLoad = Effect.fn('status button seen on load')(function* () {
+            yield* Effect.promise(() => page.reload())
+            yield* Effect.promise(() => page.locator('#interrupt').waitFor())
+            return yield* Effect.promise(() => page.locator('html').getAttribute('data-status-seen'))
+          })
+          assert.strictEqual(yield* seenOnLoad(), 'drawn', 'a desktop keeps the button in the row')
           yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
+          assert.strictEqual(yield* seenOnLoad(), 'folded', 'a phone never draws the button it folds')
           // A phone that loads the page mid-command heard nothing start: its card still names the command, and stays unfolded as
           // the person left it (`StripFold`).
           yield* Effect.promise(() => page.reload())
@@ -165,6 +191,11 @@ describe('web: the Working card names the tool call it holds', () => {
 
           yield* fs.writeFileString(gate, '')
           yield* seeText(page, '#messages', 'Done.')
+          yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
+          yield* Effect.promise(() => page.reload())
+          yield* Effect.promise(() => page.locator('[data-ui-item="core:status"] button').waitFor())
+          yield* paths.shoot(page, 'working-row/phone-02-done.png')
+          yield* Effect.promise(() => page.setViewportSize({ width: desktop.width, height: desktop.height }))
           yield* paths.shoot(page, 'working-row/desktop-02-done.png')
 
           assert.include(detail, 'while', 'the card names the running command')

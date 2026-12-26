@@ -1702,10 +1702,19 @@ const styles = {
   // it folds into ⋯ for the whole turn, never per tool.
   statusSeat: css.class({ display: 'contents' }),
   statusSeatBusy: css.class({ display: 'contents', phoneLayout: foldedSeat }),
+  // Until the page has read whether a turn runs, a phone keeps the seat's room but draws no button: one that folds a
+  // moment later takes a press with it.
+  statusSeatUnread: css.class({ display: 'contents', phoneLayout: { visibility: 'hidden' } }),
   // The new-thread page's seat is the start bar under the card, beside In the folder and This machine: that row wraps
   // instead of folding it, so the chip is always in sight (owner, 2026-12-16: the folded ⋯ entry was the worse way to a
   // folder, and a new thread's ⋯ with nothing else in it is not drawn).
   startFolderSeat: css.class({ display: 'contents' }),
+}
+
+/** Where the Status button sits: in the row, folded into ⋯ on a phone while a turn runs, or not drawn there yet. */
+const statusSeatOf = (view: ThreadPanelModel['threadView']) => {
+  if (view.busy) return styles.statusSeatBusy
+  return view.turnKnown || view.replay ? styles.statusSeat : styles.statusSeatUnread
 }
 
 /** What the shell draws into a panel: its own chrome (sidebar toggle, model picker chip, budgets) and plugin slots. */
@@ -2240,7 +2249,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                                 'core:status': () =>
                                                   model.threadView.threadId === ''
                                                     ? null
-                                                    : h.span.class(model.threadView.busy ? styles.statusSeatBusy : styles.statusSeat).children(
+                                                    : h.span.class(statusSeatOf(model.threadView)).children(
                                                         h.button
                                                           .attr('type', 'button')
                                                           .attr('id', scopedId('status-button'))

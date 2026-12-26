@@ -516,6 +516,8 @@ export const ThreadViewModel = Schema.Struct({
   expanded: Schema.Array(Schema.String),
   runId: Schema.String,
   busy: Schema.Boolean,
+  /** The thread's last run was read since the thread opened: until then `busy: false` says only that nobody knows yet. */
+  turnKnown: Schema.Boolean,
   error: Schema.String,
   /** The wire tag behind a failed call's `error`, while its words show: a Settings section that fixes it draws a button. */
   errorTag: Schema.String,
@@ -3017,6 +3019,7 @@ const readAgain = (model: ThreadViewModel, cursor: number): ThreadViewModel => {
     since: 0,
     stale: model.messages.length > 0,
     unposted: keepingLive(model),
+    turnKnown: model.turnKnown && !model.busy,
     snapshotted: false,
   }
 }
@@ -5006,7 +5009,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     ReceivedLastRun: (message): ThreadViewStep => {
       // The thread keeps the agent and model its last run recorded across a restart or a reload, unless picked here.
-      const resumed = message.agent === '' || model.agentPicked ? model : { ...model, agent: { id: message.agent, model: message.model } }
+      const known = { ...model, turnKnown: true }
+      const resumed = message.agent === '' || model.agentPicked ? known : { ...known, agent: { id: message.agent, model: message.model } }
       // The opening read may trail live events. Only a terminal snapshot of the same turn can advance them.
       if (model.runId !== '' && model.runId === message.runId && !message.active) return only(idleTurn(settledLive(resumed)))
       return message.runId === '' || model.busy || model.runId !== ''
@@ -5198,7 +5202,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         error: message.message,
         errorTag: message.tag,
       }),
-    Failed: (message): ThreadViewStep => only({ ...model, busy: false, seek: null, error: message.message, errorTag: message.tag ?? '' }),
+    Failed: (message): ThreadViewStep => only({ ...model, busy: false, turnKnown: true, seek: null, error: message.message, errorTag: message.tag ?? '' }),
   })
 }
 
@@ -5803,6 +5807,7 @@ const emptyModel: ThreadViewModel = {
   expanded: [],
   runId: '',
   busy: false,
+  turnKnown: false,
   error: '',
   errorTag: '',
   imageFailure: '',
@@ -5991,6 +5996,8 @@ export const openThread = (
     thumbs: shown?.thumbs ?? {},
     recent,
     opened: current.opened + 1,
+    // The same thread shown again while idle keeps what was read; a turn that ran is asked about again.
+    turnKnown: current.threadId === threadId && current.turnKnown && !current.busy,
     me: current.me,
     agentNames: current.agentNames,
     defaultAgent: current.defaultAgent,
