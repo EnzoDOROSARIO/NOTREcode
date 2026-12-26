@@ -142,6 +142,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Smart backlog resolution when a linked thread finishes ^ask00039 state:open owner:agent
 - [ ] Cmd+W closes the PWA window instead of the current tab ^ask00040 state:open owner:agent
 - [ ] Closing the whole window ends its list of closed tabs, while a closed New thread tab's unsent draft stays on the device with no way back to it (left from ask00040, "Cmd+W closes the PWA window instead of the current tab"); waits because the reviewer asked to record it, not build it; starts again when the owner or the lead picks how such a draft is found again ^tabwnd40
+- [ ] Applying another layout empties the list of closed tabs, so the unsent draft of a closed second New thread tab stays on the device with no dependable way back to it (left from ask00040, "Cmd+W closes the PWA window instead of the current tab"; found by reading, not by a run); waits because the reviewer asked to record it, not build it; starts again with the decision on the line above (tabwnd40), which asks the same question ^tabwndap
 - [ ] Allow deleting manually added models from AI Accounts ^ask00041 state:open owner:agent
 - [ ] Configurable keybindings for any operation or composition (megacook) ^ask00042 state:open owner:agent
 - [ ] Backlog issue versioning ^ask00043 state:open owner:agent
