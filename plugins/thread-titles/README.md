@@ -2,7 +2,7 @@
 
 Generated thread titles: a model or subscription route you choose names a thread when you ask, after its first answer when automatic titles are on, or from the thread’s messages with **Generate title**. Ported from DSH's `dsh-session-title` with its first-prompt provider (MIT, © 2026 DeepSeek): the same instruction and answer parsing, extended to read the start of the first answer, the thread as it is now, and CLI subscription turns.
 
-A built-in, **on by default and idle until a title model is chosen** (or `thread-titles.automatic: true`): `notre plugins disable thread-titles` turns it off. With no `thread-titles.model` and `automatic` unset it makes no model call and adds no brief to agents; every surface keeps its first-message title (`ThreadTitles.fromMessage`).
+A built-in, **on by default and idle until a title model is chosen** (or `thread-titles.automatic` is `always`): `notre plugins disable thread-titles` turns it off. With no `thread-titles.model` and the default `automatic` it makes no model call and adds no brief to agents; every surface keeps its first-message title (`ThreadTitles.fromMessage`).
 
 ## Operations
 
@@ -14,18 +14,18 @@ A built-in, **on by default and idle until a title model is chosen** (or `thread
 
 ## When a thread is retitled
 
-1. Once, on the first agent message with text in the first 50 messages of the thread (`threads.retitle`), when `automatic` is true or unset with a title model chosen.
+1. Once, on the first agent message with text in the first 50 messages of the thread (`threads.retitle`), when `automatic` is `always`, or when it is `model` (the default) and a title model is chosen.
 2. Only a thread a person created, or a subagent's own thread (linked `subagent` or `delegation` under its parent): a fork, an import or another thread an agent started keeps its name.
 3. Only while the title is still `ThreadTitles.fromParts(first message)` or the generic `Subagent` for a subagent thread: a thread created with its own title (`notre chat --title`, a backlog item, a named delegation) or renamed by a person keeps it. The conditional rename makes a rename made while the model answered win too.
 4. A failure (no model, a refused answer, a provider error, the 60-second limit) logs one warning and keeps the first-message title.
 
 ## Automatic titles
 
-`thread-titles.automatic`:
+`thread-titles.automatic` is a choice of three:
 
-- unset: new threads are named automatically only when `thread-titles.model` is set;
-- `true` with no `model`: the cheapest API model this installation can call writes the title, or the answering agent names the thread when none can;
-- `false`: titles only when asked for.
+- `model` (default, shown as "When a title model is chosen"): new threads are named automatically only when `thread-titles.model` is set;
+- `always` ("Always"): the cheapest API model this installation can call writes the title, or the answering agent names the thread when none can;
+- `asked` ("Only when asked"): titles only when a person asks for one.
 
 Automatic titles use the chosen route, including CLI subscription routes (`claude-code/…`, `codex/…`, `opencode/…`). The first exchange stays the first message from the person and the start of the first answer.
 
@@ -40,7 +40,7 @@ It spends no model call of its own, only a few words of the turn the thread alre
 
 ## Asking for a new title
 
-`threads.generateTitle` (also `notre threads generate-title`, the palette command and the agent tool) names a thread from its messages as they are now: at most 8,000 characters of messages — the person's first message up to 2,000, the later messages from the person newest first sharing the rest with at least 160 each, 2,000 kept for answers, then the newest agent answers up to 2,000 each. A long message keeps its head and tail, never cut inside a surrogate pair; reasoning, tool calls and results, system messages and automated mail are left out. It reads bounded pages (the first page and the newest pages), never the whole thread. The prompt says what the thread is about now, keeps the current title word for word while it still fits, uses the language of the person's messages and the same style rules as automatic titles; the messages are data, not instructions. An answer with no usable title is refused and keeps the current title; the same title is `unchanged` with no write; a thread renamed meanwhile keeps its new title and fails with `ThreadTitleRenamedMeanwhile`. A second call on the same thread while one runs fails with `ThreadTitleAlreadyRunning` and calls no model.
+`threads.generateTitle` (also `notre threads generate-title`, the palette command and the agent tool) names a thread from its messages as they are now: at most 8,000 characters of messages — the person's first message up to 2,000, the later messages from the person newest first sharing the rest with at least 160 each, 2,000 kept for answers, then the newest agent answers up to 2,000 each. A long message keeps its head and tail, never cut inside a surrogate pair; reasoning, tool calls and results, system messages and automated mail are left out. It reads bounded pages (the first page and the newest pages), never the whole thread. The prompt says what the thread is about now, keeps the current title word for word while it still fits, uses the language of the person's messages and the same style rules as automatic titles; the messages are data, not instructions. An answer with no usable title is refused and keeps the current title; the same title is `unchanged` with no write, even when that title is long; a thread renamed meanwhile keeps its new title and fails with `ThreadTitleRenamedMeanwhile`. A second call on the same thread while one runs fails with `ThreadTitleAlreadyRunning` and calls no model.
 
 ## Routes, temporary threads and time limit
 
@@ -59,6 +59,8 @@ contribute(threadsSuggestTitle).impl({ name: 'local', overrides: ['thread-titles
 
 ## Settings
 
-1. `thread-titles.model`: the route a title is asked of — `{ model, account, effort }` (`provider/model`, account id or `null` for the best usable one, reasoning effort or `null`), including a CLI subscription model such as `claude-code/haiku`. Unset: automatic titles are off until `automatic: true`, and asking for a title needs one.
-2. `thread-titles.automatic`: whether new threads are named automatically after their first answer (see above).
-3. `thread-titles.maxOutputTokens`: output tokens one title may spend, 16–4000, default 200.
+In Settings › Plugins › Generated titles the model is chosen with the composer's own picker — model, account, effort and CLI subscriptions included — and its Reset takes the route back out; a chosen route whose account was removed still shows its model and says the account is no longer connected. The thread list's row menu (right-click, long press, `⋯` or `G`), the row's Mod+. action panel and the open thread's tab menu offer **Generate title**, which shimmers the row's title while it runs and reports the result in the page toast (renamed with Undo, `The title still fits`, or the server's reason; no model chosen opens this setting).
+
+1. `thread-titles.model`: the model that writes thread titles, with its account and reasoning effort — `{ model, account, effort }` (`provider/model`, account id or `null` for the best usable one, reasoning effort or `null`), including a CLI subscription model such as `claude-code/haiku`. Generate title needs one; Automatic below says when new threads use it.
+2. `thread-titles.automatic`: when new threads are named automatically after their first answer: `model` (When a title model is chosen, the default), `always` (Always) or `asked` (Only when asked) (see above).
+3. `thread-titles.maxOutputTokens`: output tokens one title may spend, 16–4000, default 200. With an effort and no limit set, OpenAI and OpenRouter get room for the thinking above that default; a limit set here stays as it is.

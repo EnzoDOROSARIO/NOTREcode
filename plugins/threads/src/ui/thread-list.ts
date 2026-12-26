@@ -30,7 +30,7 @@ import { shellChannel, ShellSnapshot, threadOrderChannel, threadPinsChannel } fr
 import { PendingGuess, ThreadGuessEvent, ThreadGuesses } from '@notrecode/web-plugin/thread-guesses'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
-import { pageSlots, pageTurns } from '@notrecode/web-plugin/page-sources'
+import { pageOperations, pageSlots, pageTurns } from '@notrecode/web-plugin/page-sources'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
@@ -74,6 +74,15 @@ import { prefetchThreadPanel } from './thread-prefetch.ts'
 import { agentShortName, modelShortName } from './model-short-name.ts'
 import { CreatorFace, creatorFace, readCreators } from './row-creator.ts'
 import { keepRowFocus } from './row-focus.ts'
+import {
+  clearGeneratingTitle,
+  generateThreadTitle,
+  generatingTitleChanges,
+  generatingTitleIds,
+  titleOutcomeToast,
+  TitleGenerationOutcome,
+} from './title-generation.ts'
+import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
 const ProjectPicker = pagePart('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
@@ -592,6 +601,12 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   CommittedRename: { threadId: Schema.String },
   CancelledRename: {},
   Renamed: { threadId: Schema.String, title: Schema.String },
+  /** Generate title chose on a row (menu, key or palette action): asks the title model and keeps the row busy. */
+  GenerateTitle: { threadId: Schema.String },
+  /** `threads.generateTitle` answered or failed: the row's title updates and the outcome becomes a toast. */
+  TitleGenerationDone: { outcome: TitleGenerationOutcome },
+  /** Every surface's generating titles changed (`generatingTitles` channel): another tab's call shows on the row too. */
+  TitleGeneratingChanged: { threads: Schema.Array(Schema.String) },
   ForkThread: { threadId: Schema.String },
   Forked: { threadId: Schema.String, title: Schema.String },
   /** The page's toast Undo, for a view it removed: `page.thread.viewundo` tells the list with the view it kept. */
@@ -1841,6 +1856,21 @@ export class RenameThread extends Command.Service<RenameThread>()('thread-list-i
           Effect.map(thread => ThreadListMessage.Renamed({ threadId: thread.id, title: thread.title })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
         )
+    }),
+  )
+}
+
+/** Asks the chosen title model for a new title from the thread as it is now, one call per thread at a time. */
+export class GenerateTitle extends Command.Service<GenerateTitle>()('thread-list-island/GenerateTitle', {
+  args: { threadId: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId }: { readonly threadId: string }) =>
+        generateThreadTitle({ client, threadId }).pipe(Effect.map(outcome => ThreadListMessage.TitleGenerationDone({ outcome })))
     }),
   )
 }
@@ -3757,6 +3787,7 @@ type RowMenuParts = MenuParts
  */
 const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
   const archived = thread.archivedAt !== null
+  const generateTitle = !archived && pageOperations.serves(['threads.generateTitle'])
   const marks: ReadonlyArray<RowMenuEntry> = archived
     ? []
     : [
@@ -3780,6 +3811,7 @@ const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
         : []),
       ...marks,
       { value: 'rename', label: 'Rename', icon: 'pencil' },
+      ...(generateTitle ? [{ value: 'generate-title', label: 'Generate title', icon: 'bolt', key: 'G' } satisfies RowMenuEntry] : []),
       { value: 'side', label: 'Show in thread panel', icon: 'sidebar' },
       { value: 'copy-link', label: 'Copy thread link', icon: 'link' },
     ] satisfies ReadonlyArray<RowMenuEntry>,
@@ -3811,6 +3843,8 @@ const rowAction = (thread: Thread, value: string, rowKey = thread.id): ThreadLis
   switch (value) {
     case 'rename':
       return ThreadListMessage.BeganRename({ threadId: rowKey, title: thread.title })
+    case 'generate-title':
+      return ThreadListMessage.GenerateTitle({ threadId: thread.id })
     case 'side':
       return ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true, ...(rowKey === thread.id ? {} : { rowKey }) })
     case 'copy-link':
@@ -3828,9 +3862,10 @@ const rowAction = (thread: Thread, value: string, rowKey = thread.id): ThreadLis
   }
 }
 
-/** The keys a focused row answers (DSH's): P pins, E marks done, H snoozes an hour, U marks unread. */
+/** The keys a focused row answers (DSH's): P pins, E marks done, H snoozes an hour, U marks unread, G generates a title. */
 const rowShortcut = (thread: Thread, facts: Facts | undefined, key: string): ThreadListMessage | undefined => {
   if (thread.archivedAt !== null) return undefined
+  if (key.toLowerCase() === 'g') return pageOperations.serves(['threads.generateTitle']) ? ThreadListMessage.GenerateTitle({ threadId: thread.id }) : undefined
   const value = { p: facts?.pinned === true ? 'unpin' : 'pin', e: facts?.done === true ? 'undone' : 'done', h: 'snooze-hour', u: 'unread' }[key.toLowerCase()]
   return value === undefined ? undefined : rowAction(thread, value)
 }
@@ -4050,6 +4085,7 @@ const ThreadListDef = Html.component({
      * page loaded wears no chip until its next event reaches the list.
      */
     activity: Schema.Array(ThreadActivity),
+    generatingTitles: Schema.Array(Schema.String),
     opened: Schema.String,
     menu: Schema.String,
     /** Where a right click opened the row menu (client px), for the thread it names; `null`, or another thread, under the row's `⋯`. */
@@ -4206,6 +4242,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         error: '',
         registry: pageSlots.version(),
         activity: [],
+        generatingTitles: generatingTitleIds(),
         opened: '',
         menu: '',
         menuPoint: null,
@@ -4306,6 +4343,10 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           Stream.filter(request => request._tag === 'Ran' && request.operation === 'threads.mark'),
           Stream.map(() => ThreadListMessage.RemoteMarked()),
         ),
+      ),
+      Subscription.make(
+        'generating-titles',
+        generatingTitleChanges.pipe(Stream.map(threads => ThreadListMessage.TitleGeneratingChanged({ threads: [...threads] }))),
       ),
       Subscription.make(
         'hosts',
@@ -4486,10 +4527,12 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // The page's own toast, wherever the page is (`shell-toast.ts`), with the Undo it declares: the page runs
         // `page.thread.unarchive`, so it still works with the list unmounted (a phone's drawer put away).
         toasts.show({ message: ThreadRow.archiveToast(title, also), action: { label: 'Undo', command: 'thread.unarchive', input: { threadId } } })
+        clearGeneratingTitle(threadId)
         return $.evolve({
           feed: ThreadFeed.archivedHere($.model.feed, [threadId]),
           threads: $.model.threads.filter(thread => thread.id !== threadId),
           ...withoutApart($.model, new Set([threadId])),
+          generatingTitles: $.model.generatingTitles.filter(id => id !== threadId),
         })
       },
       RestoreThread: ($, { threadId }) => $.evolve({ menu: '' }).run(UnarchiveThread.make({ threadId })),
@@ -4506,9 +4549,15 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const gone = new Set(purged)
         toasts.show({ message: gone.has(threadId) ? purgeToastText(title, { gone: gone.size - 1, left: forksLeft }) : purgeSkipText(title, reason) })
         const feed = purged.reduce((left, id) => ThreadFeed.purgedHere(left, id), $.model.feed)
+        for (const id of gone) clearGeneratingTitle(id)
         // Only the server's own `purged` list takes a row off the page: a skipped thread is still there, and the list
         // reads the page again to show it where it now belongs.
-        const next = $.evolve({ feed, threads: $.model.threads.filter(thread => !gone.has(thread.id)), ...withoutApart($.model, gone) })
+        const next = $.evolve({
+          feed,
+          threads: $.model.threads.filter(thread => !gone.has(thread.id)),
+          ...withoutApart($.model, gone),
+          generatingTitles: $.model.generatingTitles.filter(id => !gone.has(id)),
+        })
         return next.run(LoadThreadsPage.make(pageRequest({ ...$.model, feed }, $.model.project, $.model.layoutProjects)))
       },
       ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
@@ -5235,13 +5284,35 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           if (!removed) return $.evolve({ feed: overtaken })
           return $.evolve({ feed: overtaken, ...withoutApart($.model, new Set([change.thread])) })
         }
-        if (event._tag === 'Removed')
+        if (event._tag === 'Removed') {
+          clearGeneratingTitle(event.thread)
           return $.evolve({
             feed,
             threads: $.model.threads.filter(thread => thread.id !== event.thread),
             ...withoutApart($.model, new Set([event.thread])),
+            generatingTitles: $.model.generatingTitles.filter(id => id !== event.thread),
           })
+        }
         const thread = event.thread
+        if (thread.archivedAt !== null && $.model.generatingTitles.includes(thread.id)) {
+          clearGeneratingTitle(thread.id)
+          const generatingTitles = $.model.generatingTitles.filter(id => id !== thread.id)
+          const loaded = $.model.threads.find(row => row.id === thread.id)
+          if (loaded !== undefined)
+            return $.evolve({
+              feed,
+              generatingTitles,
+              threads: $.model.threads.map(row => (row.id === thread.id ? thread : row)),
+              hits: $.model.hits.map(hit => (hit.thread.id === thread.id ? { ...hit, thread } : hit)),
+              factsAt: loaded.updatedAt === thread.updatedAt ? Record.remove($.model.factsAt, thread.id) : $.model.factsAt,
+            })
+          return $.evolve({
+            feed,
+            generatingTitles,
+            threads: $.model.threads,
+            factsAt: $.model.factsAt,
+          })
+        }
         const loaded = $.model.threads.find(row => row.id === thread.id)
         if (loaded !== undefined)
           return $.evolve({
@@ -5394,6 +5465,26 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           hits: $.model.hits.map(hit => (hit.thread.id === threadId ? { ...hit, thread: { ...hit.thread, title } } : hit)),
           renaming: null,
         }),
+      GenerateTitle: ($, { threadId }) => {
+        if ($.model.generatingTitles.includes(threadId)) return $.evolve({ menu: '', submenu: '' })
+        return $.evolve({ menu: '', submenu: '', generatingTitles: [...$.model.generatingTitles, threadId] }).run(GenerateTitle.make({ threadId }))
+      },
+      TitleGenerationDone: ($, { outcome }) => {
+        const toast = titleOutcomeToast(outcome)
+        if (toast !== null) toasts.show(toast)
+        const generatingTitles = $.model.generatingTitles.filter(id => id !== outcome.threadId)
+        if (outcome._tag !== 'Renamed') return $.evolve({ generatingTitles })
+        return $.evolve({
+          generatingTitles,
+          threads: withTitle($.model.threads, outcome.threadId, outcome.title),
+          hits: $.model.hits.map(hit => (hit.thread.id === outcome.threadId ? { ...hit, thread: { ...hit.thread, title: outcome.title } } : hit)),
+          childPages: Record.map($.model.childPages, page =>
+            page.threads.some(thread => thread.id === outcome.threadId) ? { ...page, threads: withTitle(page.threads, outcome.threadId, outcome.title) } : page,
+          ),
+          activeThreads: $.model.activeThreads.map(thread => (thread.id === outcome.threadId ? { ...thread, title: outcome.title } : thread)),
+        })
+      },
+      TitleGeneratingChanged: ($, { threads }) => $.evolve({ generatingTitles: [...threads] }),
       ForkThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ForkThread.make({ threadId })),
       Forked: ($, { threadId, title }) => $.evolve({ menu: '' }).emit(opened({ threadId, title, newTab: false })),
       SectionAsked: ($, { event }) => $.emit(event),
@@ -7082,6 +7173,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       }
 
       const rowBody = (thread: Thread, rowKey: string) => {
+        const generating = model.generatingTitles.includes(thread.id)
         if (model.renaming?.threadId === rowKey)
           return [
             h.div.class(styles.renaming).children(
@@ -7240,8 +7332,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                             ]
                           : []),
                         h.span
-                          .class(classes(styles.title, truncate, titleTone(thread.id)))
+                          .class(classes(styles.title, truncate, titleTone(thread.id), generating ? textShimmer : false))
                           .attr('data-part', 'row-title')
+                          .attr('data-shimmer', generating ? '' : undefined)
                           .children(thread.title),
                         ...backgroundJobBadge(thread),
                         ...rowNote(thread),
@@ -7367,6 +7460,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           .attr('data-open', model.menu === rowKey ? 'true' : 'false')
           .attr('data-thread', thread.id)
           .attr('id', domId(`row-${rowKey}`))
+          .attr('aria-busy', model.generatingTitles.includes(thread.id) ? 'true' : undefined)
           .on('keydown', ({ key }) => closesOnEscape(rowKey, key), { preventDefault: true })
           // A phone's long press asks for it too (the shell's `row-press.ts`): the row has no ⋯ there.
           .attr('data-press-menu', '')
@@ -8577,6 +8671,7 @@ export const threadListCommandLayers = [
   ArchiveThread.layer,
   UnarchiveThread.layer,
   PurgeThread.layer,
+  GenerateTitle.layer,
   AskPurge.layer.pipe(Layer.provide(PageDialog.layer)),
   ArchiveSelected.layer,
   UndoSelected.layer,
