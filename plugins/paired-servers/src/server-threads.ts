@@ -110,8 +110,10 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       const decoded = yield* decodeFacts(answer)
 
       return decoded.facts.map(each => {
+        // Its threads carry no project here, so a parent's project says nothing about where they sit.
+        const { parentElsewhere: _dropped, ...rest } = each
         const fact: ThreadFacts = {
-          ...each,
+          ...rest,
           thread: ServerThreadIds.of(server.name, each.thread),
           parent: each.parent === null ? null : ServerThreadIds.of(server.name, each.parent),
           host: server.name,

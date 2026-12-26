@@ -13,7 +13,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { slotItemChild } from '@notrecode/web-plugin/slot-items'
 import { hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
-import { shellChannel } from '@notrecode/web-plugin/shell-channel'
+import { shellChannel, threadOrderChannel } from '@notrecode/web-plugin/shell-channel'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { isToastUndoKey, toasts, type ToastInput } from '@notrecode/web-plugin/toast'
@@ -542,6 +542,9 @@ describe('the thread list tells the shell what was picked', () => {
       s.send(ThreadListMessage.ReceivedKnownProjects({ paths: ['/srv/app', '/srv/docs'] }))
       assert.deepStrictEqual(s.model.known, ['/srv/app', '/srv/docs'])
       s.send(ThreadListMessage.AddedProject({ path: '/srv/new' }))
+        .expectExact(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2)], next: null, append: false, empty: [] }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       assert.strictEqual(s.model.group, 'project', 'a folder just added shows under its own header')
       assert.strictEqual(s.model.knownVersion, 1, 'projects.list is read again')
       s.send(ThreadListMessage.RemovedProject({ project: '/srv/docs' })).expectExact(RemoveProject.make({ project: '/srv/docs' }))
@@ -629,12 +632,12 @@ describe('the thread list granular scope', () => {
       const threads = [inProject('a', '/srv/a'), inProject('b', '/srv/b'), inProject('c', '/srv/c')]
       const s = yield* loadedScene(threads)
       listOption(s, 'project:/srv/a')
-      s.expectExact(LoadThreadsPage.make({ append: false, project: '/srv/a' }))
+      s.expectExact(LoadThreadsPage.make({ append: false, project: '/srv/a', rootsPerProject: true }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [threads[0]!], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       listOption(s, 'project:/srv/b')
-      s.expectExact(LoadThreadsPage.make({ append: false }))
+      s.expectExact(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -715,7 +718,7 @@ describe('the View and Display menus', () => {
       const s = yield* loadedScene(threads)
       s.expect(Locator.attr('data-list-option', 'recent:/srv/a')).toBeAbsent()
       listOption(s, 'project:/srv/a')
-      s.expectExact(LoadThreadsPage.make({ append: false, project: '/srv/a' }))
+      s.expectExact(LoadThreadsPage.make({ append: false, project: '/srv/a', rootsPerProject: true }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [threads[0]!], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -729,7 +732,7 @@ describe('the View and Display menus', () => {
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.expect(Locator.attr('data-thread', 'b')).toExist()
       listOption(s, 'recent:/srv/a')
-      s.expectExact(LoadThreadsPage.make({ append: false, project: '/srv/a' }))
+      s.expectExact(LoadThreadsPage.make({ append: false, project: '/srv/a', rootsPerProject: true }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [threads[0]!], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -1187,10 +1190,15 @@ describe('the thread list project mark', () => {
 
   it.effect('scene: no row draws a project avatar; grouped by project, each header draws its project’s two-letter badge', () =>
     Effect.gen(function* () {
-      const s = yield* loadedScene([inProject('a', '/home/me/project'), inProject('b', '/home/me/other')])
+      const threads = [inProject('a', '/home/me/project'), inProject('b', '/home/me/other')]
+      const s = yield* loadedScene(threads)
       s.expect(Locator.attr('data-part', 'row-avatar')).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-project-mark'))).toBeAbsent()
       listOption(s, 'group:project')
+      s.expectExact(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.expect(Locator.inside(Locator.attr('data-project', '/home/me/project'), Locator.attr('data-project-mark', 'badge'))).toHaveText('PR')
       s.expect(Locator.inside(Locator.attr('data-project', '/home/me/other'), Locator.attr('data-project-mark', 'badge'))).toHaveText('OT')
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-project-mark'))).toBeAbsent()
@@ -1199,8 +1207,13 @@ describe('the thread list project mark', () => {
 
   it.effect('scene: a project whose folder has a favicon draws it in its group header, the others keep their badge', () =>
     Effect.gen(function* () {
-      const s = yield* loadedScene([inProject('a', '/home/me/project'), inProject('b', '/home/me/other')])
+      const threads = [inProject('a', '/home/me/project'), inProject('b', '/home/me/other')]
+      const s = yield* loadedScene(threads)
       listOption(s, 'group:project')
+      s.expectExact(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.subscription(
         Subscription.keyOf('known-projects', 0),
         ThreadListMessage.ReceivedKnownProjects({
@@ -2954,6 +2967,39 @@ describe('the thread list keyboard walk', () => {
 })
 
 describe("a thread's sub-threads in the list", () => {
+  it.effect('all projects grouped by state: J/K walks a parent then its opened children once, as before, not its opened grandchild', () =>
+    Effect.gen(function* () {
+      yield* Effect.sync(() => {
+        globalThis.localStorage.clear()
+        globalThis.history.replaceState(null, '', '/')
+      })
+      yield* foldedSubagents
+      yield* Effect.addFinalizer(() => Effect.sync(() => threadOrderChannel.keep([])))
+      const s = yield* loadedScene([thread('p', 3), thread('c', 2), thread('g', 1)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['c,g,p', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('p', false), state: 'working' },
+            { ...fact('c', false), state: 'working', parent: 'p' },
+            { ...fact('g', false), state: 'working', parent: 'c' },
+          ],
+        }),
+      )
+      s.click(Locator.attr('data-row-children', 'p')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'c')).toExist()
+      s.click(Locator.attr('data-row-children', 'c')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'p')).toExist()
+      s.expect(Locator.attr('data-child-of', 'p')).toHaveAttribute('data-thread', 'c')
+      s.expect(Locator.attr('data-child-of', 'c')).toHaveAttribute('data-thread', 'g')
+      assert.deepStrictEqual(threadOrderChannel.current(), ['p', 'c'], 'the walk is the parent and its opened child, as the parent revision had it')
+      s.keydown(Locator.attr('id', 'select-p'), 'j')
+      s.expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true }).resolve(HtmlCommand.ScrollIntoView, { found: true })
+      s.expect(Locator.attr('id', 'select-c')).toHaveAttribute('tabindex', '0')
+      s.keydown(Locator.attr('id', 'select-c'), 'j').expectIgnored()
+    }),
+  )
+
   // Owner 2026-12-14: under a working thread each running subagent read twice, a line of its subagent list and a nested
   // thread row. The list's line stays (the owner's pick); a sub-thread nests only once it settled, so each reads once.
   // Owner 2026-12-17: that running list showed under a pinned row with its chevron closed. Closed draws no child at all.
@@ -3855,5 +3901,335 @@ describe('the thread list first paint and subagent toggles', () => {
       s.expect(Locator.inside(Locator.attr('data-extra-group', 'parent:lead-48359446'), Locator.text('Megacook plan'))).toExist()
       s.expect(Locator.text('Parent thread lead-483')).toBeAbsent()
     }),
+  )
+})
+
+describe('a thread list about projects draws a thread started from another project', () => {
+  const inProject = (id: string, project: string, updatedAt = 1): Thread => ({ ...thread(id, updatedAt), project })
+  type IdNode = { readonly attrs?: Readonly<Record<string, string | undefined>> | undefined; readonly children?: ReadonlyArray<IdNode> | undefined }
+  const idsIn = (node: IdNode): ReadonlyArray<string> => [...(node.attrs?.id === undefined ? [] : [node.attrs.id]), ...(node.children ?? []).flatMap(idsIn)]
+  const settleMove = (s: LoadedScene) =>
+    s.expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true }).resolve(HtmlCommand.ScrollIntoView, { found: true })
+  /** Answers the Active section's read of a parent outside a project page, so the first paint settles. */
+  const settleMissingParent = (s: LoadedScene, parent: Thread | string) => {
+    const id = typeof parent === 'string' ? parent : parent.id
+    const key = s.subscriptions.find(each => each === 'active-subagents' || each.startsWith('active-subagents:')) ?? ''
+    if (key === '') return s
+    const read = typeof parent === 'string' ? { threads: [], gone: [parent] } : { threads: [parent], gone: [] }
+    return s.subscription(key, ThreadListMessage.ReadingActiveSubagents({ ids: id })).subscription(key, ThreadListMessage.LoadedActiveSubagents(read))
+  }
+
+  it.effect('a project list draws a lead whose parent is in no project as a top row and keeps its same-project executor nested', () =>
+    Effect.gen(function* () {
+      yield* Effect.sync(() => globalThis.localStorage.clear())
+      yield* foldedSubagents
+      globalThis.history.replaceState(null, '', '/?p.threads.project=%2Fp%2Fbakery')
+      let s = yield* loadedScene([inProject('lead', '/p/bakery', 3)], { facts: 'pending' })
+      s = s.subscription(
+        Subscription.keyOf('facts', ['lead', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), parent: 'coord', parentElsewhere: true as const, subagents: 1 }] }),
+      )
+      s = settleMissingParent(s, thread('coord', 4))
+      s.expect(Locator.attr('data-thread', 'lead')).toHaveCount(1)
+      s = s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s = s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({
+          parent: 'lead',
+          threads: [inProject('exec', '/p/bakery', 2)],
+          next: null,
+          facts: [{ ...fact('exec', false), state: 'working', parent: 'lead' }],
+        }),
+      )
+      s.expect(Locator.attr('data-child-of', 'lead')).toHaveAttribute('data-thread', 'exec')
+      s.expect(Locator.attr('id', 'select-exec@lead')).toExist()
+      s.expect(Locator.attr('id', 'select-exec')).toBeAbsent()
+      listOption(s, 'display:projectName')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(Locator.inside(Locator.attr('data-thread', 'lead'), Locator.attr('data-part', 'row-project'))).toHaveText(/bakery/u)
+      s.expect(Locator.inside(Locator.attr('data-thread', 'exec'), Locator.attr('data-part', 'row-project'))).toBeAbsent()
+      globalThis.history.replaceState(null, '', '/')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a working lead in a project list grouped by state is drawn once and counted once', () =>
+    Effect.gen(function* () {
+      yield* Effect.sync(() => globalThis.localStorage.clear())
+      globalThis.history.replaceState(null, '', '/?p.threads.project=%2Fp%2Fbakery')
+      let s = yield* loadedScene([inProject('lead', '/p/bakery', 3)], { facts: 'pending' })
+      s = s.subscription(
+        Subscription.keyOf('facts', ['lead', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('lead', false), state: 'working', parent: 'coord', parentElsewhere: true as const }],
+        }),
+      )
+      s = settleMissingParent(s, thread('coord', 4))
+      s = s.subscription(
+        s.subscriptions.find(key => key.startsWith('counts:')) ?? '',
+        ThreadListMessage.LoadedCounts({
+          counts: counts({
+            all: 1,
+            working: 1,
+            sections: { active: 1 },
+            activeSubagents: [{ thread: 'lead', ancestors: ['coord'] }],
+          }),
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'lead'))).toExist()
+      s.expect(Locator.attr('data-thread', 'lead')).toHaveCount(1)
+      s.expect(Locator.inside(Locator.attr('data-thread', 'lead'), Locator.attr('data-part', 'row-parents'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.attr('data-part', 'section-count'))).toHaveText('1')
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('a pinned working lead in a project list grouped by state is drawn once unfolded, none folded, and never under Running', () =>
+    Effect.gen(function* () {
+      yield* Effect.sync(() => globalThis.localStorage.clear())
+      globalThis.history.replaceState(null, '', '/?p.threads.project=%2Fp%2Fbakery')
+      let s = yield* loadedScene([inProject('lead', '/p/bakery', 3)], { facts: 'pending' })
+      s = s.subscription(
+        Subscription.keyOf('facts', ['lead', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            {
+              ...fact('lead', false),
+              state: 'working',
+              pinned: true,
+              parent: 'coord',
+              parentElsewhere: true as const,
+            },
+          ],
+        }),
+      )
+      s = settleMissingParent(s, thread('coord', 4))
+      s = s.subscription(
+        s.subscriptions.find(key => key.startsWith('counts:')) ?? '',
+        ThreadListMessage.LoadedCounts({
+          counts: counts({
+            all: 1,
+            pinned: 1,
+            working: 1,
+            sections: { pinned: 1 },
+            activeSubagents: [{ thread: 'lead', ancestors: ['coord'] }],
+          }),
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'lead'))).toExist()
+      s.expect(Locator.attr('data-thread', 'lead')).toHaveCount(1)
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'lead'))).toBeAbsent()
+      s.expect(Locator.attr('data-section', 'running')).toBeAbsent()
+
+      s.click(Locator.attr('id', 'section-pinned')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'lead')).toHaveCount(0)
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'lead'))).toBeAbsent()
+      s.expect(Locator.attr('data-section', 'running')).toBeAbsent()
+
+      s.click(Locator.attr('id', 'section-pinned')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'lead'))).toExist()
+      s.expect(Locator.attr('data-thread', 'lead')).toHaveCount(1)
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'lead'))).toBeAbsent()
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('a working child of a folded pinned lead still shows under Running', () =>
+    Effect.gen(function* () {
+      yield* Effect.sync(() => globalThis.localStorage.clear())
+      globalThis.history.replaceState(null, '', '/?p.threads.project=%2Fp%2Fbakery')
+      let s = yield* loadedScene([inProject('lead', '/p/bakery', 3), inProject('child', '/p/bakery', 2)], { facts: 'pending' })
+      s = s.subscription(
+        Subscription.keyOf('facts', ['child,lead', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            {
+              ...fact('lead', false),
+              state: 'working',
+              pinned: true,
+              subagents: 1,
+              parent: 'coord',
+              parentElsewhere: true as const,
+            },
+            { ...fact('child', false), state: 'working', parent: 'lead' },
+          ],
+        }),
+      )
+      s = settleMissingParent(s, thread('coord', 4))
+      s = s.subscription(
+        s.subscriptions.find(key => key.startsWith('counts:')) ?? '',
+        ThreadListMessage.LoadedCounts({
+          counts: counts({
+            all: 2,
+            pinned: 1,
+            working: 2,
+            sections: { pinned: 1 },
+            activeSubagents: [
+              { thread: 'lead', ancestors: ['coord'] },
+              { thread: 'child', ancestors: ['coord', 'lead'] },
+            ],
+          }),
+        }),
+      )
+      s.click(Locator.attr('id', 'section-pinned')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'lead')).toHaveCount(0)
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'child'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'lead'))).toBeAbsent()
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('opening a coordinator next to its lead’s own project group keeps every DOM id unique and its menu, card and rename on the copy used', () =>
+    Effect.gen(function* () {
+      yield* Effect.sync(() => globalThis.localStorage.clear())
+      yield* hoverIntent.loadPreviewCard
+      yield* Effect.addFinalizer(() => Effect.sync(() => threadOrderChannel.keep([])))
+      const slotsBefore = slotSource()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(slotsBefore)))
+      pageSlots.provide({
+        ordered: slot => (slot === 'thread.row.badges' ? [{ id: 'presence.row-avatars' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      globalThis.history.replaceState(null, '', '/?p.threads.group=project')
+      const s = yield* loadedScene([thread('coord', 3), inProject('lead', '/p/bakery', 2)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['coord,lead', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('coord', false), subagents: 1 },
+            { ...fact('lead', false), state: 'working', parent: 'coord', parentElsewhere: true as const },
+          ],
+        }),
+      )
+      s.click(Locator.attr('data-row-children', 'coord')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'lead')).toHaveCount(2)
+      s.expect(Locator.inside(Locator.attr('data-thread', 'lead'), Locator.attr('data-slot-item', 'presence.row-avatars'))).toHaveCount(2)
+      for (const id of ['row-lead', 'select-lead', 'row-actions-lead', 'row-lead@coord', 'select-lead@coord', 'row-actions-lead@coord'])
+        s.expect(Locator.attr('id', id)).toExist()
+      s.expect(Locator.attr('data-row-hover', 'lead')).toExist()
+      s.expect(Locator.attr('data-row-hover', 'lead@coord')).toExist()
+      const ids = idsIn(s.root)
+      assert.lengthOf(ids, new Set(ids).size, `every DOM id is unique: ${ids.filter((id, index) => ids.indexOf(id) !== index).join(', ')}`)
+      assert.deepStrictEqual(threadOrderChannel.current(), ['lead', 'coord'], 'the channel gets each thread id once, first place kept')
+
+      // The menu, and the rename field, open on the nested copy only.
+      s.click(Locator.attr('id', 'row-actions-lead@coord'))
+      s.expect(Locator.attr('id', 'row-lead@coord')).toHaveAttribute('data-open', 'true')
+      s.expect(Locator.attr('id', 'row-lead')).toHaveAttribute('data-open', 'false')
+      s.expect(Locator.attr('data-row-menu-card', 'lead')).toExist()
+      s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: 'rename' }))
+      s.expect(Locator.attr('id', 'rename-lead@coord')).toExist()
+      s.expect(Locator.attr('id', 'rename-lead')).toBeAbsent()
+      s.mounted(SelectRenameTitle)
+      s.type(Locator.attr('id', 'rename-lead@coord'), 'Bake bread')
+        .keydown(Locator.attr('id', 'rename-lead@coord'), 'Enter')
+        .expectExact(RenameThread.make({ threadId: 'lead', title: 'Bake bread' }))
+        .resolve(RenameThread, ThreadListMessage.Renamed({ threadId: 'lead', title: 'Bake bread' }))
+
+      // The top copy's own menu and rename field open there, never twice.
+      s.click(Locator.attr('id', 'row-actions-lead'))
+      s.expect(Locator.attr('id', 'row-lead')).toHaveAttribute('data-open', 'true')
+      s.expect(Locator.attr('id', 'row-lead@coord')).toHaveAttribute('data-open', 'false')
+      s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: 'rename' }))
+      s.expect(Locator.attr('id', 'rename-lead')).toExist()
+      s.expect(Locator.attr('id', 'rename-lead@coord')).toBeAbsent()
+      s.mounted(SelectRenameTitle)
+      s.keydown(Locator.attr('id', 'rename-lead'), 'Escape')
+      s.expect(Locator.attr('id', 'rename-lead')).toBeAbsent()
+
+      // The hover card opens for the row pointed at, and reads usage by the plain thread id.
+      s.subscription(Subscription.keyOf('hover-capable'), ThreadListMessage.HoverCapable({ yes: true }))
+      s.fire(Locator.attr('data-row-hover', 'lead@coord'), 'mouseenter')
+      assert.include([...s.subscriptions], Subscription.keyOf('row-rest', 'lead@coord'))
+      s.subscription(Subscription.keyOf('row-rest', 'lead@coord'), ThreadListMessage.RestedOnRow({ thread: 'lead@coord' }))
+      s.expect(Locator.attr('data-row-card', 'lead')).toExist()
+      assert.include([...s.subscriptions], Subscription.keyOf('row-usage', ['lead', '0:']))
+      s.fire(Locator.attr('data-row-hover', 'lead@coord'), 'mouseleave')
+      s.subscription(Subscription.keyOf('row-linger', 'lead@coord'), ThreadListMessage.ClosedRowCard())
+      s.expect(Locator.attr('data-row-card')).toBeAbsent()
+      s.fire(Locator.attr('data-row-hover', 'lead'), 'mouseenter')
+      assert.include([...s.subscriptions], Subscription.keyOf('row-rest', 'lead'))
+      s.subscription(Subscription.keyOf('row-rest', 'lead'), ThreadListMessage.RestedOnRow({ thread: 'lead' }))
+      s.expect(Locator.attr('data-row-card', 'lead')).toExist()
+      s.fire(Locator.attr('data-row-hover', 'lead'), 'mouseleave')
+      s.subscription(Subscription.keyOf('row-linger', 'lead'), ThreadListMessage.ClosedRowCard())
+
+      // J/K walk all three drawn rows once, and stop at either end instead of looping.
+      s.expect(Locator.attr('id', 'select-lead')).toHaveAttribute('tabindex', '0')
+      s.keydown(Locator.attr('id', 'select-lead'), 'j')
+      settleMove(s)
+      s.expect(Locator.attr('id', 'select-coord')).toHaveAttribute('tabindex', '0')
+      s.keydown(Locator.attr('id', 'select-coord'), 'j')
+      settleMove(s)
+      s.expect(Locator.attr('id', 'select-lead@coord')).toHaveAttribute('tabindex', '0')
+      s.keydown(Locator.attr('id', 'select-lead@coord'), 'j').expectIgnored()
+      s.keydown(Locator.attr('id', 'select-lead@coord'), 'k')
+      settleMove(s)
+      s.expect(Locator.attr('id', 'select-coord')).toHaveAttribute('tabindex', '0')
+      s.keydown(Locator.attr('id', 'select-coord'), 'k')
+      settleMove(s)
+      s.expect(Locator.attr('id', 'select-lead')).toHaveAttribute('tabindex', '0')
+      s.keydown(Locator.attr('id', 'select-lead'), 'k').expectIgnored()
+      globalThis.history.replaceState(null, '', '/')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a slot item under a row in a project list gets the row key, and its lines belong to that item, not the top row of the same thread', () =>
+    Effect.gen(function* () {
+      yield* Effect.sync(() => globalThis.localStorage.clear())
+      yield* hoverIntent.loadPreviewCard
+      const before = pageRegistry.of()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageRegistry.provide(before)))
+      pageRegistry.provide({ ...before, hasItems: slot => slot === 'thread.row.children' })
+      const slotsBefore = slotSource()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(slotsBefore)))
+      pageSlots.provide({
+        ordered: slot => (slot === 'thread.row.children' ? [{ id: 'delegation.row' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      globalThis.history.replaceState(null, '', '/?p.threads.group=project')
+      const s = yield* loadedScene([thread('coord', 3), inProject('lead', '/p/bakery', 2)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['coord,lead', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('coord', false), state: 'working', subagents: 2 },
+            { ...fact('lead', false), parent: 'coord', parentElsewhere: true as const },
+          ],
+        }),
+      )
+      s.subscription(Subscription.keyOf('hover-capable'), ThreadListMessage.HoverCapable({ yes: true }))
+      const item = slotItemChild('thread.row.children', 'delegation.row', { threadId: 'coord', active: 'true', rowKey: 'coord' })
+      const said = (event: IslandEvents) => s.childEmit(item, 'children:coord:delegation.row', event)
+      said(IslandEvents.RowsDrawn({ ids: ['lead'] }))
+      const line = {
+        id: 'lead@coord',
+        thread: 'lead',
+        title: 'Lead work',
+        task: 'Bake the bread',
+        doing: 'Run the oven',
+        waitsFor: '',
+        model: '',
+        account: '',
+        startedAt: 1_000,
+        since: 1_000,
+      }
+      said(IslandEvents.RowHovered({ phase: 'on', row: line }))
+      s.subscription(Subscription.keyOf('row-rest', 'lead@coord'), ThreadListMessage.RestedOnRow({ thread: 'lead@coord' }))
+      s.expect(Locator.attr('data-row-card', 'lead')).toExist()
+      assert.include([...s.subscriptions], Subscription.keyOf('row-usage', ['lead', '0:']))
+      said(IslandEvents.RowMenuAsked({ id: 'lead@coord', x: 40, y: 50 }))
+      s.expect(Locator.attr('data-row-menu-item', 'done')).toExist()
+      s.expect(Locator.attr('data-row-menu-item', 'rename')).toBeAbsent()
+      s.expect(Locator.attr('id', 'row-lead')).toHaveAttribute('data-open', 'false')
+      // The same thread's top row is the list's own: its menu keeps Rename.
+      s.click(Locator.attr('id', 'row-actions-lead'))
+      s.expect(Locator.attr('data-row-menu-item', 'rename')).toExist()
+      s.expect(Locator.attr('id', 'row-lead')).toHaveAttribute('data-open', 'true')
+      globalThis.history.replaceState(null, '', '/')
+    }).pipe(Effect.scoped),
   )
 })

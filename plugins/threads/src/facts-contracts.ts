@@ -56,6 +56,11 @@ export const ThreadFacts = Schema.Struct({
   settled: Schema.Boolean,
   /** The thread it was made from (`threads.link`: a subagent's, a handoff's), so the list nests it there. */
   parent: Schema.NullOr(Schema.String),
+  /**
+   * The parent is in another project than the thread, or only one of the two has a project; absent otherwise and from an
+   * older server. A Boolean on purpose: the parent's project path never reaches a reader who cannot read the parent.
+   */
+  parentElsewhere: Schema.optionalKey(Schema.Literal(true)),
   /** No message yet: a draft the list groups apart. */
   empty: Schema.Boolean,
   /** The fleet worker its last turn was bound to; `''` when it ran here. */
@@ -231,6 +236,7 @@ export const PlacementFacts = ThreadFacts.mapFields(fields => ({
   snoozedUntil: fields.snoozedUntil,
   settled: fields.settled,
   parent: fields.parent,
+  parentElsewhere: fields.parentElsewhere,
   empty: fields.empty,
   waitingOn: fields.waitingOn,
   inLine: fields.inLine,

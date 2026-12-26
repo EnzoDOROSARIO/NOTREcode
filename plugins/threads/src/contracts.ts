@@ -176,6 +176,9 @@ export const threadsList = defineOperation({
     roots: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Only the threads not started from an unarchived one: what a list draws at its top level, reading children with `parent` when a row opens.',
     }),
+    rootsPerProject: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'With `roots`, also the threads whose parent is in another project or in none; what a list about projects draws at its top level.',
+    }),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
     cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `next` of the previous page; omit for the first page.' }),
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({

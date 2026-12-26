@@ -7,7 +7,7 @@ export type ThreadSection = 'needs-you' | 'pinned' | 'active' | 'failed' | 'idle
 type ThreadPlace = 'row' | 'child' | 'orphan' | 'draft'
 
 type SectionFacts = Pick<ThreadFacts, 'pinned' | 'done' | 'settled' | 'snoozedUntil' | 'waitingOn' | 'wake' | 'inLine'>
-type PlaceFacts = Pick<ThreadFacts, 'parent' | 'pinned' | 'done' | 'empty' | 'state'>
+type PlaceFacts = Pick<ThreadFacts, 'parent' | 'parentElsewhere' | 'pinned' | 'done' | 'empty' | 'state'>
 
 const order: ReadonlyArray<ThreadSection> = ['needs-you', 'pinned', 'active', 'failed', 'idle', 'done', 'archived']
 
@@ -55,10 +55,11 @@ const placeOf = (input: {
   readonly emptyMarked: boolean
   readonly open: boolean
   readonly archived: boolean
+  readonly byProject: boolean
 }): ThreadPlace => {
   const facts = input.facts
   const parent = facts?.parent ?? null
-  if (parent !== null) return input.listed(parent) ? 'child' : 'orphan'
+  if (parent !== null && !(input.byProject && facts?.parentElsewhere === true)) return input.listed(parent) ? 'child' : 'orphan'
   // A thread the reader marked (pinned, done) is theirs to keep in its section, however empty.
   const marked = facts?.pinned === true || facts?.done === true
   // Facts can overrule the page: a thread with an agent message or a running or recorded turn was used.
@@ -109,12 +110,23 @@ const throughSubagents = (input: { readonly state: ThreadFacts['state']; readonl
  * Each section's rows over every unarchived thread and its facts, as the list would place them with all of them
  * loaded: a thread whose page says nothing was sent in it is a draft by its own facts (`empty`).
  */
-const count = (input: { readonly facts: ReadonlyArray<SectionFacts & PlaceFacts & Pick<ThreadFacts, 'thread'>>; readonly open: ReadonlyArray<string> }) => {
+const count = (input: {
+  readonly facts: ReadonlyArray<SectionFacts & PlaceFacts & Pick<ThreadFacts, 'thread'>>
+  readonly open: ReadonlyArray<string>
+  readonly byProject: boolean
+}) => {
   const listed = new Set(input.facts.map(facts => facts.thread))
   const open = new Set(input.open)
   const below = workingBelow(input.facts)
   const rows = input.facts.flatMap(facts =>
-    placeOf({ facts, listed: thread => listed.has(thread), emptyMarked: facts.empty, open: open.has(facts.thread), archived: false }) === 'row'
+    placeOf({
+      facts,
+      listed: thread => listed.has(thread),
+      emptyMarked: facts.empty,
+      open: open.has(facts.thread),
+      archived: false,
+      byProject: input.byProject,
+    }) === 'row'
       ? [sectionOf({ archived: false, state: facts.state, facts, workingBelow: below.get(facts.thread) ?? 0 })]
       : [],
   )

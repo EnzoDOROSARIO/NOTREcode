@@ -34,7 +34,14 @@ import { ThreadSubagentsSource } from './thread-subagents-source.ts'
  */
 
 export const RowSubagentsMessage = UiSchema.TaggedEnum({
-  Loaded: { threadId: Schema.String, working: Schema.Boolean, rows: Schema.Array(TurnChild), now: Schema.Number },
+  Loaded: {
+    threadId: Schema.String,
+    working: Schema.Boolean,
+    rows: Schema.Array(TurnChild),
+    now: Schema.Number,
+    /** The list row's key this item sits under, in a list about projects; absent otherwise. */
+    rowKey: Schema.optionalKey(Schema.String),
+  },
   Tick: { now: Schema.Number },
   Pressed: { id: Schema.String },
   /** The pointer or keyboard focus came onto a line, or left it. */
@@ -46,12 +53,13 @@ export const RowSubagentsMessage = UiSchema.TaggedEnum({
 /** The row's thread and whether it works, with the answer the page already holds for it: drawn before anything answers. */
 export class RecallRowSubagents extends Command.Service<RecallRowSubagents>()('row-subagents/Recall', { args: {}, success: RowSubagentsMessage }) {
   /** What a row mounted with these params draws first: an idle row recalls nothing, as it follows nothing. */
-  static readonly recall = (input: { readonly threadId: string; readonly working: boolean; readonly now: number }) =>
+  static readonly recall = (input: { readonly threadId: string; readonly working: boolean; readonly now: number; readonly rowKey?: string }) =>
     RowSubagentsMessage.Loaded({
       threadId: input.threadId,
       working: input.working,
       rows: input.working ? Option.match(ThreadSubagentsSource.kept(input.threadId), { onNone: () => [], onSome: kept => kept.rows }) : [],
       now: input.now,
+      ...(input.rowKey === undefined ? {} : { rowKey: input.rowKey }),
     })
 
   static readonly layer = this.toLayer(
@@ -60,8 +68,10 @@ export class RecallRowSubagents extends Command.Service<RecallRowSubagents>()('r
       const threadId = params.threadId ?? ''
       // A thread whose own turn is idle while its subagents work still lists them (owner 2026-12-14).
       const working = params['active'] === 'true'
+      const rowKey = params.rowKey
 
-      return () => Effect.map(Clock.currentTimeMillis, now => RecallRowSubagents.recall({ threadId, working, now }))
+      return () =>
+        Effect.map(Clock.currentTimeMillis, now => RecallRowSubagents.recall({ threadId, working, now, ...(rowKey === undefined ? {} : { rowKey }) }))
     }),
   )
 }
@@ -114,6 +124,8 @@ const styles = {
 
 const Model = Schema.Struct({
   threadId: Schema.String,
+  /** The list row's key this item sits under, in a list about projects; `''` when none was handed. */
+  rowKey: Schema.String,
   /** A turn of the thread works now: only then the rows read and refresh. */
   working: Schema.Boolean,
   rows: Schema.Array(TurnChild),
@@ -130,9 +142,12 @@ const waitOf = (row: TurnChild) => (row.waitingOn === undefined ? '' : `Waiting 
 /** The id the list knows the line by: its thread's, else its own. */
 const rowId = (row: TurnChild) => row.threadId ?? row.id
 
+/** The id a line's row key gives it under the list row `rowKey`: `<id>@<rowKey>`, or just `<id>` without one. */
+const suffixed = (id: string, rowKey: string) => (rowKey === '' ? id : `${id}@${rowKey}`)
+
 /** What the list's card shows of a line: this subagent's own work, never its parent's (owner 2026-12-17). */
-const hovered = (row: TurnChild): HoveredRow => ({
-  id: rowId(row),
+const hovered = (row: TurnChild, rowKey: string): HoveredRow => ({
+  id: suffixed(rowId(row), rowKey),
   thread: row.threadId,
   title: row.name,
   task: row.task === row.name ? '' : row.task,
@@ -163,18 +178,22 @@ const age = (row: TurnChild, now: number) => {
 const Def = Html.component({ name: 'RowSubagents', model: Model, message: RowSubagentsMessage, events: IslandEvents })
 
 export const RowSubagentsNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', working: false, rows: [], now: 0, told: null, pointed: null }).run(RecallRowSubagents.make()),
+  init: $ => $.set({ threadId: '', rowKey: '', working: false, rows: [], now: 0, told: null, pointed: null }).run(RecallRowSubagents.make()),
   update: {
-    Loaded: ($, { threadId, working, rows, now }) => {
+    Loaded: ($, { threadId, working, rows, now, rowKey }) => {
+      const key = rowKey ?? $.model.rowKey
       const live = rows.filter(row => row.state === 'running' && (row.waitingOn === undefined || row.threadId === null))
       const ids = live.flatMap(row => (row.threadId === null ? [] : [row.threadId]))
       const same = $.model.told !== null && $.model.told.length === ids.length && ids.every(id => $.model.told?.includes(id))
       // An open card follows its line: its step as it moves, and it closes with a line that ended.
       const before = $.model.pointed
-      const at = before === null ? undefined : live.find(row => rowId(row) === before.id)
-      const after = at === undefined ? null : hovered(at)
+      const at = before === null ? undefined : live.find(row => hovered(row, key).id === before.id)
+      const after = at === undefined ? null : hovered(at, key)
       const card = followed(before, after)
-      return $.evolve({ threadId, working, rows: live, now, told: ids, pointed: after }).emit(...(same ? [] : [IslandEvents.RowsDrawn({ ids })]), ...card)
+      return $.evolve({ threadId, rowKey: key, working, rows: live, now, told: ids, pointed: after }).emit(
+        ...(same ? [] : [IslandEvents.RowsDrawn({ ids })]),
+        ...card,
+      )
     },
     Tick: ($, { now }) => $.evolve({ now }),
     Pressed: ($, { id }) => {
@@ -188,12 +207,14 @@ export const RowSubagentsNoDeps = Def.make({
     Pointed: ($, { id }) => {
       const row = $.model.rows.find(each => rowId(each) === id)
       if (row === undefined) return $.evolve({})
-      const pointed = hovered(row)
+      const pointed = hovered(row, $.model.rowKey)
       return $.evolve({ pointed }).emit(IslandEvents.RowHovered({ phase: 'on', row: pointed }))
     },
     Left: ($, { id }) =>
-      $.model.pointed?.id === id ? $.evolve({ pointed: null }).emit(IslandEvents.RowHovered({ phase: 'off', row: $.model.pointed })) : $.evolve({}),
-    MenuAsked: ($, { id, x, y }) => $.emit(IslandEvents.RowMenuAsked({ id, x, y })),
+      $.model.pointed?.id === suffixed(id, $.model.rowKey)
+        ? $.evolve({ pointed: null }).emit(IslandEvents.RowHovered({ phase: 'off', row: $.model.pointed }))
+        : $.evolve({}),
+    MenuAsked: ($, { id, x, y }) => $.emit(IslandEvents.RowMenuAsked({ id: suffixed(id, $.model.rowKey), x, y })),
   },
   subscriptions: ({ model }) => [
     // A row mounted idle learned of a subagent a minute late, once the list drew it again (owner 2026-12-14): the list now
@@ -204,6 +225,7 @@ export const RowSubagentsNoDeps = Def.make({
   view: (h, model) => {
     if (model.rows.length === 0) return h.div.attr('data-row-subagents', '0').attr('hidden', '')
     const rows = ordered(model.rows)
+    const keyOf = (row: TurnChild) => suffixed(rowId(row), model.rowKey)
     return h.div.attr('data-row-subagents', String(rows.length)).children(
       h.ul
         .class(styles.list)
@@ -212,8 +234,8 @@ export const RowSubagentsNoDeps = Def.make({
           ...rows.map(row =>
             h.li
               .key(row.id)
-              .attr('id', `row-${rowId(row)}`)
-              .attr('data-row-hover', rowId(row))
+              .attr('id', `row-${keyOf(row)}`)
+              .attr('data-row-hover', keyOf(row))
               // A phone's long press asks for the menu too (the shell's `row-press.ts`). Work with no thread has no actions.
               .attr('data-press-menu', row.threadId === null ? undefined : '')
               .on('mouseenter', RowSubagentsMessage.Pointed({ id: rowId(row) }))
@@ -224,7 +246,7 @@ export const RowSubagentsNoDeps = Def.make({
               .children(
                 h.button
                   .attr('type', 'button')
-                  .attr('id', `select-${rowId(row)}`)
+                  .attr('id', `select-${keyOf(row)}`)
                   .class(classes(styles.row, phoneTargets))
                   .attr('data-row-subagent', row.id)
                   .attr('data-state', row.waitingOn === undefined ? row.state : 'waiting')
