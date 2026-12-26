@@ -29,8 +29,9 @@ interface PluginUiFile {
 const pageSecurityHeaders = {
   // `data:` scripts are the plugin UI modules (`docklayout/sources.ts` imports each plugin's own code as a data: module),
   // which a served page has no build step to serve from a path. `default-src` still refuses every other scheme.
+  // `'wasm-unsafe-eval'` lets one of those modules run WebAssembly it carries; `eval` of a string stays refused.
   'content-security-policy':
-    "default-src 'self'; script-src 'self' data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'self'; script-src 'self' data: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
   'referrer-policy': 'no-referrer',
   'x-content-type-options': 'nosniff',
 } as const

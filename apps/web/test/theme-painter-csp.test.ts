@@ -40,6 +40,13 @@ describe('The served page policy, for a theme decoration from an installed plugi
     }),
   )
 
+  it.effect('lets a plugin module compile WebAssembly', () =>
+    Effect.gen(function* () {
+      const directives = yield* policy
+      assert.include(directives.get('script-src') ?? [], "'wasm-unsafe-eval'")
+    }),
+  )
+
   it.effect('refuses unsafe script sources', () =>
     Effect.gen(function* () {
       const directives = yield* policy
