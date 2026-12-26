@@ -636,7 +636,7 @@ export const shellReadingProgram = defineOperation({
   id: 'shell.readingProgram',
   kind: 'mutation',
   description:
-    "Writes the program an external CLI starts as its shell while the thread `threadId` only reads, and returns its path: every command it is given runs in the OS sandbox `shell.run` uses for such a thread. `cliFolder` is the folder the CLI keeps its own temporary files in, which those commands can read and not write. Fails where the machine has no such sandbox. Changes nothing outside NOTREcode's own folder; called only by the plugin that starts the CLI.",
+    "Writes the program an external CLI starts as its shell while the thread `threadId` only reads, and returns its path: every command it is given runs in the OS sandbox `shell.run` uses for such a thread. `cliFolder` is the folder the CLI keeps its own temporary files in, which those commands can read and not write. Fails where the machine has no such sandbox. Changes nothing outside NOTREcode's own folder. Runs only when the plugin that starts the CLI asks for it.",
   input: Schema.Struct({
     threadId: Schema.String,
     /** The real shell, an absolute path: the program takes its name, because a CLI reads the kind of shell from it. */
