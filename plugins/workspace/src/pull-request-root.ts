@@ -29,6 +29,7 @@ export const pullRequestRoot = Effect.fn('pull request root')(function* (deps: R
     new PullRequestRefused({
       message: `${path} is not a jj or git repository.`,
       hint: 'Pass a repository path, or run `jj git init` (or `git init`) there, then retry.',
+      reason: 'notRepository',
     }),
   )
 })

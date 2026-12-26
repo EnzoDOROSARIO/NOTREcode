@@ -248,6 +248,7 @@ describe('built-in plugins', () => {
               'annotations',
               'cli-repl',
               'keep-awake',
+              'projects',
               'starters',
               'side-chat',
               'leftovers',

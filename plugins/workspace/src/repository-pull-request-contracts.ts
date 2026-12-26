@@ -1,6 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { PullRequestRefused } from './pull-request-contracts.ts'
+export { PullRequestRefused } from './pull-request-contracts.ts'
 
 const AbsolutePath = Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
   description: 'Absolute path of a repository on the machine that runs this call.',

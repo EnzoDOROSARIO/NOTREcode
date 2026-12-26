@@ -383,6 +383,7 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
   const off = new PullRequestRefused({
     message: 'Pull requests need a GitHub token: this installation configures no forge token reference.',
     hint: `Turn it on with \`${pullRequestsConfigCommand}\` (the alias, never the token itself), then retry.`,
+    reason: 'noToken',
   })
 
   const prepare = (root: string) =>
@@ -395,6 +396,7 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
           new PullRequestRefused({
             message: `${located.root} has no origin remote to read pull requests from.`,
             hint: 'Add a GitHub or GitLab remote: `jj git remote add origin <url>` (or `git remote add origin <url>`), then retry.',
+            reason: 'noRemote',
           }),
         )
       const target = yield* ForgeSelection.of({ remote, apiBase: deps.apiBase })

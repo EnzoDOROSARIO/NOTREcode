@@ -388,6 +388,7 @@ describe('repository pull requests', () => {
         if (refused._tag !== 'Failure') assert.fail('a missing token must refuse')
         assert.strictEqual(refused.failure._tag, 'PullRequestRefused')
         assert.include(refused.failure.message, 'Pull requests need a GitHub token')
+        assert.propertyVal(refused.failure, 'reason', 'noToken')
         assert.include(refused.failure.hint, pullRequestsConfigCommand)
         const detail = yield* Effect.result(kernel.invoke(vcsPullRequestGet, { root: '/repos/project', number: 7 }))
         if (detail._tag !== 'Failure') assert.fail('a missing token must refuse the detail too')

@@ -1,0 +1,49 @@
+{
+  "plugin": "projects",
+  "features": [
+    {
+      "id": "summary",
+      "title": "One project's threads, reviews, pull requests and history",
+      "summary": "projects.summary answers one part of a project's overview for up to 50 projects at once: its threads (working, waiting, failed and up to three needing attention), reviews waiting for a decision with whether the read was capped, open pull requests with failing checks and the newest three, or its last revision and last fetch. A source whose plugin is off, whose operation the caller may not call, or that fails answers Unknown with the reason and one next step; one project's failure never fails the answer.",
+      "surfaces": ["server"],
+      "operations": ["projects.summary"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/summary.test.ts",
+          "test": "counts a project's threads from placement facts, names up to three that need you with their titles"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/summary.test.ts",
+          "test": "reads reviews through the project filter and marks a full page as capped"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/summary.test.ts",
+          "test": "answers Unknown off for a part whose plugin is not loaded"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/summary.test.ts",
+          "test": "answers Unknown denied when the caller's grant lacks a part's read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/summary.test.ts",
+          "test": "keeps one project's failure as that project's Unknown failed with the source hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/order.test.ts",
+          "test": "puts waiting reviews, stopped threads, failing pull requests and working threads ahead of the rail's placement"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/projects/test/builtin.test.ts",
+          "test": "is on by default and exposes projects.summary on every channel"
+        }
+      ]
+    }
+  ]
+}

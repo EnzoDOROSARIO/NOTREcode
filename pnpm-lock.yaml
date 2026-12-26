@@ -1156,6 +1156,9 @@ importers:
       '@notrecode/project-scripts':
         specifier: workspace:*
         version: link:../../plugins/project-scripts
+      '@notrecode/projects':
+        specifier: workspace:*
+        version: link:../../plugins/projects
       '@notrecode/prompt-stash':
         specifier: workspace:*
         version: link:../../plugins/prompt-stash
@@ -8860,6 +8863,54 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+
+  plugins/projects:
+    dependencies:
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/reviews':
+        specifier: workspace:*
+        version: link:../reviews
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@notrecode/workspace':
+        specifier: workspace:*
+        version: link:../workspace
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  plugins/projects/test:
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/projects':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/reviews':
+        specifier: workspace:*
+        version: link:../../reviews
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/workspace':
+        specifier: workspace:*
+        version: link:../../workspace
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
 
   plugins/prompt-stash:
     dependencies:
