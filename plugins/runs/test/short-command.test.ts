@@ -1231,6 +1231,35 @@ describe('a command a person watches, beside a live server', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
+  it.live('a caller that names a project nobody trusts gets no process there, and one started there by hand drives nothing', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const started = yield* Ref.make<ReadonlyArray<string>>([])
+      const hostHeld: Lifetime['hostHeld'] = input =>
+        Effect.as(
+          Ref.update(started, all => [...all, input.project]),
+          { outcome: 'started' as const },
+        )
+      const trusts = (booted: string) => ({ ...drivingIn(booted), trusted: (project: string) => Effect.succeed(project !== strictProject) })
+      const live = yield* process({ db, lifetime: { ...server, hostHeld }, driving: trusts(plainProject) })
+      yield* live.kernel
+        .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1' })
+        .pipe(from(strictProject), Effect.exit)
+
+      const refused = yield* live.kernel.invoke(runsHostHeld, { runId: 'run-1', project: strictProject, limit: 4 })
+      assert.deepStrictEqual(refused, { outcome: 'noHost' })
+      const taken = yield* live.kernel.invoke(runsHostHeld, { runId: 'run-1', project: plainProject, limit: 4 })
+      assert.deepStrictEqual(taken, { outcome: 'started' })
+      assert.deepStrictEqual(yield* Ref.get(started), [plainProject])
+
+      const own = yield* process({ db, lifetime: foreground, project: strictProject, driving: trusts(strictProject) })
+      yield* own.kernel.invoke(runsTakeHeld, { runId: 'run-1' })
+      assert.deepInclude((yield* live.kernel.invoke(runsGet, { runId: 'run-1' })).held ?? {}, { needsYou: true })
+      assert.isFalse(yield* fileExists(file))
+      assert.deepInclude(yield* claimsOf(live.sql), { epoch: 0 })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
   it.live('a process started in the wrong project drives nothing', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch

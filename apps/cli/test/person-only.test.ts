@@ -110,6 +110,7 @@ const open = {
     'cache.enroll',
   ],
   'internal: no tool, command or page reaches it': ['agent.codex.guardHook'],
+  'acts only in a project a person already trusts, asks that itself, and trusts none': ['runs.hostHeld'],
   'only mentions it': [
     'plans.start',
     'guards.compile',

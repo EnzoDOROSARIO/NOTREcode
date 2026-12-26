@@ -639,6 +639,8 @@ const makeEngine = (options: {
    * process, and where the installation turned it off.
    */
   readonly hostedRuns: number
+  /** Starts a process for a held run (`HostLifetime.hostHeld`); `undefined` where this process starts none. */
+  readonly hostHeld: (typeof HostLifetime.Service)['hostHeld']
   /** Whether a person trusts this project, so its settings may be applied without asking; false when that is unknown. */
   readonly trusted: (project: string) => Effect.Effect<boolean>
   /** The project this process was booted for; null when it runs with none. */
@@ -3222,6 +3224,17 @@ const makeEngine = (options: {
     )
 
   /**
+   * `runs.hostHeld`: asks the trust and the installation's limit itself, because `notre ops run` and a client with the
+   * owner's credential reach every operation by its id, past the checks of `claimToDrive`.
+   */
+  const hostHeld = (input: typeof runsHostHeld.input.Type) =>
+    Effect.gen(function* () {
+      if (options.hostHeld === undefined || options.hostedRuns === 0 || !(yield* options.trusted(input.project))) return { outcome: 'noHost' as const }
+
+      return yield* options.hostHeld({ ...input, limit: Math.min(input.limit, options.hostedRuns) })
+    })
+
+  /**
    * `runs.takeHeld`: a process a server started in the run's own project drives it, exactly as the server would have. Its
    * settings were read by this boot; the trust they rest on is asked again, because a person can withdraw it meanwhile.
    * It answers once nothing is driven here any more: a subagent the turn started runs here too, and one started in the
@@ -3524,6 +3537,7 @@ const makeEngine = (options: {
     senderGuard,
     drive,
     driveAgain,
+    hostHeld,
     takeHeld,
     kick,
     projectTrusted,
@@ -3926,6 +3940,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         notTaken,
         differs,
         hostedRuns: takes ? (options.hostedRuns ?? 4) : 0,
+        hostHeld: lifetime.hostHeld,
         trusted: project => (driving === undefined ? Effect.succeed(false) : driving.trusted(project)),
         bootedIn: driving?.project ?? null,
         guest,
@@ -4159,7 +4174,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsReconcile).impl({ name: 'journal', run: engine.reconcile }),
         contribute(runsDriving).impl({ name: 'journal', run: engine.driving }),
         // `notre serve` starts processes; any other host answers that it starts none.
-        contribute(runsHostHeld).impl({ name: 'host', run: lifetime.hostHeld ?? (() => Effect.succeed({ outcome: 'noHost' as const })) }),
+        contribute(runsHostHeld).impl({ name: 'host', run: engine.hostHeld }),
         contribute(runsTakeHeld).impl({ name: 'journal', run: input => Effect.as(engine.takeHeld(input.runId), {}) }),
         contribute(runsRelease).impl({ name: 'journal', run: () => Effect.succeed({ notes: [] }) }),
         contribute(runsAsked).impl({ name: 'journal', run: () => Effect.succeed({}) }),
