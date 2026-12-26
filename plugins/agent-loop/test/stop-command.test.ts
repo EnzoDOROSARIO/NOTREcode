@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute } from '@notrecode/kernel/contribution'
-import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Host } from '@notrecode/host'
-import { runsApprove, runsGet, runsList, type RunState } from '@notrecode/runs'
+import { runsApprove, runsGet, runsList, runsReject, type RunState } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { fsWrite, shellKill, shellOutput, shellRun } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Schedule, type Schema, type Scope } from 'effect'
@@ -166,20 +166,6 @@ describe('Stop while a command runs', () => {
     ),
   )
 
-  live('ends a command a person allowed', () =>
-    turn({ ...waits(), asks: true }, ({ dirs, stop, approve, reaches, recorded }) =>
-      Effect.gen(function* () {
-        yield* reaches('waitingApproval')
-        yield* approve
-        const child = yield* childOf(dirs)
-        yield* stop()
-        yield* reaches('cancelled')
-        assert.isFalse(yield* child.alive)
-        assert.include(yield* recorded, 'the first line')
-      }),
-    ),
-  )
-
   live('Force stop leaves no command behind, also one that ignores the first signal', () =>
     turn(waits("trap '' TERM; "), ({ dirs, stop, reaches }) =>
       Effect.gen(function* () {
@@ -219,6 +205,81 @@ describe('Stop while a command runs', () => {
           }),
       )
     }),
+  )
+})
+
+/** Makes an agent's command a change that a person must allow, shown on a card with what holds now and after. */
+const asksForChange = definePlugin({
+  id: 'fixture-asks-for-change',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(shellRun).admit({
+      name: 'agents-ask',
+      guard: () =>
+        Effect.map(CurrentInvocation, ({ participant }) =>
+          participant.kind === 'human'
+            ? Verdict.allow
+            : Verdict.ask('a person allows this command', {
+                title: 'Run the command',
+                target: 'command',
+                stamp: 'off>on',
+                rows: [{ label: 'Command', now: 'off', after: 'on' }],
+                notes: [],
+              }),
+        ),
+    }),
+  ]),
+})
+
+describe.each([
+  { card: 'a plain approval', change: false, asking: { ...waits(), asks: true } },
+  { card: 'an approval that shows a change', change: true, asking: { ...waits(), plugins: [asksForChange] } },
+])('Stop around $card', ({ change, asking }) => {
+  /** Waits for the card and checks it is the kind this group is about. */
+  const card = ({ kernel, runId, reaches }: { kernel: Kernel['Service']; runId: string; reaches: (state: RunState) => Effect.Effect<unknown, unknown> }) =>
+    Effect.gen(function* () {
+      yield* reaches('waitingApproval')
+      const { pendingApproval } = yield* kernel.invoke(runsGet, { runId })
+      assert.strictEqual(pendingApproval?.request?.change !== undefined, change)
+    })
+
+  live('while it waits for the answer, ends the turn and the command never runs', () =>
+    turn(asking, ({ kernel, runId, dirs, stop, reaches }) =>
+      Effect.gen(function* () {
+        yield* card({ kernel, runId, reaches })
+        yield* stop()
+        yield* reaches('cancelled')
+        assert.isFalse(yield* dirs.exists('started.flag'), 'a command nobody allowed ran')
+      }),
+    ),
+  )
+
+  live('after a yes, ends the command and its child process, and the record says who stopped it', () =>
+    turn(asking, ({ kernel, runId, dirs, stop, approve, reaches, recorded }) =>
+      Effect.gen(function* () {
+        yield* card({ kernel, runId, reaches })
+        yield* approve
+        const child = yield* childOf(dirs)
+        yield* stop()
+        yield* reaches('cancelled')
+        assert.isFalse(yield* child.alive, 'the turn ended while its command still ran')
+        const result = yield* recorded
+        assert.include(result, 'the first line')
+        assert.include(result, 'stopped: a person (alice) stopped the turn while this call ran')
+      }),
+    ),
+  )
+
+  live('is not needed after a no: the command never runs and the turn goes on to its end', () =>
+    turn(asking, ({ kernel, runId, dirs, reaches, said }) =>
+      Effect.gen(function* () {
+        yield* card({ kernel, runId, reaches })
+        yield* kernel.invoke(runsReject, { runId, reason: 'leave it' }).pipe(withInvocation(human('alice')))
+        yield* reaches('completed')
+        assert.isFalse(yield* dirs.exists('started.flag'), 'a refused command ran')
+        assert.include(yield* said, 'done')
+      }),
+    ),
   )
 })
 
