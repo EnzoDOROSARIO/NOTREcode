@@ -1,15 +1,17 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
-import { Html, HtmlFiles } from '@effect/ui/html'
+import { Html, HtmlFiles, HtmlSubscription } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Menu } from '@notrecode/web-plugin/menu'
+import { projectDragData, projectDragSource, projectDropTarget, projectTargetAttribute, readProjectDrop } from '@notrecode/web-plugin/project-drag'
 import { ProjectPicker } from '@notrecode/threads/project-picker'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneIndexOf, viewToneOf } from '@notrecode/web-plugin/view-tint'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
+import { bubblifyAddEvent } from '../ui-metadata.ts'
 import { KnownProject, ScopeParts } from './parts.ts'
 
 /**
@@ -79,9 +81,11 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   DraggedOver: { path: Schema.String, after: Schema.Boolean },
   DragLeft: { path: Schema.String },
   DragEnded: {},
-  /** The bubble `moved` was dropped on the bubble `onto`: before it, or after it. */
-  Dropped: { moved: Schema.String, onto: Schema.String, after: Schema.Boolean },
-  /** Alt with an arrow on a focused bubble: it moves `by` places (−1 up or left, 1 down or right). */
+  /** Projects dropped on a bubble (`onto`), before or after by its half; on All, `+` or the column's end (`onto: null`), last. */
+  Dropped: { paths: Schema.NonEmptyArray(Schema.NonEmptyString), onto: Schema.NullOr(Schema.String), after: Schema.Boolean },
+  /** `notre:bubblify-add` (`page.bubblify.add`): add `paths` before the project `before` names, or last. */
+  AddRequested: { paths: Schema.NonEmptyArray(Schema.NonEmptyString), before: Schema.optionalKey(Schema.NonEmptyString) },
+  /** Alt with an arrow on a focused bubble, or the menu's Move row: it moves `by` places (−1 up or left, 1 down or right). */
   Nudged: { path: Schema.String, by: Schema.Int },
   /** The `+`'s picker added `path` (a known project or a folder just added to them): it joins the bubbles, last. */
   AddedProject: { path: Schema.String },
@@ -104,10 +108,12 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   BrokeImage: { path: Schema.String },
 })
 
-/** A bubble's menu entries: the bubbles drop the project (never the project or its threads); its picture changes or goes. */
+/** A bubble's menu entries: the picture changes or goes, the bubble moves one place, or the project drops out of the bubbles. */
 const removeValue = 'bubblify:remove-from-bubbles'
 const changeImageValue = 'bubblify:change-image'
 const removeImageValue = 'bubblify:remove-image'
+const moveEarlierValue = 'bubblify:move-earlier'
+const moveLaterValue = 'bubblify:move-later'
 
 /** The pictures a person picks: what `projects.setImage` keeps (it checks the bytes again, and an SVG's content). */
 const imageAccept = 'image/png,image/jpeg,image/webp,image/svg+xml'
@@ -116,9 +122,6 @@ const imageWords = 'Pick a PNG, JPEG, WebP or SVG image of at most 256 KB.'
 
 /** The page's own file picker for a bubble's picture, one per placement. */
 const imageInputId = (placement: string) => `project-image-input-${placement}`
-
-/** The drag's data type: a bubble carries its project's path, and only the project bubbles take it. */
-export const projectDrag = 'application/x-notrecode-project'
 
 /**
  * The view a bubble press on the rail brings forward (owner, 2026-12-22): the threads plugin's list, which serves
@@ -425,12 +428,73 @@ const withImage = (step: Step, path: string, image: string | null): Step =>
     })
     .emit(IslandEvents.RunCommand({ command: 'bubblify.image', input: { path, image } }))
 
+/** A project drop or `page.bubblify.add`: the paths it names, less the projects `projects.list` does not know. */
+const knownPaths = (known: ReadonlyArray<KnownProject>, paths: ReadonlyArray<string>) => {
+  const knownSet = new Set(known.map(project => project.path))
+  return [...new Set(paths.filter(path => knownSet.has(path)))]
+}
+
+/**
+ * A drop on a bubble, or on All/`+`/the column's end (`onto: null`, last): one shown path reorders as before; the
+ * hidden known paths join at the half it lands on through the layout's list (`page.layout.projects`). Unknown paths
+ * are skipped silently; no known path leaves the bubbles as they are.
+ */
+const droppedProjects = (step: Step, paths: ReadonlyArray<string>, onto: string | null, after: boolean): Step => {
+  const model = step.model
+  const known = knownPaths(model.projects, paths)
+  if (known.length === 0) return step.evolve({ dropAt: null })
+  const shown = shownProjects(model).map(project => project.path)
+  if (known.length === 1 && shown.includes(known[0] ?? '')) {
+    const moved = known[0] ?? ''
+    if (onto !== null) return moved === onto ? step.evolve({ dropAt: null }) : reorder(step, moved, onto, after)
+    const last = shown.filter(path => path !== moved).at(-1)
+    return last === undefined ? step.evolve({ dropAt: null }) : reorder(step, moved, last, true)
+  }
+  // With no list every known project already shows: only a reorder could come of it.
+  if (model.layoutProjects === null) return step.evolve({ dropAt: null })
+  const hidden = known.filter(path => !shown.includes(path))
+  if (hidden.length === 0) return step.evolve({ dropAt: null })
+  const order = model.layoutProjects
+  const at = onto === null ? order.length : order.indexOf(onto) === -1 ? order.length : order.indexOf(onto) + (after ? 1 : 0)
+  return withLayoutProjects(step.evolve({ dropAt: null }), [...order.slice(0, at), ...hidden, ...order.slice(at)])
+}
+
+/** `page.bubblify.add`: the hidden known paths join before the project `before` names, or last. */
+const addRequested = (step: Step, paths: ReadonlyArray<string>, before: string | undefined): Step => {
+  const model = step.model
+  if (model.layoutProjects === null) return step
+  const known = knownPaths(model.projects, paths)
+  if (known.length === 0) return step
+  const shown = shownProjects(model).map(project => project.path)
+  const hidden = known.filter(path => !shown.includes(path))
+  if (hidden.length === 0) return step
+  const order = model.layoutProjects
+  const found = before === undefined ? -1 : order.indexOf(before)
+  const at = found === -1 ? order.length : found
+  return withLayoutProjects(step, [...order.slice(0, at), ...hidden, ...order.slice(at)])
+}
+
+const projectDropMessage = (drop: { readonly data: Readonly<Record<string, string>> }, onto: string | null, after: boolean) => {
+  const dragged = readProjectDrop(drop)
+  return dragged === undefined ? ProjectBubblesMessage.DragEnded() : ProjectBubblesMessage.Dropped({ paths: dragged.paths, onto, after })
+}
+
 /** The focused tab names `project` (`null`: none, which leaves the bubble): the side views realign on it (VP9). */
 const align = (step: Step, project: string | null): Step => {
   if (project === null) return step.evolve({ pending: '' })
   const next = step.evolve({ tab: project, scoped: project, pending: '' })
   return next.run(written(next.model))
 }
+
+/** `notre:bubblify-add` (`page.bubblify.add`): the same add a drop on the named bubble or last makes. */
+const decodeAddRequest = Schema.decodeUnknownOption(
+  Schema.Struct({ paths: Schema.NonEmptyArray(Schema.NonEmptyString), before: Schema.optionalKey(Schema.NonEmptyString) }),
+)
+
+const addHeard = HtmlSubscription.onCustomEvent(bubblifyAddEvent, ({ detail }) => {
+  const asked = Option.getOrUndefined(decodeAddRequest(detail))
+  return asked === undefined ? undefined : ProjectBubblesMessage.AddRequested(asked)
+})
 
 export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
   init: $ => {
@@ -501,13 +565,15 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
     DraggedOver: ($, { path, after }) => $.evolve({ dropAt: { path, after } }),
     DragLeft: ($, { path }) => ($.model.dropAt?.path === path ? $.evolve({ dropAt: null }) : $.evolve({})),
     DragEnded: $ => $.evolve({ dropAt: null }),
-    Dropped: ($, { moved, onto, after }) => reorder($, moved, onto, after),
+    Dropped: ($, { paths, onto, after }) => droppedProjects($, paths, onto, after),
+    AddRequested: ($, { paths, before }) => addRequested($, paths, before),
     Nudged: ($, { path, by }) => {
       const shown = shownProjects($.model).map(project => project.path)
       const onto = shown[shown.indexOf(path) + by]
+      const closed = $.evolve({ menuFor: '', menuPoint: null })
       return onto === undefined || shown.indexOf(path) === -1
-        ? $.evolve({})
-        : reorder($, path, onto, by > 0).run(FocusBubble.make({ placement: $.model.compact === false ? 'row' : 'rail', path }))
+        ? closed
+        : reorder(closed, path, onto, by > 0).run(FocusBubble.make({ placement: $.model.compact === false ? 'row' : 'rail', path }))
     },
     AddedProject: ($, { path }) => {
       const { layoutProjects } = $.model
@@ -550,6 +616,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
     BrokeImage: ($, { path }) => ($.model.broken.includes(path) ? $.evolve({}) : $.evolve({ broken: [...$.model.broken, path] })),
   },
   subscriptions: () => [
+    addHeard,
     // Where it sits, read per instance from its region's input (a Command's layer is shared by every instance).
     Subscription.make(
       'placement',
@@ -582,6 +649,9 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       .attr('aria-label', 'All projects')
       .attr('data-tip', model.problem === '' ? 'All projects' : `All projects · the projects could not be read: ${model.problem}`)
       .attr('data-tip-side', compact ? 'right' : 'bottom')
+      .attr(projectTargetAttribute, 'add')
+      .dropTarget(projectDropTarget('copy'))
+      .on('drop', drop => projectDropMessage(drop, null, false))
       .class(classes(size, allLit ? styles.allLit : styles.all))
       .on('click', ProjectBubblesMessage.ClickedBubble({ project: '' }))
       .children(...(allLit ? [pill()] : []), 'All')
@@ -599,6 +669,8 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
     const entries = [
       ...(menuProject === undefined ? [] : [{ value: changeImageValue, label: 'Change image…' }]),
       ...(menuProject?.imageSource === 'set' ? [{ value: removeImageValue, label: 'Remove image' }] : []),
+      ...(menuAt <= 0 ? [] : [{ value: moveEarlierValue, label: compact ? 'Move up' : 'Move left' }]),
+      ...(menuAt === -1 || menuAt >= shown.length - 1 ? [] : [{ value: moveLaterValue, label: compact ? 'Move down' : 'Move right' }]),
       ...(menuProject === undefined ? [] : [{ value: removeValue, label: 'Remove from bubbles' }]),
     ]
     const bubbles = shown.map((project, index) => {
@@ -622,17 +694,13 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
         .key(project.path)
         .attr('id', bubbleId(index))
         .attr('data-drop', model.dropAt?.path === path ? (model.dropAt.after ? 'after' : 'before') : undefined)
-        .draggable({ [projectDrag]: path }, { effectAllowed: 'move' })
+        .draggable(projectDragData({ paths: [path] }), projectDragSource)
         .on('dragend', ProjectBubblesMessage.DragEnded())
-        .dropTarget({ accepts: [projectDrag], dropEffect: 'move' })
+        .dropTarget(projectDropTarget('move'))
+        .attr(projectTargetAttribute, 'add')
         .on('dragover', box => ProjectBubblesMessage.DraggedOver({ path, after: afterHalf(box) }))
         .on('dragleave', ProjectBubblesMessage.DragLeft({ path }))
-        .on('drop', drop => {
-          const moved = drop.data[projectDrag]
-          return moved === undefined || moved === ''
-            ? ProjectBubblesMessage.DragEnded()
-            : ProjectBubblesMessage.Dropped({ moved, onto: path, after: afterHalf(drop) })
-        })
+        .on('drop', drop => projectDropMessage(drop, path, afterHalf(drop)))
         .on(
           'keydown',
           ({ key, alt }) => {
@@ -692,6 +760,9 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
     const add = h.span
       .key('project-add')
       .attr('data-project-add', placement)
+      .attr(projectTargetAttribute, 'add')
+      .dropTarget(projectDropTarget('copy'))
+      .on('drop', drop => projectDropMessage(drop, null, false))
       .children(
         ProjectPicker(h, {
           key: 'project-add',
@@ -728,6 +799,8 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
           if (value === removeValue) return ProjectBubblesMessage.RemovedFromBubbles({ path: model.menuFor })
           if (value === changeImageValue) return ProjectBubblesMessage.ChoseImage({ path: model.menuFor })
           if (value === removeImageValue) return ProjectBubblesMessage.RemovedImage({ path: model.menuFor })
+          if (value === moveEarlierValue) return ProjectBubblesMessage.Nudged({ path: model.menuFor, by: -1 })
+          if (value === moveLaterValue) return ProjectBubblesMessage.Nudged({ path: model.menuFor, by: 1 })
           return ProjectBubblesMessage.ClosedMenu()
         },
         Highlighted: () => undefined,
@@ -740,6 +813,9 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
         h.div
           .class(classes(compact ? styles.column : styles.row, phoneTargets))
           .attr('data-bubblify', placement)
+          .attr(projectTargetAttribute, 'add')
+          .dropTarget(projectDropTarget('copy'))
+          .on('drop', drop => projectDropMessage(drop, null, false))
           .attr('role', 'group')
           .attr('aria-label', 'Projects')
           .children(

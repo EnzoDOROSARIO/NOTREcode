@@ -19,6 +19,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { ProjectPicker, ProjectPickerEvents } from '@notrecode/threads/project-picker'
+import { projectDragData, projectTargetAttribute } from '@notrecode/web-plugin/project-drag'
 import { Effect } from 'effect'
 import { bubblifyBuiltin } from '../src/builtin.ts'
 import { bubblifyPlugin } from '../src/index.ts'
@@ -28,7 +29,6 @@ import {
   OpenImagePicker,
   ProjectBubblesMessage,
   ProjectBubblesNoDeps,
-  projectDrag,
   ReadImage,
   ResolveThread,
   WriteScope,
@@ -114,6 +114,8 @@ describe('the bubblify plugin', () => {
       assert.include(commands, 'page.bubblify.move')
       // A bubble's Change image… and Remove image run it, and the palette and WebMCP reach it too.
       assert.include(commands, 'page.bubblify.image')
+      // A drop of other plugins' projects, and the palette and WebMCP, add through one command too.
+      assert.include(commands, 'page.bubblify.add')
     }).pipe(Effect.scoped),
   )
 })
@@ -358,26 +360,31 @@ describe('the project bubbles', () => {
     Effect.gen(function* () {
       const s = yield* mounted({ layout: true })
       s.resolve(WriteScope, Component.noop)
-      s.drop(bubble(app.path), { data: { [projectDrag]: lib.path }, y: 4, height: 30 }).emitted(
+      s.drop(bubble(app.path), { data: projectDragData({ paths: [lib.path] }), y: 4, height: 30 }).emitted(
         IslandEvents.RunCommand({ command: 'bubblify.move', input: { path: lib.path, before: app.path } }),
       )
       assert.deepStrictEqual(drawnBubbles(s), ['', lib.path, app.path], 'drawn in the new order at once')
       // The lower half of the last bubble: it goes last, which `projects.move` takes as no `before`.
-      s.drop(bubble(app.path), { data: { [projectDrag]: lib.path }, y: 26, height: 30 }).emitted(
+      s.drop(bubble(app.path), { data: projectDragData({ paths: [lib.path] }), y: 26, height: 30 }).emitted(
         IslandEvents.RunCommand({ command: 'bubblify.move', input: { path: lib.path } }),
       )
       assert.deepStrictEqual(drawnBubbles(s), ['', app.path, lib.path])
     }),
   )
 
-  it.effect('All stays first: it neither drags nor takes a drop, and a drop where the project already is changes nothing', () =>
+  it.effect('All stays first: it never drags, takes a copy drop last, and a drop where the project already is changes nothing', () =>
     Effect.gen(function* () {
       const s = yield* mounted({ layout: true })
       s.resolve(WriteScope, Component.noop)
       s.expect(bubble(app.path)).toHaveAttribute('draggable', 'true')
       assert.isUndefined(s.current.get(bubble('')).attrs?.['draggable'], 'All is not draggable')
-      assert.throws(() => s.drop(bubble(''), { data: { [projectDrag]: lib.path } }))
-      s.drop(bubble(lib.path), { data: { [projectDrag]: app.path }, y: 4, height: 30 }).check(current => assert.lengthOf(current.emitted, 0))
+      assert.strictEqual(s.current.get(bubble('')).attrs?.[projectTargetAttribute], 'add')
+      // A copy drop on All puts the project last, as the rail's reorder does.
+      s.drop(bubble(''), { data: projectDragData({ paths: [app.path] }) }).emitted(
+        IslandEvents.RunCommand({ command: 'bubblify.move', input: { path: app.path } }),
+      )
+      assert.deepStrictEqual(drawnBubbles(s), ['', lib.path, app.path])
+      s.drop(bubble(lib.path), { data: projectDragData({ paths: [app.path] }), y: 26, height: 30 }).check(current => assert.lengthOf(current.emitted, 0))
     }),
   )
 
@@ -385,7 +392,7 @@ describe('the project bubbles', () => {
     Effect.gen(function* () {
       const s = yield* mounted({ layout: true, compact: false })
       s.resolve(WriteScope, Component.noop)
-      s.drop(bubble(app.path), { data: { [projectDrag]: lib.path }, x: 4, width: 44, y: 40, height: 44 }).emitted(
+      s.drop(bubble(app.path), { data: projectDragData({ paths: [lib.path] }), x: 4, width: 44, y: 40, height: 44 }).emitted(
         IslandEvents.RunCommand({ command: 'bubblify.move', input: { path: lib.path, before: app.path } }),
       )
     }),
@@ -419,7 +426,7 @@ describe('the project bubbles', () => {
       s.subscription('placement', ProjectBubblesMessage.Configured({ compact: true }))
       s.resolve(LoadProjects, ProjectBubblesMessage.LoadedProjects({ projects: [app, lib, web] }))
       s.resolve(WriteScope, Component.noop)
-      s.drop(bubble(web.path), { data: { [projectDrag]: app.path }, y: 4, height: 30 }).emitted(
+      s.drop(bubble(web.path), { data: projectDragData({ paths: [app.path] }), y: 4, height: 30 }).emitted(
         IslandEvents.RunCommand({ command: 'layout.projects', input: { projects: [app.path, web.path, '/gone'] } }),
       )
       assert.deepStrictEqual(drawnBubbles(s), ['', app.path, web.path])
@@ -453,6 +460,85 @@ describe('the project bubbles', () => {
     })
 
   const addButton = Locator.attr('data-project-add')
+
+  it.effect('a bubble drags its project under the shared contract and names its add target', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true })
+      s.resolve(WriteScope, Component.noop)
+      const node = s.current.get(bubble(app.path))
+      assert.strictEqual(node?.attrs?.[projectTargetAttribute], 'add')
+      assert.deepStrictEqual(node?.eventOptions.dragstart?.data, projectDragData({ paths: [app.path] }))
+      assert.strictEqual(node?.eventOptions.dragstart?.effectAllowed, 'copyMove')
+    }),
+  )
+
+  // C2: any plugin's paths, not a bubble's own, may drop on a bubble; the hidden ones join where it lands.
+  it.effect('a drop of hidden projects on a bubble inserts them after or before it through page.layout.projects', () =>
+    Effect.gen(function* () {
+      const s = yield* named([web.path, app.path])
+      s.drop(bubble(app.path), { data: projectDragData({ paths: [lib.path] }), y: 26, height: 30 }).emitted(
+        IslandEvents.RunCommand({ command: 'layout.projects', input: { projects: [web.path, app.path, lib.path] } }),
+      )
+      assert.deepStrictEqual(drawnBubbles(s), ['', web.path, app.path, lib.path])
+      s.drop(bubble(app.path), { data: projectDragData({ paths: [lib.path] }), y: 4, height: 30 }).emitted(
+        IslandEvents.RunCommand({ command: 'layout.projects', input: { projects: [web.path, lib.path, app.path] } }),
+      )
+      // Paths the projects list does not know are skipped silently; all unknown sends no message.
+      s.drop(bubble(app.path), { data: projectDragData({ paths: ['/nowhere'] }), y: 4, height: 30 }).check(current => assert.lengthOf(current.emitted, 0))
+    }),
+  )
+
+  it.effect('a copy drop on All, + or the column’s end adds the hidden projects last', () =>
+    Effect.gen(function* () {
+      const onAll = yield* named([web.path])
+      onAll
+        .drop(bubble(''), { data: projectDragData({ paths: [app.path] }) })
+        .emitted(IslandEvents.RunCommand({ command: 'layout.projects', input: { projects: [web.path, app.path] } }))
+      const onPlus = yield* named([web.path])
+      onPlus
+        .drop(addButton, { data: projectDragData({ paths: [app.path] }) })
+        .emitted(IslandEvents.RunCommand({ command: 'layout.projects', input: { projects: [web.path, app.path] } }))
+      const onEnd = yield* named([web.path])
+      onEnd
+        .drop(Locator.attr('data-bubblify', 'rail'), { data: projectDragData({ paths: [app.path] }) })
+        .emitted(IslandEvents.RunCommand({ command: 'layout.projects', input: { projects: [web.path, app.path] } }))
+    }),
+  )
+
+  it.effect('notre:bubblify-add adds the named projects before the project named, else last', () =>
+    Effect.gen(function* () {
+      const s = yield* named([web.path, app.path])
+      s.fireCustomEvent('notre:bubblify-add', { detail: { paths: [lib.path], before: web.path } }).emitted(
+        IslandEvents.RunCommand({ command: 'layout.projects', input: { projects: [lib.path, web.path, app.path] } }),
+      )
+      assert.deepStrictEqual(drawnBubbles(s), ['', lib.path, web.path, app.path])
+      const last = yield* named([web.path])
+      last
+        .fireCustomEvent('notre:bubblify-add', { detail: { paths: [app.path, lib.path] } })
+        .emitted(IslandEvents.RunCommand({ command: 'layout.projects', input: { projects: [web.path, app.path, lib.path] } }))
+    }),
+  )
+
+  it.effect('the menu’s Move rows nudge the bubble one place, hidden at the ends, named across on the row', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true })
+      s.resolve(WriteScope, Component.noop)
+      s.fire(bubble(app.path), 'contextmenu')
+      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Move down', 'Remove from bubbles'])
+      s.childEmit(Menu, 'project-menu-rail', MenuEvents.Picked({ value: 'bubblify:move-later' })).emitted(
+        IslandEvents.RunCommand({ command: 'bubblify.move', input: { path: app.path } }),
+      )
+      assert.deepStrictEqual(drawnBubbles(s), ['', lib.path, app.path])
+      s.expectHas(FocusBubble.make({ placement: 'rail', path: app.path })).resolve(FocusBubble, Component.noop)
+      s.fire(bubble(app.path), 'contextmenu')
+      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Move up', 'Remove from bubbles'])
+      s.childEmit(Menu, 'project-menu-rail', MenuEvents.RequestedClose({ reason: 'escape-key' }))
+      const row = yield* mounted({ layout: true, compact: false })
+      row.resolve(WriteScope, Component.noop)
+      row.fire(bubble(app.path), 'contextmenu')
+      assert.deepStrictEqual(menuEntries(row), ['Change image…', 'Move right', 'Remove from bubbles'])
+    }),
+  )
 
   // Owner, 2026-12-18: a `+` at the end of the bubbles adds a project, as Discord's Add a Server ends its column.
   it.effect('a + ends the column: its pick joins the layout’s bubbles, last, through page.layout.projects', () =>
@@ -488,7 +574,7 @@ describe('the project bubbles', () => {
       s.expectHas(LoadProjects.make())
       s.resolve(LoadProjects, ProjectBubblesMessage.LoadedProjects({ projects: [app, lib] }))
       s.fire(bubble(app.path), 'contextmenu')
-      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Remove from bubbles'])
+      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Move down', 'Remove from bubbles'])
       s.childEmit(Menu, 'project-menu-rail', MenuEvents.Picked({ value: 'bubblify:remove-from-bubbles' })).emitted(
         IslandEvents.RunCommand({ command: 'layout.projects', input: { projects: [lib.path] } }),
       )
@@ -502,7 +588,7 @@ describe('the project bubbles', () => {
       const s = yield* named([web.path, app.path, lib.path])
       s.fire(bubble(app.path), 'contextmenu')
       s.expect(bubble(app.path)).toHaveAttribute('aria-expanded', 'true')
-      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Remove from bubbles'])
+      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Move up', 'Move down', 'Remove from bubbles'])
       s.childEmit(Menu, 'project-menu-rail', MenuEvents.Picked({ value: 'bubblify:remove-from-bubbles' })).emitted(
         IslandEvents.RunCommand({ command: 'layout.projects', input: { projects: [web.path, lib.path] } }),
       )
@@ -615,10 +701,14 @@ describe('a project bubble’s picture', () => {
     Effect.gen(function* () {
       const s = yield* withPictures
       s.fire(bubble(app.path), 'contextmenu')
-      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Remove image', 'Remove from bubbles'])
+      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Remove image', 'Move down', 'Remove from bubbles'])
       s.childEmit(Menu, 'project-menu-rail', MenuEvents.RequestedClose({ reason: 'escape-key' }))
       s.fire(bubble(lib.path), 'contextmenu')
-      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Remove from bubbles'], 'a found picture is not removed: detection is a setting')
+      assert.deepStrictEqual(
+        menuEntries(s),
+        ['Change image…', 'Move up', 'Move down', 'Remove from bubbles'],
+        'a found picture is not removed: detection is a setting',
+      )
     }),
   )
 

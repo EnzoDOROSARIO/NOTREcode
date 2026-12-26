@@ -2,6 +2,9 @@ import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
+/** The page event `page.bubblify.add` sends: every bubbles island hears it and adds the named projects. */
+export const bubblifyAddEvent = 'notre:bubblify-add'
+
 /**
  * The project bubbles at the rail's top, above its launchers (`shell.rail-projects`, views-and-projects V2): All and one bubble per known
  * project; the phone's drawer draws the same item as a row (VP11). It reads `projects.list`, so it draws only while the threads
@@ -75,4 +78,17 @@ export const setProjectImage = {
   input: PageCommands.input(Schema.Struct({ path: Schema.NonEmptyString, image: Schema.NullOr(Schema.NonEmptyString) })),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'projects.setImage', input: { path: '{input.path}', image: '{input.image}' } },
+} satisfies UiContribution
+
+/** Adds projects to the bubbles (`page.bubblify.add`), before the project `before` names or last: a drop's own page command, for touch, the palette and WebMCP. */
+export const addProjects = {
+  _tag: 'PageCommand',
+  plugin: 'bubblify',
+  id: 'page.bubblify.add',
+  title: 'Add projects to the bubbles',
+  description:
+    'Add the known projects `paths` to the bubbles, before the project `before` names, or last when it is left out. Paths the projects list does not know are skipped. Run only when the user asked.',
+  input: PageCommands.input(Schema.Struct({ paths: Schema.NonEmptyArray(Schema.NonEmptyString), before: Schema.optionalKey(Schema.NonEmptyString) })),
+  authority: 'human',
+  run: { _tag: 'PageEvent', event: bubblifyAddEvent, input: { paths: '{input.paths}', before: '{input.before}' } },
 } satisfies UiContribution
