@@ -435,6 +435,13 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'threads.unlistedKinds',
     reason: 'Internal to the thread lists, which ask it for the kinds they leave out; threads.list with linkKind is the exposed read',
   },
+
+  {
+    _tag: 'Internal',
+    operation: 'threads.createTemporary',
+    reason: 'Internal to the agent loop: one isolated CLI turn creates its hidden temporary thread here; threads.create is the public create',
+  },
+
   {
     _tag: 'Internal',
     operation: 'threads.ancestry',
