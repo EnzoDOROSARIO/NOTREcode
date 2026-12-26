@@ -64,6 +64,7 @@
     "./thread-picker": "./src/thread-picker.ts",
     "./page-panels": "./src/page-panels.ts",
     "./focused-thread": "./src/focused-thread.ts",
+    "./project-drag": "./src/project-drag.ts",
     "./scoped-project": "./src/scoped-project.ts",
     "./page-focus": "./src/page-focus.ts",
     "./charts": "./src/charts.ts",
