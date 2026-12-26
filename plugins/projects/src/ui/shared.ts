@@ -1,13 +1,11 @@
 /* oxlint-disable antislop/no-export-bag -- the Projects list, overview, page and tests share these pure helpers; a namespace class would only add a level between them. */
 import { Html } from '@effect/ui/html'
-import { classes } from '@notrecode/web-plugin/design'
-import { iconMasks } from '@notrecode/web-plugin/icons'
+import { crossGlyph, diamondGlyph, dotGlyph, tickGlyph } from '@notrecode/web-plugin/status-glyph'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { Clock, Context, Effect, Option, Schema, Stream } from 'effect'
 import type { PartValue, ReviewsPart, SummaryPart, UnknownPart } from '../contracts.ts'
 import { projectsSummary } from '../contracts.ts'
-import { styles } from './styles.ts'
 
 /** The four parts of a project's overview, in the order the page reads and paints them. */
 export const SummaryParts = ['threads', 'reviews', 'pullRequests', 'history'] as const satisfies ReadonlyArray<SummaryPart>
@@ -58,15 +56,7 @@ export const panelId = (scope: string, name: string): string => (scope === '' ? 
 
 export const tabRef = (scope: string, tab: string) => Html.ref(panelId(scope, `project-tab-${tab}`), 'button')
 
-export const tickGlyph = <M>(h: Html.H<M>) =>
-  h.span.class(classes(styles.glyph, styles.glyphSuccess)).attr('aria-hidden', 'true').children(h.span.class(iconMasks.check))
-
-export const crossGlyph = <M>(h: Html.H<M>) =>
-  h.span.class(classes(styles.glyph, styles.glyphDanger)).attr('aria-hidden', 'true').children(h.span.class(iconMasks.close))
-
-export const diamondGlyph = <M>(h: Html.H<M>) => h.span.class(styles.glyph).attr('aria-hidden', 'true').children(h.span.class(styles.diamond))
-
-export const dotGlyph = <M>(h: Html.H<M>) => h.span.class(styles.glyph).attr('aria-hidden', 'true').children(h.span.class(styles.dot))
+export { crossGlyph, diamondGlyph, dotGlyph, tickGlyph }
 
 const FailureFields = Schema.Struct({
   _tag: Schema.optionalKey(Schema.String),
