@@ -40,12 +40,12 @@ const writeModes = (scene: { readonly pending: ReadonlyArray<{ readonly command:
     return decoded._tag === 'Some' ? [decoded.value.mode] : []
   })
 
-const project = (path: string, position: number | null = null): KnownProject => ({
+const project = (path: string, position: number | null = null, threadCount = 1): KnownProject => ({
   path,
   name: path.split('/').filter(Boolean).at(-1) ?? path,
   addedAt: 1,
   lastUsedAt: 1,
-  threads: 1,
+  threads: threadCount,
   position,
   image: null,
   imageSource: null,
@@ -299,8 +299,8 @@ describe('the Projects panel', () => {
       assert.deepStrictEqual(
         s.all(Locator.attr('data-projects-notice')).map(node => Locator.textOf(node)),
         [
-          'The reviews plugin is off, so these reviews cannot be read. Turn it on with notre plugins enable reviews.',
-          'Pull requests need a GitHub token. Set a token, then retry.',
+          'The reviews plugin is off, so these reviews cannot be read.Turn it on with notre plugins enable reviews.',
+          'Pull requests need a GitHub token.Set a token, then retry.',
         ],
       )
       const reviewsFact = Locator.inside(Locator.attr('data-project-row', '/projects/potager'), Locator.attr('data-unknown-part', 'reviews'))
@@ -321,6 +321,92 @@ describe('the Projects panel', () => {
           .join(' '),
         'Set a token',
       )
+    }),
+  )
+
+  it.effect('a project with no thread yet says No threads yet, and pull requests stay a second line with their command as code and a copy button', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ project: '' })
+      const fresh = project('/projects/fresh', null, 0)
+      const paths = [fresh.path]
+      s.subscription(projectsListKey(0), ProjectsMessage.LoadedProjects({ projects: [fresh], now }))
+      s.subscription(summaryKey('threads', paths), ProjectsMessage.LoadedPart({ part: 'threads', rows: [{ project: fresh.path, value: threads() }], now }))
+      s.subscription(summaryKey('reviews', paths), ProjectsMessage.LoadedPart({ part: 'reviews', rows: [{ project: fresh.path, value: reviews() }], now }))
+      const command = ['notre', 'config', 'set', 'workspace.pullRequests.secret', 'secret:GITHUB'].join(' ')
+      const hint = `Turn it on with \`${command}\` (the alias, never the token itself), then retry.`
+      s.subscription(
+        summaryKey('pullRequests', paths),
+        ProjectsMessage.LoadedPart({
+          part: 'pullRequests',
+          rows: [
+            {
+              project: fresh.path,
+              value: unknown('noToken', 'Pull requests need a GitHub token: this installation configures no forge token reference.', hint),
+            },
+          ],
+          now,
+        }),
+      )
+      s.subscription(summaryKey('history', paths), ProjectsMessage.LoadedPart({ part: 'history', rows: [{ project: fresh.path, value: history() }], now }))
+      const row = Locator.attr('data-project-row', fresh.path)
+      const lines = s.all(Locator.inside(row, Locator.attr('data-project-status'))).map(node => Locator.textOf(node))
+      assert.deepStrictEqual(lines, ['No threads yet', 'Pull requests unknown'])
+      const notice = Locator.attr('data-projects-notice')
+      s.expect(Locator.inside(notice, Locator.tag('code'))).toHaveText(command)
+      assert.notInclude(Locator.textOf(s.get(notice)), '`')
+      s.expect(Locator.attr('data-copy-command')).toHaveAttribute('data-copy-command', command)
+    }),
+  )
+
+  it.effect('a quiet project with idle threads says Nothing waits with its last change first, and a known pull request count second', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ project: '' })
+      const idle = project('/projects/idle')
+      const paths = [idle.path]
+      s.subscription(projectsListKey(0), ProjectsMessage.LoadedProjects({ projects: [idle], now }))
+      s.subscription(summaryKey('threads', paths), ProjectsMessage.LoadedPart({ part: 'threads', rows: [{ project: idle.path, value: threads() }], now }))
+      s.subscription(summaryKey('reviews', paths), ProjectsMessage.LoadedPart({ part: 'reviews', rows: [{ project: idle.path, value: reviews() }], now }))
+      s.subscription(
+        summaryKey('pullRequests', paths),
+        ProjectsMessage.LoadedPart({ part: 'pullRequests', rows: [{ project: idle.path, value: pullRequests(2) }], now }),
+      )
+      s.subscription(
+        summaryKey('history', paths),
+        ProjectsMessage.LoadedPart({
+          part: 'history',
+          rows: [
+            {
+              project: idle.path,
+              value: history({ commitId: 'abcdef123456', shortId: 'abcdef12', description: 'Quiet change', at: now - 2 * 86_400_000, author: 'ada' }),
+            },
+          ],
+          now,
+        }),
+      )
+      const row = Locator.attr('data-project-row', idle.path)
+      const lines = s.all(Locator.inside(row, Locator.attr('data-project-status'))).map(node => Locator.textOf(node))
+      assert.deepStrictEqual(lines, ['Nothing waits, last change 2d ago', '2 pull requests'])
+    }),
+  )
+
+  it.effect('a pull request unknown waits for a threads or reviews line to be there too', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ project: '' })
+      const fresh = project('/projects/fresh', null, 0)
+      const paths = [fresh.path]
+      s.subscription(projectsListKey(0), ProjectsMessage.LoadedProjects({ projects: [fresh], now }))
+      const noToken = unknown('noToken', 'Pull requests need a GitHub token.', 'Set a token, then retry.')
+      s.subscription(
+        summaryKey('pullRequests', paths),
+        ProjectsMessage.LoadedPart({ part: 'pullRequests', rows: [{ project: fresh.path, value: noToken }], now }),
+      )
+      const row = Locator.attr('data-project-row', fresh.path)
+      const lines = () => s.all(Locator.inside(row, Locator.attr('data-project-status'))).map(node => Locator.textOf(node))
+      assert.deepStrictEqual(lines(), ['Reading…'])
+      s.subscription(summaryKey('threads', paths), ProjectsMessage.LoadedPart({ part: 'threads', rows: [{ project: fresh.path, value: threads() }], now }))
+      s.subscription(summaryKey('reviews', paths), ProjectsMessage.LoadedPart({ part: 'reviews', rows: [{ project: fresh.path, value: reviews() }], now }))
+      s.subscription(summaryKey('history', paths), ProjectsMessage.LoadedPart({ part: 'history', rows: [{ project: fresh.path, value: history() }], now }))
+      assert.deepStrictEqual(lines(), ['No threads yet', 'Pull requests unknown'])
     }),
   )
 
@@ -415,7 +501,9 @@ describe('the Projects panel', () => {
         ProjectsMessage.ProjectsFailed({ message: 'The project list could not be read.', hint: 'Check the threads plugin, then retry.' }),
       )
       failed.expect(Locator.attr('data-projects-reading', 'projects')).toBeAbsent()
-      failed.expect(Locator.attr('data-projects-problem')).toHaveText('The project list could not be read. Check the threads plugin, then retry.')
+      const problem = Locator.attr('data-projects-problem')
+      failed.expect(Locator.inside(problem, Locator.attr('data-refusal-message'))).toHaveText('The project list could not be read.')
+      failed.expect(Locator.inside(problem, Locator.attr('data-refusal-hint'))).toHaveText('Check the threads plugin, then retry.')
       failed.expect(Locator.attr('data-empty', 'projects')).toBeAbsent()
 
       const rows = yield* opened({ project: '' })
@@ -820,10 +908,27 @@ describe('the Overview tab', () => {
           rows: [{ project: '/projects/potager', value: unknown(reason, message, hint) }],
           now,
         } satisfies typeof OverviewMessage.Type)
-        s.expect(Locator.attr('data-projects-unknown', reason)).toHaveText(
-          reason === 'off' ? 'The reviews plugin is off, so these reviews cannot be read. Hint for off.' : `Message for ${reason}. Hint for ${reason}.`,
-        )
+        const section = Locator.attr('data-projects-unknown', reason)
+        s.expect(Locator.inside(section, Locator.attr('data-refusal-message'))).toHaveText(message)
+        s.expect(Locator.inside(section, Locator.attr('data-refusal-hint'))).toHaveText(hint)
       }
+    }),
+  )
+  it.effect('an Unknown section draws a hint command as code and offers the copy button for that exact command', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOverview('/projects/potager')
+      const command = ['notre', 'plugins', 'enable', 'reviews'].join(' ')
+      const hint = `Turn it on with \`${command}\`, then retry.`
+      s.subscription(summaryKey('reviews', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'reviews',
+        rows: [{ project: '/projects/potager', value: unknown('off', 'The reviews plugin is off, so these reviews cannot be read.', hint) }],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      const section = Locator.attr('data-projects-unknown', 'off')
+      s.expect(Locator.inside(section, Locator.tag('code'))).toHaveText(command)
+      assert.notInclude(Locator.textOf(s.get(section)), '`')
+      s.expect(Locator.attr('data-copy-command')).toHaveAttribute('data-copy-command', command)
     }),
   )
   it('splits more than 50 projects into calls of at most 50, each once', () => {

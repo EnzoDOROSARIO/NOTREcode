@@ -1,14 +1,10 @@
-import { Html } from '@effect/ui/html'
-import { css } from '@notrecode/design/css'
-import { CommandLines } from '@notrecode/web-plugin/command-line'
-import { PanelParts } from '@notrecode/web-plugin/panel'
 import { Option, Schema } from 'effect'
 import type { PullRequestRow } from '../repository-pull-request-contracts.ts'
 
 /**
- * What the pull request tab and detail panel share: a read's refusal in the operation's own words with the copy
- * button, the problem shape a failed read shows, the forge link's words and the one phrasing of a pull request's
- * review state and checks.
+ * What the pull request tab and detail panel share: a read's refusal shape, the problem shape a failed read shows, the
+ * forge link's words and the one phrasing of a pull request's review state and checks. The refusal block itself is the
+ * shared `Refusal` of `@notrecode/web-plugin/refusal`.
  */
 
 const PullRequestRefusal = Schema.Struct({ message: Schema.String, hint: Schema.String })
@@ -24,38 +20,7 @@ const reviewNote = (row: PullRequestRow): string => {
   return ''
 }
 
-const styles = {
-  refusal: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.75,
-    paddingBlock: 1,
-    paddingInline: 1.25,
-    borderRadius: 'md',
-    backgroundColor: 'danger-subtle',
-    minWidth: 0,
-  }),
-  message: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  row: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0 }),
-  hint: css.class({
-    margin: 0,
-    flex: '1 1 0',
-    minWidth: 0,
-    fontFamily: 'mono',
-    fontSize: 'xs',
-    lineHeight: 'code',
-    color: 'fg-muted',
-    overflowWrap: 'anywhere',
-  }),
-  copy: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    phone: { '& button': { minWidth: '44px', minHeight: '44px' } },
-    touch: { '& button': { minWidth: '44px', minHeight: '44px' } },
-  }),
-}
-
-/** The refusal decoder, checks line, forge link label and refusal block the two pull request views share. */
+/** The refusal decoder, checks line and forge link label the two pull request views share. */
 export class PullRequestUi {
   /** Why one read failed, in the page's words, with the next step when the operation named one. */
   static readonly Problem = Problem
@@ -84,19 +49,4 @@ export class PullRequestUi {
       return 'Open on its forge'
     }
   }
-
-  static readonly refusalView = <M>(h: Html.H<M>, refusal: PullRequestRefusal) =>
-    h.div
-      .attr('data-pull-request-refusal', '')
-      .attr('role', 'alert')
-      .class(styles.refusal)
-      .children(
-        h.p.attr('data-pull-request-refusal-message', '').class(styles.message).children(PanelParts.inlineCode(h, refusal.message)),
-        h.div
-          .class(styles.row)
-          .children(
-            h.p.attr('data-pull-request-hint', '').class(styles.hint).children(PanelParts.inlineCode(h, refusal.hint)),
-            h.span.attr('data-pull-request-copy', '').class(styles.copy).children(CommandLines.copyButton(h, refusal.hint)),
-          ),
-      )
 }

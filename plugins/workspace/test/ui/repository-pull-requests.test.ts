@@ -21,7 +21,7 @@ import {
   RepositoryPullRequestNoDeps,
 } from '../../src/ui/repository-pull-request.ts'
 import { LoadPullRequests, pullRequestsUrl, RepositoryPullRequestsMessage, RepositoryPullRequestsNoDeps } from '../../src/ui/repository-pull-requests.ts'
-import { services } from '../harness.ts'
+import { initRepo, services } from '../harness.ts'
 
 /**
  * The repository's pull requests tab and one pull request's detail panel: the filter and rows of a repository, the
@@ -67,22 +67,24 @@ const openedTab = (message: typeof RepositoryPullRequestsMessage.Type = loaded([
 
 const refusedTab = () =>
   Effect.gen(function* () {
+    const repo = yield* initRepo
+    yield* repo.jj.text(['git', 'remote', 'add', 'origin', 'git@github.com:example/potager.git'], { cwd: repo.root })
     const kernel = yield* makeKernel([workspacePlugin(), toolsCorePlugin()])
-    const refused = yield* Effect.result(kernel.invoke(vcsPullRequestList, { root, state: 'open' })).pipe(withInvocation(human('alice')))
+    const refused = yield* Effect.result(kernel.invoke(vcsPullRequestList, { root: repo.root, state: 'open' })).pipe(withInvocation(human('alice')))
     if (refused._tag !== 'Failure') assert.fail('an installation without a token must refuse the pull request list')
     const message = refused.failure.message ?? ''
     const hint = refused.failure.hint ?? ''
     assert.include(hint, configCommand)
 
-    return yield* openedTab(RepositoryPullRequestsMessage.Refused({ root, state: 'open', message, hint, now }))
+    return yield* openedTab(RepositoryPullRequestsMessage.Refused({ root: repo.root, state: 'open', message, hint, now }))
   })
 
 describe('Repository pull requests tab', () => {
   it.effect('scene: without a token the refusal names its own config command and offers a copy button, never zero pull requests', () =>
     Effect.gen(function* () {
       const s = yield* refusedTab()
-      s.expect(Locator.attr('data-pull-request-refusal')).toHaveText(/Pull requests need a GitHub token/)
-      s.expect(Locator.attr('data-pull-request-hint')).toHaveText(/workspace\.pullRequests\.secret secret:GITHUB/)
+      s.expect(Locator.attr('data-refusal')).toHaveText(/Pull requests need a GitHub token/)
+      s.expect(Locator.attr('data-refusal-hint')).toHaveText(/workspace\.pullRequests\.secret secret:GITHUB/)
       s.expect(Locator.attr('data-copy-command')).toHaveAttribute('data-copy-command', /workspace\.pullRequests\.secret secret:GITHUB/)
       s.expect(Locator.attr('data-pr-empty')).toBeAbsent()
       s.expect(Locator.text('0 pull requests')).toBeAbsent()
@@ -152,7 +154,7 @@ describe('Repository pull requests tab', () => {
       )
       const s = yield* openedTab(message)
       s.expect(Locator.attr('data-pr-row', '42')).toExist()
-      s.expect(Locator.attr('data-pull-request-refusal-message')).toHaveText(/Merged pull requests could not be read\..*The forge did not answer/)
+      s.expect(Locator.attr('data-refusal-message')).toHaveText(/Merged pull requests could not be read\..*The forge did not answer/)
     }),
   )
 
@@ -193,7 +195,7 @@ describe('Repository pull requests tab', () => {
       )
       s.expect(Locator.attr('data-pr-row', '42')).toExist()
       s.expect(Locator.attr('data-pr-read-age')).toHaveText(/2m ago/)
-      s.expect(Locator.attr('data-pull-request-refusal')).toExist()
+      s.expect(Locator.attr('data-refusal')).toExist()
     }),
   )
 
@@ -347,8 +349,8 @@ describe('Pull request detail panel', () => {
           now,
         }),
       )
-      s.expect(Locator.attr('data-pull-request-refusal')).toExist()
-      s.expect(Locator.attr('data-pull-request-hint')).toHaveText(/workspace\.pullRequests\.secret/)
+      s.expect(Locator.attr('data-refusal')).toExist()
+      s.expect(Locator.attr('data-refusal-hint')).toHaveText(/workspace\.pullRequests\.secret/)
       s.expect(Locator.attr('data-copy-command')).toHaveAttribute('data-copy-command', /workspace\.pullRequests\.secret/)
     }),
   )

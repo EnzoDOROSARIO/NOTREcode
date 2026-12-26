@@ -6,6 +6,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { pageOperations, pageSlots } from '@notrecode/web-plugin/page-sources'
+import { Refusal } from '@notrecode/web-plugin/refusal'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect, Schema } from 'effect'
 import { PartValue, type PullRequestsPart, type SummaryPart, type UnknownPart, UnknownPartValue } from '../contracts.ts'
@@ -80,11 +81,7 @@ const partField = { threads: 'threads', reviews: 'reviews', pullRequests: 'pullR
 const currentPart = (model: OverviewModel, part: SummaryPart): PartValue | null => model[partField[part]]
 
 const unknownBlock = (h: Html.H<OverviewMsg>, part: SummaryPart, value: UnknownPart) =>
-  h.div
-    .class(styles.unknown)
-    .attr('data-projects-unknown', value.reason)
-    .attr('data-unknown-part', part)
-    .children(h.span.class(styles.unknownMessage).children(value.message), ' ', h.span.class(styles.unknownHint).children(value.hint))
+  Refusal.view(h, value).attr('data-projects-unknown', value.reason).attr('data-unknown-part', part)
 
 const hasTab = (project: string, id: string): boolean => pageSlots.ordered('project.tabs', { project }).some(item => item.id === id)
 

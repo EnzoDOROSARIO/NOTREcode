@@ -1,6 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { Refusal } from '@notrecode/web-plugin/refusal'
 import { ProjectMark } from '@notrecode/threads/project-mark'
 import { ProjectPicker } from '@notrecode/threads/project-picker'
 import type { KnownProject } from '@notrecode/threads/projects'
@@ -73,6 +74,7 @@ const linesOf = <M>(
     readonly reviews: PartValue | undefined
     readonly pullRequests: PartValue | undefined
     readonly history: PartValue | undefined
+    readonly hasThreads: boolean
     readonly now: number
   },
 ) => {
@@ -87,6 +89,9 @@ const linesOf = <M>(
       if (text !== '') lines.push(statusLine(h, { status: 'reviews', glyph: 'diamond', text, warning: true }))
     }
   }
+
+  const knownPullRequests = pullRequests?._tag === 'PullRequests' ? pullRequests : undefined
+  const prText = knownPullRequests === undefined ? '' : pullRequestLine(knownPullRequests)
 
   if (threads !== undefined) {
     if (threads._tag === 'Unknown') {
@@ -108,51 +113,47 @@ const linesOf = <M>(
             text: `${threads.waiting} ${threads.waiting === 1 ? 'thread' : 'threads'} waiting`,
           }),
         )
+      if (threads.working > 0) {
+        const pieces = [`${threads.working} ${threads.working === 1 ? 'thread' : 'threads'} working`]
+        if (prText !== '') pieces.push(prText)
+        lines.push(statusLine(h, { status: 'threads', glyph: 'dot', text: pieces.join(', ') }))
+      }
     }
   }
 
-  if (pullRequests !== undefined && pullRequests._tag === 'Unknown' && !isFactUnknown(pullRequests)) lines.push(shortUnknownLine(h, 'pullRequests'))
+  const quietThreads =
+    threads !== undefined &&
+    ((threads._tag === 'Threads' && threads.failed === 0 && threads.waiting === 0 && threads.working === 0 && threads.items.length === 0) ||
+      isFactUnknown(threads))
+  const quietReviews = reviews !== undefined && ((reviews._tag === 'Reviews' && reviews.waiting === 0 && reviews.newest === null) || isFactUnknown(reviews))
+  if (quietThreads && quietReviews) {
+    if (!input.hasThreads) {
+      lines.push(statusLine(h, { status: 'calm', glyph: 'none', text: 'No threads yet' }))
+    } else {
+      const last = history?._tag === 'History' ? history.last : null
+      const text = last === null ? 'Nothing waits' : `Nothing waits, last change ${TextKit.age({ now: input.now, at: last.at, style: 'detail' })}`
+      lines.push(statusLine(h, { status: 'calm', glyph: 'tick', text }))
+    }
+  }
 
-  const knownPullRequests = pullRequests?._tag === 'PullRequests' ? pullRequests : undefined
-  if (knownPullRequests !== undefined && knownPullRequests.failing > 0)
-    lines.push(
-      statusLine(h, {
-        status: 'pullRequests-failing',
-        glyph: 'cross',
-        text: `${knownPullRequests.failing} ${knownPullRequests.failing === 1 ? 'pull request' : 'pull requests'} failing`,
-      }),
-    )
-
-  const working = threads?._tag === 'Threads' ? threads.working : 0
-  const prText = knownPullRequests === undefined ? '' : pullRequestLine(knownPullRequests)
-  if (working > 0) {
-    const pieces = [`${working} ${working === 1 ? 'thread' : 'threads'} working`]
-    if (prText !== '') pieces.push(prText)
-    lines.push(statusLine(h, { status: 'threads', glyph: 'dot', text: pieces.join(', ') }))
-  } else if (prText !== '') {
-    lines.push(statusLine(h, { status: 'threads', glyph: 'none', text: prText }))
+  if (knownPullRequests !== undefined) {
+    if (knownPullRequests.failing > 0)
+      lines.push(
+        statusLine(h, {
+          status: 'pullRequests-failing',
+          glyph: 'cross',
+          text: `${knownPullRequests.failing} ${knownPullRequests.failing === 1 ? 'pull request' : 'pull requests'} failing`,
+        }),
+      )
+    if (prText !== '' && !(threads?._tag === 'Threads' && threads.working > 0)) lines.push(statusLine(h, { status: 'threads', glyph: 'none', text: prText }))
+  } else if (pullRequests?._tag === 'Unknown' && !isFactUnknown(pullRequests) && lines.length > 0) {
+    lines.push(shortUnknownLine(h, 'pullRequests'))
   }
 
   if (history !== undefined && history._tag === 'Unknown' && !isFactUnknown(history)) lines.push(shortUnknownLine(h, 'history'))
 
   const pending = threads === undefined || reviews === undefined || pullRequests === undefined || history === undefined
   if (pending) lines.push(statusLine(h, { status: 'reading', glyph: 'none', text: 'Reading…' }))
-
-  const neutralThreads =
-    threads !== undefined &&
-    ((threads._tag === 'Threads' && threads.working === 0 && threads.waiting === 0 && threads.failed === 0 && threads.items.length === 0) ||
-      isFactUnknown(threads))
-  const neutralReviews = reviews !== undefined && ((reviews._tag === 'Reviews' && reviews.waiting === 0 && reviews.newest === null) || isFactUnknown(reviews))
-  const neutralPullRequests =
-    pullRequests !== undefined &&
-    ((pullRequests._tag === 'PullRequests' && pullRequests.open === 0 && pullRequests.failing === 0 && pullRequests.newest.length === 0) ||
-      isFactUnknown(pullRequests))
-  const neutralHistory = history !== undefined && (history._tag === 'History' || isFactUnknown(history))
-  if (neutralThreads && neutralReviews && neutralPullRequests && neutralHistory) {
-    const last = history?._tag === 'History' ? history.last : null
-    const text = last === null ? 'Nothing waits' : `Nothing waits, last change ${TextKit.age({ now: input.now, at: last.at, style: 'detail' })}`
-    lines.push(statusLine(h, { status: 'calm', glyph: 'tick', text }))
-  }
 
   return lines
 }
@@ -195,10 +196,7 @@ export const projectsListView = <M>(h: Html.H<M>, input: ProjectsListViewInput<M
   const body =
     model.projects.length === 0
       ? model.problem !== null
-        ? h.div
-            .class(styles.unknown)
-            .attr('data-projects-problem', '')
-            .children(h.span.class(styles.unknownMessage).children(model.problem.message), ' ', h.span.class(styles.unknownHint).children(model.problem.hint))
+        ? Refusal.view(h, model.problem).attr('data-projects-problem', '')
         : !model.projectsLoaded
           ? h.div.class(styles.empty).attr('data-projects-reading', 'projects').children(h.p.class(styles.emptyText).children('Reading projects…'))
           : h.div
@@ -241,6 +239,7 @@ export const projectsListView = <M>(h: Html.H<M>, input: ProjectsListViewInput<M
                           reviews: model.reviews[project.path],
                           pullRequests: model.pullRequests[project.path],
                           history: model.history[project.path],
+                          hasThreads: project.threads > 0,
                           now: model.now,
                         }),
                       ),
@@ -274,33 +273,10 @@ export const projectsListView = <M>(h: Html.H<M>, input: ProjectsListViewInput<M
         .class(styles.legend)
         .attr('data-projects-order', 'needs-you-first')
         .children(h.span.class(styles.legendIcon).children(h.span.class(iconMasks.sliders).attr('aria-hidden', 'true')), 'Needs you first'),
-      ...(model.problem !== null && model.projects.length > 0
-        ? [
-            h.div
-              .class(styles.unknown)
-              .attr('data-projects-problem', '')
-              .children(
-                h.span.class(styles.unknownMessage).children(model.problem.message),
-                ' ',
-                h.span.class(styles.unknownHint).children(model.problem.hint),
-              ),
-          ]
-        : []),
+      ...(model.problem !== null && model.projects.length > 0 ? [Refusal.view(h, model.problem).attr('data-projects-problem', '')] : []),
       ...(notices.length === 0
         ? []
-        : [
-            h.div
-              .class(styles.notices)
-              .children(
-                ...notices.map((value, index) =>
-                  h.div
-                    .key(String(index))
-                    .class(styles.unknown)
-                    .attr('data-projects-notice', '')
-                    .children(h.span.class(styles.unknownMessage).children(value.message), ' ', h.span.class(styles.unknownHint).children(value.hint)),
-                ),
-              ),
-          ]),
+        : [h.div.class(styles.notices).children(...notices.map((value, index) => Refusal.view(h, value).key(String(index)).attr('data-projects-notice', '')))]),
       body,
     )
 }

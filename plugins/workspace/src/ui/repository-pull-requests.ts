@@ -8,6 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
+import { Refusal } from '@notrecode/web-plugin/refusal'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -385,7 +386,7 @@ export const RepositoryPullRequestsNoDeps = RepositoryPullRequestsDef.make({
           ? []
           : model.problem.hint === ''
             ? h.p.attr('role', 'alert').attr('data-pr-failure', '').class(classes(inlineError, styles.notice)).children(model.problem.message)
-            : h.div.class(styles.notice).children(PullRequestUi.refusalView(h, model.problem)),
+            : h.div.class(styles.notice).children(Refusal.view(h, model.problem)),
         model.loading && rows.length === 0 && model.root !== ''
           ? h.p.attr('role', 'status').attr('data-pr-loading', '').class(classes(panelClasses.note, styles.notice)).children('Reading pull requests…')
           : [],

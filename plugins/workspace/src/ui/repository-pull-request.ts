@@ -9,6 +9,7 @@ import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design
 import { describeError } from '@notrecode/web-plugin/errors'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
+import { Refusal } from '@notrecode/web-plugin/refusal'
 import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -355,7 +356,7 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
           ? []
           : problem.hint === ''
             ? h.p.attr('role', 'alert').attr('data-pull-request-error', '').class(inlineError).children(problem.message)
-            : h.div.class(styles.notice).children(PullRequestUi.refusalView(h, problem)),
+            : h.div.class(styles.notice).children(Refusal.view(h, problem)),
         valid
           ? h.div
               .attr('data-pull-request-detail', '')

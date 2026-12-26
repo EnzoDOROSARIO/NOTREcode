@@ -388,7 +388,6 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
 
   const prepare = (root: string) =>
     Effect.gen(function* () {
-      if (!configured || http === undefined) return yield* Effect.fail(off)
       const located = yield* pullRequestRoot(deps, root)
       const remote = yield* originRemote(deps, located)
       if (remote === undefined)
@@ -400,6 +399,7 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
           }),
         )
       const target = yield* ForgeSelection.of({ remote, apiBase: deps.apiBase })
+      if (!configured || http === undefined) return yield* Effect.fail(off)
       const alias = pullRequestAlias(deps.secret ?? '')
       const forge =
         target.forge === 'github'

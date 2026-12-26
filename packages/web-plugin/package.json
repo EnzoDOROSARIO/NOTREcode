@@ -70,6 +70,7 @@
     "./charts": "./src/charts.ts",
     "./count-badge": "./src/count-badge.ts",
     "./notice": "./src/notice.ts",
+    "./refusal": "./src/refusal.ts",
     "./hint-actions": "./src/hint-actions.ts",
     "./clipboard": "./src/clipboard.ts",
     "./copied-message": "./src/copied-message.ts",

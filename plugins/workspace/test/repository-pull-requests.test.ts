@@ -383,7 +383,9 @@ describe('repository pull requests', () => {
     'refuses listing and detail without a configured token, naming the config command',
     () =>
       Effect.gen(function* () {
-        const kernel = yield* makeRepositoryKernel({ spawner: answering(() => undefined) })
+        const kernel = yield* makeRepositoryKernel({
+          spawner: answering(asked => jjRepo(asked, '/repos/project', 'git@github.com:example/project.git')),
+        })
         const refused = yield* Effect.result(kernel.invoke(vcsPullRequestList, { root: '/repos/project' }))
         if (refused._tag !== 'Failure') assert.fail('a missing token must refuse')
         assert.strictEqual(refused.failure._tag, 'PullRequestRefused')
@@ -394,6 +396,43 @@ describe('repository pull requests', () => {
         if (detail._tag !== 'Failure') assert.fail('a missing token must refuse the detail too')
         assert.strictEqual(detail.failure._tag, 'PullRequestRefused')
         assert.include(detail.failure.hint, pullRequestsConfigCommand)
+      }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+    20_000,
+  )
+
+  it.live(
+    'a repository with no origin remote refuses as noRemote before asking for a token, while a GitHub remote without a token stays noToken',
+    () =>
+      Effect.gen(function* () {
+        const noRemote = yield* makeRepositoryKernel({
+          spawner: answering(asked => {
+            if (asked.program !== 'jj' || asked.cwd !== '/repos/project') return undefined
+            if (asked.args.includes('root')) return { stdout: '/repos/project\n' }
+            if (asked.args.includes('git') && asked.args.includes('remote') && asked.args.includes('list')) return { stdout: '' }
+            return undefined
+          }),
+        })
+        const refused = yield* Effect.result(noRemote.invoke(vcsPullRequestList, { root: '/repos/project' }))
+        if (refused._tag !== 'Failure') assert.fail('a repository with no remote must refuse')
+        assert.strictEqual(refused.failure._tag, 'PullRequestRefused')
+        assert.propertyVal(refused.failure, 'reason', 'noRemote')
+        assert.include(refused.failure.message, 'no origin remote')
+        assert.notInclude(refused.failure.hint, 'pullRequests.secret')
+        const detail = yield* Effect.result(noRemote.invoke(vcsPullRequestGet, { root: '/repos/project', number: 7 }))
+        if (detail._tag !== 'Failure') assert.fail('a repository with no remote must refuse the detail too')
+        assert.propertyVal(detail.failure, 'reason', 'noRemote')
+
+        const searched = yield* noRemote.invoke(vcsPullRequestSearch, { query: 'bug', roots: ['/repos/project'] })
+        assert.strictEqual(searched.hits.length, 0)
+        assert.include(searched.unread[0]?.reason, 'no origin remote')
+
+        const withRemote = yield* makeRepositoryKernel({
+          spawner: answering(asked => jjRepo(asked, '/repos/project', 'git@github.com:example/project.git')),
+        })
+        const noToken = yield* Effect.result(withRemote.invoke(vcsPullRequestList, { root: '/repos/project' }))
+        if (noToken._tag !== 'Failure') assert.fail('a GitHub remote without a token must refuse')
+        assert.propertyVal(noToken.failure, 'reason', 'noToken')
+        assert.include(noToken.failure.hint, pullRequestsConfigCommand)
       }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
     20_000,
   )
@@ -452,7 +491,9 @@ describe('repository pull requests', () => {
         assert.include(found.unread[0]?.hint, 'notre secrets set GITHUB')
 
         // A missing token is reported per repository in unread, never as zero matches.
-        const offline = yield* makeRepositoryKernel({ spawner: answering(() => undefined) })
+        const offline = yield* makeRepositoryKernel({
+          spawner: answering(asked => jjRepo(asked, '/repos/a', 'git@github.com:alpha/one.git')),
+        })
         const untokened = yield* offline.invoke(vcsPullRequestSearch, { query: 'bug', roots: ['/repos/a'] })
         assert.strictEqual(untokened.hits.length, 0)
         assert.strictEqual(untokened.unread.length, 1)

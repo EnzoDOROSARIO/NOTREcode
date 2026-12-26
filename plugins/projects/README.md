@@ -25,9 +25,12 @@ The `projects` panel kind draws the Projects list and each project's page withou
 - **List**: the title and its Add project picker, the Needs you first legend, and one row per project sorted waiting
   reviews, stopped or waiting threads, failing pull requests, working threads, then the calm ones. Each row is a
   listitem around its button and each part paints its own line as it arrives; a row whose parts are still pending says
-  it is reading, and so does the list before its first answer. An unknown part is one notice above the list per
-  distinct message and hint, while its rows say the short fact (`Reviews unknown`). `notRepository` and `noRemote` are
-  facts, never lines, and never block the calm line (`Nothing waits`, with the last change when there is one).
+  it is reading, and so does the list before its first answer. A row's first line is about its threads and reviews;
+  a quiet project with no thread yet says `No threads yet`, otherwise `Nothing waits` with the last change when there
+  is one. Pull requests are a second statement when known, or `Pull requests unknown` when a threads or reviews line is
+  there too. `notRepository` and `noRemote` are facts and never lines. An unknown part is one notice above the list per
+  distinct message and hint, drawn with the shared `Refusal` (`@notrecode/web-plugin/refusal`): a hint's command is
+  wrapping code with a Copy button for that exact command, and its rows say the short fact (`Reviews unknown`).
   Working threads draw the accent dot; failing pull requests say `N pull requests failing`.
 - **Project page**: the back button, project mark and name, the shared project actions menu and picture sheet, and a
   roving tablist built from the `project.tabs` slot (Left, Right, Home and End move the selection and focus; a tab
@@ -43,7 +46,7 @@ The `projects` panel kind draws the Projects list and each project's page withou
   back push a history entry, tab changes replace the current one, and the panel follows `projectsUrl.changes` so
   browser Back and Forward reopen the list or the project. Each summary part follows only its own signals: threads
   follow `threads.watch` and `runs.watch`, reviews follow `reviews.changes`, and pull requests and history follow
-  forge settings and plugin reloads (they read when the panel opens). `vcs.pullRequest.list` is asked with a
+  forge settings and plugin reloads (they read when the panel opens). `vcs.pullRequest.overview` is asked with a
   one-minute `maxAge` so many reads share one forge answer.
 
 ## Settings

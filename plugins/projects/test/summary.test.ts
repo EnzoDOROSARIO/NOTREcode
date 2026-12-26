@@ -15,6 +15,7 @@ import { projectsPlugin } from '../src/index.ts'
 
 const projectA = '/projects/potager'
 const projectB = '/projects/notrecode'
+const projectC = '/projects/remote-less'
 
 type LogOutput = typeof vcsLog.output.Type
 type TitleRow = (typeof threadsTitles.output.Type)['threads'][number]
@@ -417,21 +418,28 @@ describe('projects.summary', () => {
                     hint: `Turn it on with \`${configHint}\`, then retry.`,
                     reason: 'noToken',
                   })
-                : new PullRequestRefused({
-                    message: `${projectB} is not a jj or git repository.`,
-                    hint: 'Pass a repository path, then retry.',
-                    reason: 'notRepository',
-                  }),
+                : input.root === projectB
+                  ? new PullRequestRefused({
+                      message: `${projectB} is not a jj or git repository.`,
+                      hint: 'Pass a repository path, then retry.',
+                      reason: 'notRepository',
+                    })
+                  : new PullRequestRefused({
+                      message: `${projectC} has no origin remote to read pull requests from.`,
+                      hint: 'Add a GitHub or GitLab remote, then retry.',
+                      reason: 'noRemote',
+                    }),
             ),
         }),
         projectsPlugin(),
       ])
 
-      const answer = yield* kernel.invoke(projectsSummary, { part: 'pullRequests', projects: [projectA, projectB] })
+      const answer = yield* kernel.invoke(projectsSummary, { part: 'pullRequests', projects: [projectA, projectB, projectC] })
       const noToken = unknownOf(answer.rows[0]?.value)
       assert.strictEqual(noToken.reason, 'noToken')
       assert.include(noToken.hint, 'workspace.pullRequests.secret')
       assert.strictEqual(unknownOf(answer.rows[1]?.value).reason, 'notRepository')
+      assert.strictEqual(unknownOf(answer.rows[2]?.value).reason, 'noRemote')
     }).pipe(Effect.scoped),
   )
 

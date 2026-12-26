@@ -350,17 +350,6 @@ export const styles = {
     _focusVisible: focusRing,
     touch,
   }),
-  unknown: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.25,
-    paddingBlock: 1.25,
-    paddingInline: 2,
-    backgroundColor: 'bg-sidebar',
-    minWidth: 0,
-  }),
-  unknownMessage: css.class({ color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  unknownHint: css.class({ color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   menuTrigger: css.class(buttonReset, {
     display: 'inline-grid',
     placeItems: 'center',
