@@ -19,6 +19,8 @@ message questions, 8 of 15 tool output questions), one run on a scratch copy of 
 when no message holds every word: 37 (23 of 25, 14 of 15) with 66 calls instead of 112, again one run, on threads of 16 MB at most. A thread as large as the
 longest real one takes 0.4 to 1.1 s and holds the server 29 ms at most (verification/bench/thread-search).
 
+- [ ] “when i look at medias it says there's nothing” (26 Dec 10:20). Check the first read past 10,000 messages and hand over separately when fleet runs 841282b980d53d4a and 2e58a90f1ef4a8d9 finish. ^mdrx7a2k
+- [ ] “in the cleanup leftovers of this thread it says 900+ images” (26 Dec 10:20). After the message fix, link Clean-up to paged folder pictures and pages in Media, check guest access, visible thumbnails and desktop and phone captures. ^mdfx7b3k
 - [ ] `threads.search` searches one thread and answers message ids; the line under our own summary and in the block of a restarted agent says how, and that tool output is not searched. Close when it is on main (from bs548vza) ^fndmsg2k
 - [ ] A search result over all threads opens at the message found: the hit needs that message's id, the jump exists (`timeline.message.reveal`) (from bs548vza) ^fndjmp3w
 - [ ] A search result opened in a new tab or beside opens at the message found too: today only a plain open does, the other two land at the thread's last line (from bs548vza) ^fndnewtb

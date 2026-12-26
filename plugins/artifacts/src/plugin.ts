@@ -13,7 +13,7 @@ import { migrate } from '@notrecode/storage'
 import { allowListOf, checkUrl } from '@notrecode/web-tools/address-guard'
 import { guardedLookup, type NodeLookup } from '@notrecode/web-tools/pinned-lookup'
 import { MessagePages } from '@notrecode/threads/message-pages'
-import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Result, Schema } from 'effect'
+import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Result, Schema, Stream } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
 import { FetchHttpClient, HttpClient } from 'effect/http'
@@ -704,18 +704,6 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           return size
         })
 
-      /** A thread's messages after `cursor`, oldest first, through `messages.list`: the caller's guards and redaction apply. */
-      const messagesAfter = (thread: string, cursor: number | undefined) =>
-        Effect.gen(function* () {
-          const { messages } = yield* MessagePages.upTo(input => invoke(messagesList, input), {
-            query: { thread },
-            after: cursor,
-            atMost: mediaPagesPerThread * 500,
-          })
-
-          return messages
-        })
-
       /**
        * Per thread and reader (whose redaction the pages carry): the media messages read so far, the newest message read
        * and the turn count. Messages are append-only (a purge or a mirror replaces the whole thread), so a read fetches
@@ -725,24 +713,38 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       const indexes = new Map<string, ThreadMediaIndex>()
       const emptyIndex: ThreadMediaIndex = { newest: undefined, turn: 0, messages: [] }
 
-      const mediaMessagesOf = (thread: string) =>
+      const mediaMessagesOf = (thread: string, complete = false) =>
         Effect.gen(function* () {
           const key = `${thread}\u0000${JSON.stringify((yield* CurrentInvocation).participant)}`
           const held = indexes.get(key) ?? emptyIndex
-          const newest = held.newest
-          const read = yield* messagesAfter(thread, newest === undefined ? undefined : newest.seq - 1).pipe(
-            Effect.tapError(() => Effect.sync(() => indexes.delete(key))),
-          )
-          const continues = newest !== undefined && read[0]?.id === newest.id
-          const base = continues ? held : emptyIndex
-          const fresh = continues ? read.slice(1) : newest === undefined ? read : yield* messagesAfter(thread, undefined)
-          const added = MediaIndex.mediaMessages({ messages: fresh, turn: base.turn })
-          const last = fresh.at(-1)
-          const index: ThreadMediaIndex = {
-            newest: last === undefined ? base.newest : { id: last.id, seq: last.seq },
-            turn: added.turn,
-            messages: [...base.messages, ...added.kept],
+          const scan = (base: ThreadMediaIndex) => {
+            const pages = MessagePages.each(input => invoke(messagesList, input), {
+              query: { thread },
+              after: base.newest === undefined ? undefined : base.newest.seq - 1,
+              why: 'A pasted picture can occur on any page of the selected thread',
+            })
+            const messages = [...base.messages]
+            let turn = base.turn
+            let newest = base.newest
+            let anchor = base.newest
+            return (complete ? pages : Stream.take(pages, mediaPagesPerThread)).pipe(
+              Stream.runForEach(page =>
+                Effect.sync(() => {
+                  const fresh = anchor === undefined ? page.messages : page.messages.slice(1)
+                  if (anchor !== undefined && page.messages[0]?.id !== anchor.id) return
+                  anchor = undefined
+                  const added = MediaIndex.mediaMessages({ messages: fresh, turn })
+                  messages.push(...added.kept)
+                  turn = added.turn
+                  const last = fresh.at(-1)
+                  if (last !== undefined) newest = { id: last.id, seq: last.seq }
+                }),
+              ),
+              Effect.map(() => (anchor === undefined ? { newest, turn, messages } : undefined)),
+              Effect.tapError(() => Effect.sync(() => indexes.delete(key))),
+            )
           }
+          const index = (yield* scan(held)) ?? (yield* scan(emptyIndex)) ?? emptyIndex
           // A read that ran beside this one already moved the index on: keep its, so no message is added twice.
           if ((indexes.get(key) ?? emptyIndex) !== held) return index.messages
           indexes.delete(key)
@@ -784,9 +786,9 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         })
 
       /** A thread's items, with the patterns its messages name expanded against that thread's workspace. */
-      const draftsOf = (thread: Thread) =>
+      const draftsOf = (thread: Thread, complete = false) =>
         Effect.gen(function* () {
-          const messages = yield* mediaMessagesOf(thread.id)
+          const messages = yield* mediaMessagesOf(thread.id, complete)
           const expand = yield* expansionsOf(
             thread.id,
             messages.map(entry => entry.message),
@@ -820,7 +822,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             input.thread === undefined
               ? // Across threads, one the caller may not read lends nothing instead of failing the whole view.
                 draftsOf(thread).pipe(Effect.orElseSucceed((): ReadonlyArray<MediaDraft> => []))
-              : draftsOf(thread),
+              : draftsOf(thread, true),
           { concurrency: 4 },
         )
         const sorted = MediaIndex.newestFirst(perThread.flat().filter(MediaIndex.keep(input)))

@@ -4,7 +4,7 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
-import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsExport, threadsImport } from '@notrecode/threads/contracts'
 import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
 import { Effect, Exit, FileSystem, Path, Ref } from 'effect'
 import { artifactsMedia, artifactsPut, artifactsRemove } from '../src/contracts.ts'
@@ -21,6 +21,23 @@ const widePng = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8D
  * messages through `messages.list`, so a guard that hides a thread from the caller hides its media too.
  */
 describe('artifacts.media', () => {
+  it.live('finds a pasted picture after ten thousand text messages on the first read', () =>
+    Effect.gen(function* () {
+      const kernel = yield* artifactsKernel({ scratch: yield* scratch })
+      const thread = (yield* kernel.invoke(threadsCreate, { title: 'Long conversation' })).id
+      const plain = yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'hello' }] })
+      const picture = yield* kernel.invoke(messagesSend, { thread, parts: [], attachments: [{ base64: pngBase64, name: 'late.png' }] })
+      const document = yield* kernel.invoke(threadsExport, { threadId: thread })
+      const messages = Array.from({ length: 10_000 }, (_, i) => ({ ...plain, seq: i + 1, id: `plain-${i}` }))
+      const copy = yield* kernel.invoke(threadsImport, { asNew: true, document: { ...document, messages: [...messages, { ...picture, seq: 10_001 }] } })
+      const page = yield* kernel.invoke(artifactsMedia, { thread: copy.id })
+      assert.deepStrictEqual(
+        page.items.map(item => item.name),
+        ['late.png'],
+      )
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('indexes attachments, stored cards and named images per message, with sender, turn, time and pairs', () =>
     Effect.gen(function* () {
       const dir = yield* scratch
