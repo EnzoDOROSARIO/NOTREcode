@@ -37,6 +37,7 @@ import {
   backlogSources,
   backlogSplit,
   backlogStart,
+  backlogStartSelection,
   backlogSuggestTitle,
   backlogTitling,
   backlogSync,
@@ -93,6 +94,7 @@ const exposures = exposeTools({
       backlogClaim,
       backlogRelease,
       backlogStart,
+      backlogStartSelection,
       backlogSync,
       backlogSources,
     ].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })),
@@ -323,6 +325,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
         contribute(backlogClaim).impl({ name: 'sqlite', strength: 'default', run: backlog.claim }),
         contribute(backlogRelease).impl({ name: 'sqlite', strength: 'default', run: backlog.release }),
         contribute(backlogStart).impl({ name: 'default', strength: 'default', run: backlog.start }),
+        contribute(backlogStartSelection).impl({ name: 'default', strength: 'default', run: backlog.startSelection }),
         contribute(backlogReconcile).impl({ name: 'default', strength: 'default', run: input => reconcile(input.sources !== false) }),
         contribute(backlogSync).impl({ name: 'default', strength: 'default', run: input => sync(input.source) }),
         contribute(backlogSources).impl({

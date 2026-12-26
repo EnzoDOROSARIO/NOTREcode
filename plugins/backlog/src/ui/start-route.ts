@@ -6,6 +6,7 @@ import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { FallbackChains, modelsFallbacksGet, modelsRouteGet } from '@notrecode/models/picker-contracts'
 import { AccountView } from '@notrecode/models/picker-rows'
 import { ModelPicker } from '@notrecode/models/ui/picker'
+import { ProjectPicker } from '@notrecode/threads/project-picker'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -52,6 +53,8 @@ export const StartRouteMessage = UiSchema.TaggedEnum({
   Picked: { pick: StartPick },
   /** Anything else the picker asks of the page (a Settings section, Use for new threads saved). */
   PickerAsked: { event: IslandEvents },
+  /** The project picker named the project the one thread runs in: passed on as `ProjectChose`. */
+  ProjectPicked: { project: Schema.String },
   Confirmed: {},
   Cancelled: {},
 })
@@ -63,7 +66,12 @@ export const StartRouteEvents = UiSchema.TaggedEnum({
   Cancelled: {},
   /** What the picker asks of the page, passed on. */
   PageAsked: { event: IslandEvents },
+  /** The project the one thread for several picked items runs in (`''` clears it). */
+  ProjectChose: { project: Schema.String },
 })
+
+/** How a start from the board's bar makes its threads, as `backlog.startSelection` takes it. */
+const PickedMode = Schema.Literals(['each', 'one'])
 
 /** The route to start from and the fallback chains the line names. */
 export class LoadStartChoices extends Command.Service<LoadStartChoices>()('backlog-start/LoadStartChoices', {
@@ -147,14 +155,34 @@ const styles = {
     borderRadius: 'md',
   }),
   line: css.class({ margin: 0, fontSize: 'sm', overflowWrap: 'anywhere' }),
-  actions: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  actions: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
   spacer: css.class({ flex: 1 }),
 }
+
+/**
+ * What a start names before anything runs: the item it starts, and, for a Start from the board's bar, how many items it
+ * picked, which mode, the project the one thread runs in, and whether the items disagree so the project has to be asked.
+ */
+const StartRouteProps = Schema.Struct({
+  item: Schema.String,
+  /** How many items the Start came from: absent for a single item's own Start agent. */
+  picked: Schema.optionalKey(Schema.Number),
+  mode: Schema.optionalKey(PickedMode),
+  /** The picked items are in different projects: the sheet asks which one the one thread runs in. */
+  asksProject: Schema.optionalKey(Schema.Boolean),
+  project: Schema.optionalKey(Schema.String),
+})
+
+/** How many threads this start makes, in the person's words, before anything runs. */
+const threadsLine = (count: number, mode: 'each' | 'one') =>
+  mode === 'one'
+    ? `Starts one thread for ${count} ${count === 1 ? 'item' : 'items'}.`
+    : `Starts ${count} ${count === 1 ? 'thread' : 'threads'}, one for each item.`
 
 const StartRouteDef = Html.component({
   name: 'BacklogStartRoute',
   /** The item it starts, so two sheets keep their own ids. */
-  props: Schema.Struct({ item: Schema.String }),
+  props: StartRouteProps,
   model: StartRouteModel,
   message: StartRouteMessage,
   events: StartRouteEvents,
@@ -166,13 +194,19 @@ export const StartRouteNoDeps = StartRouteDef.make({
     Loaded: ($, { prefill, chains }) => $.evolve({ loaded: true, pick: prefill, chains }),
     Picked: ($, { pick }) => $.evolve({ pick }),
     PickerAsked: ($, { event }) => $.emit(StartRouteEvents.PageAsked({ event })),
+    ProjectPicked: ($, { project }) => $.emit(StartRouteEvents.ProjectChose({ project })),
     Confirmed: $ => {
       const route = routeOf($.model.pick)
-      return route === null ? $ : $.run(RememberStartRoute.make({ pick: $.model.pick })).emit(StartRouteEvents.Chose({ route }))
+      // No thread starts in a project nobody named: the button says so and stays disabled, this is the guard behind it.
+      if (route === null) return $
+      return $.run(RememberStartRoute.make({ pick: $.model.pick })).emit(StartRouteEvents.Chose({ route }))
     },
     Cancelled: $ => $.emit(StartRouteEvents.Cancelled()),
   },
   view: (h, model) => {
+    const picked = h.props.picked
+    const mode = h.props.mode ?? 'each'
+    const asksProject = h.props.asksProject === true && (h.props.project ?? '') === ''
     const id = (part: string) => `backlog-start-${part}-${h.props.item}`
     const anchor = id('route')
     // The picker starts on the prefill, so it waits for it; its picks reach this panel, never the focused thread.
@@ -192,12 +226,36 @@ export const StartRouteNoDeps = StartRouteDef.make({
     return h.div
       .attr('id', anchor)
       .class(styles.panel)
-      .attr('aria-label', 'Start agent on')
+      .attr('aria-label', picked === undefined ? 'Start agent on' : 'Start agent on the picked items')
       .children(
         h.p
           .attr('id', id('runs'))
           .class(styles.line)
           .children(model.loaded ? runsLine(model) : 'Loading…'),
+        ...(picked === undefined
+          ? []
+          : [
+              h.p
+                .attr('id', id('threads'))
+                .class(styles.line)
+                .children(h.span.key('threads').children(threadsLine(picked, mode))),
+            ]),
+        ...(asksProject
+          ? [
+              h.p
+                .attr('id', id('project'))
+                .class(styles.line)
+                .attr('role', 'status')
+                .children(h.span.key('project-asked').children('These items are in different projects: pick the project the one thread runs in.')),
+              h.span.key('project-picker').children(
+                ProjectPicker(h, {
+                  key: 'start-project',
+                  props: { id: id('project-chip'), mode: 'choose', project: h.props.project ?? '', threadId: '' },
+                  onEmit: event => (event._tag === 'Chose' ? StartRouteMessage.ProjectPicked({ project: event.project }) : undefined),
+                }),
+              ),
+            ]
+          : []),
         h.div.class(styles.actions).children(
           ...picker,
           h.span.class(styles.spacer).children(),
@@ -205,7 +263,7 @@ export const StartRouteNoDeps = StartRouteDef.make({
             .attr('id', id('cancel'))
             .class(buttonClasses.ghostSm)
             .children('Cancel'),
-          Button(h, { props: { type: 'button', disabled: routeOf(model.pick) === null }, onPress: StartRouteMessage.Confirmed() })
+          Button(h, { props: { type: 'button', disabled: routeOf(model.pick) === null || asksProject }, onPress: StartRouteMessage.Confirmed() })
             .attr('id', id('confirm'))
             .class(buttonClasses.primarySm)
             .children('Start'),

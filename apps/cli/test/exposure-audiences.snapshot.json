@@ -39,6 +39,7 @@
     "backlog.reorder",
     "backlog.sources",
     "backlog.start",
+    "backlog.startSelection",
     "backlog.sync",
     "backlog.triage",
     "backlog.update",

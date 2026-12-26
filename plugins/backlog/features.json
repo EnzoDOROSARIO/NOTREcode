@@ -46,7 +46,7 @@
       "title": "An agent picks up an item",
       "summary": "An agent claims one item for the length of a lease, works it in its own thread, JJ workspace and run, and the item moves to doing. A second agent is refused instead of duplicating the work; the holder, whoever started the item, or a person releases the claim.",
       "surfaces": ["agent", "server"],
-      "operations": ["backlog.claim", "backlog.release", "backlog.start"],
+      "operations": ["backlog.claim", "backlog.release", "backlog.start", "backlog.startSelection"],
       "settings": ["backlog.leaseMinutes", "backlog.promptTemplate"],
       "vision": ["8.1"],
       "proof": [

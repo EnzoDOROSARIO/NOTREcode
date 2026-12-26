@@ -1,14 +1,32 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { projectsAdd } from '@notrecode/threads/projects'
+import { projectsAdd, projectsList } from '@notrecode/threads/projects'
 import { Effect, type Path, type Scope } from 'effect'
 import { backlogCapture, backlogCreate, backlogGet, backlogList, backlogStart, backlogUpdate } from '../src/contracts.ts'
 import { scratch, scriptedRoute, session } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices | Path.Path>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
+
+/**
+ * `projects.list` loaded and failing, for the case that proves a read nobody could make is not an absent project: the
+ * folder cannot be checked, so the write is refused instead of landing unscoped.
+ */
+const projectsUnreadable = definePlugin({
+  id: 'backlog-projects-unreadable',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(projectsList).impl({
+      name: 'unreadable',
+      overrides: ['sqlite'],
+      run: () => Effect.die(new Error('the projects table is locked')),
+    }),
+  ]),
+})
 
 /**
  * An item's project (`plugins/backlog/README.md`, the owner's ask `ask00098`): the composer that captures an item gives it
@@ -77,6 +95,27 @@ describe("a backlog item's project", () => {
           assert.strictEqual(known.project, dirs.root, 'the same folder is taken once a project names it')
           const refusedUpdate = yield* Effect.flip(kernel.invoke(backlogUpdate, { id: known.id, project: unknown }))
           assert.strictEqual(refusedUpdate._tag, 'ItemInvalid', 'an update refuses a folder nothing knows')
+        }),
+      )
+    }),
+  )
+
+  // Loaded and failing is not absent: a projects read nobody could make refuses the item rather than writing it unscoped.
+  live('a projects read that fails refuses the item and writes nothing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, plugins: [projectsUnreadable] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const refused = yield* Effect.flip(kernel.invoke(backlogCreate, { title: 'Unread', project: dirs.root }))
+          assert.strictEqual(refused._tag, 'ItemInvalid')
+          if (refused._tag === 'ItemInvalid') {
+            assert.include(refused.message, 'could not be read', 'the refusal says the projects could not be read')
+            assert.include(refused.message, dirs.root, 'and names the folder it could not check')
+            assert.include(refused.hint, 'notre projects list', 'with the command that answers once the read works again')
+          }
+          assert.deepStrictEqual((yield* kernel.invoke(backlogList, {})).items, [], 'and wrote no item for it')
         }),
       )
     }),

@@ -419,6 +419,53 @@ describe('web: backlog board', () => {
             yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* Effect.promise(() => page.locator('#backlog-picks').waitFor({ state: 'detached' }))
             assert.deepStrictEqual(yield* Effect.promise(cardsIn), [beforeTodo, beforeDoing, beforeDone])
+            // Owner asks 00098 and 00055 as pictures: the composer's project chip, the bar with the items picked, both
+            // Start sheets on one pick, and the sheet that asks for the project when the picks disagree.
+            const mine = `Chip item (${viewport.name})`
+            const other = `Second pick (${viewport.name})`
+            for (const name of [mine, other]) {
+              yield* addItem(page, name)
+              yield* seeCard(page, cardIn('todo', name))
+            }
+            const pick = (selector: string, extend: boolean) =>
+              Effect.gen(function* () {
+                yield* Effect.promise(() => page.locator(selector).focus())
+                yield* pressKey(page, extend ? 'Shift+ArrowDown' : 'x')
+              })
+            yield* pick(cardIn('todo', mine), false)
+            yield* pick(cardIn('todo', other), true)
+            yield* seeVisible(page, '#backlog-picks[aria-label="2 picked"]')
+            yield* checkTarget('#backlog-start-picked')
+            yield* checkTarget('#backlog-start-picked-one')
+            yield* shoot('07-picks')
+            // One thread for each item: the sheet says how many threads start and never asks a project.
+            yield* Effect.promise(() => page.locator('#backlog-start-picked').click())
+            yield* seeAttached(page, '#backlog-start-route-picked')
+            yield* checkTarget('#backlog-start-confirm-picked')
+            yield* shoot('08-start-sheet-each')
+            yield* Effect.promise(() => page.locator('#backlog-start-cancel-picked').click())
+            yield* Effect.promise(() => page.locator('#backlog-start-route-picked').waitFor({ state: 'detached', timeout: 5_000 }))
+            // One thread for all of them, on the one project the picks share: no question either.
+            yield* Effect.promise(() => page.locator('#backlog-start-picked-one').click())
+            yield* seeAttached(page, '#backlog-start-route-picked')
+            yield* Effect.promise(() => page.locator('#backlog-start-project-picked').waitFor({ state: 'detached', timeout: 0 }))
+            yield* shoot('09-start-sheet-one')
+            yield* Effect.promise(() => page.locator('#backlog-start-cancel-picked').click())
+            yield* Effect.promise(() => page.locator('#backlog-start-route-picked').waitFor({ state: 'detached', timeout: 5_000 }))
+            // The composer's project chip: the folder every item the draft captures belongs to. A fresh installation knows
+            // no folder yet, so the chip shows its own empty state and its picker open on the picks a person can make.
+            const chip = '#backlog-capture [data-project-chip]'
+            yield* Effect.promise(() => page.locator('#backlog-new').click())
+            yield* fill(page, '#backlog-dump', `Chip on (${viewport.name})`)
+            // The desktop composer opens the chip's picker beside it; the phone keeps the chip itself in the dock.
+            if (!phone(viewport)) {
+              yield* Effect.promise(() => page.locator(chip).click())
+              yield* Effect.promise(() => page.locator('#backlog-dump-project-popup').waitFor({ state: 'visible', timeout: 10_000 }))
+            }
+            yield* shoot('10-composer-chip')
+            yield* checkTarget(chip)
+            yield* pressKey(page, 'Escape')
+            yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

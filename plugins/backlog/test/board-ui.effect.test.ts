@@ -23,9 +23,11 @@ import {
   CommentItem,
   LoadItem,
   MoveItem,
+  pickedSheet,
   ReconcileBoard,
   SelectTitle,
   StartItem,
+  StartPicked,
   SuggestTitle,
   SuggestTriage,
   WriteItems,
@@ -1050,4 +1052,103 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't2' } }))
     }),
   )
+
+  // Owner ask ask00055: the picks bar starts one thread for each picked item, or one thread for all of them.
+  it.effect('the picks bar starts one thread for each item on the one route, says how many will start, and a second press starts nothing', () => {
+    const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: 'high' as const }
+    const first = item({ id: 'a1', title: 'First', status: 'todo' })
+    const second = item({ id: 'b2', title: 'Second', status: 'todo' })
+    return Effect.gen(function* () {
+      const s = yield* boardScene
+      s.subscription('board:0', loaded({ columns: [todo], items: [first, second] }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .keydown(board, 'j')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .keydown(cardAt('a1'), 'x')
+        .keydown(cardAt('a1'), 'j', { shift: true })
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '2 picked')
+        // Start, the default choice: one thread for each item. What the sheet says before anything runs, and what it
+        // does about the project, are the sheet's own cases (`start-route.effect.test.ts`).
+        .click(Locator.attr('id', 'backlog-start-picked'))
+        .childEmit(StartRoute, 'start-route-picked', StartRouteEvents.Chose({ route }))
+        .expectExact(StartPicked.make({ ids: ['a1', 'b2'], mode: 'each', project: '', route }))
+        // While the first start is on its way, the bar's Start is off: a second press starts nothing twice.
+        .expect(Locator.attr('id', 'backlog-start-picked'))
+        .toBeDisabled()
+        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: ['a1', 'b2'], failed: [], report: 'Started 2 threads, one for each item.' }))
+        .expect(Locator.text('Started 2 threads, one for each item.'))
+        .toExist()
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toBeAbsent()
+    })
+  })
+
+  // The reviewer's find: the sheet read the picks once when it opened, so a pick of another project joined a thread in
+  // the first one's project, and an emptied pick fell back to the caret's item.
+  it.effect('the sheet follows the picks: a second project makes it ask, and with the last pick gone Start starts nothing', () => {
+    const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: 'high' as const }
+    const first = item({ id: 'a1', title: 'First', status: 'todo', project: '/work/app' })
+    const second = item({ id: 'b2', title: 'Second', status: 'todo', project: '/work/lib' })
+    return Effect.gen(function* () {
+      const s = yield* boardScene
+      s.subscription('board:0', loaded({ columns: [todo], items: [first, second] }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .keydown(board, 'j')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .keydown(cardAt('a1'), 'x')
+        // One thread for all of them, opened on the one project the picks share.
+        .click(Locator.attr('id', 'backlog-start-picked-one'))
+        // A pick in another project joins: the sheet asks for the project instead of starting it in the first one.
+        .keydown(cardAt('a1'), 'j')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .keydown(cardAt('b2'), 'x')
+        .childEmit(StartRoute, 'start-route-picked', StartRouteEvents.Chose({ route }))
+        .expectExact(StartPicked.make({ ids: ['a1', 'b2'], mode: 'one', project: '', route }))
+        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: ['a1', 'b2'], failed: [], report: 'Started 1 thread for 2 items.' }))
+    })
+  })
+
+  // The sheet is a reading of the picks, and no pick closes it: Start then starts nothing, never the caret's item.
+  it.effect('with the last pick gone the sheet is closed, so Start starts nothing', () =>
+    Effect.sync(() => {
+      const first = item({ id: 'a1', title: 'First', status: 'todo' })
+      const sheetOf = (picked: ReadonlyArray<string>) =>
+        pickedSheet({ startPicked: true, startMode: 'each', startProject: '', startProjectPicked: false, picked: [...picked], items: [first] })
+      assert.deepStrictEqual(sheetOf(['a1'])?.picked, ['a1'], 'one pick keeps the sheet open on it')
+      assert.isNull(sheetOf([]), 'the last pick gone closes it, and no sheet starts the caret’s item instead')
+    }),
+  )
+
+  it.effect('one thread for all of them runs in the project the sheet asked for, and names the item that did not start', () => {
+    const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: 'high' as const }
+    const first = item({ id: 'a1', title: 'First', status: 'todo', project: '/work/app' })
+    const second = item({ id: 'b2', title: 'Second', status: 'todo', project: '/work/lib' })
+    return Effect.gen(function* () {
+      const s = yield* boardScene
+      s.subscription('board:0', loaded({ columns: [todo], items: [first, second] }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .keydown(board, 'j')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .keydown(cardAt('a1'), 'x')
+        .keydown(cardAt('a1'), 'j', { shift: true })
+        .resolve(HtmlCommand.Focus, { found: true })
+        .click(Locator.attr('id', 'backlog-start-picked-one'))
+        // The items disagree, so the sheet asks the project; the one named there is the one the thread runs in.
+        .childEmit(StartRoute, 'start-route-picked', StartRouteEvents.ProjectChose({ project: '/work/app' }))
+        .expectNone()
+        .childEmit(StartRoute, 'start-route-picked', StartRouteEvents.Chose({ route }))
+        .expectExact(StartPicked.make({ ids: ['a1', 'b2'], mode: 'one', project: '/work/app', route }))
+        .resolve(
+          StartPicked,
+          BacklogMessage.PickedStarted({ started: ['a1'], failed: ['b2'], report: 'Started 1 thread. b:2 did not start: not ready — finish b:9 first' }),
+        )
+        .expect(Locator.text('Started 1 thread. b:2 did not start: not ready — finish b:9 first'))
+        .toExist()
+        // The item that did not start stays picked, so it can start on its own.
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '1 picked')
+    })
+  })
 })

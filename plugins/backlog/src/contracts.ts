@@ -578,44 +578,97 @@ export const StartResult = Schema.Struct({
 })
 export type StartResult = typeof StartResult.Type
 
+/**
+ * What a start runs on, once the caller has chosen: the agent, the route or model, the project, the workspace and what it
+ * counts against. `backlog.start` and `backlog.startSelection` take the same fields, so a batch start asks one question of
+ * the person and is one declaration for the CLI, agents and the page.
+ */
+const startChoices = {
+  agent: Schema.optionalKey(Schema.NonEmptyString),
+  model: Schema.optionalKey(Schema.NonEmptyString),
+  route: Schema.optionalKey(StartRoute).annotate({
+    description:
+      'The model, the account that pays (`null`: the best usable one) and the reasoning effort the attempt runs on, as the model picker picks them. Exclusive with `model` and `execution`.',
+  }),
+  /** Absolute path of the project's JJ repository; the attempt gets its own workspace there. */
+  project: Schema.optionalKey(Schema.NonEmptyString),
+  /** `false` keeps the attempt in the project directory even with workspace loaded. Default true. */
+  workspace: Schema.optionalKey(Schema.Boolean),
+  base: Schema.optionalKey(Schema.NonEmptyString),
+  /** Added under the item text. */
+  instructions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
+  host: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description:
+      'The host this attempt counts against in the per-host slots (config `slots`); local by default. It does not move the turn: the agent’s account decides where it runs.',
+  }),
+  /**
+   * A named executor: the worker whose CLI profile holds `account`, and that account. Exclusive with `host` and
+   * `model`, which carry no binding.
+   */
+  execution: Schema.optionalKey(ExecutionBinding).annotate({
+    description:
+      'Run the attempt as one named account on the worker that holds it (`{ workerId, account, model }`). The worker’s slots bucket is reserved before the thread exists, the turn leases exactly that account, and it never falls back to another account, another worker or the CLI’s ambient login. Exclusive with `host` and `model`.',
+  }),
+  ignoreReadiness: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Start even when the item has open blockers or open children. Default false: such a start is refused with the blockers.',
+  }),
+} as const
+
 export const backlogStart = defineOperation({
   id: 'backlog.start',
   kind: 'mutation',
   exposure: ['default'],
-  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`. A start that is not an agent's own names what runs (\`agent\`, \`model\`, \`route\` or \`execution\`): one naming none is refused, never run on a default.`,
+  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`. A start that is not an agent's own names what runs (\`agent\`, \`model\`, \`route\` or \`execution\`): one naming none is refused, never run on a default. The attempt's project is \`project\` when given, else the item's own, else the caller's project scope. A thread that starts several items (\`alsoIds\`) carries the sum of the budgets they name, and holds one slot, not one per item.`,
   input: Schema.Struct({
     id: Schema.String,
-    agent: Schema.optionalKey(Schema.NonEmptyString),
-    model: Schema.optionalKey(Schema.NonEmptyString),
-    route: Schema.optionalKey(StartRoute).annotate({
-      description:
-        'The model, the account that pays (`null`: the best usable one) and the reasoning effort the attempt runs on, as the model picker picks them. Exclusive with `model` and `execution`.',
-    }),
-    /** Absolute path of the project's JJ repository; the attempt gets its own workspace there. */
-    project: Schema.optionalKey(Schema.NonEmptyString),
-    /** `false` keeps the attempt in the project directory even with workspace loaded. Default true. */
-    workspace: Schema.optionalKey(Schema.Boolean),
-    base: Schema.optionalKey(Schema.NonEmptyString),
-    /** Added under the item text. */
-    instructions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
-    wait: Schema.optionalKey(Schema.Boolean),
-    host: Schema.optionalKey(Schema.NonEmptyString).annotate({
-      description:
-        'The host this attempt counts against in the per-host slots (config `slots`); local by default. It does not move the turn: the agent’s account decides where it runs.',
-    }),
     /**
-     * A named executor: the worker whose CLI profile holds `account`, and that account. Exclusive with `host` and
-     * `model`, which carry no binding.
+     * The other items this one thread also starts: the first message names every item with its reference and title, every
+     * item is claimed and linked to the thread the way one is, and all of them or none start: every item is checked
+     * before any claim is written, and a claim already taken is given back if a later write fails. The thread is capped
+     * by the sum of the items' budgets (an item without one adds nothing), and it holds one slot, not one per item.
+     * `backlog.startSelection` mode `one` is this list.
      */
-    execution: Schema.optionalKey(ExecutionBinding).annotate({
-      description:
-        'Run the attempt as one named account on the worker that holds it (`{ workerId, account, model }`). The worker’s slots bucket is reserved before the thread exists, the turn leases exactly that account, and it never falls back to another account, another worker or the CLI’s ambient login. Exclusive with `host` and `model`.',
-    }),
-    ignoreReadiness: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'Start even when the item has open blockers or open children. Default false: such a start is refused with the blockers.',
-    }),
+    alsoIds: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(50))),
+    ...startChoices,
+    wait: Schema.optionalKey(Schema.Boolean),
   }),
   output: StartResult,
+  error: Schema.Union([ClaimConflict, TrackerFailure, ...WriteError.members]),
+})
+
+/** How a start from a selection makes its threads: one for each item, or one thread for all of them. */
+const StartMode = Schema.Literals(['each', 'one'])
+type StartMode = typeof StartMode.Type
+
+/** One thread a selection started: its thread and run, and the items it works on. */
+const StartedThread = Schema.Struct({ threadId: Schema.String, runId: Schema.String, items: Schema.Array(ItemId) })
+
+export const StartSelection = Schema.Struct({
+  mode: StartMode,
+  /** One entry per thread this selection started: one for `one`, one per item for `each`. */
+  threads: Schema.Array(StartedThread),
+  /** The items that started, as the caller named them. */
+  started: Schema.Array(ItemId),
+  /** The items that did not start, and why: the refusal's own words, with what to do next. */
+  failed: Schema.Array(Schema.Struct({ id: ItemId, message: Schema.String, hint: Schema.String })),
+})
+export type StartSelection = typeof StartSelection.Type
+
+export const backlogStartSelection = defineOperation({
+  id: 'backlog.startSelection',
+  kind: 'mutation',
+  exposure: ['default'],
+  description: `Start several items at once from one choice of agent and route. ${userAsked} Spends model tokens. \`mode: each\` (the default) starts one thread for each item, each its own attempt: one that fails does not stop the others, and the answer names which failed and why. \`mode: one\` starts one thread for every item, whose first message names each one with its reference and title, and links every item to it the way a single start links its item: all of them start or none does, and items of different projects are refused unless \`project\` says which project that thread runs in. Every start is a \`backlog.start\`, so its rules hold: the claim, the readiness, the per-host slots and what a start must name all apply per start.`,
+  input: Schema.Struct({
+    // An array, not `NonEmptyArray`: the CLI repeats `--ids b:a --ids b:b` for one, and a `NonEmptyArray` flag takes one value.
+    ids: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+    mode: Schema.optionalKey(StartMode).annotate({
+      description: '`each` (default): one thread for each item. `one`: one thread for all of them, whose first message names every item.',
+    }),
+    ...startChoices,
+  }),
+  output: StartSelection,
+  // Every start is a `backlog.start`, so the selection fails with what one start fails with.
   error: Schema.Union([ClaimConflict, TrackerFailure, ...WriteError.members]),
 })
 
@@ -913,6 +966,7 @@ export const operations = [
   backlogClaim,
   backlogRelease,
   backlogStart,
+  backlogStartSelection,
   backlogReconcile,
   backlogSync,
   backlogSources,
