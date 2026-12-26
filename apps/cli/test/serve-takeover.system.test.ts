@@ -9,6 +9,7 @@ import { Socket } from 'effect/socket'
 import { Lock, runNotre as notre, servedBundle } from '@notrecode/cli-testing/served'
 import { startOwnedServe } from '@notrecode/serve-testing/owned-serve'
 import { publishDist } from '../dist-swap.ts'
+import { endWarmSessions, KeeperPids } from './warm-sessions.ts'
 
 /**
  * VISION 7.20: restarting `notre serve` interrupts nothing (plans/03-harness.md "Zero-downtime `notre serve` restart").
@@ -341,7 +342,7 @@ const restartAcrossACliTurn = (options: { readonly bundle: string; readonly kill
     if (options.kill) {
       const records = (yield* fs.readDirectory(keepers)).filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'))
       assert.lengthOf(records, 1)
-      const keeper = Schema.decodeUnknownSync(KeeperSchema)(yield* fs.readFileString(path.join(keepers, records[0] ?? '')))
+      const keeper = Schema.decodeUnknownSync(KeeperPids)(yield* fs.readFileString(path.join(keepers, records[0] ?? '')))
       assert.strictEqual(keeper.childPid, cliPid)
       keeperPid = keeper.pid
       const edits = path.join(project, 'README.md')
@@ -475,31 +476,6 @@ const restartAcrossACliTurn = (options: { readonly bundle: string; readonly kill
     yield* close
   })
 
-/** The keeper record fields this test reads back to clean up what it started. */
-const KeeperSchema = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, childPid: Schema.NullOr(Schema.Int) }))
-
-/**
- * Ends the warm sessions a scratch home still has when its scope closes: a session outlives its turn and its server on
- * purpose, so nothing else stops it (golden rule 13). Every server of the case has stopped by then, so none starts another.
- */
-const endWarmSessions = (keepers: string) =>
-  Effect.addFinalizer(() =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const host = yield* Host
-      const names = yield* fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-      const records = yield* Effect.forEach(
-        names.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json')),
-        name => Effect.flatMap(fs.readFileString(path.join(keepers, name)), Schema.decodeUnknownEffect(KeeperSchema)),
-      )
-      for (const { pid, childPid } of records) {
-        yield* host.signal({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-        if (childPid !== null) yield* host.signalGroup({ pid: childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-      }
-    }).pipe(Effect.orDie),
-  )
-
 /**
  * An asking Claude Code turn (`--permission-prompt-tool stdio`) parked on a Write approval stays with the old server
  * through a restart; the approval given to the new one is recorded in the journal the old one drives the run from, so the
@@ -516,7 +492,7 @@ const restartAcrossAnAskingCliTurn = (options: { readonly bundle: string }) =>
     const project = path.join(root, 'project')
     const bin = path.join(root, 'bin')
     const cliPidFile = path.join(root, 'cli.pid')
-    yield* endWarmSessions(path.join(home, 'agent-runtimes', 'keepers'))
+    yield* endWarmSessions(home)
     yield* Effect.forEach([home, project, bin], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
     const fake = yield* path.fromFileUrl(new URL('../../../plugins/agent-runtimes/test/fixtures/fake-cli.mjs', import.meta.url))
     const shim = path.join(bin, 'claude')
@@ -602,7 +578,7 @@ const warmScratch = Effect.gen(function* () {
   const inputs = path.join(root, 'inputs.log')
   const spawns = path.join(root, 'spawns.log')
   const cliPid = path.join(root, 'cli.pid')
-  yield* endWarmSessions(path.join(home, 'agent-runtimes', 'keepers'))
+  yield* endWarmSessions(home)
   yield* Effect.forEach([home, project, bin], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
   const fake = yield* path.fromFileUrl(new URL('../../../plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs', import.meta.url))
   const shim = path.join(bin, 'claude')

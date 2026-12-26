@@ -12,6 +12,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
 import { serverSession } from '../src/shared-server/server-plugin.ts'
 import { daemonKnobs, dial, eventually, platform, readServer, ws } from './shared-server.ts'
+import { endWarmSessions } from './warm-sessions.ts'
 
 /**
  * An older shared server hands its runs to the newer `notre serve` of the same home (plans/03-harness.md "Progressive
@@ -77,6 +78,7 @@ const oldServer = Effect.fn('handover test old server')(function* (options: { re
   const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-handover-' }))
   const at = (name: string) => path.join(root, name)
   const [home, project, bin] = [at('home'), at('project'), at('bin')]
+  yield* endWarmSessions(home)
   yield* Effect.forEach([home, project, bin], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
   yield* fs.writeFileString(
     path.join(home, 'config.json'),
