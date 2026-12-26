@@ -9,6 +9,7 @@ import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design
 import { explainError } from '@notrecode/web-plugin/errors'
 import { markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
+import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { stackCard, stackIcons, stackRow } from '@notrecode/web-plugin/stack-card'
 import { Effect, Schema, Stream } from 'effect'
 import {
@@ -53,6 +54,8 @@ export const ReviewCardMessage = UiSchema.TaggedEnum({
   TypedChanges: { text: Schema.String },
   Decided: { decision: Decision },
   Answered: { review: Review },
+  /** An item of `review.card.actions` asks the page for something (open a panel, run a command). */
+  SlotAsked: { event: IslandEvents },
   Failed: { message: Schema.String, tag: Schema.String },
 })
 type ReviewCardMessage = typeof ReviewCardMessage.Type
@@ -329,6 +332,7 @@ export const ReviewCardNoDeps = Def.make({
     },
     Commented: ($, { review }) => $.evolve({ review, draft: null, busy: false, error: '', errorTag: '' }),
     TypedChanges: ($, { text }) => $.evolve({ changes: text }),
+    SlotAsked: ($, { event }) => $.emit(event),
     Decided: ($, { decision }) => {
       const review = $.model.review
       if (review === null || $.model.busy || (decision === 'changes' && !mayRequestChanges($.model))) return $
@@ -474,6 +478,18 @@ export const ReviewCardNoDeps = Def.make({
     const actions = open
       ? [
           h.div.class(styles.actions).children(
+            ...slotItems(h, {
+              slot: 'review.card.actions',
+              params: {
+                threadId: review.threadId,
+                runId: review.runId,
+                reviewId: review.id,
+                project: '',
+                status: review.status,
+              },
+              key: review.id,
+              onEmit: event => ReviewCardMessage.SlotAsked({ event }),
+            }),
             button({
               label: 'Reject',
               style: buttonClasses.secondarySm,

@@ -169,6 +169,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: ['threadId', 'working'],
     what: 'Under a thread row in the thread list: what its running turn started (its subagents).',
   },
+  {
+    name: 'review.card.actions',
+    params: ['threadId', 'runId', 'reviewId', 'project', 'status'],
+    what: "A review card's header actions, before Reject and Accept: `project` is the review's project (`''` when null) and `status` its status.",
+  },
   { name: 'timeline.card:<tool>', params: ['threadId', 'callId', 'input', 'output', 'isError'], what: 'Under every timeline row of that tool.' },
   {
     name: 'timeline.tool.body:<tool>',
