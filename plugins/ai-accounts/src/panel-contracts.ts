@@ -170,6 +170,55 @@ export const accountsModelSettingsUpdate = defineOperation({
   error: AccountsError,
 })
 
+/** One model of a provider as its Allowed models row draws it. */
+export const ProviderModelRow = Schema.Struct({
+  /** As that provider's CLI names it (`claude-opus-5-6`, `opencode-go/kimi-k3`). */
+  id: Schema.String,
+  /** The provider's list names it, so a turn may run it: every model when nobody set a list. */
+  allowed: Schema.Boolean,
+  /** That provider's CLI lists it now; without a read, the ids this build keeps for it. */
+  offered: Schema.Boolean,
+  /** An alias row (`opus`): the exact id it resolves to in this catalog; `null` for an exact id. */
+  aliasOf: Schema.NullOr(Schema.String),
+})
+export type ProviderModelRow = typeof ProviderModelRow.Type
+
+export const ProviderModels = Schema.Struct({
+  kind: AccountKind,
+  /** The accounts of this provider that follow the list, whatever they were added before or after it. */
+  accounts: Schema.Array(AccountId),
+  /** `null`: nobody set a list, so every model this provider offers is allowed, including the ones it ships later. */
+  list: Schema.NullOr(Schema.Array(Schema.String)),
+  models: Schema.Array(ProviderModelRow),
+  counts: Schema.Struct({
+    allowed: Count,
+    offered: Count,
+    /** What that provider's CLI offers and the list leaves out: the models a person may still turn on. */
+    notAllowed: Count,
+    accounts: Count,
+  }),
+  /** Where the list bites beyond this app: Claude Code's own profile file, or this app alone. */
+  enforcedBy: Schema.Literals(['claude-profile', 'app']),
+  /** Enabled accounts of this provider whose CLI profile does not carry the list yet. */
+  outOfSync: Count,
+})
+export type ProviderModels = typeof ProviderModels.Type
+
+export const ProviderRef = Schema.Struct({
+  kind: AccountKind.annotate({ description: 'The provider: `claude`, `codex`, `opencode`, `copilot`, `vibe` or `antigravity`.' }),
+})
+
+export const accountsModelsAllowed = defineOperation({
+  id: 'accounts.models.allowed',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "One provider's allowed models: the ids a person set (`ai-accounts.cli.<kind>.only`, which every account of that provider follows, the ones added later too), the ids that provider's CLI offers, which of those the list leaves out, the accounts it covers, where it bites beyond this app, and how many accounts still lack it. `list` null means nobody set one, so every model is allowed. Reads the recorded catalog only: no CLI starts. Read-only.",
+  input: ProviderRef,
+  output: ProviderModels,
+  error: AccountsError,
+})
+
 export const RecoveryEntry = Schema.Struct({
   account: AccountId,
   displayName: Schema.String,
@@ -210,6 +259,7 @@ export const accountPanelOperations = [
   accountsMove,
   accountsModelSettings,
   accountsModelSettingsUpdate,
+  accountsModelsAllowed,
   accountsRecovery,
   accountsClearRefusal,
 ] as const

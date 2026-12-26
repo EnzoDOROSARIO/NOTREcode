@@ -84,10 +84,12 @@ import {
   accountsMove,
   accountsModelSettings,
   accountsModelSettingsUpdate,
+  accountsModelsAllowed,
   accountsRecovery,
   accountsClearRefusal,
   guardHookOperations,
 } from './panel-contracts.ts'
+import { providerModelsAnswer } from './provider-models.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { ClaudeProfileSettings } from './claude-settings.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
@@ -1168,6 +1170,53 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           return reading
         })
       /**
+       * One provider's allowed models, for the row the Accounts page draws: the list a person set, the ids that
+       * provider's CLI answers (its recorded catalog, or the ids this build keeps when nobody read it), the accounts
+       * that follow it, and where it bites beyond this app. Never starts a CLI.
+       */
+      const providerModelsOf = (kind: AccountKind) =>
+        Effect.gen(function* () {
+          if (!isCliKind(kind))
+            return yield* new InvalidAccount({
+              message: 'a provider list covers the subscription CLIs; an API key limits itself',
+              hint: 'Limit an API-key account to named models with `notre accounts update <id> --models …` (accounts.update).',
+            })
+          const stored = yield* store.list({ kind })
+          const { only, configured, configuredAliases } = cliOf(kind)
+          const local = stored.filter(entry => entry.account.host === localHost && entry.account.enabled && entry.account.profileDir !== null)
+          const first = local[0]
+          const catalog =
+            first === undefined
+              ? { ids: configured, aliases: configuredAliases }
+              : yield* Effect.map(
+                  profileCatalogOf({ account: first.account, kind, profileDir: first.account.profileDir ?? '', read: false }),
+                  read => ({ ids: read.ids, aliases: read.aliases }),
+                )
+          const list = only.length === 0 ? null : [...only]
+          // A Claude profile that never carried this list is one whose own `claude` still offers every model.
+          const outOfSync =
+            kind !== 'claude' || list === null
+              ? 0
+              : (yield* Effect.forEach(
+                  local,
+                  entry =>
+                    Effect.map(
+                      store.claudeAllowRecord(entry.account.profileDir ?? ''),
+                      record => record === null || JSON.stringify(record.wrote.models) !== JSON.stringify(list),
+                    ),
+                  { concurrency: 2 },
+                )).filter(missing => missing).length
+
+          return providerModelsAnswer({
+            kind,
+            accounts: stored.map(entry => entry.account.id),
+            list,
+            catalog,
+            enforcedBy: kind === 'claude' ? 'claude-profile' : 'app',
+            outOfSync,
+          })
+        })
+      /**
        * The prefix the model catalog files a CLI's models under, so `models.limits` can name their windows (`gpt-6-luna`
        * → `openai/gpt-6-luna`); OpenCode's ids carry their own provider, Copilot's catalog names no single one.
        */
@@ -1580,6 +1629,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsClearRefusal).impl({ name: 'sqlite', run: input => accounts.clearRefusal(input) }),
         contribute(accountsModelSettings).impl({ name: 'catalog', run: input => curation.read(input) }),
         contribute(accountsModelSettingsUpdate).impl({ name: 'catalog', run: input => curation.update(input) }),
+        contribute(accountsModelsAllowed).impl({ name: 'allow-list', run: input => providerModelsOf(input.kind) }),
         contribute(accountsRemove).impl({ name: 'sqlite', run: input => accounts.remove(input) }),
         contribute(accountsMarkRefused).impl({ name: 'sqlite', run: input => accounts.markRefused(input) }),
         contribute(accountsObserveRateLimits).impl({ name: 'sqlite', run: input => accounts.observeRateLimits(input) }),
