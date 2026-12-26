@@ -88,6 +88,20 @@ const started = (home: string) =>
     return { handle, slot, token, info }
   })
 
+/**
+ * Pairs `url` in `home`: the record `notre servers add` writes. The command itself needs a sign-in code, which only
+ * `notre serve` mints; a shared daemon has its token file alone. The terminal takes that token from NOTRECODE_TOKEN.
+ */
+const pair = (options: { readonly home: string; readonly url: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const file = path.join(options.home, 'config.json')
+    assert.isFalse(yield* fs.exists(file), 'the first installation has no configuration this would overwrite')
+    const servers = [{ name: 'elsewhere', url: options.url, token: 'secret:SERVER_ELSEWHERE' }]
+    yield* fs.writeFileString(file, JSON.stringify({ plugins: { builtin: { 'paired-servers': { enabled: true, config: { servers } } } } }))
+  })
+
 /** Ctrl+Q: the TUI quits, and the terminal it took comes back before the process ends. */
 const quit = (session: PtySession) =>
   Effect.gen(function* () {
@@ -152,6 +166,8 @@ describe('notre tui through a daemon attach', () => {
         // from the same home, which is what proves the label follows the choice and not the server.
         const other = yield* started(elsewhere)
         assert.notStrictEqual(other.handle.pid, mine.handle.pid, 'the second server is a different daemon')
+        // `--url` opens only a server this installation is paired with.
+        yield* pair({ home, url: other.slot.file.url })
         const remote = yield* terminal({
           home,
           project,
