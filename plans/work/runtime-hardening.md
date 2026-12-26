@@ -390,3 +390,7 @@ every line is applied again as before, each message still posted once.
 ## Names on a paired machine (2026-12-26, mail 18a245fc)
 
 - [ ] "Mark all as read" on a paired machine names who pressed it, like a message does. Recorded only, by the orchestrator's decision; starts with the next change to the list of paired threads ^mrkpd4rd
+
+## A guest's message starts its own turn: not checked yet (2026-12-26, mail 35871627)
+
+- [ ] Look at it where people see it: a browser that shows the writer's name in the queue row, and a message written on one real machine for a thread of another. Tests cover the rule itself, also that a chat guest's message waits when the chat's profile cannot be read (`plugins/chat-bridge/test/guests.test.ts`). Waits for the line on main; starts with a scratch server on the fleet, never the live one ^gstv4wqk

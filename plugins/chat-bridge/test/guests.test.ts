@@ -9,7 +9,8 @@ import { agentRun } from '@notrecode/agent-loop/contracts'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsList } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Ref, Schema } from 'effect'
+import { Cause, Deferred, Effect, Logger, Ref, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { chatBridgeBind, chatBridgeGuests, chatBridgeThread } from '../src/index.ts'
 import { messagesOf, type Recording, serving, session, textOf } from './harness.ts'
 
@@ -202,6 +203,63 @@ describe('Discord guests on a bridged thread', () => {
             )
           }),
         )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'a guest’s post waits when the chat’s profile cannot be read: no turn starts for it on another profile or under the owner’s name',
+    () =>
+      Effect.gen(function* () {
+        const working = yield* Deferred.make<void>()
+        const posted = yield* Deferred.make<void>()
+        const refused = yield* Deferred.make<string>()
+        const database = yield* Deferred.make<SqlClient.SqlClient>()
+        const probe = yield* probing(Deferred.succeed(working, undefined).pipe(Effect.andThen(Deferred.await(posted))))
+        const prompts: Array<string> = []
+        const script = (request: ModelRequest) => {
+          prompts.push(JSON.stringify(request.messages))
+
+          return probe.options.script()
+        }
+        const watching = definePlugin({
+          id: 'fixture-database',
+          version: '1.0.0',
+          setup: Effect.gen(function* () {
+            yield* Deferred.succeed(database, yield* SqlClient.SqlClient)
+
+            return []
+          }),
+        })
+        // A turn refused before it starts leaves no run and no event: the server's log is where it is said.
+        const runtime = yield* Effect.context()
+        const logger = Logger.make<unknown, void>(options => {
+          const line = `${JSON.stringify(options.message)} ${Cause.pretty(options.cause)}`
+          if (line.includes('no turn started on thread')) Effect.runForkWith(runtime)(Deferred.succeed(refused, line))
+        })
+        yield* session({ ...probe.options, plugins: [...probe.options.plugins, watching], script }, ({ kernel, chat }) =>
+          Effect.gen(function* () {
+            const sql = yield* Deferred.await(database)
+            const thread = yield* bound(kernel, chat)
+            yield* serving(kernel)
+            yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+            yield* kernel.invoke(agentRun, { threadId: thread, agent: 'prober', message: { parts: [{ _tag: 'Text', text: 'owner works' }] } })
+            yield* Deferred.await(working)
+            yield* say(chat, { id: 'm1', author: stranger, text: 'guest asks meanwhile' })
+            yield* settled(kernel, thread, 2)
+            yield* sql`ALTER TABLE chat_bindings RENAME TO chat_bindings_away`
+            yield* Deferred.succeed(posted, undefined)
+            assert.include(yield* Deferred.await(refused).pipe(Effect.timeout('8 seconds')), 'read the chat bindings')
+            assert.deepStrictEqual(yield* probe.callers, ['owner'], 'nothing ran for the guest')
+            assert.deepStrictEqual(
+              prompts.map(prompt => prompt.includes('guest asks meanwhile')),
+              [false, false],
+              'no turn read what the guest wrote',
+            )
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: thread, kind: 'agent.turn' }), 1)
+            assert.include((yield* messagesOf(kernel, thread)).map(textOf).join('\n'), 'guest asks meanwhile', 'it stays on the thread')
+          }),
+        ).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: true })))
       }),
     timeout,
   )
