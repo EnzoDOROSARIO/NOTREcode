@@ -26,7 +26,7 @@ import {
 } from 'effect'
 import { Socket } from 'effect/socket'
 import type { ContractDrift } from './contract-documents.ts'
-import { ContractCompiler, contractFingerprint, type LoadCode } from './contracts.ts'
+import { ContractCompiler, ContractFingerprint, type LoadCode } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
 import type { Departure, MakeReadLine, ReadLine } from './read-line.ts'
 import { Reconnect } from './reconnect.ts'
@@ -612,7 +612,7 @@ export const connect = Effect.fn('client connect')(function* (
     return Effect.flatMap(
       Effect.mapError(contractsReady, () => contractsMissing(connection, operation)),
       code =>
-        Effect.map(contractFingerprint(operation), local =>
+        Effect.map(ContractFingerprint.of(operation, connection.version), local =>
           local === remote ? undefined : new code.ContractDrift({ operation: operation.id, local, remote }),
         ),
     )

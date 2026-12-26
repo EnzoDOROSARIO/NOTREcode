@@ -13,8 +13,9 @@ import { Unauthenticated } from './errors.ts'
 import { encodeStopped, makeStreamHub, StreamConsumerLagged, streamKey, type StreamHubShape, type SharedElement } from './stream-hub.ts'
 import { HealthProof } from './health.ts'
 import { ensureExposed, type Exposure, reachableBy } from './exposure.ts'
-import { contractFingerprint } from './contracts.ts'
+import { ContractFingerprint, ContractManifestSchema } from './contracts.ts'
 import {
+  plainFingerprintVersion,
   type ClientFrame,
   ClientInfo,
   type ConnectionLimits,
@@ -111,6 +112,7 @@ const frameTooLarge = (options: { readonly operation: string; readonly bytes: nu
   })
 
 /** Who a joined call that did not decode was from, when it says so. */
+const readManifest = Schema.decodeUnknownOption(ContractManifestSchema)
 const decodeCallHead = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String, operation: Schema.String }))
 
 /**
@@ -505,7 +507,7 @@ const sameContracts = (held: ContractFingerprints | undefined, current: Contract
 }
 
 /** The contract fingerprints of every operation this participant may call: what the client compares its own against. */
-const exposedContracts = Effect.fn('exposed contracts')(function* (dispatch: Dispatch): Effect.fn.Return<ContractFingerprints> {
+const exposedContracts = Effect.fn('exposed contracts')(function* (dispatch: Dispatch, version: number): Effect.fn.Return<ContractFingerprints> {
   const exposure = dispatch.exposure
   const participant = dispatch.authenticated.participant
   const ceiling = dispatch.authenticated.ceiling
@@ -516,7 +518,7 @@ const exposedContracts = Effect.fn('exposed contracts')(function* (dispatch: Dis
       (typeof exposure === 'function' ? exposure(operation, participant) : exposure.includes(operation.id)),
   )
   const entries = yield* Effect.forEach(operations, operation =>
-    Effect.map(contractFingerprint(operation), fingerprint => [operation.id, fingerprint] as const),
+    Effect.map(ContractFingerprint.of(operation, version), fingerprint => [operation.id, fingerprint] as const),
   )
 
   return Object.fromEntries(entries)
@@ -700,7 +702,7 @@ const serveConnection = (options: {
     yield* Effect.annotateCurrentSpan('participant', authenticated.participant.id)
     yield* Effect.annotateCurrentSpan('protocol', version)
 
-    const contracts = flow ? exposedContracts(dispatch) : Effect.succeed(undefined)
+    const contracts = flow ? exposedContracts(dispatch, version) : Effect.succeed(undefined)
     const welcome = yield* options.kernel.generation
     const welcomeContracts = yield* contracts
     // Only a client that named its contracts' etag hears theirs: every other peer reads the Welcome it always did.
@@ -874,6 +876,13 @@ const serveConnection = (options: {
       const effect =
         frame._tag === 'Invoke'
           ? invoke(dispatch, requestOf(frame)).pipe(
+              Effect.flatMap(output => {
+                if (version >= plainFingerprintVersion || frame.operation !== 'operations.contracts') return Effect.succeed(output)
+                return Option.match(readManifest(output), {
+                  onNone: () => Effect.succeed(output),
+                  onSome: manifest => ContractFingerprint.inManifest(manifest, version),
+                })
+              }),
               Effect.catchCause(answered),
               Effect.matchEffect({
                 onSuccess: output =>
