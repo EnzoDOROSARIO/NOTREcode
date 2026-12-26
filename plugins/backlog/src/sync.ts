@@ -183,13 +183,14 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
         }),
       { discard: true },
     )
-    const missing = mine.filter(item => item.external !== null && !seen.has(item.external.key))
+    // A read cut short or narrowed by a label did not see everything, so what it lacks is unknown, not gone.
+    const missing = fetched.complete ? mine.filter(item => item.external !== null && !seen.has(item.external.key)) : []
     yield* Effect.forEach(
       missing,
       item =>
         backlog.serialized(
           Effect.flatMap(backlog.load(item.id), latest => {
-            const reason = `${latest.external?.key ?? '?'} is no longer on ${source.id} (deleted, transferred or filtered out)`
+            const reason = `${latest.external?.key ?? '?'} is no longer on ${source.id} (deleted or transferred)`
             report.flagged.push({ id: item.id, reason })
             return backlog.commit(
               { ...latest, attention: 'tracker', attentionNote: reason, external: latest.external === null ? null : { ...latest.external, state: 'missing' } },

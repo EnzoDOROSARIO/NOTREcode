@@ -51,9 +51,10 @@ on the next batch instead of blocking (decision 7).
 
 ## Found beside this plan
 
-- [ ] The backlog's Linear source reads one page of 250 issues and still calls the read complete, so a team with more
+- [x] The backlog's Linear source reads one page of 250 issues and still calls the read complete, so a team with more
       issues gets wrong "no longer on Linear" flags (`plugins/backlog/src/trackers/linear.ts`; read in the code, not
-      run). It waits because no Linear team is linked today; it starts before the first one is (ask `htg0mt0z`). ^n7pg25wk
+      run). It waits because no Linear team is linked today; it starts before the first one is (ask `htg0mt0z`). Built 2026-12-26: every page is read, up to
+      10,000 issues, and only a whole read counts an issue as gone (`plugins/backlog/test/linear-sync.test.ts`). ^n7pg25wk
 - [ ] The slice table still says "next" for B9, although `plugins/workstream-github` is on main. It waits for whoever
       takes the next slice: read what B9 left open, then correct the row. ^b9rwst4e
 

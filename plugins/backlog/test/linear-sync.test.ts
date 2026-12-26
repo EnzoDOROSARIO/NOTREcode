@@ -62,7 +62,7 @@ describe('linear sync', () => {
           assert.strictEqual(item?.external?.key, 'ENG-7')
           assert.deepStrictEqual(item?.tags, ['perf'])
           assert.strictEqual(linear.received[0]?.authorization, 'token-for-secret:LINEAR', 'the resolved token goes to the endpoint only')
-          assert.deepStrictEqual(linear.received[0]?.variables, { team: 'ENG' })
+          assert.deepStrictEqual(linear.received[0]?.variables, { team: 'ENG', after: null })
 
           yield* kernel.invoke(backlogMove, { id: item?.id ?? '', status: 'done' })
           const [second] = yield* kernel.invoke(backlogSync, {})
@@ -121,6 +121,65 @@ describe('linear sync', () => {
             1,
             'a second sync adds no second link',
           )
+        }),
+      )
+    }),
+  )
+
+  live('a team of several pages is imported whole, and only an issue that really left it is flagged as gone', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const issues = Array.from({ length: 5 }, (_, index) => ({ identifier: `ENG-${index + 1}`, title: `Issue ${index + 1}` }))
+      const linear = fakeLinear({ issues, pageSize: 2 })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          backlog: { sources: [source], http: linear.layer, resolveSecret: ref => Effect.succeed(Redacted.make(`token-for-${ref}`)) },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [first] = yield* kernel.invoke(backlogSync, {})
+          assert.isNull(first?.error ?? null)
+          assert.lengthOf(first?.imported ?? [], 5, 'every page is imported')
+          assert.deepStrictEqual(
+            linear.received.map(entry => entry.variables['after']),
+            [null, '2', '4'],
+          )
+          assert.deepStrictEqual((yield* kernel.invoke(backlogSync, {}))[0]?.flagged, [], 'nothing left the team')
+
+          linear.team.issues = issues.slice(0, 4)
+          const [third] = yield* kernel.invoke(backlogSync, {})
+          assert.deepStrictEqual(
+            third?.flagged.map(flag => flag.reason),
+            ['ENG-5 is no longer on lin (deleted or transferred)'],
+          )
+        }),
+      )
+    }),
+  )
+
+  live('a read narrowed by a label never calls an issue gone, because it cannot tell', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const linear = fakeLinear({ issues: [{ identifier: 'ENG-1', title: 'Shared', labels: ['shared'] }] })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          backlog: {
+            sources: [{ ...source, labels: ['shared'] }],
+            http: linear.layer,
+            resolveSecret: ref => Effect.succeed(Redacted.make(`token-for-${ref}`)),
+          },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.lengthOf((yield* kernel.invoke(backlogSync, {}))[0]?.imported ?? [], 1)
+          linear.team.issues = [{ identifier: 'ENG-1', title: 'Shared' }]
+          assert.deepStrictEqual((yield* kernel.invoke(backlogSync, {}))[0]?.flagged, [])
+          const [item] = (yield* kernel.invoke(backlogList, {})).items
+          assert.strictEqual(item?.external?.state, 'open')
         }),
       )
     }),

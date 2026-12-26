@@ -297,7 +297,9 @@ Breaking the review-mode finalize, the claim check or the "never mark done" rule
 ## Limits
 
 1. Board reads load every item (bounded by `limit`, max 1000): fine for a personal board, not for 100k items.
-2. GitHub sync reads at most 500 issues per source per pass and does not map labels back or sync assignees.
+2. GitHub and Linear sync read at most 10,000 issues per source per pass, and do not map labels back or sync assignees. A
+   read that hits that limit, or that `labels` narrows, never reports an issue as gone. Linear leaves archived issues out,
+   so an issue archived there reads as gone.
 3. `WORKFLOW.md` front matter (tracker, hooks, agent) is not read yet.
 4. A blocked parent does not block its children: readiness looks at an item's own blockers and children, not at its
    ancestors. Start the children first; the parent becomes ready once every child is closed.
