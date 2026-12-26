@@ -217,7 +217,7 @@ describe('purge from an archived row', () => {
           yield* invoke('threads.fork', { threadId: fork })
           yield* seeText(page, '#threads [data-thread]', 'Ask about the boxes (fork)')
           // The source leaves from behind the fork's tab: archived in front, its tab takes the caret along and shuts an open menu.
-          yield* Effect.promise(() => page.locator(`#threads [data-thread="${fork}"]`).click())
+          yield* Effect.promise(() => page.locator(`#threads [data-thread="${fork}"] button`).first().click())
           yield* seeText(page, '[data-wb-center] [data-wb-tab][aria-selected="true"]', 'Ask about the boxes')
           yield* invoke('threads.archive', { thread: source })
           yield* gone(page, 'Plan the move')
@@ -236,7 +236,7 @@ describe('purge from an archived row', () => {
           yield* gone(page, 'Plan the move')
           yield* filterTo(page, 'all')
           yield* seeText(page, '#threads [data-thread]', 'Ask about the boxes (fork)')
-          yield* Effect.promise(() => page.locator(`#threads [data-thread="${fork}"]`).click())
+          yield* Effect.promise(() => page.locator(`#threads [data-thread="${fork}"] button`).first().click())
           yield* seeText(page, '#messages', 'The first answer.')
 
           // Its own fork goes with it this time, on the phone.
@@ -256,6 +256,34 @@ describe('purge from an archived row', () => {
           yield* seeText(small, '#toast', 'and 1 fork for good')
           yield* filterTo(small, 'all')
           yield* Effect.promise(() => rowOf(small, 'Ask about the boxes').waitFor({ state: 'detached', timeout: 5_000 }))
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      liveTimeout,
+    )
+
+    it.effect(
+      'says what the forks would lose while the agent loop is off',
+      () =>
+        Effect.gen(function* () {
+          const { paths, invoke, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['The first answer.'] }]))
+          const page = yield* open(desktop)
+          yield* ready(page)
+          yield* thread(page, 'Plan the move', 'The first answer.')
+          const source = yield* Effect.promise(() => rowOf(page, 'Plan the move').getAttribute('data-thread'))
+          yield* invoke('threads.fork', { threadId: source })
+          yield* seeText(page, '#threads [data-thread]', 'Plan the move (fork)')
+          yield* invoke('threads.archive', { thread: source })
+          yield* invoke('plugins.disable', { id: 'agent-loop', withDependents: true })
+          yield* filterTo(page, 'archived')
+          yield* seeText(page, '#threads [data-thread]', 'Plan the move')
+
+          yield* openMenuOf(page, 'Plan the move')
+          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
+          yield* seeVisible(page, '#page-dialog')
+          const asked = yield* Effect.promise(() => page.locator('#page-dialog').innerText())
+          assert.match(asked, /Not copied to the forks that stay: the texts of files the messages mention/u)
+          assert.match(asked, /notre plugins enable agent-loop/u, 'it says how to keep them')
+          yield* paths.shoot(page, 'g2-thread-purge-desktop-06-warning.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
       liveTimeout,
