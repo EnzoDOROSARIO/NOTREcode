@@ -12,6 +12,9 @@ The owner (2026-12-24): "excellent. then do it in blood. and see if other parts 
 its numbers and its limits: [plugins/agent-runtimes/native](../../plugins/agent-runtimes/native/README.md). Today's keeper
 stays the default until a week of use without trouble.
 
+`REJECTED` (owner, 2026-12-26: "Drop the Rust version."): a second version in Rust. It was a proof with the same answers,
+memory and speed, and never landed. Nothing here waits for it: every open item below is about the Blood one, which stays.
+
 - [x] The keeper in Blood, behind `agent-runtimes.keeperProgram`, with the built-in one as fallback ^nk4bdprt
 - [x] First run of this version on a Mac: one, on m1, under the conditions below ^nkmacrvn
 - [ ] Use it for a week on one installation, then decide the default: on the owner's Mac since 2026-12-25 22:55, so not before 2027-01-01 22:55 ^nkweek7d
