@@ -251,8 +251,24 @@
           "kind": "system",
           "file": "plugins/delegation/test/background-jobs.system.test.ts",
           "test": "Stop on one running command ends it and leaves the other running"
+        },
+        { "kind": "cli", "recording": "plugins/delegation/artifacts/generated/delegation.threadBackgroundJobs.txt" },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/scenes.test.ts",
+          "test": "the populated scene is one card that says how many run, with a Stop on the running command alone"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["delegation-background-commands", "delegation-background-commands-phone"],
+          "screenshots": [
+            "plugins/delegation/artifacts/background-jobs/desktop-02-running.webp",
+            "plugins/delegation/artifacts/background-jobs/phone-02-running.webp"
+          ],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "subagent-call-rows",

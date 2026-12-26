@@ -1155,6 +1155,16 @@
         ]
       }
     },
+    "delegation/background-commands": {
+      "cli": {
+        "files": [
+          "plugins/delegation/artifacts/generated/delegation.threadBackgroundJobs.txt"
+        ],
+        "from": [
+          "op:delegation.threadBackgroundJobs"
+        ]
+      }
+    },
     "delegation/fan-out": {
       "cli": {
         "files": [

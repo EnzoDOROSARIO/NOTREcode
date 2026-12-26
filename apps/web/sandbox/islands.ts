@@ -4,6 +4,7 @@ import { Context, Effect, Layer, Schema, type Scope } from 'effect'
 import { IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { lendComposer } from '../src/web/views/composer-loan.ts'
+import type { CardFolds } from '../src/web/views/context-card-folds.ts'
 
 /**
  * The viewer's one hand-written map: each scene-viewed plugin to the island its `plugins/<id>/ui/scenes.ts` declares
@@ -125,7 +126,7 @@ const panelBox = (element: Element, height: string): HTMLElement => {
 }
 
 /** A `ContextCard` has no component of its own: the shell's context column draws it from `ui.contextCards`, as it draws every card. */
-const drawContextColumn = ({ element, client, state }: SceneDraw) =>
+const drawContextColumn = ({ element, client, state }: SceneDraw, folds: CardFolds = {}) =>
   Effect.gen(function* () {
     const module = yield* loading(() => import('../src/web/views/context-column-component.ts'))
     const phone = state === 'phone'
@@ -138,7 +139,7 @@ const drawContextColumn = ({ element, client, state }: SceneDraw) =>
         threadId: sceneThread,
         since: null,
         open: true,
-        folds: {},
+        folds,
         width: phone ? 390 : ContextColumnBounds.initial,
         phone,
         answering: false,
@@ -575,7 +576,9 @@ const drawn = {
       }),
   },
   // The Goal card is a `ContextCard`: the shell's context column draws it.
-  goals: { draw: drawContextColumn },
+  goals: { draw: (draw: SceneDraw) => drawContextColumn(draw) },
+  // The Background commands card too, unfolded as after a press on its heading: its rows and their Stop are what it shows.
+  delegation: { draw: (draw: SceneDraw) => drawContextColumn(draw, { 'delegation.background-jobs': { open: true, attention: null } }) },
   processes: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

@@ -843,6 +843,7 @@
                 "threadId": "t-1",
                 "state": "pending",
                 "by": "t-1",
+                "why": "setting",
                 "writers": [
                   {
                     "runId": "r-2",
@@ -8875,7 +8876,12 @@
                 "session": {
                   "_tag": "Asking",
                   "id": 1,
-                  "question": "May the agent of “Order the spare parts” use your Chrome, signed in as you, on https://shop.example? It starts with https://shop.example/cart"
+                  "question": "Let the agent use your Chrome on shop.example?",
+                  "warning": "",
+                  "detail": "For “Order the spare parts”, signed in as you, starting at https://shop.example/cart",
+                  "scope": "Yes covers shop.example in this thread until you stop it. You are asked again before it presses any button.",
+                  "yes": "Yes, allow",
+                  "begins": true
                 }
               }
             }
@@ -8896,7 +8902,12 @@
                 "session": {
                   "_tag": "Asking",
                   "id": 2,
-                  "question": "Click “button \"Place order\"” on “Your cart” (https://shop.example/cart)?"
+                  "question": "Press the button “Place order” on shop.example?",
+                  "warning": "It looks like it pays or sends something in your name.",
+                  "detail": "",
+                  "scope": "Yes covers this one press only.",
+                  "yes": "Yes, press once",
+                  "begins": false
                 }
               }
             }
@@ -8915,7 +8926,8 @@
               "ok": true,
               "output": {
                 "session": {
-                  "_tag": "Acting"
+                  "_tag": "Acting",
+                  "site": "shop.example"
                 }
               }
             }
@@ -8955,7 +8967,7 @@
               "output": {
                 "session": {
                   "_tag": "Ended",
-                  "reason": "you pressed Stop it now"
+                  "reason": "you stopped it"
                 }
               }
             }
@@ -10961,6 +10973,219 @@
                 "expiresAt": 1766000300000,
                 "participant": "owner"
               }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "delegation",
+    "file": "plugins/delegation/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "delegation-background-commands-empty",
+        "label": "A thread that left nothing running: the column draws no Background commands card",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "delegation-background-commands-loading",
+        "label": "Reading the thread’s cards",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "delegation-background-commands-error",
+        "label": "Reading the thread’s cards failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": false,
+              "error": "UiFailure: reading the thread’s cards failed"
+            }
+          }
+        ]
+      },
+      {
+        "id": "delegation-background-commands",
+        "label": "One command runs with its live time and a Stop, one was stopped and one ended by itself",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "delegation.background-jobs",
+                  "plugin": "delegation",
+                  "title": "Background commands",
+                  "icon": "terminal",
+                  "needs": null,
+                  "summary": "1 of 3 running",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [],
+                  "rows": [
+                    {
+                      "label": "Start the web app",
+                      "detail": "pnpm run dev --port 0",
+                      "value": null,
+                      "state": "running",
+                      "since": 1796489760000,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": [],
+                      "actions": [
+                        {
+                          "id": "stop",
+                          "title": "Stop",
+                          "icon": null,
+                          "command": "page.delegation.stopbackgroundcommand",
+                          "input": {
+                            "threadId": "t1",
+                            "id": "call-dev"
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Stopping…"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Watch the unit tests",
+                      "detail": "pnpm exec vitest --watch",
+                      "value": "stopped · 6m",
+                      "state": "stopped",
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    },
+                    {
+                      "label": "Build the docs",
+                      "detail": "pnpm run docs:build",
+                      "value": "exit 0 · 2m",
+                      "state": "passed",
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    }
+                  ],
+                  "actions": [],
+                  "island": null,
+                  "strip": "always"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "delegation-background-commands-phone",
+        "label": "The same Background commands card at 390 px",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "delegation.background-jobs",
+                  "plugin": "delegation",
+                  "title": "Background commands",
+                  "icon": "terminal",
+                  "needs": null,
+                  "summary": "1 of 3 running",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [],
+                  "rows": [
+                    {
+                      "label": "Start the web app",
+                      "detail": "pnpm run dev --port 0",
+                      "value": null,
+                      "state": "running",
+                      "since": 1796489760000,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": [],
+                      "actions": [
+                        {
+                          "id": "stop",
+                          "title": "Stop",
+                          "icon": null,
+                          "command": "page.delegation.stopbackgroundcommand",
+                          "input": {
+                            "threadId": "t1",
+                            "id": "call-dev"
+                          },
+                          "primary": false,
+                          "places": true,
+                          "quiet": false,
+                          "busy": "Stopping…"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Watch the unit tests",
+                      "detail": "pnpm exec vitest --watch",
+                      "value": "stopped · 6m",
+                      "state": "stopped",
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    },
+                    {
+                      "label": "Build the docs",
+                      "detail": "pnpm run docs:build",
+                      "value": "exit 0 · 2m",
+                      "state": "passed",
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    }
+                  ],
+                  "actions": [],
+                  "island": null,
+                  "strip": "always"
+                }
+              ]
             }
           }
         ]
@@ -33890,6 +34115,7 @@
                   "done": 0
                 },
                 "activeSubagents": [],
+                "runningThreads": [],
                 "subagents": []
               }
             }
@@ -33929,7 +34155,7 @@
       },
       {
         "id": "threads-populated",
-        "label": "A thread that asks, one at work and an unread answer",
+        "label": "A thread that asks, one running and an unread answer",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -34186,6 +34412,7 @@
                   "done": 0
                 },
                 "activeSubagents": [],
+                "runningThreads": [],
                 "subagents": []
               }
             }
@@ -34481,6 +34708,7 @@
                   "done": 0
                 },
                 "activeSubagents": [],
+                "runningThreads": [],
                 "subagents": []
               }
             }
@@ -62698,7 +62926,7 @@
             "operation": "vcs.pullRequest.list",
             "reply": {
               "ok": false,
-              "error": "The GitHub CLI is not signed in. Run `gh auth login`, then press Retry."
+              "error": "GitHub did not answer: check the network, then press Retry."
             }
           }
         ]

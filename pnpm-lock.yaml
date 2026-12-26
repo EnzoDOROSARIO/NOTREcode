@@ -5407,6 +5407,9 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -5446,6 +5449,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
@@ -5458,6 +5464,9 @@ importers:
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../triggers
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../../packages/ui-scenes
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../../workspace
