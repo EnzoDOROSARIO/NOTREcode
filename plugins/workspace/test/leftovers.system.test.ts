@@ -122,19 +122,21 @@ const heldTurn = definePlugin({
 /** What agents leave under `.tmp`, one file of each kind a person may still want: no commit carries any of them. */
 const evidence = ['after.png', 'page.html', 'report.md', 'fix.patch', 'numbers.json']
 
-/** An archived thread with a workspace whose last message and archive happened that many days ago: exported, purged and adopted back with those dates. */
+/** An archived thread with a workspace whose last message and archive happened that many days ago: exported, purged and adopted back with those dates. A `silent` one has no message: it was created then. */
 const agedWorkspace = <E = never, R = never>(
   kernel: KernelShape,
   project: string,
-  input: { readonly title: string; readonly messageDaysAgo: number; readonly archivedDaysAgo: number },
+  input: { readonly title: string; readonly messageDaysAgo: number; readonly archivedDaysAgo: number; readonly base?: string; readonly silent?: boolean },
   prepare: (folder: string, thread: string) => Effect.Effect<unknown, E, R> = () => Effect.void,
 ) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: input.title, project })
-    const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project }).pipe(withInvocation(asThread(thread.id)))
+    const workspace = yield* kernel
+      .invoke(workspacesCreate, { thread: thread.id, project, ...(input.base === undefined ? {} : { base: input.base }) })
+      .pipe(withInvocation(asThread(thread.id)))
     // While the thread is still open, so no sweep can meet the archived copy without what this adds.
     yield* prepare(workspace.path, thread.id)
-    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'done' }] })
+    if (input.silent !== true) yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'done' }] })
     yield* kernel.invoke(threadsArchive, { thread: thread.id })
     const document = yield* kernel.invoke(threadsExport, { threadId: thread.id })
     yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true })
@@ -364,6 +366,38 @@ describe.concurrent('leftovers kind workspace', () => {
         while (!removed.includes(clean)) removed.push(...(yield* Schema.decodeUnknownEffect(Swept)(yield* Queue.take(sweeps))).removed)
         assert.isTrue(yield* fs.exists(`${noted}/.tmp/report.md`), 'the sweep deleted notes no commit carries')
         assert.deepStrictEqual(removed, [clean])
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'the unattended sweep takes the empty copy of a thread nobody wrote in once its creation is past the grace period, and keeps a younger one',
+    () =>
+      Effect.gen(function* () {
+        const repo = yield* initRepo
+        const { root } = repo
+        const fs = yield* FileSystem.FileSystem
+        yield* publishOrigin(repo)
+        const sweeps = yield* Queue.unbounded<unknown>()
+        const collector = Logger.make(entry => {
+          const message = Array.isArray(entry.message) ? entry.message : [entry.message]
+          if (message[0] === 'leftovers: auto-reap swept') Queue.offerUnsafe(sweeps, message[1])
+        })
+        const kernel = yield* kernelWith({ sweepMinutes: 0.005 }).pipe(Effect.provide(Logger.layer([collector], { mergeWithExisting: true })))
+        const silent = { base: 'main@origin', silent: true, archivedDaysAgo: 2 }
+
+        let young = ''
+        yield* agedWorkspace(kernel, root, { ...silent, title: 'created 3 days ago', messageDaysAgo: 3 }, folder => {
+          young = folder
+          return Effect.void
+        })
+        const old = yield* agedWorkspace(kernel, root, { ...silent, title: 'created 9 days ago', messageDaysAgo: 9 })
+
+        // The young one was there first, so the sweep that takes the old one has met it too.
+        const removed: Array<string> = []
+        while (!removed.includes(old)) removed.push(...(yield* Schema.decodeUnknownEffect(Swept)(yield* Queue.take(sweeps))).removed)
+        assert.deepStrictEqual(removed, [old])
+        assert.isTrue(yield* fs.exists(young))
       }).pipe(Effect.provide(services)),
     30_000,
   )
