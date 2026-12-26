@@ -5,11 +5,11 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
-import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { Effect, Schema, Stream } from 'effect'
 import { type BoardRow, workstreamAsksClose, workstreamBoard } from '../contracts.ts'
 
@@ -101,15 +101,17 @@ export class LoadThreadWork extends Command.Service<LoadThreadWork>()('thread-wo
 /**
  * A tool call that ended (a link, a capture, a commit) or a turn that finished: one read for every five seconds of them.
  * A read runs jj on the server, so a busy thread must not ask for one per call; the first event of a group starts its
- * five seconds, so a thread that never pauses is still read.
+ * five seconds, so a thread that never pauses is still read. It follows the thread's events as its page does, on one
+ * request: asked in its own way, the server sent each event of a turn twice.
  */
 export const threadWorkChanges = (threadId: string) =>
   changeEvents({
     watch: [
-      watchOf(agentEvents, {
-        input: { threadId },
-        about: delivery => isAgentProgress(delivery) && (delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished'),
-      }),
+      client =>
+        Stream.unwrap(Effect.map(threadStarts.reading(threadId), options => client.stream(agentEvents, { threadId }, options))).pipe(
+          Stream.filter(isAgentProgress),
+          Stream.filter(delivery => delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished'),
+        ),
     ],
   }).pipe(
     Stream.groupedWithin(Number.MAX_SAFE_INTEGER, '5 seconds'),

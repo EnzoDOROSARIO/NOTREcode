@@ -2,6 +2,7 @@
 import { Component } from '@effect/ui'
 import { BrowserHost } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
+import { messagesWatch } from '@notrecode/threads/contracts'
 import { IslandParams } from '@notrecode/web-plugin'
 import { PageTime } from '@notrecode/kernel-test/page-time'
 import { Connection, KernelClient } from '@notrecode/web-plugin/client'
@@ -148,7 +149,8 @@ describe('a server that answers no read of the subagents for a while', () => {
         },
         { discard: true },
       ).pipe(PageTime.mounted)
-      yield* PageTime.pass(1_000)
+      // The watch of this server says no word, so the panel's list waits 2 s for one before it reads.
+      yield* PageTime.pass(3_000)
       const rows = () => [...element.querySelectorAll('[data-turn-subagents]')].map(list => list.getAttribute('data-turn-subagents'))
       const lines = () => [...element.querySelectorAll('[data-stale-line], [role="alert"]')].map(line => line.textContent)
       assert.deepStrictEqual([rows(), lines()], [['1', '1', '1', '1', '1'], []])
@@ -188,7 +190,16 @@ describe('the subagents above the composer', () => {
             return Effect.never
           }),
         invokeById: () => Effect.never,
-        stream: () => Stream.never,
+        // The thread's messages open with where they stand, a moment after the list asks: that word is no change to read again for.
+        stream: operation =>
+          operation.id === messagesWatch.id
+            ? Stream.fromEffect(
+                Schema.decodeUnknownEffect(operation.output)({ _tag: 'Snapshot', thread: 'woken', messages: [], cursor: 0 }).pipe(
+                  Effect.orDie,
+                  Effect.delay('50 millis'),
+                ),
+              ).pipe(Stream.concat(Stream.never))
+            : Stream.never,
       })
       const element = yield* Effect.acquireRelease(
         Effect.sync(() => document.body.appendChild(document.createElement('div'))),

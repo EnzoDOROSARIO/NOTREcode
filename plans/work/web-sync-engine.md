@@ -489,3 +489,18 @@ is removed before the lead has seen the result. The numbers are judgements of th
   NOTREcode, so a late first day there may be a restart. The steps for phones come from the Apple, WebKit and Chrome
   guides and were not tried on a real phone.
 - [ ] Followed reads: run the second-device and replay cases above; keep when they prevent an old view or save 20 % of the reads, else remove (ask n31anv3z) ^w5tfresh
+
+## What the page still asks twice (2026-12-26, ask 3d8knvx3)
+
+Counted with `verification/bench/web-traffic/compare.ts repeats` on a scratch server; the numbers and what was repaired are in
+[its README](../../verification/bench/web-traffic/README.md#what-a-page-asks-or-hears-twice). Still open, largest first:
+
+- [ ] A page opened again hears about 74 kB it already had (`threads.facts` 21 kB, `threads.list` 18 kB, `config.get` 10.7 kB, `onboarding.status` 9 kB, `threads.watch` 8 kB) and a dropped connection 16.5 kB: let more reads answer "not modified" from the copy the device keeps, as the page catalogs do. `config.get` stays out, its answer may hold a secret ^n7rwarm2
+- [ ] `agents.list` is asked as `{}` and as `{ includeModels: true }`, so the 30.6 kB list comes down twice: one input for the page, or the models alone in the second answer ^n7ragnt3
+- [ ] Status items that show the whole installation are built again for every thread opened: `participants.resolve` and its watch, `watchtower.diff` and its watch, `runs.statusLines` with `runs.watchLifecycle`, `processes.watch`, about 7 calls per switch. Keep them mounted, or let the reads outlive them ^n7rstat4
+- [ ] Opening a thread sends about 45 small reads, and more than half of what comes down is the envelopes around them. Joined updates (`net/line-2`) shorten the envelopes; measure again once they are on main, then decide whether one call for the thread's small reads is still worth it ^n7rjn5pd
+- [ ] While a thread is open the page reads its context cards and its bands again every 30 seconds, and all 20 answers in five minutes were the same: 12.7 of 53 kB that came down with one agent at work (measured). The timers are `every30s` in `apps/web/src/web/views/context-column-component.ts` and `plugins/threads/src/ui/thread-line.ts`, for changes nobody announces. Let the answer be "not modified", or announce those changes and drop the timers ^n7rtck9d
+- [ ] During one turn the page reads the same thing again and gets the same answer: `agent.queue.list` 3 to 4 times, `threads.facts` 3 to 4 times, `ui.contextCards` twice (2.4 kB), `config.get` (1.5 kB). Name in each write's `invalidates` only what it changes ^n7rtrn6d
+- [ ] Some views send a read through `invokeById` without `readOnly: true`; the client takes it for a write and asks its other answers again. Seen in the code, cost not measured: the `src/ui` of agent-browser, bubblify, backlog, compositions, drafts (`cursor-overlay.ts`), drop, invites, launcher, inspect (`page-slots.ts`), config (`profiles.ts`, `history.ts`) and threads (`mention-*.ts`). Better than fixing each: the client knows from the operation list which ids only read ^n7rread7
+- [ ] `workspaces.status`, `.base` and `.changes` are refused for a thread without a workspace, 3 refusals and about 1.1 kB per switch: one of them could answer "none" and the other two not be asked. Which error it is was not checked ^n7rwksp8
+- [ ] A cold start asks `installation.updates`, `inbox.counts` and `projects.list` twice, about 1 kB together ^n7rcd9st

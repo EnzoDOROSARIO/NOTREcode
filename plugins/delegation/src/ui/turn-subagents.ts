@@ -390,6 +390,8 @@ const liveRows = Stream.unwrap(
       changes: docked ? Stream.mergeAll([thread, woken, whileRunning(polls)], { concurrency: 'unbounded' }) : whileRunning(Stream.merge(thread, polls)),
       read,
       trouble: yield* ThreadSubagentsSource.trouble(threadId),
+      // The thread's messages open with where they stand: the row reads after that word, not before it and again for it.
+      opensWithWord: docked,
     })
 
     // A footer with nothing running is done: a tab that comes back reads no finished turn again.
