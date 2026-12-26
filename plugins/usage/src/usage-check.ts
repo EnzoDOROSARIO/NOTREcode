@@ -83,6 +83,7 @@ const isThreadNotFound = Schema.is(Schema.Struct({ _tag: Schema.Literal('Operati
 /** A session's running total as a turn posted it. */
 interface Marker {
   readonly at: number
+  /** What the message is posted under: `isOfRun` finds the run in it. */
   readonly run: string
   readonly session: string
   readonly total: Amounts
@@ -216,6 +217,9 @@ const callsOf = Effect.fnUntraced(function* (thread: string, period: Period, qui
   return calls
 })
 
+/** A turn posts its messages under its run's id, or that id, a colon and their place in the CLI's output. */
+const isOfRun = (marker: Marker, run: string) => marker.run === run || marker.run.startsWith(`${run}:`)
+
 /** The marker posted for each call: the last one before it, of its own run, that no earlier call took. */
 const markerOfCalls = (calls: ReadonlyArray<CallRow>, markers: ReadonlyArray<Marker>) => {
   const found = new Map<CallRow, Marker>()
@@ -226,7 +230,7 @@ const markerOfCalls = (calls: ReadonlyArray<CallRow>, markers: ReadonlyArray<Mar
     for (let index = upTo - 1; index >= 0; index -= 1) {
       const marker = markers[index]
       if (marker === undefined || marker.at < call.at - markerWithinMs) break
-      if (taken.has(marker) || (call.run !== null && call.run !== marker.run)) continue
+      if (taken.has(marker) || (call.run !== null && !isOfRun(marker, call.run))) continue
       found.set(call, marker)
       taken.add(marker)
       break

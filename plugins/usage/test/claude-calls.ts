@@ -53,6 +53,7 @@ export const installationWith = Effect.fnUntraced(function* (plugins: ReadonlyAr
   const sql = yield* SqlClient.SqlClient
   const thread = (yield* kernel.invoke(threadsCreate, { title: 'Made up' }).pipe(withInvocation(human('local')))).id
   let seq = 0
+  // A turn posts its messages under its run's id and their place in the CLI's output; its call has the run's id alone.
   const marker = (options: { readonly at: number; readonly run: string; readonly total: Amounts; readonly session?: string; readonly prompt?: number }) => {
     seq += 1
     const lastCall = options.prompt === undefined ? {} : { lastCall: { tokens: options.prompt, lifetimeMs: 1, at: null, account: null, model: null } }
@@ -60,7 +61,7 @@ export const installationWith = Effect.fnUntraced(function* (plugins: ReadonlyAr
 
     return sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
       VALUES (${`m-${seq}`}, ${thread}, ${seq}, ${JSON.stringify([{ _tag: 'Extension', kind: sessionSpentKind, data }])},
-        '{"id":"claude-code","kind":"agent","installation":null}', NULL, NULL, ${options.run}, ${options.at})`
+        '{"id":"claude-code","kind":"agent","installation":null}', NULL, NULL, ${`${options.run}:${seq}.0/1`}, ${options.at})`
   }
   const call = (options: {
     readonly at: number
