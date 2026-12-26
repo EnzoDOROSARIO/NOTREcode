@@ -395,6 +395,10 @@ export const MediaInput = Schema.Struct({
     description: 'How many items one page holds. Default 500.',
   }),
   cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `next` of the previous page; omit for the newest page.' }),
+  partial: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Answer after about a second with what is found so far, when messages are still to be read: `readSoFar` is then set, and the same call reads on. Default: one thread is read to its end first.',
+  }),
 })
 export type MediaInput = typeof MediaInput.Type
 
@@ -411,6 +415,10 @@ export const artifactsMedia = defineOperation({
     next: Schema.NullOr(Schema.String),
     /** How many threads were read: every thread the caller may read, up to the bound, or the one asked for. */
     threads: Schema.Int,
+    readSoFar: Schema.optionalKey(Schema.Int).annotate({
+      description:
+        'Set while messages are still to be read, so items may be missing: how many were read so far. The same call reads on. Absent once all are read.',
+    }),
   }),
   error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadsInvalidCursor, ArtifactStorageFailure]),
 })

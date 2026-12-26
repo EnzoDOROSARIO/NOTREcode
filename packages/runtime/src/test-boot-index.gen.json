@@ -2409,7 +2409,7 @@
     "threads.model": ["members","policies","relay","tracing"],
     "threads.mute": ["mcp","policies","self-improve","tracing"],
     "threads.placementFacts": ["agent-loop","delegation","policies","tracing","triggers"],
-    "threads.purge": ["agent-browser","mcp","members","policies","relay","self-improve","sessions","side-chat","tracing"],
+    "threads.purge": ["agent-browser","artifacts","mcp","members","policies","relay","self-improve","sessions","side-chat","tracing"],
     "threads.purgeable": ["policies","tracing"],
     "threads.rename": ["federation","mcp","members","policies","relay","self-improve","sessions","tracing"],
     "threads.replay": ["members","policies","relay","tracing"],

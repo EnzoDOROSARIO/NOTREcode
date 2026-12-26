@@ -1,19 +1,18 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
-import { invoke } from '@notrecode/kernel/kernel-service'
+import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { raiseNotice } from '@notrecode/kernel/notices'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsFork, runsPrune, runsStorage } from '@notrecode/runs/contracts'
-import { type Message, messagesList, type Thread, threadsGet, threadsList } from '@notrecode/threads/contracts'
+import { messagesList, type Thread, threadsGet, threadsList, threadsPurge } from '@notrecode/threads/contracts'
 import { migrate } from '@notrecode/storage'
 import { allowListOf, checkUrl } from '@notrecode/web-tools/address-guard'
 import { guardedLookup, type NodeLookup } from '@notrecode/web-tools/pinned-lookup'
-import { MessagePages } from '@notrecode/threads/message-pages'
-import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Result, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Result, Schema } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
 import { FetchHttpClient, HttpClient } from 'effect/http'
@@ -62,14 +61,14 @@ import { imageSizeOf } from './image-size.ts'
 import { makeThumbnails, previewCopy, thumbnailCopy } from './thumbnails.ts'
 import { storeLossNotice } from './store-loss.ts'
 import { Pictures } from '@notrecode/leftovers/pictures'
-import { type MediaDraft, MediaIndex, type MediaMessage } from './media.ts'
+import { type MediaDraft, MediaIndex } from './media.ts'
+import { makeMediaReads } from './media-reads.ts'
 import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource, makeUploads } from './local-source.ts'
 import { maxResolvedBytes, modelsAttachments } from './model-attachments.ts'
 import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
 import { Reveal } from '@notrecode/host/reveal'
 import { FsFailure, fsGlob, fsList, fsReadImage } from '@notrecode/tools-core/contracts'
-import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { type Loaded, loadSource } from './sources.ts'
@@ -294,7 +293,7 @@ const exposures = exposeTools({
           { label: 'THREAD', value: '{threadTitle}' },
         ],
         empty: 'no pictures or files in these threads yet; next: attach one with notre chat --attach <file>',
-        after: [{ status: '[[more with --cursor {next}]]' }],
+        after: [{ status: '[[more with --cursor {next}]]' }, { status: '[[{readSoFar} messages read so far; run it again to read on]]' }],
       },
     },
     {
@@ -363,6 +362,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'artifacts', migrations: catalogMigrations })
       const entries = makeCatalog(sql)
+      const mediaReads = yield* makeMediaReads(sql)
       const root = options.root
       const kind = config.store ?? (root === undefined ? 'sqlite' : 'filesystem')
       if (kind === 'sqlite') yield* migrate({ plugin: 'artifacts-blobs', migrations: blobMigrations })
@@ -515,6 +515,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           yield* store.remove(artifact.id).pipe(Effect.mapError(blobFailure))
           freedBytes += artifact.size
         }
+
+        yield* mediaReads.dropUnused
 
         return { removed: expired.length, freedBytes }
       }).pipe(Effect.withSpan('artifacts prune'))
@@ -704,57 +706,28 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           return size
         })
 
+      const startedAt = yield* Clock.currentTimeMillis
+
       /**
-       * Per thread and reader (whose redaction the pages carry): the media messages read so far, the newest message read
-       * and the turn count. Messages are append-only (a purge or a mirror replaces the whole thread), so a read fetches
-       * the rows after the newest one known, plus that one to tell a replaced thread, which reads from the start again.
-       * Seen live: the Media panel's refresh walked the oldest 10k messages of a 31k-message thread every 15 s.
+       * What a thread's messages hold, as the caller may read them, going on from where they were read to before. What was
+       * kept is only used while it would be found the same way: by this finder, in the thread made then, past the same
+       * plugins on `messages.list`. An agent's pages are redacted by settings no name shows, so what is kept for one lasts
+       * until the server restarts.
        */
-      const indexes = new Map<string, ThreadMediaIndex>()
-      const emptyIndex: ThreadMediaIndex = { newest: undefined, turn: 0, messages: [] }
-
-      const mediaMessagesOf = (thread: string, complete = false) =>
+      const mediaFoundIn = (thread: Thread, until?: { readonly at?: number; readonly messages?: number }) =>
         Effect.gen(function* () {
-          const key = `${thread}\u0000${JSON.stringify((yield* CurrentInvocation).participant)}`
-          const held = indexes.get(key) ?? emptyIndex
-          const scan = (base: ThreadMediaIndex) => {
-            const pages = MessagePages.each(input => invoke(messagesList, input), {
-              query: { thread },
-              after: base.newest === undefined ? undefined : base.newest.seq - 1,
-              why: 'A pasted picture can occur on any page of the selected thread',
-            })
-            const messages = [...base.messages]
-            let turn = base.turn
-            let newest = base.newest
-            let anchor = base.newest
-            return (complete ? pages : Stream.take(pages, mediaPagesPerThread)).pipe(
-              Stream.runForEach(page =>
-                Effect.sync(() => {
-                  const fresh = anchor === undefined ? page.messages : page.messages.slice(1)
-                  if (anchor !== undefined && page.messages[0]?.id !== anchor.id) return
-                  anchor = undefined
-                  const added = MediaIndex.mediaMessages({ messages: fresh, turn })
-                  messages.push(...added.kept)
-                  turn = added.turn
-                  const last = fresh.at(-1)
-                  if (last !== undefined) newest = { id: last.id, seq: last.seq }
-                }),
-              ),
-              Effect.map(() => (anchor === undefined ? { newest, turn, messages } : undefined)),
-              Effect.tapError(() => Effect.sync(() => indexes.delete(key))),
-            )
-          }
-          const index = (yield* scan(held)) ?? (yield* scan(emptyIndex)) ?? emptyIndex
-          // A read that ran beside this one already moved the index on: keep its, so no message is added twice.
-          if ((indexes.get(key) ?? emptyIndex) !== held) return index.messages
-          indexes.delete(key)
-          indexes.set(key, index)
-          for (const oldest of indexes.keys()) {
-            if (indexes.size <= indexedThreads) break
-            indexes.delete(oldest)
-          }
+          const kernel = yield* Kernel
+          const { participant } = yield* CurrentInvocation
+          const plan = yield* Effect.option(kernel.explain(messagesList, undefined, { thread: thread.id }))
+          const passed = Option.match(plan, { onNone: () => [], onSome: ({ impl, steps }) => [impl.winner, ...steps.map(step => step.contribution)] })
 
-          return index.messages
+          return yield* mediaReads.read({
+            thread,
+            reader: JSON.stringify(participant),
+            mark: JSON.stringify([MediaIndex.finderVersion, thread.createdAt, participant.kind === 'human' ? 0 : startedAt, ...passed]),
+            page: input => invoke(messagesList, input),
+            until,
+          })
         })
 
       /**
@@ -762,11 +735,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
        * glob is expanded in that thread's workspace (`fs.glob`, so .gitignore and the resolver apply) and dropped when
        * nothing can expand it. A message's `*.png` never becomes a card titled `*.png`.
        */
-      const expansionsOf = (thread: string, messages: ReadonlyArray<Message>) =>
+      const expansionsOf = (thread: string, patterns: ReadonlyArray<string>) =>
         Effect.gen(function* () {
-          const patterns = [
-            ...new Set(messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? InlineRefs.imagePatternsOf(part.text) : [])))),
-          ]
           if (patterns.length === 0) return new Map<string, ReadonlyArray<string>>()
           const invocation = yield* CurrentInvocation
           const inThread = { ...invocation, scope: { ...invocation.scope, thread } }
@@ -785,16 +755,16 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           return new Map(matched)
         })
 
-      /** A thread's items, with the patterns its messages name expanded against that thread's workspace. */
-      const draftsOf = (thread: Thread, complete = false) =>
+      /**
+       * A thread's items, with the patterns its messages name expanded against that thread's workspace: once its messages
+       * are all read, so a first reading does not search the workspace again at every step.
+       */
+      const draftsOf = (thread: Thread, until?: { readonly at?: number; readonly messages?: number }) =>
         Effect.gen(function* () {
-          const messages = yield* mediaMessagesOf(thread.id, complete)
-          const expand = yield* expansionsOf(
-            thread.id,
-            messages.map(entry => entry.message),
-          )
+          const { found, messages, ended } = yield* mediaFoundIn(thread, until)
+          const expand = ended ? yield* expansionsOf(thread.id, MediaIndex.patternsOf(found)) : undefined
 
-          return MediaIndex.threadMedia({ thread, messages, expand })
+          return { drafts: MediaIndex.threadMedia({ thread, found, expand }), messages, ended }
         })
 
       /**
@@ -848,20 +818,24 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         }
         const threads: ReadonlyArray<Thread> =
           input.thread === undefined ? (yield* invoke(threadsList, { limit: mediaThreads })).threads : [yield* invoke(threadsGet, { thread: input.thread })]
+        const at = input.partial === true ? (yield* Clock.currentTimeMillis) + partialMillis : undefined
         const perThread = yield* Effect.forEach(
           threads,
           thread =>
             input.thread === undefined
               ? // Across threads, one the caller may not read lends nothing instead of failing the whole view.
-                draftsOf(thread).pipe(Effect.orElseSucceed((): ReadonlyArray<MediaDraft> => []))
-              : draftsOf(thread, true),
+                draftsOf(thread, at === undefined ? { messages: messagesPerThread } : { at }).pipe(
+                  Effect.orElseSucceed(() => ({ drafts: [], messages: 0, ended: true })),
+                )
+              : draftsOf(thread, at === undefined ? undefined : { at }),
           { concurrency: 4 },
         )
-        const sorted = MediaIndex.newestFirst(perThread.flat().filter(MediaIndex.keep(input)))
+        const readSoFar = perThread.every(each => each.ended) ? {} : { readSoFar: perThread.reduce((sum, each) => sum + each.messages, 0) }
+        const sorted = MediaIndex.newestFirst(perThread.flatMap(each => each.drafts).filter(MediaIndex.keep(input)))
         const page = MediaIndex.pageOf({ items: sorted, cursor: input.cursor ?? '', limit: input.limit ?? 500 })
         yield* Effect.annotateCurrentSpan({ 'media.threads': threads.length, 'media.items': page.items.length })
 
-        return { items: (yield* Effect.forEach(page.items, filled)).flatMap(Option.toArray), next: page.next, threads: threads.length }
+        return { items: (yield* Effect.forEach(page.items, filled)).flatMap(Option.toArray), next: page.next, threads: threads.length, ...readSoFar }
       })
 
       const cards = options.cards === false ? [] : [contributeUi({ plugin: 'artifacts', entries: [renderCardSlot, fileCardSlot] })]
@@ -945,7 +919,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                     : yield* Effect.gen(function* () {
                         const thread = yield* invoke(threadsGet, { thread: input.thread ?? '' })
                         // Without the image patterns the messages name: they match workspace paths, never a stored file.
-                        const drafts = MediaIndex.threadMedia({ thread, messages: yield* mediaMessagesOf(thread.id) })
+                        const drafts = MediaIndex.threadMedia({ thread, found: (yield* mediaFoundIn(thread, { messages: messagesPerThread })).found })
 
                         return [
                           ...new Set(
@@ -1085,6 +1059,18 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         }),
         ...threadsAttachments({ put: input => invoke(artifactsPut, input) }).map(whenLoaded),
         ...copiesNamedMedia.map(whenLoaded),
+        whenLoaded(
+          contribute(threadsPurge).finalize({
+            name: 'forget-media',
+            map: output =>
+              mediaReads.forget(output.purged).pipe(
+                Effect.catch(error =>
+                  Effect.logWarning(`artifacts: what was read of the deleted threads' media stays until artifacts.prune drops it (${error.message})`),
+                ),
+                Effect.as(output),
+              ),
+          }),
+        ),
         // The file tools carry no image library: a page that asks for a preview of a workspace picture gets it from here.
         whenLoaded(
           contribute(fsReadImage).around({
@@ -1164,22 +1150,14 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
     }),
   })
 
-/**
- * How many threads the all-threads view reads (the most recently updated), and how many 500-message pages one read adds
- * per thread: a long thread's index catches up over a few reads instead of holding one read for minutes.
- */
+/** How many threads the all-threads view reads: the most recently updated. */
 const mediaThreads = 200
-const mediaPagesPerThread = 20
 
-/** How many thread indexes stay held: the all-threads view's threads, for two readers. */
-const indexedThreads = 2 * mediaThreads
+/** How many messages one call adds per thread where it reads many threads, or where the media is not what was asked for. */
+const messagesPerThread = 10_000
 
-/** What `artifacts.media` keeps of one thread for one reader between reads. */
-interface ThreadMediaIndex {
-  readonly newest: { readonly id: string; readonly seq: number } | undefined
-  readonly turn: number
-  readonly messages: ReadonlyArray<MediaMessage>
-}
+/** How long a `partial` answer reads before it says what it found so far. */
+const partialMillis = 1000
 
 /** How many files one image pattern in a message may add: a `*.png` in a big workspace stays a sample, not the whole tree. */
 const mediaPatternLimit = 24

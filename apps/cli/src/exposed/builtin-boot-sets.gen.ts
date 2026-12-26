@@ -618,7 +618,7 @@ export const builtinContributors: Contributors = {
   "threads.model": ["members"],
   "threads.mute": ["mcp","self-improve"],
   "threads.placementFacts": ["agent-loop","delegation","triggers"],
-  "threads.purge": ["mcp","members","self-improve","sessions","side-chat"],
+  "threads.purge": ["artifacts","mcp","members","self-improve","sessions","side-chat"],
   "threads.rename": ["mcp","members","self-improve","sessions"],
   "threads.replay": ["members"],
   "threads.request": ["mcp","self-improve"],

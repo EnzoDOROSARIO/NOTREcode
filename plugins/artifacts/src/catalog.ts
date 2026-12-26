@@ -3,6 +3,7 @@ import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Artifact, ArtifactStorageFailure, artifactUri } from './contracts.ts'
+import { mediaReadsMigration } from './media-reads.ts'
 
 export const catalogMigrations: ReadonlyArray<Migration> = [
   {
@@ -42,6 +43,7 @@ export const catalogMigrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  mediaReadsMigration,
 ]
 
 const Row = Schema.Struct({

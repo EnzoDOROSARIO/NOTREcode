@@ -63,6 +63,9 @@ const UrlValues = Schema.Struct({ sender: SenderFilter, kind: KindFilter, thread
 const removedKeys = (text: string): ReadonlyArray<string> =>
   Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))(text), () => [])
 
+/** Set while the thread's messages are still being read: how many were so far. */
+const readSoFar = Schema.optionalKey(Schema.Int)
+
 export const MediaMessage = UiSchema.TaggedEnum({
   Folder: { show: Schema.Boolean },
   MoreFiles: {},
@@ -70,8 +73,8 @@ export const MediaMessage = UiSchema.TaggedEnum({
   VisibleFile: { path: Schema.String, visible: Schema.Boolean },
   OpenFile: { path: Schema.String },
   FolderOpened: { instance: Schema.String, scope: Schema.String },
-  Loaded: { instance: Schema.String, scope: Schema.String, items: Schema.Array(MediaItemSchema) },
-  Reloaded: { items: Schema.Array(MediaItemSchema) },
+  Loaded: { instance: Schema.String, scope: Schema.String, items: Schema.Array(MediaItemSchema), readSoFar },
+  Reloaded: { items: Schema.Array(MediaItemSchema), readSoFar },
   ReadUrl: { values: UrlValues },
   PickedSender: { value: Schema.String },
   PickedKind: { value: Schema.String },
@@ -100,7 +103,21 @@ export const MediaMessage = UiSchema.TaggedEnum({
 type MediaMessage = typeof MediaMessage.Type
 
 const readMedia = (scope: string) =>
-  KernelClient.use(client => client.invoke(artifactsMedia, scope === '' ? { limit: readLimit } : { thread: scope, limit: readLimit }))
+  KernelClient.use(client => client.invoke(artifactsMedia, { ...(scope === '' ? {} : { thread: scope }), limit: readLimit, partial: true }))
+
+/** The media of the panel's thread as it is now, for a panel that already shows some. */
+const reloaded = (scope: string) =>
+  readMedia(scope).pipe(
+    Effect.match({
+      onSuccess: page => MediaMessage.Reloaded({ items: [...page.items], ...soFar(page.readSoFar) }),
+      onFailure: error => MediaMessage.Failed({ message: describeError(error) }),
+    }),
+  )
+
+const soFar = (messages: number | undefined) => (messages === undefined ? {} : { readSoFar: messages })
+
+/** The pause before an open panel asks for the next part of a thread that is still being read. */
+const readOnAfter = '250 millis'
 
 /** The panel's first read: which panel it is (for its anchors), its thread, and that thread's media. */
 export class LoadMedia extends Command.Service<LoadMedia>()('media-island/LoadMedia', {
@@ -122,7 +139,8 @@ export class LoadMedia extends Command.Service<LoadMedia>()('media-island/LoadMe
           : readMedia(scope).pipe(
               Effect.provideService(KernelClient, client),
               Effect.match({
-                onSuccess: page => MediaMessage.Loaded({ instance: instance.replace(/[^\w-]/gu, '-'), scope, items: [...page.items] }),
+                onSuccess: page =>
+                  MediaMessage.Loaded({ instance: instance.replace(/[^\w-]/gu, '-'), scope, items: [...page.items], ...soFar(page.readSoFar) }),
                 onFailure: error => MediaMessage.Failed({ message: describeError(error) }),
               }),
             )
@@ -252,6 +270,8 @@ const Model = Schema.Struct({
   scope: Schema.String,
   items: Schema.Array(MediaItemSchema),
   loaded: Schema.Boolean,
+  /** How many messages were read, while more are left; null once all are. */
+  readSoFar: Schema.NullOr(Schema.Int),
   sender: SenderFilter,
   kind: KindFilter,
   thread: Schema.String,
@@ -469,6 +489,7 @@ const styles = {
     fontWeight: 'semibold',
     color: 'fg',
   }),
+  stillReading: css.class({ margin: 0, paddingBlock: 1, color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   dayCount: css.class({ fontWeight: 'normal', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   hour: css.class({ margin: 0, paddingBlock: 0.5, fontSize: '2xs', fontWeight: 'normal', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   grid: css.class({
@@ -752,6 +773,7 @@ const initial: Model = {
   scope: '',
   items: [],
   loaded: false,
+  readSoFar: null,
   sender: '',
   kind: '',
   thread: '',
@@ -812,16 +834,16 @@ export const MediaNoDeps = Def.make({
     },
     FolderOpened: ($, { instance, scope }) =>
       $.evolve({ instance, scope, loaded: true, folder: true, reading: true }).run(LoadFolder.make({ thread: scope, cursor: '' })),
-    Loaded: ($, { instance, scope, items }) => {
-      const { next, wanted } = withThumbs({ ...$.model, instance, scope, items: [...items], loaded: true, error: '' })
+    Loaded: ($, { instance, scope, items, readSoFar = null }) => {
+      const { next, wanted } = withThumbs({ ...$.model, instance, scope, items: [...items], readSoFar, loaded: true, error: '' })
       return $.set(next).run(
         ...(next.order === 'chat' ? [ScrollToNewest.make({ instance })] : []),
         ...(wanted.length === 0 ? [] : [LoadThumbs.make({ wanted })]),
       )
     },
-    Reloaded: ($, { items }) => {
+    Reloaded: ($, { items, readSoFar = null }) => {
       const { kept, swaps } = keepServedSrcs($.model.items, items)
-      const { next, wanted } = withThumbs({ ...$.model, items: kept, error: '' })
+      const { next, wanted } = withThumbs({ ...$.model, items: kept, readSoFar, error: '' })
       const decode = Object.keys(swaps).length === 0 ? [] : [DecodeSwaps.make({ swaps })]
       return $.set(next).run(...decode, ...(wanted.length === 0 ? [] : [LoadThumbs.make({ wanted })]))
     },
@@ -910,22 +932,15 @@ export const MediaNoDeps = Def.make({
     },
     BrokeImage: ($, { key }) => ($.model.broken.includes(key) ? $.evolve({}) : $.evolve({ broken: [...$.model.broken, key] })),
     Settled: $ => $.evolve({}),
-    Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
+    Failed: ($, { message }) => $.evolve({ error: message, loaded: true, readSoFar: null }),
   },
   subscriptions: ({ model }) => [
     model.loaded && !model.folder
-      ? Subscription.make('media', model.scope, scope =>
-          threadChanges(scope).pipe(
-            Stream.mapEffect(() =>
-              readMedia(scope).pipe(
-                Effect.match({
-                  onSuccess: page => MediaMessage.Reloaded({ items: [...page.items] }),
-                  onFailure: error => MediaMessage.Failed({ message: describeError(error) }),
-                }),
-              ),
-            ),
-          ),
-        )
+      ? Subscription.make('media', model.scope, scope => threadChanges(scope).pipe(Stream.mapEffect(() => reloaded(scope))))
+      : false,
+    // Only an open panel asks for more, so closing it (or its folder view) ends a long first reading where it is.
+    model.loaded && !model.folder && model.readSoFar !== null
+      ? Subscription.make('mediaRest', model.scope, scope => Stream.fromEffectRepeat(Effect.andThen(Effect.sleep(readOnAfter), reloaded(scope))))
       : false,
     Subscription.make('mediaUrl', mediaUrl.changes.pipe(Stream.map(values => MediaMessage.ReadUrl({ values })))),
   ],
@@ -1384,6 +1399,8 @@ const contentOf = Def.fragment((h, model: Model) => {
   if (!model.loaded) return PanelParts.loading(h, { label: 'Reading the media', rows: 3 })
   if (model.error !== '') return null
   const { visible, drawn } = windowOf(model)
+  // Nothing found yet is not nothing there: the line above says how far the reading is.
+  if (model.items.length === 0 && model.readSoFar !== null) return PanelParts.loading(h, { label: 'Reading the media', rows: 3 })
   if (visible.length === 0) {
     const none = model.items.length === 0
     const title = none ? (model.scope === '' ? 'No pictures or files yet' : 'No pictures or files in this thread yet') : 'Nothing matches'
@@ -1468,6 +1485,13 @@ const view = Def.fragment((h, model: Model) => {
           marker: 'data-media-from',
         }),
       !model.folder && model.items.length !== 0 && filtersView(h, model),
+      !model.folder &&
+        model.readSoFar !== null &&
+        h.p
+          .attr('role', 'status')
+          .attr('data-media-reading', String(model.readSoFar))
+          .class(styles.stillReading)
+          .children(`Still reading: ${model.readSoFar.toLocaleString('en')} messages so far, oldest first. More pictures may appear.`),
       model.folder ? folderView(h, model) : contentOf(h, model),
       viewerView(h, model),
     )

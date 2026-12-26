@@ -192,6 +192,32 @@ describe('the Media panel', () => {
     }),
   )
 
+  it.effect('a thread still being read says so, never that it is empty, and its rest arrives', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MediaNoDeps, {})
+      s.resolve(mediaUrl.reading, mediaUrl.defaults)
+        .resolve(LoadMedia, MediaMessage.Loaded({ instance: 'p1', scope: 'thread-a', items: [], readSoFar: 12_000 }))
+        .resolve(ScrollToNewest, MediaMessage.Settled())
+        .expect(Locator.attr('data-media-reading'))
+        .toHaveText('Still reading: 12,000 messages so far, oldest first. More pictures may appear.')
+        .expect(Locator.attr('data-media-empty'))
+        .toHaveCount(0)
+
+      const story = yield* Story.make(MediaNoDeps, {})
+      story
+        .resolve(mediaUrl.reading, mediaUrl.defaults)
+        .resolve(LoadMedia, MediaMessage.Loaded({ instance: 'p1', scope: 'thread-a', items: [], readSoFar: 12_000 }))
+        .resolve(ScrollToNewest, MediaMessage.Settled())
+      assert.strictEqual(story.model.readSoFar, 12_000)
+      story.send(MediaMessage.Reloaded({ items: [card] }))
+      assert.strictEqual(story.model.readSoFar, null)
+      assert.deepStrictEqual(
+        story.model.items.map(({ id }) => id),
+        [card.id],
+      )
+    }),
+  )
+
   it.effect('a copied image reports through the page toast, not a line over the grid', () =>
     Effect.gen(function* () {
       const heard: Array<string> = []

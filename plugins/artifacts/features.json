@@ -194,7 +194,7 @@
     {
       "id": "media",
       "title": "Every picture, card and file of a thread, by who sent it and when",
-      "summary": "artifacts.media lists what one thread's messages carry or name, or every thread's: attachments, files a tool stored (an artifacts.put result) and images the text only names (a Markdown link, a code span, a path or URL), newest first, each with its sender, turn, time, kind (image, screenshot, card, file), before/after side and a read handle. It reads messages through messages.list as the caller, so a thread the caller may not read lends nothing. The Media panel (a thread's ⋯ › Media…, or the palette's Open all media) draws them as a justified grid by day, newest at the bottom like the chat, with sender, kind and thread filters, a before/after pair side by side, and a viewer with ← and →, actual size, copy, download and Jump to message. Run `notre artifacts media --thread <id>`.",
+      "summary": "artifacts.media lists what one thread's messages carry or name, or every thread's: attachments, files a tool stored (an artifacts.put result) and images the text only names (a Markdown link, a code span, a path or URL), newest first, each with its sender, turn, time, kind (image, screenshot, card, file), before/after side and a read handle. It reads messages through messages.list as the caller, so a thread the caller may not read lends nothing. How far a thread was read is kept, so the next call reads only newer messages, also after a restart; a long first reading shows what it found so far. The Media panel (a thread's ⋯ › Media…, or the palette's Open all media) draws them as a justified grid by day, newest at the bottom like the chat, with sender, kind and thread filters, a before/after pair side by side, and a viewer with ← and →, actual size, copy, download and Jump to message. Run `notre artifacts media --thread <id>`.",
       "surfaces": ["web", "agent", "mcp"],
       "operations": ["artifacts.media"],
       "settings": [],
@@ -240,6 +240,16 @@
           "kind": "unit",
           "file": "plugins/artifacts/test/media.test.ts",
           "test": "pages through ignored folder pictures and pages and checks folder access on every page"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/media.test.ts",
+          "test": "what was read is kept: a restart reads no old message again, and two views share one reading"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/media-ui.effect.test.ts",
+          "test": "a thread still being read says so, never that it is empty, and its rest arrives"
         },
         {
           "kind": "screenshot",

@@ -124,10 +124,11 @@ Export `NOTRECODE_SECRET_<ALIAS>` on the server. A missing block, endpoint or re
 
 ## Migrations
 
-| Id                      | Plugin            | What it does                                         |
-| ----------------------- | ----------------- | ---------------------------------------------------- |
-| `001-artifacts-catalog` | `artifacts`       | `artifacts` table and indexes, `artifact_handle_key` |
-| `001-artifact-blobs`    | `artifacts-blobs` | `artifact_blobs` (only when `store: 'sqlite'`)       |
+| Id                         | Plugin            | What it does                                                                                                       |
+| -------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `001-artifacts-catalog`    | `artifacts`       | `artifacts` table and indexes, `artifact_handle_key`                                                               |
+| `003-artifact-media-reads` | `artifacts`       | `artifact_media_reads` (how far each thread's media was read, per reader), `artifact_media_found` (what was found) |
+| `001-artifact-blobs`       | `artifacts-blobs` | `artifact_blobs` (only when `store: 'sqlite'`)                                                                     |
 
 ## Design: the Media panel
 
@@ -139,6 +140,22 @@ download and Jump to message. A message holding exactly two pictures pairs them 
 thread's workspace. "In this thread's folder" lists the pictures and pages under `.tmp` apart from the messages', read through `fs.list`
 as the caller only once it is opened, 200 names at a time, each thumbnail when its tile is on screen (GitHub Actions keeps
 a run's artifacts apart from its log the same way). Clean-up's rows lead there. Not built: a virtual grid for thousands of pictures, use in the next message.
+
+How far a thread was read, and the files found up to there, stay in the database, so opening Media again reads only the
+messages after that point, also after a restart. A first reading goes oldest message first in steps of at most 500
+messages, sized to hold the server about 20 ms, with a pause as long as the step after each. The panel asks for one second of it at a time and
+says how many messages were read so far; closing the panel stops it there. Two open views wait for the same step.
+
+What keeps a kept row right:
+
+- An edited message: messages never change, an edit forks the thread.
+- A fork: its own thread id, so its own reading.
+- A deleted thread: `threads.purge` deletes what was kept of it; archived messages come back under the same numbers.
+- A new finder, another plugin on `messages.list`, or a thread made anew under the same id: that thread is read again from
+  its start when someone opens its media, no other.
+- An agent's reading lasts until the server restarts, because the redaction of its pages can change with a setting.
+
+A reading nobody opened for 30 days is dropped by `artifacts.prune`. Numbers: `verification/bench/media-reads`.
 
 ## Design: the Deliverables panel
 

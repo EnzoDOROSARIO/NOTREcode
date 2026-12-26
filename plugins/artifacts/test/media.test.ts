@@ -4,11 +4,23 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
-import { messagesList, messagesSend, threadsCreate, threadsExport, threadsImport } from '@notrecode/threads/contracts'
+import {
+  messagesList,
+  messagesSend,
+  threadsArchive,
+  threadsCreate,
+  threadsExport,
+  threadsFork,
+  threadsImport,
+  threadsPurge,
+} from '@notrecode/threads/contracts'
 import { fsList } from '@notrecode/tools-core/contracts'
 import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
 import { Effect, Exit, FileSystem, Path, Ref } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { artifactsMedia, artifactsPut, artifactsRemove } from '../src/contracts.ts'
+import { MediaIndex } from '../src/media.ts'
 import { alice, artifactsKernel, pngBase64, scratch } from './harness.ts'
 
 const bot = agent('bot')
@@ -249,48 +261,197 @@ describe('artifacts.media', () => {
       assert.isTrue(Exit.isFailure(refused), 'asking for that thread by id is refused as messages.list refuses it')
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
-  it.live('a read after the first fetches only the messages that landed since (the panel refreshes every few seconds)', () =>
+  it.live('what was read is kept: a restart reads no old message again, and two views share one reading', () =>
     Effect.gen(function* () {
       const dir = yield* scratch
-      const rows = yield* Ref.make(0)
-      const counter = definePlugin({
-        id: 'row-counter',
-        version: '1',
-        setup: Effect.succeed([
-          contribute(messagesList).around({
-            name: 'row-counter',
-            band: 'innermost',
-            wrap: next => input => Effect.tap(next(input), page => Ref.update(rows, count => count + page.messages.length)),
-          }),
-        ]),
-      })
+      const { counter, rows, turnedAway } = yield* rowCounter
       const kernel = yield* artifactsKernel({ scratch: dir, providers: [counter] })
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Long' })
       yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [], attachments: [{ base64: pngBase64, name: 'first.png' }] })
+      const say = (text: string) => kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
       yield* Effect.forEach(
-        Array.from({ length: 40 }, (_, index) => `message ${index}`),
-        text => kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }),
+        Array.from({ length: 119 }, (_, index) => `message ${index}`),
+        say,
       )
 
+      const both = yield* Effect.all([kernel.invoke(artifactsMedia, { thread: thread.id }), kernel.invoke(artifactsMedia, { thread: thread.id })], {
+        concurrency: 2,
+      })
       assert.deepStrictEqual(
-        (yield* kernel.invoke(artifactsMedia, { thread: thread.id })).items.map(item => item.name),
-        ['first.png'],
+        both.map(page => page.items.map(item => item.name)),
+        [['first.png'], ['first.png']],
       )
-      assert.isAtLeast(yield* Ref.getAndSet(rows, 0), 41, 'the first read walks the thread')
-      yield* kernel.invoke(artifactsMedia, { thread: thread.id })
-      assert.isAtMost(yield* Ref.getAndSet(rows, 0), 1, 'nothing new: only the newest known row is read back')
+      assert.strictEqual(yield* Ref.getAndSet(rows, 0), 120, 'the two views read each message once between them')
 
-      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'see out/later.png' }] })
-      const later = yield* kernel.invoke(artifactsMedia, { thread: thread.id })
-      assert.isAtMost(yield* Ref.getAndSet(rows, 0), 2, 'one new message: the newest known row and the new one')
+      yield* say('see out/later.png')
+      yield* Effect.forEach(['a', 'b', 'c', 'd'], say)
+      const again = yield* artifactsKernel({ scratch: dir, providers: [counter] })
+      const later = yield* again.invoke(artifactsMedia, { thread: thread.id })
+      assert.strictEqual(yield* Ref.getAndSet(rows, 0), 5, 'after a restart, only the five new messages')
       assert.deepStrictEqual(
         later.items.map(item => [item.name, item.turn]),
         [
-          ['later.png', 42],
+          ['later.png', 121],
           ['first.png', 1],
         ],
         'the turn count carries on from the messages read before',
       )
+      yield* again.invoke(artifactsMedia, { thread: thread.id })
+      assert.strictEqual(yield* Ref.get(rows), 0, 'nothing new: no message is read')
+
+      yield* Ref.set(turnedAway, true)
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(again.invoke(artifactsMedia, { thread: thread.id }))), 'what was kept is refused with the thread')
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live('a partial answer says how far it read, and the same call goes on to the same answer', () =>
+    Effect.gen(function* () {
+      // Every page takes longer than one partial answer may.
+      const slow = definePlugin({
+        id: 'slow-pages',
+        version: '1',
+        setup: Effect.succeed([
+          contribute(messagesList).around({ name: 'slow-pages', band: 'innermost', wrap: next => input => Effect.delay(next(input), '1100 millis') }),
+        ]),
+      })
+      const kernel = yield* artifactsKernel({ scratch: yield* scratch, providers: [slow] })
+      const thread = (yield* kernel.invoke(threadsCreate, { title: 'Slow' })).id
+      yield* Effect.forEach(
+        Array.from({ length: 51 }, (_, index) => `see out/${index}.png`),
+        text => kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text }] }),
+      )
+      const first = yield* kernel.invoke(artifactsMedia, { thread, partial: true })
+      assert.deepStrictEqual([first.items.length, first.readSoFar], [50, 50])
+      const rest = yield* kernel.invoke(artifactsMedia, { thread, partial: true })
+      assert.deepStrictEqual([rest.items.length, rest.readSoFar], [51, undefined])
+      assert.deepStrictEqual(rest, yield* kernel.invoke(artifactsMedia, { thread }))
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('another finder starts one thread over, a fork reads its own, and deleting a thread deletes what was kept', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const { counter, rows } = yield* rowCounter
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [counter] })
+      const threadOf = Effect.fnUntraced(function* (title: string) {
+        const { id } = yield* kernel.invoke(threadsCreate, { title })
+        yield* kernel.invoke(messagesSend, { thread: id, parts: [{ _tag: 'Text', text: 'see out/one.png' }] })
+        yield* kernel.invoke(messagesSend, { thread: id, parts: [{ _tag: 'Text', text: 'see out/two.png' }] })
+
+        return id
+      })
+      const names = (thread: string) => Effect.map(kernel.invoke(artifactsMedia, { thread }), page => page.items.map(item => item.name))
+      const [one, two] = [yield* threadOf('One'), yield* threadOf('Two')]
+      yield* names(one)
+      yield* names(two)
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const kept = sql<{
+          readonly thread: string
+        }>`SELECT thread FROM artifact_media_reads r JOIN artifact_media_found f ON f.read_id = r.id ORDER BY f.read_id, f.seq`
+        // As an older finder left it: its mark, and a row this one would not find.
+        yield* sql`UPDATE artifact_media_reads SET mark = 'older' WHERE thread = ${one}`
+        yield* sql`UPDATE artifact_media_found SET found = replace(found, 'one.png', 'wrong.png')`
+        yield* Ref.set(rows, 0)
+        assert.deepStrictEqual(yield* names(one), ['two.png', 'one.png'])
+        assert.strictEqual(yield* Ref.getAndSet(rows, 0), 2)
+        assert.deepStrictEqual(yield* names(two), ['two.png', 'wrong.png'], 'the other thread is not read again')
+        assert.strictEqual(yield* Ref.getAndSet(rows, 0), 0)
+
+        const fork = yield* kernel.invoke(threadsFork, { threadId: one, atSeq: 1 })
+        yield* kernel.invoke(messagesSend, { thread: fork.id, parts: [{ _tag: 'Text', text: 'see out/fork.png' }] })
+        assert.deepStrictEqual(
+          [yield* names(fork.id), yield* names(one)],
+          [
+            ['fork.png', 'one.png'],
+            ['two.png', 'one.png'],
+          ],
+        )
+
+        yield* kernel.invoke(threadsArchive, { thread: two })
+        assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [two], confirm: true })).purged, [two])
+        assert.deepStrictEqual(
+          (yield* kept).map(row => row.thread),
+          [one, one, fork.id, fork.id],
+        )
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: dir.database })))
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('every statement of a reading finds its rows by an index', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      yield* artifactsKernel({ scratch: dir })
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const plans = yield* Effect.forEach(
+          [
+            sql`EXPLAIN QUERY PLAN SELECT id, mark, read_to, messages, turn, used_at FROM artifact_media_reads WHERE thread = 't' AND reader = 'r'`,
+            sql`EXPLAIN QUERY PLAN SELECT found FROM artifact_media_found WHERE read_id = 1 ORDER BY seq`,
+            sql`EXPLAIN QUERY PLAN DELETE FROM artifact_media_found WHERE read_id IN (SELECT id FROM artifact_media_reads WHERE thread = 't')`,
+            sql`EXPLAIN QUERY PLAN SELECT id FROM artifact_media_reads WHERE used_at < 1 ORDER BY used_at LIMIT 200`,
+          ],
+          Effect.map(steps => steps.map(step => String(step['detail'])).join('; ')),
+        )
+        for (const plan of plans) {
+          assert.include(plan, 'SEARCH')
+          assert.notMatch(plan, /SCAN|TEMP B-TREE/u)
+        }
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: dir.database })))
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('what the finder finds is pinned to its version: a change here needs a new `finderVersion`', () =>
+    Effect.sync(() => {
+      const uri = `artifact:sha256:${'a'.repeat(64)}`
+      const { found, turn } = MediaIndex.foundIn({
+        turn: 3,
+        messages: [
+          {
+            id: 'm',
+            thread: 't',
+            seq: 9,
+            at: 1,
+            author: { id: 'alice', kind: 'human', installation: null },
+            onBehalfOf: null,
+            correlationId: 'c',
+            parts: [
+              { _tag: 'AttachmentRef', uri, mediaType: 'image/png', name: 'copy.png', named: '/tmp/copy.png' },
+              { _tag: 'ToolResult', callId: 'c', output: { files: [{ uri: uri.replace('aa', 'bb'), mediaType: 'text/html' }] }, isError: false },
+              { _tag: 'Text', text: '![](/tmp/copy.png) and `out/a.webp`, out/b.png, `shots/*.png`' },
+            ],
+          },
+        ],
+      })
+      assert.strictEqual(turn, 4)
+      assert.deepStrictEqual(
+        [MediaIndex.finderVersion, found[0]?.names.map(name => ('uri' in name ? [name.source, name.uri.slice(0, 18)] : name.pattern))],
+        [1, [['attachment', 'artifact:sha256:aa'], ['stored', 'artifact:sha256:bb'], ['named', 'out/a.webp'], ['named', 'out/b.png'], 'shots/*.png']],
+      )
+    }),
+  )
+})
+
+/** Counts the message rows `messages.list` answers, and refuses every read once `turnedAway` is set. */
+const rowCounter = Effect.gen(function* () {
+  const rows = yield* Ref.make(0)
+  const turnedAway = yield* Ref.make(false)
+  const counter = definePlugin({
+    id: 'row-counter',
+    version: '1',
+    setup: Effect.succeed([
+      contribute(messagesList).around({
+        name: 'row-counter',
+        band: 'innermost',
+        wrap: next => input => Effect.tap(next(input), page => Ref.update(rows, count => count + page.messages.length)),
+      }),
+      contribute(messagesList).admit({
+        name: 'turned-away',
+        guard: () => Effect.map(Ref.get(turnedAway), away => (away ? Verdict.deny('not yours') : Verdict.allow)),
+      }),
+    ]),
+  })
+
+  return { counter, rows, turnedAway }
 })

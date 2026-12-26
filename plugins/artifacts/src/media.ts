@@ -1,7 +1,7 @@
 import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { type Message, type Thread } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
-import type { MediaItem, MediaKind, MediaSender } from './contracts.ts'
+import { MediaItem as MediaItemSchema, type MediaItem, type MediaKind, type MediaSender } from './contracts.ts'
 
 /**
  * The media index behind `artifacts.media`, as pure functions over the messages `messages.list` returned: what each
@@ -78,36 +78,41 @@ const pairsOf = (items: ReadonlyArray<MediaDraft>): ReadonlyArray<MediaDraft> =>
   })
 }
 
-/** What one message carries or names, in the order it does, once per uri. */
-const itemsOf = (input: {
-  readonly thread: Thread
-  readonly message: Message
-  readonly turn: number
-  /** Workspace matches for the image patterns the message names, by the pattern as written. */
-  readonly expand?: ReadonlyMap<string, ReadonlyArray<string>> | undefined
-}): ReadonlyArray<MediaDraft> => {
-  const message = input.message
-  const seen = new Set<string>()
-  const drafts: Array<MediaDraft> = []
-  const add = (entry: { readonly uri: string; readonly name: string; readonly mediaType: string | null; readonly source: MediaDraft['source'] }) => {
-    if (seen.has(entry.uri)) return
-    seen.add(entry.uri)
-    drafts.push({
-      id: `${message.id}:${drafts.length}`,
-      thread: input.thread.id,
-      threadTitle: input.thread.title,
-      messageId: message.id,
-      seq: message.seq,
-      turn: input.turn,
-      at: message.at,
-      sender: { id: message.author.id, kind: message.author.kind },
-      kind: kindOf({ mediaType: entry.mediaType, name: entry.name }),
-      source: entry.source,
-      uri: entry.uri,
-      name: entry.name,
-      mediaType: entry.mediaType,
-      pair: null,
-    })
+/**
+ * Counted up with any change to what a message is found to hold (`foundIn`, or how `InlineRefs` reads its text): what an
+ * older finder kept of a thread is then dropped, and that thread alone is read again when someone opens its media.
+ */
+const finderVersion = 1
+
+/** One file a message carries or names, or a glob or brace that names whatever the workspace holds. */
+const MediaName = Schema.Union([
+  Schema.Struct({
+    uri: Schema.String,
+    name: Schema.String,
+    mediaType: Schema.NullOr(Schema.String),
+    source: MediaItemSchema.fields.source,
+  }),
+  Schema.Struct({ pattern: Schema.String }),
+])
+type MediaName = typeof MediaName.Type
+
+/** What is kept of a message that holds media: who sent it, when, in which turn, and the files, never its text. */
+export const MediaFound = Schema.Struct({
+  id: Schema.String,
+  seq: Schema.Int,
+  at: Schema.Int,
+  sender: MediaItemSchema.fields.sender,
+  /** The person messages up to it. */
+  turn: Schema.Int,
+  names: Schema.Array(MediaName),
+})
+export type MediaFound = typeof MediaFound.Type
+
+/** The files one message carries or names, in the order it does, once per uri. */
+const namesOf = (message: Message): ReadonlyArray<MediaName> => {
+  const names = new Map<string, MediaName>()
+  const add = (entry: Extract<MediaName, { readonly uri: string }>) => {
+    if (!names.has(entry.uri)) names.set(entry.uri, entry)
   }
   // A path the message carries a copy of is that copy: listed once, as the attachment.
   const copied = new Set(message.parts.flatMap(part => (part._tag === 'AttachmentRef' && part.named !== undefined ? [part.named] : [])))
@@ -119,49 +124,78 @@ const itemsOf = (input: {
     if (part._tag === 'Text') {
       for (const image of InlineRefs.imagesOf(part.text).filter(each => !copied.has(each.uri)))
         add({ uri: image.uri, name: image.name, mediaType: null, source: 'named' })
-      // A glob or brace names the files it matches, never itself: only what the workspace actually holds becomes an item.
-      for (const pattern of InlineRefs.imagePatternsOf(part.text))
-        for (const path of input.expand?.get(pattern) ?? []) {
-          const image = InlineRefs.imageOf(path)
-          if (image !== null) add({ uri: image.uri, name: image.name, mediaType: null, source: 'named' })
-        }
+      for (const pattern of InlineRefs.imagePatternsOf(part.text)) names.set(`pattern:${pattern}`, { pattern })
     }
+  }
+  return [...names.values()]
+}
+
+/** The media among `messages` (oldest first, as read), counting turns on from `turn`, so the next read adds only what landed since. */
+const foundIn = (input: { readonly messages: ReadonlyArray<Message>; readonly turn: number }) => {
+  let turn = input.turn
+  const found = input.messages.flatMap((message): ReadonlyArray<MediaFound> => {
+    if (message.author.kind === 'human') turn += 1
+    const names = namesOf(message)
+    return names.length === 0
+      ? []
+      : [{ id: message.id, seq: message.seq, at: message.at, sender: { id: message.author.id, kind: message.author.kind }, turn, names }]
+  })
+  return { found, turn }
+}
+
+/** The image patterns these messages name, as written, once each. */
+const patternsOf = (found: ReadonlyArray<MediaFound>): ReadonlyArray<string> => [
+  ...new Set(found.flatMap(entry => entry.names.flatMap(name => ('pattern' in name ? [name.pattern] : [])))),
+]
+
+/** The items of one message, once per uri. */
+const itemsOf = (input: {
+  readonly thread: Thread
+  readonly found: MediaFound
+  /** Workspace matches for the image patterns the message names, by the pattern as written. */
+  readonly expand?: ReadonlyMap<string, ReadonlyArray<string>> | undefined
+}): ReadonlyArray<MediaDraft> => {
+  const { found } = input
+  const seen = new Set<string>()
+  const drafts: Array<MediaDraft> = []
+  const add = (entry: Extract<MediaName, { readonly uri: string }>) => {
+    if (seen.has(entry.uri)) return
+    seen.add(entry.uri)
+    drafts.push({
+      id: `${found.id}:${drafts.length}`,
+      thread: input.thread.id,
+      threadTitle: input.thread.title,
+      messageId: found.id,
+      seq: found.seq,
+      turn: found.turn,
+      at: found.at,
+      sender: found.sender,
+      kind: kindOf({ mediaType: entry.mediaType, name: entry.name }),
+      source: entry.source,
+      uri: entry.uri,
+      name: entry.name,
+      mediaType: entry.mediaType,
+      pair: null,
+    })
+  }
+  for (const name of found.names) {
+    if ('uri' in name) add(name)
+    // A glob or brace names the files it matches, never itself: only what the workspace actually holds becomes an item.
+    else
+      for (const path of input.expand?.get(name.pattern) ?? []) {
+        const image = InlineRefs.imageOf(path)
+        if (image !== null) add({ uri: image.uri, name: image.name, mediaType: null, source: 'named' })
+      }
   }
   return pairsOf(drafts)
 }
 
-/** A message that names or carries media, with only those parts, and its turn: the person messages up to it. */
-export interface MediaMessage {
-  readonly message: Message
-  readonly turn: number
-}
-
-const namesMedia = (part: Message['parts'][number]) =>
-  part._tag === 'AttachmentRef' ||
-  (part._tag === 'ToolResult' && !part.isError && storedResults(decodeFiles(part.output)).length > 0) ||
-  (part._tag === 'Text' && (InlineRefs.imagesOf(part.text).length > 0 || InlineRefs.imagePatternsOf(part.text).length > 0))
-
-/**
- * The media messages among `messages` (oldest first, as read), counting turns on from `turn`: what an index keeps of a
- * thread between reads, so the next read adds only what landed since.
- */
-const mediaMessages = (input: { readonly messages: ReadonlyArray<Message>; readonly turn: number }) => {
-  let turn = input.turn
-  const kept = input.messages.flatMap((message): ReadonlyArray<MediaMessage> => {
-    if (message.author.kind === 'human') turn += 1
-    const parts = message.parts.filter(namesMedia)
-    return parts.length === 0 ? [] : [{ message: { ...message, parts }, turn }]
-  })
-  return { kept, turn }
-}
-
-/** Every item of one thread's media messages. */
+/** Every item of what was found in one thread. */
 const threadMedia = (input: {
   readonly thread: Thread
-  readonly messages: ReadonlyArray<MediaMessage>
+  readonly found: ReadonlyArray<MediaFound>
   readonly expand?: ReadonlyMap<string, ReadonlyArray<string>> | undefined
-}): ReadonlyArray<MediaDraft> =>
-  input.messages.flatMap(entry => itemsOf({ thread: input.thread, message: entry.message, turn: entry.turn, expand: input.expand }))
+}): ReadonlyArray<MediaDraft> => input.found.flatMap(found => itemsOf({ thread: input.thread, found, expand: input.expand }))
 
 /** Newest message first; inside one message, the order it carries them. */
 const newestFirst = (items: ReadonlyArray<MediaDraft>): ReadonlyArray<MediaDraft> =>
@@ -184,7 +218,9 @@ const pageOf = (input: { readonly items: ReadonlyArray<MediaDraft>; readonly cur
 
 /** The media index as `artifacts.media` runs it: read a thread's items, sort, filter, page. */
 export class MediaIndex {
-  static readonly mediaMessages = mediaMessages
+  static readonly finderVersion = finderVersion
+  static readonly foundIn = foundIn
+  static readonly patternsOf = patternsOf
   static readonly threadMedia = threadMedia
   static readonly newestFirst = newestFirst
   static readonly keep = keep
