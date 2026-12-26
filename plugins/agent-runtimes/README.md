@@ -177,6 +177,9 @@ makes itself, cut at the last step the copied messages hold, and later turns res
 | Codex                        | the app-server's `thread/fork` with `lastTurnId`, for that one turn also under `codex exec`, whose `fork` copies whole sessions only | the profile has no `CODEX_HOME`, the account lives on a worker, or the fork is not taken after a completed turn (mid-turn, or at a message before the turn's end) |
 | The others, and every import | no copy                                                                                                                              | always                                                                                                                                                            |
 
+A stored session that names no thread (written before that field) counts as the source's when it is older than the thread that
+holds it, so a fork never writes into it, also after its source was deleted for good.
+
 A fork that falls back costs one uncached read of the conversation and loses nothing else. Codex names a turn in the session's
 rollout, whose last 256 kB are read after each turn; the name and the session's total ride in the hidden spend marker, so a
 fork counts only its own tokens.

@@ -508,14 +508,17 @@ export class ExternalThreadHistory {
   /**
    * Whether a stored session belongs to the thread this one was copied from (a fork, an import): resumed as it is, this
    * thread's turns would be written into the other thread's conversation. A marker that names no thread is older than the
-   * field: it was copied when it is not past the fork point, or was written before the import's export.
+   * field: it was copied when it is older than the thread itself (all that tells once the origin is forgotten), when it is
+   * not past the fork point, or when it was written before the import's export.
    */
   static readonly isInherited = (
     session: { readonly thread: string | null; readonly seq: number; readonly at: number },
-    thread: Pick<Thread, 'id' | 'forkedFrom' | 'importedFrom'>,
+    thread: Pick<Thread, 'id' | 'createdAt' | 'forkedFrom' | 'importedFrom'>,
   ): boolean =>
     session.thread === null
-      ? (thread.forkedFrom !== null && session.seq <= thread.forkedFrom.seq) || (thread.importedFrom !== null && session.at <= thread.importedFrom.exportedAt)
+      ? session.at < thread.createdAt ||
+        (thread.forkedFrom !== null && session.seq <= thread.forkedFrom.seq) ||
+        (thread.importedFrom !== null && session.at <= thread.importedFrom.exportedAt)
       : session.thread !== thread.id
 
   /**

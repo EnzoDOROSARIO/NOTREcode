@@ -530,12 +530,14 @@ threads.get
 threads.handoff
 threads.housekeeping
 threads.import
+threads.keepForForks
 threads.link
 threads.list
 threads.many
 threads.model
 threads.purge
 threads.purgeable
+threads.purged
 threads.rename
 threads.replay
 threads.search

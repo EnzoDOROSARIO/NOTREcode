@@ -133,7 +133,7 @@ const channels = [
   whenLoaded(
     contribute(threadsPurge).observe({
       name: 'close-purged-thread-browsers',
-      tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.input.threads, closeOn, { discard: true }) : Effect.void),
+      tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.output.purged, closeOn, { discard: true }) : Effect.void),
     }),
   ),
 ]

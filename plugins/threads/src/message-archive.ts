@@ -267,6 +267,8 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
 
         return new Map([...hot].map(([thread, counts]) => [thread, { messages: counts.messages + (cold.get(thread) ?? 0), lastSeq: counts.lastSeq }] as const))
       }),
+    // A fork that took a copy does not keep its source out of the archive, and may be there itself.
+    copiesFor: input => Effect.andThen(Effect.andThen(thaw(input.source), thaw(input.fork)), store.copiesFor(input)),
     purge: (thread, at, inOrder) =>
       Effect.gen(function* () {
         const purged = yield* store.purge(thread, at, inOrder)

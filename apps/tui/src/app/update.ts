@@ -1149,7 +1149,7 @@ const updateSidebar = (model: Model, key: KeyPress): Next => {
       return stay({
         ...model,
         sidebar: { ...sidebar, purging: row.id },
-        notice: `press P again to delete ${row.title === '' ? row.id : row.title} for good; any other key keeps it`,
+        notice: `press P again to delete ${row.title === '' ? row.id : row.title} for good, its forks keep what they show; any other key keeps it`,
       })
     const tool = toolNamed(model, 'threads.purge')
     const cleared: Model = { ...model, sidebar: { ...sidebar, purging: null } }

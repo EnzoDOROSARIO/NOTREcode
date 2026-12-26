@@ -21,6 +21,7 @@ import {
   threadsReplay,
   threadsTurns,
   threadsWatch,
+  ThreadFork,
 } from './follow-contracts.ts'
 import { ModelChange, ModelRef } from './model-changes.ts'
 
@@ -532,6 +533,8 @@ export const threadsUnarchive = defineOperation({
 const PurgeableThread = Schema.Struct({
   thread: Thread,
   messages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** How many threads were forked from it, directly or through another fork. A purge leaves them everything they show. */
+  forks: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })
 type PurgeableThread = typeof PurgeableThread.Type
 
@@ -539,7 +542,7 @@ export const threadsPurgeable = defineOperation({
   id: 'threads.purgeable',
   kind: 'query',
   description:
-    'Archived threads whose `archivedAt` is at least `olderThanDays` old (default 30), oldest first, with their message counts. Read-only; the preview `threads.purge` takes ids from.',
+    'Archived threads whose `archivedAt` is at least `olderThanDays` old (default 30), oldest first, with their message and fork counts. Read-only; the preview `threads.purge` takes ids from.',
   input: Schema.Struct({
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     project: Schema.optionalKey(Schema.String),
@@ -552,21 +555,77 @@ export const threadsPurgeable = defineOperation({
 /** Why `threads.purge` left a requested thread alone; the thread and everything it holds stay. */
 const PurgeSkip = Schema.Struct({
   thread: Schema.String,
-  reason: Schema.Literals(['not-found', 'not-archived']),
+  /** `not-a-fork`: named in `forks` without coming from a purged thread. `held`: a fork with unfinished work (`threads.archiveHolds`). */
+  reason: Schema.Literals(['not-found', 'not-archived', 'not-a-fork', 'held']),
 })
 type PurgeSkip = typeof PurgeSkip.Type
+
+/** The most forks a preview names per thread, and one purge takes. */
+export const maxPurgeForks = 200
+
+/** What a purge of one thread would delete, and the forks that go on showing its messages unless they are named too. */
+const PurgePreview = Schema.Struct({
+  thread: Schema.String,
+  title: Schema.String,
+  messages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Every fork of it, also those `forks` leaves out: past the first 200, or hidden from the caller. */
+  forkCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  forks: Schema.Array(Schema.Struct({ thread: Schema.String, title: Schema.String })),
+})
+type PurgePreview = typeof PurgePreview.Type
+
+/** The most messages one call of `threads.keepForForks` names. */
+export const maxForkCopies = 1_000
+
+/**
+ * The extension seam of a deletion with forks. What a plugin keeps by the id of a message (the text of a file as a turn read
+ * it) is out of a fork's reach once the message is gone from the deleted thread, so before that each plugin copies what it
+ * has under `from` to `to`, with a `finalize`. A copy that is there already stays: a deletion that stopped asks again.
+ */
+export const threadsKeepForForks = defineOperation({
+  id: 'threads.keepForForks',
+  kind: 'mutation',
+  description:
+    'Asks every plugin to copy what it keeps for messages of a thread that is being deleted to the ids the same messages have in a fork. `threads.purge` calls it before any message goes.',
+  input: Schema.Struct({
+    copies: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String })).check(Schema.isMaxLength(maxForkCopies)),
+  }),
+  output: Schema.Struct({ copied: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  error: ThreadsStorageFailure,
+})
+
+/** The two facts that stay of a thread deleted for good, ids only: a fork of it still follows them to where it began. */
+export const threadsPurged = defineOperation({
+  id: 'threads.purged',
+  kind: 'query',
+  description: 'When a thread was deleted for good and which thread it was itself forked from; null for a thread nobody deleted. Read-only.',
+  input: Schema.Struct({ thread: Schema.String }),
+  output: Schema.NullOr(Schema.Struct({ purgedAt: Millis, forkedFrom: Schema.NullOr(ThreadFork) })),
+  error: ThreadsStorageFailure,
+})
 
 export const threadsPurge = defineOperation({
   id: 'threads.purge',
   kind: 'mutation',
+  callsOthersById: ['threads.archiveHolds', 'threads.keepForForks'],
   exposure: ['admin'],
   description:
-    'Deletes archived threads for good, with their messages, search entries and lineage links. A thread unarchived since the preview is skipped. Runs, workspaces, artifacts and memory notes that name it stay. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+    'Deletes archived threads for good, with their messages, search entries and lineage links. Without `confirm: true` it deletes nothing and previews what would go and which forks came from each thread. A fork keeps every message it shows; the forks named in `forks` are deleted too, archived or not, except one with unfinished work. A thread unarchived since the preview is skipped. Runs, workspaces, artifacts and memory notes that name it stay. Cannot be undone: runs only when the user asked.',
   input: Schema.Struct({
     threads: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
-    confirm: Schema.Literal(true),
+    forks: Schema.optionalKey(
+      Schema.Array(Schema.String)
+        .check(Schema.isMaxLength(maxPurgeForks))
+        .annotate({ description: 'Forks of these threads to delete too, by the ids the preview names. Any fork left out is kept.' }),
+    ),
+    confirm: Schema.optionalKey(Schema.Literal(true).annotate({ description: 'True deletes; absent previews it.' })),
   }),
-  output: Schema.Struct({ purged: Schema.Array(Schema.String), skipped: Schema.Array(PurgeSkip) }),
+  output: Schema.Struct({
+    purged: Schema.Array(Schema.String),
+    skipped: Schema.Array(PurgeSkip),
+    /** Only on a call without `confirm`: what a confirmed one would delete. */
+    preview: Schema.optionalKey(Schema.Array(PurgePreview)),
+  }),
   error: ThreadsStorageFailure,
 })
 
@@ -663,6 +722,8 @@ export const operations = [
   threadsUnarchive,
   threadsPurgeable,
   threadsPurge,
+  threadsPurged,
+  threadsKeepForForks,
   threadsHousekeeping,
   threadsArchiveHolds,
   messagesSend,

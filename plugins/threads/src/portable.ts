@@ -65,8 +65,10 @@ import {
   threadsMany,
   threadsTitles,
   threadsList,
+  threadsKeepForForks,
   threadsPurge,
   threadsPurgeable,
+  threadsPurged,
   threadsHousekeeping,
   threadsRename,
   threadsSetProject,
@@ -115,6 +117,7 @@ import { makeStore, migrations, type ThreadsStore } from './store.ts'
 import type { makeMessageArchive, MessageArchive } from './message-archive.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
+import { Purge } from './purge.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import type { TurnFillOptions } from './thread-turns.ts'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
@@ -1120,7 +1123,7 @@ export const makePortableThreadsPlugin = (
                 )
 
                 if (Option.isNone(thread)) {
-                  const purgedAt = yield* store.purgedAt(owner.thread)
+                  const purgedAt = (yield* store.purgeOf(owner.thread))?.purgedAt ?? null
 
                   return purgedAt === null
                     ? { state: 'gone' as const, reason: `thread ${owner.thread} no longer exists`, since: null }
@@ -1516,9 +1519,12 @@ export const makePortableThreadsPlugin = (
               const rows = yield* store.archivedBefore({ before, project: input.project, limit })
               const page = rows.slice(0, limit)
               const counts = yield* store.messageCounts(page.map((thread: Thread) => thread.id))
+              const threads = yield* Effect.forEach(page, thread =>
+                Effect.map(store.forksOf(thread.id), forks => ({ thread, messages: counts.get(thread.id)?.messages ?? 0, forks: forks.length })),
+              )
 
               return {
-                threads: page.map(thread => ({ thread, messages: counts.get(thread.id)?.messages ?? 0 })),
+                threads,
                 more: rows.length > limit,
               }
             }),
@@ -1528,27 +1534,16 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           // `confirm: true` in the input is the explicit opt-in: nothing is deleted without it.
           run: input =>
-            Effect.gen(function* () {
-              // Sequential on purpose: a failure names the thread it stopped at. The write order is held for one step at a time.
-              const outcomes = yield* Effect.forEach(
-                input.threads,
-                thread =>
-                  Effect.flatMap(Clock.currentTimeMillis, at => store.purge(thread, at, Semaphore.withPermit(live.writes))).pipe(
-                    Effect.map(result => ({ thread, result })),
-                  ),
-                {
-                  concurrency: 1,
-                },
-              )
-              const purged = outcomes.filter(outcome => outcome.result.purged).map(outcome => outcome.thread)
-              const skipped = outcomes
-                .filter(outcome => !outcome.result.purged)
-                .map(outcome => ({ thread: outcome.thread, reason: outcome.result.known ? ('not-archived' as const) : ('not-found' as const) }))
-              yield* Effect.annotateCurrentSpan({ purged: purged.length, skipped: skipped.length })
-
-              return { purged, skipped }
-            }).pipe(Effect.withSpan('threads purge')),
+            (input.confirm === true
+              ? Purge.run({ store, threads: input.threads, forks: input.forks ?? [], inOrder: Semaphore.withPermit(live.writes) })
+              : Purge.preview({ store, threads: input.threads })
+            ).pipe(
+              Effect.tap(({ purged, skipped }) => Effect.annotateCurrentSpan({ purged: purged.length, skipped: skipped.length })),
+              Effect.withSpan('threads purge'),
+            ),
         }),
+        contribute(threadsPurged).impl({ name: 'sqlite', strength: 'default', run: input => store.purgeOf(input.thread) }),
+        contribute(threadsKeepForForks).impl({ name: 'none', strength: 'default', run: () => Effect.succeed({ copied: 0 }) }),
         contribute(threadsArchiveMessages).impl({
           name: 'sqlite',
           strength: 'default',

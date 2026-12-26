@@ -329,6 +329,18 @@ export const migrations: ReadonlyArray<Migration> = [
   },
   threadSharedMigration,
   threadPurgingMigration,
+  {
+    // Where each deleted thread itself came from, ids only: its forks still follow the chain to the thread they all began in.
+    // Null for one deleted before this, and for an import, whose chain ends there.
+    id: '033-thread-purges-origin',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE thread_purges ADD COLUMN forked_from TEXT`
+        // migration-guard-allow: one short row per deleted thread, and the index starts empty: the column was added a line above.
+        yield* sql`CREATE INDEX thread_purges_by_fork_source ON thread_purges (json_extract(forked_from, '$.threadId')) WHERE forked_from IS NOT NULL`
+      }),
+    ),
+  },
 ]
 
 /**
@@ -337,12 +349,13 @@ export const migrations: ReadonlyArray<Migration> = [
  */
 const plainKind = /^[a-z][a-z0-9.-]*$/
 
-const decodePurges = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ purged_at: Schema.Number })))
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
 const ChainJson = Schema.fromJsonString(Schema.Array(ParticipantRefSchema))
 const PartsJson = Schema.fromJsonString(Schema.Array(MessagePart))
 const ForkJson = Schema.fromJsonString(ThreadFork)
 const ImportJson = Schema.fromJsonString(ThreadImport)
+const decodePurges = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ purged_at: Schema.Number, forked_from: Schema.NullOr(ForkJson) })))
+const decodeForkEnds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, upto: Schema.Number })))
 
 const ThreadRow = Schema.Struct({
   id: Schema.String,
@@ -1429,6 +1442,17 @@ const makeOwnStore = (options: StoreOptions) => {
             Effect.map((rows): ReadonlySet<string> => new Set(rows.map(row => row.id))),
           ),
 
+    /** The threads forked from `thread`, directly or through another fork, oldest first. A `+` before an id lets the index answer: it drops the column's type, which the indexed expression lacks. */
+    forksOf: (thread: string) =>
+      threads(
+        sql`WITH RECURSIVE forks(id) AS (
+              SELECT id FROM threads WHERE json_extract(forked_from, '$.threadId') = ${thread}
+              UNION SELECT id FROM thread_purges WHERE forked_from IS NOT NULL AND json_extract(forked_from, '$.threadId') = ${thread}
+              UNION SELECT threads.id FROM forks JOIN threads ON json_extract(threads.forked_from, '$.threadId') = +forks.id
+              UNION SELECT g.id FROM forks JOIN thread_purges g ON json_extract(g.forked_from, '$.threadId') = +forks.id WHERE g.forked_from IS NOT NULL)
+            SELECT ${threadFields} FROM threads WHERE id IN (SELECT id FROM forks) ORDER BY created_at ASC, id ASC`,
+      ),
+
     /** Archived threads archived at or before `before`, oldest archive first; `limit + 1` reads tell whether more exist. */
     archivedBefore: (input: { readonly before: number; readonly project?: string | undefined; readonly limit: number }) =>
       threads(
@@ -1476,8 +1500,8 @@ const makeOwnStore = (options: StoreOptions) => {
 
     /**
      * Deletes an archived thread and everything only it still holds, in one transaction (the last step of `sharing`'s purge): its messages, its queue rows, its search
-     * entries (FTS included) and its lineage links (as a child and as a parent). `purged: false` means it was unknown or
-     * no longer archived: a purge never resurrects or deletes a live thread. Only the purge time stays (`purgedAt`).
+     * entries (FTS included) and its lineage links (as a child and as a parent); a fork still says where it came from. `purged: false` means it was unknown or
+     * no longer archived: a purge never resurrects or deletes a live thread. Only the purge time and where it came from stay (`purgeOf`).
      */
     purge: (thread: string, at: number) =>
       Effect.gen(function* () {
@@ -1491,21 +1515,37 @@ const makeOwnStore = (options: StoreOptions) => {
         yield* sql`DELETE FROM thread_turns WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_turn_reads WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_turn_spans WHERE thread_id = ${thread}`
-        yield* sql`UPDATE threads SET forked_from = NULL WHERE json_extract(forked_from, '$.threadId') = ${thread}`
-        yield* sql`UPDATE threads SET imported_from = NULL WHERE json_extract(imported_from, '$.threadId') = ${thread}`
+        // What another thread says of where it came from stays: its agent reads its prompt and its session by that.
+        yield* sql`INSERT OR REPLACE INTO thread_purges (id, purged_at, forked_from)
+          SELECT id, ${at}, CASE WHEN imported_from IS NULL THEN forked_from END FROM threads WHERE id = ${thread}`
         yield* sql`DELETE FROM threads WHERE id = ${thread}`
-        yield* sql`INSERT OR REPLACE INTO thread_purges (id, purged_at) VALUES (${thread}, ${at})`
 
         return { purged: true, known: true }
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
-    /** When a thread was purged, or null when it never was (or was purged before purges were recorded). */
-    purgedAt: (thread: string) =>
-      sql`SELECT purged_at FROM thread_purges WHERE id = ${thread}`.pipe(
+    /** What stays of a purged thread, or null when it never was one (or went before purges were recorded). */
+    purgeOf: (thread: string) =>
+      sql`SELECT purged_at, forked_from FROM thread_purges WHERE id = ${thread}`.pipe(
         Effect.flatMap(decodePurges),
-        Effect.map(rows => rows[0]?.purged_at ?? null),
+        Effect.map(([row]) => (row === undefined ? null : { purgedAt: row.purged_at, forkedFrom: row.forked_from })),
         Effect.mapError(storageFailure),
       ),
+
+    /**
+     * The nearest forks of a thread that stay, each with the last seq it has from it. One that is deleted, or being deleted,
+     * is passed through: its own forks no longer find anything by way of it.
+     */
+    nearestForks: (thread: string) =>
+      sql`WITH RECURSIVE below(id, upto, stays) AS (
+            SELECT id, json_extract(forked_from, '$.seq'), NOT EXISTS (SELECT 1 FROM thread_purging p WHERE p.thread_id = threads.id)
+              FROM threads WHERE json_extract(forked_from, '$.threadId') = ${thread}
+            UNION SELECT id, json_extract(forked_from, '$.seq'), 0 FROM thread_purges
+              WHERE forked_from IS NOT NULL AND json_extract(forked_from, '$.threadId') = ${thread}
+            UNION SELECT t.id, MIN(below.upto, json_extract(t.forked_from, '$.seq')), NOT EXISTS (SELECT 1 FROM thread_purging p WHERE p.thread_id = t.id)
+              FROM below JOIN threads t ON json_extract(t.forked_from, '$.threadId') = +below.id WHERE below.stays = 0
+            UNION SELECT g.id, MIN(below.upto, json_extract(g.forked_from, '$.seq')), 0
+              FROM below JOIN thread_purges g ON json_extract(g.forked_from, '$.threadId') = +below.id WHERE g.forked_from IS NOT NULL AND below.stays = 0)
+          SELECT id, upto FROM below WHERE stays = 1 ORDER BY id`.pipe(Effect.flatMap(decodeForkEnds), Effect.mapError(storageFailure)),
 
     /**
      * The newest `limit` messages after `after`, newest first: what a bounded `messages.watch` open reads. `listMessages`'

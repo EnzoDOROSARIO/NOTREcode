@@ -69,7 +69,7 @@ describe('threads.purgeable and threads.purge', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('a thread unarchived since the preview is skipped, and a purge without confirm never runs', () =>
+  it.effect('a thread unarchived since the preview is skipped, and a purge without confirm only previews', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
@@ -86,8 +86,13 @@ describe('threads.purgeable and threads.purge', () => {
       assert.deepStrictEqual(skipped.purged, [])
       assert.deepStrictEqual(skipped.skipped, [{ thread: thread.id, reason: 'not-archived' }])
 
-      const missingConfirm = yield* Effect.flip(kernel.invokeEncoded('threads.purge', { threads: [thread.id] }))
-      assert.strictEqual(missingConfirm._tag, 'InvalidInput')
+      yield* kernel.invoke(threadsArchive, { thread: thread.id })
+      assert.deepStrictEqual(yield* kernel.invoke(threadsPurge, { threads: [thread.id, 'nope'] }), {
+        purged: [],
+        skipped: [{ thread: 'nope', reason: 'not-found' }],
+        preview: [{ thread: thread.id, title: thread.title, messages: 0, forkCount: 0, forks: [] }],
+      })
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id })).id, thread.id, 'still there')
     }).pipe(Effect.provide(database)),
   )
 

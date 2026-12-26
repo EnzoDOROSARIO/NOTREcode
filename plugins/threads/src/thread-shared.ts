@@ -459,6 +459,47 @@ export const sharing = (options: {
       return true
     })
 
+  /** From here on an archived thread cannot come back or be forked; false for one that is not archived. */
+  const beginPurge = (thread: string) =>
+    Effect.gen(function* () {
+      yield* sql`INSERT OR IGNORE INTO thread_purging (thread_id) SELECT id FROM threads WHERE id = ${thread} AND archived_at IS NOT NULL`
+      const begun = yield* sql`SELECT thread_id FROM thread_purging WHERE thread_id = ${thread}`
+
+      return begun.length > 0
+    }).pipe(sql.withTransaction, Effect.mapError(storageFailure))
+
+  /** The ids a thread shows its messages by, for the seqs of `range`. One it refers to elsewhere is named without being read. */
+  const idsIn = (thread: string, range: SeqRange) =>
+    Effect.gen(function* () {
+      const stretches = (yield* stretchesOf(sql, thread)) ?? [{ ...everySeq, thread }]
+      const ids = yield* Effect.forEach(within(stretches, range, 'asc'), each =>
+        each.thread === thread
+          ? Effect.flatMap(
+              sql`SELECT id, thread_id, seq FROM messages WHERE thread_id = ${thread} AND seq > ${each.after} AND seq <= ${each.upto}`,
+              decodeStored,
+            )
+          : Effect.succeed<ReadonlyArray<{ readonly id: string; readonly seq: number }>>(
+              Array.from({ length: each.upto - each.after }, (_, index) => ({ id: sharedId(thread, each.after + index + 1), seq: each.after + index + 1 })),
+            ),
+      )
+
+      return new Map(ids.flat().map(row => [row.seq, row.id] as const))
+    })
+
+  /** The id each message of `source` in `range` has there and in `fork`. */
+  const copiesFor = (input: { readonly source: string; readonly fork: string; readonly range: SeqRange }) =>
+    settled(
+      sql,
+      Effect.gen(function* () {
+        const there = yield* idsIn(input.fork, input.range)
+
+        return [...(yield* idsIn(input.source, input.range))].flatMap(([seq, from]) => {
+          const to = there.get(seq)
+          return to === undefined ? [] : [{ from, to }]
+        })
+      }),
+    ).pipe(Effect.mapError(storageFailure))
+
   /** One short transaction of a purge; undefined while more is left. From the first one on the thread cannot come back. */
   const purgeSome = (thread: string, at: number) =>
     Effect.gen(function* () {
@@ -522,6 +563,8 @@ export const sharing = (options: {
     foundMessages,
     messageCounts,
     createFork,
+    beginPurge,
+    copiesFor,
     purge,
     unfinishedPurges,
   }

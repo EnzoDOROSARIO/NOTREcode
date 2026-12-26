@@ -158,7 +158,7 @@ export const entries: ReadonlyArray<Exposure> = [
       lines: [
         {
           each: 'threads',
-          lines: ['{thread.id}\t{thread.archivedAt|time}\t{messages} msg\t{thread.title}'],
+          lines: ['{thread.id}\t{thread.archivedAt|time}\t{messages} msg\t{forks} fork(s)\t{thread.title}'],
           empty: 'nothing archived long enough; archive first with notre threads archive',
         },
       ],
@@ -169,7 +169,21 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'threads.purge',
     cli: { capabilities: ['sessions'], positional: ['threads'] },
-    render: { _tag: 'Text', lines: ['purged {purged|count}[[, skipped {skipped|count}]]'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'preview',
+          lines: [
+            'would purge {thread}\t{messages} msg\t{title}',
+            { when: '{forks|count}', lines: ['  {forkCount} fork(s) keep every message they show; delete one too with --forks <id>:'] },
+            { each: 'forks', lines: ['  {thread}\t{title}'] },
+          ],
+        },
+        { when: '{purged|count}', lines: ['purged {purged|count}'] },
+        { each: 'skipped', lines: ['skipped {thread}: {reason}'] },
+      ],
+    },
   },
 
   {

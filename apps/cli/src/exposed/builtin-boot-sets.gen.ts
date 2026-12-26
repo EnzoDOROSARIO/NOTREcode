@@ -612,6 +612,7 @@ export const builtinContributors: Contributors = {
   "threads.get": ["members"],
   "threads.handoff": ["mcp","members","self-improve"],
   "threads.import": ["mcp","self-improve"],
+  "threads.keepForForks": ["agent-loop","mcp","self-improve"],
   "threads.keepPrivate": ["mcp","self-improve"],
   "threads.link": ["mcp","members","self-improve"],
   "threads.list": ["agent-loop","members","paired-servers"],

@@ -5,7 +5,7 @@ import { Schema } from 'effect'
  * The Purge screen (VISION 16.33, the TUI half): the archived threads old enough to delete for good, and the one key that
  * deletes the row it names. `threads.purgeable` is the seam the web panel, `notre threads purgeable` and this screen all
  * read, so a row here says exactly what the preview says, and `d` hands `threads.purge` the ids of the rows it was asked
- * about, with `confirm: true` — the operation refuses to run without it.
+ * about, with `confirm: true` — without it the operation only previews.
  *
  * One row per thread, oldest archived first: its title (its id when the title is empty), how many messages go with it,
  * and the day it archived, which is what makes it old enough. The read answers one page (two hundred by default) and
@@ -23,6 +23,7 @@ import { Schema } from 'effect'
 const PurgeableThread = Schema.Struct({
   thread: Schema.Struct({ id: Schema.String, title: Schema.String, archivedAt: Schema.NullOr(Schema.Int) }),
   messages: Schema.Int,
+  forks: Schema.Int,
 })
 
 const Purgeable = Schema.Struct({ threads: Schema.Array(PurgeableThread) })
@@ -35,9 +36,9 @@ const nothing = 'nothing'
 /** `2026-11-20` in UTC: one day for every reader, as the web panel and `notre threads purgeable` print it. */
 const day = (at: number): string => new Date(at).toISOString().slice(0, 10)
 
-/** What a row says: the messages a purge would delete with the thread, and the day it archived. */
+/** What a row says: the messages a purge would delete with the thread, the forks that keep what they show, and the day it archived. */
 const detailOf = (entry: PurgeableThread) =>
-  `${entry.messages} message(s) · archived ${entry.thread.archivedAt === null ? 'at an unread time' : day(entry.thread.archivedAt)}`
+  `${entry.messages} message(s)${entry.forks === 0 ? '' : ` · ${entry.forks} fork(s) keep what they show`} · archived ${entry.thread.archivedAt === null ? 'at an unread time' : day(entry.thread.archivedAt)}`
 
 /** What a row's key reads: the thread this row purges. */
 const RowKey = Schema.Struct({ thread: Schema.String })

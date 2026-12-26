@@ -3,7 +3,6 @@ import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { Link } from '@notrecode/web-plugin/link'
 import { ListKeys } from '@notrecode/web-plugin/list-keys'
-import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button, MenuTrigger } from '@effect/ui-kit'
@@ -498,8 +497,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** Purge, from the same menu: the page dialog asks first (`AskPurge`), then what `threads.purge` said. */
   BeganPurge: { threadId: Schema.String, title: Schema.String, rowKey: Schema.optionalKey(Schema.String) },
   CancelledPurge: { threadId: Schema.String, rowKey: Schema.optionalKey(Schema.String) },
-  ConfirmedPurge: { threadId: Schema.String },
-  Purged: { threadId: Schema.String, purged: Schema.Boolean, reason: Schema.String },
+  ConfirmedPurge: { threadId: Schema.String, forks: Schema.Array(Schema.String) },
+  Purged: { threadId: Schema.String, purged: Schema.Array(Schema.String), reason: Schema.String, forksLeft: Schema.Int },
   /** Selection mode and the rows it holds: component-local presentation, never in the URL or on disk. */
   ToggledSelecting: {},
   ToggledSelection: { threadId: Schema.String },
@@ -1361,9 +1360,20 @@ export class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-
   )
 }
 
+/** What the purge question says about the forks: how many there are, by name while the names stay readable. */
+const forksText = (count: number, titles: ReadonlyArray<string>): string => {
+  const shown = titles.slice(0, 3).map(title => `“${title}”`)
+  const rest = count - shown.length
+  const names = [...shown, ...(rest > 0 ? [`${rest} more`] : [])].join(', ')
+  return count === 1
+    ? ` 1 thread was forked from it: ${names}. Kept, it goes on showing every message it shows now.`
+    : ` ${count} threads were forked from it: ${names}. Kept, they go on showing every message they show now.`
+}
+
 /**
  * Asks the page dialog whether to purge the row: it names the row, says what goes with it and that there is no Undo,
- * and only a person answers it. A dialog already open answers as the list's error, naming the one to settle first.
+ * and only a person answers it. A thread with forks is asked about with both ways: keep them, or delete them too. A
+ * dialog already open answers as the list's error, naming the one to settle first.
  */
 class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge', {
   args: { threadId: Schema.String, title: Schema.String, rowKey: Schema.optionalKey(Schema.String) },
@@ -1372,18 +1382,37 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+      const client = yield* KernelClient
 
       return ({ threadId, title, rowKey }: { readonly threadId: string; readonly title: string; readonly rowKey?: string }) =>
-        askPerson<typeof ThreadListMessage.Type>(dialogs, {
-          plugin: 'threads',
-          title: `Purge “${title}” for good?`,
-          body: 'Its messages, search entries and lineage links are deleted with it. There is no Undo: this cannot be undone.',
-          confirmLabel: 'Purge for good',
-          tone: 'danger',
-          yes: ThreadListMessage.ConfirmedPurge({ threadId }),
-          no: ThreadListMessage.CancelledPurge({ threadId, ...(rowKey === undefined ? {} : { rowKey }) }),
-          busy: message => ThreadListMessage.Failed({ message }),
-        })
+        Effect.gen(function* () {
+          const { preview, skipped } = yield* client.invoke(threadsPurge, { threads: [threadId] })
+          const found = preview?.[0]
+          if (found === undefined) return ThreadListMessage.Purged({ threadId, purged: [], reason: skipped[0]?.reason ?? '', forksLeft: 0 })
+          const forks = found.forks.map(fork => fork.thread)
+          const keep = { id: 'confirm', label: found.forkCount === 0 ? 'Purge for good' : 'Purge, keep its forks', tone: 'danger' as const }
+          const both = { id: 'with-forks', label: `Purge with ${forks.length === 1 ? '1 fork' : `${forks.length} forks`}`, tone: 'danger' as const }
+          const decision = yield* dialogs.ask({
+            plugin: 'threads',
+            title: `Purge “${title.length > 80 ? `${title.slice(0, 79)}…` : title}” for good?`,
+            body: `Its messages, search entries and lineage links are deleted with it. There is no Undo: this cannot be undone.${
+              found.forkCount === 0
+                ? ''
+                : forksText(
+                    found.forkCount,
+                    found.forks.map(fork => fork.title),
+                  )
+            }`,
+            choices: forks.length === 0 ? [keep] : [keep, both],
+            decidedBy: 'human',
+          })
+          if (decision._tag === 'Cancelled') return ThreadListMessage.CancelledPurge({ threadId, ...(rowKey === undefined ? {} : { rowKey }) })
+
+          return ThreadListMessage.ConfirmedPurge({ threadId, forks: decision.choice === both.id ? forks : [] })
+        }).pipe(
+          Effect.catchTag('DialogBusy', busy => Effect.succeed(ThreadListMessage.Failed({ message: `${busy.message}: ${busy.hint}.` }))),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
     }),
   )
 }
@@ -1394,20 +1423,21 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
  * purged.
  */
 class PurgeThread extends Command.Service<PurgeThread>()('thread-list-island/PurgeThread', {
-  args: { threadId: Schema.String },
+  args: { threadId: Schema.String, forks: Schema.Array(Schema.String) },
   success: ThreadListMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId }: { readonly threadId: string }) =>
-        client.invoke(threadsPurge, { threads: [threadId], confirm: true }).pipe(
+      return ({ threadId, forks }: { readonly threadId: string; readonly forks: ReadonlyArray<string> }) =>
+        client.invoke(threadsPurge, { threads: [threadId], forks, confirm: true }).pipe(
           Effect.map(result =>
             ThreadListMessage.Purged({
               threadId,
-              purged: result.purged.includes(threadId),
+              purged: result.purged,
               reason: result.skipped.find(skip => skip.thread === threadId)?.reason ?? '',
+              forksLeft: result.skipped.filter(skip => skip.reason === 'held').length,
             }),
           ),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
@@ -2138,7 +2168,12 @@ const batchNoticeText = (input: {
 }
 
 /** The receipt a purge leaves: the row that went, and that it is not coming back. */
-const purgeToastText = (title: string): string => `Purged “${title}” for good.`
+const purgeToastText = (title: string, forks: { readonly gone: number; readonly left: number }): string => {
+  const counted = (count: number) => (count === 1 ? '1 fork' : `${count} forks`)
+  const left = forks.left === 0 ? '' : ` ${counted(forks.left)} with unfinished work stayed.`
+
+  return `Purged “${title}”${forks.gone === 0 ? '' : ` and ${counted(forks.gone)}`} for good.${left}`
+}
 
 /** Why a skipped purge deleted nothing: the row was restored since, or it is not there any more. */
 const purgeSkipText = (title: string, reason: string): string =>
@@ -3878,16 +3913,17 @@ const makeThreadList = (compact: boolean) =>
         $.evolve({ menu: '', renaming: null }).run(AskPurge.make({ threadId, title, ...(rowKey === undefined ? {} : { rowKey }) })),
       CancelledPurge: ($, { threadId, rowKey }) => $.evolve({}).run(returnFocus(rowKey ?? threadId)),
       // One question, one run: the confirmation goes with the answer, so a second click has nothing left to press.
-      ConfirmedPurge: ($, { threadId }) => $.evolve({}).run(PurgeThread.make({ threadId })),
-      Purged: ($, { threadId, purged, reason }) => {
+      ConfirmedPurge: ($, { threadId, forks }) => $.evolve({}).run(PurgeThread.make({ threadId, forks })),
+      Purged: ($, { threadId, purged, reason, forksLeft }) => {
         const title = titleOf($.model.threads, threadId)
-        toasts.show({ message: purged ? purgeToastText(title) : purgeSkipText(title, reason) })
+        const gone = new Set(purged)
+        toasts.show({ message: gone.has(threadId) ? purgeToastText(title, { gone: gone.size - 1, left: forksLeft }) : purgeSkipText(title, reason) })
         const next = $.evolve({
           // Only the server's own `purged` list takes a row off the page: a skipped thread is still there, and the list
           // reads the page again to show it where it now belongs.
-          threads: purged ? $.model.threads.filter(thread => thread.id !== threadId) : $.model.threads,
-          hits: purged ? $.model.hits.filter(hit => hit.thread.id !== threadId) : $.model.hits,
-          activity: purged ? withRunState($.model.activity, threadId, null) : $.model.activity,
+          threads: $.model.threads.filter(thread => !gone.has(thread.id)),
+          hits: $.model.hits.filter(hit => !gone.has(hit.thread.id)),
+          activity: purged.reduce((activity, id) => withRunState(activity, id, null), $.model.activity),
         })
         return next.run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
       },
