@@ -97,6 +97,14 @@
       "since": "2026-12-25",
       "reason": "red in 3 of 4 runs that reached it on m1, on 2026-12-26 also on main f752a225d12f alone: Escape pressed as soon as the list of annotations shows its row does not close it, so the wait for the list to go ends after 30 s. Read from the code, not proven: the list hears keys only once it is mounted; the assertions stay",
       "issue": "plans/17-verification-debt.md Q26"
+    },
+    {
+      "file": "plugins/ai-accounts/test/accounts-panel-slow.system.test.ts",
+      "name": "web: the AI accounts panel on a server that does not answer > phone: the accounts the page already read are drawn at once, and named as not yet refreshed",
+      "owner": "landing lead",
+      "since": "2026-12-26",
+      "reason": "red on main 474a2cf1d9f1 on m1 on 2026-12-26: repeated eight times in one file it passed the first time and failed the seven after it, still on \"Loading accounts…\" while the server does not answer (run 3bc89334d9c8ee31). Not load. Not explained, nor whether a person can meet it; the assertions stay",
+      "issue": "plans/17-verification-debt.md W28"
     }
   ]
 }
