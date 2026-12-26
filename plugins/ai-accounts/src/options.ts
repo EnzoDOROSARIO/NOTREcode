@@ -130,6 +130,24 @@ export const AiAccountsOptions = Schema.Struct({
     default: 'show',
   }),
   /**
+   * Show a small quota ring at the end of the thread list's toolbar: the account the next turn would use and the share
+   * of its window already used, from recorded readings only (no CLI start). A press opens the Quota panel.
+   */
+  quotaRing: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "Show a small quota ring at the end of the thread list's toolbar: the account the next turn would use and the share of its reading window already used, from recorded readings only (no CLI start). A press opens the Quota panel. Off by default: the toolbar is unchanged.",
+    default: false,
+  }),
+  /**
+   * Show the limit card above the composer when a message is held by a usage limit: which account has no quota left,
+   * when it resets, the other account with its room left, and one press to continue there or wait.
+   */
+  limitCard: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Show a card above the composer when a message is held by a usage limit: which account has no quota left, when it resets, the other account with its room left, and one press to continue there or wait. Off by default: the queue keeps its one-line limit note.',
+    default: false,
+  }),
+  /**
    * How many points before a full plan window an account stops, when its provider would bill extra usage and the account
    * does not allow it: a full window no longer refuses a turn there, it bills it. Default 2.
    */

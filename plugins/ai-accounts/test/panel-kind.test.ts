@@ -42,7 +42,10 @@ describe('AI accounts panel kind', () => {
       })
       assert.deepStrictEqual(
         panels.map(panel => [panel.id, panel.multiple, panel.params, panel.source.module]),
-        [['ai-accounts', true, ['account'], '@notrecode/ai-accounts/ui/panel']],
+        [
+          ['ai-accounts', true, ['account'], '@notrecode/ai-accounts/ui/panel'],
+          ['ai-accounts-quota', true, undefined, '@notrecode/ai-accounts/ui/quota-view'],
+        ],
       )
       assert.isDefined(Island.component)
     }).pipe(Effect.scoped),
