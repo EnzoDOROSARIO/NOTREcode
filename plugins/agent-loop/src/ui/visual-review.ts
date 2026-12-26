@@ -416,7 +416,7 @@ const readThumbnails = ([ids]: readonly [string]) =>
   )
 
 /** The words field: it takes the focus on the press that opens it, never on walking past. */
-export const Words = Html.ref('VisualReviewWords', 'textarea')
+const Words = Html.ref('VisualReviewWords', 'textarea')
 const focusWords = HtmlCommand.focus(Words, () => VisualReviewMessage.Focused())
 
 /**
@@ -643,25 +643,27 @@ const styles = {
   caption: css.class({ fontSize: 'xs', fontWeight: 'semibold', color: 'fg-muted' }),
   /**
    * The picture's width: whole in the stage, but never under 70 % of its own size when the stage is only too short (it
-   * scrolls then), and never over twice it. `--side` is the room one picture has across.
+   * scrolls then), and never over twice it. `--notre-review-side` is the room one picture has across.
    */
   picture: css.class({
     position: 'relative',
     cursor: 'zoom-in',
     $raw: {
-      '--side': 'calc(100cqw - 32px)',
-      '--fit': 'min(var(--natural) * 2px, max(min(var(--side), (100cqh - 32px) * var(--ratio)), min(var(--side), var(--natural) * 0.7px)))',
-      width: 'var(--fit)',
+      '--notre-review-side': 'calc(100cqw - 32px)',
+      '--notre-review-fit':
+        'min(var(--natural) * 2px, max(min(var(--notre-review-side), (100cqh - 32px) * var(--ratio)), min(var(--notre-review-side), var(--natural) * 0.7px)))',
+      width: 'var(--notre-review-fit)',
       aspectRatio: 'var(--ratio)',
     },
     '&[data-both="true"]': {
       $raw: {
-        '--side': 'calc(50cqw - 24px)',
-        '--fit': 'min(var(--natural) * 2px, max(min(var(--side), (100cqh - 56px) * var(--ratio)), min(var(--side), var(--natural) * 0.7px)))',
+        '--notre-review-side': 'calc(50cqw - 24px)',
+        '--notre-review-fit':
+          'min(var(--natural) * 2px, max(min(var(--notre-review-side), (100cqh - 56px) * var(--ratio)), min(var(--notre-review-side), var(--natural) * 0.7px)))',
       },
     },
-    phone: { $raw: { '--fit': 'min(100cqw, var(--natural) * 2px)' } },
-    '&[data-zoomed="true"]': { cursor: 'zoom-out', $raw: { width: 'max(var(--natural) * 1px, var(--fit) * 1.6)' } },
+    phone: { $raw: { '--notre-review-fit': 'min(100cqw, var(--natural) * 2px)' } },
+    '&[data-zoomed="true"]': { cursor: 'zoom-out', $raw: { width: 'max(var(--natural) * 1px, var(--notre-review-fit) * 1.6)' } },
   }),
   /** Before and after lie on each other, so switching never blinks or moves. */
   image: css.class({ position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', '&[data-shown="false"]': { visibility: 'hidden' } }),

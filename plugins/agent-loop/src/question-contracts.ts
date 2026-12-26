@@ -759,11 +759,11 @@ export const questionsMark = defineOperation({
   input: Schema.Struct({
     id: reviewId,
     change: changeIndex,
-    verdict: ReviewVerdict,
+    verdict: ReviewVerdict.annotate({ description: '`good` when the change is fine as shown, `change` when something should change.' }),
     words: Schema.String.check(Schema.isMaxLength(4_000)).annotate({ description: 'What should change; may be empty.' }),
     after: Schema.String.annotate({ description: 'The picture the person looked at: an answer about a replaced one is refused.' }),
-    before: Schema.NullOr(Schema.String),
-    seen: Schema.NullOr(Schema.Int),
+    before: Schema.NullOr(Schema.String).annotate({ description: 'The earlier picture shown next to it; null when the change has none.' }),
+    seen: Schema.NullOr(Schema.Int).annotate({ description: 'Time of the saved answer the person was looking at; null when they saw none.' }),
   }),
   output: Question,
   error: QuestionError,
@@ -776,7 +776,12 @@ export const questionsSendReview = defineOperation({
   exposure: ['ui'],
   description:
     'Send a visual review whose every change has an answer: the agent that asked gets them together. `seen` is the time of each answer the person was looking at, in the order of the changes; it is refused when one is missing or changed meanwhile. Only a person sends it. Runs only when the user sends it.',
-  input: Schema.Struct({ id: reviewId, seen: Schema.Array(Schema.NullOr(Schema.Int)).check(Schema.isMaxLength(maxReviewChanges)) }),
+  input: Schema.Struct({
+    id: reviewId,
+    seen: Schema.Array(Schema.NullOr(Schema.Int))
+      .check(Schema.isMaxLength(maxReviewChanges))
+      .annotate({ description: 'Time of each answer the person was looking at, in the order of the changes; null where they saw none.' }),
+  }),
   output: Question,
   error: QuestionError,
   invalidates: ['questions.*', 'inbox.*'],
