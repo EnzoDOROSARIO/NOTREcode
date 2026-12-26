@@ -136,7 +136,9 @@ panel kind beside the thread rather than a strip inside it. A justified grid for
 tiles for pages and files, sticky day headers and a date rail (hidden on a phone), a viewer with ← →, actual size, copy,
 download and Jump to message. A message holding exactly two pictures pairs them as before/after side by side.
 `artifacts.media` reads through `messages.list` as the caller, and an image the agent names resolves only inside the
-thread's workspace. Not built: a virtual grid for thousands of pictures, use in the next message.
+thread's workspace. "In this thread's folder" lists the pictures and pages under `.tmp` apart from the messages', read through `fs.list`
+as the caller only once it is opened, 200 names at a time, each thumbnail when its tile is on screen (GitHub Actions keeps
+a run's artifacts apart from its log the same way). Clean-up's rows lead there. Not built: a virtual grid for thousands of pictures, use in the next message.
 
 ## Design: the Deliverables panel
 

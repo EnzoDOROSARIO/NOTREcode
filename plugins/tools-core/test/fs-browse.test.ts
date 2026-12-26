@@ -36,6 +36,11 @@ describe('fs.list', () => {
       assert.deepStrictEqual({ total: listed.total, truncated: listed.truncated }, { total: 7, truncated: false })
       const nested = yield* kernel.invoke(fsList, { path: 'src' })
       assert.deepStrictEqual(nested, { path: 'src', entries: [{ name: 'index.ts', kind: 'file', ignored: false }], total: 1, truncated: false })
+      const rest = yield* kernel.invoke(fsList, { offset: 5 })
+      assert.deepStrictEqual(
+        { names: rest.entries.map(entry => entry.name), total: rest.total, truncated: rest.truncated },
+        { names: ['b.ts', 'debug.log'], total: 7, truncated: false },
+      )
       const file = yield* Effect.flip(kernel.invoke(fsList, { path: 'a.md' }))
       assert.strictEqual(file._tag, 'NotAFile')
       const outside = yield* Effect.flip(kernel.invoke(fsList, { path: '..' }))

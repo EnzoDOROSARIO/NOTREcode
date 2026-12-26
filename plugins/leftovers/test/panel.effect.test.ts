@@ -263,6 +263,7 @@ describe('the Leftovers panel', () => {
       })
       const s = yield* HtmlScene.make(PanelNoDeps, {})
       s.resolve(OpenLeftovers, PanelMessage.Opened({ ...url.defaults, thread: 't1', here: true })).resolve(LoadLeftovers, loaded([folder, wake]))
+      s.click(Locator.attr('data-open-media', 't1')).emitted(IslandEvents.OpenPanel({ kind: 'media', params: { threadId: 't1', folder: 'yes' } }))
       s.click(Locator.attr('data-leftovers-action', 'clean-up')).resolve(
         PreviewLeftovers,
         PanelMessage.Previewed({

@@ -235,6 +235,16 @@
           "kind": "screenshot",
           "desktop": "plugins/artifacts/artifacts/media-desktop-02-viewer.png",
           "phone": "plugins/artifacts/artifacts/media-phone-02-viewer.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/media.test.ts",
+          "test": "pages through ignored folder pictures and pages and checks folder access on every page"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/artifacts/artifacts/media-desktop-04-folder.webp",
+          "phone": "plugins/artifacts/artifacts/media-phone-04-folder.webp"
         }
       ]
     },

@@ -864,7 +864,9 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
             }
           })
           .toSorted(treeOrder)
-        return { path: target.relative, entries: entries.slice(0, limits.listEntries), total: entries.length, truncated: entries.length > limits.listEntries }
+        const offset = input.offset ?? 0
+        const end = offset + limits.listEntries
+        return { path: target.relative, entries: entries.slice(offset, end), total: entries.length, truncated: entries.length > end }
       }),
   })
 

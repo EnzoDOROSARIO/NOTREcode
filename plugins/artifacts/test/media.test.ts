@@ -5,6 +5,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { messagesList, messagesSend, threadsCreate, threadsExport, threadsImport } from '@notrecode/threads/contracts'
+import { fsList } from '@notrecode/tools-core/contracts'
 import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
 import { Effect, Exit, FileSystem, Path, Ref } from 'effect'
 import { artifactsMedia, artifactsPut, artifactsRemove } from '../src/contracts.ts'
@@ -139,6 +140,42 @@ describe('artifacts.media', () => {
         ['kept.png'],
         'an entry a cleanup removed and a file deleted from the store both leave the list',
       )
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('pages through ignored folder pictures and pages and checks folder access on every page', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* fs.makeDirectory(path.join(dir.dir, '.tmp', 'run'), { recursive: true })
+      for (const name of ['a.png', 'b.html', 'c.log']) yield* fs.writeFileString(path.join(dir.dir, '.tmp', 'run', name), 'test')
+      let allowed = true
+      const guard = definePlugin({
+        id: 'hide-folder',
+        version: '1',
+        setup: Effect.succeed([
+          contribute(fsList).admit({
+            name: 'access',
+            guard: () => Effect.succeed(allowed ? Verdict.allow : Verdict.deny('folder is private')),
+          }),
+        ]),
+      })
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [toolsCoreFsPlugin({ root: dir.dir }), guard] })
+      const thread = (yield* kernel.invoke(threadsCreate, { title: 'Folder' })).id
+      yield* fs.rename(path.join(dir.dir, '.tmp'), path.join(dir.dir, 'moved'))
+      const none = yield* kernel.invoke(artifactsMedia, { thread, folder: true })
+      assert.deepStrictEqual({ paths: none.folderPaths, next: none.next }, { paths: [], next: null }, 'no .tmp is empty, not a failure')
+      yield* fs.rename(path.join(dir.dir, 'moved'), path.join(dir.dir, '.tmp'))
+      const first = yield* kernel.invoke(artifactsMedia, { thread, folder: true, limit: 1 })
+      assert.deepStrictEqual(first.folderPaths, ['.tmp/run/a.png'])
+      assert.isNotNull(first.next)
+      const input = { thread, folder: true, cursor: first.next ?? '' }
+      const second = yield* kernel.invoke(artifactsMedia, input)
+      assert.deepStrictEqual(second.folderPaths, ['.tmp/run/b.html'])
+      assert.isNull(second.next)
+      allowed = false
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(artifactsMedia, input))))
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

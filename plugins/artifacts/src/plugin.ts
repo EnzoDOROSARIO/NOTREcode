@@ -68,7 +68,7 @@ import { ArtifactLocalSource, makeLocalSource, makeUploads } from './local-sourc
 import { maxResolvedBytes, modelsAttachments } from './model-attachments.ts'
 import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
 import { Reveal } from '@notrecode/host/reveal'
-import { FsFailure, fsGlob, fsReadImage } from '@notrecode/tools-core/contracts'
+import { FsFailure, fsGlob, fsList, fsReadImage } from '@notrecode/tools-core/contracts'
 import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
@@ -813,7 +813,39 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           return Option.some<MediaItem>({ ...draft, width: size?.width ?? null, height: size?.height ?? null, src: (yield* handleFor(artifact)).path })
         })
 
+      const decodeFolders = Schema.decodeUnknownEffect(
+        Schema.fromJsonString(Schema.Array(Schema.Struct({ path: Schema.String, offset: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }))),
+      )
       const media = Effect.fn('artifacts media')(function* (input: MediaInput) {
+        if (input.folder) {
+          const denied = new ArtifactStorageFailure({ message: 'Cannot read this folder.', hint: 'Check thread and folder access and reopen Media.' })
+          if (!input.thread) return yield* denied
+          const thread = input.thread
+          yield* invoke(threadsGet, { thread })
+          const pending =
+            input.cursor === undefined ? [{ path: '.tmp', offset: 0 }] : [...(yield* decodeFolders(input.cursor).pipe(Effect.mapError(() => denied)))]
+          const folderPaths: string[] = []
+          const limit = input.limit ?? 50
+          for (let reads = 0; reads < 32 && pending.length > 0 && folderPaths.length < limit; reads++) {
+            const dir = pending.shift()
+            if (!dir || !/^\.tmp(?:\/[^/]+)*$/u.test(dir.path) || dir.path.split('/').includes('..')) return yield* denied
+            const page = yield* invoke(fsList, { ...dir, thread }).pipe(
+              // No .tmp yet, or a folder deleted between two pages, holds nothing: only a refused or failed read is an error.
+              Effect.catchTag('FileNotFound', () => Effect.succeed({ entries: [], total: 0 })),
+              Effect.mapError(() => denied),
+            )
+            let offset = dir.offset
+            for (const entry of page.entries) {
+              const path = dir.path + '/' + entry.name
+              offset++
+              if (entry.kind === 'directory' && entry.name !== 'node_modules') pending.push({ path, offset: 0 })
+              if (entry.kind === 'file' && /\.(?:png|jpe?g|webp|gif|avif|heic|tiff|bmp|mp4|webm|mov|svg|html?)$/iu.test(entry.name)) folderPaths.push(path)
+              if (folderPaths.length === limit) break
+            }
+            if (offset < page.total) pending.unshift({ path: dir.path, offset })
+          }
+          return { folderPaths, items: [], next: pending.length === 0 ? null : JSON.stringify(pending), threads: 1 }
+        }
         const threads: ReadonlyArray<Thread> =
           input.thread === undefined ? (yield* invoke(threadsList, { limit: mediaThreads })).threads : [yield* invoke(threadsGet, { thread: input.thread })]
         const perThread = yield* Effect.forEach(

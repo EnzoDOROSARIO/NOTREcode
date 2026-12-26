@@ -333,6 +333,9 @@ export const fsList = defineOperation({
     "Lists one directory of the workspace, one level deep, as a file tree shows it: folders first, then files, by name. Entries a .gitignore matches (and dependency folders) are listed with `ignored: true`; VCS metadata folders (.git, .jj) are left out. `thread` lists in that thread's workspace when the call carries no thread of its own. Read-only.",
   input: Schema.Struct({
     path: Schema.optionalKey(RelativePath.annotate({ description: 'Directory to list; defaults to the workspace root.' })),
+    offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+      description: 'Entries to skip, for the next page of a folder whose answer was `truncated`. Default 0.',
+    }),
     thread: Schema.optionalKey(ClientThread),
   }),
   output: Schema.Struct({

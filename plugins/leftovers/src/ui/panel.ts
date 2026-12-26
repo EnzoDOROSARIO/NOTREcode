@@ -126,6 +126,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   Refreshed: {},
   Copied: { text: Schema.String },
   CopiedDone: {},
+  /** Shows the pictures and pages of the thread's folder in its Media panel. */
+  OpenedMedia: { thread: Schema.String },
   /** Shows the project's own checkout, which holds the same files, in the Files panel. */
   OpenedProject: { thread: Schema.String, path: Schema.String },
   /** Opens a folder of saved files in this machine's file manager: the file tools keep the installation's home closed. */
@@ -1434,6 +1436,7 @@ const rowView = (
   options: { readonly largest: number; readonly few: boolean },
 ) => {
   const { largest, few } = options
+  const thread = item.owner?.thread ?? model.thread
   const plan = rowWhyOf(item)
   const reason = toneOf(item)
   const hasSize = (item.sizeBytes ?? null) !== null
@@ -1449,6 +1452,16 @@ const rowView = (
           .attr('data-tip', item.path ?? item.detail)
           .children(`${kindLabels.get(item.kind) ?? item.kind} · ${item.path ?? item.detail}`)
       : h.span.key('why').class(styles.why).attr('data-leftover-why', '').children(plan.why),
+    thread !== undefined &&
+      thread !== '' &&
+      (item.ignoredFiles ?? 0) > 0 &&
+      h.button
+        .key('media')
+        .attr('type', 'button')
+        .attr('data-open-media', thread)
+        .class(classes(buttonClasses.ghostSm, phoneTargets))
+        .on('click', PanelMessage.OpenedMedia({ thread }))
+        .children('Show its pictures and pages'),
     plan !== null && plan.why !== null && folderLine(h, item),
     savedView(h, model, item),
     CleanupPlan.comparable(item) && compareView(h, model, item, ComparedRow),
@@ -2182,6 +2195,7 @@ export const PanelNoDeps = PanelDef.make({
     CopiedDone: $ => $.evolve({ notice: 'Path copied.' }),
     AskedSaved: ($, { path }) => $.evolve({ notice: '', error: '' }).run(OpenSaved.make({ path })),
     OpenedSaved: ($, { hidden }) => $.evolve({ notice: openedNotice(hidden) }),
+    OpenedMedia: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: 'media', params: { threadId: thread, folder: 'yes' } })),
     OpenedProject: ($, { thread, path }) => $.emit(IslandEvents.OpenPanel({ kind: 'files', params: { threadId: thread, path } })),
     Shown: $ => $.evolve({}),
     Key: $ => $.evolve({}),

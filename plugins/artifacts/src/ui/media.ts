@@ -1,15 +1,17 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { type AlertDialogParts, Button, Dialog } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { fsReadImage } from '@notrecode/tools-core/contracts'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { NearView } from '@notrecode/web-plugin/reach-edge'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
@@ -62,6 +64,12 @@ const removedKeys = (text: string): ReadonlyArray<string> =>
   Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))(text), () => [])
 
 export const MediaMessage = UiSchema.TaggedEnum({
+  Folder: { show: Schema.Boolean },
+  MoreFiles: {},
+  Files: { paths: Schema.Array(Schema.String), next: Schema.NullOr(Schema.String), error: Schema.String },
+  VisibleFile: { path: Schema.String, visible: Schema.Boolean },
+  OpenFile: { path: Schema.String },
+  FolderOpened: { instance: Schema.String, scope: Schema.String },
   Loaded: { instance: Schema.String, scope: Schema.String, items: Schema.Array(MediaItemSchema) },
   Reloaded: { items: Schema.Array(MediaItemSchema) },
   ReadUrl: { values: UrlValues },
@@ -95,7 +103,11 @@ const readMedia = (scope: string) =>
   KernelClient.use(client => client.invoke(artifactsMedia, scope === '' ? { limit: readLimit } : { thread: scope, limit: readLimit }))
 
 /** The panel's first read: which panel it is (for its anchors), its thread, and that thread's media. */
-export class LoadMedia extends Command.Service<LoadMedia>()('media-island/LoadMedia', { args: {}, success: MediaMessage, mode: 'switch' }) {
+export class LoadMedia extends Command.Service<LoadMedia>()('media-island/LoadMedia', {
+  args: { messages: Schema.optionalKey(Schema.Boolean) },
+  success: MediaMessage,
+  mode: 'switch',
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -104,12 +116,37 @@ export class LoadMedia extends Command.Service<LoadMedia>()('media-island/LoadMe
       const scope = thread === everyThread ? '' : thread
       const instance = Option.match(yield* Effect.serviceOption(IslandInstance), { onNone: () => 'media', onSome: found => found.id })
 
-      return () =>
-        readMedia(scope).pipe(
-          Effect.provideService(KernelClient, client),
+      return ({ messages }: { readonly messages?: boolean }) =>
+        !messages && params.folder === 'yes' && scope
+          ? Effect.succeed(MediaMessage.FolderOpened({ instance, scope }))
+          : readMedia(scope).pipe(
+              Effect.provideService(KernelClient, client),
+              Effect.match({
+                onSuccess: page => MediaMessage.Loaded({ instance: instance.replace(/[^\w-]/gu, '-'), scope, items: [...page.items] }),
+                onFailure: error => MediaMessage.Failed({ message: describeError(error) }),
+              }),
+            )
+    }),
+  )
+}
+
+/** How many paths one read of the folder brings: names only, a thumbnail is read once its tile is on screen. */
+const folderPage = 200
+
+export class LoadFolder extends Command.Service<LoadFolder>()('media-island/LoadFolder', {
+  args: { thread: Schema.String, cursor: Schema.String },
+  success: MediaMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ thread, cursor }: { thread: string; cursor: string }) =>
+        client.invoke(artifactsMedia, { thread, folder: true, limit: folderPage, ...(cursor ? { cursor } : {}) }).pipe(
           Effect.match({
-            onSuccess: page => MediaMessage.Loaded({ instance: instance.replace(/[^\w-]/gu, '-'), scope, items: [...page.items] }),
-            onFailure: error => MediaMessage.Failed({ message: describeError(error) }),
+            onSuccess: page => MediaMessage.Files({ paths: page.folderPaths ?? [], next: page.next, error: '' }),
+            onFailure: error => MediaMessage.Files({ paths: [], next: cursor, error: describeError(error) }),
           }),
         )
     }),
@@ -207,6 +244,11 @@ const CopyImage = Command.make('media-island/CopyImage', { args: { src: Schema.S
 const Model = Schema.Struct({
   instance: Schema.String,
   /** The thread the panel shows; `''` for every thread. */
+  folder: Schema.Boolean,
+  reading: Schema.Boolean,
+  paths: Schema.Array(Schema.String),
+  more: Schema.NullOr(Schema.String),
+  folderError: Schema.String,
   scope: Schema.String,
   items: Schema.Array(MediaItemSchema),
   loaded: Schema.Boolean,
@@ -315,7 +357,7 @@ const wantedOf = (model: Model) =>
     .map(item => ({ thread: item.thread, uri: item.uri }))
 
 const withThumbs = (next: Model) => {
-  const wanted = wantedOf(next)
+  const wanted = next.folder ? [] : wantedOf(next)
   return { next: { ...next, asked: [...next.asked, ...wanted.map(thumbKey)] }, wanted }
 }
 
@@ -702,6 +744,11 @@ const kindLabel = { image: 'Image', screenshot: 'Screenshot', card: 'Page', file
 
 const initial: Model = {
   instance: 'media',
+  folder: false,
+  reading: false,
+  paths: [],
+  more: '',
+  folderError: '',
   scope: '',
   items: [],
   loaded: false,
@@ -747,9 +794,24 @@ export const MediaNoDeps = Def.make({
   init: $ =>
     $.set(initial).run(
       mediaUrl.load(values => MediaMessage.ReadUrl({ values })),
-      LoadMedia.make(),
+      LoadMedia.make({}),
     ),
   update: {
+    Folder: ($, { show }) =>
+      show
+        ? $.evolve({ folder: true, reading: true, paths: [], folderError: '' }).run(LoadFolder.make({ thread: $.model.scope, cursor: '' }))
+        : $.evolve({ folder: false, loaded: false, error: '' }).run(LoadMedia.make({ messages: true })),
+    MoreFiles: $ => $.evolve({ reading: true, folderError: '' }).run(LoadFolder.make({ thread: $.model.scope, cursor: $.model.more ?? '' })),
+    Files: ($, { paths, next, error }) => $.evolve({ reading: false, paths: [...$.model.paths, ...paths], more: next, folderError: error }),
+    OpenFile: ($, { path }) => $.emit(IslandEvents.OpenPanel({ kind: 'files', params: { threadId: $.model.scope, path } })),
+    VisibleFile: ($, { path, visible }) => {
+      const want = { thread: $.model.scope, uri: path }
+      const key = thumbKey(want)
+      if (!visible || $.model.thumbs[key] || $.model.unreadable[key] || $.model.asked.includes(key)) return $.evolve({})
+      return $.evolve({ asked: [...$.model.asked, key] }).run(LoadThumbs.make({ wanted: [want] }))
+    },
+    FolderOpened: ($, { instance, scope }) =>
+      $.evolve({ instance, scope, loaded: true, folder: true, reading: true }).run(LoadFolder.make({ thread: scope, cursor: '' })),
     Loaded: ($, { instance, scope, items }) => {
       const { next, wanted } = withThumbs({ ...$.model, instance, scope, items: [...items], loaded: true, error: '' })
       return $.set(next).run(
@@ -759,7 +821,7 @@ export const MediaNoDeps = Def.make({
     },
     Reloaded: ($, { items }) => {
       const { kept, swaps } = keepServedSrcs($.model.items, items)
-      const { next, wanted } = withThumbs({ ...$.model, items: kept })
+      const { next, wanted } = withThumbs({ ...$.model, items: kept, error: '' })
       const decode = Object.keys(swaps).length === 0 ? [] : [DecodeSwaps.make({ swaps })]
       return $.set(next).run(...decode, ...(wanted.length === 0 ? [] : [LoadThumbs.make({ wanted })]))
     },
@@ -836,7 +898,7 @@ export const MediaNoDeps = Def.make({
       })
       return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
     },
-    Refreshed: $ => $.evolve({ error: '' }).run(LoadMedia.make()),
+    Refreshed: $ => $.evolve({ error: '' }).run(LoadMedia.make({ messages: true })),
     // A person took a card out of this panel's list: the address carries the removal, so a reload keeps it out.
     RemoveAsked: ($, { id }) => {
       const item = $.model.items.find(each => each.id === id)
@@ -851,11 +913,17 @@ export const MediaNoDeps = Def.make({
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
   },
   subscriptions: ({ model }) => [
-    model.loaded
+    model.loaded && !model.folder
       ? Subscription.make('media', model.scope, scope =>
           threadChanges(scope).pipe(
-            Stream.mapEffect(() => readMedia(scope).pipe(Effect.option)),
-            Stream.flatMap(page => (Option.isSome(page) ? Stream.make(MediaMessage.Reloaded({ items: [...page.value.items] })) : Stream.empty)),
+            Stream.mapEffect(() =>
+              readMedia(scope).pipe(
+                Effect.match({
+                  onSuccess: page => MediaMessage.Reloaded({ items: [...page.items] }),
+                  onFailure: error => MediaMessage.Failed({ message: describeError(error) }),
+                }),
+              ),
+            ),
           ),
         )
       : false,
@@ -1246,6 +1314,71 @@ const viewerView = Def.fragment((h, model: Model) => {
   })
 })
 
+/** The folder's files counted the way Clean-up counts them (a drawing apart, a recording as a picture), so the two can be compared. */
+const folderCount = (model: Model) => {
+  const pages = model.paths.filter(path => /\.html?$/iu.test(path)).length
+  const drawings = model.paths.filter(path => /\.svg$/iu.test(path)).length
+  const said = [
+    { count: model.paths.length - pages - drawings, one: 'picture' },
+    { count: pages, one: 'page' },
+    { count: drawings, one: 'drawing' },
+  ].filter(({ count }) => count > 0)
+  return `${said.map(TextKit.plural).join(', ')} in .tmp${model.more === null ? '' : ' so far'}`
+}
+
+const folderView = Def.fragment((h, model: Model) =>
+  h.div.class(styles.scroller).children(
+    h.h2
+      .class(styles.dayHead)
+      .children(
+        "In this thread's folder",
+        model.paths.length > 0 && h.span.class(styles.dayCount).attr('data-media-folder-count', '').children(folderCount(model)),
+      ),
+    h.div.class(styles.grid).children(
+      ...model.paths.map(path => {
+        const key = thumbKey({ thread: model.scope, uri: path })
+        const src = model.thumbs[key]
+        const button = h.button
+          .key(path)
+          .attr('type', 'button')
+          .attr('style', '--media-ratio:1')
+          .class(`${styles.tile} ${styles.singleTile}`)
+          .attr('data-tip', path)
+          .on('click', MediaMessage.OpenFile({ path }))
+        const tile = /\.(?:html?|mp4|webm|mov)$/iu.test(path)
+          ? button
+          : button.onMount(NearView({ visibleOnly: true }).pipe(Mount.map(visible => MediaMessage.VisibleFile({ path, visible }))))
+        return tile.children(
+          src
+            ? h.img.class(styles.image).attr('src', src).attr('alt', path).attr('loading', 'lazy')
+            : h.span
+                .class(styles.plain)
+                .children(
+                  h.span.class(iconMasks.file).attr('aria-hidden', 'true'),
+                  h.span.class(styles.plainName).children(path.split('/').at(-1) ?? path),
+                  model.unreadable[key] && h.span.children('Preview unavailable'),
+                ),
+        )
+      }),
+    ),
+    model.reading && PanelParts.loading(h, { label: 'Reading the folder', rows: 2 }),
+    model.folderError !== '' && PanelParts.error(h, { message: model.folderError, action: { label: 'Retry', onPress: MediaMessage.MoreFiles() } }),
+    !model.reading &&
+      model.folderError === '' &&
+      model.more === null &&
+      model.paths.length === 0 &&
+      PanelParts.empty(h, {
+        icon: panelIcons.box,
+        title: 'No pictures or pages in .tmp',
+        text: 'What the agent saves in the .tmp folder of this thread shows here.',
+      }),
+    !model.reading &&
+      model.folderError === '' &&
+      model.more !== null &&
+      h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', MediaMessage.MoreFiles()).children('Show more'),
+  ),
+)
+
 /** What the panel shows under its filters: loading, nothing (with why), or the grid and its date rail. */
 const contentOf = Def.fragment((h, model: Model) => {
   if (!model.loaded) return PanelParts.loading(h, { label: 'Reading the media', rows: 3 })
@@ -1313,24 +1446,35 @@ const view = Def.fragment((h, model: Model) => {
     .children(
       PanelParts.header(h, {
         title: model.scope === '' ? 'All media' : 'Media',
-        count: model.loaded && model.error === '' ? stopsOf(model).length : undefined,
+        count: model.folder ? undefined : model.loaded && model.error === '' ? stopsOf(model).length : undefined,
       }),
       model.error !== '' &&
         h.div.attr('data-media-error', '').children(
           PanelParts.error(h, {
             message: model.error,
-            recovery: 'It reads again on its own every 15 seconds.',
+            recovery: 'It reads again on its own every minute.',
             action: { label: 'Retry', onPress: MediaMessage.Refreshed() },
           }),
         ),
-      model.items.length !== 0 && filtersView(h, model),
-      contentOf(h, model),
+      model.scope !== '' &&
+        PanelParts.segmented(h, {
+          label: 'Where from',
+          value: model.folder ? 'folder' : '',
+          options: [
+            { value: '', label: 'In messages' },
+            { value: 'folder', label: "In this thread's folder" },
+          ],
+          onPick: value => MediaMessage.Folder({ show: value === 'folder' }),
+          marker: 'data-media-from',
+        }),
+      !model.folder && model.items.length !== 0 && filtersView(h, model),
+      model.folder ? folderView(h, model) : contentOf(h, model),
       viewerView(h, model),
     )
 })
 
 export const MediaEvents = IslandEvents
 
-export const Media = MediaNoDeps.pipe(Component.provide([LoadMedia.layer, LoadThumbs.layer], { local: true }))
+export const Media = MediaNoDeps.pipe(Component.provide([LoadMedia.layer, LoadThumbs.layer, LoadFolder.layer], { local: true }))
 
 export default { component: Media, events: MediaEvents } satisfies IslandModule

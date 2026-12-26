@@ -1,3 +1,4 @@
+import { NearView } from '@notrecode/web-plugin/reach-edge'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -6,7 +7,18 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect } from 'effect'
 import type { MediaItem } from '../src/contracts.ts'
 import { allMediaCommand, mediaCommand, mediaMenuItem, mediaPanel } from '../src/ui-metadata.ts'
-import mediaIsland, { DecodeSwaps, LoadMedia, LoadThumbs, Media, MediaEvents, MediaMessage, MediaNoDeps, mediaUrl, ScrollToNewest } from '../src/ui/media.ts'
+import mediaIsland, {
+  DecodeSwaps,
+  LoadFolder,
+  LoadMedia,
+  LoadThumbs,
+  Media,
+  MediaEvents,
+  MediaMessage,
+  MediaNoDeps,
+  mediaUrl,
+  ScrollToNewest,
+} from '../src/ui/media.ts'
 
 /**
  * The Media panel: every picture, card and file of a thread as Google Photos' day-grouped grid, newest at the bottom
@@ -71,7 +83,7 @@ const loaded = (scope: string, items: ReadonlyArray<MediaItem>, instance = 'p1')
 describe('the Media panel', () => {
   it.effect('its entries: a thread panel kind, the thread ⋯ entry, and an all-threads palette command', () =>
     Effect.sync(() => {
-      assert.deepInclude(mediaPanel, { _tag: 'PanelKind', id: 'media', params: ['threadId'], multiple: true })
+      assert.deepInclude(mediaPanel, { _tag: 'PanelKind', id: 'media', params: ['threadId', 'folder'], multiple: true })
       assert.deepStrictEqual(mediaPanel.source, { _tag: 'Island', module: '@notrecode/artifacts/ui/media' })
       assert.deepStrictEqual(mediaCommand.run, { _tag: 'OpenPanel', kind: 'media', params: { threadId: '{input.threadId}' } })
       // Never an empty thread: the layout hands such a panel the focused thread, or draws nothing with none focused.
@@ -79,6 +91,29 @@ describe('the Media panel', () => {
       assert.deepInclude(mediaMenuItem, { menu: 'tab', command: 'page.artifacts.media', input: { threadId: '{threadId}' } })
       assert.strictEqual(mediaIsland.component, Media)
       assert.strictEqual(MediaEvents, IslandEvents)
+    }),
+  )
+
+  it.effect('opens the folder directly, requests only visible thumbnails and keeps errors distinct from empty', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(MediaNoDeps, {})
+      scene
+        .resolve(mediaUrl.reading, mediaUrl.defaults)
+        .resolve(LoadMedia, MediaMessage.FolderOpened({ scope: 't1', instance: 'p' }))
+        .resolve(LoadFolder, MediaMessage.Files({ paths: ['.tmp/test.png'], next: null, error: '' }))
+        .mounted(NearView, true)
+        .expectExact(LoadThumbs.make({ wanted: [{ thread: 't1', uri: '.tmp/test.png' }] }))
+        .resolve(LoadThumbs, MediaMessage.Thumbs({ read: { 't1\n.tmp/test.png': 'data:image/png;base64,AAAA' }, failed: {} }))
+        .expect(Locator.attr('data-media-folder-count'))
+        .toHaveText('1 picture in .tmp')
+      const failed = yield* HtmlScene.make(MediaNoDeps, {})
+      failed
+        .resolve(mediaUrl.reading, mediaUrl.defaults)
+        .resolve(LoadMedia, MediaMessage.Failed({ message: 'Read failed' }))
+        .expect(Locator.attr('data-media-error'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-media-empty'))
+        .toHaveCount(0)
     }),
   )
 

@@ -121,6 +121,12 @@ describe('web: the Media panel', () => {
             path.join(project, 'shots', 'later-phone.png'),
             Uint8Array.from(atob(picture), char => char.charCodeAt(0)),
           )
+          yield* fs.makeDirectory(path.join(project, '.tmp'), { recursive: true })
+          yield* fs.writeFile(
+            path.join(project, '.tmp', 'preview.png'),
+            Uint8Array.from(atob(picture), char => char.charCodeAt(0)),
+          )
+          yield* fs.writeFileString(path.join(project, '.tmp', 'report.html'), '<h1>Report</h1>')
           const seeded = yield* seed({ home, project })
           const shot = shoot({ fs, path, directory: path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'artifacts', 'artifacts') })
 
@@ -156,6 +162,12 @@ describe('web: the Media panel', () => {
             yield* Effect.promise(() => page.locator('[data-media-jump]').click())
             yield* Effect.promise(() => page.locator(`[data-message-id="${seeded.named}"]`).first().waitFor({ state: 'visible', timeout: 15_000 }))
             yield* shot(page, `media-${viewport.name}-03-jumped.png`)
+            yield* Effect.promise(() => page.locator('#thread-menu').click())
+            yield* Effect.promise(() => page.locator('[data-tab-menu-item]', { hasText: 'Media…' }).first().click())
+            yield* Effect.promise(() => page.getByRole('button', { name: "In this thread's folder" }).click())
+            yield* Effect.promise(() => page.locator('button[data-tip=".tmp/preview.png"] img').waitFor({ state: 'visible' }))
+            yield* seeAttached(page, 'button[data-tip=".tmp/report.html"]')
+            yield* shot(page, `media-${viewport.name}-04-folder.png`)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

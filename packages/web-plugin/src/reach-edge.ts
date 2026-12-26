@@ -60,7 +60,7 @@ export const ReachEdge = Mount.makeStream('ReachEdge', { args: { edge: Schema.Li
  * Whether an element is on screen or within one screen of it, each time that changes: what is worth reading before the
  * reader gets there. It starts the frame after the element was drawn, so it never precedes what the page shows first.
  */
-export const NearView = Mount.makeStream('NearView', { args: {} }, (node: Element) =>
+export const NearView = Mount.makeStream('NearView', { args: { visibleOnly: Schema.optionalKey(Schema.Boolean) } }, (node: Element, { visibleOnly }) =>
   Stream.callback<boolean>(queue =>
     drawn.pipe(
       Effect.andThen(
@@ -71,7 +71,7 @@ export const NearView = Mount.makeStream('NearView', { args: {} }, (node: Elemen
                 const last = entries.at(-1)
                 if (last !== undefined) Queue.offerUnsafe(queue, last.isIntersecting)
               },
-              { root: scrollBox(node), rootMargin: '100% 0px' },
+              { root: scrollBox(node), rootMargin: visibleOnly ? '0px' : '100% 0px' },
             )
             observer.observe(node)
             return observer

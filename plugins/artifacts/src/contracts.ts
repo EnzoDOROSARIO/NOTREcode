@@ -387,6 +387,7 @@ export const MediaItem = Schema.Struct({
 export type MediaItem = typeof MediaItem.Type
 
 export const MediaInput = Schema.Struct({
+  folder: Schema.optionalKey(Schema.Boolean).annotate({ description: "List pictures and pages in this thread's .tmp folder, using its file permissions." }),
   thread: Schema.optionalKey(Schema.String).annotate({ description: 'One thread id, as `notre threads list` prints it; omit for every thread.' }),
   kinds: Schema.optionalKey(Schema.Array(MediaKind)).annotate({ description: 'Keep only these kinds: image, screenshot, card, file. Omit for all.' }),
   sender: Schema.optionalKey(MediaSender).annotate({ description: 'Keep only what people (`person`) or agents (`agent`) sent. Omit for both.' }),
@@ -405,6 +406,7 @@ export const artifactsMedia = defineOperation({
     "Every picture, page card and file one thread's messages carry or name, or every thread's with no `thread`, newest first: attachments, files a tool stored or delivered (an `artifacts.put` or `artifacts.deliver` result), and images the text only names (a Markdown link, a code span, a path or URL). Each says who sent it, the turn and the time, and carries a read handle path for stored files. Messages are read through `messages.list`, so the caller sees only threads it may read, with its redaction applied.",
   input: MediaInput,
   output: Schema.Struct({
+    folderPaths: Schema.optionalKey(Schema.Array(Schema.String)),
     items: Schema.Array(MediaItem),
     next: Schema.NullOr(Schema.String),
     /** How many threads were read: every thread the caller may read, up to the bound, or the one asked for. */

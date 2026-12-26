@@ -64,7 +64,7 @@ export const mediaPanel = {
   description: 'Every picture, page and file sent in a thread, by day.',
   icon: 'image',
   multiple: true,
-  params: [mediaThreadParam],
+  params: [mediaThreadParam, 'folder'],
   keywords: 'gallery photos screenshots images pictures files',
   source: { _tag: 'Island', module: '@notrecode/artifacts/ui/media' },
 } satisfies UiContribution
