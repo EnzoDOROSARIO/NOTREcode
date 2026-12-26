@@ -65,6 +65,8 @@ const PhoneBarItem = Schema.Literals(['files', 'outline', 'previous', 'next', 'd
 type PhoneBarItem = typeof PhoneBarItem.Type
 const PhoneBar = Schema.Array(PhoneBarItem).check(Schema.isMinLength(1), Schema.isMaxLength(6))
 const defaultPhoneBar: ReadonlyArray<PhoneBarItem> = ['files', 'previous', 'next', 'definition', 'references']
+/** The row height the phone head passes to the code view: code and diff rows read at one height. */
+const phoneRowHeight = 24
 
 /** The card over the code: a hover, a list of places, the outline or the keys; one at a time, like VS Code's peek. */
 const Sheet = Schema.Struct({
@@ -1100,6 +1102,29 @@ const styles = {
     direction: 'rtl',
     textAlign: 'left',
   }),
+  /** The open file's path on a phone: a muted folder cut at its start beside the bright file name, 14 px mono. */
+  phoneFilePath: css.class({
+    display: 'flex',
+    alignItems: 'baseline',
+    width: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
+    fontFamily: 'mono',
+    fontSize: 'base',
+    whiteSpace: 'nowrap',
+  }),
+  pathFolder: css.class({
+    flex: '0 1 auto',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    direction: 'rtl',
+    textAlign: 'left',
+    color: 'fg-muted',
+  }),
+  pathName: css.class({ flex: '0 0 auto', color: 'fg', fontWeight: 'medium', whiteSpace: 'nowrap' }),
+  pathArrow: css.class({ flex: 'none', color: 'fg-muted', whiteSpace: 'nowrap' }),
   /** The open file's path and its place in the list, stacked on a phone so the path keeps its width. */
   fileText: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0 }),
   filePlace: css.class({
@@ -1876,6 +1901,31 @@ export const CodeViewerNoDeps = ViewerDef.make({
         .attr('data-tip', model.path)
         .class(styles.filePath)
         .children(h.bdi.children(current?.oldPath === null || current === undefined ? model.path : `${current.oldPath} → ${model.path}`))
+    /** On a phone the folder reads muted and cuts at its start; the file name stays whole and bright. */
+    const phonePathLabel = () => {
+      const oldPath = current?.oldPath ?? null
+      const parts = (path: string) => {
+        const slash = path.lastIndexOf('/')
+        return { folder: slash < 0 ? '' : path.slice(0, slash + 1), name: path.slice(slash + 1) }
+      }
+      const pieces = (path: string, key: string) => {
+        const { folder, name } = parts(path)
+        return [
+          ...(folder === ''
+            ? []
+            : [h.span.key(`${key}:folder`).attr('data-code-viewer-path-folder', '').class(styles.pathFolder).children(h.bdi.children(folder))]),
+          ...(name === '' ? [] : [h.span.key(`${key}:name`).attr('data-code-viewer-path-name', '').class(styles.pathName).children(name)]),
+        ]
+      }
+      return h.span
+        .attr('data-code-viewer-file-path', '')
+        .attr('data-tip', model.path)
+        .class(styles.phoneFilePath)
+        .children(
+          ...(oldPath === null ? [] : [...pieces(oldPath, 'old'), h.span.key('arrow').class(styles.pathArrow).children('→')]),
+          ...pieces(model.path, 'new'),
+        )
+    }
     const copyButton = () =>
       h.button
         .attr('type', 'button')
@@ -2121,7 +2171,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
                         h.div
                           .class(styles.fileText)
                           .children(
-                            filePathLabel(),
+                            phonePathLabel(),
                             place === '' ? [] : h.span.attr('data-code-viewer-file-place', '').class(styles.filePlace).children(place),
                           ),
                         viewedBox(),
@@ -2137,7 +2187,9 @@ export const CodeViewerNoDeps = ViewerDef.make({
                         viewedBox(),
                       ],
                 ),
-              h.div.class(styles.codeWrap).children(fileBody(h, model), model.sheet === null || outlineColumn ? [] : sheetView(h, model, model.sheet)),
+              h.div
+                .class(styles.codeWrap)
+                .children(fileBody(h, model, phoneHead), model.sheet === null || outlineColumn ? [] : sheetView(h, model, model.sheet)),
               model.comment === null ? [] : commentView(h, model.comment),
             ),
           outlineColumn && model.sheet !== null ? outlineView(h, model, model.sheet) : [],
@@ -2155,7 +2207,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
 })
 
 /** The open file: its error, a note when there is nothing to read as text, or the code mount. */
-const fileBody = (h: Html.H<ViewerMessage>, model: Model) => {
+const fileBody = (h: Html.H<ViewerMessage>, model: Model, phoneHead: boolean) => {
   if (model.fileError !== '') return h.p.attr('role', 'alert').attr('data-code-viewer-file-error', '').class(inlineError).children(model.fileError)
   if (model.resolved?.files.length === 0) return h.p.attr('data-code-viewer-no-changed', '').class(styles.note).children('No changed file.')
   if (model.path === '') return h.p.class(styles.note).children('No file to show.')
@@ -2182,6 +2234,7 @@ const fileBody = (h: Html.H<ViewerMessage>, model: Model) => {
         spot: { side: model.side, line: model.line, col: model.col },
         highlightMax: model.highlightMax,
         narrow: model.narrow,
+        ...(phoneHead ? { rowHeight: phoneRowHeight } : {}),
       }).pipe(Mount.map(codeMessage)),
     )
 }

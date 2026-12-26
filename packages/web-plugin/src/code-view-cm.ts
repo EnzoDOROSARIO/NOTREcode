@@ -61,6 +61,8 @@ export interface CodeDoc {
   readonly collapse: boolean
   /** Files over this many bytes stay plain text (the code viewer's `highlightMaxBytes`). */
   readonly highlightMax: number
+  /** The phone head's row height in px; code and diff rows, the hunk header and the fade read from this. */
+  readonly rowHeight?: number
 }
 
 export interface CodeCallbacks {
@@ -131,7 +133,7 @@ const foldByIndent = foldService.of((state, lineStart) => {
 const mix = (token: string, percent: number) => `color-mix(in srgb, var(--notre-color-${token}) ${percent}%, transparent)`
 const theme = EditorView.theme({
   '&': { height: '100%', color: 'var(--notre-color-fg)', backgroundColor: 'var(--notre-color-bg-code)', fontSize: 'inherit' },
-  '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.55' },
+  '.cm-scroller': { fontFamily: 'inherit', lineHeight: 'var(--code-view-row-height, 1.55)' },
   '.cm-content': { caretColor: 'var(--notre-color-fg)' },
   '.cm-gutters': { backgroundColor: 'var(--notre-color-bg-code)', color: 'var(--notre-color-fg-subtle)', border: 'none' },
   '.cm-activeLine': { backgroundColor: 'transparent' },
@@ -178,8 +180,8 @@ const theme = EditorView.theme({
     top: '0',
     zIndex: '2',
     paddingInlineStart: '18px',
-    backgroundColor: 'var(--notre-color-info-subtle)',
-    color: 'var(--notre-color-info-ink)',
+    backgroundColor: 'var(--code-view-hunk-bg, var(--notre-color-info-subtle))',
+    color: 'var(--code-view-hunk-fg, var(--notre-color-info-ink))',
     whiteSpace: 'pre',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
@@ -199,7 +201,7 @@ const theme = EditorView.theme({
     position: 'absolute',
     insetBlock: '0',
     insetInlineEnd: '0',
-    width: '28px',
+    width: 'var(--code-view-fade-width, 28px)',
     pointerEvents: 'none',
     background: 'linear-gradient(to right, transparent, var(--notre-color-bg-code))',
     zIndex: '3',
@@ -218,6 +220,16 @@ const marks = StateField.define<DecorationSet>({
 })
 const commentLine = Decoration.line({ class: 'cm-commentedLine', attributes: { 'data-code-comment-line': '' } })
 
+/** Whether the editor's content really runs past its visible right edge: a subpixel rounding is not an overflow. */
+export const overflowsRight = (scroll: { readonly clientWidth: number; readonly scrollWidth: number; readonly scrollLeft: number }) =>
+  scroll.clientWidth > 0 && scroll.scrollWidth - scroll.scrollLeft - scroll.clientWidth > 1
+
+/** The phone head's reading density: the row height it passes for code and diff rows, the 13 px text and the quiet chrome. */
+const phoneDensity = (rowHeight: number): Extension =>
+  EditorView.editorAttributes.of({
+    style: `font-size: var(--notre-text-sm); --code-view-row-height: ${rowHeight}px; --code-view-hunk-bg: var(--notre-color-bg-code); --code-view-hunk-fg: var(--notre-color-fg-muted); --code-view-fade-width: 12px`,
+  })
+
 /** Flags an editor whose longest line runs past its right edge, for the fade. */
 const overflowFade = ViewPlugin.fromClass(
   class {
@@ -230,7 +242,7 @@ const overflowFade = ViewPlugin.fromClass(
     }
     check() {
       this.view.requestMeasure({
-        read: view => view.scrollDOM.scrollLeft + view.scrollDOM.clientWidth < view.scrollDOM.scrollWidth - 1,
+        read: view => overflowsRight(view.scrollDOM),
         write: (over, view) => view.dom.classList.toggle('cm-overflowRight', over),
       })
     }
@@ -566,6 +578,7 @@ export const mountCode = (parent: HTMLElement, doc: CodeDoc, callbacks: CodeCall
   const collapseUnchanged = doc.collapse ? collapsed : undefined
   const sideClass = (side: 'base' | 'head') => EditorView.editorAttributes.of({ class: `cm-side-${side}` })
   const soleSide = EditorView.editorAttributes.of({ class: 'cm-soleSide' })
+  const density: ReadonlyArray<Extension> = doc.rowHeight === undefined ? [] : [phoneDensity(doc.rowHeight)]
   if (doc.base !== null && doc.head !== null) {
     const a = textOf(doc.base)
     const b = textOf(doc.head)
@@ -573,8 +586,8 @@ export const mountCode = (parent: HTMLElement, doc: CodeDoc, callbacks: CodeCall
     const hunks = hunksOf(chunks, a, b)
     if (doc.layout === 'split') {
       merge = new MergeView({
-        a: { doc: a, extensions: [base, sideClass('base'), diffMarks(chunks, hunks, 'base', a), events('base', parent, callbacks)] },
-        b: { doc: b, extensions: [base, sideClass('head'), diffMarks(chunks, hunks, 'head', b), events('head', parent, callbacks)] },
+        a: { doc: a, extensions: [base, sideClass('base'), diffMarks(chunks, hunks, 'base', a), events('base', parent, callbacks), ...density] },
+        b: { doc: b, extensions: [base, sideClass('head'), diffMarks(chunks, hunks, 'head', b), events('head', parent, callbacks), ...density] },
         parent,
         highlightChanges: true,
         gutter: true,
@@ -598,6 +611,7 @@ export const mountCode = (parent: HTMLElement, doc: CodeDoc, callbacks: CodeCall
         diffMarks(chunks, hunks, 'head', b),
         wholeDeletions(chunks, a),
         events('head', parent, callbacks),
+        ...density,
       ]
       editors.push({ side: 'head', view: new EditorView({ parent, state: EditorState.create({ doc: b, extensions }) }) })
     }
@@ -610,7 +624,7 @@ export const mountCode = (parent: HTMLElement, doc: CodeDoc, callbacks: CodeCall
       side,
       view: new EditorView({
         parent,
-        state: EditorState.create({ doc: text, extensions: [base, sideClass(side), soleSide, changed, events(side, parent, callbacks)] }),
+        state: EditorState.create({ doc: text, extensions: [base, sideClass(side), soleSide, changed, events(side, parent, callbacks), ...density] }),
       }),
     })
   }

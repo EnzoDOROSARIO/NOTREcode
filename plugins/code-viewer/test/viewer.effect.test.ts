@@ -370,7 +370,7 @@ describe('the viewer panel', () => {
         .toExist()
         .expect(Locator.attr('data-code-viewer-tap-hint'))
         .toBeAbsent()
-        .expectMount(codeArgs(first, { narrow: true, line: 3, spot: { side: 'head', line: 3, col: 7 } }))
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24, line: 3, spot: { side: 'head', line: 3, col: 7 } }))
         .resolve(
           Navigate,
           ViewerMessage.Answered({
@@ -658,7 +658,7 @@ describe('the viewer panel', () => {
         .toBeAbsent()
         .expect(Locator.attr('data-code-viewer-tree'))
         .toBeAbsent()
-        .expectMount(codeArgs(first, { narrow: true }))
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24 }))
         .click(Locator.attr('data-code-viewer-bar', 'files'))
         .expect(Locator.attr('data-code-viewer-tree'))
         .toExist()
@@ -681,7 +681,7 @@ describe('the viewer panel', () => {
         .expect(Locator.attr('data-code-viewer-file-loading'))
         .toExist()
         .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
-        .expectMount(codeArgs(first, { narrow: true }))
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24 }))
 
       const empty = yield* openedWith({ answer: { ...resolved, files: [] } })
       empty
@@ -788,7 +788,7 @@ describe('the viewer panel', () => {
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
-        .expectMount(codeArgs(first, { narrow: true }))
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24 }))
         .expect(Locator.attr('data-code-viewer-close'))
         .toExist()
         .expect(Locator.attr('data-code-viewer-close'))
@@ -814,7 +814,7 @@ describe('the viewer panel', () => {
       const noFiles = yield* openedWith({ phoneBar: ['outline'], panel: 'p8' })
       noFiles.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) })).expectMount(codeArgs(first))
       noFiles.mounted(FrameNarrow, true)
-      noFiles.expectMount(codeArgs(first, { narrow: true }))
+      noFiles.expectMount(codeArgs(first, { narrow: true, rowHeight: 24 }))
       noFiles.expect(Locator.attr('data-code-viewer-tree-toggle')).toExist()
       noFiles.expect(Locator.attr('data-code-viewer-project')).toBeAbsent()
       noFiles.expect(Locator.attr('data-code-viewer-close')).toExist()
@@ -832,7 +832,7 @@ describe('the viewer panel', () => {
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
-        .expectMount(codeArgs(first, { narrow: true }))
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24 }))
         .expect(Locator.attr('data-code-viewer-file-place'))
         .toHaveText('File 1 of 3, +3 −2')
         .expect(Locator.attr('data-code-viewer-file-previous'))
@@ -846,7 +846,7 @@ describe('the viewer panel', () => {
         .keydown(Locator.attr('data-code-viewer-panel'), 'j')
         .resolve(viewerUrl.writing, undefined)
         .resolve(LoadFile, ViewerMessage.Read({ file: texts('src/server.ts') }))
-        .expectMount(codeArgs('src/server.ts', { reveal: 3, narrow: true }))
+        .expectMount(codeArgs('src/server.ts', { reveal: 3, narrow: true, rowHeight: 24 }))
         .expect(Locator.attr('data-code-viewer-file-place'))
         .toHaveText('File 2 of 3, +6 −2')
         .expect(Locator.attr('data-code-viewer-file-previous'))
@@ -856,7 +856,7 @@ describe('the viewer panel', () => {
         .keydown(Locator.attr('data-code-viewer-panel'), 'j')
         .resolve(viewerUrl.writing, undefined)
         .resolve(LoadFile, ViewerMessage.Read({ file: texts('README.md') }))
-        .expectMount(codeArgs('README.md', { reveal: 5, narrow: true }))
+        .expectMount(codeArgs('README.md', { reveal: 5, narrow: true, rowHeight: 24 }))
         .expect(Locator.attr('data-code-viewer-file-place'))
         .toHaveText('File 3 of 3')
         .expect(Locator.attr('data-code-viewer-file-previous'))
@@ -869,7 +869,7 @@ describe('the viewer panel', () => {
         .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
-        .expectMount(codeArgs(first, { narrow: true }))
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24 }))
         .expect(Locator.attr('data-code-viewer-file-next'))
         .toBeAbsent()
     }),
@@ -936,7 +936,7 @@ describe('the viewer panel', () => {
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
-        .expectMount(codeArgs(first, { narrow: true }))
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24 }))
         .expect(Locator.attr('data-code-viewer-tap-hint'))
         .toHaveText('Touch a name for its definition and references')
       assert.strictEqual(
@@ -944,6 +944,49 @@ describe('the viewer panel', () => {
         indexOfAttr(s, 'data-code-viewer-bottom-bar'),
         'the hint is the last thing before the bottom bar',
       )
+    }),
+  )
+
+  it.effect('the phone head reads code at 24 px lines, splits the path and keeps a jump on its line', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith({ phoneBar: ['files', 'previous', 'next'], phoneTapCard: true })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .mounted(FrameNarrow, true)
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24 }))
+        .expect(Locator.attr('data-code-viewer-file-path'))
+        .toHaveText('src/routes/health.ts')
+        .expect(Locator.attr('data-code-viewer-path-folder'))
+        .toHaveText('src/routes/')
+        .expect(Locator.attr('data-code-viewer-path-name'))
+        .toHaveText('health.ts')
+        .expect(Locator.attr('data-code-viewer-tap-hint'))
+        .toExist()
+        .click(Locator.attr('data-code-viewer-bar', 'next'))
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24, chunk: { count: 1, delta: 1 } }))
+        .subscription(
+          Subscription.keyOf('watch', [sourceText]),
+          ViewerMessage.Requested({ request: { _tag: 'Goto', panel: 'p1@abcd', path: first, side: 'head', line: 12, col: 3 } }),
+        )
+        .expect(Locator.attr('data-code-viewer-panel'))
+        .toHaveAttribute('data-code-viewer-line', '12')
+        .expectMount(
+          codeArgs(first, {
+            narrow: true,
+            rowHeight: 24,
+            line: 12,
+            spot: { side: 'head', line: 12, col: 3 },
+            chunk: { count: 1, delta: 1 },
+            reveal: 2,
+          }),
+        )
+
+      const wide = yield* openedWith({ phoneBar: ['files', 'outline'] })
+      wide
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .expect(Locator.attr('data-code-viewer-path-folder'))
+        .toBeAbsent()
     }),
   )
 

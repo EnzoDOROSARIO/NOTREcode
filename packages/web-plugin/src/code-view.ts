@@ -39,6 +39,8 @@ const CodeArgs = {
   highlightMax: Schema.Int,
   /** The caller measured the panel's own frame; when given the mount uses it and emits no `Narrow` event. */
   narrow: Schema.optionalKey(Schema.Boolean),
+  /** The phone head's row height in px: code and diff rows read at this height, with the quieter phone diff chrome. */
+  rowHeight: Schema.optionalKey(Schema.Int),
 }
 
 /** `highlightMaxBytes` when nobody set it: what the page's thread could colour before the worker, kept. */
@@ -85,6 +87,7 @@ const sameDoc = (a: Args, b: Args, narrowA: boolean, narrowB: boolean) =>
   a.head === b.head &&
   a.collapse === b.collapse &&
   a.highlightMax === b.highlightMax &&
+  a.rowHeight === b.rowHeight &&
   layoutOf(a, narrowA) === layoutOf(b, narrowB)
 
 const sameMarks = (a: Args['marks'], b: Args['marks']) =>
@@ -119,6 +122,7 @@ export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: 
             layout: layoutOf(args, narrow),
             collapse: args.collapse,
             highlightMax: args.highlightMax,
+            ...(args.rowHeight === undefined ? {} : { rowHeight: args.rowHeight }),
           },
           {
             onPlace: place => Queue.offerUnsafe(queue, { _tag: 'Placed', ...place }),
