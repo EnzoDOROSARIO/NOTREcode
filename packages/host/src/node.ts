@@ -28,6 +28,14 @@ const addresses = (): ReadonlyArray<HostAddress> => {
   }
 }
 
+/**
+ * What this machine is called in a test run, so no page, picture or recorded output names the one it ran on: every process
+ * with a test's owner pid (`test-owner.ts`) says `my-machine`. `NOTRECODE_TEST_MACHINE_NAME` says another name, or empty
+ * for the true one. Undefined outside a test run.
+ */
+const testMachineName = (env: Readonly<Record<string, string | undefined>>): string | undefined =>
+  env['NOTRECODE_TEST_MACHINE_NAME'] ?? (env['NOTRECODE_TEST_OWNER_PID'] ? 'my-machine' : undefined)
+
 const probe = (pid: number): boolean => {
   try {
     current()?.kill(pid, 0)
@@ -146,7 +154,7 @@ export const nodeHost: HostShape = {
   networkAddresses: Effect.sync(addresses),
   hostname: Effect.sync(() => {
     try {
-      return hostname() || undefined
+      return testMachineName(current()?.env ?? {}) || hostname() || undefined
     } catch {
       return undefined
     }

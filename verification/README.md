@@ -237,6 +237,16 @@ share one thread, finish no sooner, and are each charged for all of them, so the
 A change here must not lower reliability: shadow the old and new gate on the same revisions and require zero
 regressions only the old gate caught.
 
+### No picture names the machine it was taken on
+
+Every process that carries a test's owner pid (`NOTRECODE_TEST_OWNER_PID`, which a test passes to each server it starts)
+answers `my-machine` from `Host.hostname`, and a scratch instance does too. So every page and recorded output says it, also in
+a test that calls `page.screenshot` itself. Read a machine's name through `Host.hostname` only. A test that needs the true
+name sets `NOTRECODE_TEST_MACHINE_NAME` empty (`packages/host/test/host.test.ts`). `shootInto` and `paths.shoot` look again
+after the shot and refuse a picture whose page shows the true name; the composition guard G17 (`direct-pictures`) keeps new
+tests on those two. `tailscale` is a stand-in that refuses, like the password managers below. Not covered: a folder or an
+account that holds the machine's name, and a one-off `notre` command a test starts without the owner pid.
+
 ### No test reaches a real password manager
 
 `vitest.config.ts` puts `tooling/vitest/no-vaults/` first on `PATH`: a program named `op`, `bw`, `pass`, `doppler`,

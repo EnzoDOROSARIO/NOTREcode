@@ -69,7 +69,7 @@ const shared = {
 const acceptanceRun = `${WallClock.currentTimeMillis()}-${WallClock.randomFloat().toString(36).slice(2)}`
 process.env['NOTRECODE_ACCEPTANCE_RUN'] = acceptanceRun
 
-// Workers and every program a test starts inherit it: the machine's own password managers are out of reach.
+// Workers and every program a test starts inherit it: the machine's own password managers and tailnet are out of reach.
 process.env['PATH'] = NoVaults.pathFor(process.env)
 
 const redFirst = RedFirst.named(process.env['LAND_RED_FIRST'])

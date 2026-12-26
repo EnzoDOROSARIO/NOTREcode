@@ -191,6 +191,7 @@ a new offender fails, and so does a row that no longer offends. `--write <name>`
 | G14 | more server boots in `apps/web/test` than its recorded count                                                     |
 | G15 | a module too many unit tests load ([test fan-in](#test-fan-in-g15))                                              |
 | G16 | a plugin operation a library names ([plugin operations a library names](#plugin-operations-a-library-names-g16)) |
+| G17 | more direct `page.screenshot` calls in a test file than its recorded count: use `shootInto` or `paths.shoot`     |
 
 `test/server-start.test.ts` stands beside them with no list: a server's start loads no `@effect/ui`, `@effect/ui-kit` or
 `yumcss`. It follows the plugins that are on by default through their static imports and prints the chain of files that reaches one. A plugin's

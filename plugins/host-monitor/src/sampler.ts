@@ -45,6 +45,8 @@ export interface SamplerOptions<R> {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly fs: FileSystem.FileSystem
   readonly platform: string
+  /** What this machine is called; undefined where it says nothing. */
+  readonly hostname: Effect.Effect<string | undefined>
   readonly selfPid: number
   /** This installation's home, which its session helpers name; null where none is known (a fleet worker). */
   readonly home: Effect.Effect<string | null, never, R>
@@ -161,15 +163,15 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
     // The probes this reading runs, so the server's own sampling counts as the server in the reading it takes.
     const probes = new Set<number>()
     const linux = options.platform === 'linux'
-    const [processTable, dfText, machineText, memoryText, loadText, netText, nameText, own] = yield* Effect.all(
+    const [processTable, dfText, machineText, memoryText, loadText, netText, name, own] = yield* Effect.all(
       [
         table(probes),
         attempt(failures, run(probes, 'disk', 'df', ['-P', '-k', options.diskPath])),
-        attempt(failures, linux ? read('cpu', '/proc/stat') : run(probes, 'cpu', 'sysctl', ['-n', 'hw.ncpu', 'hw.memsize', 'kern.hostname', 'vm.loadavg'])),
+        attempt(failures, linux ? read('cpu', '/proc/stat') : run(probes, 'cpu', 'sysctl', ['-n', 'hw.ncpu', 'hw.memsize', 'vm.loadavg'])),
         attempt(failures, linux ? read('memory', '/proc/meminfo') : run(probes, 'memory', 'vm_stat', [])),
         linux ? attempt(failures, read('load', '/proc/loadavg')) : Effect.succeed(undefined),
         attempt(failures, linux ? read('network', '/proc/net/dev') : run(probes, 'network', 'netstat', ['-ibn'])),
-        linux ? attempt(failures, read('name', '/proc/sys/kernel/hostname')) : Effect.succeed(undefined),
+        options.hostname,
         linux ? Effect.succeed(undefined) : attempt(failures, ownMemory(probes)),
       ],
       { concurrency: 'unbounded' },
@@ -223,7 +225,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
         })()
     const averages = linux
       ? parsed('load', '/proc/loadavg', loadText, HostParse.loadavg)
-      : parsed('load', 'sysctl vm.loadavg', machineText, () => HostParse.loadavg(darwinLines[3] ?? ''))
+      : parsed('load', 'sysctl vm.loadavg', machineText, () => HostParse.loadavg(darwinLines[2] ?? ''))
     const load = averages === undefined ? null : { one: averages[0], five: averages[1], fifteen: averages[2] }
     const traffic = linux ? parsed('network', '/proc/net/dev', netText, HostParse.netDev) : parsed('network', 'netstat', netText, HostParse.netstat)
     const network =
@@ -259,7 +261,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
       agents,
       unread,
       metrics: {
-        host: { name: (linux ? nameText : darwinLines[2])?.trim() || 'this machine', platform: options.platform, cores: coreCount },
+        host: { name: name ?? 'this machine', platform: options.platform, cores: coreCount },
         at,
         cpuPercent,
         load,

@@ -268,6 +268,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         spawner,
         fs,
         platform: host.platform,
+        hostname: host.hostname,
         selfPid: host.pid,
         home: runtimeHome,
         diskPath: options.diskPath ?? home,

@@ -1,52 +1,32 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import type { Page } from '@playwright/test'
-import { Host } from '@notrecode/host'
 import { Effect } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
-/** The name a picture shows instead of the one of the machine it was taken on. */
-const shownMachine = 'my-machine'
+/** What this machine is really called, whole and without its domain: a test's servers report `my-machine` (`vitest.config.ts`). */
+export const trueMachineNames = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const name = (yield* spawner.string(ChildProcess.make('uname', ['-n'], { stdin: 'ignore' }))).trim()
 
-/** Text of the page a picture changed, with what stood there before. */
-interface Changed {
-  readonly node: Text
-  readonly text: string
-}
+  return [...new Set([name, name.split('.')[0] ?? name])].filter(each => each !== '')
+}).pipe(Effect.provide(NodeServices.layer))
 
-/**
- * Writes `shown` over each of `names` in the page's text, as whole words, and answers what stood there, for
- * `restoreNames`. Runs in the page, so it uses nothing from this module.
- */
-export const coverNames = (input: { readonly names: ReadonlyArray<string>; readonly shown: string }) => {
-  const word = new RegExp(`(?<![\\w-])(?:${input.names.map(name => name.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)).join('|')})(?![\\w-])`, 'giu')
-  const changed: Array<Changed> = []
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  while (walker.nextNode()) {
-    const node = walker.currentNode
-    if (!(node instanceof Text)) continue
-    const text = node.data
-    const covered = text.replace(word, () => input.shown)
-    if (covered === text) continue
-    changed.push({ node, text })
-    node.data = covered
-  }
+/** Which of `names` a text holds as a whole word, in any case. */
+export const namesIn = (options: { readonly text: string; readonly names: ReadonlyArray<string> }) =>
+  options.names.filter(name => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)}(?![\\w-])`, 'iu').test(options.text))
 
-  return changed
-}
-
-/** Puts back what `coverNames` wrote over, where the page has not written something new since. Runs in the page. */
-export const restoreNames = (changed: ReadonlyArray<Changed>, shown: string) => {
-  for (const { node, text } of changed) if (node.data.includes(shown)) node.data = text
-}
-
-/** A full-page picture for the repository, without the name of the machine it was taken on. */
+/** A full-page picture for the repository. It fails when the page names the machine it was taken on, so such a picture is never written. */
 export const takePicture = Effect.fn('page picture')(function* (page: Page) {
-  const hostname = yield* (yield* Host).hostname
-  const names = hostname === undefined ? [] : [hostname, hostname.split('.')[0] ?? hostname]
-  const picture = Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
-  if (names.length === 0) return yield* picture
+  const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
+  // Read after the shot: what the page drew late is in the text by then.
+  const text = yield* Effect.promise(() => page.evaluate(() => document.body.innerText))
+  const shown = namesIn({ text, names: yield* trueMachineNames })
+  if (shown.length > 0)
+    return yield* Effect.die(
+      new Error(
+        'the picture was not kept: the page shows the real name of this machine. Read the name through `Host.hostname`, which answers `my-machine` in a test run.',
+      ),
+    )
 
-  return yield* Effect.acquireUseRelease(
-    Effect.promise(() => page.evaluateHandle(coverNames, { names, shown: shownMachine })),
-    () => picture,
-    changed => Effect.promise(() => changed.evaluate(restoreNames, shownMachine)),
-  )
+  return bytes
 })
