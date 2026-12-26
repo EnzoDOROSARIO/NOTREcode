@@ -68,6 +68,7 @@ import {
   type ExternalWarmTurn,
   intentStep,
   launchStep,
+  codexHomeStep,
   reportStep,
   warmStep,
 } from './external-receipt.ts'
@@ -1018,6 +1019,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const failureCause = yield* Ref.make<string | null>(null)
     // The CLI's own context at its latest main-session request, stamped on the steps that follow it.
     const context = yield* Ref.make<Omit<Extract<ExternalEvent, { readonly _tag: 'Context' }>, '_tag' | 'call'> | null>(null)
+    /** Reads that size where `codex exec` leaves it: its stream has none, the session's file does. Null for any other CLI. */
+    let codexSizes: ReturnType<typeof CodexRollout.sizes> | null = null
     /** What caused the cache misses of the requests since the last usage row. */
     const misses = new CacheMissTally()
     /** Whether this wake turn already posted what started it (`turnTriggerPartKind`). */
@@ -1723,6 +1726,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           const change = yield* modelChange
           // Every message names the model it answers on, as the agent loop's steps do: a long thread read from its last
           // page, without the change part far above it, still says which model wrote it.
+          if (live) yield* readCodexSize(events)
           const size = yield* Ref.get(context)
           const stamp: MessagePart = {
             _tag: 'Extension',
@@ -1876,6 +1880,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           `turn/${last.turnId}`,
         )
       }).pipe(Effect.catchCause(cause => Effect.logWarning('the turn a fork could continue from was not recorded; a fork starts from the messages', { cause })))
+
+    /** The size of the request that led to these events, for the step about to be posted. One that cannot be read never holds the turn up. */
+    const readCodexSize = (events: ReadonlyArray<ExternalEvent>) =>
+      Effect.gen(function* () {
+        const session = yield* Ref.get(sessionId)
+        if (codexSizes === null || session === null) return
+        const answer = events.findLast(event => event._tag === 'Text')?.text ?? null
+        const size = yield* codexSizes({ sessionId: session, answer }).pipe(withPlatform)
+        if (size !== null) yield* Ref.set(context, size)
+      }).pipe(Effect.catch(error => Effect.logDebug('the size of a Codex request could not be read', { error: String(error) })))
 
     const report = deps.protocol.report
 
@@ -2262,6 +2276,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const account = Option.isSome(record) ? record.value.account : Option.getOrNull(Option.map((yield* dispatchRecord).launch, launch => launch.account))
       yield* runOn(account)
       yield* Ref.set(currentHost, 'local')
+      const { codexHome } = yield* dispatchRecord
+      codexSizes = codexHome === null ? null : CodexRollout.sizes(codexHome)
       const posted = deps.protocol.steerServer === undefined ? [] : ExternalThreadHistory.steeredFor(history, runId)
       const result = yield* insidePlan(register =>
         runExternalProcess(deps.spawner, {
@@ -2791,6 +2807,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               yield* scope.record(reportStep, { path: deps.path.join(exportDir, report.file), account: leased.account })
             // The report proved the turn answered before this drive was lost: the CLI is not started a second time.
             if (fence.proved !== null) return fence.proved
+            const codexHome = local && run === runExternalProcess && deps.protocol.id === codexProtocolId ? request.environment['CODEX_HOME'] : undefined
+            codexSizes = codexHome == null ? null : CodexRollout.sizes(codexHome)
+            if (codexHome != null) yield* scope.record(codexHomeStep, { path: codexHome })
             if (deps.cacheWarm !== null) yield* deps.cacheWarm.warmer.disarm(input.threadId)
             // The report a CLI writes in its own directory on the worker: asked for by a relative path, and saved where
             // this turn reads a local one, so a remote turn keeps the session and usage its report names.
@@ -3136,6 +3155,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         intent: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === intentStep)), entry => ExternalReceipt.readIntent(entry.data)),
         launch: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === launchStep)), entry => ExternalReceipt.readLaunch(entry.data)),
         warm: Option.flatMap(Option.fromNullishOr(record.entries.findLast(entry => entry.name === warmStep)), entry => ExternalReceipt.readWarm(entry.data)),
+        codexHome: ExternalReceipt.readCodexHome(record.entries.findLast(entry => entry.name === codexHomeStep)?.data ?? null),
         report: Option.flatMap(Option.fromNullishOr(record.entries.findLast(entry => entry.name === reportStep)), entry =>
           ExternalReceipt.readReportFile(entry.data),
         ),

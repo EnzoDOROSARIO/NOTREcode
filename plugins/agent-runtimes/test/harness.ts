@@ -302,7 +302,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), services))
   }
   if (options.mode === 'codex' || options.mode === 'both' || options.mode === 'hang-with-codex')
-    runtimes.push(withSpawner(codexRuntime(fake(['--fake-codex'])), nodeServices))
+    runtimes.push(withSpawner(codexRuntime(fake(['--fake-codex'])), kept))
   if (options.mode === 'opencode' || options.mode === 'opencode-hang' || options.mode === 'opencode-no-serve') {
     const opencode = {
       binary: process.execPath,

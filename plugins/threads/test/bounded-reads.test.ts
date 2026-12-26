@@ -7,13 +7,13 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { statementPlans } from '@notrecode/storage/testing'
-import { Cause, Effect, Exit, Logger, Option, Schema } from 'effect'
+import { Cause, Effect, Exit, Logger, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { messagesList, presenceGet, threadsDiff, threadsExport, threadsFork, threadsImport, threadsRename, threadsTurns } from '../src/contracts.ts'
 import { makeThreadsPlugin } from '../src/index.ts'
 import { MessagePages } from '../src/message-pages.ts'
 import { makeStore } from '../src/store.ts'
-import { alice, createThread, database, send, seqs, watchMessages } from './harness.ts'
+import { alice, createThread, database, recordingTracer, send, seqs, watchMessages } from './harness.ts'
 
 /** A thread that already holds `count` messages, as another process would have left it: written by one statement. */
 const longThread = Effect.fn('test long thread')(function* (kernel: KernelShape, count: number) {
@@ -209,6 +209,27 @@ describe('reads of a long thread', () => {
       assert.lengthOf(lines, 1)
       assert.include(lines[0], 'careless report')
       assert.include(lines[0], thread)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('a declared read leaves how many pages and messages it read, and whether it started partway', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([makeThreadsPlugin()])
+      const thread = yield* longThread(kernel, 1_200)
+      const { spans, tracer } = recordingTracer()
+      const input = { query: { thread }, why: 'a test' }
+      const read = (query: typeof messagesList.input.Type) => kernel.invoke(messagesList, query)
+      yield* Effect.all([
+        MessagePages.whole(read, input),
+        MessagePages.whole(read, { ...input, after: 1_100 }),
+        MessagePages.each(read, input).pipe(Stream.take(1), Stream.runDrain),
+      ]).pipe(withInvocation(alice), Effect.withTracer(tracer))
+      const left = spans.filter(span => span.name === 'messages read whole').map(span => Object.fromEntries(span.attributes))
+      assert.deepStrictEqual(left, [
+        { thread, why: 'a test', startsPartway: false, pages: 3, rows: 1_200 },
+        { thread, why: 'a test', startsPartway: true, pages: 1, rows: 100 },
+        { thread, why: 'a test', startsPartway: false, pages: 1, rows: 500 },
+      ])
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
