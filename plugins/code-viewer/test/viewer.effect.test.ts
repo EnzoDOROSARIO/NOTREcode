@@ -17,6 +17,7 @@ import { CodeView, defaultHighlightMax } from '@notrecode/web-plugin/code-view'
 import {
   AddComment,
   CodeViewerNoDeps,
+  failedSheet,
   FrameNarrow,
   LoadFile,
   LoadHighlightMax,
@@ -160,8 +161,8 @@ describe('the viewer panel', () => {
       // A kernel without the workspace plugin: reading a source fails as an unknown operation.
       const kernel = yield* makeKernel([], {})
       const failure = yield* Effect.flip(kernel.invoke(vcsResolveSource, { source: { _tag: 'Revision', revision: 'main' } }))
-      assert.isTrue(ViewerRecovery.workspaceOff(failure))
-      assert.isFalse(ViewerRecovery.workspaceOff({ _tag: 'VcsRevisionNotFound', message: 'no main' }))
+      assert.isTrue(ViewerRecovery.pluginOff(failure))
+      assert.isFalse(ViewerRecovery.pluginOff({ _tag: 'VcsRevisionNotFound', message: 'no main' }))
       const s = yield* HtmlScene.make(CodeViewerNoDeps, {})
       s.resolve(ReadParams, ViewerMessage.Located({ sourceText, path: '', side: 'head', line: 0 }))
         .resolve(viewerUrl.reading, viewerUrl.defaults)
@@ -571,6 +572,16 @@ describe('the viewer panel', () => {
       s.expect(Locator.attr('data-code-viewer-panel')).toHaveAttribute('data-code-viewer-back', '100')
     }),
   )
+
+  it('a missing code-intel is a plain note with its switch, any other failure stays an error', () => {
+    const off = failedSheet('hover', { kind: 'UnknownOperation', message: 'code.hover is not registered in this generation' })
+    assert.isNull(off.error)
+    assert.strictEqual(off.note, 'Definitions and references are off.')
+    assert.include(off.hint ?? '', 'notre plugins enable code-intel')
+    const failed = failedSheet('hover', new Error('The server stopped.'))
+    assert.isNotNull(failed.error)
+    assert.isNull(failed.note)
+  })
 
   it.effect('navigation without code-intel says which plugin answers it', () =>
     Effect.gen(function* () {

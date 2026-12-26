@@ -316,7 +316,7 @@ const OffFailure = Schema.Union([
 
 /** Which next step a failed source read names: turning the workspace plugin back on, or checking the source. */
 export class ViewerRecovery {
-  static readonly workspaceOff = Schema.is(OffFailure)
+  static readonly pluginOff = Schema.is(OffFailure)
 }
 
 const workspaceOffRecovery = 'The viewer reads code through the workspace plugin, which is off: notre plugins enable workspace.'
@@ -375,7 +375,7 @@ export class LoadSource extends Command.Service<LoadSource>()('code-viewer/LoadS
           Effect.match({
             onSuccess: answered => answered,
             onFailure: error =>
-              ViewerMessage.Failed({ message: describeError(error), recovery: ViewerRecovery.workspaceOff(error) ? workspaceOffRecovery : sourceRecovery }),
+              ViewerMessage.Failed({ message: describeError(error), recovery: ViewerRecovery.pluginOff(error) ? workspaceOffRecovery : sourceRecovery }),
           }),
         )
     }),
@@ -456,6 +456,13 @@ const emptySheet = (kind: SheetKind): Sheet => ({
   partial: false,
   filter: '',
   atDefinition: false,
+})
+
+/** What the sheet says when a navigation read fails: a plugin that is off is a plain note with its switch, not an error. */
+export const failedSheet = (kind: SheetKind, error: unknown): Sheet => ({
+  ...emptySheet(kind),
+  ...(ViewerRecovery.pluginOff(error) ? { note: 'Definitions and references are off.' } : { error: describeError(error) }),
+  hint: 'Code navigation comes from the code-intel plugin: notre plugins enable code-intel.',
 })
 
 const row = (fields: Pick<SheetRow, 'path' | 'line' | 'col' | 'text' | 'external'> & Partial<SheetRow>): SheetRow => ({
@@ -575,11 +582,7 @@ export class Navigate extends Command.Service<Navigate>()('code-viewer/Navigate'
                 kind: input.kind,
                 shown: input.shown,
                 side: input.side,
-                sheet: {
-                  ...emptySheet(input.kind),
-                  error: describeError(error),
-                  hint: 'Code navigation comes from the code-intel plugin: notre plugins enable code-intel.',
-                },
+                sheet: failedSheet(input.kind, error),
               }),
           }),
         )
