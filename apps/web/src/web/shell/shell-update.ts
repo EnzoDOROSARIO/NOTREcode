@@ -1834,7 +1834,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         // browser kept its copy, so that arrangement is what the page draws, and the one save this page issued before the
         // answer is dropped with the copy (`DrawnLayout.keep`), so screen and store say the same thing. Only what makes
         // `Restored` keep what this page drew is dropped (`revision`, and `saved` with it so the next change is saved): the
-        // live part stays, so the phone or wide layout, zen, a measured size and an open menu survive the answer.
+        // live part stays, so the phone or wide layout, focus, a measured size and an open menu survive the answer.
         if (message.message._tag !== 'Restored') return afterRestore(model, message)
         // New pressed on the default arrangement, before anything was known, is not a wish to replace the stored layout.
         const onlyNew = !model.panels.restored && model.earlyNewThread === model.panels.revision

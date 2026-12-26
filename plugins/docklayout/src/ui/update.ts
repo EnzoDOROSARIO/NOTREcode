@@ -350,13 +350,13 @@ const pointerMessages = (dependencies: { readonly value: GestureState; readonly 
 }
 
 /**
- * Zen stays while its panel is open and the shown panel is it or unchanged (a retargeted thread); opening or showing
+ * Focus stays while its panel is open and the shown panel is it or unchanged (a retargeted thread); opening or showing
  * another panel leaves it.
  */
-const stillZen = (model: LayoutModel, layout: Layout): string | null => {
-  if (model.zen === null || layout.panels[model.zen] === undefined) return null
+const stillFocused = (model: LayoutModel, layout: Layout): string | null => {
+  if (model.focused === null || layout.panels[model.focused] === undefined) return null
   const shown = Layouts.activePanel(layout)?.id
-  return shown === model.zen || shown === Layouts.activePanel(model.layout)?.id ? model.zen : null
+  return shown === model.focused || shown === Layouts.activePanel(model.layout)?.id ? model.focused : null
 }
 
 /** The shown panel goes first, after the one shown before it, so a first switch already has a way back; closed ones drop. */
@@ -492,7 +492,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       mainGroup: null,
       recent: [],
       closed: [],
-      zen: null,
+      focused: null,
       alerts: [],
       prompts: {},
       closing: null,
@@ -518,7 +518,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             revision: model.revision + 1,
             mainGroup: layout.active !== null && Layouts.mainGroups(layout).includes(layout.active) ? layout.active : model.mainGroup,
             recent: remember(model.recent, Layouts.activePanel(model.layout)?.id, Layouts.activePanel(layout)?.id, layout),
-            zen: stillZen(model, layout),
+            focused: stillFocused(model, layout),
             alerts: model.alerts.filter(panel => outOfSight(layout, panel)),
             prompts: Record.filter(model.prompts, (_question, panel) => layout.panels[panel] !== undefined),
             mounts: Record.filter(model.mounts, (_mount, panel) => layout.panels[panel] !== undefined),
@@ -561,12 +561,12 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     return model.mainGroup !== null && main.includes(model.mainGroup) ? model.mainGroup : main[0]
   }
 
-  /** Zen shows one panel alone: the given group's, else the main area's focused one. Leaving focuses its tab again. */
-  const toggleZen = (model: LayoutModel, group?: string): LayoutStep => {
-    if (model.zen !== null) return step({ ...model, zen: null }, [FocusSelector.make({ selector: tabSelector(model.zen, model.phone) })])
+  /** Focus shows one panel alone: the given group's, else the main area's focused one. Leaving focuses its tab again. */
+  const toggleFocus = (model: LayoutModel, group?: string): LayoutStep => {
+    if (model.focused !== null) return step({ ...model, focused: null }, [FocusSelector.make({ selector: tabSelector(model.focused, model.phone) })])
     const into = group ?? openTarget(model)
     const panel = into === undefined ? undefined : model.layout.groups[into]?.active
-    return panel === undefined ? step(model) : step({ ...model, zen: panel, menu: null })
+    return panel === undefined ? step(model) : step({ ...model, focused: panel, menu: null })
   }
 
   /**
@@ -676,7 +676,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       case 'toggleBottom':
         return Layouts.toggleBottom(layout, {})
       case 'reopenTab':
-      case 'zen':
+      case 'focus':
         return layout
     }
   }
@@ -699,7 +699,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const fallbackTarget = (into: string | undefined): DropTarget => (into === undefined ? { _tag: 'Root', edge: 'right' } : { _tag: 'Center', group: into })
 
   /** A group menu's action: closing, moving the shown tab, docking, or the key command of the same name on that group. */
-  const groupAction = (layout: Layout, group: string, action: Exclude<GroupAction, 'zen' | 'openCopy'>): Layout => {
+  const groupAction = (layout: Layout, group: string, action: Exclude<GroupAction, 'focus' | 'openCopy'>): Layout => {
     if (action === 'close') return Layouts.closeGroup(layout, { group })
     if (action === 'toLeft' || action === 'toRight' || action === 'toBottom' || action === 'toMain') return moveShown(layout, group, action)
     if (action === 'dock') return Layouts.dockGroup(layout, { group })
@@ -1027,7 +1027,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     layout: singleInstances(upgrade(document.layout)),
     closed: [],
     menu: null,
-    zen: null,
+    focused: null,
     revision: model.revision + 1,
   })
 
@@ -1047,9 +1047,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         // A change made before the saved layout arrived wins: it is newer than what was stored.
         if (model.revision > 0) return step({ ...model, restored: true, notice: message.notice })
         const layout = singleInstances(upgrade((message.document ?? defaultDocument()).layout))
-        // Zen entered before the saved layout arrived (it bumps no revision) stays while its panel is still there.
-        const zen = model.zen !== null && layout.panels[model.zen] !== undefined ? model.zen : null
-        return step({ ...model, layout, restored: true, notice: message.notice, zen, preset: message.document?.preset ?? null })
+        // Focus entered before the saved layout arrived (it bumps no revision) stays while its panel is still there.
+        const focused = model.focused !== null && layout.panels[model.focused] !== undefined ? model.focused : null
+        return step({ ...model, layout, restored: true, notice: message.notice, focused, preset: message.document?.preset ?? null })
       },
       SaveDue: message =>
         message.revision === model.revision && model.restored
@@ -1063,9 +1063,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         }),
       SaveFailed: message => step({ ...model, notice: message.message }),
       OpenedPanel: message => open(model, message),
-      // A phone draws no drop targets, and zen hides every other place a drop could go.
+      // A phone draws no drop targets, and focus hides every other place a drop could go.
       PressedSource: message =>
-        model.phone || model.zen !== null
+        model.phone || model.focused !== null
           ? step(model)
           : step({ ...model, gesture: stepGesture(model.gesture, { type: 'pressSource', source: message.source, x: message.x, y: message.y }), menu: null }),
       PressedTab: message => {
@@ -1262,9 +1262,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       PointerReleased: () => released(model),
       GestureCancelled: () => cancelled(model),
       Pressed: message => {
-        if (message.command === 'zen') return toggleZen({ ...model, menu: null })
-        // A layout command waits until zen is left, so leaving restores the same layout.
-        if (model.zen !== null) return step(model)
+        if (message.command === 'focus') return toggleFocus({ ...model, menu: null })
+        // A layout command waits until focus is left, so leaving restores the same layout.
+        if (model.focused !== null) return step(model)
         if (message.command === 'reopenTab') {
           const closed = [...model.closed]
           const item = closed.pop()
@@ -1281,7 +1281,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       },
       ChoseGroupAction: message => {
         const action = message.action
-        if (action === 'zen') return toggleZen({ ...model, menu: null }, message.group)
+        if (action === 'focus') return toggleFocus({ ...model, menu: null }, message.group)
         if (action === 'openCopy') return openCopy({ ...model, menu: null }, message.group)
         const layout = groupAction(model.layout, message.group, action)
         return closeAsking(draft, { ...model, menu: null }, layout, focusActiveTab(model, layout))
@@ -1453,15 +1453,15 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   }
 
   /**
-   * What the key listener reads at each press: the newest Model's menu and zen. The listener itself never restarts, so a
+   * What the key listener reads at each press: the newest Model's menu and focus. The listener itself never restarts, so a
    * key pressed right after a menu closed is not lost while a new listener loads its key table.
    */
-  const keyState = { tabs: false, menuOpen: false, zen: false, closing: false }
+  const keyState = { tabs: false, menuOpen: false, focused: false, closing: false }
 
   const layoutSubscriptions = <M>(model: LayoutModel, wrap: (message: LayoutMessage) => M): ReadonlyArray<Subscription.Subscription<M>> => {
     keyState.tabs = Layouts.mainGroups(model.layout).length > 0
     keyState.menuOpen = model.menu !== null
-    keyState.zen = model.zen !== null
+    keyState.focused = model.focused !== null
     keyState.closing = model.closing !== null
     return [
       Subscription.make('docklayout-viewport', mediaChanges(phoneQuery).pipe(Stream.map(phone => wrap(LayoutMessage.ChangedViewport({ phone }))))),

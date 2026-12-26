@@ -463,7 +463,7 @@ const styles = {
     overflow: 'auto',
     containerType: 'inline-size',
   }),
-  zen: css.class({
+  focus: css.class({
     display: 'flex',
     flexDirection: 'column',
     flex: '1 1 auto',
@@ -471,7 +471,7 @@ const styles = {
     overflow: 'auto',
   }),
   // Its own bar, in flow: an overlay in a corner would cover the shell's own controls there (the palette button).
-  zenBar: css.class({
+  focusBar: css.class({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'flex-end',
@@ -482,8 +482,8 @@ const styles = {
     borderBottomColor: 'border',
     backgroundColor: 'bg-sidebar',
   }),
-  zenExit: css.class({ minWidth: '44px', minHeight: '44px' }),
-  zenRoot: css.class({ flexDirection: 'column' }),
+  focusExit: css.class({ minWidth: '44px', minHeight: '44px' }),
+  focusRoot: css.class({ flexDirection: 'column' }),
   slot: css.class({ display: 'contents' }),
   // The `⋯` of a budgeted slot (thread header, status bar): the menu's positioning box, next to the items it hides,
   // reaching 44 px targets on a phone.
@@ -707,7 +707,7 @@ const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title
   { action: 'float', title: 'Float', floating: false },
   { action: 'dock', title: 'Dock', floating: true },
   { action: 'maximize', title: 'Maximize', floating: false },
-  { action: 'zen', title: 'Zen mode' },
+  { action: 'focus', title: 'Focus panel' },
   { action: 'close', title: 'Close group' },
   { action: 'toLeft', title: 'Move to left sidebar' },
   { action: 'toRight', title: 'Move to right sidebar' },
@@ -818,7 +818,7 @@ const menuGlyphs = {
   restore: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 14h6v6'/%3E%3Cpath d='M20 10h-6V4'/%3E%3Cpath d='M14 10l7-7'/%3E%3Cpath d='M3 21l7-7'/%3E%3C/svg%3E")`,
   }),
-  zen: css.class({
+  focus: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 7V5a2 2 0 0 1 2-2h2'/%3E%3Cpath d='M17 3h2a2 2 0 0 1 2 2v2'/%3E%3Cpath d='M21 17v2a2 2 0 0 1-2 2h-2'/%3E%3Cpath d='M7 21H5a2 2 0 0 1-2-2v-2'/%3E%3C/svg%3E")`,
   }),
   close: css.class({
@@ -2764,31 +2764,31 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return popovers.phoneMore(popoverInputs, { only, newTab: inputs.newTab !== false })
     }
 
-    /** Zen mode: one panel alone, the layout untouched behind it, a bar with a 44 px way out above it. */
-    const zenView = (panel: Panel) =>
+    /** Focus panel: one panel alone, the layout untouched behind it, a bar with a 44 px way out above it. */
+    const focusView = (panel: Panel) =>
       h.section
-        .class(styles.root, styles.zenRoot)
+        .class(styles.root, styles.focusRoot)
         .attr('data-wb-root', '')
         .attr('data-wb-opens', String(model.opens))
-        .attr('data-wb-zen', '')
+        .attr('data-wb-focus', '')
         .attr('data-wb-saved', String(model.saved >= model.revision))
         .attr('data-wb-restored', model.restored ? '' : undefined)
         .attr('aria-label', 'Panels')
         .children(
           h.div
-            .class(styles.zenBar)
-            .attr('data-wb-zen-bar', '')
+            .class(styles.focusBar)
+            .attr('data-wb-focus-bar', '')
             .children(
               h.button
                 .attr('type', 'button')
-                .class(styles.iconButton, styles.zenExit)
-                .attr('data-wb-zen-exit', '')
-                .attr('aria-label', 'Leave zen mode')
-                .attr('data-tip', 'Leave zen mode (Ctrl+Alt+Z, Escape)')
-                .on('click', wrap(LayoutMessage.Pressed({ command: 'zen' })))
+                .class(styles.iconButton, styles.focusExit)
+                .attr('data-wb-focus-exit', '')
+                .attr('aria-label', 'Leave Focus panel')
+                .attr('data-tip', 'Leave Focus panel (Ctrl+Alt+Z, Escape)')
+                .on('click', wrap(LayoutMessage.Pressed({ command: 'focus' })))
                 .children(glyph('close')),
             ),
-          h.div.class(styles.zen).attr('role', 'tabpanel').attr('data-wb-body', panel.id).attr('aria-label', titleOf(panel)).children(keyedBody(panel)),
+          h.div.class(styles.focus).attr('role', 'tabpanel').attr('data-wb-body', panel.id).attr('aria-label', titleOf(panel)).children(keyedBody(panel)),
           notice(),
           closePrompt(),
         )
@@ -2856,8 +2856,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     // Until the saved layout answers, the default arrangement would draw and then be swapped for the restored one: a
     // refresh paints the layout once, from the restored document, onto an empty root.
     if (!model.restored) return h.section
-    const zen = model.zen === null ? undefined : model.layout.panels[model.zen]
-    if (zen !== undefined) return zenView(zen)
+    const focus = model.focused === null ? undefined : model.layout.panels[model.focused]
+    if (focus !== undefined) return focusView(focus)
     if (model.phone) return phoneView()
     const layout = model.layout
     const maximized = layout.maximized === null ? undefined : layout.groups[layout.maximized]

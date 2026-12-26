@@ -14,7 +14,7 @@ import { lineViews } from './line-views.ts'
  * which opens Status. Between them, the way to the person's own last message (Telegram's and Slack's one press to a place
  * far off), or what a jump under way waits for. At the row's start stand Your messages (where `web.threadMarks` asks for it) and
  * Back after a jump. They float over the messages, which run on behind them and between them; the row (`jumps` in
- * `thread-panel-part.ts`) keeps its height, so they never cover a draft or the newest message and move nothing as they come and go. Zen mode drops the thread's line, so there the second one also shows at the
+ * `thread-panel-part.ts`) keeps its height, so they never cover a draft or the newest message and move nothing as they come and go. Focus panel drops the thread's line, so there the second one also shows at the
  * newest message.
  *
  * Each is an icon and a word on a quiet, solid fill. On a phone and in a narrow pane the word stands under its icon, as in a phone's
@@ -148,8 +148,8 @@ const styles = {
       zIndex: 39,
     },
     '&:not(:has(button))': { display: 'none' },
-    // At the newest message the thread's line says it already, except in zen mode, which has no line.
-    '&:not([data-away]):not([data-wb-zen] *)': { display: 'none' },
+    // At the newest message the thread's line says it already, except in Focus panel, which has no line.
+    '&:not([data-away]):not([data-wb-focus] *)': { display: 'none' },
   }),
   button: css.class({
     ...surface,

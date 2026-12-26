@@ -1488,7 +1488,7 @@ const styles = {
     minWidth: 0,
     // A phone folds it behind the ⓘ beside the composer's controls (`meterToggle`), and shows it over the card once checked.
     phoneLayout: { display: 'none' },
-    '[data-wb-zen] &': { display: 'none' },
+    '[data-wb-focus] &': { display: 'none' },
     // Spelled whole: nested under `phoneLayout`, the panel's selector would land before `[data-phone]`, not inside it.
     '[data-phone] [data-thread-panel]:has([data-meter-toggle] > input:checked) &': {
       display: 'flex',
@@ -1603,9 +1603,9 @@ const styles = {
     // A height a transition can start from: from `none` the bar would close at once.
     maxHeight: '200px',
     transitionProperty: 'max-height, padding, visibility',
-    // Zen's composer is one row until it is focused, holds a draft or has one of its menus open (RM-7). It closes 200 ms
+    // Focus panel's composer is one row until it is focused, holds a draft or has one of its menus open (RM-7). It closes 200 ms
     // after the focus left, so the press that took the focus lands on what was under the pointer.
-    '[data-wb-zen] [data-part="composer-card"]:not(:focus-within):not(:has([data-holds-draft], [aria-expanded="true"])) &': {
+    '[data-wb-focus] [data-part="composer-card"]:not(:focus-within):not(:has([data-holds-draft], [aria-expanded="true"])) &': {
       maxHeight: '0px',
       paddingTop: 0,
       paddingBottom: 0,

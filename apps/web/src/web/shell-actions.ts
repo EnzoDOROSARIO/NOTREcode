@@ -2663,14 +2663,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
-    name: 'zen.toggle',
-    affects: ['layout.zen'],
+    name: 'panel.focus',
+    affects: ['layout.focus'],
     webmcpLocal: true,
-    title: 'Zen mode',
+    title: 'Focus panel',
     description: 'Shows the focused thread alone, without sidebars or other panels; run it again (or Escape) to restore the layout as it was.',
     input: noInput,
-    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: 'zen' }) })],
-    palette: () => [{ label: 'Zen mode', icon: 'expand', keywords: 'zen focus distraction free fullscreen', input: empty, onQuery: true }],
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: 'focus' }) })],
+    palette: () => [{ label: 'Focus panel', icon: 'expand', keywords: 'zen focus distraction free fullscreen', input: empty, onQuery: true }],
   }),
   // Named layouts (owner round 33 #19), as VS Code's and JetBrains' layout commands are palette rows.
   {
@@ -3034,7 +3034,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Move or split a tab's group",
     description:
-      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `zen`, `toLeft` / `toRight` (into a sidebar, as the tab menu's Add to left sidebar / Add to right sidebar do), `toMain`, `openCopy` (Open another in a tab: a second instance of the tab's view, with its own state and the same params, among the main area's tabs; a thread, one tab per thread, is only shown), `close` (closes the whole group).",
+      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `focus`, `toLeft` / `toRight` (into a sidebar, as the tab menu's Add to left sidebar / Add to right sidebar do), `toMain`, `openCopy` (Open another in a tab: a second instance of the tab's view, with its own state and the same params, among the main area's tabs; a thread, one tab per thread, is only shown), `close` (closes the whole group).",
     input: Schema.Struct({ ...tabInput.fields, action: GroupAction }),
     run: call =>
       onTab(call, call.input.panel, tab => {

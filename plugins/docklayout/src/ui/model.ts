@@ -23,7 +23,7 @@ export const KeyCommand = Schema.Literals([
   'toggleLeft',
   'toggleRight',
   'toggleBottom',
-  'zen',
+  'focus',
 ])
 export type KeyCommand = typeof KeyCommand.Type
 
@@ -43,7 +43,7 @@ export const GroupAction = Schema.Literals([
   'toBottom',
   'toMain',
   'openCopy',
-  'zen',
+  'focus',
 ])
 export type GroupAction = typeof GroupAction.Type
 
@@ -121,8 +121,8 @@ export const LayoutModel = Schema.Struct({
   prompts: Schema.Record(Schema.String, Schema.String),
   /** A close waiting on its question: the panels it closes once confirmed (VS Code's terminal kill confirmation). */
   closing: Schema.NullOr(Schema.Struct({ panels: Schema.Array(Schema.String), question: Schema.String })),
-  /** The panel zen mode shows alone (not saved: the layout is untouched while it shows, so leaving restores it). */
-  zen: Schema.NullOr(Schema.String),
+  /** The panel Focus panel shows alone (not saved: the layout is untouched while it shows, so leaving restores it). */
+  focused: Schema.NullOr(Schema.String),
   /**
    * The panel a drag just dropped: the browser's click that follows the release (the moved item now under the pointer)
    * is not a click on it. The next press clears it, since a real click always starts with one.

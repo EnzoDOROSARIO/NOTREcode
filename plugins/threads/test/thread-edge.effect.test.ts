@@ -183,7 +183,7 @@ describe("the composer's edge", () => {
     }),
   )
 
-  it.effect('at the newest message there is no way back to draw, and what failed stays for zen mode only', () =>
+  it.effect('at the newest message there is no way back to draw, and what failed stays for Focus panel only', () =>
     Effect.gen(function* () {
       const s = yield* scene('e-newest', [failed], { away: false })
 

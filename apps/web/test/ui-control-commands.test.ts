@@ -213,6 +213,7 @@ describe('the web command catalog', () => {
       // A row's actions (Mod+.): it opens the palette on them; each one's form still runs it.
       'palette.forobject',
       'palette.open',
+      'panel.focus',
       'panel.open',
       // Reset to default place (the places chevron's last row): a device-local presentation change, like the context column.
       'panel.place.reset',
@@ -321,7 +322,6 @@ describe('the web command catalog', () => {
       'webmcp.hide',
       'webmcp.menu',
       'webmcp.show',
-      'zen.toggle',
       'layout.preset.apply',
       'layout.preset.save',
       'layout.preset.revert',
