@@ -32,7 +32,7 @@ One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects a
 
 | Chunk | What | State |
 | ----- | ---- | ----- |
-| A1, A2 | `web.phoneBar`, `web.search`; the bar follows it | wave 1 |
+| A1, A2 | `web.phoneBar`, `web.searchOpensIn`; the bar follows it | wave 1 |
 | S0 | slots `project.tabs`, `pull-request.sections`, `review.card.actions`; slot titles | wave 1 |
 | B1, B2 | the project drag contract; Bubblify on it | wave 1 |
 | B3 | `projects.detectedImage` | wave 1 |
