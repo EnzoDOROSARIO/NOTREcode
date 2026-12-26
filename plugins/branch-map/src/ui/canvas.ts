@@ -1,6 +1,6 @@
 import { type Branch, type BranchMapSnapshot, liveStates, stateRank, type TrunkSync } from '../contracts.ts'
 import { dayMarks, xOnMain } from '../days.ts'
-import { fitName, labelRoomOf, nameRoom, type Obstacle, placeLabels, type Tip, textWidth, tipLabelWidth, unitVector } from '../labels.ts'
+import { fitName, labelRoomOf, nameExtentsOn, nameRoom, type Obstacle, placeLabels, type Tip, textWidth, tipLabelWidth, unitVector } from '../labels.ts'
 import {
   type Camera,
   centerOn,
@@ -9,9 +9,11 @@ import {
   type Layout,
   layoutBranches,
   mapMargins,
+  type NameSides,
   orient,
   type Orientation,
   type OrientationChoice,
+  panMargins,
   type Point,
   ray,
   resolveOrientation,
@@ -278,6 +280,8 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
 
   /** Room for the widest drawn name, so Fit and the pan limits never cut one off. */
   let labelRoom = 0
+  /** The tips of each side and the whole names drawn there, so a drag can bring one of them whole into view. */
+  let nameExtents: NameSides = { live: [], parked: [], right: [] }
   const margins = () => mapMargins({ orientation: input.orientation, viewport: size(), labelRoom })
   const roomBesideMain = () => {
     const heads = trunkHeads(input.snapshot)
@@ -295,9 +299,17 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     if (liveStacks(branches).length < branches.length) return whole
     return fitView({ layout, orientation, viewport, branches: viewBranches(), opening: opening(layout), whole })
   }
-  /** Where a person's own move takes the camera: never past the whole map, never into empty space beside it. */
-  const reach = () => mapMargins({ orientation: input.orientation, viewport: size(), labelRoom, share: 1 })
-  const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next, margins(), reach()))
+  /** Where a person's own move takes the camera: never past the whole map, never so far that a name it shows is cut. */
+  const reach = (at: Camera) =>
+    panMargins({
+      orientation: input.orientation,
+      viewport: size(),
+      labelRoom,
+      k: at.k,
+      bounds: layout?.bounds ?? { left: 0, right: 1, top: 0, bottom: 0 },
+      names: nameExtents,
+    })
+  const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next, margins(), reach(next)))
 
   /**
    * The view a person left, if it still holds; otherwise now, the newest live work and what needs the person. A view
@@ -885,6 +897,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     byId = new Map(branches.map(branch => [branch.id, branch]))
     layout = branches.length === 0 ? null : layoutBranches(branches.map(branch => ({ ...branch, live: liveStates.has(branch.state) })))
     labelRoom = labelRoomOf(branches.map(branch => branch.name))
+    nameExtents = layout === null ? { live: [], parked: [], right: [] } : nameExtentsOn({ layout, nameOf: id => byId.get(id)?.name ?? '' })
     if (focus !== '' && !byId.has(focus)) focus = ''
     buildWorld()
     renderTree()
