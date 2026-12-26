@@ -19,6 +19,9 @@ The browser runs in a child, `src/sidecar.ts`: a checkout starts that file, an i
 `notre __browser-sidecar <profile>`. Both load `playwright-core` when the first page opens, and an ended child refuses the
 call at once with its last line of stderr.
 
+When the browser program itself is missing, `browser.navigate` answers with one command that installs exactly the version
+this installation uses and leaves the browsers of other projects in place. It needs `npx`, no checkout, and a person's yes.
+
 ## Operations
 
 1. `browser.navigate` — open a URL in the thread's browser; `notre browser navigate <thread> <url>`. Off loopback asks a

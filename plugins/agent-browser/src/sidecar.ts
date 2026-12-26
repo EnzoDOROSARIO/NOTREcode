@@ -44,21 +44,51 @@ const say = (frame: SidecarReply) => {
 
 const clip = (text: string) => text.replaceAll(/\s+/gu, ' ').trim().slice(0, TEXT_CAP)
 
+/** The browser cannot open at all: no snapshot helps, so the failure carries the step that does. */
+class Unready extends Error {
+  readonly hint: string
+  constructor(message: string, hint: string) {
+    super(message)
+    this.hint = hint
+  }
+}
+
 /** Loaded when a browser opens: a build leaves the package outside itself, and a missing one is an answer, not a dead child. */
 const loadPlaywright = () =>
   import('playwright-core').catch(() => {
-    throw new Error('this installation has no playwright-core package beside it, so it cannot open a browser: run `notre upgrade`')
+    throw new Unready(
+      'this installation has no playwright-core package beside it, so it cannot open a browser',
+      'Run `notre upgrade`, then restart the server.',
+    )
   })
+
+/**
+ * Playwright's own answer names `npx playwright install`: another version than this one outside a checkout, and it removes
+ * the browsers other projects use. This step installs exactly the version loaded here and keeps the others.
+ */
+const missingProgram = async (cause: unknown) => {
+  const path = cause instanceof Error ? /Executable doesn't exist at ([^\r\n]+)/u.exec(cause.message)?.[1] : undefined
+  if (path === undefined) return cause
+  const { default: playwright } = await import('playwright-core/package.json', { with: { type: 'json' } })
+  return new Unready(
+    `the browser program of this thread's browser is not installed: ${path.trim()}`,
+    `With the person's yes, run \`npx --yes playwright-core@${playwright.version} install --no-remove chromium\` on the machine NOTREcode runs on, then navigate again.`,
+  )
+}
 
 const openContext = async () => {
   if (profileDir === undefined) throw new Error('the sidecar needs the profile directory as its last argument')
   const { chromium } = await loadPlaywright()
-  return chromium.launchPersistentContext(profileDir, {
-    headless: true,
-    viewport: { width: 1280, height: 800 },
-    acceptDownloads: false,
-    serviceWorkers: 'block',
-  })
+  return chromium
+    .launchPersistentContext(profileDir, {
+      headless: true,
+      viewport: { width: 1280, height: 800 },
+      acceptDownloads: false,
+      serviceWorkers: 'block',
+    })
+    .catch(async error => {
+      throw await missingProgram(error)
+    })
 }
 
 const currentPage = async () => {
@@ -187,7 +217,12 @@ const accept = (line: string) => {
       }
       say({ id: request.id, ok: true, value })
     } catch (error) {
-      say({ id: request.id, ok: false, error: error instanceof Error ? error.message : String(error) })
+      say({
+        id: request.id,
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        ...(error instanceof Unready ? { hint: error.hint } : {}),
+      })
     }
   })
 }
