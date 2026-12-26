@@ -314,15 +314,18 @@ export const makeThreadTurns = (
 
   /** The messages after `after`, up to and with `upto`, each read once. The `LIKE`s skip parsing the ones that hold no words or name no tool. */
   const foldable = (input: FoldAsked) =>
-    Effect.flatMap(ThreadShared.stretchesOf(sql, input.thread), stretches =>
-      stretches === undefined
-        ? foldableOwn(input)
-        : ThreadShared.acrossStretches(
-            input.thread,
-            ThreadShared.within(stretches, input, input.order === 'ASC' ? 'asc' : 'desc'),
-            input.limit,
-            (stretch, limit) => foldableOwn({ ...stretch, order: input.order, limit }),
-          ),
+    ThreadShared.settled(
+      sql,
+      Effect.flatMap(ThreadShared.stretchesOf(sql, input.thread), stretches =>
+        stretches === undefined
+          ? foldableOwn(input)
+          : ThreadShared.acrossStretches(
+              input.thread,
+              ThreadShared.within(stretches, input, input.order === 'ASC' ? 'asc' : 'desc'),
+              input.limit,
+              (stretch, limit) => foldableOwn({ ...stretch, order: input.order, limit }),
+            ),
+      ),
     )
 
   const foldableOwn = (input: FoldAsked) =>

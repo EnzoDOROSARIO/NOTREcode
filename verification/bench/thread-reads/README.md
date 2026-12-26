@@ -6,6 +6,7 @@ year later, so `messages.list` answers at most 500 at a time and every reader of
 
 ```sh
 node verification/bench/thread-reads/reads.ts [--messages 60000]
+node verification/bench/thread-reads/purge.ts
 ```
 
 ## Numbers
@@ -33,6 +34,19 @@ refers to them. The time after is the reading: the fork still reads every messag
 | one page of 50 of its source          | 0.28 / 0.28   | 0.31 / 0.36 |
 
 Before, one transaction held the database for 6.7 s of it; after, none was long enough for the log to name it.
+
+A purge (a thread deleted for good), 70,000 messages, `purge.ts` on a scratch database, Apple M4 with other work on it,
+2026-12-26. Before, one transaction took the thread; since then it goes in steps of 1,000 messages. "Longest standstill" is
+the longest time in which nothing else in the process ran.
+
+| purge of a thread | before, whole and standstill, ms | after, whole, ms | after, longest standstill, ms |
+| ----------------- | -------------------------------- | ---------------- | ----------------------------- |
+| without a fork    | 801 / 709                        | 1,240 / 1,067    | 100 / 107                     |
+| with one fork     | 695 / 663                        | 1,194 / 1,084    | 125 / 106                     |
+| with three forks  | 667 / 712                        | 1,106 / 1,141    | 111 / 104                     |
+
+The runs after also emptied the write-ahead log once the thread was filled; the runs before did not. A later run with a timer
+around each step took up to 174 ms for the longest. Most steps take about 10 ms, the first few up to 122 ms; why is not known.
 
 The one page shows no difference beyond the noise of the runs. The export still reads the whole thread; why it got faster
 was not looked into. The messages of the script are short (one in eight carries 2 KB), so real threads cost more.

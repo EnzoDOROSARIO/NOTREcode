@@ -22,7 +22,7 @@ import {
 import { type SearchWord, ThreadSearch } from './search.ts'
 import { makeSearchReads } from './search-reads.ts'
 import { briefText } from './message-view.ts'
-import { type SeqRange, sharing, type Stretch, threadSharedMigration } from './thread-shared.ts'
+import { type SeqRange, sharing, type Stretch, threadPurgingMigration, threadSharedMigration } from './thread-shared.ts'
 import { makeThreadTurns, threadTurnsMigration, threadTurnWorkMigration, threadTurnSpansMigration, turnAuthorsMigration } from './thread-turns.ts'
 
 /** The title of a thread lives in its own search entry, so renaming updates one row and the fork keeps the title. */
@@ -328,6 +328,7 @@ export const migrations: ReadonlyArray<Migration> = [
     ),
   },
   threadSharedMigration,
+  threadPurgingMigration,
 ]
 
 /**
@@ -1248,11 +1249,20 @@ const makeOwnStore = (options: StoreOptions) => {
         )
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
-    /** `archivedAt: null` unarchives. Archiving twice keeps the first timestamp. */
+    /** `archivedAt: null` unarchives, and finds no thread once its purge began. Archiving twice keeps the first timestamp. */
     setArchived: (input: { readonly thread: string; readonly archivedAt: number | null; readonly at: number }) =>
       updateThread(
         input.thread,
-        sql`UPDATE threads SET archived_at = ${input.archivedAt === null ? null : sql`COALESCE(archived_at, ${input.archivedAt})`}, updated_at = ${input.at} WHERE id = ${input.thread} RETURNING ${threadFields}`,
+        sql`UPDATE threads SET archived_at = ${input.archivedAt === null ? null : sql`COALESCE(archived_at, ${input.archivedAt})`}, updated_at = ${input.at}
+          WHERE id = ${input.thread} ${input.archivedAt === null ? sql`AND NOT EXISTS (SELECT 1 FROM thread_purging p WHERE p.thread_id = threads.id)` : sql``}
+          RETURNING ${threadFields}`,
+      ),
+
+    /** The thread, unless it is deleted or its purge began. */
+    threadToKeep: (thread: string) =>
+      Effect.flatMap(
+        threads(sql`SELECT ${threadFields} FROM threads WHERE id = ${thread} AND NOT EXISTS (SELECT 1 FROM thread_purging p WHERE p.thread_id = threads.id)`),
+        oneThread(thread),
       ),
 
     /**
@@ -1416,7 +1426,7 @@ const makeOwnStore = (options: StoreOptions) => {
       ),
 
     /**
-     * Deletes an archived thread and everything only it held, in one transaction: its messages, its queue rows, its search
+     * Deletes an archived thread and everything only it still holds, in one transaction (the last step of `sharing`'s purge): its messages, its queue rows, its search
      * entries (FTS included) and its lineage links (as a child and as a parent). `purged: false` means it was unknown or
      * no longer archived: a purge never resurrects or deletes a live thread. Only the purge time stays (`purgedAt`).
      */

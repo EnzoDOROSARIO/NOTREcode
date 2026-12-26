@@ -267,9 +267,9 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
 
         return new Map([...hot].map(([thread, counts]) => [thread, { messages: counts.messages + (cold.get(thread) ?? 0), lastSeq: counts.lastSeq }] as const))
       }),
-    purge: (thread, at) =>
+    purge: (thread, at, inOrder) =>
       Effect.gen(function* () {
-        const purged = yield* store.purge(thread, at)
+        const purged = yield* store.purge(thread, at, inOrder)
         if (!purged.purged) return purged
         const recorded = yield* recordOf(thread).pipe(Effect.mapError(failed('purge')))
         if (Option.isSome(recorded)) yield* forget(thread, recorded.value.file).pipe(Effect.mapError(failed('purge')))

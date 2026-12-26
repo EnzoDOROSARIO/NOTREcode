@@ -1,3 +1,4 @@
+import { processState } from '@notrecode/kernel/process-state'
 import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -37,6 +38,14 @@ export const threadSharedMigration: Migration = {
   ),
 }
 
+/** A thread whose purge began: some of its messages may be gone, so it is neither unarchived nor forked any more. */
+export const threadPurgingMigration: Migration = {
+  id: '032-thread-purging',
+  run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+    Effect.asVoid(sql`CREATE TABLE thread_purging (thread_id TEXT PRIMARY KEY REFERENCES threads(id)) WITHOUT ROWID`),
+  ),
+}
+
 /** The seqs past `after`, up to and with `upto`. */
 export interface SeqRange {
   readonly after: number
@@ -50,6 +59,8 @@ export interface Stretch extends SeqRange {
 
 const SharedRow = Schema.Struct({ source: Schema.String, after_seq: Schema.Number, upto_seq: Schema.Number })
 const decodeShared = Schema.decodeUnknownEffect(Schema.Array(SharedRow))
+const decodeReferring = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread_id: Schema.String, after_seq: Schema.Number, upto_seq: Schema.Number })))
+const decodeSeqs = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ seq: Schema.Number })))
 const decodeThreadIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread_id: Schema.String })))
 const decodePlaces = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ seq: Schema.NullOr(Schema.Number), places: Schema.Number })))
 const decodeStored = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, thread_id: Schema.String, seq: Schema.Number })))
@@ -112,7 +123,21 @@ const acrossStretches = Effect.fnUntraced(function* <A extends { readonly id: st
   return found
 })
 
-export const ThreadShared = { stretchesOf, within, acrossStretches }
+/** How many messages one step of a purge moves or deletes: about 10 ms of work. */
+const purgeStep = 1_000
+
+/** How often messages changed hands in a database, for the reads that take more than one statement. */
+const moves = processState({ key: '@notrecode/threads/thread-shared#moves', make: () => new WeakMap<SqlClient.SqlClient, number>() })
+const countMove = (sql: SqlClient.SqlClient) => moves.set(sql, (moves.get(sql) ?? 0) + 1)
+
+/** `read` looks up where messages are stored and then reads them there; it runs again when a purge moved some meanwhile. */
+const settled = <A, E, R>(sql: SqlClient.SqlClient, read: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    const before = moves.get(sql)
+    return Effect.flatMap(read, found => (moves.get(sql) === before ? Effect.succeed(found) : settled(sql, read)))
+  })
+
+export const ThreadShared = { settled, stretchesOf, within, acrossStretches }
 
 const everySeq: SeqRange = { after: 0, upto: Number.MAX_SAFE_INTEGER }
 
@@ -129,7 +154,11 @@ export const sharing = (options: {
   const either = <A, E, R, B, E2, R2>(
     thread: string,
     read: { readonly whole: Effect.Effect<A, E, R>; readonly parts: (stretches: ReadonlyArray<Stretch>) => Effect.Effect<B, E2, R2> },
-  ) => Effect.flatMap(placesOf(thread), (stretches): Effect.Effect<A | B, E | E2, R | R2> => (stretches === undefined ? read.whole : read.parts(stretches)))
+  ) =>
+    settled(
+      sql,
+      Effect.flatMap(placesOf(thread), (stretches): Effect.Effect<A | B, E | E2, R | R2> => (stretches === undefined ? read.whole : read.parts(stretches))),
+    )
 
   /** The seq `places` messages back from `from`, itself the first of them, or the thread's first when it has fewer. */
   const placeBack = (stretches: ReadonlyArray<Stretch>, from: number, places: number) =>
@@ -151,7 +180,23 @@ export const sharing = (options: {
       return first
     }).pipe(Effect.mapError(storageFailure))
 
-  const listMessages: OwnStore['listMessages'] = input =>
+  const listMessages: OwnStore['listMessages'] = asked =>
+    Effect.suspend(() => {
+      const { endsEarly } = asked
+      if (endsEarly === undefined) return listed(asked)
+      let ended: number | undefined
+      const listing = listed({
+        ...asked,
+        endsEarly: next => {
+          ended = next
+        },
+      })
+
+      // Told once, by the read that counts.
+      return Effect.tap(listing, () => Effect.sync(() => (ended === undefined ? undefined : endsEarly(ended))))
+    })
+
+  const listed: OwnStore['listMessages'] = input =>
     either(input.thread, {
       whole: store.listMessages(input),
       parts: stretches =>
@@ -331,7 +376,10 @@ export const sharing = (options: {
       )
 
       return new Map([...counts, ...shared])
-    }).pipe(Effect.mapError(cause => (cause._tag === 'ThreadsStorageFailure' ? cause : storageFailure(cause))))
+    }).pipe(
+      read => settled(sql, read),
+      Effect.mapError(cause => (cause._tag === 'ThreadsStorageFailure' ? cause : storageFailure(cause))),
+    )
 
   /**
    * Creates a fork that refers to every message of `source` up to `upto`. The caller has read them all as the one who asked
@@ -356,45 +404,76 @@ export const sharing = (options: {
 
   /**
    * Before a thread is deleted, the fork that shows the most of its messages takes them, search entries included, and the
-   * other forks refer to that one from then on. The ids every fork shows stay the same.
+   * other forks refer to that one from then on: here the oldest `purgeStep` of them. The ids every fork shows stay the same.
    */
-  const handOver = (thread: string) =>
+  const handOverOldest = (thread: string, to: string) =>
     Effect.gen(function* () {
+      const [taken] = yield* Effect.flatMap(
+        sql`SELECT source, after_seq, upto_seq FROM thread_shared WHERE thread_id = ${to} AND source = ${thread} ORDER BY after_seq LIMIT 1`,
+        decodeShared,
+      )
+      if (taken === undefined) return
+      const { after_seq: after } = taken
+      const upto = Math.min(after + purgeStep, taken.upto_seq)
+      countMove(sql)
+      // First: a message is not stored among the seqs its thread refers to elsewhere.
+      yield* sql`DELETE FROM thread_shared WHERE thread_id = ${to} AND after_seq = ${after}`
+      if (upto < taken.upto_seq)
+        yield* sql`INSERT INTO thread_shared (thread_id, source, after_seq, upto_seq) VALUES (${to}, ${thread}, ${upto}, ${taken.upto_seq})`
+      const others = yield* Effect.flatMap(
+        sql`SELECT thread_id, after_seq, upto_seq FROM thread_shared WHERE source = ${thread} AND thread_id <> ${to} AND after_seq < ${upto}`,
+        decodeReferring,
+      )
+      yield* Effect.forEach(
+        others,
+        other =>
+          Effect.gen(function* () {
+            const moved = Math.min(other.upto_seq, upto)
+            yield* sql`DELETE FROM thread_shared WHERE thread_id = ${other.thread_id} AND after_seq = ${other.after_seq}`
+            if (other.upto_seq > upto)
+              yield* sql`INSERT INTO thread_shared (thread_id, source, after_seq, upto_seq) VALUES (${other.thread_id}, ${thread}, ${upto}, ${other.upto_seq})`
+            // The step before left a row that ends here: it grows, so a long hand-over leaves one row and not one per step.
+            const grown = yield* sql`UPDATE thread_shared SET upto_seq = ${moved}
+              WHERE thread_id = ${other.thread_id} AND source = ${to} AND upto_seq = ${other.after_seq} RETURNING thread_id`
+            if (grown.length === 0)
+              yield* sql`INSERT INTO thread_shared (thread_id, source, after_seq, upto_seq) VALUES (${other.thread_id}, ${to}, ${other.after_seq}, ${moved})`
+          }),
+        { discard: true },
+      )
+      const rows = sql`thread_id = ${thread} AND seq > ${after} AND seq <= ${upto}`
+      yield* sql`UPDATE thread_search_entries SET thread_id = ${to}, id = ${`${to}:`} || (SELECT m.seq FROM messages m WHERE m.id = thread_search_entries.id)
+        WHERE id IN (SELECT id FROM messages WHERE ${rows})`
+      yield* sql`UPDATE message_marks SET thread_id = ${to} WHERE ${rows}`
+      yield* sql`UPDATE messages SET thread_id = ${to}, id = ${`${to}:`} || seq WHERE ${rows}`
+    })
+
+  /** Deletes the oldest `purgeStep` messages of a thread with their search entries; false when it holds fewer. */
+  const deleteOldest = (thread: string) =>
+    Effect.gen(function* () {
+      const [last] = yield* Effect.flatMap(sql`SELECT seq FROM messages WHERE thread_id = ${thread} ORDER BY seq LIMIT 1 OFFSET ${purgeStep - 1}`, decodeSeqs)
+      if (last === undefined) return false
+      const rows = sql`thread_id = ${thread} AND seq <= ${last.seq}`
+      yield* sql`DELETE FROM thread_search_entries WHERE id IN (SELECT id FROM messages WHERE ${rows})`
+      yield* sql`DELETE FROM messages WHERE ${rows}`
+
+      return true
+    })
+
+  /** One short transaction of a purge; undefined while more is left. From the first one on the thread cannot come back. */
+  const purgeSome = (thread: string, at: number) =>
+    Effect.gen(function* () {
+      const archived = yield* sql`SELECT id FROM threads WHERE id = ${thread} AND archived_at IS NOT NULL`
+      if (archived.length === 0) return yield* store.purge(thread, at)
+      yield* sql`INSERT OR IGNORE INTO thread_purging (thread_id) VALUES (${thread})`
       const [heir] = yield* Effect.flatMap(
         sql`SELECT h.thread_id AS thread_id FROM thread_shared h JOIN threads t ON t.id = h.thread_id
           WHERE h.source = ${thread} GROUP BY h.thread_id ORDER BY MAX(h.upto_seq) DESC, t.created_at, t.rowid LIMIT 1`,
         decodeThreadIds,
       )
-      if (heir === undefined) return
-      const to = heir.thread_id
-      const taken = yield* Effect.flatMap(
-        sql`SELECT source, after_seq, upto_seq FROM thread_shared WHERE thread_id = ${to} AND source = ${thread} ORDER BY after_seq`,
-        decodeShared,
-      )
-      // First: a message is not stored among the seqs its thread refers to elsewhere.
-      yield* sql`DELETE FROM thread_shared WHERE thread_id = ${to} AND source = ${thread}`
-      yield* Effect.forEach(
-        taken,
-        ({ after_seq: after, upto_seq: upto }) =>
-          Effect.gen(function* () {
-            const moved = sql`thread_id = ${thread} AND seq > ${after} AND seq <= ${upto}`
-            yield* sql`UPDATE thread_search_entries SET thread_id = ${to}, id = ${`${to}:`} || (SELECT m.seq FROM messages m WHERE m.id = thread_search_entries.id)
-              WHERE id IN (SELECT id FROM messages WHERE ${moved})`
-            yield* sql`UPDATE message_marks SET thread_id = ${to} WHERE ${moved}`
-            yield* sql`UPDATE messages SET thread_id = ${to}, id = ${`${to}:`} || seq WHERE ${moved}`
-          }),
-        { discard: true },
-      )
-      yield* sql`UPDATE thread_shared SET source = ${to} WHERE source = ${thread}`
-    })
-
-  const purge: OwnStore['purge'] = (thread, at) =>
-    Effect.gen(function* () {
-      const archived = yield* sql`SELECT id FROM threads WHERE id = ${thread} AND archived_at IS NOT NULL`
-      if (archived.length > 0) {
-        yield* handOver(thread)
-        yield* sql`DELETE FROM thread_shared WHERE thread_id = ${thread}`
-      }
+      if (heir !== undefined) return yield* Effect.as(handOverOldest(thread, heir.thread_id), undefined)
+      yield* sql`DELETE FROM thread_shared WHERE thread_id = ${thread}`
+      if (yield* deleteOldest(thread)) return undefined
+      yield* sql`DELETE FROM thread_purging WHERE thread_id = ${thread}`
 
       return yield* store.purge(thread, at)
     }).pipe(
@@ -403,6 +482,33 @@ export const sharing = (options: {
         cause._tag === 'ThreadsStorageFailure' ? cause : storageFailure(cause),
       ),
     )
+
+  /**
+   * Deletes an archived thread for good in steps of `purgeStep` messages, each a transaction of its own, so the server
+   * answers between two of them: 70,000 messages in one stood still for 0.7 s (verification/bench/thread-reads/purge.ts).
+   * `inOrder` holds the write order for one step. A purge that stopped half way goes on where it was (`unfinishedPurges`).
+   */
+  const purge = (
+    thread: string,
+    at: number,
+    inOrder: <A, E, R>(step: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = step => step,
+  ): ReturnType<OwnStore['purge']> =>
+    Effect.gen(function* () {
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one short transaction at a time is the point
+      while (true) {
+        const outcome = yield* inOrder(purgeSome(thread, at))
+        if (outcome !== undefined) return outcome
+        yield* Effect.yieldNow
+      }
+    }).pipe(Effect.uninterruptible)
+
+  /** The threads whose purge began and did not end: the process stopped between two steps. */
+  // whole-table-read: it holds only the threads whose deletion is under way, and is read once per server start.
+  const unfinishedPurges = sql`SELECT thread_id FROM thread_purging ORDER BY thread_id`.pipe(
+    Effect.flatMap(decodeThreadIds),
+    Effect.map(rows => rows.map(row => row.thread_id)),
+    Effect.mapError(storageFailure),
+  )
 
   return {
     ...store,
@@ -417,5 +523,6 @@ export const sharing = (options: {
     messageCounts,
     createFork,
     purge,
+    unfinishedPurges,
   }
 }

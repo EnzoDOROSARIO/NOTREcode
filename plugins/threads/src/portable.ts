@@ -501,6 +501,13 @@ export const makePortableThreadsPlugin = (
             Effect.catchCause(cause => Effect.logWarning('threads: the turns of long threads are not worked out further; a restart goes on with them', cause)),
           ),
         )
+      const halfPurged = serves ? yield* store.unfinishedPurges : []
+      if (halfPurged.length > 0)
+        yield* Effect.forkScoped(
+          Effect.flatMap(handle.ready, kernel => Effect.provideService(Housekeeping.finishPurges(halfPurged), Kernel, kernel)).pipe(
+            Effect.catchCause(cause => Effect.logWarning('threads: a thread is still half deleted; the next server start goes on with it', cause)),
+          ),
+        )
       const live = yield* liveFor(sql)
       const provided = yield* Effect.serviceOption(Digest.Digest)
       const digest = Option.isSome(provided) ? provided.value : Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
@@ -1380,11 +1387,9 @@ export const makePortableThreadsPlugin = (
                   forkedFrom: { threadId: source.id, seq: forkedAt },
                   importedFrom: null,
                 }
-                if (shared !== undefined) {
-                  // Read before the write order was ours: it may have been deleted since.
-                  yield* store.getThread(source.id)
-                  return yield* Effect.flatMap(store.createFork({ thread, source: source.id, upto: shared }), publishThread)
-                }
+                // Read before the write order was ours: a purge may have begun since, and taken some of what was read.
+                if (foreign === undefined) yield* store.threadToKeep(source.id)
+                if (shared !== undefined) return yield* Effect.flatMap(store.createFork({ thread, source: source.id, upto: shared }), publishThread)
                 const created = yield* store.createThreadWithMessages({
                   thread,
                   messages: kept.map(message => ({
@@ -1522,10 +1527,13 @@ export const makePortableThreadsPlugin = (
           // `confirm: true` in the input is the explicit opt-in: nothing is deleted without it.
           run: input =>
             Effect.gen(function* () {
-              // Sequential on purpose: each purge is one transaction, and a failure names the thread it stopped at.
+              // Sequential on purpose: a failure names the thread it stopped at. The write order is held for one step at a time.
               const outcomes = yield* Effect.forEach(
                 input.threads,
-                thread => Effect.flatMap(Clock.currentTimeMillis, at => store.purge(thread, at)).pipe(Effect.map(result => ({ thread, result }))),
+                thread =>
+                  Effect.flatMap(Clock.currentTimeMillis, at => store.purge(thread, at, Semaphore.withPermit(live.writes))).pipe(
+                    Effect.map(result => ({ thread, result })),
+                  ),
                 {
                   concurrency: 1,
                 },
@@ -1537,7 +1545,7 @@ export const makePortableThreadsPlugin = (
               yield* Effect.annotateCurrentSpan({ purged: purged.length, skipped: skipped.length })
 
               return { purged, skipped }
-            }).pipe(Effect.withSpan('threads purge'), Semaphore.withPermit(live.writes)),
+            }).pipe(Effect.withSpan('threads purge')),
         }),
         contribute(threadsArchiveMessages).impl({
           name: 'sqlite',
