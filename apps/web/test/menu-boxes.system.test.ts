@@ -564,6 +564,37 @@ const catalogHost = Effect.gen(function* () {
   return `${HttpServer.formatAddress(server.address)}/notrecode.catalog.json`
 })
 
+/**
+ * Search as a screen covers the page down to the bar and is the only place the bar marks. Red-first: the screen was one
+ * more item of the shell's grid, so the page moved to a row of its own and Search held the upper half; a list's own
+ * search field drew over it, and the bar marked the page under it too.
+ */
+const searchScreenCoversThePage = (page: Page) =>
+  Effect.gen(function* () {
+    yield* clickOn(page, '#phone-nav-threads')
+    yield* seeVisible(page, '#thread-search', 10_000)
+    yield* clickOn(page, '#phone-nav-search')
+    yield* seeVisible(page, '#search-screen', 20_000)
+    const screen = yield* boxOf(page, '#search-screen')
+    const bar = yield* boxOf(page, '#phone-nav')
+    assert.deepStrictEqual([screen.x, screen.y, screen.width], [0, 0, phone.width], 'Search starts at the top of the page, edge to edge')
+    assert.strictEqual(screen.height, bar.y, 'Search ends where the bar starts')
+    assert.deepStrictEqual(yield* boxOf(page, '#thread-view'), screen, 'the page under it keeps its place')
+    const seen = yield* Effect.promise(() =>
+      page.evaluate(() => {
+        const field = document.querySelector('#thread-search')?.getBoundingClientRect()
+        const over = field === undefined ? null : document.elementFromPoint(field.left + field.width / 2, field.top + field.height / 2)
+
+        return {
+          inSearch: over !== null && over.closest('#search-screen') !== null,
+          marked: [...document.querySelectorAll('#phone-nav [aria-current="page"]')].map(item => item.id),
+        }
+      }),
+    )
+    assert.isTrue(seen.inSearch, 'the list’s own search field is under the screen')
+    assert.deepStrictEqual(seen.marked, ['phone-nav-search'], 'the bar marks Search alone')
+  })
+
 describe('web: the boxes of menus checked in process', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -735,6 +766,13 @@ describe('web: the boxes of menus checked in process', () => {
           yield* neverWider(small, 'the graph')
           yield* isTall(small, `${graph} [data-vcs-target]`, 44)
           yield* discoverFitsItsPane(small, phone)
+          yield* invoke('config.set', { key: 'web.searchOpensIn', value: 'screen' })
+          yield* Effect.promise(() => small.goto(answered))
+          yield* seeText(small, '#messages', 'First answer.')
+          yield* searchScreenCoversThePage(small)
+          yield* invoke('config.set', { key: 'web.searchOpensIn', value: 'palette' })
+          yield* Effect.promise(() => small.goto(answered))
+          yield* seeText(small, '#messages', 'First answer.')
           // Its own thread: the script answers a thread by its first message.
           const { id: heldOnPhone } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Held on a phone', project }))
           yield* openThread(small, heldOnPhone)

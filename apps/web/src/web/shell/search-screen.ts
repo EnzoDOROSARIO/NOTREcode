@@ -147,14 +147,23 @@ const SearchScroll = Mount.makeStream('SearchScroll', { args: { scrollTo: Schema
 )
 
 const styles = {
-  // The screen sits in the app's grid row of the work area, so the phone's bar keeps its own row and stays pressable.
-  host: css.class({ display: 'contents' }),
-  frame: css.class({
-    gridRow: '1',
-    gridColumn: '1',
+  // The screen lies over the work area's grid row, out of the flow: in it, the work area would move to a row of its own.
+  // Its box is that grid area, so the phone's bar keeps its row and stays pressable. The kit draws an in-place dialog
+  // with `position: static` on the element, so the box is this one and the dialog fills it.
+  host: css.class({
+    position: 'absolute',
+    inset: 0,
+    gridRow: '1 / 2',
+    gridColumn: '1 / 2',
     display: 'flex',
     flexDirection: 'column',
-    zIndex: 1,
+    // Over a page's own sticky parts (a list's search, a composer), under the corner button's fan.
+    zIndex: 10,
+  }),
+  frame: css.class({
+    flex: 1,
+    display: 'flex',
+    flexDirection: 'column',
     minWidth: 0,
     minHeight: 0,
   }),

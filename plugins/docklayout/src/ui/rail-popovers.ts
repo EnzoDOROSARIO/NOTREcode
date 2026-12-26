@@ -215,8 +215,15 @@ const styles = {
   indent: css.class({ flex: 'none', width: '12px' }),
   // A checklist row's mark, drawn while it is checked (VS Code's menu check, at the row's end as macOS' View menu).
   check: css.class({ flex: 'none', width: '16px', color: 'fg-muted', textAlign: 'center', '[aria-checked="true"] > &': { '&::before': { content: '"✓"' } } }),
-  tileSet: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
-  tileGrid: css.class({ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0.5, minWidth: 0 }),
+  // The Search screen is a page, not a sheet: its tiles run four to a row and stand off the screen's edge.
+  tileSet: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, '[data-search-tiles] &': { paddingInline: 1 } }),
+  tileGrid: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+    gap: 0.5,
+    minWidth: 0,
+    '[data-search-tiles] &': { gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' },
+  }),
   tile: css.class({
     position: 'relative',
     display: 'flex',
@@ -251,7 +258,13 @@ const styles = {
     borderRadius: 'sm',
     '& svg': { width: '20px', height: '20px' },
   }),
-  tileTitle: css.class({ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  tileTitle: css.class({
+    maxWidth: '100%',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    '[data-search-tiles] &': { whiteSpace: 'normal', textAlign: 'center', lineHeight: 'tight' },
+  }),
   tileSheet: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: '220px' }),
   tileSheetName: css.class({ margin: 0, color: 'fg', fontSize: 'md', fontWeight: 'semibold' }),
   tileSheetDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', lineHeight: 'normal' }),
