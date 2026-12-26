@@ -13,15 +13,17 @@ import {
   threadsCreateTemporary,
   threadsGet,
   threadsList,
+  threadsPurge,
+  threadsPurgeable,
   threadsRename,
   threadsSearch,
 } from '@notrecode/threads/contracts'
 import { ThreadTitleChanged } from '@notrecode/threads/follow-contracts'
-import { threadsCounts } from '@notrecode/threads/facts'
+import { threadsAtWork, threadsCounts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { alice, agent, database, watchThreads } from './harness.ts'
+import { alice, agent, database, watchCounts, watchThreads } from './harness.ts'
 
 const createTemp = (kernel: KernelShape, title = 'Temporary title') => kernel.invoke(threadsCreateTemporary, { title }).pipe(withInvocation(alice))
 
@@ -60,6 +62,16 @@ describe('temporary threads', () => {
       const counts = yield* kernel.invoke(threadsCounts, {})
       assert.strictEqual(counts.all, 1)
       assert.strictEqual(counts.archived, 0)
+      const counted = yield* watchCounts(kernel, alice)
+      assert.strictEqual(counted.first.all, 1)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsPlacementFacts, {})).facts.map(fact => fact.thread),
+        [real.id],
+      )
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsAtWork, {})).groups.flatMap(group => group.rows.map(row => row.id)),
+        [],
+      )
 
       const byId = yield* kernel.invoke(threadsSearch, { query: temp.id })
       assert.deepStrictEqual(byId.hits, [])
@@ -75,6 +87,27 @@ describe('temporary threads', () => {
         (yield* kernel.invoke(messagesList, { thread: temp.id })).messages.map(message => message.parts),
         [[{ _tag: 'Text', text: 'hidden message text' }]],
       )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a purged temporary thread leaves no visible list or purge preview', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const temp = yield* createTemp(kernel, 'Hidden purge')
+      yield* kernel.invoke(threadsArchive, { thread: temp.id }).pipe(withInvocation(alice))
+      const preview = yield* kernel.invoke(threadsPurgeable, { olderThanDays: 0 })
+      assert.notInclude(
+        preview.threads.map(entry => entry.thread.id),
+        temp.id,
+      )
+      const purged = yield* kernel.invoke(threadsPurge, { threads: [temp.id], confirm: true })
+      assert.deepStrictEqual(purged.purged, [temp.id])
+      assert.deepStrictEqual(purged.skipped, [])
+      assert.isUndefined(purged.warning)
+      assert.isUndefined(purged.preview)
+      const missing = yield* kernel.invoke(threadsGet, { thread: temp.id }).pipe(Effect.flip)
+      assert.strictEqual(missing._tag, 'ThreadNotFound')
+      assert.deepStrictEqual((yield* kernel.invoke(threadsList, { includeArchived: true })).threads, [])
     }).pipe(Effect.provide(database)),
   )
 
