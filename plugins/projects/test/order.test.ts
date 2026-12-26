@@ -2,17 +2,18 @@ import { assert, describe, it } from '@effect/vitest'
 import type { PartValue } from '../src/contracts.ts'
 import { needsYouFirst, type OrderedProject, type ProjectPartValues } from '../src/order.ts'
 
-const emptyThreads: PartValue = { _tag: 'Threads', working: 0, waiting: 0, failed: 0, items: [] }
+const emptyThreads: PartValue = { _tag: 'Threads', working: 0, waiting: 0, failed: 0, waitingIds: [], items: [] }
 
 const threads = (counts: { readonly working?: number; readonly waiting?: number; readonly failed?: number }): PartValue => ({
   _tag: 'Threads',
   working: counts.working ?? 0,
   waiting: counts.waiting ?? 0,
   failed: counts.failed ?? 0,
+  waitingIds: [],
   items: [],
 })
 
-const reviews = (waiting: number): PartValue => ({ _tag: 'Reviews', waiting, newest: null, capped: false })
+const reviews = (waiting: number): PartValue => ({ _tag: 'Reviews', waiting, newest: null, capped: false, threadIds: [] })
 
 const pullRequests = (failing: number): PartValue => ({ _tag: 'PullRequests', open: failing, failing, newest: [], capped: false })
 

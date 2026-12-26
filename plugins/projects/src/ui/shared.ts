@@ -1,14 +1,16 @@
 /* oxlint-disable antislop/no-export-bag -- the Projects list, overview, page and tests share these pure helpers; a namespace class would only add a level between them. */
 import { Html } from '@effect/ui/html'
-import { crossGlyph, diamondGlyph, dotGlyph, tickGlyph } from '@notrecode/web-plugin/status-glyph'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { Clock, Context, Effect, Option, Schema, Stream } from 'effect'
-import type { PartValue, ReviewsPart, SummaryPart, UnknownPart } from '../contracts.ts'
+import type { CheckRow, PartValue, ReviewsPart, SummaryPart, UnknownPart } from '../contracts.ts'
 import { projectsSummary } from '../contracts.ts'
 
-/** The four parts of a project's overview, in the order the page reads and paints them. */
-export const SummaryParts = ['threads', 'reviews', 'pullRequests', 'history'] as const satisfies ReadonlyArray<SummaryPart>
+/** The four parts the Projects list reads for each project. */
+export const ListSummaryParts = ['threads', 'reviews', 'pullRequests', 'history'] as const satisfies ReadonlyArray<SummaryPart>
+
+/** Every part the project Overview reads, in the order it paints them; only the Overview reads `checks`. */
+export const SummaryParts = [...ListSummaryParts, 'checks'] as const satisfies ReadonlyArray<SummaryPart>
 
 /** The most projects one `projects.summary` call takes. */
 const summaryLimit = 50
@@ -39,9 +41,19 @@ export const changeLabel = (waiting: number, capped: boolean): string => {
 
 export const reviewLine = (reviews: ReviewsPart): string => (reviews.waiting <= 0 ? '' : changeLabel(reviews.waiting, reviews.capped))
 
-export const partLabels = { threads: 'Threads', reviews: 'Reviews', pullRequests: 'Pull requests', history: 'History' } as const
+export const partLabels = { threads: 'Threads', reviews: 'Reviews', pullRequests: 'Pull requests', history: 'History', checks: 'Checks' } as const
 
-export const isPartName = (part: string): part is SummaryPart => part === 'threads' || part === 'reviews' || part === 'pullRequests' || part === 'history'
+export const isPartName = (part: string): part is SummaryPart =>
+  part === 'threads' || part === 'reviews' || part === 'pullRequests' || part === 'history' || part === 'checks'
+
+/** The pull request check row whose commit or open head bookmark a revision matches; no match says none. */
+export const matchedCheckRow = (rows: ReadonlyArray<CheckRow>, commits: ReadonlyArray<string>, bookmarks: ReadonlyArray<string> = []): CheckRow | undefined => {
+  const commitSet = new Set(commits)
+  const byCommit = rows.find(row => (row.headCommit !== null && commitSet.has(row.headCommit)) || (row.mergeCommit !== null && commitSet.has(row.mergeCommit)))
+  if (byCommit !== undefined) return byCommit
+  const branches = new Set(bookmarks)
+  return rows.find(row => row.open && branches.has(row.head))
+}
 
 export const isFactUnknown = (value: PartValue | undefined): boolean =>
   value !== undefined && value._tag === 'Unknown' && (value.reason === 'notRepository' || value.reason === 'noRemote')
@@ -55,8 +67,6 @@ export const nameOfPath = (path: string): string =>
 export const panelId = (scope: string, name: string): string => (scope === '' ? name : `${name}-${scope}`)
 
 export const tabRef = (scope: string, tab: string) => Html.ref(panelId(scope, `project-tab-${tab}`), 'button')
-
-export { crossGlyph, diamondGlyph, dotGlyph, tickGlyph }
 
 const FailureFields = Schema.Struct({
   _tag: Schema.optionalKey(Schema.String),

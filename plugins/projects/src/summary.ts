@@ -3,10 +3,11 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { reviewsList } from '@notrecode/reviews/contracts'
 import { threadsTitles } from '@notrecode/threads/contracts'
 import { threadsPlacementFacts } from '@notrecode/threads/facts'
-import { trunkCommit, vcsLog } from '@notrecode/workspace/contracts'
+import { trunkCommit, vcsLog, workspacesRevision } from '@notrecode/workspace/contracts'
 import { PullRequestRefused, vcsLastFetch, vcsPullRequestList } from '@notrecode/workspace/repository-pull-request-contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
+  type ChecksPart,
   type HistoryPart,
   type PartValue,
   type PullRequestsPart,
@@ -72,6 +73,11 @@ const blockerOf = (part: SummaryPart, loaded: ReadonlySet<string>, grant: Readon
       if (grant !== undefined && !grant.has(vcsPullRequestList.id)) return deniedPart(vcsPullRequestList.id, "these projects' pull requests")
       return undefined
     }
+    case 'checks': {
+      if (!loaded.has(vcsPullRequestList.id)) return offPart('workspace', "these projects' checks")
+      if (grant !== undefined && !grant.has(vcsPullRequestList.id)) return deniedPart(vcsPullRequestList.id, "these projects' checks")
+      return undefined
+    }
     case 'history': {
       if (!loaded.has(vcsLog.id) || !loaded.has(vcsLastFetch.id)) return offPart('workspace', "these projects' history")
       if (grant !== undefined) {
@@ -99,12 +105,22 @@ const failureUnknown = (error: unknown): UnknownPart => {
   return { _tag: 'Unknown', reason: reason ?? 'failed', message, hint }
 }
 
-const threadStateRank = (state: 'idle' | 'working' | 'waiting' | 'failed'): number => {
-  if (state === 'waiting') return 0
-  if (state === 'failed') return 1
-  if (state === 'working') return 2
-  return 3
-}
+const canRead = (id: string, loaded: ReadonlySet<string>, grant: ReadonlySet<string> | undefined): boolean =>
+  loaded.has(id) && (grant === undefined || grant.has(id))
+
+/** The commit ids a review thread's workspace sits at; empty when no workspace source tells. */
+const readThreadCommits = Effect.fn('projects summary thread commits')(function* (
+  thread: string,
+  loaded: ReadonlySet<string>,
+  grant: ReadonlySet<string> | undefined,
+) {
+  if (!canRead(workspacesRevision.id, loaded, grant)) return []
+  const kernel = yield* Kernel
+  const result = yield* Effect.result(kernel.invoke(workspacesRevision, { thread }))
+  if (result._tag === 'Failure') return []
+
+  return result.success.repos.length > 0 ? result.success.repos.map(repo => repo.commitId) : [result.success.commitId]
+})
 
 const readThreads = Effect.fn('projects summary threads')(function* (project: string) {
   const kernel = yield* Kernel
@@ -112,13 +128,14 @@ const readThreads = Effect.fn('projects summary threads')(function* (project: st
   const working = facts.filter(fact => fact.state === 'working').length
   const waiting = facts.filter(fact => fact.state === 'waiting').length
   const failed = facts.filter(fact => fact.state === 'failed').length
-  const active = facts
-    .filter(fact => fact.state === 'working' || fact.state === 'waiting' || fact.state === 'failed')
-    .toSorted(
-      (left, right) =>
-        threadStateRank(left.state) - threadStateRank(right.state) || right.newestSeq - left.newestSeq || left.thread.localeCompare(right.thread),
-    )
-    .slice(0, 3)
+  const byAttention = (left: (typeof facts)[number], right: (typeof facts)[number]) =>
+    right.newestSeq - left.newestSeq || left.thread.localeCompare(right.thread)
+  const pick = (state: 'waiting' | 'failed' | 'working') =>
+    facts
+      .filter(fact => fact.state === state)
+      .toSorted(byAttention)
+      .slice(0, 3)
+  const active = [...pick('waiting'), ...pick('failed'), ...pick('working')]
   const titles = new Map<string, string>()
   if (active.length > 0) {
     const answer = yield* kernel.invoke(threadsTitles, { threads: active.map(fact => fact.thread) })
@@ -129,6 +146,7 @@ const readThreads = Effect.fn('projects summary threads')(function* (project: st
     working,
     waiting,
     failed,
+    waitingIds: facts.filter(fact => fact.state === 'waiting').map(fact => fact.thread),
     items: active.map(fact => ({ id: fact.thread, title: titles.get(fact.thread) ?? '', state: fact.state })),
   }
 
@@ -138,21 +156,21 @@ const readThreads = Effect.fn('projects summary threads')(function* (project: st
 const readReviews = Effect.fn('projects summary reviews')(function* (project: string) {
   const kernel = yield* Kernel
   const grant = yield* CallerGrant
+  const loaded = new Set((yield* kernel.operations).map(operation => operation.id))
   const reviews = yield* kernel.invoke(reviewsList, { status: 'pending', project, limit: reviewsLimit })
   const newest = reviews[0]
   let title = ''
-  if (newest !== undefined) {
-    const loaded = new Set((yield* kernel.operations).map(operation => operation.id))
-    if (loaded.has(threadsTitles.id) && (grant === undefined || grant.has(threadsTitles.id))) {
-      const answer = yield* kernel.invoke(threadsTitles, { threads: [newest.threadId] })
-      title = answer.threads.find(thread => thread.id === newest.threadId)?.title ?? ''
-    }
+  if (newest !== undefined && canRead(threadsTitles.id, loaded, grant)) {
+    const answer = yield* kernel.invoke(threadsTitles, { threads: [newest.threadId] })
+    title = answer.threads.find(thread => thread.id === newest.threadId)?.title ?? ''
   }
+  const commits = newest === undefined ? [] : yield* readThreadCommits(newest.threadId, loaded, grant)
   const value: ReviewsPart = {
     _tag: 'Reviews',
     waiting: reviews.length,
-    newest: newest === undefined ? null : { reviewId: newest.id, threadId: newest.threadId, title, files: newest.files },
+    newest: newest === undefined ? null : { reviewId: newest.id, threadId: newest.threadId, title, files: newest.files, commits },
     capped: reviews.length >= reviewsLimit,
+    threadIds: reviews.map(review => review.threadId),
   }
 
   return value
@@ -167,6 +185,23 @@ const readPullRequests = Effect.fn('projects summary pull requests')(function* (
     failing: rows.filter(row => row.checks === 'failing').length,
     newest: rows.slice(0, 3),
     capped: rows.length >= pullRequestsLimit,
+  }
+
+  return value
+})
+
+const readChecks = Effect.fn('projects summary checks')(function* (project: string) {
+  const kernel = yield* Kernel
+  const { rows } = yield* kernel.invoke(vcsPullRequestList, { root: project, state: 'all', maxAge: pullRequestCacheMillis })
+  const value: ChecksPart = {
+    _tag: 'Checks',
+    rows: rows.map(row => ({
+      headCommit: row.headCommit,
+      mergeCommit: row.mergeCommit,
+      head: row.head,
+      open: row.state === 'open',
+      checks: row.checks,
+    })),
   }
 
   return value
@@ -194,6 +229,7 @@ const readHistory = Effect.fn('projects summary history')(function* (project: st
             description: revision.description,
             at: Math.round(revision.timestamp),
             author: revision.author,
+            bookmarks: revision.bookmarks.map(bookmark => bookmark.name),
           },
     fetchedAt: fetched.at,
   }
@@ -211,6 +247,8 @@ const readPart = (part: SummaryPart, project: string): Effect.Effect<PartValue, 
       return readPullRequests(project)
     case 'history':
       return readHistory(project)
+    case 'checks':
+      return readChecks(project)
   }
 }
 

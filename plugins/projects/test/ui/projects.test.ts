@@ -16,7 +16,7 @@ import type { PartValue, UnknownPart } from '../../src/contracts.ts'
 
 type PullRequestRow = Extract<PartValue, { _tag: 'PullRequests' }>['newest'][number]
 import OverviewIsland, { type OverviewMessage, OverviewNoDeps, ReadProject } from '../../src/ui/overview.ts'
-import { batchesOf, readSummaryRows, summaryChanges } from '../../src/ui/shared.ts'
+import { batchesOf, ListSummaryParts, matchedCheckRow, readSummaryRows, SummaryParts, summaryChanges } from '../../src/ui/shared.ts'
 import ProjectsIsland, { ProjectsMessage, ProjectsNoDeps, ReadPanel, projectsUrl } from '../../src/ui/projects.ts'
 
 /**
@@ -28,7 +28,7 @@ import ProjectsIsland, { ProjectsMessage, ProjectsNoDeps, ReadPanel, projectsUrl
 
 const now = 1_700_000_000_000
 
-const summaryKey = (part: 'threads' | 'reviews' | 'pullRequests' | 'history', projects: ReadonlyArray<string>): string =>
+const summaryKey = (part: 'threads' | 'reviews' | 'pullRequests' | 'history' | 'checks', projects: ReadonlyArray<string>): string =>
   Subscription.keyOf('projects-summary', [part, ...projects])
 const projectsListKey = (reload: number): string => Subscription.keyOf('projects-list', reload)
 
@@ -54,19 +54,46 @@ const project = (path: string, position: number | null = null, threadCount = 1):
 const threads = (
   counts: { readonly working?: number; readonly waiting?: number; readonly failed?: number } = {},
   items: ReadonlyArray<{ id: string; title: string; state: 'idle' | 'working' | 'waiting' | 'failed' }> = [],
+  waitingIds: ReadonlyArray<string> = items.filter(item => item.state === 'waiting').map(item => item.id),
 ): PartValue => ({
   _tag: 'Threads',
   working: counts.working ?? 0,
   waiting: counts.waiting ?? 0,
   failed: counts.failed ?? 0,
+  waitingIds: [...waitingIds],
   items: [...items],
 })
 
-const reviews = (waiting = 0, newest: { reviewId: string; threadId: string; title: string; files: number } | null = null, capped = false): PartValue => ({
+const reviews = (
+  waiting = 0,
+  newest: { reviewId: string; threadId: string; title: string; files: number; commits?: ReadonlyArray<string> } | null = null,
+  capped = false,
+  threadIds: ReadonlyArray<string> = newest === null ? [] : [newest.threadId],
+): PartValue => ({
   _tag: 'Reviews',
   waiting,
-  newest,
+  newest: newest === null ? null : { ...newest, commits: [...(newest.commits ?? [])] },
   capped,
+  threadIds: [...threadIds],
+})
+
+const checksPart = (
+  rows: ReadonlyArray<{
+    readonly headCommit?: string | null
+    readonly mergeCommit?: string | null
+    readonly head?: string
+    readonly open?: boolean
+    readonly checks?: PullRequestRow['checks']
+  }> = [],
+): PartValue => ({
+  _tag: 'Checks',
+  rows: rows.map(row => ({
+    headCommit: row.headCommit ?? null,
+    mergeCommit: row.mergeCommit ?? null,
+    head: row.head ?? 'branch',
+    open: row.open ?? true,
+    checks: row.checks ?? 'unknown',
+  })),
 })
 
 const pullRequest = (
@@ -102,11 +129,18 @@ const pullRequests = (open = 0, failing = 0, newest: ReadonlyArray<PullRequestRo
 })
 
 const history = (
-  last: { commitId: string; shortId: string; description: string; at: number; author: string } | null = null,
+  last: {
+    readonly commitId: string
+    readonly shortId: string
+    readonly description: string
+    readonly at: number
+    readonly author: string
+    readonly bookmarks?: ReadonlyArray<string>
+  } | null = null,
   fetchedAt: number | null = null,
 ): PartValue => ({
   _tag: 'History',
-  last,
+  last: last === null ? null : { ...last, bookmarks: [...(last.bookmarks ?? [])] },
   fetchedAt,
 })
 
@@ -608,6 +642,108 @@ describe('the Projects panel', () => {
       s.expect(Locator.inside(three, Locator.attr('data-project-status', 'pullRequests-failing'))).toHaveText('2 pull requests failing')
       s.expect(Locator.inside(two, Locator.attr('data-project-status', 'threads'))).toHaveAttribute('data-project-glyph', 'dot')
       s.expect(Locator.inside(two, Locator.attr('data-project-status', 'threads'))).toHaveText('1 thread working, 2 pull requests')
+    }),
+  )
+
+  it.effect('a thread waiting on its review is said once, while a thread waiting for another reason keeps its line', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ project: '' })
+      const projects = [project('/projects/one'), project('/projects/two')]
+      const paths = projects.map(each => each.path)
+      s.subscription(projectsListKey(0), ProjectsMessage.LoadedProjects({ projects, now }))
+      s.subscription(
+        summaryKey('threads', paths),
+        ProjectsMessage.LoadedPart({
+          part: 'threads',
+          rows: [
+            { project: '/projects/one', value: threads({ waiting: 2 }, [], ['t-review', 't-question']) },
+            { project: '/projects/two', value: threads({ working: 1 }, [{ id: 't-work', title: 'Working', state: 'working' }], []) },
+          ],
+          now,
+        }),
+      )
+      s.subscription(
+        summaryKey('reviews', paths),
+        ProjectsMessage.LoadedPart({
+          part: 'reviews',
+          rows: [
+            {
+              project: '/projects/one',
+              value: reviews(1, { reviewId: 'r1', threadId: 't-review', title: 'Review me', files: 1 }, false, ['t-review']),
+            },
+            { project: '/projects/two', value: reviews() },
+          ],
+          now,
+        }),
+      )
+      s.subscription(
+        summaryKey('pullRequests', paths),
+        ProjectsMessage.LoadedPart({
+          part: 'pullRequests',
+          rows: [
+            { project: '/projects/one', value: pullRequests() },
+            { project: '/projects/two', value: pullRequests() },
+          ],
+          now,
+        }),
+      )
+      s.subscription(
+        summaryKey('history', paths),
+        ProjectsMessage.LoadedPart({
+          part: 'history',
+          rows: [
+            { project: '/projects/one', value: history() },
+            { project: '/projects/two', value: history() },
+          ],
+          now,
+        }),
+      )
+      const one = Locator.attr('data-project-row', '/projects/one')
+      assert.deepStrictEqual(
+        s.all(Locator.inside(one, Locator.attr('data-project-status'))).map(node => Locator.textOf(node)),
+        ['1 change to review', '1 thread waiting'],
+      )
+      const two = Locator.attr('data-project-row', '/projects/two')
+      assert.deepStrictEqual(
+        s.all(Locator.inside(two, Locator.attr('data-project-status'))).map(node => Locator.textOf(node)),
+        ['1 thread working'],
+      )
+
+      const allReview = yield* opened({ project: '' })
+      allReview.subscription(projectsListKey(0), ProjectsMessage.LoadedProjects({ projects: [project('/projects/one')], now }))
+      allReview.subscription(
+        summaryKey('threads', ['/projects/one']),
+        ProjectsMessage.LoadedPart({
+          part: 'threads',
+          rows: [{ project: '/projects/one', value: threads({ waiting: 1 }, [], ['t-review']) }],
+          now,
+        }),
+      )
+      allReview.subscription(
+        summaryKey('reviews', ['/projects/one']),
+        ProjectsMessage.LoadedPart({
+          part: 'reviews',
+          rows: [
+            {
+              project: '/projects/one',
+              value: reviews(1, { reviewId: 'r1', threadId: 't-review', title: 'Review me', files: 1 }, false, ['t-review']),
+            },
+          ],
+          now,
+        }),
+      )
+      allReview.subscription(
+        summaryKey('pullRequests', ['/projects/one']),
+        ProjectsMessage.LoadedPart({ part: 'pullRequests', rows: [{ project: '/projects/one', value: pullRequests() }], now }),
+      )
+      allReview.subscription(
+        summaryKey('history', ['/projects/one']),
+        ProjectsMessage.LoadedPart({ part: 'history', rows: [{ project: '/projects/one', value: history() }], now }),
+      )
+      assert.deepStrictEqual(
+        allReview.all(Locator.inside(one, Locator.attr('data-project-status'))).map(node => Locator.textOf(node)),
+        ['1 change to review'],
+      )
     }),
   )
 
@@ -1168,6 +1304,435 @@ describe('the Overview tab', () => {
       yield* Deferred.await(signalled)
     }).pipe(Effect.scoped),
   )
+
+  it.effect('Working now leaves out a thread waiting on the review above, keeps another wait, and says Nothing is running when none is left', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOverview('/projects/potager')
+      s.subscription(summaryKey('reviews', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'reviews',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: reviews(1, { reviewId: 'r1', threadId: 't-review', title: 'Count tax once in the cart', files: 2 }, false, ['t-review']),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      s.subscription(summaryKey('threads', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'threads',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: threads(
+              { working: 1, waiting: 2 },
+              [
+                { id: 't-review', title: 'Waiting for review', state: 'waiting' },
+                { id: 't-question', title: 'Waiting on a question', state: 'waiting' },
+                { id: 't-work', title: 'Newsletter sign-up form', state: 'working' },
+              ],
+              ['t-review', 't-question'],
+            ),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      const working = Locator.attr('data-projects-section', 'threads')
+      s.expect(Locator.inside(working, Locator.attr('data-projects-thread', 't-review'))).toBeAbsent()
+      s.expect(Locator.inside(working, Locator.attr('data-projects-thread', 't-question'))).toExist()
+      s.expect(Locator.inside(working, Locator.attr('data-projects-thread', 't-work'))).toExist()
+      s.expect(Locator.inside(working, Locator.text('Waiting on you'))).toExist()
+      s.expect(Locator.text('Nothing is running')).toBeAbsent()
+
+      const quiet = yield* openedOverview('/projects/potager')
+      quiet.subscription(summaryKey('reviews', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'reviews',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: reviews(1, { reviewId: 'r1', threadId: 't-review', title: 'Count tax once in the cart', files: 2 }, false, ['t-review']),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      quiet.subscription(summaryKey('threads', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'threads',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: threads({ waiting: 1 }, [{ id: 't-review', title: 'Waiting for review', state: 'waiting' }], ['t-review']),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      quiet.expect(Locator.inside(Locator.attr('data-projects-section', 'threads'), Locator.text('Nothing is running'))).toExist()
+      quiet.expect(Locator.inside(Locator.attr('data-projects-section', 'threads'), Locator.text('Working now'))).toExist()
+      quiet.expect(Locator.inside(Locator.attr('data-projects-section', 'threads'), Locator.text('All threads'))).toExist()
+    }),
+  )
+
+  it.effect('the review facts line says files while checks are missing or refused, and adds the check words when the checks part arrives', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOverview('/projects/potager')
+      s.subscription(summaryKey('reviews', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'reviews',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: reviews(1, { reviewId: 'r1', threadId: 't1', title: 'One file', files: 1, commits: ['c-head'] }, false, ['t1']),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      const meta = Locator.attr('data-projects-review-meta')
+      s.expect(meta).toHaveText('1 file')
+      s.subscription(summaryKey('checks', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'checks',
+        rows: [{ project: '/projects/potager', value: checksPart([{ headCommit: 'c-head', checks: 'passing' }]) }],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      s.expect(meta).toHaveText('1 file, checks pass')
+
+      const refused = yield* openedOverview('/projects/potager')
+      refused.subscription(summaryKey('reviews', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'reviews',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: reviews(1, { reviewId: 'r1', threadId: 't1', title: 'Two files', files: 2, commits: ['c-head'] }, false, ['t1']),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      refused.subscription(summaryKey('checks', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'checks',
+        rows: [{ project: '/projects/potager', value: unknown('denied', 'The checks were denied.', 'Ask for access, then retry.') }],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      refused.expect(Locator.attr('data-projects-review-meta')).toHaveText('2 files')
+      refused.expect(Locator.inside(Locator.attr('data-projects-section', 'reviews'), Locator.attr('data-refusal'))).toBeAbsent()
+
+      const failing = yield* openedOverview('/projects/potager')
+      failing.subscription(summaryKey('reviews', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'reviews',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: reviews(1, { reviewId: 'r1', threadId: 't1', title: 'Failing', files: 1, commits: ['c-head'] }, false, ['t1']),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      failing.subscription(summaryKey('checks', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'checks',
+        rows: [{ project: '/projects/potager', value: checksPart([{ headCommit: 'c-head', checks: 'failing' }]) }],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      failing.expect(Locator.attr('data-projects-review-meta')).toHaveText('1 file, checks fail')
+    }),
+  )
+
+  it.effect('a folder without a remote says one muted sentence in Pull requests and never says Never fetched', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOverview('/projects/doop')
+      const part = (partName: 'threads' | 'reviews' | 'pullRequests' | 'history', value: PartValue) =>
+        ({
+          _tag: 'Loaded',
+          part: partName,
+          rows: [{ project: '/projects/doop', value }],
+          now,
+        }) satisfies typeof OverviewMessage.Type
+      s.subscription(
+        summaryKey('threads', ['/projects/doop']),
+        part('threads', threads({ working: 1 }, [{ id: 't-work', title: 'Working', state: 'working' }], [])),
+      )
+      s.subscription(summaryKey('reviews', ['/projects/doop']), part('reviews', reviews()))
+      s.subscription(
+        summaryKey('pullRequests', ['/projects/doop']),
+        part(
+          'pullRequests',
+          unknown(
+            'noRemote',
+            '/projects/doop has no origin remote to read pull requests from.',
+            'Add a GitHub or GitLab remote: `git remote add origin <url>`, then retry.',
+          ),
+        ),
+      )
+      s.subscription(summaryKey('history', ['/projects/doop']), part('history', history()))
+      const section = Locator.attr('data-projects-section', 'pullRequests')
+      s.expect(Locator.inside(section, Locator.attr('data-projects-no-remote'))).toHaveText('No remote yet: pull requests appear once this project has one.')
+      s.expect(Locator.inside(section, Locator.attr('data-refusal'))).toBeAbsent()
+      s.expect(Locator.inside(section, Locator.tag('code'))).toBeAbsent()
+      assert.notInclude(Locator.textOf(s.get(section)), '/projects/doop')
+      s.expect(Locator.attr('data-projects-fetch')).toBeAbsent()
+      s.expect(Locator.text('Never fetched')).toBeAbsent()
+    }),
+  )
+
+  it.effect('every other Unknown keeps its refusal block, and a remote history puts the fetched age beside All', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOverview('/projects/potager')
+      const part = (partName: 'threads' | 'reviews' | 'pullRequests' | 'history', value: PartValue) =>
+        ({
+          _tag: 'Loaded',
+          part: partName,
+          rows: [{ project: '/projects/potager', value }],
+          now,
+        }) satisfies typeof OverviewMessage.Type
+      const command = ['notre', 'config', 'set', 'workspace.pullRequests.secret', 'secret:GITHUB'].join(' ')
+      s.subscription(
+        summaryKey('pullRequests', ['/projects/potager']),
+        part('pullRequests', unknown('noToken', 'Pull requests need a GitHub token.', `Turn it on with \`${command}\`, then retry.`)),
+      )
+      const section = Locator.attr('data-projects-section', 'pullRequests')
+      s.expect(Locator.inside(section, Locator.attr('data-projects-unknown', 'noToken'))).toExist()
+      s.expect(Locator.inside(section, Locator.tag('code'))).toHaveText(command)
+      s.expect(Locator.attr('data-copy-command')).toHaveAttribute('data-copy-command', command)
+
+      const fetched = yield* openedOverview('/projects/potager')
+      fetched.subscription(
+        summaryKey('history', ['/projects/potager']),
+        part(
+          'history',
+          history({ commitId: 'abcdef123456', shortId: 'abcdef12', description: 'Resize product photos', at: now - 86_400_000, author: 'ada' }, now - 300_000),
+        ),
+      )
+      const head = Locator.attr('data-projects-section-head', 'history')
+      fetched.expect(Locator.inside(head, Locator.attr('data-projects-fetch'))).toExist()
+      fetched.expect(Locator.inside(head, Locator.attr('data-projects-fetch'))).toHaveText(/^Fetched /u)
+      fetched.expect(Locator.text('Never fetched')).toBeAbsent()
+
+      const never = yield* openedOverview('/projects/potager')
+      never.subscription(summaryKey('history', ['/projects/potager']), part('history', history(null)))
+      never.expect(Locator.inside(Locator.attr('data-projects-section-head', 'history'), Locator.attr('data-projects-fetch'))).toHaveText('Never fetched')
+    }),
+  )
+
+  it.effect('a history row says author and age, keeps the commit id in its tip, and adds check words when the checks part arrives', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOverview('/projects/potager')
+      s.subscription(summaryKey('history', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'history',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: history(
+              {
+                commitId: 'abcdef1234567890',
+                shortId: 'abcdef12',
+                description: 'Resize product photos on upload',
+                at: now - 3 * 3_600_000,
+                author: 'ada',
+                bookmarks: ['topic'],
+              },
+              now - 300_000,
+            ),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      const row = Locator.attr('data-projects-history')
+      s.expect(row).toHaveAttribute('data-tip', 'abcdef1234567890')
+      const text = () => Locator.textOf(s.get(row))
+      assert.include(text(), 'ada, ')
+      assert.notInclude(text(), 'checks')
+      assert.notInclude(text(), 'abcdef12')
+      s.subscription(summaryKey('checks', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'checks',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: checksPart([{ mergeCommit: 'abcdef1234567890', checks: 'passing' }]),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      assert.include(text(), 'checks pass')
+
+      const onBranch = yield* openedOverview('/projects/potager')
+      onBranch.subscription(summaryKey('history', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'history',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: history(
+              {
+                commitId: 'no-match',
+                shortId: 'nomatch1',
+                description: 'A branch head',
+                at: now - 3_600_000,
+                author: 'ada',
+                bookmarks: ['topic'],
+              },
+              null,
+            ),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      onBranch.subscription(summaryKey('checks', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'checks',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: checksPart([{ head: 'topic', open: true, checks: 'pending' }]),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      assert.include(Locator.textOf(onBranch.get(Locator.attr('data-projects-history'))), 'checks running')
+
+      const refused = yield* openedOverview('/projects/potager')
+      refused.subscription(summaryKey('history', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'history',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: history(
+              {
+                commitId: 'abcdef1234567890',
+                shortId: 'abcdef12',
+                description: 'Resize product photos on upload',
+                at: now - 3_600_000,
+                author: 'ada',
+              },
+              null,
+            ),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      refused.subscription(summaryKey('checks', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'checks',
+        rows: [{ project: '/projects/potager', value: unknown('failed', 'The checks read failed.', 'Retry when the forge answers.') }],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      const refusedText = Locator.textOf(refused.get(Locator.attr('data-projects-history')))
+      assert.include(refusedText, 'ada, ')
+      assert.notInclude(refusedText, 'checks')
+      refused.expect(Locator.inside(Locator.attr('data-projects-section', 'history'), Locator.attr('data-refusal'))).toBeAbsent()
+    }),
+  )
+
+  it.effect('keeps a working thread when three waiting threads are already named by the review card, then keeps three', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOverview('/projects/potager')
+      s.subscription(summaryKey('reviews', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'reviews',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: reviews(3, { reviewId: 'r1', threadId: 'w1', title: 'One of three', files: 2 }, false, ['w1', 'w2', 'w3']),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      s.subscription(summaryKey('threads', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'threads',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: threads(
+              { working: 1, waiting: 3 },
+              [
+                { id: 'w1', title: 'Waiting one', state: 'waiting' },
+                { id: 'w2', title: 'Waiting two', state: 'waiting' },
+                { id: 'w3', title: 'Waiting three', state: 'waiting' },
+                { id: 'k1', title: 'Actually working', state: 'working' },
+              ],
+              ['w1', 'w2', 'w3'],
+            ),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      const working = Locator.attr('data-projects-section', 'threads')
+      s.expect(Locator.inside(working, Locator.attr('data-projects-thread', 'k1'))).toExist()
+      s.expect(Locator.inside(working, Locator.attr('data-projects-thread', 'w1'))).toBeAbsent()
+      s.expect(Locator.text('Nothing is running')).toBeAbsent()
+      s.expect(Locator.inside(working, Locator.text('All threads'))).toExist()
+
+      const capped = yield* openedOverview('/projects/potager')
+      capped.subscription(summaryKey('reviews', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'reviews',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: reviews(3, { reviewId: 'r1', threadId: 'w1', title: 'One of three', files: 2 }, false, ['w1', 'w2', 'w3']),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      capped.subscription(summaryKey('threads', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'threads',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: threads(
+              { working: 4, waiting: 3 },
+              [
+                { id: 'w1', title: 'Waiting one', state: 'waiting' },
+                { id: 'w2', title: 'Waiting two', state: 'waiting' },
+                { id: 'w3', title: 'Waiting three', state: 'waiting' },
+                { id: 'k1', title: 'Working one', state: 'working' },
+                { id: 'k2', title: 'Working two', state: 'working' },
+                { id: 'k3', title: 'Working three', state: 'working' },
+                { id: 'k4', title: 'Working four', state: 'working' },
+              ],
+              ['w1', 'w2', 'w3'],
+            ),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      const section = Locator.attr('data-projects-section', 'threads')
+      capped.expect(Locator.inside(section, Locator.attr('data-projects-thread', 'k1'))).toExist()
+      capped.expect(Locator.inside(section, Locator.attr('data-projects-thread', 'k2'))).toExist()
+      capped.expect(Locator.inside(section, Locator.attr('data-projects-thread', 'k3'))).toExist()
+      capped.expect(Locator.inside(section, Locator.attr('data-projects-thread', 'k4'))).toBeAbsent()
+    }),
+  )
+
+  it('matches a check row by head commit, merge commit or an open head bookmark', () => {
+    const rows = [
+      { headCommit: 'h1', mergeCommit: null, head: 'topic', open: true, checks: 'passing' as const },
+      { headCommit: 'h2', mergeCommit: 'm2', head: 'done', open: false, checks: 'failing' as const },
+    ]
+    assert.strictEqual(matchedCheckRow(rows, ['h1'])?.checks, 'passing')
+    assert.strictEqual(matchedCheckRow(rows, ['m2'])?.checks, 'failing')
+    assert.strictEqual(matchedCheckRow(rows, [], ['topic'])?.checks, 'passing')
+    assert.isUndefined(matchedCheckRow(rows, [], ['done']))
+    assert.isUndefined(matchedCheckRow(rows, ['none'], ['none']))
+  })
+
+  it('reads the checks part on the Overview only, never on the Projects list', () => {
+    assert.include(SummaryParts, 'checks')
+    assert.notInclude(ListSummaryParts, 'checks')
+    assert.deepStrictEqual([...ListSummaryParts], ['threads', 'reviews', 'pullRequests', 'history'])
+    assert.include(SummaryParts, 'threads')
+    assert.include(SummaryParts, 'reviews')
+    assert.include(SummaryParts, 'pullRequests')
+    assert.include(SummaryParts, 'history')
+  })
 
   it.effect('a slot item event other than a tab change bubbles up from the page', () =>
     Effect.gen(function* () {

@@ -9,7 +9,8 @@ import type { KnownProject } from '@notrecode/threads/projects'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { PartValue, PullRequestsPart, SummaryPart, UnknownPart } from '../contracts.ts'
 import { needsYouFirst, type ProjectPartValues } from '../order.ts'
-import { cappedCount, crossGlyph, diamondGlyph, dotGlyph, isFactUnknown, partLabels, reviewLine, tickGlyph } from './shared.ts'
+import { crossGlyph, diamondGlyph, dotGlyph, tickGlyph } from '@notrecode/web-plugin/status-glyph'
+import { cappedCount, isFactUnknown, partLabels, reviewLine } from './shared.ts'
 import { styles } from './styles.ts'
 
 /**
@@ -106,12 +107,14 @@ const linesOf = <M>(
             text: `${threads.failed} ${threads.failed === 1 ? 'thread' : 'threads'} stopped`,
           }),
         )
-      if (threads.waiting > 0)
+      const reviewThreads = new Set(reviews?._tag === 'Reviews' ? reviews.threadIds : [])
+      const waitingOther = threads.waitingIds.filter(id => !reviewThreads.has(id)).length
+      if (waitingOther > 0)
         lines.push(
           statusLine(h, {
             status: 'threads-waiting',
             glyph: 'diamond',
-            text: `${threads.waiting} ${threads.waiting === 1 ? 'thread' : 'threads'} waiting`,
+            text: `${waitingOther} ${waitingOther === 1 ? 'thread' : 'threads'} waiting`,
           }),
         )
       if (threads.working > 0) {
@@ -264,7 +267,7 @@ export const projectsListView = <M>(h: Html.H<M>, input: ProjectsListViewInput<M
       h.div
         .class(styles.legend)
         .attr('data-projects-order', 'needs-you-first')
-        .children(h.span.class(styles.legendIcon).children(h.span.class(iconMasks.sliders).attr('aria-hidden', 'true')), 'Needs you first'),
+        .children(h.span.class(styles.sortIcon).attr('aria-hidden', 'true'), 'Needs you first'),
       ...(model.problem !== null && model.projects.length > 0 ? [Refusal.view(h, model.problem).attr('data-projects-problem', '')] : []),
       ...(notices.length === 0
         ? []

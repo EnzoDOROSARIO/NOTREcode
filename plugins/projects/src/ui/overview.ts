@@ -8,21 +8,20 @@ import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { pageOperations, pageSlots } from '@notrecode/web-plugin/page-sources'
 import { Refusal } from '@notrecode/web-plugin/refusal'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import type { PullRequestChecks } from '@notrecode/workspace/repository-pull-request-contracts'
 import { Effect, Schema } from 'effect'
 import { PartValue, type PullRequestsPart, type SummaryPart, type UnknownPart, UnknownPartValue } from '../contracts.ts'
+import { crossGlyph, diamondGlyph, dotGlyph, tickGlyph } from '@notrecode/web-plugin/status-glyph'
 import {
   SummaryParts,
   cappedCount,
   changeLabel,
-  crossGlyph,
-  diamondGlyph,
-  dotGlyph,
   isFactUnknown,
   isPartName,
+  matchedCheckRow,
   nameOfPath,
   readSummaryRows,
   summaryChanges,
-  tickGlyph,
   unknownFromError,
 } from './shared.ts'
 import { styles } from './styles.ts'
@@ -56,6 +55,7 @@ const OverviewModel = Schema.Struct({
   reviews: Schema.NullOr(PartValue),
   pullRequests: Schema.NullOr(PartValue),
   history: Schema.NullOr(PartValue),
+  checks: Schema.NullOr(PartValue),
   now: Schema.Number,
 })
 type OverviewModel = typeof OverviewModel.Type
@@ -76,9 +76,25 @@ export class ReadProject extends Command.Service<ReadProject>()('projects-overvi
 
 const OverviewDef = Html.component({ name: 'ProjectsOverview', model: OverviewModel, message: OverviewMessage, events: IslandEvents })
 
-const partField = { threads: 'threads', reviews: 'reviews', pullRequests: 'pullRequests', history: 'history' } as const
+const partField = { threads: 'threads', reviews: 'reviews', pullRequests: 'pullRequests', history: 'history', checks: 'checks' } as const
 
 const currentPart = (model: OverviewModel, part: SummaryPart): PartValue | null => model[partField[part]]
+
+const checksWords = (checks: PullRequestChecks): string => {
+  if (checks === 'passing') return 'checks pass'
+  if (checks === 'failing') return 'checks fail'
+  if (checks === 'pending') return 'checks running'
+  if (checks === 'none') return 'no checks'
+  return ''
+}
+
+/** The check words for a revision, from the checks part once it has arrived; nothing while missing, unknown or refused. */
+const checksFor = (model: OverviewModel, commits: ReadonlyArray<string>, bookmarks: ReadonlyArray<string> = []): string => {
+  const value = model.checks
+  if (value?._tag !== 'Checks') return ''
+  const row = matchedCheckRow(value.rows, commits, bookmarks)
+  return row === undefined ? '' : checksWords(row.checks)
+}
 
 const unknownBlock = (h: Html.H<OverviewMsg>, part: SummaryPart, value: UnknownPart) =>
   Refusal.view(h, { message: value.message, hint: value.hint, quiet: isFactUnknown(value) })
@@ -100,6 +116,7 @@ const sectionHeader = (
     readonly project: string
     readonly title: string
     readonly kind: string
+    readonly note?: string | undefined
     readonly action?: SectionAction | undefined
   },
 ) => {
@@ -117,10 +134,11 @@ const sectionHeader = (
               .children(options.action.label, h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
           ]
         : [h.span.class(styles.seeAllStatic).children(options.action.label)]
+  const note = options.note === undefined ? [] : [h.span.class(styles.fetchNote).attr('data-projects-fetch', '').children(options.note)]
   return h.div
     .class(styles.sectionHead)
     .attr('data-projects-section-head', options.kind)
-    .children(h.span.class(styles.sectionTitle).children(options.title), ...action)
+    .children(h.span.class(styles.sectionTitle).children(options.title), ...note, ...action)
 }
 
 const reviewArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
@@ -154,7 +172,12 @@ const reviewArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
           ? []
           : [
               h.div.class(styles.reviewTitle).children(newest.title === '' ? 'Review' : newest.title),
-              h.div.class(styles.reviewMeta).children(`${newest.files} ${newest.files === 1 ? 'file' : 'files'}`),
+              h.div
+                .class(styles.reviewMeta)
+                .attr('data-projects-review-meta', '')
+                .children(
+                  `${newest.files} ${newest.files === 1 ? 'file' : 'files'}${checksFor(model, newest.commits) === '' ? '' : `, ${checksFor(model, newest.commits)}`}`,
+                ),
               ...(canOpen
                 ? [
                     h.div.class(styles.reviewActions).children(
@@ -203,29 +226,33 @@ const workingArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
         .children(header, unknownBlock(h, 'threads', value)),
     ]
   if (value._tag !== 'Threads') return []
-  const rows = value.items.map(item => {
-    const glyph = item.state === 'failed' ? crossGlyph(h) : item.state === 'waiting' ? diamondGlyph(h) : dotGlyph(h)
-    return h.button
-      .key(item.id)
-      .attr('type', 'button')
-      .attr('data-projects-thread', item.id)
-      .class(styles.itemButton)
-      .on('click', OverviewMessage.ClickedThread({ threadId: item.id, title: item.title }))
-      .children(
-        glyph,
-        h.div
-          .class(styles.itemBody)
-          .children(
-            h.div.class(styles.itemTitle).children(item.title === '' ? item.id : item.title),
-            h.div.class(styles.itemSub).children(h.span.class(styles.itemSubText).children(threadStateWords[item.state])),
-          ),
-      )
-  })
+  const reviewThreads = new Set(model.reviews?._tag === 'Reviews' ? model.reviews.threadIds : [])
+  const rows = value.items
+    .filter(item => !(item.state === 'waiting' && reviewThreads.has(item.id)))
+    .slice(0, 3)
+    .map(item => {
+      const glyph = item.state === 'failed' ? crossGlyph(h) : item.state === 'waiting' ? diamondGlyph(h) : dotGlyph(h)
+      return h.button
+        .key(item.id)
+        .attr('type', 'button')
+        .attr('data-projects-thread', item.id)
+        .class(styles.itemButton)
+        .on('click', OverviewMessage.ClickedThread({ threadId: item.id, title: item.title }))
+        .children(
+          glyph,
+          h.div
+            .class(styles.itemBody)
+            .children(
+              h.div.class(styles.itemTitle).children(item.title === '' ? item.id : item.title),
+              h.div.class(styles.itemSub).children(h.span.class(styles.itemSubText).children(threadStateWords[item.state])),
+            ),
+        )
+    })
   return [
     h.section
       .class(styles.section)
       .attr('data-projects-section', 'threads')
-      .children(header, ...(rows.length > 0 ? rows : [h.p.class(styles.emptyLine).children('No thread is working')])),
+      .children(header, ...(rows.length > 0 ? rows : [h.p.class(styles.emptyLine).children('Nothing is running')])),
   ]
 }
 
@@ -270,7 +297,12 @@ const pullRequestsArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
       h.section
         .class(styles.section)
         .attr('data-projects-section', 'pullRequests')
-        .children(header, unknownBlock(h, 'pullRequests', value)),
+        .children(
+          header,
+          value.reason === 'noRemote'
+            ? h.p.class(styles.emptyLine).attr('data-projects-no-remote', '').children('No remote yet: pull requests appear once this project has one.')
+            : unknownBlock(h, 'pullRequests', value),
+        ),
     ]
   if (value._tag !== 'PullRequests') return []
   const rows = value.newest.map(row => {
@@ -307,10 +339,18 @@ const pullRequestsArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
 
 const historyArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
   const value = model.history
+  const noRemote = model.pullRequests?._tag === 'Unknown' && model.pullRequests.reason === 'noRemote'
+  const fetchNote =
+    value !== null && value._tag === 'History' && !noRemote
+      ? value.fetchedAt === null
+        ? 'Never fetched'
+        : `Fetched ${TextKit.age({ now: model.now, at: value.fetchedAt, style: 'detail' })}`
+      : undefined
   const header = sectionHeader(h, {
     project: model.project,
     title: 'History',
     kind: 'history',
+    note: fetchNote,
     action: {
       label: 'All',
       attr: 'data-projects-all-history',
@@ -334,7 +374,6 @@ const historyArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
         .children(header, unknownBlock(h, 'history', value)),
     ]
   if (value._tag !== 'History') return []
-  const fetched = value.fetchedAt === null ? 'Never fetched' : `Fetched ${TextKit.age({ now: model.now, at: value.fetchedAt, style: 'detail' })}`
   const last = value.last
   const row =
     last === null
@@ -343,6 +382,7 @@ const historyArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
           h.div
             .class(styles.item)
             .attr('data-projects-history', '')
+            .attr('data-tip', last.commitId)
             .children(
               tickGlyph(h),
               h.div
@@ -355,8 +395,7 @@ const historyArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
                       h.span
                         .class(styles.itemSubText)
                         .children(
-                          h.span.class(styles.mono).children(last.shortId),
-                          ` · ${last.author} · ${TextKit.age({ now: model.now, at: last.at, style: 'detail' })}`,
+                          `${last.author}, ${TextKit.age({ now: model.now, at: last.at, style: 'detail' })}${checksFor(model, [last.commitId], last.bookmarks) === '' ? '' : `, ${checksFor(model, [last.commitId], last.bookmarks)}`}`,
                         ),
                     ),
                 ),
@@ -366,7 +405,7 @@ const historyArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
     h.section
       .class(styles.section)
       .attr('data-projects-section', 'history')
-      .children(header, ...row, h.p.class(styles.fetchLine).attr('data-projects-fetch', '').children(fetched)),
+      .children(header, ...row),
   ]
 }
 
@@ -435,7 +474,7 @@ const overviewView = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
 }
 
 export const OverviewNoDeps = OverviewDef.make({
-  init: $ => $.set({ project: '', threads: null, reviews: null, pullRequests: null, history: null, now: 0 }).run(ReadProject.make({})),
+  init: $ => $.set({ project: '', threads: null, reviews: null, pullRequests: null, history: null, checks: null, now: 0 }).run(ReadProject.make({})),
   update: {
     Opened: ($, { project }) => $.evolve({ project }),
     Loaded: ($, { part, rows, now }) => {
@@ -445,7 +484,8 @@ export const OverviewNoDeps = OverviewDef.make({
       if (part === 'threads') return $.evolve({ threads: value, now })
       if (part === 'reviews') return $.evolve({ reviews: value, now })
       if (part === 'pullRequests') return $.evolve({ pullRequests: value, now })
-      return $.evolve({ history: value, now })
+      if (part === 'history') return $.evolve({ history: value, now })
+      return $.evolve({ checks: value, now })
     },
     Failed: ($, { part, projects, value }) => {
       if (!isPartName(part) || !projects.includes($.model.project)) return $
@@ -454,7 +494,8 @@ export const OverviewNoDeps = OverviewDef.make({
       if (part === 'threads') return $.evolve({ threads: value })
       if (part === 'reviews') return $.evolve({ reviews: value })
       if (part === 'pullRequests') return $.evolve({ pullRequests: value })
-      return $.evolve({ history: value })
+      if (part === 'history') return $.evolve({ history: value })
+      return $.evolve({ checks: value })
     },
     ClickedTab: ($, { tab }) => $.emit(IslandEvents.ParamsChanged({ params: { tab } })),
     ClickedThread: ($, { threadId, title }) =>

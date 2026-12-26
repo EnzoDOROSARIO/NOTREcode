@@ -10,7 +10,7 @@ import { KnownProject, projectsList } from '@notrecode/threads/projects'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { PartValue, type UnknownPart, UnknownPartValue } from '../contracts.ts'
 import { projectsListView } from './list.ts'
-import { SummaryParts, isPartName, nameOfPath, readSummaryRows, summaryChanges, tabRef, unknownFromError } from './shared.ts'
+import { ListSummaryParts, isPartName, nameOfPath, readSummaryRows, summaryChanges, tabRef, unknownFromError } from './shared.ts'
 import { projectsPageView } from './page.ts'
 import { styles } from './styles.ts'
 
@@ -146,14 +146,16 @@ export const ProjectsNoDeps = ProjectsDef.make({
       if (part === 'threads') return $.evolve({ threads: mergeRows($.model.threads, rows), now })
       if (part === 'reviews') return $.evolve({ reviews: mergeRows($.model.reviews, rows), now })
       if (part === 'pullRequests') return $.evolve({ pullRequests: mergeRows($.model.pullRequests, rows), now })
-      return $.evolve({ history: mergeRows($.model.history, rows), now })
+      if (part === 'history') return $.evolve({ history: mergeRows($.model.history, rows), now })
+      return $
     },
     PartFailed: ($, { part, projects, value }) => {
       if (!isPartName(part)) return $
       if (part === 'threads') return $.evolve({ threads: keepLastKnown($.model.threads, projects, value) })
       if (part === 'reviews') return $.evolve({ reviews: keepLastKnown($.model.reviews, projects, value) })
       if (part === 'pullRequests') return $.evolve({ pullRequests: keepLastKnown($.model.pullRequests, projects, value) })
-      return $.evolve({ history: keepLastKnown($.model.history, projects, value) })
+      if (part === 'history') return $.evolve({ history: keepLastKnown($.model.history, projects, value) })
+      return $
     },
     OpenProject: ($, { project }) =>
       $.evolve({ project, tab: '', actionsOpen: false, imageOpen: false })
@@ -206,7 +208,7 @@ export const ProjectsNoDeps = ProjectsDef.make({
       }),
     )
     if ($.model.project !== '' || projects.length === 0) return [url, list]
-    const summaries = SummaryParts.map(part =>
+    const summaries = ListSummaryParts.map(part =>
       Subscription.make('projects-summary', [part, ...projects], () =>
         LiveRead.follow({
           changes: summaryChanges(part),
