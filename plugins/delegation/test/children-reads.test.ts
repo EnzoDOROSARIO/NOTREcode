@@ -438,7 +438,7 @@ describe("reading a coordinator's children in batches", () => {
           }),
         )
       const few = yield* reads(6)
-      assert.deepStrictEqual(few, { runs: 16, gets: 0, lists: 4 }, 'one list of the turns, one of the open runs, one for each turn that delegated')
+      assert.deepStrictEqual(few, { runs: 16, gets: 0, lists: 4 }, 'one list of the turns, one of the open runs, one for each thread that delegated')
       assert.deepStrictEqual(yield* reads(60), { runs: 160, gets: 0, lists: 4 })
     }),
   )

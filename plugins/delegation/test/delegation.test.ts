@@ -1159,7 +1159,12 @@ describe.concurrent('the subagents of each running turn', () => {
                 Effect.flatMap(countsTheRowsReads, counts =>
                   counts
                     ? Effect.andThen(
-                        Ref.update(reads, count => ({ ...count, messages: count.messages + 1, largest: Math.max(count.largest, input.limit ?? 0) })),
+                        // A look at one message is no read of the transcript.
+                        Ref.update(reads, count => ({
+                          ...count,
+                          messages: count.messages + (input.limit === 1 ? 0 : 1),
+                          largest: Math.max(count.largest, input.limit ?? 0),
+                        })),
                         next(input),
                       )
                     : next(input),

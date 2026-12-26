@@ -1582,10 +1582,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         })
 
       /** A failed delegation its coordinator delegated again names the redo; read only when one of the rows failed. */
-      const withRedos = (parentThread: string, rows: ReadonlyArray<TurnChild>) =>
+      const withRedos = (rows: ReadonlyArray<TurnChild>, delegated: Effect.Effect<ReadonlyArray<Facts>>) =>
         Effect.gen(function* () {
           if (!rows.some(row => row.state === 'failed' && row.source === 'notrecode')) return rows
-          const redos = Redos.of(yield* byParent(parentThread).pipe(Effect.orElseSucceed((): ReadonlyArray<Facts> => [])))
+          const redos = Redos.of(yield* delegated)
 
           return rows.map(row => {
             const redo = row.state === 'failed' ? redos.get(row.id) : undefined
@@ -1602,18 +1602,30 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       }
       /** A turn's run, and its whole record for the few answers a list does not hold. */
       type TurnRun = { readonly turn: Option.Option<RunSummary>; readonly detail: Effect.Effect<Option.Option<typeof runsGet.output.Type>, never, Kernel> }
-      /** What the turns of one answer share: the thread's transcript back to the oldest of them, and the tool views. */
-      type TurnsRead = { readonly messages: ReadonlyArray<Message>; readonly views: typeof toolViews }
-      const turnRows = (input: TurnAsked & TurnRun & { readonly threadId: string } & TurnsRead) =>
+      /**
+       * What the turns of one answer share: the thread's transcript back to the oldest of them, the tool views, their
+       * delegations' runs and threads, and all the thread delegated.
+       */
+      type TurnsRead = {
+        readonly messages: ReadonlyArray<Message>
+        readonly views: typeof toolViews
+        readonly runs: ReadonlyMap<string, RunSummary>
+        readonly placements: ReadonlyMap<string, PlacementFacts>
+        readonly siblings: Effect.Effect<ReadonlyArray<Facts>>
+      }
+      /** When a turn started and settled, and the delegations of that time. */
+      const delegatedIn = (threadId: string, asked: TurnAsked, turn: Option.Option<RunSummary>) => {
+        const started = Option.getOrNull(Option.map(turn, found => found.createdAt))
+        const settled = Option.match(turn, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) })
+        const until = asked.until === undefined ? (settled ? Option.getOrNull(Option.map(turn, found => found.updatedAt)) : null) : asked.until
+
+        return rowsOfTurn({ threadId, runId: asked.runId, started, until })
+      }
+      const turnRows = (input: TurnAsked & TurnRun & { readonly threadId: string; readonly delegated: ReadonlyArray<Row> } & TurnsRead) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const { messages, turn, views } = input
-          const started = Option.getOrNull(Option.map(turn, found => found.createdAt))
+          const { delegated, messages, placements: ownPlacements, runs, turn, views } = input
           const settled = Option.match(turn, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) })
-          const until = input.until === undefined ? (settled ? Option.getOrNull(Option.map(turn, found => found.updatedAt)) : null) : input.until
-          const delegated = yield* rowsOfTurn({ threadId: input.threadId, runId: input.runId, started, until })
-          const runs = delegated.length === 0 ? new Map<string, RunSummary>() : yield* summariesOf(delegated.map(row => row.run_id))
-          const ownPlacements = yield* placementsOf(delegated.map(row => row.child_thread))
           const now = yield* Clock.currentTimeMillis
           const ownRows = delegated
             .map(row => ({ row, run: Option.fromUndefinedOr(runs.get(row.run_id)) }))
@@ -1622,7 +1634,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             )
           const own = yield* Effect.forEach(ownRows, ({ row, run }) => childRow({ row, parent: null, depth: 0, views, placements: ownPlacements, run }), {
             concurrency: 4,
-          }).pipe(Effect.flatMap(rows => withRedos(input.threadId, rows)))
+          }).pipe(Effect.flatMap(rows => withRedos(rows, input.siblings)))
           // One read per opened row: a row a view opened (`expand`) lists its own delegations one level in, and the ones
           // it opened list theirs, recursively. The same thread-read check runs on that child's thread, so a viewer who
           // may not read it gets no nested rows — never an error and never a row they could not open anyway.
@@ -1659,7 +1671,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   placements,
                 }),
               { concurrency: 4 },
-            ).pipe(Effect.flatMap(rows => withRedos(parentThread, rows)))
+            ).pipe(Effect.flatMap(rows => withRedos(rows, Effect.succeed(childRows))))
             for (const child of children) {
               if (drawn.has(child.id)) continue
               drawn.set(child.id, child)
@@ -1688,28 +1700,37 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         }).pipe(Effect.withSpan('turn subagents list', { attributes: { thread: input.threadId, run: input.runId } }))
       /**
        * Several turns of one thread, each with its subagents, from one transcript read back to the oldest turn: read per
-       * turn, a page of 50 walked a long thread 50 times over (2026-12-23). The runs are read before the messages, so a
+       * turn, a page of 50 walked a long thread 50 times over (2026-12-23), and asked 50 times each for its runs, their
+       * delegations' runs and their threads (2026-12-26). The runs are read before the messages, so a
        * turn that settles in between reads as still running and never as one whose subagent got no answer.
        */
       const childrenOfTurns = (threadId: string, asked: ReadonlyArray<TurnAsked>) =>
         Effect.gen(function* () {
           if (asked.length === 0) return []
           const kernel = yield* Kernel
+          const unlisted = asked.filter(each => each.listed === undefined).map(each => each.runId)
+          const summaries = yield* summariesOf(unlisted)
           const turns = yield* Effect.forEach(
             asked,
             each => {
-              const detail = Effect.option(kernel.invoke(runsGet, { runId: each.runId }))
-              if (each.listed !== undefined) return Effect.succeed({ ...each, turn: Option.some(each.listed), detail })
-              return Effect.map(detail, turn => ({ ...each, turn, detail: Effect.succeed(turn) }))
+              const turn = Option.fromUndefinedOr(each.listed ?? summaries.get(each.runId))
+              return Effect.map(delegatedIn(threadId, each, turn), delegated => ({
+                ...each,
+                turn,
+                delegated,
+                detail: Effect.option(kernel.invoke(runsGet, { runId: each.runId })),
+              }))
             },
-            {
-              concurrency: 4,
-            },
+            { concurrency: 4 },
           )
+          const rows = turns.flatMap(each => each.delegated)
+          const runs = yield* summariesOf(rows.map(row => row.run_id))
+          const placements = yield* placementsOf(rows.map(row => row.child_thread))
+          const siblings = yield* Effect.cached(byParent(threadId).pipe(Effect.orElseSucceed((): ReadonlyArray<Facts> => [])))
           // A run the journal no longer holds has no start, so its messages may sit anywhere back.
           const oldest = Math.min(...turns.map(each => Option.match(each.turn, { onNone: () => 0, onSome: run => run.createdAt })))
           // The messages only tell the turns' CLI subagents; delegations have their own table.
-          const messages = (yield* cliSubagents.none(threadId)) ? [] : yield* turnMessages(threadId, oldest)
+          const messages = (yield* cliSubagents.none(threadId, oldest)) ? [] : yield* turnMessages(threadId, oldest)
           const views = yield* Effect.cached(toolViews)
 
           // Newest first: a turn takes the messages back to its own start, never the older turns' ones.
@@ -1717,7 +1738,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
           return yield* Effect.forEach(
             turns,
-            each => turnRows({ ...each, threadId, messages: since(Option.match(each.turn, { onNone: () => 0, onSome: run => run.createdAt })), views }),
+            each =>
+              turnRows({
+                ...each,
+                threadId,
+                messages: since(Option.match(each.turn, { onNone: () => 0, onSome: run => run.createdAt })),
+                views,
+                runs,
+                placements,
+                siblings,
+              }),
             { concurrency: 4 },
           )
         })
@@ -1784,10 +1814,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       // every turn, and each turn's state comes from the list, never a runs.get or a delegation row's own reads.
       const mirroredSubagents = (threadId: string) =>
         Effect.gen(function* () {
-          if (yield* cliSubagents.none(threadId)) return []
+          const lastStarted = yield* cliSubagents.last(threadId)
+          if (lastStarted === -Infinity) return []
           const turns = yield* recentTurnsOf(threadId)
           const oldest = turns.at(-1)
-          if (oldest === undefined) return []
+          if (oldest === undefined || lastStarted < oldest.createdAt) return []
           const messages = yield* turnMessages(threadId, oldest.createdAt)
           const views = messages.some(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'agent.subagent'))
             ? yield* toolViews
