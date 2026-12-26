@@ -22,6 +22,9 @@ const longThread = Effect.gen(function* () {
   return { sql, thread: thread.id, store: makeStore({ sql }) }
 })
 
+/** The statements that read messages. Before them each read looks up, by primary key, which thread stores them. */
+const messageReads = (spans: Parameters<typeof statements>[0]) => statements(spans).filter(statement => /FROM messages/u.test(statement))
+
 const seqsOf = (page: ReadonlyArray<{ readonly seq: number }>) => page.map(message => message.seq)
 
 describe('a page of messages is read a few at a time', () => {
@@ -141,7 +144,7 @@ describe('a page of messages is read a few at a time', () => {
       )
       yield* Effect.yieldNow
       yield* Fiber.interrupt(reading)
-      assert.lengthOf(statements(spans), 1)
+      assert.isAtMost(messageReads(spans).length, 1)
     }).pipe(Effect.provide(database)),
   )
 
@@ -156,7 +159,7 @@ describe('a page of messages is read a few at a time', () => {
             .listMessages({ thread, cursor: undefined, extension: 'agent.model', ...input })
             .pipe(Effect.withSpan('asker'), Effect.withTracer(tracer))
 
-          return { seqs: seqsOf(page), statements: statements(spans).length }
+          return { seqs: seqsOf(page), statements: messageReads(spans).length }
         })
       assert.deepStrictEqual(yield* changes({ order: 'asc', limit: 500 }), { seqs: [3, 41, 98], statements: 1 })
       assert.deepStrictEqual(yield* changes({ order: 'desc', limit: 2 }), { seqs: [98, 41], statements: 1 })

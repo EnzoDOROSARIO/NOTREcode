@@ -99,7 +99,7 @@ import {
 import { ThreadSections } from './thread-sections.ts'
 import { type CountsChange, CountsMoves } from './counts-moves.ts'
 import { ThreadLineage } from './lineage.ts'
-import { DeclaredRead, MessagePages } from './message-pages.ts'
+import { DeclaredRead, MessagePages, StoredPages } from './message-pages.ts'
 import { PageTurns } from './page-turns.ts'
 import { MessageViews } from './message-view.ts'
 import { LongReads } from './long-reads.ts'
@@ -534,7 +534,7 @@ export const makePortableThreadsPlugin = (
       const readableMessages = (thread: string, through: number | undefined) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const pages = MessagePages.each(input => kernel.invoke(messagesList, input), { query: { thread }, why: 'a fork copies the messages up to its cut' })
+          const pages = MessagePages.each(input => kernel.invoke(messagesList, input), { query: { thread }, why: 'a fork copies what its caller may read' })
           const all: Array<Message> = []
           yield* pages.pipe(
             Stream.takeUntil(page => through !== undefined && (page.messages.at(-1)?.seq ?? 0) >= through),
@@ -542,6 +542,36 @@ export const makePortableThreadsPlugin = (
           )
 
           return all
+        })
+      /**
+       * The newest seq up to `through` when the caller reads every message until there exactly as this installation stores
+       * it, so a fork may refer to them; undefined at the first page a guard, a view or another implementation changed.
+       */
+      const readsAsStored = (thread: string, through: number | undefined) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          let stored: ReadonlyArray<Message> | undefined
+          let cut = 0
+          let same = true
+          const read = (input: typeof messagesList.input.Type) =>
+            Effect.suspend(() => {
+              stored = undefined
+              return kernel.invoke(messagesList, input)
+            }).pipe(
+              Effect.provideService(StoredPages, messages => {
+                stored = messages
+              }),
+            )
+          yield* MessagePages.each(read, { query: { thread }, why: 'a fork refers to the messages its caller reads as they are stored' }).pipe(
+            Stream.takeUntil(page => {
+              same = stored?.length === page.messages.length && page.messages.every((message, index) => message === stored?.[index])
+              for (const { seq } of page.messages) if (through === undefined || seq <= through) cut = seq
+              return !same || (through !== undefined && (page.messages.at(-1)?.seq ?? 0) >= through)
+            }),
+            Stream.runDrain,
+          )
+
+          return same ? cut : undefined
         })
       /**
        * Runs a write under the write order, except inside its caller's transaction. That caller already holds the
@@ -1295,8 +1325,10 @@ export const makePortableThreadsPlugin = (
             }).pipe(Semaphore.withPermit(live.writes)),
         }),
         /**
-         * A fork copies what its caller reads (`messages.list` as that caller), not the store: a reader whose view of the
-         * thread is redacted (a tool call's arguments for someone who cannot approve it, multiplayer D24) forks that view.
+         * A fork shows what its caller reads (`messages.list` as that caller), not the store: a reader whose view of the
+         * thread is redacted (a tool call's arguments for someone who cannot approve it, multiplayer D24) forks a copy of
+         * that view. One who reads everything as it is stored gets a fork that refers to the messages, with no copy.
+         * The reads come before the write order: they are the long part, and no other write waits for them.
          */
         contribute(threadsFork).impl({
           name: 'sqlite',
@@ -1312,55 +1344,64 @@ export const makePortableThreadsPlugin = (
               // A named identity is a request the host route authorized already; every other caller is checked here.
               if (identity === undefined)
                 yield* ThreadLineage.refuseForkElsewhere(store, { caller: invocation, source: source.id, stored: foreign === undefined })
-              const all = foreign?.messages ?? (yield* readableMessages(source.id, input.atSeq))
               const atSeq = input.atSeq
+              const shared = foreign === undefined ? yield* readsAsStored(source.id, atSeq) : undefined
+              const all = shared === undefined ? (foreign?.messages ?? (yield* readableMessages(source.id, atSeq))) : []
               const kept = atSeq === undefined ? all : all.filter(message => message.seq <= atSeq)
-              const forkedAt = kept.at(-1)?.seq ?? 0
-              const id = identity?.threadId ?? WallClock.randomId()
-              // A second delivery of the same authorized request lands on the child the first one made: no second copy
-              // of the messages, no second change on the feed. Only a child of this exact source cut is reused.
-              if (identity !== undefined) {
-                const known = yield* store.getThread(id).pipe(
-                  Effect.map(Option.some),
-                  Effect.catchTag('ThreadNotFound', () => Effect.succeed(Option.none())),
-                )
-                if (Option.isSome(known)) {
-                  const forked = known.value.forkedFrom
-                  if (forked !== null && forked.threadId === source.id && forked.seq === forkedAt) return known.value
-                  return yield* new ThreadsStorageFailure({
-                    message: `thread ${id} already exists and is not the fork of ${source.id} at seq ${forkedAt}`,
-                    hint: 'retry the fork with a new requestId; a child is reused only for the exact same source cut',
-                  })
+              const forkedAt = shared ?? kept.at(-1)?.seq ?? 0
+
+              return yield* Effect.gen(function* () {
+                const id = identity?.threadId ?? WallClock.randomId()
+                // A second delivery of the same authorized request lands on the child the first one made: no second copy
+                // of the messages, no second change on the feed. Only a child of this exact source cut is reused.
+                if (identity !== undefined) {
+                  const known = yield* store.getThread(id).pipe(
+                    Effect.map(Option.some),
+                    Effect.catchTag('ThreadNotFound', () => Effect.succeed(Option.none())),
+                  )
+                  if (Option.isSome(known)) {
+                    const forked = known.value.forkedFrom
+                    if (forked !== null && forked.threadId === source.id && forked.seq === forkedAt) return known.value
+                    return yield* new ThreadsStorageFailure({
+                      message: `thread ${id} already exists and is not the fork of ${source.id} at seq ${forkedAt}`,
+                      hint: 'retry the fork with a new requestId; a child is reused only for the exact same source cut',
+                    })
+                  }
                 }
-              }
-              const at = yield* Clock.currentTimeMillis
-              const thread: Thread = {
-                id,
-                title: forkTitle(source.title),
-                project: source.project,
-                createdBy: toRef(invocation.participant),
-                createdAt: at,
-                updatedAt: at,
-                archivedAt: null,
-                forkedFrom: { threadId: source.id, seq: forkedAt },
-                importedFrom: null,
-              }
-              const created = yield* store.createThreadWithMessages({
-                thread,
-                messages: kept.map(message => ({
-                  id: WallClock.randomId(),
-                  thread: thread.id,
-                  seq: message.seq,
-                  parts: message.parts,
-                  author: message.author,
-                  onBehalfOf: message.onBehalfOf,
-                  chain: message.chain ?? null,
-                  correlationId: message.correlationId,
-                  at: message.at,
-                })),
-              })
-              return yield* publishThread(created)
-            }).pipe(Semaphore.withPermit(live.writes)),
+                const at = yield* Clock.currentTimeMillis
+                const thread: Thread = {
+                  id,
+                  title: forkTitle(source.title),
+                  project: source.project,
+                  createdBy: toRef(invocation.participant),
+                  createdAt: at,
+                  updatedAt: at,
+                  archivedAt: null,
+                  forkedFrom: { threadId: source.id, seq: forkedAt },
+                  importedFrom: null,
+                }
+                if (shared !== undefined) {
+                  // Read before the write order was ours: it may have been deleted since.
+                  yield* store.getThread(source.id)
+                  return yield* Effect.flatMap(store.createFork({ thread, source: source.id, upto: shared }), publishThread)
+                }
+                const created = yield* store.createThreadWithMessages({
+                  thread,
+                  messages: kept.map(message => ({
+                    id: WallClock.randomId(),
+                    thread: thread.id,
+                    seq: message.seq,
+                    parts: message.parts,
+                    author: message.author,
+                    onBehalfOf: message.onBehalfOf,
+                    chain: message.chain ?? null,
+                    correlationId: message.correlationId,
+                    at: message.at,
+                  })),
+                })
+                return yield* publishThread(created)
+              }).pipe(Semaphore.withPermit(live.writes))
+            }),
         }),
         contribute(threadsLink).impl({
           name: 'sqlite',
@@ -1615,6 +1656,7 @@ export const makePortableThreadsPlugin = (
               })
 
               const messages = rows.slice(0, limit)
+              ;(yield* StoredPages)?.(messages)
               const last = messages.at(-1)
               const next = rows.length > limit && last ? last.seq : (goesOn ?? null)
               if (input.cursor !== undefined || next !== null) {

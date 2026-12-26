@@ -54,7 +54,7 @@ interface FrozenMessages {
 }
 
 export interface MessageArchive {
-  /** Threads archived at or before `before` whose older messages are still in the database, oldest archive first. */
+  /** Threads archived at or before `before` whose older messages are still in the database and shown by no fork, oldest archive first. */
   readonly freezable: (options: { readonly before: number; readonly limit: number }) => Effect.Effect<ReadonlyArray<string>, ThreadsStorageFailure>
   /** What freezing `threads` would move: every message but each thread's newest. */
   readonly measure: (threads: ReadonlyArray<string>) => Effect.Effect<{ readonly messages: number; readonly bytes: number }, ThreadsStorageFailure>
@@ -97,6 +97,7 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
     sql`SELECT t.id FROM threads t
         WHERE t.archived_at IS NOT NULL AND t.archived_at <= ${options.before}
           AND NOT EXISTS (SELECT 1 FROM thread_cold_messages c WHERE c.thread_id = t.id)
+          AND NOT EXISTS (SELECT 1 FROM thread_shared h WHERE h.source = t.id)
           AND (SELECT COUNT(*) FROM messages m WHERE m.thread_id = t.id) > 1
         ORDER BY t.archived_at, t.id LIMIT ${options.limit}`.pipe(
       Effect.flatMap(decodeThreadIds),
@@ -149,8 +150,11 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
       const file = path.value.relative(directory, segment.file)
       const moved = yield* transaction(
         Effect.gen(function* () {
-          // Unarchived since the read: its messages stay, and the segment is only a copy.
-          const [still] = yield* decodeArchived(yield* sql`SELECT COUNT(*) AS archived FROM threads WHERE id = ${thread} AND archived_at IS NOT NULL`)
+          // Unarchived or forked since the read: its messages stay, and the segment is only a copy.
+          const [still] = yield* decodeArchived(
+            yield* sql`SELECT COUNT(*) AS archived FROM threads WHERE id = ${thread} AND archived_at IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM thread_shared h WHERE h.source = threads.id)`,
+          )
           if (still === undefined || still.archived === 0) return false
           yield* sql`INSERT INTO thread_cold_messages (thread_id, file, rows, sha256, bytes, upto_seq, archived_at)
             VALUES (${thread}, ${file}, ${segment.rows}, ${segment.sha256}, ${segment.bytes}, ${last.seq}, ${now})`
@@ -252,6 +256,8 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
     searchMessages: input => Effect.andThen(thaw(input.thread), store.searchMessages(input)),
     searchEntries: input => Effect.andThen(thaw(input.thread), store.searchEntries(input)),
     messageSizes: input => Effect.andThen(thaw(input.thread), store.messageSizes(input)),
+    // A fork refers only to messages the database holds, and from then on they stay there (`freezable`).
+    createFork: input => Effect.andThen(thaw(input.source), store.createFork(input)),
     listTurns: input => Effect.andThen(thaw(input.thread), store.listTurns(input)),
     setArchived: input => (input.archivedAt === null ? Effect.andThen(thaw(input.thread), store.setArchived(input)) : store.setArchived(input)),
     messageCounts: threads =>

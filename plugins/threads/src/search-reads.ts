@@ -3,6 +3,7 @@ import type { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import type { Fragment } from 'effect/sql/Statement'
 import { type SearchWord, ThreadSearch } from './search.ts'
+import type { SeqRange, Stretch } from './thread-shared.ts'
 
 /**
  * The reads of `threads.search`, in pieces. SQLite answers a statement in one go and the server does nothing else
@@ -188,6 +189,17 @@ const byWriter = (threads: ReadonlyArray<MatchedThread>, inserted: ReadonlySet<n
   return [written, others]
 }
 
+const rangesByThread = (stretches: ReadonlyArray<Stretch>): ReadonlyMap<string, ReadonlyArray<SeqRange>> => {
+  const byThread = new Map<string, Array<SeqRange>>()
+  for (const stretch of stretches) {
+    const ranges = byThread.get(stretch.thread)
+    if (ranges === undefined) byThread.set(stretch.thread, [stretch])
+    else ranges.push(stretch)
+  }
+
+  return byThread
+}
+
 export const makeSearchReads = (options: { readonly sql: SqlClient.SqlClient; readonly titleEntryId: (thread: string) => string }) => {
   const { sql, titleEntryId } = options
 
@@ -234,6 +246,27 @@ export const makeSearchReads = (options: { readonly sql: SqlClient.SqlClient; re
         if (entries.length < pages.rows) return kept
         after = entries.at(-1) ?? after
       }
+    })
+
+  /** The entries of a thread's messages that lie in none of `ranges` (in order), a page at a time: few for a fork of the thread as it was. */
+  const entriesOutside = (thread: string, ranges: ReadonlyArray<SeqRange>) =>
+    Effect.gen(function* () {
+      const outside = new Set<number>()
+      const edges = [0, ...ranges.flatMap(range => [range.after, range.upto]), Number.MAX_SAFE_INTEGER]
+      for (let index = 0; index < edges.length; index += 2) {
+        const upto = edges[index + 1] ?? 0
+        for (let after = edges[index] ?? 0; after < upto;) {
+          const page = yield* sql<{ readonly seq: number; readonly entry: number | null }>`SELECT m.seq AS seq, e.rowid AS entry
+            FROM messages m LEFT JOIN thread_search_entries e ON e.id = m.id
+            WHERE m.thread_id = ${thread} AND m.seq > ${after} AND m.seq <= ${upto} ORDER BY m.seq LIMIT ${pages.threads}`
+          for (const { entry } of page) if (entry !== null) outside.add(entry)
+          yield* Effect.yieldNow
+          if (page.length < pages.threads) break
+          after = page.at(-1)?.seq ?? upto
+        }
+      }
+
+      return outside
     })
 
   /** Without the index: the entries of one thread whose text holds a word are marked, a page at a time until `room` are found. */
@@ -496,14 +529,23 @@ export const makeSearchReads = (options: { readonly sql: SqlClient.SqlClient; re
      * The messages of one thread that hold a word of the query, best first as FTS5's `bm25` ranks them: rare words first,
      * then those that repeat a word, then the newest. `bm25` itself reads a word's whole list twice in one statement.
      */
-    messages: (input: { readonly thread: string; readonly words: ReadonlyArray<SearchWord>; readonly limit: number }) =>
+    messages: (input: {
+      readonly thread: string
+      readonly words: ReadonlyArray<SearchWord>
+      readonly limit: number
+      readonly among?: ReadonlyArray<Stretch> | undefined
+    }) =>
       Effect.gen(function* () {
-        const [title] = yield* sql<{ readonly entry: number }>`SELECT rowid AS entry FROM thread_search_entries WHERE id = ${titleEntryId(input.thread)}`
         const inThread = new Marks(yield* newestEntry)
         const [data] = yield* sql<{ readonly block: Uint8Array }>`SELECT block FROM thread_search_words_data WHERE id = 1`
         const totals = indexTotals(data?.block)
         const usual = Math.max(1, totals.words / Math.max(1, totals.entries))
-        for (const entry of yield* entriesOf(input.thread, entry => entry !== title?.entry)) inThread.add(entry)
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one thread at a time is the point: other work runs between two.
+        for (const [thread, ranges] of rangesByThread(input.among ?? [{ thread: input.thread, after: 0, upto: Number.MAX_SAFE_INTEGER }])) {
+          const [title] = yield* sql<{ readonly entry: number }>`SELECT rowid AS entry FROM thread_search_entries WHERE id = ${titleEntryId(thread)}`
+          const elsewhere = yield* entriesOutside(thread, ranges)
+          for (const entry of yield* entriesOf(thread, entry => entry !== title?.entry && !elsewhere.has(entry))) inThread.add(entry)
+        }
         const weights = new Map<number, number>()
         const words: Array<{ readonly word: SearchWord; readonly weight: number }> = []
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one word at a time is the point: other work runs between two.

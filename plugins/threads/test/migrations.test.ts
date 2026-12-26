@@ -86,6 +86,7 @@ describe('threads migrations', () => {
           '028-thread-newest-seq',
           '029-thread-turn-spans',
           '030-thread-search-inserted',
+          '031-thread-shared',
         ],
       )
     }).pipe(Effect.provide(database)),

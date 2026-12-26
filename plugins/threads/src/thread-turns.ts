@@ -3,6 +3,7 @@ import { calmPause } from '@notrecode/storage/calm-pause'
 import { Clock, Duration, Effect, Latch, Schema, Struct } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type TurnState, type TurnSummary, TurnWork } from './contracts.ts'
+import { ThreadShared } from './thread-shared.ts'
 
 /**
  * The turns of a thread, one short row each, kept once worked out. Messages are only ever added after a thread's newest, so
@@ -160,6 +161,15 @@ interface Piece {
   readonly turns: ReadonlyArray<TurnRow>
 }
 
+/** Which messages of a thread to fold. */
+interface FoldAsked {
+  readonly thread: string
+  readonly after: number
+  readonly upto: number
+  readonly order: 'ASC' | 'DESC'
+  readonly limit: number
+}
+
 const Marks = Schema.Struct({
   newest: Schema.Number,
   /** Every message a person wrote up to here has its row, with its work or without. */
@@ -292,7 +302,8 @@ export const makeThreadTurns = (
   const marksOf = (thread: string) =>
     Effect.map(
       Effect.flatMap(
-        sql`SELECT COALESCE((SELECT MAX(seq) FROM messages WHERE thread_id = ${thread}), 0) AS newest,
+        sql`SELECT max(COALESCE((SELECT MAX(seq) FROM messages WHERE thread_id = ${thread}), 0),
+              COALESCE((SELECT MAX(upto_seq) FROM thread_shared WHERE thread_id = ${thread}), 0)) AS newest,
             COALESCE((SELECT read_to FROM thread_turn_reads WHERE thread_id = ${thread}), 0) AS listed,
             (SELECT json_group_array(json_object('upto', upto, 'after', after)) FROM (SELECT upto, after FROM thread_turn_spans WHERE thread_id = ${thread} ORDER BY upto DESC)) AS spans
           FROM threads WHERE id = ${thread}`,
@@ -302,13 +313,19 @@ export const makeThreadTurns = (
     )
 
   /** The messages after `after`, up to and with `upto`, each read once. The `LIKE`s skip parsing the ones that hold no words or name no tool. */
-  const foldable = (input: {
-    readonly thread: string
-    readonly after: number
-    readonly upto: number
-    readonly order: 'ASC' | 'DESC'
-    readonly limit: number
-  }) =>
+  const foldable = (input: FoldAsked) =>
+    Effect.flatMap(ThreadShared.stretchesOf(sql, input.thread), stretches =>
+      stretches === undefined
+        ? foldableOwn(input)
+        : ThreadShared.acrossStretches(
+            input.thread,
+            ThreadShared.within(stretches, input, input.order === 'ASC' ? 'asc' : 'desc'),
+            input.limit,
+            (stretch, limit) => foldableOwn({ ...stretch, order: input.order, limit }),
+          ),
+    )
+
+  const foldableOwn = (input: FoldAsked) =>
     Effect.flatMap(
       sql`SELECT id, seq, at, json_extract(author, '$.kind') = 'human' AS asked, json_extract(author, '$.id') AS by,
           CASE WHEN json_extract(author, '$.kind') = 'human' THEN

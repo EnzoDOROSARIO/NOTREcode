@@ -212,7 +212,7 @@
     {
       "id": "branches",
       "title": "Fork, compare and link branches",
-      "summary": "threads.fork copies the messages up to atSeq into a new thread recording forkedFrom; threads.tree draws forks, imports and linked threads as one pre-order tree; threads.diff shows what each side added after the common prefix and its relation; threads.link records a parent and refuses a cycle or an unknown thread.",
+      "summary": "threads.fork makes a new thread that starts with the messages up to atSeq and records forkedFrom, without copying them when the caller reads them as they are stored; threads.tree draws forks, imports and linked threads as one pre-order tree; threads.diff shows what each side added after the common prefix and its relation; threads.link records a parent and refuses a cycle or an unknown thread.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["threads.fork", "threads.tree", "threads.diff", "threads.link"],
       "proof": [
@@ -235,6 +235,16 @@
           "kind": "unit",
           "file": "plugins/threads/test/fork-export.test.ts",
           "test": "copies messages up to atSeq into a new thread and records forkedFrom"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/fork-shared.test.ts",
+          "test": "stores none of them, and goes on after them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/fork-shared.test.ts",
+          "test": "deleted, its forks show the same: one takes the messages, the others refer to that one"
         },
         {
           "kind": "cli",

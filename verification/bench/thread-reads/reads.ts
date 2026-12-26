@@ -1,12 +1,12 @@
 /**
- * What the reads of a very long thread cost: one page, a filter nothing matches, a watch opened without a tail, a fork's
- * diff and an export.
+ * What a fork of a very long thread and its reads cost: the fork itself, one page, a filter nothing matches, a watch opened
+ * without a tail, a fork's diff and an export.
  *
  *   node verification/bench/thread-reads/reads.ts [--messages 60000]
  *
  * Fills a scratch SQLite file (a temp directory, removed at the end) with one thread and calls each operation through a
  * real kernel, five times each and one page 500 times. One JSON line per read: messages and UTF-16 characters it answered, median and worst
- * milliseconds. No assertion: numbers only.
+ * milliseconds. The line of the fork also says how much the database grew. No assertion: numbers only.
  */
 import { makeKernelWithBus } from '../../../packages/events-bus/src/testing.ts'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
@@ -62,6 +62,15 @@ const measured = <E, R>(read: string, work: Effect.Effect<ReadonlyArray<Message>
     )
   })
 
+const databaseBytes = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  const [row] = yield* sql<{
+    readonly bytes: number
+  }>`SELECT (SELECT page_count FROM pragma_page_count()) * (SELECT page_size FROM pragma_page_size()) AS bytes`
+
+  return row?.bytes ?? 0
+})
+
 const opened = (kernel: KernelShape, thread: string) =>
   kernel.stream(messagesWatch, { thread }).pipe(
     Stream.runHead,
@@ -72,10 +81,20 @@ const run = Effect.gen(function* () {
   const kernel = yield* makeKernelWithBus([makeThreadsPlugin()])
   const { id: thread } = yield* kernel.invoke(threadsCreate, { title: 'long' })
   yield* fill(thread)
+  const empty = yield* databaseBytes
+  const started = performance.now()
+  const whole = yield* kernel.invoke(threadsFork, { threadId: thread })
+  const forkMs = Math.round((performance.now() - started) * 100) / 100
+  yield* Console.log(JSON.stringify({ read: 'fork of the whole thread', thread: messages, onceMs: forkMs, databaseGrewBytes: (yield* databaseBytes) - empty }))
   const fork = yield* kernel.invoke(threadsFork, { threadId: thread, atSeq: Math.floor(messages / 2) })
   yield* measured(
     'one page',
     Effect.map(kernel.invoke(messagesList, { thread, limit: 50 }), page => page.messages),
+    500,
+  )
+  yield* measured(
+    'one page of the fork',
+    Effect.map(kernel.invoke(messagesList, { thread: whole.id, limit: 50 }), page => page.messages),
     500,
   )
   yield* measured(

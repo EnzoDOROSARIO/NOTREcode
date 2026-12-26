@@ -76,7 +76,12 @@ const walk = Effect.fn('threads search walk')(function* (input: {
     .toSorted((left, right) => right.score - left.score)
     .slice(0, input.limit)
     .map(({ id }) => id)
-  const messages = new Map((yield* input.store.foundMessages([...best, ...(stopped === undefined ? [] : [stopped])])).map(message => [message.id, message]))
+  const messages = new Map(
+    (yield* input.store.foundMessages({ thread: input.thread, ids: [...best, ...(stopped === undefined ? [] : [stopped])] })).map(message => [
+      message.id,
+      message,
+    ]),
+  )
   const found: Found = {
     messages: best.flatMap(id => messages.get(id) ?? []),
     matches: matched.length,
@@ -93,7 +98,7 @@ const indexed = Effect.fn('threads search index')(function* (input: {
   readonly limit: number
 }) {
   const { ids, matches } = yield* input.store.searchMessages(input)
-  const messages = new Map((yield* input.store.foundMessages(ids)).map(message => [message.id, message]))
+  const messages = new Map((yield* input.store.foundMessages({ thread: input.thread, ids })).map(message => [message.id, message]))
   const found: Found = { messages: ids.flatMap(id => messages.get(id) ?? []), matches }
 
   return found

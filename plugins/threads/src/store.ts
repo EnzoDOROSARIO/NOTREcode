@@ -22,6 +22,7 @@ import {
 import { type SearchWord, ThreadSearch } from './search.ts'
 import { makeSearchReads } from './search-reads.ts'
 import { briefText } from './message-view.ts'
+import { type SeqRange, sharing, type Stretch, threadSharedMigration } from './thread-shared.ts'
 import { makeThreadTurns, threadTurnsMigration, threadTurnWorkMigration, threadTurnSpansMigration, turnAuthorsMigration } from './thread-turns.ts'
 
 /** The title of a thread lives in its own search entry, so renaming updates one row and the fork keeps the title. */
@@ -326,6 +327,7 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  threadSharedMigration,
 ]
 
 /**
@@ -384,6 +386,9 @@ const decodeSeqAhead = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ s
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
 const decodeFoundMessages = Schema.decodeUnknownEffect(Schema.Array(FoundMessageRow))
 const decodeSearchEntries = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ entry: Schema.Number, id: Schema.String, text: Schema.String })))
+const decodePlacedEntries = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ entry: Schema.Number, id: Schema.String, text: Schema.String, seq: Schema.Number })),
+)
 const decodeMessageSizes = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ seq: Schema.Number, bytes: Schema.Number })))
 const decodeStoredParts = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ id: Schema.String, seq: Schema.Number, at: Schema.Number, parts: Schema.String })),
@@ -510,7 +515,7 @@ const toLinked = (row: typeof LinkedRowDb.Type): LinkedThread => ({
 })
 
 /** A page cursor: the last row's `(updated_at, id)`, opaque to callers. */
-export interface ThreadCursor {
+interface ThreadCursor {
   readonly updatedAt: number
   readonly id: string
 }
@@ -526,12 +531,14 @@ const decodeCursor = (raw: string): ThreadCursor | undefined => {
   return { updatedAt, id }
 }
 
-/** SQL for the threads plugin. Errors are the contract's: storage and row-shape failures become `ThreadsStorageFailure`. */
-export const makeStore = (options: {
+interface StoreOptions {
   readonly sql: SqlClient.SqlClient
   /** False where nothing runs `fillTurns` (a one-shot command): a read there works the turns of a thread out itself. */
   readonly turnsFilled?: boolean
-}) => {
+}
+
+/** The threads and the messages each stores itself; what a fork refers to in another thread is `sharing`'s. */
+const makeOwnStore = (options: StoreOptions) => {
   const sql = options.sql
   const turns = makeThreadTurns(sql, { filled: options.turnsFilled !== false })
   const threadFields = sql.literal(threadColumns)
@@ -569,6 +576,9 @@ export const makeStore = (options: {
         : sql`AND parts LIKE ${`%<!--${name}%`}`
   const authorKey = (kind: string | undefined) => (kind === undefined ? sql.literal('') : sql`AND json_extract(author, '$.kind') = ${kind}`)
   const notByKey = (id: string | undefined) => (id === undefined ? sql.literal('') : sql`AND json_extract(author, '$.id') <> ${id}`)
+  /** The extra `AND` that keeps a page in one stretch of the thread. */
+  const amongKey = (among: SeqRange | undefined, seq: ReturnType<typeof sql.literal>) =>
+    among === undefined ? sql.literal('') : sql`AND ${seq} > ${among.after} AND ${seq} <= ${among.upto}`
   /** The extra `AND` that keeps a page among the thread's newest `within` messages; a shorter thread is read whole. */
   const withinKey = (input: { readonly thread: string; readonly within?: number | undefined }) =>
     input.within === undefined
@@ -601,6 +611,8 @@ export const makeStore = (options: {
       readonly order: 'asc' | 'desc'
       readonly limit: number
       readonly within?: number | undefined
+      readonly among?: SeqRange | undefined
+      readonly walked?: ((places: number) => void) | undefined
     },
     rows: ReadonlyArray<Message>,
   ) {
@@ -608,14 +620,18 @@ export const makeStore = (options: {
     const stoppedAt = rows.length === input.limit ? rows.at(-1)?.seq : undefined
     const newest = sql<{ readonly seq: number | null }>`SELECT MAX(seq) AS seq FROM messages WHERE thread_id = ${input.thread}`.pipe(
       Effect.mapError(storageFailure),
-      Effect.map(found => found[0]?.seq ?? 0),
+      Effect.map(found => Math.min(found[0]?.seq ?? 0, input.among?.upto ?? Number.MAX_SAFE_INTEGER)),
     )
+    const oldest = input.among?.after ?? 0
     const places =
       input.order === 'asc'
-        ? (stoppedAt ?? (yield* newest)) - (input.cursor ?? 0)
-        : (input.cursor === undefined ? yield* newest : input.cursor - 1) - ((stoppedAt ?? 1) - 1)
-    yield* Effect.annotateCurrentSpan({ messagesWalked: Math.max(0, Math.min(places, input.within ?? places)) })
+        ? (stoppedAt ?? (yield* newest)) - Math.max(input.cursor ?? 0, oldest)
+        : (input.cursor === undefined ? yield* newest : Math.min(input.cursor - 1, input.among?.upto ?? input.cursor)) - ((stoppedAt ?? oldest + 1) - 1)
+    const messagesWalked = Math.max(0, Math.min(places, input.within ?? places))
+    if (input.walked === undefined) yield* Effect.annotateCurrentSpan({ messagesWalked })
+    else input.walked(messagesWalked)
   })
+  const before = (among: SeqRange | undefined) => (among === undefined ? Number.MAX_SAFE_INTEGER : Math.min(among.upto + 1, Number.MAX_SAFE_INTEGER))
   const steps = Semaphore.makeUnsafe(1)
   /**
    * One step of a page, once other work had its turn. Several pages at once take turns: without it, a step of each runs
@@ -671,6 +687,7 @@ export const makeStore = (options: {
     readonly cursor: number | undefined
     readonly order: 'asc' | 'desc'
     readonly limit: number
+    readonly among?: SeqRange | undefined
     /** Ends a page that is not full after `soughtPlaces`, and gets the cursor that goes on from there. */
     readonly endsEarly?: ((next: number) => void) | undefined
     readonly read: (range: {
@@ -682,10 +699,11 @@ export const makeStore = (options: {
     const found = yield* sql<{ readonly seq: number | null }>`SELECT MAX(seq) AS seq FROM messages WHERE thread_id = ${input.thread}`.pipe(
       Effect.mapError(storageFailure),
     )
-    const newest = found[0]?.seq ?? 0
+    const newest = Math.min(found[0]?.seq ?? 0, input.among?.upto ?? Number.MAX_SAFE_INTEGER)
+    const oldest = input.among?.after ?? 0
     const page: Array<Message> = []
     // What is left to go over: the places past `after`, up to and with `through`.
-    let after = input.order === 'asc' ? Math.max(0, input.cursor ?? 0) : 0
+    let after = input.order === 'asc' ? Math.max(oldest, input.cursor ?? 0) : oldest
     let through = input.order === 'asc' ? newest : Math.min(newest, (input.cursor ?? newest + 1) - 1)
     let step = firstStep
     let first = true
@@ -722,6 +740,7 @@ export const makeStore = (options: {
     readonly order: 'asc' | 'desc'
     readonly limit: number
     readonly fields: typeof messageFields
+    readonly among?: SeqRange | undefined
     readonly endsEarly?: ((next: number) => void) | undefined
   }) =>
     Effect.flatMap(Effect.mapError(turns.listsPeople(input.thread), storageFailure), listed => {
@@ -738,7 +757,7 @@ export const makeStore = (options: {
       // `CROSS JOIN` keeps the turns outside: they come in order, so the read ends with the page.
       return messages(sql`SELECT ${input.fields} FROM (SELECT seq AS asked FROM thread_turns WHERE thread_id = ${input.thread})
           CROSS JOIN messages ON thread_id = ${input.thread} AND seq = asked
-          WHERE asked ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`}
+          WHERE asked ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`} ${amongKey(input.among, sql.literal('asked'))}
           ORDER BY asked ${order} LIMIT ${input.limit}`)
     })
   const updateThread = (thread: string, query: Effect.Effect<ReadonlyArray<unknown>, SqlError>) => Effect.flatMap(threads(query), oneThread(thread))
@@ -825,6 +844,20 @@ export const makeStore = (options: {
 
   /** The counts' and placements' creator filter over the `t` alias: every row when `startedBy` is absent. */
   const startedByOfT = (startedBy: ReadonlyArray<StartedByRef> | undefined) => (startedBy === undefined ? sql`1 = 1` : startedByClause(startedBy, 't'))
+
+  /** Whether somebody else wrote in a thread after a place in it, in the messages it refers to included. */
+  const othersWrote = (input: {
+    readonly thread: 's.thread_id' | 'k.thread_id' | 't.id'
+    readonly after: 's.seq' | 'k.done_seq'
+    readonly participant: string
+  }) => {
+    const thread = sql.literal(input.thread)
+    const after = sql.literal(input.after)
+
+    return sql`(EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = ${thread} AND m.seq > ${after} AND json_extract(m.author, '$.id') != ${input.participant})
+      OR EXISTS (SELECT 1 FROM thread_shared h CROSS JOIN messages m ON m.thread_id = h.source AND m.seq > max(h.after_seq, ${after}) AND m.seq <= h.upto_seq
+        WHERE h.thread_id = ${thread} AND h.upto_seq > ${after} AND json_extract(m.author, '$.id') != ${input.participant}))`
+  }
 
   /** The entry's words follow through a trigger (`searchMigrations`). */
   const indexEntry = (entry: SearchEntry) =>
@@ -931,7 +964,7 @@ export const makeStore = (options: {
       const unread = sql`SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
             WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
               AND t.newest_seq > s.seq
-              AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})`
+              AND ${othersWrote({ thread: 's.thread_id', after: 's.seq', participant: input.participant })}`
       return sql<{
         readonly all: number
         readonly archived: number
@@ -949,7 +982,7 @@ export const makeStore = (options: {
               AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
               AND (t.updated_at <= ${input.settledBefore}
                 OR (k.done_seq IS NOT NULL
-                  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = k.thread_id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})))) AS done,
+                  AND NOT ${othersWrote({ thread: 'k.thread_id', after: 'k.done_seq', participant: input.participant })}))) AS done,
           (${unread}) AS unread,
           (${unread} AND NOT ${sql.in('s.thread_id', input.moving)}) AS answered`.pipe(
         Effect.map(rows => ({
@@ -986,7 +1019,7 @@ export const makeStore = (options: {
         readonly newest_seq: number
       }>`SELECT t.id AS id, l.parent_thread AS parent, COALESCE(k.pinned, 0) AS pinned,
           (k.done_seq IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})) AS done,
+            AND NOT ${othersWrote({ thread: 't.id', after: 'k.done_seq', participant: input.participant })}) AS done,
           CASE WHEN k.snoozed_until > ${input.now} THEN k.snoozed_until ELSE NULL END AS snoozed_until,
           (COALESCE(k.pinned, 0) = 0 AND t.updated_at <= ${input.settledBefore}) AS settled,
           t.newest_seq AS newest_seq
@@ -1044,11 +1077,11 @@ export const makeStore = (options: {
     /** Moves `participant`'s place to the newest message of every unarchived thread they have unread (or `project`'s): how many moved. */
     seeAllUnread: (input: { readonly participant: string; readonly project: string | null; readonly at: number }) =>
       sql<{ readonly thread_id: string }>`UPDATE thread_seen AS s
-        SET seq = (SELECT max(m.seq) FROM messages m WHERE m.thread_id = s.thread_id), seen_at = ${input.at}
+        SET seq = (SELECT t.newest_seq FROM threads t WHERE t.id = s.thread_id), seen_at = ${input.at}
         WHERE s.participant = ${input.participant} AND s.seq > 0
           AND EXISTS (SELECT 1 FROM threads t WHERE t.id = s.thread_id AND t.archived_at IS NULL
             AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)))
-          AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})
+          AND ${othersWrote({ thread: 's.thread_id', after: 's.seq', participant: input.participant })}
         RETURNING thread_id`.pipe(
         Effect.map(rows => rows.length),
         Effect.mapError(storageFailure),
@@ -1129,8 +1162,13 @@ export const makeStore = (options: {
     }) => searchReads.threads({ ...input, filter: filter(input) }).pipe(Effect.mapError(storageFailure)),
 
     /** The messages of one thread that hold a word of the query, best first; the text read is that of the best matches. */
-    searchMessages: (input: { readonly thread: string; readonly words: ReadonlyArray<SearchWord>; readonly limit: number }) =>
-      searchReads.messages(input).pipe(Effect.mapError(storageFailure)),
+    searchMessages: (input: {
+      readonly thread: string
+      readonly words: ReadonlyArray<SearchWord>
+      readonly limit: number
+      /** Where a fork's messages are stored, when not all are its own. */
+      readonly among?: ReadonlyArray<Stretch> | undefined
+    }) => searchReads.messages(input).pipe(Effect.mapError(storageFailure)),
 
     /** One page of a thread's searchable messages, newest first: `before` is the last `entry` of the previous page. */
     searchEntries: (input: { readonly thread: string; readonly before: number | undefined; readonly limit: number }) =>
@@ -1138,18 +1176,39 @@ export const makeStore = (options: {
           WHERE thread_id = ${input.thread} AND kind = 'message' AND ${input.before === undefined ? sql`1 = 1` : sql`rowid < ${input.before}`}
           ORDER BY rowid DESC LIMIT ${input.limit}`.pipe(Effect.flatMap(decodeSearchEntries), Effect.mapError(storageFailure)),
 
-    /** These messages with their searchable text, in no order. */
-    foundMessages: (ids: ReadonlyArray<string>) =>
+    /** `searchEntries` over one stretch of a thread, each with its message's seq. */
+    searchEntriesAmong: (input: Stretch & { readonly before: number | undefined; readonly limit: number }) =>
+      sql`SELECT e.rowid AS entry, e.id AS id, e.text AS text, m.seq AS seq FROM thread_search_entries e CROSS JOIN messages m ON m.id = e.id
+          WHERE e.thread_id = ${input.thread} AND e.kind = 'message' AND ${input.before === undefined ? sql`1 = 1` : sql`e.rowid < ${input.before}`}
+            AND m.seq > ${input.after} AND m.seq <= ${input.upto}
+          ORDER BY e.rowid DESC LIMIT ${input.limit}`.pipe(Effect.flatMap(decodePlacedEntries), Effect.mapError(storageFailure)),
+
+    /** These messages of a thread with their searchable text, in no order. */
+    foundMessages: ({ thread, ids }: { readonly thread: string; readonly ids: ReadonlyArray<string> }) =>
       ids.length === 0
         ? Effect.succeed([])
         : sql`SELECT messages.id, messages.seq, messages.at, messages.author, thread_search_entries.text
               FROM thread_search_entries JOIN messages ON messages.id = thread_search_entries.id
-              WHERE thread_search_entries.id IN ${sql.in(ids)}`.pipe(Effect.flatMap(decodeFoundMessages), Effect.mapError(storageFailure)),
+              WHERE thread_search_entries.id IN ${sql.in(ids)} AND messages.thread_id = ${thread}`.pipe(
+            Effect.flatMap(decodeFoundMessages),
+            Effect.mapError(storageFailure),
+          ),
+
+    /** `foundMessages` by seq, as a fork names the messages of its source. */
+    foundMessagesAt: ({ thread, seqs }: { readonly thread: string; readonly seqs: ReadonlyArray<number> }) =>
+      seqs.length === 0
+        ? Effect.succeed([])
+        : sql`SELECT messages.id, messages.seq, messages.at, messages.author, thread_search_entries.text
+              FROM messages JOIN thread_search_entries ON thread_search_entries.id = messages.id
+              WHERE messages.thread_id = ${thread} AND messages.seq IN ${sql.in(seqs)}`.pipe(
+            Effect.flatMap(decodeFoundMessages),
+            Effect.mapError(storageFailure),
+          ),
 
     /** One page of a thread's messages, newest first, with the bytes their parts take; the parts themselves stay unread. */
-    messageSizes: (input: { readonly thread: string; readonly before: number | undefined; readonly limit: number }) =>
+    messageSizes: (input: { readonly thread: string; readonly before: number | undefined; readonly limit: number; readonly among?: SeqRange | undefined }) =>
       sql`SELECT seq, octet_length(parts) AS bytes FROM messages
-          WHERE thread_id = ${input.thread} AND ${input.before === undefined ? sql`1 = 1` : sql`seq < ${input.before}`}
+          WHERE thread_id = ${input.thread} AND ${input.before === undefined ? sql`1 = 1` : sql`seq < ${input.before}`} ${amongKey(input.among, sql.literal('seq'))}
           ORDER BY seq DESC LIMIT ${input.limit}`.pipe(Effect.flatMap(decodeMessageSizes), Effect.mapError(storageFailure)),
 
     /** The parts of these messages as they are stored, newest first: JSON the caller reads only where it has to. */
@@ -1221,7 +1280,8 @@ export const makeStore = (options: {
         const chain = draft.chain === null ? null : yield* encodeChain(draft.chain)
         const [inserted] = yield* messages(
           sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
-            SELECT ${draft.id}, ${draft.thread}, COALESCE(MAX(seq), 0) + 1, ${parts}, ${author}, ${onBehalfOf}, ${chain}, ${draft.correlationId}, ${draft.at}
+            SELECT ${draft.id}, ${draft.thread},
+              max(COALESCE(MAX(seq), 0), COALESCE((SELECT MAX(upto_seq) FROM thread_shared WHERE thread_id = ${draft.thread}), 0)) + 1, ${parts}, ${author}, ${onBehalfOf}, ${chain}, ${draft.correlationId}, ${draft.at}
             FROM messages WHERE thread_id = ${draft.thread}
             RETURNING ${messageFields}`,
         )
@@ -1336,7 +1396,7 @@ export const makeStore = (options: {
       threads(
         sql`SELECT ${threadFields} FROM threads t
             WHERE t.archived_at IS NULL AND t.updated_at <= ${input.before}
-              AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id)
+              AND t.newest_seq = 0
               AND NOT EXISTS (SELECT 1 FROM thread_marks k WHERE k.thread_id = t.id AND k.pinned = 1)
             ORDER BY t.updated_at ASC, t.id ASC`,
       ),
@@ -1392,8 +1452,15 @@ export const makeStore = (options: {
      * The newest `limit` messages after `after`, newest first: what a bounded `messages.watch` open reads. `listMessages`'
      * cursor is the far end of a page (an upper bound for `desc`), so a page that starts at `after` needs its own read.
      */
-    latestMessages: (input: { readonly thread: string; readonly after: number; readonly limit: number }) =>
-      pageOf({ thread: input.thread, fields: messageFields, order: 'desc', after: input.after, before: Number.MAX_SAFE_INTEGER, limit: input.limit }),
+    latestMessages: (input: { readonly thread: string; readonly after: number; readonly upto?: number | undefined; readonly limit: number }) =>
+      pageOf({
+        thread: input.thread,
+        fields: messageFields,
+        order: 'desc',
+        after: input.after,
+        before: before(input.upto === undefined ? undefined : { after: input.after, upto: input.upto }),
+        limit: input.limit,
+      }),
 
     /** The seq of the message `before` places ahead of `message` (the thread's first when it has fewer), undefined for an id the thread lacks. */
     seqAhead: (input: { readonly thread: string; readonly message: string; readonly before: number }) =>
@@ -1419,6 +1486,10 @@ export const makeStore = (options: {
       readonly author?: string | undefined
       readonly notBy?: string | undefined
       readonly within?: number | undefined
+      /** Only the messages of this stretch, as a fork asks its source. */
+      readonly among?: SeqRange | undefined
+      /** Told how many places of the thread a filtered page went over, instead of the span. */
+      readonly walked?: ((places: number) => void) | undefined
       /** Only what the view of this name in `MessageViews` keeps of each message. */
       readonly only?: 'brief' | 'authors' | undefined
       /** Called when a page of what people wrote ended before it was full or done, with the cursor that goes on. */
@@ -1434,8 +1505,8 @@ export const makeStore = (options: {
           thread: input.thread,
           fields,
           order: input.order,
-          after: input.order === 'asc' ? (input.cursor ?? 0) : Number.MIN_SAFE_INTEGER,
-          before: input.order === 'desc' ? (input.cursor ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER,
+          after: Math.max(input.order === 'asc' ? (input.cursor ?? 0) : Number.MIN_SAFE_INTEGER, input.among?.after ?? Number.MIN_SAFE_INTEGER),
+          before: Math.min(input.order === 'desc' ? (input.cursor ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER, before(input.among)),
           limit: input.limit,
         })
 
@@ -1453,7 +1524,7 @@ export const makeStore = (options: {
                 ),
             })
           : messages(
-              sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`} ${kept} ORDER BY ${seqKey(input)} ${order} LIMIT ${input.limit}`,
+              sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`} ${amongKey(input.among, seqKey(input))} ${kept} ORDER BY ${seqKey(input)} ${order} LIMIT ${input.limit}`,
             )
 
       return Effect.tap(read, rows => (walksThread(input) ? sayWalked(input, rows) : Effect.void))
@@ -1467,5 +1538,10 @@ export const makeStore = (options: {
       Effect.mapError(turns.listTurns(input), storageFailure),
   }
 }
+
+export type OwnStore = ReturnType<typeof makeOwnStore>
+
+/** SQL for the threads plugin. Errors are the contract's: storage and row-shape failures become `ThreadsStorageFailure`. */
+export const makeStore = (options: StoreOptions) => sharing({ sql: options.sql, store: makeOwnStore(options), storageFailure })
 
 export type ThreadsStore = ReturnType<typeof makeStore>

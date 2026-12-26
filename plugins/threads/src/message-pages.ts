@@ -1,5 +1,5 @@
 import { Context, Effect, Option, Stream } from 'effect'
-import type { messagesList } from './contracts.ts'
+import type { Message, messagesList } from './contracts.ts'
 
 type Query = Omit<typeof messagesList.input.Type, 'cursor'>
 type Page<M> = { readonly messages: ReadonlyArray<M>; readonly next: number | null }
@@ -15,6 +15,14 @@ const fullPage = 500
  * loops nobody declared (`long-reads.ts`).
  */
 export const DeclaredRead = Context.Reference<boolean>('notrecode/threads/DeclaredRead', { defaultValue: () => false })
+
+/**
+ * Told the messages of each page this installation's own store answers, before a guard or a view changes them. A fork
+ * compares them with what its caller got: the very same objects mean that nothing was hidden from the caller.
+ */
+export const StoredPages = Context.Reference<((messages: ReadonlyArray<Message>) => void) | undefined>('notrecode/threads/StoredPages', {
+  defaultValue: () => undefined,
+})
 
 /**
  * Every page of a thread, one at a time, oldest first unless `order` says otherwise. The longest threads hold 60,000 to

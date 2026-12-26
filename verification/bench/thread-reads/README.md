@@ -22,6 +22,18 @@ fleet host, 5 repeats); the last two ran three times per revision, alternating, 
 | one page of 50, 500 repeats                 | 0.21 / 0.22 / 0.30 | 0.34 / 0.22 / 0.28 | 50                |
 | a filter that nothing matches               | 25.2 / 22.3 / 26.8 | 25.6 / 23.8 / 39.1 | 0                 |
 
+A fork, 70,000 messages, two runs per revision on an Apple M4, 2026-12-26. Before, a fork copied the messages; since then it
+refers to them. The time after is the reading: the fork still reads every message as its caller, to see that none is hidden.
+
+| fork of the whole thread              | before        | after       |
+| ------------------------------------- | ------------- | ----------- |
+| time, ms                              | 6,991 / 6,988 | 350 / 492   |
+| the database grew by, bytes           | 63,320,064    | 0           |
+| one page of 50 of the fork, median ms | 0.28 / 0.27   | 0.31 / 0.36 |
+| one page of 50 of its source          | 0.28 / 0.28   | 0.31 / 0.36 |
+
+Before, one transaction held the database for 6.7 s of it; after, none was long enough for the log to name it.
+
 The one page shows no difference beyond the noise of the runs. The export still reads the whole thread; why it got faster
 was not looked into. The messages of the script are short (one in eight carries 2 KB), so real threads cost more.
 
@@ -45,7 +57,7 @@ Read in the source on 2026-12-24. Calls are from the owner's server over about 2
 | the summary a new Claude or Codex session gets                                                            | the newest 500 or more, until its quotes are all full     | 1                                   | ends near the end in practice, no ceiling                   |
 | the search index of sessions                                                                              | whole, for each thread that changed                       | unknown                             | needed today; an index that appends would not               |
 | handoff brief, `threads.export`, ACP session load                                                         | whole                                                     | when a person asks                  | needed                                                      |
-| `threads.fork`                                                                                            | up to the cut; whole without one                          | when a person asks                  | needed                                                      |
+| `threads.fork`                                                                                            | up to the cut; whole without one; keeps no page           | when a person asks                  | needed, to see that nothing is hidden from the caller       |
 | `threads tail --once --cursor`                                                                            | everything after the cursor                               | when a person asks                  | needed                                                      |
 | a guest's access: files and authors of a thread                                                           | from the start until found, with a page ceiling           | per new file, person                | bounded, remembered once found                              |
 | last own message, last plan, newest CLI marker                                                            | newest first until found, no ceiling                      | per turn                            | ends near the end in practice; the warning names a long one |
