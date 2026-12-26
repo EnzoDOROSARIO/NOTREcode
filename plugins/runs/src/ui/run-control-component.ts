@@ -1,4 +1,4 @@
-import { Mount, Subscription, UiSchema } from '@effect/ui'
+import { Mount, Subscription, UiSchema, View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { RunWaits } from '../contracts.ts'
 import { RunReason } from '../run-control.ts'
@@ -15,6 +15,7 @@ import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { type PreviewLine, ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { pageSlots, pageToolViews } from '@notrecode/web-plugin/page-sources'
 import { registryVersions } from '@notrecode/web-plugin/slot-items'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { RunControlFacts, runControlChannels, type WaitingQuestion } from '@notrecode/web-plugin/run-control'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -205,6 +206,12 @@ const declaredRow = { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wr
 const declaredSeat = { phone: { flex: '1 1 0', minHeight: '44px', minWidth: '44px' } } as const
 /** A held run's ways out on a phone: the main one takes a row of its own, the others share the one under it. */
 const heldMainSeat = { phone: { flex: '1 1 100%', minHeight: '44px', minWidth: '44px' } } as const
+
+const detailsFold = (h: Html.H<typeof RunControlMessage.Type>, ...content: ReadonlyArray<View.Content<typeof RunControlMessage.Type>>) =>
+  h.details
+    .class(styles.more)
+    .attr('data-part', 'run-details')
+    .children(h.summary.class(styles.moreToggle).children('Details'), ...content)
 
 const styles = {
   // A failed run's line is the last thing above the composer: it keeps its own row and its own space under it, so it
@@ -653,19 +660,16 @@ export const RunControl = RunControlDef.make({
                     ),
                   parsed.hint !== '' && h.p.attr('id', id('run-hint')).class(styles.waitDetail).children(parsed.hint),
                   !(parsed.name === '' && parsed.byHand.length === 0) &&
-                    h.details
-                      .class(styles.more)
-                      .attr('data-part', 'run-details')
-                      .children(
-                        h.summary.class(styles.moreToggle).children('Details'),
-                        ...parsed.byHand.map((command, index) =>
-                          h.code
-                            .attr('id', id(index === 0 ? 'run-by-hand' : `run-by-hand-${index}`))
-                            .class(styles.args)
-                            .children(command),
-                        ),
-                        h.p.attr('id', id('run-raw')).class(styles.waitDetail).children(facts.reason),
+                    detailsFold(
+                      h,
+                      ...parsed.byHand.map((command, index) =>
+                        h.code
+                          .attr('id', id(index === 0 ? 'run-by-hand' : `run-by-hand-${index}`))
+                          .class(styles.args)
+                          .children(command),
                       ),
+                      h.p.attr('id', id('run-raw')).class(styles.waitDetail).children(facts.reason),
+                    ),
                 ),
                 h.button
                   .attr('type', 'button')
@@ -696,6 +700,7 @@ export const RunControl = RunControlDef.make({
         .class(seat)
         .on('click', message)
         .children(label)
+    const waitText = reason === undefined ? [] : [reason.detail, reason.hint].filter((text): text is string => text !== null && text !== '')
     const waiting =
       reason === undefined
         ? []
@@ -718,9 +723,9 @@ export const RunControl = RunControlDef.make({
                       waitButton('Stop turn', 'run-stop', RunControlMessage.ClickedStop()),
                     ),
                 ),
-                ...[reason.detail, reason.hint]
-                  .filter((text): text is string => text !== null && text !== '')
-                  .map(text => h.p.class(styles.waitDetail).children(text)),
+                ...(waitText.length === 0
+                  ? []
+                  : [detailsFold(h, ...waitText.map(text => h.p.class(styles.waitDetail).children(...PanelParts.inlineCode(h, text, styles.args))))]),
               ),
           ]
     // Held back for its project's own settings: a command in that project runs it, so the card carries the command. While

@@ -206,7 +206,11 @@ describe('the run control card draws the run the thread panel publishes', () => 
         pendingWait: { key: 'w', kind: 'event', until, event: 'agent.retry-now:r1', reason },
       })
       s.expect(Locator.attr('id', 'run-wait-line')).toHaveText(/^Rate limited · retrying in \d+ h \d\d min, at .+ · attempt 2 of 8$/u)
-      s.expect(Locator.attr('id', 'run-wait')).toHaveText(/Retry nowStop turnopencode-go rate-limited the request$/u)
+      s.expect(Locator.attr('id', 'run-wait')).toHaveText(/Retry nowStop turnDetailsopencode-go rate-limited the request$/u)
+      s.expect(Locator.attr('data-part', 'run-details')).toExist()
+      s.expect(Locator.inside(Locator.attr('data-part', 'run-details'), Locator.attr('id', 'run-wait-line'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-part', 'run-details'), Locator.attr('id', 'run-retry-now'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-part', 'run-details'), Locator.attr('id', 'run-stop'))).toBeAbsent()
       s.click(Locator.attr('id', 'run-retry-now')).emitted(RunControlEvents.RetryNow())
       s.click(Locator.attr('id', 'run-stop')).emitted(RunControlEvents.Stop())
       const parkedAfter = yield* opened('rc-parked-wait', {
@@ -225,6 +229,45 @@ describe('the run control card draws the run the thread panel publishes', () => 
       parkedAfter.expect(Locator.attr('id', 'run-wait-line')).toHaveText('Rate limited · paused after 8 attempts')
       parkedAfter.expect(Locator.attr('id', 'run-retry-now')).toExist()
       parkedAfter.expect(Locator.attr('id', 'retry')).toBeAbsent()
+      const parkedText = Locator.textOf(parkedAfter.get(Locator.attr('data-part', 'run-details')))
+      assert.include(parkedText, 'opencode-go rate-limited the request')
+      assert.include(parkedText, 'Retry later or configure a fallback chain.')
+    }),
+  )
+
+  it.effect('a wait folds its explanation and commands under Details, with backticked commands drawn as code', () =>
+    Effect.gen(function* () {
+      const until = Date.UTC(2100, 0, 1)
+      const hint =
+        'It runs on its own at that reset. To run it sooner, pin it with `notre accounts list` or `notre ops run agent.run \'{"retry":true}\'`. That replaces this wait.'
+      const s = yield* opened('rc-wait-details', {
+        ...parked,
+        state: 'waiting',
+        pendingApproval: null,
+        call: null,
+        pendingWait: {
+          key: 'quota-reset:1',
+          kind: 'timer',
+          until,
+          event: null,
+          reason: { label: 'Quota spent', detail: 'The account is spent.', hint, attempt: null, attempts: null, retryNow: null },
+        },
+      })
+      s.expect(Locator.attr('id', 'run-wait-line')).toHaveText(/^Quota spent · retrying in /u)
+      s.expect(Locator.attr('id', 'run-stop')).toExist()
+      assert.lengthOf(s.all(Locator.attr('data-part', 'run-details')), 1)
+      assert.strictEqual(Locator.textOf(s.get(Locator.inside(Locator.attr('data-part', 'run-details'), Locator.tag('summary')))), 'Details')
+      assert.isUndefined(s.query(Locator.inside(Locator.attr('data-part', 'run-details'), Locator.attr('id', 'run-wait-line'))))
+      assert.isUndefined(s.query(Locator.inside(Locator.attr('data-part', 'run-details'), Locator.attr('id', 'run-stop'))))
+      const codes = s.all(Locator.inside(Locator.attr('data-part', 'run-details'), Locator.tag('code')))
+      assert.deepStrictEqual(
+        codes.map(node => Locator.textOf(node)),
+        ['notre accounts list', 'notre ops run agent.run \'{"retry":true}\''],
+      )
+      const text = Locator.textOf(s.get(Locator.attr('data-part', 'run-details')))
+      assert.include(text, 'The account is spent.')
+      assert.include(text, 'That replaces this wait.')
+      assert.notInclude(text, '`')
     }),
   )
 
