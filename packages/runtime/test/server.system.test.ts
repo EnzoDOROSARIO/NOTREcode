@@ -208,7 +208,8 @@ describe('server profile over loopback', () => {
              * needs `@admin` for it. Written down, because it is a permission set — an operation that joins or leaves it
              * is a review event, not something the sweep may absorb by reading the admin audience back at run time. An
              * owner-only operation (`ownerOnly`: leftovers' land, abandon and rescue, guards' approve) is refused the same way to every
-             * token but the owner's, so it sits in the carve-out too.
+             * token but the owner's, so it sits in the carve-out too. So does a person's unsent text (`drafts.keep`, `drafts.kept`): it is a
+             * command and a palette action of theirs, never a tool, so only a token of the page's own audiences reaches it.
              */
             const carveOut = [
               'approvals.getMode',
@@ -217,6 +218,8 @@ describe('server profile over loopback', () => {
               'clients.disconnect',
               'clients.rename',
               'clients.revoke',
+              'drafts.keep',
+              'drafts.kept',
               'events.recent',
               'fs.browseRoots',
               'fs.open',
