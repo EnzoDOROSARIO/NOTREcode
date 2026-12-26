@@ -313,4 +313,10 @@ describe('shard retry host', () => {
   it('retries any other failure on the same host when no other completed', () => {
     assert.deepStrictEqual(ShardPlan.retryHost({ host: 'emi', firstRc: '75', complete: [] }), Option.some('emi'))
   })
+
+  it('names the program a host lacks, also beside a line of many million characters', () => {
+    const picture = 'A'.repeat(12 * 1024 * 1024)
+    assert.strictEqual(ShardPlan.lacks(`${picture}\nbash: line 1: node: command not found\n`), 'node: command not found')
+    assert.isUndefined(ShardPlan.lacks(picture))
+  })
 })

@@ -356,6 +356,18 @@ const ansi = /\u001b\[[0-9;]*m/gu
 
 const stripAnsi = (text: string) => text.replace(ansi, '')
 
+const lacking = /has no \S+ on its PATH|command not found: \S+|\S+: command not found/u
+
+/**
+ * The program a host says it lacks, in its own words. Only short lines are searched: a failed test can print one line of
+ * many million characters, and the search overflowed on it, so the gate ended without naming the red test.
+ */
+const lacks = (log: string): string | undefined => {
+  const line = log.split('\n').find(text => text.length < 2_000 && lacking.test(text))
+
+  return line === undefined ? undefined : lacking.exec(line)?.[0]
+}
+
 /** `grep -c .`: the lines that hold at least one character. */
 const countNonEmptyLines = (text: string) => text.split('\n').filter(line => line.length > 0).length
 
@@ -395,6 +407,7 @@ export const ShardPlan = {
   reserveSteps,
   retryHost,
   complete,
+  lacks,
   stripAnsi,
   countNonEmptyLines,
 }

@@ -1237,7 +1237,7 @@ const program = Effect.gen(function* () {
     if (!(yield* exists(log))) yield* touch(log)
     const { times, files, rounds: ran } = queueHost(h)
     // Why a host took no part, in its own words: a program it lacks reads like any lost host otherwise.
-    const lacks = /has no \S+ on its PATH|command not found: \S+|\S+: command not found/u.exec(yield* readText(log))?.[0]
+    const lacks = ShardPlan.lacks(yield* readText(log))
     const reason = lacks === undefined ? '' : ` (${lacks})`
     const again = shippedAgain[h]
     if (again !== undefined) note += ` ${h} shipped again (${again});`
