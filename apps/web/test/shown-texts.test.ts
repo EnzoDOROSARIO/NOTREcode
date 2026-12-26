@@ -87,16 +87,21 @@ const bundled = Effect.promise(async () => {
 
 describe('texts the page shows', () => {
   it.effect(
-    'the page keeps the hint, the limit and the description of what it uses, and drops those nothing imports',
+    'the page keeps the hint and the limit of what it uses, and drops the help text of operations and what nothing imports',
     () =>
       Effect.gen(function* () {
         const code = yield* bundled
         const ran = yield* Effect.promise(() => import(`data:text/javascript,${encodeURIComponent(code)}`))
         assert.strictEqual(ran.hint, 'hint of the used error')
-        assert.strictEqual(ran.description, 'description of the used operation')
+        assert.isUndefined(ran.description, 'the server keeps an operation’s help text')
         assert.include(ran.refusal, 'message of the used limit')
         assert.isTrue(ran.accepted)
-        for (const text of ['hint of the unused error', 'message of the unused limit', 'description of the unused operation']) {
+        for (const text of [
+          'hint of the unused error',
+          'message of the unused limit',
+          'description of the used operation',
+          'description of the unused operation',
+        ]) {
           assert.notInclude(code, text, 'a call missing from pure-contract-calls.ts keeps it')
         }
       }),

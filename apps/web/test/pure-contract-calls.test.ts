@@ -75,4 +75,33 @@ describe('pureContractCalls', () => {
       assert.include(after ?? '', '/* @__PURE__ */ Schema.Struct(', 'the shared visitor still marks after the syntax error')
     }),
   )
+
+  it.effect('an operation loses its own help text, and keeps its fields’ texts and every other description', () =>
+    Effect.sync(() => {
+      const mark = handlerOf(pureContractCalls())
+      const code = mark(
+        [
+          "import { defineOperation } from '@notrecode/kernel/operation'",
+          "import { Schema } from 'effect'",
+          'export const read = defineOperation({',
+          "  id: 'notes.read',",
+          "  description: ['The operation’s text.', String(Schema.String)].join(),",
+          "  input: Schema.Struct({ description: Schema.String.annotate({ description: 'The field’s text.' }) }),",
+          '})',
+          "export const last = defineOperation({ id: 'notes.last', description: 'The last text.' })",
+          "export const action = { name: 'x', description: 'The action’s text.' }",
+          '',
+        ].join('\n'),
+        'contracts.ts',
+      )
+      assert.notInclude(code ?? '', 'The operation’s text.')
+      assert.notInclude(code ?? '', 'The last text.')
+      assert.include(
+        code ?? '',
+        "id: 'notes.read',\n  input: /* @__PURE__ */ Schema.Struct({ description: /* @__PURE__ */ Schema.String.annotate({ description: 'The field’s text.' }) })",
+      )
+      assert.include(code ?? '', "/* @__PURE__ */ defineOperation({ id: 'notes.last',  })")
+      assert.include(code ?? '', 'The action’s text.')
+    }),
+  )
 })
