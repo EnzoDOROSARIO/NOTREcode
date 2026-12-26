@@ -63,6 +63,16 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     olderThanDays: integer (optional)
     keepLatest: integer (optional)
     archiveStepsAfterDays: integer (optional)
+  runs.shareLists              boolean, installation/project, live, default
+                               false
+    Store each distinct plugin and tool list of runs once instead of in every
+    run, which on a busy installation saves several hundred megabytes. On: new
+    runs use it and the server converts the existing ones in short steps, from a
+    minute after it starts, or 16 minutes after the update that brought this
+    setting. Off: it writes every list back the same way. Runs answer the same
+    throughout. A version of NOTREcode from before this setting cannot read a
+    converted run, so turn it off and wait until `notre runs store-lists`
+    answers `finished: true` before going back to one. Default false.
   runs.storageWarning          object, installation/project, live, no default
     Warn in the inbox (health, once per `warnEveryDays`, default 7) when the
     journal holds more than `maxRuns` runs (default 10 000) or
