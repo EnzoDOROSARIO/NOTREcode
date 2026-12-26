@@ -12,6 +12,7 @@ import { CodeView, defaultHighlightMax } from '@notrecode/web-plugin/code-view'
 import {
   AddComment,
   CodeViewerNoDeps,
+  FrameNarrow,
   LoadFile,
   LoadHighlightMax,
   LoadSource,
@@ -66,6 +67,7 @@ const codeArgs = (path: string, over: Partial<Parameters<typeof CodeView>[0]> = 
     marks: [],
     spot: { side: over.side ?? 'head', line: over.line ?? 0, col: 0 },
     highlightMax: defaultHighlightMax,
+    narrow: false,
     ...over,
   })
 
@@ -94,6 +96,7 @@ const openedWith = (
       .resolve(LoadSource, ViewerMessage.Resolved({ resolved: options.answer ?? resolved }))
       .emitted(IslandEvents.TitleChanged({ title: 'Changes of th_viewer' }))
 
+    s.expectMount(FrameNarrow({}))
     return s
   })
 
@@ -114,6 +117,7 @@ describe('the viewer panel', () => {
         .resolve(LoadHighlightMax, ViewerMessage.ReadHighlightMax({ max: defaultHighlightMax }))
         .expect(Locator.attr('data-code-viewer-empty'))
         .toExist()
+        .expectMount(FrameNarrow({}))
     }),
   )
 
@@ -128,6 +132,7 @@ describe('the viewer panel', () => {
         .resolve(LoadSource, ViewerMessage.Failed({ message: 'No revision named feature-x.', recovery: 'Check the source names a revision.' }))
         .expect(Locator.text('No revision named feature-x.'))
         .toExist()
+        .expectMount(FrameNarrow({}))
     }),
   )
 
@@ -151,6 +156,7 @@ describe('the viewer panel', () => {
         )
         .expect(Locator.text('notre plugins enable workspace'))
         .toExist()
+        .expectMount(FrameNarrow({}))
     }),
   )
 
@@ -289,7 +295,7 @@ describe('the viewer panel', () => {
       const s = yield* opened()
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
-        .mounted(CodeView, { _tag: 'Narrow', narrow: true })
+        .mounted(FrameNarrow, true)
       assert.deepStrictEqual(barIds(s), ['files', 'previous', 'next', 'definition', 'references'])
       s.expect(Locator.attr('data-code-viewer-tap-hint')).toBeAbsent()
       s.mounted(CodeView, { _tag: 'Placed', side: 'head', line: 3, col: 7, x: 40, y: 60, word: true })
@@ -303,7 +309,7 @@ describe('the viewer panel', () => {
       const s = yield* openedWith({ phoneBar: ['next', 'outline', 'files'] })
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
-        .mounted(CodeView, { _tag: 'Narrow', narrow: true })
+        .mounted(FrameNarrow, true)
       assert.deepStrictEqual(barIds(s), ['next', 'outline', 'files'])
       s.click(Locator.attr('data-code-viewer-bar', 'outline'))
         .expect(Locator.attr('data-code-viewer-sheet', 'outline'))
@@ -336,7 +342,7 @@ describe('the viewer panel', () => {
       const s = yield* openedWith({ phoneTapCard: true })
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
-        .mounted(CodeView, { _tag: 'Narrow', narrow: true })
+        .mounted(FrameNarrow, true)
         .expect(Locator.attr('data-code-viewer-tap-hint'))
         .toHaveText('Touch a name for its definition and references')
         .mounted(CodeView, { _tag: 'Placed', side: 'head', line: 3, col: 7, x: 40, y: 60, word: true })
@@ -344,7 +350,7 @@ describe('the viewer panel', () => {
         .toExist()
         .expect(Locator.attr('data-code-viewer-tap-hint'))
         .toBeAbsent()
-        .expectMount(codeArgs(first, { line: 3, spot: { side: 'head', line: 3, col: 7 } }))
+        .expectMount(codeArgs(first, { narrow: true, line: 3, spot: { side: 'head', line: 3, col: 7 } }))
         .resolve(
           Navigate,
           ViewerMessage.Answered({
@@ -428,7 +434,7 @@ describe('the viewer panel', () => {
           }),
         )
         .keydown(Locator.attr('data-code-viewer-panel'), 'Escape')
-        .mounted(CodeView, { _tag: 'Narrow', narrow: true })
+        .mounted(FrameNarrow, true)
         .mounted(CodeView, { _tag: 'Placed', side: 'head', line: 3, col: 7, x: 40, y: 60, word: true })
         .expect(Locator.attr('data-code-viewer-sheet'))
         .toBeAbsent()
@@ -618,20 +624,70 @@ describe('the viewer panel', () => {
     }),
   )
 
-  it.effect('a narrow panel is unified and its tree is a drawer', () =>
+  it.effect('a narrow panel is unified, has no layout switch, opens the first changed file and keeps its tree in a drawer', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
-        .mounted(CodeView, { _tag: 'Narrow', narrow: true })
+        .mounted(FrameNarrow, true)
         .expect(Locator.attr('data-code-viewer-panel'))
         .toHaveAttribute('data-layout', 'unified')
+        .expect(Locator.attr('data-code-viewer-panel'))
+        .toHaveAttribute('data-code-viewer-path', first)
+        .expect(Locator.attr('data-code-viewer-layout'))
+        .toBeAbsent()
         .expect(Locator.attr('data-code-viewer-tree'))
         .toBeAbsent()
+        .expectMount(codeArgs(first, { narrow: true }))
         .click(Locator.attr('data-code-viewer-tree-toggle'))
         .expect(Locator.attr('data-code-viewer-tree'))
         .toExist()
         .expect(Locator.attr('data-code-viewer-bar', 'definition'))
+        .toExist()
+    }),
+  )
+
+  it.effect('a narrow frame is measured before a file is drawn: loading, empty and error states are one pane, and an empty change set says it once', () =>
+    Effect.gen(function* () {
+      const loading = yield* opened()
+      loading
+        .mounted(FrameNarrow, true)
+        .expect(Locator.attr('data-code-viewer-panel'))
+        .toHaveAttribute('data-layout', 'unified')
+        .expect(Locator.attr('data-code-viewer-layout'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-tree'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-file-loading'))
+        .toExist()
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first, { narrow: true }))
+
+      const empty = yield* openedWith({ answer: { ...resolved, files: [] } })
+      empty
+        .mounted(FrameNarrow, true)
+        .expect(Locator.attr('data-code-viewer-panel'))
+        .toHaveAttribute('data-layout', 'unified')
+        .expect(Locator.attr('data-code-viewer-layout'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-tree'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-no-changed'))
+        .toHaveText('No changed file.')
+        .expect(Locator.text('No file to show.'))
+        .toBeAbsent()
+
+      const failed = yield* opened()
+      failed
+        .resolve(LoadFile, ViewerMessage.FileFailed({ path: first, message: 'Nope.' }))
+        .mounted(FrameNarrow, true)
+        .expect(Locator.attr('data-code-viewer-panel'))
+        .toHaveAttribute('data-layout', 'unified')
+        .expect(Locator.attr('data-code-viewer-layout'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-tree'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-file-error'))
         .toExist()
     }),
   )

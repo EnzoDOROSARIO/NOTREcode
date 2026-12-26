@@ -4,7 +4,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams, PluginUrl } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { CodeView, type CodeEvent, defaultHighlightMax, readHighlightMax } from '@notrecode/web-plugin/code-view'
+import { CodeView, type CodeEvent, defaultHighlightMax, isNarrowWidth, readHighlightMax } from '@notrecode/web-plugin/code-view'
 import { classes, inlineError } from '@notrecode/web-plugin/design'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -17,7 +17,7 @@ import { slotSource } from '@notrecode/web-plugin/page-sources'
 import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { CodeSource, SourceSide, vcsResolveSource, vcsSourceTrust } from '@notrecode/workspace/vcs-source-contracts'
-import { Effect, Match, Option, Schema, Stream } from 'effect'
+import { Effect, Match, Option, Queue, Schema, Stream } from 'effect'
 import { ViewerRequest, viewerWatch } from '../contracts.ts'
 import { filterFiles, parseFilter, withoutToken } from '../filter.ts'
 import { decodeSourceText, describeSource, encodeSource } from '../source-param.ts'
@@ -98,6 +98,27 @@ export const viewerUrl = PanelUrl.make({
   fields: { q: Schema.String, file: Schema.String, at: Schema.String },
   defaults: { q: '', file: '', at: '' },
 })
+
+/**
+ * The panel frame's narrow state, measured from the first paint whether or not a file is drawn yet: 0 px (a frame not
+ * laid out) reads wide, and one measurement serves loading, empty, error and populated states alike.
+ */
+export const FrameNarrow = Mount.makeStream('ViewerFrameNarrow', { args: {} }, (host: HTMLElement) =>
+  Stream.callback<boolean>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const measure = () => Queue.offerUnsafe(queue, isNarrowWidth(host.clientWidth))
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+        observer?.observe(host)
+        measure()
+        return observer
+      }),
+      observer => Effect.sync(() => observer?.disconnect()),
+    ),
+  ).pipe(Stream.changes),
+)
+
+const narrowMount = () => FrameNarrow({}).pipe(Mount.map(narrow => ViewerMessage.Narrowed({ narrow })))
 
 export const ViewerMessage = UiSchema.TaggedEnum({
   /** The panel's params named a source (and maybe a place in it). */
@@ -1533,7 +1554,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       const next = shown.evolve({ menu: null, ...asked.patch })
       return asked.command === undefined ? next : next.run(asked.command)
     },
-    Narrowed: ($, { narrow }) => $.evolve({ narrow }),
+    Narrowed: ($, { narrow }) => (narrow === $.model.narrow ? $ : $.evolve({ narrow })),
     PressedG: $ => $.evolve({ pendingG: true }),
     Asked: ($, { kind }) => {
       if (kind === 'review') return $.evolve({ sheet: emptySheet('review'), pendingG: false, menu: null })
@@ -1685,6 +1706,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
     if (model.refused !== '')
       return h.section
         .attrs(root)
+        .onMount(narrowMount())
         .class(styles.panel)
         .children(PanelParts.empty(h, { icon: iconMasks.code, title: 'Nothing to show yet', text: model.refused, marker: 'data-code-viewer-empty' }))
     if (model.error !== '') return failureView(h, model)
@@ -1693,6 +1715,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       return h.section
         .attrs(root)
         .attr('aria-busy', 'true')
+        .onMount(narrowMount())
         .class(styles.panel)
         .children(PanelParts.loading(h, { label: 'Reading the source', rows: 4, marker: 'data-code-viewer-loading' }))
     const parsed = parseFilter(model.filter)
@@ -1715,6 +1738,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
     })
     return h.section
       .attrs(root)
+      .onMount(narrowMount())
       .attr('data-code-viewer-panel', model.panel)
       .attr('data-code-view-frame', '')
       .attr('data-code-viewer-path', model.path)
@@ -1798,7 +1822,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
                 .class(styles.scrim)
                 .on('click', () => ViewerMessage.ToggledTree())
             : [],
-          !drawer || model.treeOpen
+          resolved.files.length > 0 && (!drawer || model.treeOpen)
             ? h.nav
                 .key('tree')
                 .attr('data-code-viewer-tree', '')
@@ -1865,10 +1889,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
                         .class(styles.invalid)
                         .children(parsed.invalid.map(bad => `${bad.raw}: ${bad.reason}.`).join(' ')),
                   rows.length === 0
-                    ? h.p
-                        .attr('data-code-viewer-no-match', '')
-                        .class(styles.note)
-                        .children(resolved.files.length === 0 ? 'No changed file.' : 'No file matches.')
+                    ? h.p.attr('data-code-viewer-no-match', '').class(styles.note).children('No file matches.')
                     : h.ul.class(styles.rows).children(
                         ...rows.map(row => {
                           const file = row.kind === 'file' ? fileOf(model, row.path) : undefined
@@ -1992,6 +2013,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
 /** The open file: its error, a note when there is nothing to read as text, or the code mount. */
 const fileBody = (h: Html.H<ViewerMessage>, model: Model) => {
   if (model.fileError !== '') return h.p.attr('role', 'alert').attr('data-code-viewer-file-error', '').class(inlineError).children(model.fileError)
+  if (model.resolved?.files.length === 0) return h.p.attr('data-code-viewer-no-changed', '').class(styles.note).children('No changed file.')
   if (model.path === '') return h.p.class(styles.note).children('No file to show.')
   if (model.file === null || model.fileLoading) return PanelParts.loading(h, { label: 'Reading the file', rows: 6, marker: 'data-code-viewer-file-loading' })
   if (model.file.binary) return h.p.attr('data-code-viewer-binary', '').class(styles.note).children('A binary file: nothing to read as text.')
@@ -2015,6 +2037,7 @@ const fileBody = (h: Html.H<ViewerMessage>, model: Model) => {
         marks: [],
         spot: { side: model.side, line: model.line, col: model.col },
         highlightMax: model.highlightMax,
+        narrow: model.narrow,
       }).pipe(Mount.map(codeMessage)),
     )
 }
@@ -2282,6 +2305,7 @@ const failureView = (h: Html.H<ViewerMessage>, model: Model) => {
   return h.section
     .attr('data-code-viewer', '')
     .attr('data-code-view-frame', '')
+    .onMount(narrowMount())
     .class(styles.panel)
     .children(
       h.div.class(styles.bar).children(
