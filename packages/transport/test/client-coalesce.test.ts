@@ -68,6 +68,8 @@ const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
     const feedStarted = yield* Queue.unbounded<string>()
     const feedEnded = yield* Queue.unbounded<string>()
     const release = yield* Deferred.make<void>()
+    /** The first read of `late` answers only then, with what it read before the test's write. */
+    const firstLate = yield* Deferred.make<void>()
     const bus = yield* PubSub.unbounded<number>()
     /** What `coalesce.log` holds: entry n is the number n. */
     const held = yield* Ref.make(0)
@@ -79,11 +81,14 @@ const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
         contribute(read).impl({
           name: 'impl',
           run: input =>
-            Ref.update(reads, count => count + 1).pipe(
-              Effect.andThen(Queue.offer(readStarted, input.key)),
-              Effect.andThen(Deferred.await(release)),
+            Ref.updateAndGet(reads, count => count + 1).pipe(
+              Effect.tap(() => Queue.offer(readStarted, input.key)),
+              Effect.tap(() => Deferred.await(release)),
               Effect.onInterrupt(() => Queue.offer(readCancelled, input.key)),
-              Effect.andThen(input.key === 'refused' ? Effect.fail(new Refused({ key: input.key })) : Effect.succeed(`value of ${input.key}`)),
+              Effect.flatMap(count => {
+                if (input.key === 'late' && count === 1) return Effect.as(Deferred.await(firstLate), 'value before the write')
+                return input.key === 'refused' ? Effect.fail(new Refused({ key: input.key })) : Effect.succeed(`value of ${input.key}`)
+              }),
             ),
         }),
         contribute(write).impl({
@@ -155,7 +160,7 @@ const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
     const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
     const client = yield* connect(server.wsUrl, { ...connectOptions, token: 'alice-token' })
 
-    return { client, kernel, plugin, reads, writes, feeds, readStarted, readCancelled, feedStarted, feedEnded, release, bus, held }
+    return { client, kernel, plugin, reads, writes, feeds, readStarted, readCancelled, feedStarted, feedEnded, release, firstLate, bus, held }
   })
 
 const start = startWith({})
@@ -377,6 +382,44 @@ describe('the client merges identical calls in flight', () => {
         yield* Deferred.succeed(t.release, undefined)
         assert.strictEqual(yield* Fiber.join(again), 'value of a')
         assert.strictEqual(yield* Ref.get(t.reads), 1, 'the read asked again joined the one still in flight')
+      }),
+    )
+
+    // A phone page draws its status bar twice at the start, beside a write (`accounts.refresh`): the AI accounts panel found nothing to draw.
+    it.effect('a read its only caller gave up after a write still leaves its answer for the next view, as one that may be old', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const view = yield* Effect.forkChild(t.client.invoke(read, { key: 'page' }))
+        yield* Queue.take(t.readStarted)
+        yield* t.client.invoke(write, { key: 'other' })
+        yield* Fiber.interrupt(view)
+        yield* Deferred.succeed(t.release, undefined)
+        const watch = t.client.watch
+        assert.isDefined(watch)
+        const answered = watch('coalesce.read', { key: 'page' }).pipe(
+          Stream.filter(answer => answer !== undefined),
+          Stream.runHead,
+        )
+        yield* Effect.raceFirst(answered, Queue.take(t.readCancelled))
+        assert.strictEqual(t.client.remembered?.('coalesce.read', { key: 'page' }), 'value of page')
+        assert.strictEqual(yield* Queue.size(t.readCancelled), 0, 'no Cancel reached the server')
+        yield* t.client.invoke(read, { key: 'page' }, { maxAge: 60_000 })
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'it was asked before the write, so the next view asks again')
+      }),
+    )
+
+    it.effect('an answer asked before a write never replaces the one asked after it, however late it comes', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const view = yield* Effect.forkChild(t.client.invoke(read, { key: 'late' }))
+        yield* Queue.take(t.readStarted)
+        yield* t.client.invoke(write, { key: 'late' })
+        yield* t.client.invoke(read, { key: 'late' })
+        assert.strictEqual(t.client.remembered?.('coalesce.read', { key: 'late' }), 'value of late')
+        yield* Deferred.succeed(t.firstLate, undefined)
+        assert.strictEqual(yield* Fiber.join(view), 'value before the write')
+        assert.strictEqual(t.client.remembered?.('coalesce.read', { key: 'late' }), 'value of late')
       }),
     )
 

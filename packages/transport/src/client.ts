@@ -537,7 +537,11 @@ export const connect = Effect.fn('client connect')(function* (
   // Map order is insertion order: re-inserting a key on each answer makes the first one the least recently answered.
   // `at` is when the answer arrived, or -Infinity once a write that can change it ran: still drawn, never reused.
   // `generation` is the kernel generation a catalog's answer was asked in (`ConnectOptions.catalogs`).
-  const answers = new Map<string, { readonly input: Schema.Json; readonly value: Schema.Json; at: number; readonly generation: GenerationInfo | undefined }>()
+  // `sent` is `writes` when its read was sent.
+  const answers = new Map<
+    string,
+    { readonly input: Schema.Json; readonly value: Schema.Json; at: number; readonly generation: GenerationInfo | undefined; readonly sent: number }
+  >()
   const observe = options.probe?.attach({ queries, feeds, subscriptions, answers, generation })
   const status = yield* SubscriptionRef.make<ConnectionStatus>('reconnecting')
   const nextAttempt = yield* SubscriptionRef.make<NextAttempt | undefined>(undefined)
@@ -1045,8 +1049,10 @@ export const connect = Effect.fn('client connect')(function* (
     /** `writes` when the read was sent. */
     readonly sent: number
   }) => {
+    // Asked before a write and answered after a read asked since: what is held is newer.
+    if ((answers.get(options.key)?.sent ?? 0) > options.sent) return
     answers.delete(options.key)
-    answers.set(options.key, { input: options.input, value: options.value, at: options.at, generation: options.generation })
+    answers.set(options.key, { input: options.input, value: options.value, at: options.at, generation: options.generation, sent: options.sent })
     // The least recently answered goes first: past the cap, the oldest is the first key (never undefined, the map is full).
     if (answers.size > rememberedAnswers) answers.delete(answers.keys().next().value ?? '')
     // A read sent before the write settled may not hold what it wrote: the guess waits for one sent after it.
@@ -1208,7 +1214,9 @@ export const connect = Effect.fn('client connect')(function* (
               shared.listeners.delete(listener)
               Queue.shutdownUnsafe(listener)
               if (shared.listeners.size > 0 || shared.fiber === undefined) return Effect.void
-              if (shared.linger === undefined || requests.get(key) !== shared) return stop
+              // A read a write unlisted lingers too: nobody joins it any more, but its answer is what the next view draws
+              // while it reads again.
+              if (shared.linger === undefined || shared.fiber.pollUnsafe() !== undefined) return stop
               const parked: Array<unknown> = []
               shared.parked = parked
               return Effect.sleep(shared.linger).pipe(
