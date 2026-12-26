@@ -446,21 +446,26 @@ export const processReaders: ReadonlyArray<string> = [
 ]
 
 /**
- * The host adapters: `@notrecode/host` carries what Effect has no service for, and [AGENTS.md](../../AGENTS.md) names
- * each one so the allowlist above cannot grow undocumented.
+ * The host adapters: `@notrecode/host` carries what Effect has no service for, and these files are its whole surface.
+ * Each is named here with what it gives, so the lists above cannot grow undocumented; Effect rule 5 of
+ * [AGENTS.md](../../AGENTS.md) sends its reader here.
  */
 export const hostAdapters: ReadonlyArray<string> = [
-  // `enableCompileCache`: the runtime's own V8 compile cache, and the build directories it prunes.
+  // `enableCompileCache`: the runtime's own V8 compile cache, and the listing and pruning of earlier builds' cache
+  // directories, which no Effect service reaches before the first chunk of a CLI start.
   'packages/host/src/compile-cache.ts',
-  // `FileStamp`: a file's change stamp (ctime and mtime in nanoseconds), which Effect's file info lacks.
+  // `FileStamp`: a file's change stamp (ctime and mtime in nanoseconds), which Effect's file info lacks. A
+  // browser or worker provides `FileStamps.layerNone`.
   'packages/host/src/file-stamp.ts',
   // `capHeapGrowth`: V8's heap flags of a running process.
   'packages/host/src/heap-growth.ts',
-  // `Host.networkAddresses`, `Host.totalMemory`, `Host.freeMemory`, `Host.cpuTimes` and `Host.loadAverage`: the machine's interfaces, memory and CPU counters.
+  // `Host.networkAddresses`, `Host.totalMemory`, `Host.freeMemory`, `Host.cpuTimes`, `Host.loadAverage` and
+  // `Host.niceness`: the machine's interfaces, memory and CPU counters, and a process's priority.
   'packages/host/src/node.ts',
   // `titleProcess`: a process's own name, written to `/proc/self/comm` on Linux.
   'packages/host/src/process-name.ts',
-  // `pinModules`: the module load hook that keeps a process on the revision it started from.
+  // `pinModules`: the module load hook that keeps a process on the revision it started from. Node asks it synchronously,
+  // before any Effect runtime loads.
   'packages/host/src/source-revision.ts',
 ]
 
