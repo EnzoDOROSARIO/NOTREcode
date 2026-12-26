@@ -32,6 +32,7 @@
     "./ui/update-chip": "./src/ui/update-chip.ts",
     "./ui/join-team": "./src/ui/join-team.ts",
     "./ui/share-entry": "./src/ui/share-entry.ts",
+    "./ui/leave-zen": "./src/ui/leave-zen.ts",
     "./ui/sharing-settings": "./src/ui/sharing-settings.ts",
     "./ui/whats-new": "./src/ui/whats-new.ts",
     "./market-match": "./src/market-match.ts"

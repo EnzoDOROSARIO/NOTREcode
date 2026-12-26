@@ -4,6 +4,7 @@ import { AgentLoopSettings } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { builtin } from '@notrecode/runtime'
 import { Effect, FileSystem, Path } from 'effect'
 import {
@@ -519,6 +520,33 @@ describe('presets exposure, active and leave', () => {
             assert.deepStrictEqual(pathOf('presets.list'), ['presets', 'catalog'])
             assert.deepStrictEqual(pathOf('presets.leave'), ['presets', 'leave'])
             assert.deepStrictEqual(pathOf('presets.active'), ['presets', 'active'])
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // One runtime boot.
+    15_000,
+  )
+})
+
+describe('leave zen mode contribution', () => {
+  it.live(
+    'the plugin contributes the leave control to threads.list-toolbar and the two palette commands',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const entries = yield* kernel.invoke(uiContributions, {})
+            const item = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'plugin-manager.leave-zen')
+            assert.isDefined(item, 'the leave control is a contributed slot item')
+            assert.strictEqual(item?._tag === 'SlotItem' ? item.slot : '', 'threads.list-toolbar')
+            for (const id of ['page.pluginmanager.zen', 'page.pluginmanager.leavezen']) {
+              const command = entries.find(entry => entry._tag === 'PageCommand' && entry.id === id)
+              assert.isDefined(command, `${id} is a page command`)
+            }
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),

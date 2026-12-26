@@ -260,6 +260,59 @@ export const joinTeamCommand = {
 } satisfies UiContribution
 
 /**
+ * Leave zen mode in the Threads list toolbar (`threads.list-toolbar`): drawn only while `presets.active` names `zen`,
+ * previews what going back restores in the page dialog, and writes only on its confirm. A phone's compact landing draws
+ * the same slot, so the way out is in the toolbar on both widths.
+ */
+export const leaveZenItem = {
+  _tag: 'SlotItem',
+  plugin: 'plugin-manager',
+  slot: 'threads.list-toolbar',
+  id: 'plugin-manager.leave-zen',
+  title: 'Leave zen mode',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/leave-zen' },
+} satisfies UiContribution
+
+/**
+ * Zen mode from the palette: applies the `zen` preset through `presets.apply` (the same operation `notre presets
+ * apply zen` runs); leaving it from the palette is the row below.
+ */
+export const zenModeCommand = {
+  _tag: 'PageCommand',
+  plugin: 'plugin-manager',
+  id: 'page.pluginmanager.zen',
+  title: 'Zen mode',
+  description:
+    'Apply the zen preset: the phone bar of Threads, New, Projects and Search, Search as a full screen, and the quieter defaults it sets. Run only when the user asked.',
+  input: PageCommands.input(Schema.Struct({})),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'presets.apply', input: { name: 'zen', confirm: true } },
+  palette: [{ label: 'Zen mode', icon: 'moon', keywords: 'zen preset simple minimal quiet focus bar phone search', input: {} }],
+} satisfies UiContribution
+
+/**
+ * Leave zen mode from the palette: the same `presets.leave` the toolbar control runs. Its row is read from
+ * `presets.active`, so it is listed only while zen is on; picking the row is the confirmation, as for turning zen on.
+ */
+export const leaveZenCommand = {
+  _tag: 'PageCommand',
+  plugin: 'plugin-manager',
+  id: 'page.pluginmanager.leavezen',
+  title: 'Leave zen mode',
+  description: 'Leave the zen preset: put back the values it set and switch off the plugins it turned on from off. Run only when the user asked.',
+  input: PageCommands.input(Schema.Struct({})),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'presets.leave', input: { name: 'zen', confirm: true } },
+  rows: {
+    operation: 'presets.active',
+    input: { name: 'zen' },
+    keywords: 'leave zen mode exit restore preset stop',
+    label: ['Leave zen mode'],
+    runWith: {},
+  },
+} satisfies UiContribution
+
+/**
  * Solo or shared (plans/work/solo-and-team.md M5): one line under `notre status` › Installation, the same sentence
  * Settings › People & sharing shows. Hidden on a bar: it changes once in an installation's life.
  */

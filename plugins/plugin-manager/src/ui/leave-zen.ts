@@ -1,0 +1,210 @@
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
+import { Effect, Layer, Schema } from 'effect'
+import { PresetLeaveResult, RevertedItem, presetsActive, presetsLeave } from '../contracts.ts'
+
+/**
+ * The Leave zen mode control (`threads.list-toolbar`): drawn only while `presets.active` names `zen`, so today's toolbar
+ * is unchanged without it. A press previews what leaving puts back (`presets.leave` without `confirm`, writing nothing),
+ * asks in the page dialog with every item that goes back, and only the dialog's confirm calls `presets.leave` with
+ * `confirm: true`. A failure says why and the next step in the dialog.
+ */
+
+const zen = 'zen'
+
+export const LeaveZenMessage = UiSchema.TaggedEnum({
+  /** `presets.active` answered; `false` hides the control completely. */
+  Loaded: { active: Schema.Boolean },
+  Clicked: {},
+  Previewed: { result: PresetLeaveResult },
+  /** The person said yes in the page dialog. */
+  LeaveConfirmed: {},
+  /** The person said no: nothing runs. */
+  Declined: {},
+  Left: { result: PresetLeaveResult },
+  Failed: { message: Schema.String },
+  Acknowledged: {},
+})
+
+/** `presets.active`: whether `zen` is on. A refused read hides the control rather than offering an action that fails. */
+export const readActive = KernelClient.use(client => client.invoke(presetsActive, { name: zen })).pipe(
+  Effect.match({
+    onSuccess: active => LeaveZenMessage.Loaded({ active: active.includes(zen) }),
+    onFailure: () => LeaveZenMessage.Loaded({ active: false }),
+  }),
+)
+
+/** Applying or leaving a preset reloads the plugins, wherever it was done: the control reads again on each reload. */
+export const liveActive = LiveRead.follow({
+  changes: changeEvents({ reloads: true }),
+  read: readActive,
+  failed: () => LeaveZenMessage.Loaded({ active: false }),
+})
+
+/** `presets.leave` without `confirm`: what going back would do, and writes nothing. */
+export class PreviewLeave extends Command.Service<PreviewLeave>()('leave-zen/PreviewLeave', { args: {}, success: LeaveZenMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(presetsLeave, { name: zen }).pipe(
+          Effect.match({
+            onSuccess: result => LeaveZenMessage.Previewed({ result }),
+            onFailure: error => LeaveZenMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** One item that goes back, in the words the dialog lists it with. */
+const itemLine = (item: RevertedItem): string => `• ${item.outcome} ${item.kind} ${item.id}${item.reason === null ? '' : ` — ${item.reason}`}`
+
+/** The page-dialog question a person answers before leaving: its yes is the only path to `presets.leave { confirm: true }`. */
+export class AskLeave extends Command.Service<AskLeave>()('leave-zen/AskLeave', {
+  args: { items: Schema.Array(RevertedItem) },
+  success: LeaveZenMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+
+      return ({ items }: { readonly items: ReadonlyArray<RevertedItem> }) =>
+        askPerson<typeof LeaveZenMessage.Type>(dialogs, {
+          plugin: 'plugin-manager',
+          title: 'Leave zen mode?',
+          body: `These go back:\n${items.map(itemLine).join('\n')}`,
+          confirmLabel: 'Leave',
+          tone: 'primary',
+          yes: LeaveZenMessage.LeaveConfirmed(),
+          no: LeaveZenMessage.Declined(),
+          busy: message => LeaveZenMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
+/** `presets.leave` with `confirm: true`: puts back what zen set and switches off what it turned on from off. */
+export class LeaveZen extends Command.Service<LeaveZen>()('leave-zen/LeaveZen', { args: {}, success: LeaveZenMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(presetsLeave, { name: zen, confirm: true }).pipe(
+          Effect.match({
+            onSuccess: result => LeaveZenMessage.Left({ result }),
+            onFailure: error => LeaveZenMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** A failed leave's own dialog: what went wrong and the one next step, in the page's words. */
+export class ExplainFailure extends Command.Service<ExplainFailure>()('leave-zen/ExplainFailure', {
+  args: { message: Schema.String },
+  success: LeaveZenMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+
+      return ({ message }: { readonly message: string }) =>
+        dialogs.confirm({ plugin: 'plugin-manager', title: 'Leave zen mode failed', body: message, confirmLabel: 'Close', tone: 'primary' }).pipe(
+          Effect.as(LeaveZenMessage.Acknowledged()),
+          Effect.catchTag('DialogBusy', () => Effect.succeed(LeaveZenMessage.Acknowledged())),
+        )
+    }),
+  )
+}
+
+const styles = {
+  root: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
+  leave: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxSizing: 'border-box',
+    minHeight: '32px',
+    paddingInline: 1,
+    gap: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    fontFamily: 'sans',
+    fontWeight: 'medium',
+    fontSize: 'sm',
+    lineHeight: 'none',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    _disabled: { opacity: 0.5, cursor: 'not-allowed' },
+    phone: { minHeight: '44px' },
+    touch: { minHeight: '44px' },
+  }),
+  error: css.class({ fontSize: 'xs', color: 'danger-ink', overflowWrap: 'anywhere' }),
+}
+
+const Model = Schema.Struct({
+  active: Schema.Boolean,
+  busy: Schema.Boolean,
+  /** The last failure's words, kept beside the button too when the failure dialog cannot show. */
+  error: Schema.String,
+})
+type Model = typeof Model.Type
+
+export const leaveZenComponent = Html.component({ name: 'LeaveZen', model: Model, message: LeaveZenMessage, events: IslandEvents }).make({
+  init: $ => $.set({ active: false, busy: false, error: '' }),
+  subscriptions: () => [Subscription.make('active', liveActive)],
+  update: {
+    Loaded: ($, { active }) => $.evolve({ active, busy: false, error: active ? $.model.error : '' }),
+    Clicked: $ => ($.model.busy ? $ : $.evolve({ busy: true, error: '' }).run(PreviewLeave.make())),
+    Previewed: ($, { result }) => $.evolve({ busy: false }).run(AskLeave.make({ items: result.items })),
+    Declined: $ => $.evolve({ busy: false }),
+    LeaveConfirmed: $ => ($.model.busy ? $ : $.evolve({ busy: true, error: '' }).run(LeaveZen.make())),
+    Left: $ => $.evolve({ active: false, busy: false, error: '' }),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }).run(ExplainFailure.make({ message })),
+    Acknowledged: $ => $,
+  },
+  view: (h, model) =>
+    !model.active
+      ? h.span.attr('data-leave-zen', 'none').attr('hidden', '')
+      : h.span
+          .class(styles.root)
+          .attr('data-leave-zen', '')
+          .children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: LeaveZenMessage.Clicked() })
+              .attr('id', 'leave-zen')
+              .attr('data-action', 'leave-zen')
+              .class(styles.leave)
+              .children('Leave zen mode'),
+            model.error === '' ? [] : h.span.attr('role', 'alert').class(styles.error).children(model.error),
+          ),
+})
+
+export default {
+  component: leaveZenComponent.pipe(
+    Component.provide([
+      PreviewLeave.layer,
+      LeaveZen.layer,
+      AskLeave.layer.pipe(Layer.provide(PageDialog.layer)),
+      ExplainFailure.layer.pipe(Layer.provide(PageDialog.layer)),
+    ]),
+  ),
+  events: IslandEvents,
+} satisfies IslandModule

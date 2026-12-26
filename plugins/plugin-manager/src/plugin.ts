@@ -121,6 +121,8 @@ import {
   joinTeamPanel,
   firstRunCard,
   firstVisit,
+  leaveZenCommand,
+  leaveZenItem,
   packsPanel,
   pluginPanel,
   pluginRowKind,
@@ -134,6 +136,7 @@ import {
   sharingStatusItem,
   updatePanel,
   whatsNewPanel,
+  zenModeCommand,
 } from './ui-metadata.ts'
 import { makeWhatsNew } from './whats-new.ts'
 
@@ -1139,6 +1142,9 @@ export const makePluginManagerPlugin = (options: {
           updateChip,
           shareEntry,
           shareThreadCommand,
+          leaveZenItem,
+          zenModeCommand,
+          leaveZenCommand,
           joinTeamPanel,
           joinTeamCommand,
           sharingStatusItem,
