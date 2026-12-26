@@ -268,6 +268,7 @@ describe('server profile over loopback', () => {
               'projects.cloneProgress',
               'runs.compactDatabase',
               'runs.reclaimSpace',
+              'runs.storeLists',
               'secrets.backends',
               'secrets.list',
               'secrets.remove',
