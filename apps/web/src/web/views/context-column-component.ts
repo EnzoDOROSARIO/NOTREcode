@@ -1047,15 +1047,6 @@ const styles = {
     overflow: 'hidden',
     '& [data-part="column-line"]': { left: 0 },
   }),
-  badge: css.class({
-    minWidth: '16px',
-    paddingInline: 0.5,
-    borderRadius: 'sm',
-    backgroundColor: 'warning',
-    color: 'bg',
-    fontSize: 'xs',
-    textAlign: 'center',
-  }),
   // A phone hides the strip while it only says Where (machine, folder, Open in editor): the folder is in the composer's ⋯,
   // and an editor would open on the server's screen. Another card (a plan, a question) still shows it.
   stripRow: css.class({ phoneLayout: { '&:has(> [data-tip="Where"])': { display: 'none' } } }),
@@ -2130,8 +2121,9 @@ const arrangeView = (h: H, model: ContextColumnModel, arranging: CardArrangement
 
 /**
  * One card's icon in the folded strip (VS Code's activity bar, Linear's collapsed rail): the card's own icon, a dot when it
- * needs you or failed, its title and summary as its name. Resting on it floats the card itself beside the strip, over the
- * conversation and never moving it; pressing pins the column open on that card.
+ * needs you or failed (VS Code badges the view it belongs to, never a total above them), its title and summary as its
+ * name. Resting on it floats the card itself beside the strip, over the conversation and never moving it; pressing pins
+ * the column open on that card.
  */
 const stripIconView = (
   h: H,
@@ -2142,7 +2134,9 @@ const stripIconView = (
   const icon = iconOf(card.icon) ?? iconMasks.dots
   const failed = card.rows.some(row => markTone(row.state) === 'failed')
   const flag = card.needs !== null ? 'needs' : failed ? 'failed' : undefined
-  const name = [card.title, card.needs ?? card.summary ?? ''].filter(each => each !== '').join(': ')
+  // The dot is colour alone, so the name says what it means.
+  const title = flag === 'needs' ? `${card.title}, needs you` : flag === 'failed' ? `${card.title}, failed` : card.title
+  const name = [title, card.needs ?? card.summary ?? ''].filter(each => each !== '').join(': ')
   const peeking = model.peek.open === card.id
   return h.div
     .key(`strip:${card.id}`)
@@ -2201,7 +2195,6 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
   const id = `context-${props.panel}`
   const widest = model.widest ?? Math.max(props.width, ContextColumnBounds.initial)
   const cards = ordered(model, props)
-  const needing = cards.filter(card => card.needs !== null).length
   if (props.open === false)
     return h.aside
       .attr('data-part', 'context-column')
@@ -2213,12 +2206,11 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
           .attr('type', 'button')
           .class(styles.iconButton)
           .attr('data-part', 'context-open')
-          .attr('aria-label', needing === 0 ? 'Show the context column' : `Show the context column (${String(needing)} need you)`)
+          .attr('aria-label', 'Show the context column')
           .attr('data-tip', 'Show the context column')
           .attr('data-tip-side', 'left')
           .on('click', ContextColumnMessage.PressedToggle({ open: true }))
           .children(h.span.class(classes(styles.icon, iconMasks.sidebar)).attr('aria-hidden', 'true')),
-        needing !== 0 && h.span.class(styles.badge).attr('data-part', 'context-badge').children(String(needing)),
         model.loaded && cards.length > 0 && h.span.class(styles.stripRule).attr('aria-hidden', 'true'),
         ...(model.loaded ? cards.map(card => stripIconView(h, model, card, { threadId: props.threadId, id, phone: props.phone })) : []),
       )

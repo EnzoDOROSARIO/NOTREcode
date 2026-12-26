@@ -543,7 +543,10 @@ describe('the context column', () => {
       folded.expect(Locator.attr('data-part', 'context-card-summary')).toHaveText('host-open.where summary')
       folded.expect(Locator.attr('data-part', 'context-card-body')).toBeAbsent()
       const closed = yield* loaded([changes, where], { open: false })
-      closed.expect(Locator.attr('data-part', 'context-badge')).toHaveText('1')
+      // The dot on the card's own icon says who needs you, and its name says it in words: no total above the icons.
+      closed.expect(Locator.attr('data-part', 'context-badge')).toBeAbsent()
+      closed.expect(Locator.attr('data-card', 'workspace.changes')).toHaveAttribute('data-flag', 'needs')
+      closed.expect(Locator.attr('data-card', 'workspace.changes')).toHaveAttribute('aria-label', /^\S.*, needs you: /u)
       closed.click(Locator.attr('data-part', 'context-open')).emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
     }),
   )
