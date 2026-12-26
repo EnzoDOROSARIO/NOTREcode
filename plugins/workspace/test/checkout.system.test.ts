@@ -49,6 +49,50 @@ esac
     }).pipe(Effect.provide(services)),
   )
 
+  it.live('on a Mac the files the project already holds are there before jj writes, and jj writes the others', () =>
+    Effect.gen(function* () {
+      const { root, jj } = yield* initRepo
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const folder = yield* fs.makeTempDirectoryScoped()
+      const wrapper = path.join(folder, 'look-before-reset')
+      const seen = path.join(folder, 'seen')
+      const directory = `${root}-threads/thread-cloned`
+      yield* fs.makeDirectory(path.join(root, 'deep/er'), { recursive: true })
+      yield* fs.writeFileString(path.join(root, 'deep/er/run.sh'), '#!/bin/sh\n')
+      yield* fs.chmod(path.join(root, 'deep/er/run.sh'), 0o755)
+      yield* fs.writeFileString(path.join(root, 'edited.txt'), 'committed\n')
+      yield* fs.symlink('README.md', path.join(root, 'link'))
+      yield* jj.text(['commit', '-m', 'more files'], { cwd: root })
+      yield* jj.text(['bookmark', 'set', 'main', '-r', '@-'], { cwd: root })
+      yield* fs.writeFileString(path.join(root, 'edited.txt'), 'unsaved!!\n')
+      yield* fs.writeFileString(
+        wrapper,
+        `#!/bin/sh
+case " $* " in
+  *" sparse reset "*) (cd "${directory}" && find . -path ./.jj -prune -o -path ./.git -prune -o ! -type d -print | LC_ALL=C sort > "${seen}"; uname -s >> "${seen}") ;;
+esac
+exec "${yield* executable('jj')}" "$@"
+`,
+      )
+      yield* fs.chmod(wrapper, 0o755)
+      const kernel = yield* workspaceKernel({ command: wrapper })
+      const created = yield* kernel.invoke(workspacesCreate, { thread: 'cloned', project: root })
+
+      const before = (yield* fs.readFileString(seen)).trim().split('\n')
+      // Only APFS clones: elsewhere jj writes every file itself.
+      assert.deepStrictEqual(before.slice(0, -1), before.at(-1) === 'Darwin' ? ['./README.md', './deep/er/run.sh'] : [])
+      const at = { cwd: created.path }
+      assert.strictEqual(yield* jj.text(['diff', '--summary', '--from', 'main', '--to', '@'], at), '', 'the new workspace holds no change')
+      assert.strictEqual(yield* fs.readFileString(path.join(created.path, 'edited.txt')), 'committed\n', 'never the unsaved copy')
+      assert.strictEqual(yield* fs.readLink(path.join(created.path, 'link')), 'README.md')
+      assert.strictEqual((yield* fs.stat(path.join(created.path, 'deep/er/run.sh'))).mode & 0o100, 0o100)
+      yield* fs.writeFileString(path.join(created.path, 'README.md'), 'edit\n')
+      assert.include(yield* jj.text(['diff', '--summary'], at), 'README.md', 'jj sees an edit to a file it found')
+      assert.strictEqual(yield* fs.readFileString(path.join(root, 'README.md')), 'base\n', 'and the project keeps its own')
+    }).pipe(Effect.provide(services)),
+  )
+
   it.live('workspaces added at once to one repository are registered one after the other, from any of its folders', () =>
     Effect.gen(function* () {
       const { root, jj } = yield* initRepo

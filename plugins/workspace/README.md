@@ -343,9 +343,9 @@ embedding, this plugin's own tests) has no trust model and applies the recipe as
 - Workspaces created at once in one repository are registered one after the other; their files are written side by side. Two
   `jj workspace add` at once can fail in a repository without a `packed-refs` file (gitoxide#3406), and the failed one cannot
   simply be run again.
-- On macOS, full JJ workspaces can share tracked files with the project through APFS. JJ checks out the tree, then a
-  Python 3 helper swaps each file for a clone of the project's copy when the clone matches the selected revision,
-  keeping JJ's recorded size and mtime. Changed files and symlinks keep JJ's copy. Sparse workspaces keep their
+- On macOS, full JJ workspaces share tracked files with the project through APFS. Before JJ writes the tree, a Python 3
+  helper puts a clone of the project's copy at each path where it matches the selected revision; JJ keeps those files,
+  writes the rest (changed files, symlinks), and reads the clones once at its next snapshot. Sparse workspaces keep their
   original patterns. Set `NOTRECODE_WORKSPACE_CLONES=false` for ordinary JJ copies.
 - `git`: `{ command, environment, timeoutMs }` for the git side (default `git` on `PATH`, with the plugin's
   `environment` plus these entries). Set `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL` on a machine without a git identity.
