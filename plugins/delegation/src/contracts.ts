@@ -151,9 +151,13 @@ export const delegationLineage = defineOperation({
   id: 'delegation.lineage',
   kind: 'query',
   description:
-    'Internal to presence: the coordinator turn (`parentRunId`) that delegated each of these runs, for the runs a delegation started within a turn. Not exposed. Read-only.',
+    'Internal: the coordinator turn (`parentRunId`) that delegated each of these runs, for the runs a delegation started within a turn, and the thread each delegated run was given (`children`), also before it starts. Not exposed. Read-only.',
   input: Schema.Struct({ runIds: Schema.Array(Schema.String).check(Schema.isMaxLength(100)) }),
-  output: Schema.Struct({ lineage: Schema.Array(Schema.Struct({ runId: Schema.String, parentRunId: Schema.String })) }),
+  output: Schema.Struct({
+    lineage: Schema.Array(Schema.Struct({ runId: Schema.String, parentRunId: Schema.String })),
+    /** The thread each of these runs was given, also before the run starts. */
+    children: Schema.Array(Schema.Struct({ runId: Schema.String, threadId: Schema.String })),
+  }),
   error: DelegationError,
 })
 

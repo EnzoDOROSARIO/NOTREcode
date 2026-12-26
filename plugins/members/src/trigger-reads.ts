@@ -19,8 +19,8 @@ export interface ThreadReadsOptions {
 
 /** Keeps the fields a check does not read, so a filtered answer is the answer it was given. */
 const rest = [Schema.Record(Schema.String, Schema.Unknown)] as const
-const TriggerRow = Schema.StructWithRest(Schema.Struct({ source: Schema.Json, action: Schema.Json }), rest)
-type TriggerRow = typeof TriggerRow.Type
+export const TriggerRow = Schema.StructWithRest(Schema.Struct({ source: Schema.Json, action: Schema.Json }), rest)
+export type TriggerRow = typeof TriggerRow.Type
 const FireRow = Schema.StructWithRest(Schema.Struct({ triggerId: Schema.String, event: Schema.Json, result: Schema.Json }), rest)
 type FireRow = typeof FireRow.Type
 const Named = Schema.Struct({ id: Schema.String })
@@ -41,7 +41,7 @@ const template = /\{\{.*\}\}/u
 
 const isList = (value: Schema.Json): value is ReadonlyArray<Schema.Json> => Array.isArray(value)
 
-interface Name {
+export interface Name {
   readonly kind: 'thread' | 'run'
   readonly id: string
 }
@@ -62,6 +62,13 @@ const namesIn = (value: Schema.Json, field?: Name['kind']): ReadonlyArray<Name> 
   if (isList(value)) return value.flatMap(each => namesIn(each, field))
 
   return Object.entries(value).flatMap(([name, each]) => namesIn(each, kindOfField(name)))
+}
+
+/** What a trigger says of itself, for the other checks on it. */
+export class TriggerNames {
+  static readonly namedIn = (value: Schema.Json) => namesIn(value)
+  /** Whether the name is filled in only when the trigger fires. */
+  static readonly isTemplate = ({ id }: Name) => template.test(id)
 }
 
 /** Filters an answer for whoever a check applies to; one that cannot be read back ends the call rather than leave whole. */

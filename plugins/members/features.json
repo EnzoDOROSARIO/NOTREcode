@@ -244,6 +244,36 @@
           "kind": "unit",
           "file": "plugins/members/test/thread-words.test.ts",
           "test": "what is kept of a deleted thread is the owner’s to read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-writes.test.ts",
+          "test": "whoever cannot read the thread changes nothing of it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-writes.test.ts",
+          "test": "a trigger needs the right to steer where it acts, and to read what it watches"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-writes.test.ts",
+          "test": "an ask is changed by who may steer every thread it is linked to"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-writes.test.ts",
+          "test": "its creator, the owner and a server job that acts for nobody are not held back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-writes.test.ts",
+          "test": "an agent plans and wakes itself in its own thread when its person may"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/members/test/thread-landing.system.test.ts",
+          "test": "lands the work of two people, each entry admitted for its own person and landed by the queue itself"
         }
       ]
     },

@@ -199,10 +199,13 @@ describe('pr-steward', () => {
             const trigger = yield* kernel.invoke(triggersGet, { id: 'pr-steward-acme-app-12' })
             assert.deepStrictEqual(
               [trigger.source.type, trigger.action],
-              ['github.pr', { _tag: 'Invoke', operation: 'prSteward.check', input: { id: 'acme/app#12' } }],
+              ['github.pr', { _tag: 'Invoke', operation: 'prSteward.check', input: { id: 'acme/app#12', threadId: thread.id } }],
             )
             const [ciReply] = yield* replies(1)
             assert.include(ciReply === undefined ? '' : textOf(ciReply), 'Failing checks on aaaaaaa: lint')
+
+            const elsewhere = yield* Effect.flip(kernel.invoke(prStewardCheck, { id: 'acme/app#12', threadId: 'another-thread' }))
+            assert.strictEqual(elsewhere._tag, 'StewardNotFound', 'a call that names a thread the steward does not wake checks nothing')
 
             // A review lands and the base moved: the trigger's action (fired here as its source would) checks again.
             yield* setPr({

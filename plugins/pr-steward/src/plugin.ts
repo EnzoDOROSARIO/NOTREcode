@@ -177,7 +177,7 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
                 // `gh` is the executable the trigger shell out to: it is set only when a steward or the plugin names one.
                 config: gh === undefined ? github : { ...github, gh },
               },
-              action: { _tag: 'Invoke' as const, operation: prStewardCheck.id, input: { id } },
+              action: { _tag: 'Invoke' as const, operation: prStewardCheck.id, input: { id, threadId: config.threadId } },
             },
             ...(config.webhookSecret === undefined
               ? []
@@ -186,7 +186,7 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
                     id: `${base}-webhook`,
                     name: `pr-steward ${id} webhook`,
                     source: { type: 'webhook', config: { preset: 'github', secret: config.webhookSecret, events: webhookEvents } },
-                    action: { _tag: 'Invoke' as const, operation: prStewardCheck.id, input: { id } },
+                    action: { _tag: 'Invoke' as const, operation: prStewardCheck.id, input: { id, threadId: config.threadId } },
                   },
                 ]),
           ]
@@ -262,7 +262,17 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
               return { ...primary, also: summaries }
             }),
         }),
-        contribute(prStewardCheck).impl({ name: 'steward', run: input => check(input.id) }),
+        contribute(prStewardCheck).impl({
+          name: 'steward',
+          run: ({ id, threadId }) =>
+            Effect.gen(function* () {
+              const { config } = yield* load(id)
+              if (threadId !== undefined && threadId !== config.threadId)
+                return yield* new StewardNotFound({ id, message: `no PR steward ${id} wakes thread ${threadId}; read it with prSteward.status` })
+
+              return yield* check(id)
+            }),
+        }),
         contribute(prStewardStatus).impl({ name: 'steward', run: input => reload(input.id) }),
         contribute(prStewardList).impl({ name: 'steward', run: () => Effect.flatMap(store.list, rows => Effect.forEach(rows, statusOf)) }),
         contribute(prStewardStop).impl({ name: 'steward', run: input => stop(input.id) }),

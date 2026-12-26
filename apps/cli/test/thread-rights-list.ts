@@ -1,0 +1,81 @@
+/** Operations that name a thread, or something that belongs to one, and need no right in the members plugin, by why. */
+export const exceptions = {
+  'a person’s, or the owner’s of this computer, whatever thread it names': ['chrome.answer', 'chrome.goOn', 'fs.open', 'runs.decideMany', 'web.serverStart'],
+  'the caller’s own inbox and marks': ['inbox.list', 'inbox.markAllRead', 'inbox.watch', 'threads.mark', 'threads.see', 'threads.seen', 'threads.seenMany'],
+  'checks by itself who may': [
+    'drop.keys.get',
+    'drop.send',
+    'drop.targets',
+    'invites.askLink',
+    'invites.audit',
+    'invites.create',
+    'invites.list',
+    'invites.pending',
+    'multiplayer.exposure',
+    'multiplayer.revoke',
+    'multiplayer.revokeAll',
+    'multiplayer.summary',
+    'presence.changed',
+    'presence.leave',
+    'presence.list',
+    'presence.typing',
+    'presence.watch',
+    'presence.whereabouts',
+    'questions.answer',
+    'questions.answerMany',
+    'questions.answerSubagent',
+    'questions.batch',
+    'questions.board',
+    'questions.get',
+    'questions.list',
+    'questions.mark',
+    'questions.pending',
+    'questions.proposeAnswer',
+    'questions.replacePicture',
+    'questions.sendReview',
+    'questions.watch',
+    'questions.withdraw',
+    'reviews.submit',
+    'secrets.grants.propose',
+    'secrets.run',
+    'shares.audit',
+    'team.comment',
+    'team.comments',
+    'team.visibility',
+    'threads.decide',
+    'threads.keepPrivate',
+    'threads.request',
+    'threads.requests',
+    'vcs.source.trust',
+  ],
+  'called from inside, by an operation that has passed its own right': [
+    'accounts.rank',
+    'accounts.select',
+    'agent.external.account',
+    'agent.external.accountFailed',
+    'agent.external.planCheck',
+    'agent.external.rateLimits',
+    'agent.external.room',
+    'agent.external.session.carry',
+    'fleet.readHost',
+  ],
+} satisfies Readonly<Record<string, ReadonlyArray<string>>>
+
+/** Operations that reach a thread through a project, a queue, an answer or a list, so no field of theirs names it. */
+export const reachesThrough: ReadonlyArray<string> = [
+  'approvals.takeBack',
+  'integrations.move',
+  'landing.drop',
+  'landing.reorder',
+  'landing.requeue',
+  'questions.answerMany',
+  'threads.decide',
+  'workspaces.autoLand',
+  'workstream.restore',
+]
+
+/**
+ * How many other operations name a thread, and the hash of their sorted ids. A new operation gets its right instead of a
+ * place in this count; the count goes down when the members plugin gives one of them its right (^apm9rght).
+ */
+export const counted = { operations: 270, hash: '11f3959dfc3493bf' }

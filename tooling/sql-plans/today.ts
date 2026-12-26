@@ -45,7 +45,7 @@ const byRow = {
     'plugins/integration-queue/src/store.ts': [
       "SELECT * FROM integration_entries WHERE status = 'refused'",
       'SELECT * FROM integration_entries WHERE id LIKE',
-      'SELECT * FROM integration_entries WHERE (thread = ? AND target',
+      'SELECT * FROM integration_entries WHERE (id LIKE',
       'SELECT DISTINCT target FROM',
       "SELECT * FROM integration_entries WHERE status = 'running'",
     ],

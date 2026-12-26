@@ -2834,6 +2834,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           run: input =>
             Effect.map(byRuns(input.runIds), rows => ({
               lineage: rows.flatMap(row => (row.parent_run === null ? [] : [{ runId: row.run_id, parentRunId: row.parent_run }])),
+              children: rows.map(row => ({ runId: row.run_id, threadId: row.child_thread })),
             })),
         }),
         contribute(delegationSettled).impl({

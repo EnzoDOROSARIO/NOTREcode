@@ -46,6 +46,7 @@ import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy
 import type { MembersStore } from './store.ts'
 import { makeThreadChanges } from './thread-changes.ts'
 import { makeReviewReads } from './review-reads.ts'
+import { makeThreadWrites } from './thread-writes.ts'
 import { makeTriggerReads } from './trigger-reads.ts'
 import { WatchResumes, watchResumesOf } from './watch-resume.ts'
 
@@ -79,10 +80,56 @@ const filteredWhenUnscoped = new Set(['runs.list', 'runs.watch', 'agent.events']
  * thread input would refuse a guest's gateway ticket or a paired device's channel before the portal could answer. The
  * thread-naming portal operations (`open`, `list`, `audit`) stay guarded normally.
  */
-const resolvesOwnThread = new Set(['portals.close', 'portals.extend', 'portals.ticket', 'portals.link', 'portals.connect'])
+const portalOperations = ['portals.close', 'portals.extend', 'portals.ticket', 'portals.link', 'portals.connect']
 
-/** Reads a server job makes for the installation itself (a landing, a swarm check): one that acts for nobody is not narrowed. */
-const readByJobs = new Set([
+/** Changes whose input names no thread of its own, or may leave out the calling one: `makeThreadWrites` finds it and decides. */
+const lookedUpWrites = [
+  'todos.write',
+  'triggers.create',
+  'triggers.update',
+  'triggers.enable',
+  'triggers.disable',
+  'triggers.remove',
+  'triggers.fire',
+  'wake.me',
+  'workspaces.stack',
+  'integrations.cancel',
+  'integrations.retry',
+  'workstream.link',
+  'workstream.unlink',
+  'workstream.asks.capture',
+  'workstream.asks.merge',
+  'workstream.asks.close',
+  'workstream.asks.built',
+  'workstream.asks.subject',
+  'workstream.asks.export',
+  'reviews.accept',
+  'reviews.reject',
+  'reviews.requestChanges',
+  'reviews.comment',
+]
+const resolvesOwnThread = new Set([...portalOperations, ...lookedUpWrites])
+
+/**
+ * What outlives the thread it names, so a thread that is gone refuses it to everyone but the owner. A server job works
+ * on it for the installation itself (a landing, a sweep, a swarm check): one that acts for nobody is not narrowed.
+ */
+const outlivesThread = new Set([
+  ...lookedUpWrites,
+  'workspaces.create',
+  'workspaces.snapshot',
+  'workspaces.repairBase',
+  'workspaces.stackDrop',
+  'workspaces.startThread',
+  'workspaces.integrate',
+  'workspaces.landReady',
+  'workspaces.landAll',
+  'workspaces.stackLand',
+  'workspaces.remove',
+  'landing.enqueue',
+  'integrations.enqueue',
+  'integrations.dismiss',
+  'reviews.markViewed',
   'threads.turns',
   'todos.get',
   'workstream.thread',
@@ -632,7 +679,7 @@ export const makeAccess = (options: AccessOptions) => {
   /**
    * The thread and project a call names: directly, through its run, through its shared draft, through the scope a new
    * space names, or through the scope `spaces.scopeOf` resolves for a page or a space. `missing` when a named thread does
-   * not exist (a guest is refused as on any thread not its own, and so is a member on what outlives a thread, `readByJobs`;
+   * not exist (a guest is refused as on any thread not its own, and so is a member on what outlives a thread, `outlivesThread`;
    * for the rest anyone else gets the operation's own not-found);
    * `unresolved` when a named page or space could not be resolved at all, which a guard refuses rather than guess.
    */
@@ -699,15 +746,15 @@ export const makeAccess = (options: AccessOptions) => {
       const invocation = yield* CurrentInvocation
       if (invocation.participant === lookup) return Verdict.allow
       const snapshot = yield* current
-      if (exempt(snapshot, invocation) || (readByJobs.has(operation) && (yield* actsForNobody(invocation)))) return Verdict.allow
+      if (exempt(snapshot, invocation) || (outlivesThread.has(operation) && (yield* actsForNobody(invocation)))) return Verdict.allow
       const target = yield* targetOf(decoded, invocation)
       const subject = subjectOf(invocation)
       const guest = Policy.isGuest(subject)
 
       if (target.missing && guest) return Verdict.deny(Policy.guestRefused({ subject, right }).reason)
       // What a thread planned and changed outlives its row, and nobody can say any more who may read it.
-      if (target.missing && readByJobs.has(operation))
-        return Verdict.deny(`there is no such thread any more; what ${operation} kept of it is the owner’s to read`)
+      if (target.missing && outlivesThread.has(operation))
+        return Verdict.deny(`there is no such thread any more; what is left of it for ${operation} is the owner’s`)
       if (target.missing) return Verdict.allow
       if (target.unresolved)
         return Verdict.deny(
@@ -1671,6 +1718,7 @@ export const makeAccess = (options: AccessOptions) => {
     ),
     whenLoaded(contribute(approvalsTakeBack).admit({ name: 'admit-approvals-take-back', guard: takesBack })),
     ...makeThreadChanges({ current, exempt, administers, decide, factsOf, threadOfRun, subjectOf, asLookup }),
+    ...makeThreadWrites({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
     ...makeTriggerReads(threadReads),
     ...makeReviewReads(threadReads),
     whenLoaded(
