@@ -4,7 +4,7 @@ import { Html, HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, PubSub, Schema, Stream } from 'effect'
+import { Deferred, Effect, PubSub, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -1130,6 +1130,41 @@ describe('the Overview tab', () => {
         assert.strictEqual(asked.filter(each => each === 'pullRequests').length, 1, 'a runs.watch event does not call the pull requests part again')
       }).pipe(Effect.scoped)
     }),
+  )
+
+  it.effect('a review that opens or is decided signals the reviews part', () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<Schema.Json>()
+      const signalled = yield* Deferred.make<void>()
+      const client = KernelClient.of({
+        participant: { id: 'alice', kind: 'human' },
+        invoke: () => Effect.die('nothing is read here'),
+        invokeById: () => Effect.die('nothing is read by id here'),
+        stream: operation =>
+          operation.id === 'threads.factsChanges'
+            ? Stream.fromQueue(events).pipe(Stream.mapEffect(event => Schema.decodeUnknownEffect(operation.output)(event).pipe(Effect.orDie)))
+            : Stream.never,
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(2),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      })
+      yield* summaryChanges('reviews').pipe(
+        Stream.runForEach(() => Deferred.succeed(signalled, undefined)),
+        Effect.provideService(KernelClient, client),
+        Effect.forkScoped,
+      )
+      yield* TestClock.adjust('1 second')
+      assert.isFalse(yield* Deferred.isDone(signalled))
+      yield* Queue.offer(events, { threadId: 't1' })
+      yield* Effect.yieldNow
+      yield* TestClock.adjust('1 second')
+      yield* Effect.yieldNow
+      yield* TestClock.adjust('3 seconds')
+      yield* Deferred.await(signalled)
+    }).pipe(Effect.scoped),
   )
 
   it.effect('a slot item event other than a tab change bubbles up from the page', () =>

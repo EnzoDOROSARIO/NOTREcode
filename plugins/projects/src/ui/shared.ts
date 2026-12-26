@@ -28,7 +28,7 @@ export const summaryChanges = (part: SummaryPart): Stream.Stream<void, never, Ke
   part === 'threads'
     ? changeEvents({ watch: ['threads.watch', 'runs.watch'], reloads: true })
     : part === 'reviews'
-      ? changeEvents({ watch: ['reviews.changes'], reloads: true })
+      ? changeEvents({ watch: ['threads.factsChanges'], reloads: true })
       : changeEvents({ settings: key => key.startsWith('workspace.pullRequests'), reloads: true })
 
 /** Counts at or past the read's cap read as `50+`, never as a smaller number. */
