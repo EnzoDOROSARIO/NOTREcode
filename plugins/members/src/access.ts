@@ -45,6 +45,7 @@ import { type ApprovalPolicy, MembersFailure, type Right, type Visibility } from
 import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 import type { MembersStore } from './store.ts'
 import { makeThreadChanges } from './thread-changes.ts'
+import { makeAskReads } from './ask-reads.ts'
 import { makeReviewReads } from './review-reads.ts'
 import { makeThreadWrites } from './thread-writes.ts'
 import { makeTriggerReads } from './trigger-reads.ts'
@@ -1721,6 +1722,7 @@ export const makeAccess = (options: AccessOptions) => {
     ...makeThreadWrites({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
     ...makeTriggerReads(threadReads),
     ...makeReviewReads(threadReads),
+    ...makeAskReads(threadReads),
     whenLoaded(
       contribute(threadsWatch).around({
         name: 'filter-threads-watch',

@@ -271,6 +271,36 @@
           "test": "an agent plans and wakes itself in its own thread when its person may"
         },
         {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-asks.test.ts",
+          "test": "on the board, in the list, by its id and in the history, with numbers over the rows shown"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-asks.test.ts",
+          "test": "one linked to two threads is shown to who reads both, in the work of either as well"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-asks.test.ts",
+          "test": "one that waits too long is named to who reads it, and how fast asks close to who reads them all"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-asks.test.ts",
+          "test": "what landed names the asks it finished to who reads them, and a line of a plan to everyone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-asks.test.ts",
+          "test": "a line of a plan names the threads that work on it, and what they ask, to who reads them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-asks.test.ts",
+          "test": "one whose thread is deleted is the owner’s"
+        },
+        {
           "kind": "system",
           "file": "plugins/members/test/thread-landing.system.test.ts",
           "test": "lands the work of two people, each entry admitted for its own person and landed by the queue itself"

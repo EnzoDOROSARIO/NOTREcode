@@ -110,7 +110,7 @@ export const builtinBootSets: ReadonlyArray<BootSet> = [
   {"operation":"workspaces.startOptions","builtins":["plugin-manager","runs","workspace"]},
   {"operation":"workspaces.status","builtins":["members","plugin-manager","runs","workspace"]},
   {"operation":"workstream.check","builtins":["plugin-manager","runs","workstream"]},
-  {"operation":"workstream.history","builtins":["plugin-manager","runs","workstream"]},
+  {"operation":"workstream.history","builtins":["members","plugin-manager","runs","workstream"]},
 ]
 
 /** Who else contributes to each operation of a default installation (`Contributors`), read by a narrowed boot. */
@@ -770,13 +770,19 @@ export const builtinContributors: Contributors = {
   "workstream.asks.close": ["mcp","members","self-improve"],
   "workstream.asks.decide": ["mcp","self-improve"],
   "workstream.asks.export": ["mcp","members","self-improve"],
+  "workstream.asks.get": ["members"],
+  "workstream.asks.list": ["members"],
   "workstream.asks.merge": ["mcp","members","self-improve"],
+  "workstream.asks.stale": ["members"],
   "workstream.asks.subject": ["mcp","members","self-improve"],
   "workstream.backend.pull": null,
   "workstream.backend.write": null,
+  "workstream.board": ["members"],
+  "workstream.history": ["members"],
   "workstream.intake": ["mcp","self-improve"],
   "workstream.items.move": ["mcp","self-improve"],
   "workstream.link": ["mcp","members","self-improve"],
+  "workstream.recap": ["members"],
   "workstream.restore": ["mcp","self-improve"],
   "workstream.sync": ["mcp","self-improve"],
   "workstream.syncAfterLanding": ["mcp","self-improve"],

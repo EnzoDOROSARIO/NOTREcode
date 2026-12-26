@@ -57,7 +57,7 @@ const ReviewRow = Schema.Struct({ threadId: Schema.String })
 const NotFound = Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Struct({ _tag: Schema.String.check(Schema.isPattern(/NotFound$/u)) }) })
 const isNotFound = Schema.is(NotFound)
 /** The work files were read and hold no such ask; a read that failed says nothing of the kind. */
-const isNoAsk = Schema.is(Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Struct({ reason: Schema.Literal('no-ask') }) }))
+export const isNoAsk = Schema.is(Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Struct({ reason: Schema.Literal('no-ask') }) }))
 
 const beyondThread = Verdict.deny('this holds beyond one thread, so only an owner or admin of the organization changes it')
 const namesNone = Verdict.deny(
