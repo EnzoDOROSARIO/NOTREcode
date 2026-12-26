@@ -6,9 +6,15 @@ const DelegationConfig = Schema.Struct({
   maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))).annotate({
     description: "How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2.",
   }),
-  /** Children one thread may have unreported at once. Default 8. */
+  /** Children one thread may have working or queued at once. Default 8. */
   maxChildren: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))).annotate({
-    description: 'Children one thread may have unreported at once. Default 8.',
+    description:
+      'Children one thread may have working or queued at once, its subagents started in the same call included. Default 8. A child that waits for a person, a timer or a landing takes no place, and neither does one that ended with its result still unread.',
+  }),
+  /** Children of one thread whose result it never collected. Default 32. */
+  maxUncollected: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))).annotate({
+    description:
+      'How many subagent results one thread may leave unread at once. Default 32. A coordinator reads them when its turn ends (delegation.report), so this bounds the pile rather than the concurrency: a full one refuses a new task until the results are read.',
   }),
   /** Refuse `agent.delegate` while the host 1-minute load average is at or above this. Unset (default) is off. */
   loadBelow: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
@@ -60,7 +66,7 @@ const DelegationConfig = Schema.Struct({
 type DelegationConfig = typeof DelegationConfig.Type
 
 /** Read in each call, so a change restarts no open stream (`BuiltinPlugin.liveSettings`). */
-const liveSettings = ['maxChildren'] as const
+const liveSettings = ['maxChildren', 'maxUncollected'] as const
 
 /** Coordinator and subagents (`agent.delegate`). On by default: nothing runs until an agent delegates. */
 export const delegationBuiltin = {

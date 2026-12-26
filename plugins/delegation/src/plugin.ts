@@ -103,8 +103,10 @@ import { HostLifetime } from '@notrecode/runtime-contracts/services'
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
   readonly maxDepth?: number
-  /** Children one thread may have unreported at once. Default 8, so a full call of `maxTasksPerCall` fits. */
+  /** Children one thread may have working or queued at once. Default 8, so a full call of `maxTasksPerCall` fits. */
   readonly maxChildren?: number
+  /** Children of one thread whose result it never collected. Default 32: a bound on the pile, not on concurrency. */
+  readonly maxUncollected?: number
   /**
    * Refuse `agent.delegate` while this machine's 1-minute load average is at or above this number, so a lead dispatching
    * by hand obeys the same load gate as `delegation.fill`. Unset (default) is off; an unreadable load never refuses.
@@ -473,6 +475,17 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const limitResumeEveryMillis = limitResume.checkEveryMillis ?? 60_000
       const tellsSpent = limitResume.enabled ?? true
       const fillLock = yield* Semaphore.make(1)
+      /**
+       * One `agent.delegate` at a time per coordinator: what a call counts and the children it starts are one step, and two
+       * calls at once would both read the count before either wrote a row. Keyed by the coordinator, so two threads that
+       * delegate side by side never wait for each other.
+       */
+      const delegateLocks = new Map<string, Semaphore.Semaphore>()
+      const delegateLock = (parent: string) => {
+        const lock = delegateLocks.get(parent) ?? Semaphore.makeUnsafe(1)
+        delegateLocks.set(parent, lock)
+        return lock
+      }
       const storage = (what: string) => (cause: unknown) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
 
@@ -719,12 +732,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
       const delegate = (input: typeof agentDelegate.input.Type) => {
         const made: DelegateBatch = { threads: [], workspaces: [], started: [], trigger: undefined }
+        /** The coordinator's lock, once this call knows which coordinator it runs for: released however the call ends. */
+        const held: { lock?: Semaphore.Semaphore } = {}
         return Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
           const parentId = input.threadId ?? invocation.scope.thread
           if (parentId === undefined)
             return yield* new DelegationRefused({ message: 'agent.delegate needs a coordinator thread', hint: 'Pass threadId, or call it from an agent turn.' })
+          // One call at a time per coordinator: the counts below and the children they admit are one step, and two calls
+          // at once would both read them before either wrote a row. Released by the `ensuring` at the end of this call.
+          const callLock = delegateLock(parentId)
+          held.lock = callLock
+          yield* callLock.take(1)
           if (input.tasks.length > maxTasksPerCall)
             return yield* new DelegationRefused({
               message: `${input.tasks.length} tasks in one call exceed the limit of ${maxTasksPerCall}`,
@@ -739,11 +759,38 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             })
           // A child no run ever started for, once the stalled sweep took it out of its batch, holds no slot (#63).
           const maxChildren = Option.getOrElse(yield* resolveSetting({ key: 'delegation.maxChildren', schema: Schema.Int }), () => options.maxChildren ?? 8)
-          const open = (yield* byParent(parentId)).filter(row => row.reported_at === null && !(row.stalled_at !== null && row.trigger_id === null)).length
-          if (open + input.tasks.length > maxChildren)
+          const maxUncollected = Option.getOrElse(
+            yield* resolveSetting({ key: 'delegation.maxUncollected', schema: Schema.Int }),
+            () => options.maxUncollected ?? 32,
+          )
+          const childRows = yield* byParent(parentId)
+          const childThreads = [...new Set(childRows.map(row => row.child_thread))]
+          const childRuns =
+            childThreads.length === 0 ? [] : yield* kernel.invoke(runsList, { threadIds: childThreads, limit: 1000 }).pipe(Effect.orElseSucceed(() => []))
+          /**
+           * The children that hold a place: those whose turn works or waits for a slot now. A child that ended with its
+           * result still unread, or that waits for a person, a timer or a landing, holds none — the coordinator cannot
+           * collect a result before its own turn ends, so counting those made it wait for something it could not cause.
+           */
+          const working = new Set(
+            childRuns
+              .filter(run => (run.state === 'queued' || run.state === 'running') && run.pendingWait === null && run.pendingApproval === null)
+              .flatMap(run => (run.threadId === null ? [] : [run.threadId])),
+          )
+          // A child whose run is not journaled yet was asked for a moment ago: it holds a place until its turn appears.
+          const journaled = new Set(childRuns.map(run => run.runId))
+          const stalled = (row: (typeof childRows)[number]) => row.stalled_at !== null && row.trigger_id === null
+          for (const row of childRows) if (!journaled.has(row.run_id) && !stalled(row)) working.add(row.child_thread)
+          const uncollected = childRows.filter(row => row.reported_at === null && !stalled(row)).length
+          if (working.size + input.tasks.length > maxChildren)
             return yield* new DelegationRefused({
-              message: `${open} children are still running and ${input.tasks.length} more would exceed ${maxChildren}`,
-              hint: 'Wait for the running children to report (end your turn), or raise maxChildren.',
+              message: `${TextKit.plural({ count: working.size, one: 'subagent' })} working or queued (of ${maxChildren} allowed) and ${input.tasks.length} more would exceed maxChildren`,
+              hint: 'Wait for them to finish, or raise plugins.builtin.delegation.config.maxChildren.',
+            })
+          if (uncollected + input.tasks.length > maxUncollected)
+            return yield* new DelegationRefused({
+              message: `${TextKit.plural({ count: uncollected, one: 'subagent result' })} uncollected (of ${maxUncollected} allowed) and ${input.tasks.length} more would exceed maxUncollected`,
+              hint: 'Read them with delegation.report, or raise plugins.builtin.delegation.config.maxUncollected.',
             })
           if (loadBelow !== undefined) {
             const metrics = yield* kernel.invokeEncoded('host.metrics', {}).pipe(Effect.option)
@@ -968,6 +1015,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }
         }).pipe(
           Effect.onError(cause => undoBatch({ made, keepStarted: Cause.hasInterruptsOnly(cause) })),
+          Effect.ensuring(Effect.suspend(() => (held.lock === undefined ? Effect.void : held.lock.release(1)))),
           Effect.ensuring(
             Effect.sync(() => {
               for (const thread of made.threads) starting.delete(thread)

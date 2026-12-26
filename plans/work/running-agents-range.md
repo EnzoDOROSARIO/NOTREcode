@@ -2,7 +2,7 @@
 
 Owner ask (2026-12-26, `yd8exx5m`): "why only 4 agents working right now? we can have at least 10. btw shouldnt we have somth like a slider range to specify a min/max? & semi-deterministic checks to ensure we always have min that amount & max that amount running? somth like that idk. could be composed with the "running" & "waiting" state etc ofc".
 
-Status: `PREFERRED`, 2026-12-26, main `b1b082e2`. **Study and design only: nothing built.** It extends [deterministic-guards](deterministic-guards.md) R1/A6/S4 — the band already installed here as `timer 5m → delegation.fill` — with the two numbers a person sets, the band kept on events, and a control that shows it. Related: [09](../09-decisions.md) (a slot counts the whole installation), [15](../15-inspiration.md) GC6/TW3, [runs](../../plugins/runs/README.md), [delegation](../../plugins/delegation/README.md), [backlog](../../plugins/backlog/README.md).
+Status: `PREFERRED`, 2026-12-26, main `b1b082e2`. **S0 is built** (the count and `maxUncollected`); S1 to S5 are design only and wait on the council. It extends [deterministic-guards](deterministic-guards.md) R1/A6/S4 — the band already installed here as `timer 5m → delegation.fill` — with the two numbers a person sets, the band kept on events, and a control that shows it. Related: [09](../09-decisions.md) (a slot counts the whole installation), [15](../15-inspiration.md) GC6/TW3, [runs](../../plugins/runs/README.md), [delegation](../../plugins/delegation/README.md), [backlog](../../plugins/backlog/README.md).
 
 ## 0. What main does today (read in source, 2026-12-26)
 
@@ -107,7 +107,7 @@ A text sketch, since nothing is drawn yet; `@effect/ui-kit`'s `Slider` with two 
 
 | Slice | State | Scope | Test |
 | ----- | ----- | ----- | ---- |
-| S0 | ○ | `delegation.maxChildren` counts running children, not unreported ones (D9), beside `delegation.maxUncollected`; the refusal names both, from `runs.list` per child thread | `plugins/delegation/test/delegate-limits.test.ts`: 26 settled-but-uncollected children leave the limit free; a parked child takes no place; 33 uncollected refuses with the second bound |
+| S0 | ✓ | `delegation.maxChildren` counts children that work or wait for a slot, not children whose result is unread (D9), beside `delegation.maxUncollected`; two delegations from one coordinator run one after the other; the refusal names the limit with both numbers | `plugins/delegation/test/delegate-limits.test.ts` (5 tests, red before the change: 4 of the 5 fail on the old count) plus `delegation.test.ts`, `isolated-workspaces.test.ts` and `fill.test.ts` kept green: `node --run test:remote -- unit <those four>` → 4 files, 61 tests, 0 red |
 | S1 | ○ | `runs.pool` (D4): the plan in one operation, `planFill` deleted, `delegation.fill` invoking it, a case per refusal | `plugins/runs/test/pool-plan.test.ts`: under, at and over the band, unknown load, empty queue, a blocked item, each `idle` word once; `plugins/delegation/test/fill.test.ts` unchanged and green |
 | S2 | ○ | `runs.minRunningTurns` and the `runs.pool.*` settings, off by default; `fill` defaulting `target` to the minimum | `plugins/runs/test/pool-settings.test.ts`: unset starts nothing and arms no timer; set to 10 with 6 working starts 4 |
 | S3 | ○ | the guards and the per-item failure bound (D6, D7): disk, accounts, workers, `retryAfter`, `maxFailures`, the owner's one line | `plugins/runs/test/pool-guards.test.ts`: each guard refuses in its own words; two failures block the item and start the next; a person's start clears the count |

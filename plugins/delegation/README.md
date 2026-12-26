@@ -32,8 +32,13 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
 4. The report posts as the trigger (participant `trigger:<id>`, kind `automation`), so the coordinator reads it as
    input; `agent.run` on a thread with an active turn joins it, so a fast child never starts a second coordinator turn.
 
-Bounds: `maxDepth` (2: a coordinator's children are depth 1, theirs 2), `maxTasksPerCall` (8 tasks in one call) and
-`maxChildren` (8 unreported children per thread, so a full call fits); each refuses with `DelegationRefused` and a hint.
+Bounds: `maxDepth` (2: a coordinator's children are depth 1, theirs 2), `maxTasksPerCall` (8 tasks in one call),
+`maxChildren` (8 children working or queued per thread, so a full call fits) and `maxUncollected` (32 results a thread
+may leave unread); each refuses with `DelegationRefused`, names the limit it hit and both numbers, and carries a hint. A
+child that waits for a person, a timer or a landing takes no place, and neither does one that ended with its result still
+unread: a coordinator can only collect results once its own turn ends, so counting those made it wait for a report it
+could not cause (26 held a place while about 5 had a running turn). Two delegations from one coordinator run one after
+the other, so neither passes a limit the other was about to fill.
 The numbers come from [the delegation-limits evals](../../verification/evals/delegation-limits/README.md); the
 `coordinator` preset (agent-presets) is the role that delegates instead of editing.
 
