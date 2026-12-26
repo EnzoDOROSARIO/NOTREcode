@@ -709,6 +709,47 @@
           "phone": "plugins/threads/artifacts/message-list/phone-02-list.webp"
         }
       ]
+    },
+    {
+      "id": "phone-filter-row",
+      "title": "One-tap filters over a phone's thread list",
+      "summary": "A row of chips under the search on a phone: All, Needs you, Working, Unread, Settled and the first projects. A press sets the same scope as the View menu, All clears it, the row scrolls sideways, and Display › Phone › Filter row hides it on this device. A wide page draws none.",
+      "surfaces": ["web"],
+      "operations": ["threads.list"],
+      "evidence": {
+        "web": {
+          "scenes": ["threads-populated", "threads-phone", "threads-empty", "threads-loading", "threads-error"],
+          "screenshots": ["apps/web/artifacts/scene-threads-populated-1280-dark.webp", "apps/web/artifacts/scene-threads-phone-390-dark.webp"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "scene",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: a state chip ticks the same scope as the View menu, states tick together, and All clears them"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: a project chip shows that project alone and lets go on a second press, and no chip moves"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: Display hides the row on a phone and keeps that; the landing list never draws it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/phone-filter-row.system.test.ts",
+          "test": "the chips take one 44 px row, filter on a tap and scroll sideways; a wide page draws none"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/phone-filter-row/list-desktop-light.webp",
+          "phone": "plugins/threads/artifacts/phone-filter-row/list-phone-light.webp"
+        }
+      ]
     }
   ]
 }

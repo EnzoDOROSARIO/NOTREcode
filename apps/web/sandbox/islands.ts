@@ -1,4 +1,5 @@
 import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Context, Effect, Layer, Schema, type Scope } from 'effect'
 import { IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
@@ -165,6 +166,24 @@ const drawn = {
         })
         // The doctor's report is what Run doctor opens: the scene presses it, as a person would.
         if (scene === 'health-populated-doctor') yield* pressWhenDrawn(element, '[data-action="doctor"]')
+      }),
+  },
+  // The thread list, with its one-tap filters on a phone (`plugins/threads/ui/scenes.ts`).
+  threads: {
+    draw: ({ element, client, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        const list = yield* loading(() => import('@notrecode/threads/ui/thread-list'))
+        const phone = state === 'phone'
+        yield* mountIsland({
+          component: list.ThreadList,
+          events: IslandEvents,
+          props: {},
+          // A box of a panel's height: the list fills its panel and scrolls in it.
+          element: panelBox(element, phone ? '640px' : '720px'),
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+        if (state === 'populated' || phone) yield* whenDrawn(element, '[data-section="needs-you"] [data-thread]', 'show')
       }),
   },
   // The usage plugin's meter line (`plugins/usage/ui/scenes.ts`): the composer pills and their popovers; the Usage page for the `-chart-` scenes.

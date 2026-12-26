@@ -2153,6 +2153,13 @@ const listBase = {
   },
 } as const
 
+/** The width the `phone:` styles take, for a control a wider page would offer for nothing. */
+const phoneScreen = (): boolean => globalThis.matchMedia?.('(max-width: 767px)').matches ?? false
+
+/** The states a phone's filter row always offers (the View menu keeps the rest), and how many projects follow them. */
+const rowStates: ReadonlyArray<ThreadFilter> = ['needs-you', 'working', 'unread', 'settled']
+const rowProjects = 6
+
 /** The palette's shortcut as this keyboard writes it (`Mod+K` in the shell's grammar). */
 const paletteKey = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '⌘K' : 'Ctrl K'
 
@@ -2254,6 +2261,67 @@ const styles = {
     phone: { minHeight: '44px', fontSize: 'sm', fontWeight: 'semibold' },
   }),
   groupLabel: css.class({ flex: 1, minWidth: 0 }),
+  /**
+   * A phone's one-tap filters (Telegram's folders over the chats): one row that scrolls sideways past both edges, so it
+   * costs the list 44 px however many projects there are. None on a wide page, whose View menu is one press away.
+   */
+  filterRow: css.class({
+    display: 'none',
+    phone: {
+      display: 'flex',
+      flex: 'none',
+      // The thumb targets reach up to the search field: the chips then stand closer to it than to the list they filter.
+      // The last chips fade out at the edge, which says that more follow; the end padding keeps the very last clear of it.
+      paddingLeft: 2,
+      paddingRight: 3,
+      marginBottom: 0.75,
+      $raw: { marginInline: '-16px', marginTop: '-6px' },
+      maskImage: 'linear-gradient(to right, black calc(100% - 24px), transparent)',
+      overflowX: 'auto',
+      overscrollBehaviorX: 'contain',
+      scrollbarWidth: 'none',
+    },
+  }),
+  /** The 44 px thumb target around a 32 px chip; the padding is the gap, so no press falls between two chips. */
+  filterChip: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flex: 'none',
+    minHeight: '44px',
+    minWidth: '44px',
+    paddingInline: 0.5,
+    paddingBlock: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    userSelect: 'none',
+    touchAction: 'manipulation',
+    '&:first-child': { paddingInlineStart: 0 },
+    '&[aria-pressed="true"]': { color: 'accent-ink', fontWeight: 'medium' },
+    '& > span': {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 0.5,
+      width: '100%',
+      height: '32px',
+      paddingInline: 1,
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      // Only a chosen chip has an edge: several can be chosen at once, and they stand out of a quiet row.
+      borderColor: 'transparent',
+      borderRadius: 'sm',
+      backgroundColor: 'bg-muted',
+    },
+    '&[aria-pressed="true"] > span': { borderColor: 'accent', backgroundColor: 'accent-subtle' },
+    '&:active > span': { backgroundColor: 'bg-active' },
+  }),
+  /** Between the states and the projects: two kinds of filter, which combine. */
+  filterRowRule: css.class({ flex: 'none', alignSelf: 'center', width: '1px', height: '20px', marginInline: 0.5, backgroundColor: 'border' }),
   /** A phone's summary cards: none on a wide page, whose sections sit in a sidebar already in view. */
   summary: css.class({
     display: 'none',
@@ -3319,6 +3387,8 @@ const ThreadListDef = Html.component({
     projectIcon: Schema.Boolean,
     /** A line under a row with its project's mark and name. */
     projectName: Schema.Boolean,
+    /** A phone's row of one-tap filters between the search and the list. */
+    filterRow: Schema.Boolean,
     /** Each project's picture by path (`projects.list`'s `image`): absent while unread, `null` when it has none. */
     icons: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
     /**
@@ -3508,6 +3578,7 @@ const makeThreadList = (compact: boolean) =>
           hereNow: readListDisplay().hereNow,
           projectIcon: readListDisplay().projectIcon,
           projectName: readListDisplay().projectName,
+          filterRow: readListDisplay().filterRow,
           icons: {},
           projects: [...ListScope.projects(opening.project)].sort(),
           known: [],
@@ -3907,6 +3978,7 @@ const makeThreadList = (compact: boolean) =>
           hereNow: $.model.hereNow,
           projectIcon: $.model.projectIcon,
           projectName: $.model.projectName,
+          filterRow: $.model.filterRow,
           [option]: !$.model[option],
         }
         // A new default for every parent: the rows opened or folded against the old one follow it again.
@@ -5045,6 +5117,8 @@ const makeThreadList = (compact: boolean) =>
               { value: 'projectName', label: 'Project name', on: model.projectName },
             ],
           },
+          // Only a phone draws the row, so only a phone offers to hide it.
+          ...(phoneScreen() ? [{ heading: 'Phone', switches: [{ value: 'filterRow', label: 'Filter row', on: model.filterRow }] }] : []),
           // The faces a shared installation draws, which some people would rather not see (owner 2026-12-20). A switch
           // whose item no plugin draws here (presence off) is left out.
           {
@@ -7037,6 +7111,60 @@ const makeThreadList = (compact: boolean) =>
       }
 
       /**
+       * A phone's filters in one tap (idea from #136): the states asked for daily, then a few projects, over the same scope
+       * as the View menu. States tick together as they do there; a project shows alone, and pressed again it lets go; All is
+       * the menu's Clear filters. A state or project picked elsewhere (the menu, a link) gets its chip too, so the row never
+       * hides what is shown.
+       */
+      const filterRowView = () => {
+        if (model.compact || !model.filterRow) return null
+        // `project`: the chip draws that project's mark, as its rows and its group header do, so it reads apart from a
+        // state, also cut off at the edge.
+        const chip = (value: string, label: string, pressed: boolean, message: ThreadListMessage, project?: string) =>
+          h.button
+            .key(`filter-chip-${value}`)
+            .attr('type', 'button')
+            .class(styles.filterChip)
+            .attr('data-filter-chip', value)
+            .attr('aria-pressed', String(pressed))
+            .on('click', message)
+            .children(h.span.children(project !== undefined && ProjectMark.draw(h, { name: label, icon: model.icons[project] }), label))
+        const states = [...rowStates, ...shownStates.filter(state => !rowStates.includes(state))]
+        // The recent projects first, filled up from the others: a device that picked none yet still has its row. In name
+        // order, so a pick never moves the chip under the finger.
+        const choices = model.layoutProjects ?? model.projects
+        const names = projectNames(choices)
+        const recent = [...pickedProjects, ...model.recentProjects.filter(path => choices.includes(path)), ...choices]
+        const projects =
+          model.scoped !== null
+            ? []
+            : [...new Set(recent)]
+                .slice(0, Math.max(rowProjects, pickedProjects.length))
+                .map(path => ({ path, label: path === noProject ? 'No project' : (names.get(path)?.name ?? ThreadRow.projectLabel(path)) }))
+                .sort((left, right) => left.label.localeCompare(right.label) || left.path.localeCompare(right.path))
+        return h.div
+          .attr('id', 'thread-filter-row')
+          .attr('role', 'group')
+          .attr('aria-label', 'Filter threads')
+          .class(styles.filterRow)
+          .children(
+            chip('all', 'All', shownStates.length === 0 && pickedProjects.length === 0 && model.by === '', ThreadListMessage.ResetList()),
+            ...states.map(state => chip(state, presetWords[state], shownStates.includes(state), ThreadListMessage.ToggledShow({ state }))),
+            projects.length > 0 && h.span.key('filter-row-rule').class(styles.filterRowRule).attr('aria-hidden', 'true'),
+            ...projects.map(({ path, label }) => {
+              const pressed = pickedProjects.includes(path)
+              return chip(
+                `project:${path}`,
+                label,
+                pressed,
+                pressed ? ThreadListMessage.PickedProject({ project: path }) : ThreadListMessage.ChoseProject({ project: path }),
+                path,
+              )
+            }),
+          )
+      }
+
+      /**
        * A phone's three cards over the list (visual council round 7): what waits on the person, what works, what is
        * done, each a count that takes the list to its section. Slack's Home leads with such cards; the sections stay the
        * list, so a 200-thread list keeps its density under them.
@@ -7215,6 +7343,7 @@ const makeThreadList = (compact: boolean) =>
             : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),
           ...selectionBar(),
           ...batchView(),
+          filterRowView(),
           summaryView(),
           listView(),
           ...(searchActive && !model.searching && model.notSearched.length > 0

@@ -379,6 +379,21 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   },
   // A phone's turn arrows sit over the composer (owner, 2026-12-16): the composer's top moves with the draft and the dock,
   // and they live in another box, so CSS anchor positioning is the one way to follow it; the preset has no anchor tokens.
+  // The filter row runs to both edges of the phone and its thumb targets reach up to the search: negative margins.
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.filterRow.phone',
+    property: 'marginInline',
+    value: '-16px',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.filterRow.phone',
+    property: 'marginTop',
+    value: '-6px',
+    count: 1,
+  },
   {
     file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.composerColumn.phoneLayout',

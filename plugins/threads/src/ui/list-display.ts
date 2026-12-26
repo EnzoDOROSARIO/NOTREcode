@@ -28,6 +28,8 @@ const ListDisplay = Schema.Struct({
   projectIcon: Schema.optionalKey(Schema.Boolean),
   /** A line under a row with its project's mark and name; absent (kept before the option existed) means off. */
   projectName: Schema.optionalKey(Schema.Boolean),
+  /** A phone's row of one-tap filters over the list; absent (kept before the option existed) means on. */
+  filterRow: Schema.optionalKey(Schema.Boolean),
 })
 export type ListDisplay = typeof ListDisplay.Type
 
@@ -43,6 +45,7 @@ export const DisplayOption = Schema.Literals([
   'hereNow',
   'projectIcon',
   'projectName',
+  'filterRow',
 ])
 export type DisplayOption = typeof DisplayOption.Type
 
@@ -57,6 +60,7 @@ const store = deviceStore('notrecode.thread-list.display', ListDisplay, {
   hereNow: true,
   projectIcon: false,
   projectName: false,
+  filterRow: true,
 })
 
 export const readListDisplay = (): Required<ListDisplay> => {
@@ -70,6 +74,7 @@ export const readListDisplay = (): Required<ListDisplay> => {
     hereNow: display.hereNow ?? true,
     projectIcon: display.projectIcon ?? false,
     projectName: display.projectName ?? false,
+    filterRow: display.filterRow ?? true,
   }
 }
 

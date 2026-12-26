@@ -1,0 +1,152 @@
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
+import type { Thread } from '../src/contracts.ts'
+import type { ThreadCounts, ThreadFacts } from '../src/facts-contracts.ts'
+import type { KnownProject } from '../src/projects-contracts.ts'
+
+/**
+ * The thread list's scenes (`plugins/threads/src/ui/thread-list.ts`): no thread yet, the first read in flight, a read that
+ * failed, and the list a person comes back to, with a thread that asks, one at work and an unread answer over two projects.
+ * On a phone the list has its row of one-tap filters.
+ */
+
+const now = 1_796_490_000_000
+const minute = 60_000
+
+const thread = (id: string, title: string, project: string, minutesAgo: number): Thread => ({
+  id,
+  title,
+  project: `/home/dev/${project}`,
+  createdBy: { id: 'person', kind: 'human', installation: null },
+  createdAt: now - 3 * 60 * minute,
+  updatedAt: now - minutesAgo * minute,
+  archivedAt: null,
+  forkedFrom: null,
+  importedFrom: null,
+})
+
+const fact = (id: string, extra: Partial<ThreadFacts> = {}): ThreadFacts => ({
+  thread: id,
+  unread: false,
+  state: 'idle',
+  activity: '',
+  notified: 0,
+  jobs: 0,
+  backgroundJobs: 0,
+  waitReason: '',
+  subagents: 0,
+  pinned: false,
+  done: false,
+  snoozedUntil: null,
+  settled: false,
+  parent: null,
+  empty: false,
+  host: '',
+  waitingOn: '',
+  inLine: false,
+  wake: null,
+  resumesAt: null,
+  startedAt: null,
+  endedAt: null,
+  model: '',
+  account: '',
+  ...extra,
+})
+
+const project = (name: string, threads: number): KnownProject => ({
+  path: `/home/dev/${name}`,
+  name,
+  addedAt: null,
+  lastUsedAt: now,
+  threads,
+  position: null,
+  image: null,
+  imageSource: null,
+})
+
+const counts = (extra: Partial<ThreadCounts> = {}): ThreadCounts => ({
+  all: 0,
+  archived: 0,
+  pinned: 0,
+  done: 0,
+  unread: 0,
+  answered: 0,
+  working: 0,
+  inLine: 0,
+  waiting: 0,
+  elsewhere: [],
+  attention: 0,
+  settleAfter: 24 * 60 * minute,
+  sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 0, done: 0 },
+  activeSubagents: [],
+  subagents: [],
+  ...extra,
+})
+
+/** What the list reads on its own: the page of threads, their facts, the counts and the projects behind the picker. */
+const answers = (input: {
+  readonly threads: ReadonlyArray<Thread>
+  readonly facts: ReadonlyArray<ThreadFacts>
+  readonly counts: ThreadCounts
+  readonly projects: ReadonlyArray<KnownProject>
+}) => [
+  { operation: 'threads.list', reply: { ok: true as const, output: { threads: [...input.threads], next: null, empty: [] } } },
+  { operation: 'threads.facts', reply: { ok: true as const, output: { facts: [...input.facts] } } },
+  { operation: 'threads.countsWatch', reply: { ok: true as const, output: input.counts } },
+  { operation: 'projects.list', reply: { ok: true as const, output: { projects: [...input.projects] } } },
+]
+
+const listed = answers({
+  threads: [
+    thread('t1', 'Fix the login redirect after sign-in', 'shop', 2),
+    thread('t2', 'Port the Usage page', 'shop', 4),
+    thread('t3', 'Draft the release notes', 'website', 18),
+    thread('t4', 'Theme tokens audit', 'website', 55),
+    thread('t5', 'Split the settings search', 'shop', 90),
+  ],
+  facts: [
+    fact('t1', { state: 'waiting', waitingOn: 'question', notified: 1, unread: true }),
+    fact('t2', { state: 'working', activity: 'Using fs.read', startedAt: now - 4 * minute }),
+    fact('t3', { unread: true }),
+    fact('t4'),
+    fact('t5'),
+  ],
+  counts: counts({
+    all: 5,
+    unread: 2,
+    answered: 1,
+    working: 1,
+    waiting: 1,
+    attention: 1,
+    sections: { 'needs-you': 1, pinned: 0, active: 1, failed: 0, idle: 3, done: 0 },
+  }),
+  projects: [project('shop', 3), project('website', 2)],
+})
+
+export default defineScenes({
+  plugin: 'threads',
+  scenes: [
+    {
+      id: 'threads-empty',
+      label: 'No thread yet',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: answers({ threads: [], facts: [], counts: counts(), projects: [] }),
+    },
+    { id: 'threads-loading', label: 'Reading the threads', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'threads-error',
+      label: 'The read failed',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'threads.list', reply: { ok: false, error: 'ThreadsStorageFailure: database is locked. Check the SQLite file.' } }],
+    },
+    {
+      id: 'threads-populated',
+      label: 'A thread that asks, one at work and an unread answer',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: listed,
+    },
+    { id: 'threads-phone', label: 'The same list on a phone, under its one-tap filters', state: 'phone', viewport: 'phone', fixtures: listed },
+  ],
+})

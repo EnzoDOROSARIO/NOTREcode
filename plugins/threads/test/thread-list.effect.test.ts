@@ -742,6 +742,85 @@ describe('the View and Display menus', () => {
   )
 })
 
+// The best parts of #136: a phone's filters are one tap away, over the scope the View menu already holds.
+describe('the phone’s filter row', () => {
+  const chip = (value: string) => Locator.inside(Locator.attr('id', 'thread-filter-row'), Locator.attr('data-filter-chip', value))
+  const row = Locator.attr('id', 'thread-filter-row')
+  const clearDevice = Effect.sync(() => {
+    globalThis.localStorage.removeItem('notrecode.thread-list.recent-projects')
+    globalThis.localStorage.removeItem('notrecode.thread-list.display')
+  })
+
+  it.effect('scene: a state chip ticks the same scope as the View menu, states tick together, and All clears them', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.expect(chip('all')).toHaveAttribute('aria-pressed', 'true')
+      s.click(chip('unread'))
+      s.expect(chip('unread')).toHaveAttribute('aria-pressed', 'true')
+      s.expect(chip('all')).toHaveAttribute('aria-pressed', 'false')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Unread')
+      s.click(chip('needs-you'))
+      assert.strictEqual(ListUrl.read().filter, 'unread|needs-you')
+      // Ticked in the menu alone, a state still shows as a chip.
+      s.expect(chip('idle')).toBeAbsent()
+      listOption(s, 'filter:idle')
+      s.expect(chip('idle')).toHaveAttribute('aria-pressed', 'true')
+      s.click(chip('all'))
+      assert.strictEqual(ListUrl.read().filter, '')
+      s.expect(chip('idle')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a project chip shows that project alone and lets go on a second press, and no chip moves', () =>
+    Effect.gen(function* () {
+      yield* clearDevice
+      const inProject = (id: string, project: string): Thread => ({ ...thread(id, 1), project })
+      const threads = [inProject('a', '/srv/alpha'), inProject('b', '/srv/beta')]
+      const s = yield* loadedScene(threads)
+      const answer = (rows: ReadonlyArray<Thread>) =>
+        s
+          .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: rows, next: null, append: false, empty: [] }))
+          .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expect(row).toHaveText('AllNeeds youWorkingUnreadSettledALalphaBEbeta')
+      s.click(chip('project:/srv/beta'))
+      answer([threads[1]!])
+      s.expect(chip('project:/srv/beta')).toHaveAttribute('aria-pressed', 'true')
+      s.expect(Locator.attr('data-thread', 'a')).toBeAbsent()
+      s.expect(row).toHaveText('AllNeeds youWorkingUnreadSettledALalphaBEbeta')
+      s.click(chip('project:/srv/beta'))
+      answer(threads)
+      s.expect(chip('project:/srv/beta')).toHaveAttribute('aria-pressed', 'false')
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+      // All is every thread of every project, so it is off while a project is picked and lets go of that too.
+      s.click(chip('project:/srv/beta'))
+      answer([threads[1]!])
+      s.expect(chip('all')).toHaveAttribute('aria-pressed', 'false')
+      s.click(chip('all'))
+      answer(threads)
+      s.expect(chip('all')).toHaveAttribute('aria-pressed', 'true')
+      s.expect(chip('project:/srv/beta')).toHaveAttribute('aria-pressed', 'false')
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+    }).pipe(Effect.ensuring(clearDevice)),
+  )
+
+  it.effect('scene: Display hides the row on a phone and keeps that; the landing list never draws it', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.expect(row).toExist()
+      listOption(s, 'display:filterRow')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(row).toBeAbsent()
+      const landing = (yield* HtmlScene.make(ThreadListLandingNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
+      landing
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2)], next: null, append: false, empty: [] }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      landing.expect(Locator.attr('data-thread', 'a')).toExist()
+      landing.expect(row).toBeAbsent()
+    }).pipe(Effect.ensuring(clearDevice)),
+  )
+})
+
 // Multiplayer M77: on a shared installation each person lists the threads they started, and sorts or groups by who did.
 describe('the thread list Started by (multiplayer M77)', () => {
   const startedBy = (id: string, updatedAt: number, createdBy: Thread['createdBy']): Thread => ({ ...thread(id, updatedAt), createdBy })
@@ -1261,6 +1340,7 @@ describe('the thread list project mark', () => {
             hereNow: true,
             projectIcon: true,
             projectName: false,
+            filterRow: true,
           },
         }),
       ).resolve(RememberListDisplay, Component.noop)
@@ -1477,6 +1557,7 @@ describe('the thread list row names its model', () => {
             hereNow: true,
             projectIcon: false,
             projectName: false,
+            filterRow: true,
           },
         }),
       ).resolve(RememberListDisplay, Component.noop)
@@ -1513,6 +1594,7 @@ describe('the thread list row names its model', () => {
             hereNow: true,
             projectIcon: false,
             projectName: false,
+            filterRow: true,
           },
         }),
       ).resolve(RememberListDisplay, Component.noop)

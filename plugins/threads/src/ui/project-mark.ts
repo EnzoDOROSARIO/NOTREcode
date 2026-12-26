@@ -30,6 +30,8 @@ const styles = {
     flex: 'none',
     display: 'inline-grid',
     placeItems: 'center',
+    // Two wide letters (`MO`) are wider than the box: centred, they lose a hair on both sides instead of half the second.
+    placeContent: 'center',
     overflow: 'hidden',
     borderRadius: 'sm',
     fontSize: '2xs',
