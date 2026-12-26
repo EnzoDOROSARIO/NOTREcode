@@ -419,7 +419,7 @@ export const agentBackgroundCommands = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'What a Force stop of a running turn (agent.interrupt with `force`) ends besides the turn, by name: the commands its thread left running in the background, and those it leaves because no thread started them. Stop ends none of them. A name is short, without environment variables, and hides values that look like secrets. Only a person of this installation reads it. Read-only.',
+    'What a Force stop of a running turn (agent.interrupt with `force`) ends besides the turn, by name: the commands its thread left running in the background, and those it leaves because no thread started them. Stop ends none of them. A name is short, without environment variables, and hides values that look like secrets. An agent reads those of its own thread. Read-only.',
   input: Schema.Struct({ runId: Schema.String.annotate({ description: 'The run of the turn, as `notre runs list` prints it.' }) }),
   output: Schema.Struct({
     ends: Schema.Array(BackgroundCommand),
@@ -436,9 +436,8 @@ export const agentStopBackgroundCommand = defineOperation({
   id: 'agent.stopBackgroundCommand',
   kind: 'mutation',
   exposure: ['ui'],
-  personOnly: 'press Stop beside the command in the thread',
   description:
-    'Stops one command the agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Runs only when a person of this installation asked.',
+    'Stops one command an agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Runs only when the user or agent asked: an agent stops only a command it started itself, in its own thread; a person any.',
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose agent started the command.' }),
     id: Schema.String.annotate({ description: 'The id of the command in the thread’s list of background commands.' }),

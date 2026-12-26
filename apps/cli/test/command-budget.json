@@ -113,6 +113,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "agent background-commands": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "agent children": {
       "spawns": 0,
       "bytes": 0

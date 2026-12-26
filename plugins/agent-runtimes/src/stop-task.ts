@@ -1,5 +1,9 @@
+import { BackgroundCommands } from '@notrecode/agent-loop/background-commands'
 import { AgentLoopFailure } from '@notrecode/agent-loop/contracts'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { CommandText } from '@notrecode/runtime-contracts/command-text'
+import { MessagePages } from '@notrecode/threads/message-pages'
+import { messagesList } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Option, Stream } from 'effect'
 import { ClaudeSessions, unknownRequest } from './claude-session.ts'
 import { KeeperClient } from './keeper/client.ts'
@@ -93,14 +97,53 @@ const inSession = Effect.fn('background task stop')(function* (input: {
   }))
 })
 
-/** Stops the background command a call of this thread started in Claude Code; none when no live session of the thread knows that call. */
-const stop = Effect.fn('claude background command stop')(function* (input: { readonly home: string; readonly threadId: string; readonly callId: string }) {
-  const records = yield* Effect.forEach(yield* ClaudeSessions.sessionIds(input.home), runId => KeeperClient.find({ home: input.home, runId }))
-  const write = ClaudeSessions.liveTurnOf(input.threadId, '')?.turn.write
-  const outcomes = yield* Effect.forEach(
-    records.flatMap(record => (Option.isSome(record) && record.value.threadId === input.threadId ? [record.value] : [])),
-    record => inSession({ record, callId: input.callId, write }),
+/** Everyone who wrote the call `callId` in the thread: its agent, and whoever posted a copy, so a copy never makes a call one's own. */
+const startersOf = Effect.fn('background task starters')(function* (input: { readonly threadId: string; readonly callId: string }) {
+  const kernel = yield* Kernel
+
+  return yield* MessagePages.each(query => kernel.invoke(messagesList, query), {
+    query: { thread: input.threadId, view: 'brief', order: 'desc', within: 10_000 },
+    why: 'who made the call that started a background command',
+  }).pipe(
+    Stream.runFold(
+      () => new Set<string>(),
+      (starters, page) => {
+        for (const message of page.messages)
+          if (message.parts.some(part => part._tag === 'ToolCall' && part.callId === input.callId)) starters.add(message.author.id)
+        return starters
+      },
+    ),
+    Effect.catchTag(['ThreadNotFound', 'ThreadsStorageFailure'], () =>
+      Effect.fail(
+        new AgentLoopFailure({
+          message: 'This background command was not stopped: the thread could not be read to see who started it.',
+          hint: 'Try once more, or ask a person to press Stop beside it in the thread.',
+        }),
+      ),
+    ),
   )
+})
+
+/**
+ * Stops the background command a call of this thread started in Claude Code; none when no live session of the thread knows
+ * that call. With `agent`, only a call that agent made itself.
+ */
+const stop = Effect.fn('claude background command stop')(function* (input: {
+  readonly home: string
+  readonly threadId: string
+  readonly callId: string
+  readonly agent: string | undefined
+}) {
+  const records = yield* Effect.forEach(yield* ClaudeSessions.sessionIds(input.home), runId => KeeperClient.find({ home: input.home, runId }))
+  const sessions = records.flatMap(record => (Option.isSome(record) && record.value.threadId === input.threadId ? [record.value] : []))
+  if (sessions.length === 0) return Option.none<StopOutcome>()
+  if (input.agent !== undefined) {
+    const starters = yield* startersOf(input)
+    if (starters.size === 0) return Option.none<StopOutcome>()
+    if (starters.size > 1 || !starters.has(input.agent)) return yield* BackgroundCommands.notYours
+  }
+  const write = ClaudeSessions.liveTurnOf(input.threadId, '')?.turn.write
+  const outcomes = yield* Effect.forEach(sessions, record => inSession({ record, callId: input.callId, write }))
 
   return Option.flatten(Option.fromUndefinedOr(outcomes.find(Option.isSome)))
 })
@@ -114,13 +157,13 @@ const said = (outcome: StopOutcome): Effect.Effect<{ readonly stopped: boolean; 
     return Effect.fail(
       new AgentLoopFailure({
         message: `${name} still runs: the installed Claude Code is too old to stop one command.`,
-        hint: 'Run `notre harness update`, or press Force stop during a turn to end them all.',
+        hint: 'Run `notre harness update`, or use Force stop during a turn to end them all.',
       }),
     )
   return Effect.fail(
     new AgentLoopFailure({
       message: `${name} may still run: Claude Code did not say that it ended.`,
-      hint: 'Press Stop again, or press Force stop during a turn to end them all.',
+      hint: 'Stop it again, or use Force stop during a turn to end them all.',
     }),
   )
 }

@@ -7,6 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Host } from '@notrecode/host'
 import { runsApprove, runsGet, runsList, runsReject, type RunState } from '@notrecode/runs'
+import { TurnAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { fsWrite, shellKill, shellOutput, shellRun } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Schedule, type Schema, type Scope } from 'effect'
@@ -41,7 +42,7 @@ const database = Effect.gen(function* () {
 
 /** One turn that makes `call`, and what a test asks about it. */
 const turn = <A, E>(
-  options: Pick<SessionOptions, 'plugins'> & {
+  options: Pick<SessionOptions, 'plugins' | 'approvals'> & {
     readonly tool: string
     readonly call: { readonly name: string; readonly params: Schema.Json }
     readonly asks?: boolean
@@ -70,6 +71,7 @@ const turn = <A, E>(
         home: dirs.home,
         workspace: dirs.workspace,
         agentLoop: { agents: [{ id: 'default', model, tools: [options.tool], approvalMode: options.asks === true ? 'ask' : 'inherit' }] },
+        ...(options.approvals === undefined ? {} : { approvals: options.approvals }),
         plugins: [plugin, ...(options.plugins ?? [])],
         turns: [...[...(options.before ?? []), options.call].map(call => ({ toolCalls: [call] })), { text: ['done'] }],
       },
@@ -392,7 +394,61 @@ describe('a command the agent started in the background on purpose', () => {
     params: { command: 'STAGE=PLANTED1 sh -c "echo \\$\\$ > job.pid; echo > job.flag; exec sleep 60" --password PLANTED2', background: true },
   }
 
-  live('is named to a person of this installation alone, and stopped by one alone', () =>
+  live('is stopped by the agent that started it, and by no other agent, also when a person or another agent started one beside it', () =>
+    // Full access: outside it an agent's CLI asks a person before any change, which is another rule than whose command it is.
+    turn({ ...besideBackground, approvals: { defaultMode: 'full-access' } }, ({ kernel, runId, threadId, dirs, stop, reaches, said }) =>
+      Effect.gen(function* () {
+        const host = yield* Host
+        const child = yield* childOf(dirs)
+        const owner = { id: 'alice', kind: 'human' } as const
+        const by = (participant: Participant, scope: Record<string, string>) => withInvocation({ participant, scope, correlationId: 'agent-stop' })
+        const agent = (id: string) => by({ id, kind: 'agent', onBehalfOf: owner }, { thread: threadId, project: dirs.workspace })
+        const cli = { id: 'mcp:claude-code', kind: 'mcp', onBehalfOf: owner } as const
+        /** Another command on the same thread, and its process. */
+        const start = Effect.fn(function* (file: string, as: ReturnType<typeof by>) {
+          const command = `echo $$ > ${file}.pid; echo > ${file}.flag; exec sleep 63`
+          const job = yield* kernel.invoke(shellRun, { command, background: true }).pipe(as)
+          if (job._tag !== 'Started') return yield* Effect.die('a background job answers with its id')
+          yield* dirs.exists(`${file}.flag`).pipe(Effect.repeat({ schedule: often, until: value => value }), Effect.timeout('10 seconds'))
+          const pid = Number(yield* dirs.read(`${file}.pid`))
+          yield* Effect.addFinalizer(() => Effect.ignore(host.signal({ pid, signal: 'SIGKILL' })))
+
+          return { id: job.jobId, pid }
+        })
+        // With nobody behind it: a command of an agent that works for someone else than the thread's owner asks first.
+        const others = yield* start('other', by({ id: 'agent:other', kind: 'agent' }, { thread: threadId, project: dirs.workspace }))
+        const persons = yield* start('person', by(owner, { thread: threadId, project: dirs.workspace }))
+        const press = (id: string) => kernel.invoke(agentStopBackgroundCommand, { threadId, id })
+
+        for (const { id, pid } of [others, persons]) {
+          assert.include((yield* Effect.flip(press(id).pipe(agent('agent:default')))).message, 'you did not start it')
+          assert.isTrue(yield* host.isAlive(pid), 'an agent stopped a command it did not start')
+        }
+        assert.include((yield* Effect.flip(press('job-9').pipe(agent('agent:default')))).message, 'not known as one you started')
+        // A client only says of itself that it is this CLI; the runtime that started it says for which agent.
+        assert.strictEqual((yield* Effect.flip(press(others.id).pipe(by(cli, { thread: threadId }))))._tag, 'OperationDenied')
+        const vouched = press(others.id).pipe(Effect.provideService(TurnAgent, 'agent:other'), by(cli, { thread: threadId }))
+        assert.isTrue((yield* vouched).stopped)
+        assert.isFalse(yield* host.isAlive(others.pid))
+
+        const named = yield* kernel.invoke(agentBackgroundCommands, { runId }).pipe(agent('agent:default'))
+        assert.lengthOf(named.ends, 2)
+        const job = Number(yield* dirs.read('job.pid'))
+        const name = 'echo $$ > job.pid; echo > job.flag; exec sleep 60'
+        assert.deepStrictEqual(yield* press('job-1').pipe(agent('agent:default')), { stopped: true, text: `Stopped ${name}.` })
+        assert.deepStrictEqual([yield* host.isAlive(job), yield* host.isAlive(persons.pid), yield* child.alive], [false, true, true])
+        assert.deepStrictEqual(yield* press('job-1').pipe(agent('agent:default')), { stopped: false, text: 'This background command had already ended.' })
+        assert.strictEqual((yield* said).split(`The agent stopped a background command: ${name}.`).length - 1, 1)
+        assert.notInclude(yield* said, 'The user stopped')
+
+        assert.isTrue((yield* press(persons.id).pipe(withInvocation(human('alice')))).stopped, 'a person stops any of them')
+        yield* stop(true)
+        yield* reaches('cancelled')
+      }),
+    ),
+  )
+
+  live('is named to a person of this installation and to the agent of its thread, and stopped by nobody else', () =>
     turn({ ...besideBackground, before: [secretive] }, ({ kernel, runId, threadId, dirs, stop, reaches, said }) =>
       Effect.gen(function* () {
         const host = yield* Host
@@ -402,8 +458,8 @@ describe('a command the agent started in the background on purpose', () => {
         yield* kernel.invoke(threadsShare, { thread: threadId, with: 'guest:inv_s:*', rights: ['read', 'steer'] })
         yield* kernel.invoke(threadsShare, { thread: threadId, with: 'guest:inv_v:*', rights: ['read'] })
         const refused = {
-          'an agent': { id: 'agent:default', kind: 'agent' },
-          'an agent working for the owner': { id: 'agent:default', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
+          'an agent outside any thread': { id: 'agent:default', kind: 'agent' },
+          'an agent working for the owner outside any thread': { id: 'agent:default', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
           'a person someone else acts for': { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } },
           'a guest who reads': { id: 'guest:inv_v:1', kind: 'human' },
           'a guest who steers': { id: 'guest:inv_s:1', kind: 'human' },
@@ -416,6 +472,18 @@ describe('a command the agent started in the background on purpose', () => {
           assert.strictEqual((yield* Effect.flip(press))._tag, 'OperationDenied', who)
         }
         const other = yield* kernel.invoke(threadsCreate, { title: 'other' })
+        const started = { id: 'agent:default', kind: 'agent' } as const
+        const visitors = {
+          'the agent in another thread': { participant: started, thread: other.id },
+          'the agent working for a guest': { participant: { ...started, onBehalfOf: { id: 'guest:inv_s:1', kind: 'human' } }, thread: threadId },
+          'the agent of another server': { participant: { ...started, installation: 'did:key:other' }, thread: threadId },
+        } satisfies Record<string, { readonly participant: Participant; readonly thread: string }>
+        for (const [who, { participant, thread }] of Object.entries(visitors)) {
+          const as = withInvocation({ participant, scope: { thread }, correlationId: `refused-${who}` })
+          assert.strictEqual((yield* Effect.flip(kernel.invoke(agentBackgroundCommands, { runId }).pipe(as)))._tag, 'OperationDenied', who)
+          const press = kernel.invoke(agentStopBackgroundCommand, { threadId, id: 'job-1' }).pipe(as)
+          assert.strictEqual((yield* Effect.flip(press))._tag, 'OperationDenied', who)
+        }
         const elsewhere = kernel.invoke(agentStopBackgroundCommand, { threadId: other.id, id: 'job-1' }).pipe(withInvocation(human('alice')))
         assert.include((yield* Effect.flip(elsewhere)).message, 'could not be stopped', 'a command of another thread')
         assert.isTrue(yield* host.isAlive(job), 'a refused Stop ended the command')

@@ -629,7 +629,13 @@ export const shellKill = defineOperation({
 })
 
 /** A background job as a list names it: its command on one line. */
-const NamedJob = Schema.Struct({ jobId: Schema.String, name: Schema.String, startedAt: Schema.Number })
+const NamedJob = Schema.Struct({
+  jobId: Schema.String,
+  name: Schema.String,
+  startedAt: Schema.Number,
+  /** The participant that started it: `agent:<id>`, or a person. */
+  startedBy: Schema.String,
+})
 
 /** One that ended, and how. */
 const EndedJob = Schema.Struct({ ...NamedJob.fields, endedAt: Schema.Number, status: Schema.Literals(shellStatuses), exitCode: Schema.NullOr(Schema.Int) })

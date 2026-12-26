@@ -1028,7 +1028,7 @@ describe('the MCP gateway a CLI turn is handed', () => {
   describe('over HTTP (`mcpGatewayTransport: http`)', () => {
     const overHttp = McpGatewayServers.for({ home: '/h', host: { execPath: '/opt/notre/bin/notre', script: undefined }, overHttp: true })
     const served = '{"schema":1,"pid":7,"url":"http://0.0.0.0:7340","safe":false}'
-    const reached = McpGatewayServers.reach(overHttp, { served, project: '/repo', threadId: 't1' })
+    const reached = McpGatewayServers.reach(overHttp, { served, project: '/repo', threadId: 't1', agent: 'claude-code' })
 
     it('is chosen at setup', () => {
       assert.strictEqual(overHttp.overHttp, true)
@@ -1040,9 +1040,9 @@ describe('the MCP gateway a CLI turn is handed', () => {
     })
 
     it('stays on stdio when no serve recorded an address it can read', () => {
-      assert.notProperty(McpGatewayServers.reach(overHttp, { served: undefined, project: '/repo', threadId: 't1' }), 'http')
-      assert.notProperty(McpGatewayServers.reach(overHttp, { served: 'not json', project: '/repo', threadId: 't1' }), 'http')
-      assert.notProperty(McpGatewayServers.reach(gateway, { served, project: '/repo', threadId: 't1' }), 'http')
+      assert.notProperty(McpGatewayServers.reach(overHttp, { served: undefined, project: '/repo', threadId: 't1', agent: 'claude-code' }), 'http')
+      assert.notProperty(McpGatewayServers.reach(overHttp, { served: 'not json', project: '/repo', threadId: 't1', agent: 'claude-code' }), 'http')
+      assert.notProperty(McpGatewayServers.reach(gateway, { served, project: '/repo', threadId: 't1', agent: 'claude-code' }), 'http')
     })
 
     it.effect('sends the password its keeper gave it, or else the running server’s, with the claim the stdio forwarder sends', () =>
@@ -1060,6 +1060,7 @@ describe('the MCP gateway a CLI turn is handed', () => {
           served,
           project: '/repo',
           threadId: 't1',
+          agent: 'claude-code',
         })
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const helper = (env: Record<string, string>) =>
@@ -1071,6 +1072,7 @@ describe('the MCP gateway a CLI turn is handed', () => {
         const core = gateway.args.flatMap((arg, index) => (gateway.args[index - 1] === '--core' ? [arg] : []))
         assert.deepStrictEqual(JSON.parse(decodeURIComponent(headers['x-notrecode-forwarded-caller'] ?? '')), {
           scope: { project: '/repo', thread: 't1' },
+          agent: 'agent:claude-code',
           include: ['mcp.*'],
           exclude: ['mcp.servers.*', 'mcp.approvals.*'],
           core,

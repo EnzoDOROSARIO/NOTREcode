@@ -238,7 +238,7 @@
     {
       "id": "background-commands",
       "title": "See a thread's background commands and stop one",
-      "summary": "The context column's Background commands card lists what a thread's agent left running, a Claude Code Bash or Monitor call and a shell_run of NOTREcode's own agent alike: its name, its live time and a Stop, on desktop and in the phone's sheet. Stop ends that command alone; the turn and the other commands go on, and the agent learns of it with its next message. An ended command keeps its outcome (stopped, exit 0, time limit reached) for ten minutes. A name is short, shows no environment variable and hides values that look like secrets. delegation.threadBackgroundJobs is the list and agent.stopBackgroundCommand the Stop, which only a person of this installation presses, on the page.",
+      "summary": "The context column's Background commands card lists what a thread's agent left running, a Claude Code Bash or Monitor call and a shell_run of NOTREcode's own agent alike: its name, its live time and a Stop, on desktop and in the phone's sheet. Stop ends that command alone; the turn and the other commands go on, and the agent learns of it with its next message. An ended command keeps its outcome (stopped, exit 0, time limit reached) for ten minutes. A name is short, shows no environment variable and hides values that look like secrets. delegation.threadBackgroundJobs is the list and agent.stopBackgroundCommand the Stop: a person of this installation stops any of them, an agent only one it started itself in its own thread.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["delegation.threadBackgroundJobs"],
       "proof": [

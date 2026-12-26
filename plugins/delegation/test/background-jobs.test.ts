@@ -211,6 +211,7 @@ describe("the context column's Background commands card", () => {
       jobId,
       name: jobId,
       startedAt: 1_000,
+      startedBy: 'agent:default',
       endedAt,
       status,
       exitCode,
@@ -219,7 +220,7 @@ describe("the context column's Background commands card", () => {
     const rows = BackgroundJobs.sorted(
       BackgroundJobs.ofShell(
         {
-          own: [{ jobId: 'job-1', name: 'pnpm dev', startedAt: 500 }],
+          own: [{ jobId: 'job-1', name: 'pnpm dev', startedAt: 500, startedBy: 'agent:default' }],
           ended: [
             ended('ok', 'exited', 0, 11_000),
             ended('red', 'exited', 2, 11_000),

@@ -3,6 +3,7 @@ import { type WireError } from '@notrecode/kernel/errors'
 import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
+import { callingAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { CommandText } from '@notrecode/runtime-contracts/command-text'
 import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { OutputSoFar } from '@notrecode/runtime-contracts/output-so-far'
@@ -137,6 +138,8 @@ interface Job {
   readonly command: string
   /** The thread whose agent started the job; `null` when a person started it outside any thread. */
   readonly thread: string | null
+  /** Who started it: the agent whose turn asked (`callingAgent`), else the caller itself. */
+  readonly startedBy: string
   readonly startedAt: number
   /** Null while it runs. */
   endedAt: number | null
@@ -432,10 +435,12 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     Effect.gen(function* () {
       const command = WrittenCommand.of(params.command, { sandboxed: options.sandboxed })
       const startedAt = yield* Clock.currentTimeMillis
+      const invocation = yield* CurrentInvocation
       const job: Job = {
         id: registry.nextId(),
         command,
-        thread: (yield* CurrentInvocation).scope.thread ?? null,
+        thread: invocation.scope.thread ?? null,
+        startedBy: (yield* callingAgent) ?? invocation.participant.id,
         startedAt,
         endedAt: null,
         stdout: params.stdout,
@@ -657,7 +662,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
   })
 
   const running = (matches: (job: Job) => boolean) => Array.from(registry.jobs.values()).filter(job => job.status === 'running' && matches(job))
-  const named = (job: Job) => ({ jobId: job.id, name: CommandText.name(job.command), startedAt: job.startedAt })
+  const named = (job: Job) => ({ jobId: job.id, name: CommandText.name(job.command), startedAt: job.startedAt, startedBy: job.startedBy })
 
   const threadJobs = contribute(shellThreadJobs).impl({
     name: 'thread-jobs',

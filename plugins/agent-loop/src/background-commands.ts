@@ -2,6 +2,7 @@ import { RunStates, runsCancel, runsGet } from '@notrecode/runs/contracts'
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { callingAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { shellEndThreadJobs, shellThreadJobs } from '@notrecode/tools-core/contracts'
 import { Effect } from 'effect'
 import { AgentLoopFailure, turnRunKind } from './contracts.ts'
@@ -68,9 +69,37 @@ const ofThread = Effect.fn('background commands read')(function* (threadId: stri
   return { ends: commandsOf(jobs.own), leaves: commandsOf(jobs.unattributed) }
 })
 
-/** Stops one background command of a thread and says so there once, so its agent's next turn knows; starts no turn. */
+/** What an agent reads that asks for the Stop of a command another agent or a person started. */
+const notYours = new AgentLoopFailure({
+  message: 'This background command was not stopped: you did not start it, and an agent stops only its own.',
+  hint: 'If it must end, ask a person to press Stop beside it in the thread.',
+})
+
+const unknownTo = (agent: string | undefined) =>
+  agent === undefined
+    ? new AgentLoopFailure({
+        message:
+          'This background command could not be stopped: no running session of this thread knows it, so it has probably ended with the session that started it.',
+        hint: 'Ask the agent whether it still runs.',
+      })
+    : new AgentLoopFailure({
+        message: 'This background command could not be stopped: it is not known as one you started in this thread. It may have ended with its session.',
+        hint: 'List the commands with delegation.threadBackgroundJobs and give the id of one you started.',
+      })
+
+/**
+ * Stops one background command of a thread and says so there once, so its agent's next turn knows; starts no turn. A person
+ * stops any of them, an agent only one it started itself.
+ */
 const stopOne = Effect.fn('background command stop')(function* (input: { readonly threadId: string; readonly id: string }) {
   const kernel = yield* Kernel
+  const agent = yield* callingAgent
+  if (agent !== undefined) {
+    const { own, ended } = yield* threadJobs(input.threadId)
+    const asked = [...own, ...ended].find(each => each.jobId === input.id)
+    if (asked === undefined) return yield* unknownTo(agent)
+    if (asked.startedBy !== agent) return yield* notYours
+  }
   const { ended } = yield* kernel.invoke(shellEndThreadJobs, { threadId: input.threadId, jobId: input.id }).pipe(
     withInvocation(asLoop(input.threadId, `background-command-stop:${input.id}`)),
     Effect.catchTag('ResolutionError', error => (error.kind === 'UnknownOperation' ? Effect.succeed({ ended: [] }) : Effect.fail(error))),
@@ -79,16 +108,13 @@ const stopOne = Effect.fn('background command stop')(function* (input: { readonl
   if (job === undefined) {
     const before = yield* threadJobs(input.threadId)
     if (before.ended.some(each => each.jobId === input.id)) return { stopped: false, text: 'This background command had already ended.' }
-    return yield* new AgentLoopFailure({
-      message:
-        'This background command could not be stopped: no running session of this thread knows it, so it has probably ended with the session that started it.',
-      hint: 'Ask the agent whether it still runs.',
-    })
+    return yield* unknownTo(agent)
   }
+  const stopped = `${agent === undefined ? 'The user' : 'The agent'} stopped a background command`
   const key = `background-command-stopped:${job.jobId}@${String(job.startedAt)}`
   yield* postOnce({
     threadId: input.threadId,
-    parts: [{ _tag: 'Text', text: `The user stopped a background command: ${job.name}.`, redacted: 'The user stopped a background command.' }],
+    parts: [{ _tag: 'Text', text: `${stopped}: ${job.name}.`, redacted: `${stopped}.` }],
     key,
     as: asLoop(input.threadId, key),
   }).pipe(Effect.catchCause(cause => Effect.logWarning('a stopped background command could not be named on its thread', { threadId: input.threadId, cause })))
@@ -136,4 +162,4 @@ const onForceStop: Contribution = contribute(runsCancel).around({
     }),
 })
 
-export const BackgroundCommands = { endedPart, beforePress, ofThread, onForceStop, stopOne }
+export const BackgroundCommands = { endedPart, beforePress, ofThread, onForceStop, stopOne, notYours }

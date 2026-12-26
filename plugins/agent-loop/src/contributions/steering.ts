@@ -1,6 +1,7 @@
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { callingAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 import { runsCancel, runsDriving, runsGet } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
@@ -20,12 +21,16 @@ import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain } from './sources.ts'
 import { Turns } from './turns.ts'
 
-/** The names of background commands, and the Stop of one, are for a person of this installation: a command line can hold paths or values not meant for a visitor. */
-const ownPerson = Effect.fn('own person check')(function* (step: string) {
-  const { participant } = yield* CurrentInvocation
-  const own = (yield* callerIsPerson) && participant.installation === undefined && !isGuestSubject(participant.id)
+/**
+ * The names of background commands, and the Stop of one, are for a person of this installation and for its agent in the
+ * thread they belong to: a command line can hold paths or values not meant for a visitor.
+ */
+const ownPersonOrAgentOf = Effect.fn('own person or agent check')(function* <E, R>(thread: Effect.Effect<string | null, E, R>, step: string) {
+  const { participant, scope } = yield* CurrentInvocation
+  if ((yield* callerIsPerson) && participant.installation === undefined && !isGuestSubject(participant.id)) return Verdict.allow
+  const inThread = (yield* callingAgent) !== undefined && scope.thread !== undefined && scope.thread === (yield* thread)
 
-  return own ? Verdict.allow : Verdict.deny(step)
+  return inThread ? Verdict.allow : Verdict.deny(step)
 })
 
 /**
@@ -116,11 +121,19 @@ export const steeringDomain: ContributionDomain = {
       }),
       BackgroundCommands.onForceStop,
       contribute(agentBackgroundCommands).admit({
-        name: 'own-person',
-        guard: () =>
-          ownPerson(
-            'Only a person of this installation reads the names of background commands. Force stop ends those of the thread; ask that person which run.',
-          ),
+        name: 'own-person-or-agent',
+        guard: input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+
+            return yield* ownPersonOrAgentOf(
+              kernel.invoke(runsGet, { runId: input.runId }).pipe(
+                Effect.map(run => run.threadId),
+                Effect.orElseSucceed(() => null),
+              ),
+              'Only a person of this installation, or its agent about a turn of its own thread, reads the names of background commands. Ask that person which run.',
+            )
+          }),
       }),
       contribute(agentBackgroundCommands).impl({
         name: 'native',
@@ -134,8 +147,12 @@ export const steeringDomain: ContributionDomain = {
           }),
       }),
       contribute(agentStopBackgroundCommand).admit({
-        name: 'own-person',
-        guard: () => ownPerson('Only a person of this installation stops one background command. Ask them to press Stop beside it in the thread.'),
+        name: 'own-person-or-agent',
+        guard: input =>
+          ownPersonOrAgentOf(
+            Effect.succeed(input.threadId),
+            'Only a person of this installation, or its agent in its own thread, stops one background command. Ask a person to press Stop beside it in the thread.',
+          ),
       }),
       contribute(agentStopBackgroundCommand).impl({ name: 'native', strength: 'default', run: BackgroundCommands.stopOne }),
       /**

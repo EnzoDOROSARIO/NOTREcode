@@ -4,11 +4,14 @@ import { agentBackgroundCommands, agentInterrupt, agentRun, agentSteer, agentSto
 import { questionsList } from '@notrecode/agent-loop/questions'
 import { agentQueueAdd, agentQueueList } from '@notrecode/agent-loop/queue'
 import { Host } from '@notrecode/host'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { TurnAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { runsCancel, runsGet, runsList } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { approvalsPlugin } from '@notrecode/tools-core'
 import { Effect, FileSystem, Path, Schedule, Scope } from 'effect'
-import { reapedAtEnd, scratch, session } from './harness.ts'
+import { reapedAtEnd, scratch, session, type SessionOptions } from './harness.ts'
 
 /**
  * What ends, and what lives on, when a Claude Code turn ends, is steered, stopped or stopped by force. The stand-in CLI
@@ -103,7 +106,12 @@ const started = Effect.fn(function* (on: Stage, text: string) {
   return { kernel, threadId: thread.id, runId, turn, cli, background, step, settles, said, resumes }
 })
 
-const live = <E>(name: string, env: string, body: (on: Stage) => Effect.Effect<void, E, Kernel | FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
+const live = <E>(
+  name: string,
+  env: string,
+  body: (on: Stage) => Effect.Effect<void, E, Kernel | FileSystem.FileSystem | Path.Path | Scope.Scope>,
+  more: Pick<SessionOptions, 'plugins'> = {},
+) =>
   it.live(
     name,
     () =>
@@ -111,7 +119,7 @@ const live = <E>(name: string, env: string, body: (on: Stage) => Effect.Effect<v
         const on = yield* stage(env)
         // The processes a test names are ended after the session has closed, not while it still runs.
         const scope = yield* Effect.scope
-        yield* session(on.options, body(on).pipe(Effect.provideService(Scope.Scope, scope)))
+        yield* session({ ...on.options, ...more }, body(on).pipe(Effect.provideService(Scope.Scope, scope)))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // A served profile, a keeper and a CLI process start here: seconds each under a loaded machine.
     40_000,
@@ -254,6 +262,36 @@ describe('the commands of a claude-code turn', () => {
         [turn.runId],
       )
     }),
+  )
+
+  live(
+    'the agent stops the background command it started, and no other agent does',
+    '',
+    on =>
+      Effect.gen(function* () {
+        // POLLS: the stand-in also writes the calls that started the two, as claude does; the thread names who made them.
+        const turn = yield* started(on, 'BACKGROUND2 POLLS TOOL please')
+        yield* turn.said.pipe(
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: text => text.includes('"callId":"toolu-task-1"') }),
+          Effect.timeout('12 seconds'),
+        )
+        const press = (agent: string) =>
+          turn.kernel.invoke(agentStopBackgroundCommand, { threadId: turn.threadId, id: 'toolu-task-1' }).pipe(
+            Effect.provideService(TurnAgent, agent),
+            withInvocation({
+              participant: { id: 'mcp:claude-code', kind: 'mcp', onBehalfOf: { id: 'alice', kind: 'human' } },
+              scope: { thread: turn.threadId },
+              correlationId: `stop-by-${agent}`,
+            }),
+          )
+        assert.include((yield* Effect.flip(press('agent:codex'))).message, 'you did not start it')
+        assert.deepStrictEqual(yield* on.alive(turn.background), [true, true])
+        assert.deepStrictEqual(yield* press('agent:claude-code'), { stopped: true, text: 'Stopped pnpm dev.' })
+        assert.deepStrictEqual(yield* on.ended(turn.background.slice(0, 1)), [false])
+        assert.deepStrictEqual(yield* on.alive([turn.cli, ...turn.step, ...turn.background.slice(1)]), [true, true, true])
+      }),
+    // Outside full access an agent's CLI asks a person before any change, which is another rule than whose command it is.
+    { plugins: [approvalsPlugin({ defaultMode: 'full-access' })] },
   )
 
   live('a Claude Code too old to stop one command leaves it running and says so', 'FAKE_WARM_NO_STOP=1', on =>

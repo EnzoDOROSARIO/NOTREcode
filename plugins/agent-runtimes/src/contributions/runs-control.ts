@@ -15,6 +15,7 @@ import { accountsOfProfile } from '@notrecode/agent-runtime-contracts/profile-ac
 import { Host } from '@notrecode/host'
 import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { callingAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import {
   type RunDetail,
@@ -481,7 +482,7 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution | Each
       Effect.gen(function* () {
         const home = sources.keeperHome
         if (home === null || !sources.isClaudeCode) return yield* next(input)
-        const outcome = yield* StopTask.stop({ home, threadId: input.threadId, callId: input.id }).pipe(
+        const outcome = yield* StopTask.stop({ home, threadId: input.threadId, callId: input.id, agent: yield* callingAgent }).pipe(
           Effect.provideService(FileSystem.FileSystem, sources.fileSystem),
           Effect.provideService(Path.Path, sources.path),
         )

@@ -110,7 +110,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'shell.threadJobs',
-    reason: 'what agent.backgroundCommands and delegation.threadBackgroundJobs read of the own loop; people ask those',
+    reason: 'what agent.backgroundCommands and delegation.threadBackgroundJobs read of the own loop; people and agents ask those',
   },
 
   {

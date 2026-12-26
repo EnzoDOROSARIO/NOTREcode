@@ -54,6 +54,7 @@ describe('a background job and the thread that started it', () => {
       const jobs = yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })
       const names = (each: ReadonlyArray<{ readonly jobId: string; readonly name: string }>) => each.map(job => [job.jobId, job.name])
       assert.deepStrictEqual(names(jobs.own), [[mine, '/bin/sleep 30']])
+      assert.deepStrictEqual([jobs.own[0]?.startedBy, jobs.unattributed[0]?.startedBy], ['claude', 'alice'])
       assert.deepStrictEqual(names(jobs.unattributed), [[nobodys, '/bin/sleep 32']])
       assert.deepStrictEqual(jobs.ended, [])
       assert.deepStrictEqual(yield* kernel.invoke(shellEndThreadJobs, { threadId: 't1' }), { ended: jobs.own })
