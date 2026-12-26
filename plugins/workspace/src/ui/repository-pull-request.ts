@@ -7,6 +7,9 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { markdownNodes } from '@notrecode/web-plugin/markdown'
+import { prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { Refusal } from '@notrecode/web-plugin/refusal'
@@ -51,6 +54,7 @@ export const RepositoryPullRequestMessage = UiSchema.TaggedEnum({
   Failed: { root: Schema.String, number: Schema.Int, message: Schema.String, now: Schema.Number },
   ClickedRefresh: {},
   ClickedOpenInViewer: {},
+  ClickedBack: {},
   /** What an item of `pull-request.sections` asked the page for (open a panel, run a command). */
   SlotAsked: { event: IslandEvents },
 })
@@ -137,15 +141,7 @@ const styles = {
   }),
   meta: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   branch: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg' }),
-  body: css.class({
-    margin: 0,
-    color: 'fg',
-    fontSize: 'md',
-    lineHeight: 'snug',
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere',
-    minWidth: 0,
-  }),
+  body: css.class({ color: 'fg', fontSize: 'md', overflowWrap: 'anywhere', minWidth: 0 }),
   actions: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }),
   link: css.class({ color: 'accent', fontSize: 'sm', textUnderlineOffset: '2px' }),
   readAge: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
@@ -165,7 +161,7 @@ const styles = {
   list: css.class({ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', minWidth: 0 }),
   item: css.class({
     display: 'flex',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 1,
     paddingBlock: 0.75,
     minWidth: 0,
@@ -321,6 +317,7 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
         }),
       )
     },
+    ClickedBack: $ => $.emit(IslandEvents.RunCommand({ command: 'history.back', input: {} })),
     SlotAsked: ($, { event }) => $.emit(event),
   },
   view: (h, model) => {
@@ -338,6 +335,14 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
       .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
         PanelParts.header(h, {
+          leading: [
+            Button(h, { props: { type: 'button' }, onPress: RepositoryPullRequestMessage.ClickedBack() })
+              .attr('data-pull-request-back', '')
+              .attr('aria-label', 'Back')
+              .class(buttonClasses.iconHeader)
+              .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true')),
+          ],
+          leadingPhoneOnly: true,
           title: 'Pull request',
           subtitle: 'One pull request of a repository: its branches, description, checks and changed files.',
         }),
@@ -380,10 +385,10 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
                         .attr('data-pull-request-detail-author', '')
                         .class(styles.meta)
                         .children(row.author === null ? 'author unknown' : `by ${row.author}`),
-                      h.p
+                      h.div
                         .attr('data-pull-request-detail-body', '')
-                        .class(styles.body)
-                        .children(model.body.trim() === '' ? 'No description' : model.body),
+                        .class(classes(prose, styles.body))
+                        .children(model.body.trim() === '' ? h.p.children('No description') : markdownNodes(h, model.body)),
                     ],
                 h.div.class(styles.actions).children(
                   row === null

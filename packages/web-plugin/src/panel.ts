@@ -205,8 +205,12 @@ export const panelClasses = {
   }),
   heading: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 320px' }),
   titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),
+  /** The title's row behind a control taller than its text: both sit on one line's middle. */
+  titleRowLed: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, phone: { alignItems: 'center' } }),
   /** A control before the title, on its row (a page's way back): centred on the title, its icon on the text's edge. */
   leading: css.class({ display: 'inline-flex', flex: 'none', alignSelf: 'center', marginInlineStart: '-6px' }),
+  /** The same way back where only a phone needs one: a desktop has tabs and the sidebar's Back. */
+  leadingPhone: css.class({ display: 'none', flex: 'none', alignSelf: 'center', marginInlineStart: '-14px', phone: { display: 'inline-flex' } }),
   title: css.class({ margin: 0, fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'snug', letterSpacing: 'display', color: 'fg', overflowWrap: 'anywhere' }),
   count: css.class({ color: 'fg-subtle', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
   subtitle: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', lineHeight: 'tight', maxWidth: '72ch' }),
@@ -473,6 +477,8 @@ interface HeaderOptions<C extends View.Children<unknown>> {
   readonly subtitle?: string | undefined
   /** A control before the title, on its row: a pushed page's way back (iOS's and Raycast's back at the leading edge). */
   readonly leading?: C
+  /** Draw `leading` on a phone only, where no tab strip leads back. */
+  readonly leadingPhoneOnly?: boolean
   /** The panel's actions, at the end: at most one primary. */
   readonly actions?: C
   /** `h1` in a panel; `h2` where the panel is drawn under a page's own title. */
@@ -578,9 +584,10 @@ export class PanelParts {
           .class(panelClasses.heading)
           .children(
             h.div
-              .class(panelClasses.titleRow)
+              .class(options.leadingPhoneOnly === true ? panelClasses.titleRowLed : panelClasses.titleRow)
               .children(
-                !(options.leading === undefined || options.leading.length === 0) && h.span.class(panelClasses.leading).children(options.leading),
+                !(options.leading === undefined || options.leading.length === 0) &&
+                  h.span.class(options.leadingPhoneOnly === true ? panelClasses.leadingPhone : panelClasses.leading).children(options.leading),
                 (options.level === 2 ? h.h2 : h.h1).attr('data-panel-title', '').class(panelClasses.title).children(options.title),
                 options.count !== undefined && h.span.attr('data-panel-count', String(options.count)).class(panelClasses.count).children(String(options.count)),
               ),

@@ -293,6 +293,16 @@ describe('Pull request detail panel', () => {
     }),
   )
 
+  it.effect('scene: the description is Markdown, not its source, and a phone goes back to the page it came from', () =>
+    Effect.gen(function* () {
+      const s = yield* openedDetail()
+      const detail = detailOf({ number: 42, state: 'open', title: 'Count tax once in the cart' })
+      s.resolve(LoadPullRequestDetail, { ...detail, body: '## Why\n\n- `cartTotal` counts once' })
+      s.expect(Locator.inside(Locator.attr('data-pull-request-detail-body'), Locator.tag('li'))).toHaveText('cartTotal counts once')
+      s.click(Locator.attr('data-pull-request-back')).emitted(IslandEvents.RunCommand({ command: 'history.back', input: {} }))
+    }),
+  )
+
   it.effect('scene: Open in viewer opens the pull request source only when the refs operation is served', () =>
     Effect.gen(function* () {
       const hidden = yield* openedDetail()
