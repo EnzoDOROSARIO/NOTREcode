@@ -17,7 +17,6 @@ import {
   boardUrl,
   CaptureItems,
   CommentItem,
-  LoadBoard,
   LoadItem,
   MoveItem,
   ReconcileBoard,
@@ -96,7 +95,7 @@ const outputOf = (scene: string, operation: string) => {
 const boardOf = (scene: string) =>
   Schema.decodeUnknownSync(Schema.Struct({ columns: Schema.Array(Column), items: Schema.Array(Item) }))(outputOf(scene, 'backlog.list'))
 
-/** The board read of one scene, as the message the island's `LoadBoard` answers with. */
+/** The board read of one scene, as the message the island's live read answers with. */
 const loadedOf = (scene: string) => {
   const found = boardOf(scene)
   return loaded({ columns: found.columns, items: found.items })
@@ -117,14 +116,13 @@ describe('the backlog board on Effect UI', () => {
   it.effect('scene: a failed first read shows why and a Retry that reloads the board', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, BacklogMessage.Failed({ message: 'BacklogStoreError: database is locked' }))
+      s.subscription('board:0', BacklogMessage.ReadFailed({ message: 'BacklogStoreError: database is locked' }))
         .expect(Locator.attr('id', 'backlog-error'))
         .toHaveAttribute('role', 'alert')
         .expect(Locator.attr('id', 'backlog-retry'))
         .toExist()
         .click(Locator.attr('id', 'backlog-retry'))
-        .expectExact(LoadBoard.make())
-        .resolve(LoadBoard, loadedOf('backlog-empty'))
+        .subscription('board:1', loadedOf('backlog-empty'))
         .expect(Locator.attr('id', 'backlog-column-todo'))
         .toExist()
     }),
@@ -134,7 +132,7 @@ describe('the backlog board on Effect UI', () => {
     Effect.gen(function* () {
       const found = boardOf('backlog-populated')
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, BacklogMessage.Loaded({ columns: [...found.columns], items: [...found.items], item: 'k3f9' }))
+      s.subscription('board:0', BacklogMessage.Loaded({ columns: [...found.columns], items: [...found.items], item: 'k3f9' }))
       s.expect(cardAt('k3f9')).toHaveAttribute('data-selected', 'true')
       const shown = found.items.find(each => each.id === 'k3f9')
       assert.isDefined(shown)
@@ -143,10 +141,7 @@ describe('the backlog board on Effect UI', () => {
         .keydown(board, 'Escape')
       s.expect(cardAt('k3f9')).toHaveAttribute('data-selected', 'false')
       // The watch reads the board again: the param already showed its card, so the closed sheet stays closed.
-      s.subscription('boardChanges', BacklogMessage.Refresh()).resolve(
-        LoadBoard,
-        BacklogMessage.Loaded({ columns: [...found.columns], items: [...found.items], item: 'k3f9' }),
-      )
+      s.subscription('board:0', BacklogMessage.Loaded({ columns: [...found.columns], items: [...found.items], item: 'k3f9' }))
       s.expect(cardAt('k3f9')).toHaveAttribute('data-selected', 'false')
     }),
   )
@@ -154,7 +149,7 @@ describe('the backlog board on Effect UI', () => {
   it.effect('scene: the empty board keeps its columns, each with a quiet "No items" line that adds an item there', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loadedOf('backlog-empty'))
+      s.subscription('board:0', loadedOf('backlog-empty'))
         // Every column still draws, so the board a person meets is the five stages, not a blank page.
         .expect(Locator.attr('id', 'backlog-column-done'))
         .toHaveAttribute('aria-label', 'Done, 0 items')
@@ -171,7 +166,7 @@ describe('the backlog board on Effect UI', () => {
   it.effect('scene: the populated board draws each item in its own column, a blocked one asking for a person', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loadedOf('backlog-populated'))
+      s.subscription('board:0', loadedOf('backlog-populated'))
         .expect(Locator.attr('id', 'backlog-column-doing'))
         .toHaveAttribute('aria-label', 'In progress, 2 items')
         .expect(Locator.attr('id', 'backlog-card-k3f9'))
@@ -190,7 +185,7 @@ describe('the backlog board on Effect UI', () => {
   it.effect('scene: c opens the composer over the board; Enter captures the trimmed draft into Todo, a blank one sends nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loadedOf('backlog-empty'))
+      s.subscription('board:0', loadedOf('backlog-empty'))
         .keydown(board, 'c')
         .resolve(HtmlCommand.Focus, { found: true })
         .expectMount(PluginComposer.Completion({}))
@@ -207,7 +202,7 @@ describe('the backlog board on Effect UI', () => {
         .toExist()
       const blank = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       blank
-        .resolve(LoadBoard, loadedOf('backlog-empty'))
+        .subscription('board:0', loadedOf('backlog-empty'))
         .click(Locator.attr('id', 'backlog-new'))
         .resolve(HtmlCommand.Focus, { found: true })
         .expectMount(PluginComposer.Completion({}))
@@ -226,7 +221,7 @@ describe('the backlog board on Effect UI', () => {
   it.effect('the create dialog says where the item lands and closes from its ×', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loadedOf('backlog-empty'))
+      s.subscription('board:0', loadedOf('backlog-empty'))
         .click(Locator.attr('id', 'backlog-new'))
         .resolve(HtmlCommand.Focus, { found: true })
         .expectMount(PluginComposer.Completion({}))
@@ -243,7 +238,7 @@ describe('the backlog board on Effect UI', () => {
     Effect.gen(function* () {
       const held = item({ id: 'x2ct', title: 'Fix login', status: 'todo', attention: 'review' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [held] }))
+      s.subscription('board:0', loaded({ columns: [todo, doing, done], items: [held] }))
         .keydown(Locator.attr('id', 'backlog-card-x2ct'), 'ArrowRight', { shift: true })
         .expectExact(MoveItem.make({ id: 'x2ct', status: 'doing', acceptReview: false }))
         .resolve(MoveItem, loaded({ columns: [todo, doing, done], items: [{ ...held, status: 'doing' }] }))
@@ -258,11 +253,25 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a refused move keeps its reason through the next live read, and no read runs while a move is on its way', () =>
+    Effect.gen(function* () {
+      const held = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
+      const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      s.subscription('board:0', loaded({ columns: [todo, doing], items: [held] })).keydown(cardAt('x2ct'), 'ArrowRight', { shift: true })
+      s.expectExact(MoveItem.make({ id: 'x2ct', status: 'doing', acceptReview: false }))
+      assert.notInclude([...s.subscriptions], 'board:0', 'an answer from before the move would put the card back')
+      s.resolve(MoveItem, BacklogMessage.Failed({ message: 'the item changed meanwhile' }))
+        .subscription('board:0', BacklogMessage.Loaded({ columns: [todo, doing], items: [held], live: true }))
+        .expect(Locator.attr('id', 'backlog-error'))
+        .toHaveText('the item changed meanwhile')
+    }),
+  )
+
   it.effect('a card dragged to done while its review waits asks first, on a manually ordered board too', () =>
     Effect.gen(function* () {
       const held = item({ id: 'x2ct', title: 'Fix login', status: 'doing', attention: 'review' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [held] }))
+      s.subscription('board:0', loaded({ columns: [todo, doing, done], items: [held] }))
       s.fire(Locator.attr('id', 'backlog-card-x2ct'), 'dragstart')
         .drop(Locator.attr('id', 'backlog-column-done'), { data: { 'application/x-notrecode-backlog': 'x2ct' } })
         .expectExact(AskAccept.make({ id: 'x2ct', title: 'Fix login' }))
@@ -280,7 +289,7 @@ describe('the backlog board on Effect UI', () => {
       const hidden = item({ id: 'h4', title: 'Hidden', status: 'todo' })
       const elsewhere = item({ id: 'e5', title: 'Elsewhere', status: 'doing' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: [first, hidden, third, elsewhere] }))
+      s.subscription('board:0', loaded({ columns: [todo, doing], items: [first, hidden, third, elsewhere] }))
       // Every card drawn: ↓ asks for the next card's own ref, and sends no move.
       s.keydown(cardAt('a1'), 'ArrowDown').check(scene => assert.deepStrictEqual(refsAsked(scene), ['BacklogCard-h4']))
       s.resolve(HtmlCommand.Focus, { found: true }).expectNone()
@@ -304,7 +313,7 @@ describe('the backlog board on Effect UI', () => {
     Effect.gen(function* () {
       const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ items: [shown] }))
+      s.subscription('board:0', loaded({ items: [shown] }))
         .click(Locator.attr('id', 'backlog-card-x2ct'))
         .expectExact(LoadItem.make({ id: 'x2ct' }))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
@@ -318,7 +327,7 @@ describe('the backlog board on Effect UI', () => {
       // Escape closes the open sheet and nothing else: the board is a panel, closed with its tab, never by a stray key.
       const closed = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       closed
-        .resolve(LoadBoard, loaded({ items: [shown] }))
+        .subscription('board:0', loaded({ items: [shown] }))
         .click(Locator.attr('id', 'backlog-card-x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
@@ -338,7 +347,7 @@ describe('the backlog board on Effect UI', () => {
     Effect.gen(function* () {
       const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ items: [shown] }))
+      s.subscription('board:0', loaded({ items: [shown] }))
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
@@ -364,7 +373,7 @@ describe('the backlog board on Effect UI', () => {
       // Escape gives the title back unchanged and keeps the sheet open: it closes the field, not the item.
       const cancelled = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       cancelled
-        .resolve(LoadBoard, loaded({ items: [shown] }))
+        .subscription('board:0', loaded({ items: [shown] }))
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
@@ -384,7 +393,7 @@ describe('the backlog board on Effect UI', () => {
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       scene
-        .resolve(LoadBoard, loaded({ items: [] }))
+        .subscription('board:0', loaded({ items: [] }))
         .childEmit(Menu, 'overflow', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'backlog-more' }))
         .expect(Locator.attr('id', 'backlog-reconcile'))
         .toHaveText('Reconcile with trackers')
@@ -399,7 +408,7 @@ describe('the backlog board on Effect UI', () => {
       const shown = item({ id: 'x2ct', title: 'the board header still says Kanban after the rename', status: 'todo' })
       const off = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       off
-        .resolve(LoadBoard, BacklogMessage.Loaded({ columns: [todo], items: [shown], titling: false }))
+        .subscription('board:0', BacklogMessage.Loaded({ columns: [todo], items: [shown], titling: false }))
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
@@ -409,7 +418,7 @@ describe('the backlog board on Effect UI', () => {
         .expect(Locator.attr('id', 'backlog-item-generate-title'))
         .toHaveAttribute('data-tip', 'Pick a model under Settings › Plugins › Backlog › Title routes')
       const on = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      on.resolve(LoadBoard, BacklogMessage.Loaded({ columns: [todo], items: [shown], titling: true }))
+      on.subscription('board:0', BacklogMessage.Loaded({ columns: [todo], items: [shown], titling: true }))
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
@@ -429,7 +438,7 @@ describe('the backlog board on Effect UI', () => {
       // The menu's Rename opens the same field on the current title.
       const renamed = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       renamed
-        .resolve(LoadBoard, loaded({ items: [shown] }))
+        .subscription('board:0', loaded({ items: [shown] }))
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
@@ -446,7 +455,7 @@ describe('the backlog board on Effect UI', () => {
     Effect.gen(function* () {
       const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ items: [shown] }))
+      s.subscription('board:0', loaded({ items: [shown] }))
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
@@ -477,8 +486,8 @@ describe('the backlog board on Effect UI', () => {
       const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
       const first = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       const second = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      first.resolve(LoadBoard, loaded({ items: [shown] }))
-      second.resolve(LoadBoard, loaded({ items: [shown] }))
+      first.subscription('board:0', loaded({ items: [shown] }))
+      second.subscription('board:0', loaded({ items: [shown] }))
       first
         .click(Locator.attr('id', 'backlog-card-x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
@@ -501,7 +510,7 @@ describe('the board as Linear does it', () => {
   it.effect('delete keeps the pick on cancellation and keeps only failures after confirmation', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: three }))
+      s.subscription('board:0', loaded({ columns: [todo, doing, done], items: three }))
         .keydown(board, 'j')
         .resolve(HtmlCommand.Focus, { found: true })
         .keydown(cardAt('a1'), 'x')
@@ -525,7 +534,7 @@ describe('the board as Linear does it', () => {
   it.effect('j moves the caret, x and Shift+j pick, and p then 1 sets urgent on every picked item', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: three }))
+      s.subscription('board:0', loaded({ columns: [todo, doing, done], items: three }))
         .keydown(board, 'j')
         .resolve(HtmlCommand.Focus, { found: true })
         .keydown(cardAt('a1'), 'x')
@@ -556,7 +565,7 @@ describe('the board as Linear does it', () => {
   it.effect('l toggles a typed label on the caret item, and Escape closes a menu before anything else', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
+      s.subscription('board:0', loaded({ columns: [todo, doing], items: three }))
         .keydown(cardAt('b2'), 'l')
         .resolve(HtmlCommand.Focus, { found: true })
         .type(Locator.attr('id', 'backlog-menu-field'), 'web')
@@ -565,7 +574,7 @@ describe('the board as Linear does it', () => {
         .resolve(WriteItems, loaded({ columns: [todo, doing], items: three }))
       const closed = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       closed
-        .resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
+        .subscription('board:0', loaded({ columns: [todo, doing], items: three }))
         .keydown(cardAt('b2'), 's')
         .expect(Locator.attr('id', 'backlog-menu-doing'))
         .toExist()
@@ -578,7 +587,7 @@ describe('the board as Linear does it', () => {
   it.effect("grouped by priority, a drop on a card sets the group's priority and places it above that card", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
+      s.subscription('board:0', loaded({ columns: [todo, doing], items: three }))
         .click(Locator.attr('id', 'backlog-display-toggle'))
         .childEmit(SelectField, 'backlog-group', SelectFieldEvents.Changed({ value: 'priority' }))
         .resolve(boardUrl.writing, undefined)
@@ -596,7 +605,7 @@ describe('the board as Linear does it', () => {
     Effect.gen(function* () {
       const inbox = column('inbox', 'Inbox', 'backlog')
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, BacklogMessage.Loaded({ columns: [inbox, todo], items: [], capture: 'inbox' }))
+      s.subscription('board:0', BacklogMessage.Loaded({ columns: [inbox, todo], items: [], capture: 'inbox' }))
         .resolve(HtmlCommand.Focus, { found: true })
         .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('id', 'backlog-capture-popover'))
@@ -612,7 +621,7 @@ describe('the board as Linear does it', () => {
       // Closed without sending, it lets go at once; a board opened without the param never emits it.
       const closed = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       closed
-        .resolve(LoadBoard, BacklogMessage.Loaded({ columns: [inbox, todo], items: [], capture: 'inbox' }))
+        .subscription('board:0', BacklogMessage.Loaded({ columns: [inbox, todo], items: [], capture: 'inbox' }))
         .resolve(HtmlCommand.Focus, { found: true })
         .expectMount(PluginComposer.Completion({}))
         .keydown(Locator.attr('id', 'backlog-dump'), 'Escape')
@@ -626,7 +635,7 @@ describe('the board as Linear does it', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {})
       s.resolve(boardUrl.reading, { ...boardUrl.defaults, layout: 'list', q: 'Second' })
-        .resolve(LoadBoard, loaded({ columns: [todo, doing], items: [...three] }))
+        .subscription('board:0', loaded({ columns: [todo, doing], items: [...three] }))
         .expect(Locator.attr('data-backlog-layout', 'list'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('id', 'backlog-search'))
@@ -638,8 +647,8 @@ describe('the board as Linear does it', () => {
     Effect.gen(function* () {
       const picked = yield* HtmlScene.make(BacklogNoDeps, {})
       picked
-        .resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
         .keepPending(boardUrl.reading)
+        .subscription('board:0', loaded({ columns: [todo, doing], items: three }))
         .click(Locator.attr('data-backlog-layout', 'feed'))
         .resolve(boardUrl.writing, undefined)
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
@@ -649,7 +658,8 @@ describe('the board as Linear does it', () => {
         .toHaveAttribute('aria-pressed', 'true')
       const linked = yield* HtmlScene.make(BacklogNoDeps, {})
       linked
-        .resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
+        .keepPending(boardUrl.reading)
+        .subscription('board:0', loaded({ columns: [todo, doing], items: three }))
         .resolve(boardUrl.reading, { ...boardUrl.defaults, layout: 'feed' })
         .expectExact(SuggestTriage.make())
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
@@ -663,7 +673,7 @@ describe('the board as Linear does it', () => {
     Effect.gen(function* () {
       const shown = item({ id: 'b2', title: 'Second', status: 'todo', estimate: 3, dueOn: '2026-12-24' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: [three[0], shown, three[2]].flatMap(each => (each === undefined ? [] : [each])) }))
+      s.subscription('board:0', loaded({ columns: [todo, doing], items: [three[0], shown, three[2]].flatMap(each => (each === undefined ? [] : [each])) }))
         .keydown(board, 'b', { meta: true })
         .resolve(boardUrl.writing, undefined)
         .expect(Locator.attr('data-backlog-layout', 'list'))
@@ -686,7 +696,7 @@ describe('the board as Linear does it', () => {
     Effect.gen(function* () {
       const dump = '- bug: login fails !1\n- idea: dark board'
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
+      s.subscription('board:0', loaded({ columns: [todo, doing], items: three }))
         .click(Locator.attr('data-backlog-layout', 'feed'))
         .resolve(boardUrl.writing, undefined)
         .expectExact(SuggestTriage.make())
@@ -732,7 +742,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
   it.effect("a column's header counts its items, folds to a strip and back, and its + opens the composer on that column", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+      s.subscription('board:0', loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
         .expect(Locator.attr('id', 'backlog-column-todo'))
         .toHaveAttribute('aria-label', 'Todo, 1 items')
         .click(Locator.attr('id', 'backlog-fold-done'))
@@ -759,7 +769,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
   it.effect('a card carries its id, assignee, priority, label, estimate, due day and sub-item progress; its … picks it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+      s.subscription('board:0', loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
         .expect(Locator.attr('aria-label', 'Priority urgent'))
         .toExist()
         .expect(Locator.attr('aria-label', '3 points'))
@@ -783,7 +793,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
   it.effect("the sheet's sub-items heading carries a progress bar with how many are done", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+      s.subscription('board:0', loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
         .click(Locator.attr('id', 'backlog-card-p1'))
         .expectExact(LoadItem.make({ id: 'p1' }))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: { ...detail(parent), children: ['c1', 'c2'] } }))
@@ -799,7 +809,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
     Effect.gen(function* () {
       const bug = item({ id: 'b9', title: 'login fails on **Safari**', status: 'inbox', priority: 'high', tags: ['bug'], body: 'Repro: open `/login`' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [inbox, todo, done], items: [bug] }))
+      s.subscription('board:0', loaded({ columns: [inbox, todo, done], items: [bug] }))
         .click(Locator.attr('data-backlog-layout', 'feed'))
         .resolve(boardUrl.writing, undefined)
         .expectExact(SuggestTriage.make())
@@ -821,7 +831,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
       const dismissing = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       dismissing
-        .resolve(LoadBoard, loaded({ columns: [inbox, todo, done], items: [bug] }))
+        .subscription('board:0', loaded({ columns: [inbox, todo, done], items: [bug] }))
         .click(Locator.attr('data-backlog-layout', 'feed'))
         .resolve(boardUrl.writing, undefined)
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [{ id: 'b9', outcome: 'duplicate', reason: 'possible duplicate of b:k3f9' }] }))
@@ -838,7 +848,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
   it.effect('filters that keep nothing say so, and Clear filters brings the board back', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+      s.subscription('board:0', loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
         .type(Locator.attr('id', 'backlog-search'), 'nothing matches this')
         .resolve(boardUrl.writing, undefined)
         .expect(Locator.text('No items match'))
@@ -856,7 +866,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
     Effect.gen(function* () {
       const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: [shown] }))
+      s.subscription('board:0', loaded({ columns: [todo, doing], items: [shown] }))
         // A key the board does not answer keeps its default, so Enter activates the focused New button.
         .keydown(Locator.attr('id', 'backlog-new'), 'Enter')
         .expectIgnored()
@@ -883,8 +893,8 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
     Effect.gen(function* () {
       const first = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       const second = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      first.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
-      second.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+      first.subscription('board:0', loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+      second.subscription('board:0', loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
       first.click(Locator.attr('id', 'backlog-fold-done')).expect(cardAt('c1')).toBeAbsent()
       second.expect(Locator.attr('id', 'backlog-fold-done')).toHaveAttribute('aria-expanded', 'true').expect(cardAt('c1')).toExist()
     }),
@@ -896,7 +906,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
       const shown = item({ id: 'x2ct', title: 'Fix login', status: 'todo' })
       const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: 'high' as const }
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
-      s.resolve(LoadBoard, loaded({ items: [shown] }))
+      s.subscription('board:0', loaded({ items: [shown] }))
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))

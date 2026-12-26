@@ -6,7 +6,7 @@ import { describe, it } from '@effect/vitest'
 import { BudgetEntry, BudgetStatus } from '../src/contracts.ts'
 import { Effect, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
-import { BudgetsMessage, BudgetsNoDeps, LoadBudget, SaveBudget } from '../src/ui/budgets.ts'
+import { BudgetsMessage, BudgetsNoDeps, SaveBudget } from '../src/ui/budgets.ts'
 
 /**
  * Settings › Budgets, the new-budget form after the r85 forms round (owner: "HORRIBLE", a 15-field form, red borders
@@ -18,16 +18,18 @@ import { BudgetsMessage, BudgetsNoDeps, LoadBudget, SaveBudget } from '../src/ui
 /** The success fixture of one operation in one scene: the same fixtures the browser showcase renders. */
 const outputOf = (scene: string, operation: string) => scenes.scenes.find(each => each.id === scene)?.fixtures.find(each => each.operation === operation)?.reply
 
-const loaded = (scene: string) => {
+const answered = (scene: string) => {
   const entries = outputOf(scene, 'budgets.list')
   const statuses = outputOf(scene, 'budgets.status')
   if (entries === undefined || !entries.ok || statuses === undefined || !statuses.ok)
     throw new Error(`scene ${scene} does not answer budgets.list and budgets.status`)
-  return BudgetsMessage.Loaded({
+  return {
     entries: [...Schema.decodeUnknownSync(Schema.Array(BudgetEntry))(entries.output)],
     statuses: [...Schema.decodeUnknownSync(Schema.Array(BudgetStatus))(statuses.output)],
-  })
+  }
 }
+
+const read = (scene: string) => BudgetsMessage.Read(answered(scene))
 
 const newBudget = HtmlLocator.role('button', { name: 'New budget' })
 
@@ -39,7 +41,7 @@ describe('Settings › Budgets, a budget is three questions and one sentence', (
   it.effect('the sentence follows the draft: what it counts, the window, who, and the limit in its own unit', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded('budgets-empty'))
+      s.subscription('budgets', read('budgets-empty'))
         .click(newBudget)
         .resolve(HtmlCommand.Focus, { found: false })
         .expect(form)
@@ -68,7 +70,7 @@ describe('Settings › Budgets, a budget is three questions and one sentence', (
   it.effect('the threshold sentence says when it warns and when it stops, in the limit’s unit', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded('budgets-empty'))
+      s.subscription('budgets', read('budgets-empty'))
         .click(newBudget)
         .resolve(HtmlCommand.Focus, { found: false })
         .type(inForm(Locator.attr('id', 'budget-limit')), '25')
@@ -80,7 +82,7 @@ describe('Settings › Budgets, a budget is three questions and one sentence', (
   it.effect('a wrong limit is one line under the field, and Save is off until the form is true', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded('budgets-empty'))
+      s.subscription('budgets', read('budgets-empty'))
         .click(newBudget)
         .resolve(HtmlCommand.Focus, { found: false })
         // Nothing typed: Save waits, nothing is red, nothing floats above the form.
@@ -102,7 +104,7 @@ describe('Settings › Budgets, a budget is three questions and one sentence', (
   it.effect('Save sits with the amount, and saving sends exactly the draft the sentence described', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded('budgets-empty'))
+      s.subscription('budgets', read('budgets-empty'))
         .click(newBudget)
         .resolve(HtmlCommand.Focus, { found: false })
         .expect(inForm(Locator.attr('id', 'budget-save')))
@@ -110,7 +112,7 @@ describe('Settings › Budgets, a budget is three questions and one sentence', (
         .type(inForm(Locator.attr('id', 'budget-limit')), '25')
         .click(Locator.inside(form, Locator.attr('id', 'budget-save')))
         .expectExact(SaveBudget.make({ draft: { id: '', scope: 'installation', metric: 'costMicros', window: 'month', limit: '25' } }))
-        .resolve(SaveBudget, loaded('budgets-populated'))
+        .resolve(SaveBudget, BudgetsMessage.Loaded(answered('budgets-populated')))
         .expect(form)
         .toBeAbsent()
     }),
@@ -119,7 +121,7 @@ describe('Settings › Budgets, a budget is three questions and one sentence', (
   it.effect('the name is folded away, and the form names the budget for whoever never opens it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded('budgets-empty'))
+      s.subscription('budgets', read('budgets-empty'))
         .click(newBudget)
         .resolve(HtmlCommand.Focus, { found: false })
         .expect(inForm(Locator.attr('id', 'budget-name')))

@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import type { EffectiveSetting, SettingInfo } from '@notrecode/config/contracts'
-import { ConfigMessage, ConfigNoDeps, LoadConfig } from '@notrecode/config/settings-form'
+import { ConfigMessage, ConfigNoDeps } from '@notrecode/config/settings-form'
 import { Effect, Schema } from 'effect'
 
 const jsonOf = (schema: Schema.Top): Schema.Json =>
@@ -56,8 +56,8 @@ describe('Settings › General › About', () => {
         source: 'build' as const,
       }
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: [poll] }], settings: [pollValue], themes: [], version: stamped }),
       )
         .expect(Locator.attr('data-version', '0.0.2'))
@@ -70,8 +70,8 @@ describe('Settings › General › About', () => {
         .toHaveText('2026-12-05 09:30')
       const unknown = yield* HtmlScene.make(ConfigNoDeps, every)
       unknown
-        .resolve(
-          LoadConfig,
+        .subscription(
+          'config:0',
           ConfigMessage.Loaded({
             plugins: [{ id: 'x', description: '', settings: [poll] }],
             settings: [pollValue],
@@ -86,8 +86,8 @@ describe('Settings › General › About', () => {
       // A plugin's own form names no version.
       const form = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'x' })
       form
-        .resolve(
-          LoadConfig,
+        .subscription(
+          'config:0',
           ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: [poll] }], settings: [pollValue], themes: [], version: stamped }),
         )
         .expect(Locator.attr('id', 'config-version'))

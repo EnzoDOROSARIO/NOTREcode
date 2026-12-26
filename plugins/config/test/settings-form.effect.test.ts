@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { EffectiveSetting, SettingInfo } from '@notrecode/config/contracts'
 import { Effect, Schema } from 'effect'
-import { ConfigMessage, ConfigNoDeps, ConfigureOutside, LoadConfig, LoadOutside, SetConfigValue } from '../src/ui/settings-form.ts'
+import { ConfigMessage, ConfigNoDeps, ConfigureOutside, LoadOutside, SetConfigValue } from '../src/ui/settings-form.ts'
 
 /**
  * The settings form is drawn by every view that shows a plugin's settings (the Settings section, Settings › Plugins, a
@@ -163,13 +163,17 @@ const greeterInput = (name: string) => Locator.attr('id', `setting-greeter-${nam
 const openGreeter = (set: { readonly greeting?: string; readonly name?: string }) =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'greeter', query: '', modifiedOnly: false })
-    scene.resolve(LoadConfig, nothingListed).resolve(LoadOutside, greeterRead(set))
+    let saves = 0
+    scene.subscription('config:0', nothingListed).resolve(LoadOutside, greeterRead(set))
 
     return {
       scene,
       /** Answers the save the server is busy with, then the read it asks for. */
       saved: (name: string, read: { readonly greeting?: string; readonly name?: string }) =>
-        scene.resolve(ConfigureOutside, greeterSaved(name)).resolve(LoadConfig, nothingListed).resolve(LoadOutside, greeterRead(read)),
+        scene
+          .resolve(ConfigureOutside, greeterSaved(name))
+          .subscription(`config:${(saves += 1)}`, nothingListed)
+          .resolve(LoadOutside, greeterRead(read)),
       saves: () => scene.pending.filter(entry => entry.command.name === 'config-island/ConfigureOutside').map(entry => entry.command.args),
     }
   })
@@ -197,20 +201,20 @@ describe('settings form', () => {
   it.effect('text typed into an entry that takes an id or a route is saved as the id', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'demo', query: '', modifiedOnly: false })
-      s.resolve(LoadConfig, chainLoaded).change(Locator.attr('id', 'setting-demo-chain--1'), 'demo/three')
+      s.subscription('config:0', chainLoaded).change(Locator.attr('id', 'setting-demo-chain--1'), 'demo/three')
 
       const saves = s.pending.filter(entry => entry.command.name === 'config-island/SetConfigValue').map(entry => entry.command.args)
       assert.strictEqual(saves.length, 1, 'the typed id is sent, not refused')
       assert.deepInclude(saves[0], { key: 'demo.chain', value: ['demo/one', 'demo/three'] })
 
-      s.resolve(SetConfigValue, ConfigMessage.Saved({ key: 'demo.chain', notice: 'Saved' })).resolve(LoadConfig, chainLoaded)
+      s.resolve(SetConfigValue, ConfigMessage.Saved({ key: 'demo.chain', notice: 'Saved' })).subscription('config:1', chainLoaded)
     }),
   )
 
   it.effect('an unset nested switch shows the default its Schema declares as On, not Off', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'demo', query: '', modifiedOnly: false })
-      s.resolve(LoadConfig, flagsLoaded)
+      s.subscription('config:0', flagsLoaded)
         .expect(Locator.attr('id', 'setting-demo-flags--on'))
         .toHaveAttribute('aria-checked', 'true')
         .expect(Locator.attr('id', 'setting-demo-flags--on'))
@@ -222,8 +226,8 @@ describe('settings form', () => {
     Effect.gen(function* () {
       const first = yield* HtmlScene.make(ConfigNoDeps, props)
       const second = yield* HtmlScene.make(ConfigNoDeps, props)
-      first.resolve(LoadConfig, loaded)
-      second.resolve(LoadConfig, loaded)
+      first.subscription('config:0', loaded)
+      second.subscription('config:0', loaded)
 
       first.click(hide('host-monitor.memory'))
 
@@ -232,7 +236,7 @@ describe('settings form', () => {
       assert.strictEqual(writes(second), 0, 'the second form sent nothing')
       second.expect(shown('host-monitor.memory')).toExist().expect(shown('host-monitor.cpu')).toExist()
 
-      first.resolve(SetConfigValue, ConfigMessage.Saved({ key: 'web.regions', notice: 'Saved' })).resolve(LoadConfig, loaded)
+      first.resolve(SetConfigValue, ConfigMessage.Saved({ key: 'web.regions', notice: 'Saved' })).subscription('config:1', loaded)
     }),
   )
 

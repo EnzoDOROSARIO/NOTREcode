@@ -27,7 +27,6 @@ import {
   ConfigNoDeps,
   ConfigureOutside,
   CreateProfile,
-  LoadConfig,
   LoadOutside,
   LoadSource,
   outsideRows,
@@ -103,7 +102,7 @@ describe('Settings › Config on Effect UI', () => {
   it.effect('scene: the panel counts the settings it draws and saves a changed number', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+      s.subscription('config:0', loaded({ infos: [poll], values: [pollValue] }))
         // A group starts closed: its head is what a person presses first.
         .click(Locator.attr('id', 'config-group-x'))
         // General names no count once read (DSH's General, owner round 13); the search results do.
@@ -120,8 +119,8 @@ describe('Settings › Config on Effect UI', () => {
         .expect(Locator.attr('id', 'config-notice'))
         .toHaveText('Saved runs.pollIntervalMillis.')
         // A save reads the settings again, so the row shows what was written.
-        .resolve(
-          LoadConfig,
+        .subscription(
+          'config:1',
           loaded({ infos: [poll], values: [setting({ key: 'runs.pollIntervalMillis', value: 250, modified: true, source: 'installation' })] }),
         )
     }),
@@ -130,7 +129,7 @@ describe('Settings › Config on Effect UI', () => {
   it.effect('scene: a refused value says why under its row', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+      s.subscription('config:0', loaded({ infos: [poll], values: [pollValue] }))
         .click(Locator.attr('id', 'config-group-x'))
         .change(Locator.attr('id', 'setting-runs-pollIntervalMillis'), '1')
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'runs.pollIntervalMillis', message: 'Expected an integer ≥ 100' }))
@@ -143,8 +142,8 @@ describe('Settings › Config on Effect UI', () => {
     Effect.gen(function* () {
       const other = info({ key: 'trust.reaskOnChange', jsonSchema: jsonOf(Schema.Boolean) })
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: 'poll interval' })
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         loaded({ infos: [poll, other], values: [pollValue, setting({ key: 'trust.reaskOnChange', value: false, modified: true, source: 'installation' })] }),
       )
         .expect(Locator.attr('id', 'config-count'))
@@ -163,8 +162,8 @@ describe('Settings › Config on Effect UI', () => {
     Effect.gen(function* () {
       const other = info({ key: 'trust.reaskOnChange', jsonSchema: jsonOf(Schema.Boolean) })
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, modifiedOnly: true })
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         loaded({ infos: [poll, other], values: [pollValue, setting({ key: 'trust.reaskOnChange', value: false, modified: true, source: 'installation' })] }),
       )
         .expect(row('runs.pollIntervalMillis'))
@@ -175,7 +174,7 @@ describe('Settings › Config on Effect UI', () => {
         .expectExact(UnsetConfigValue.make({ scope: null, key: 'trust.reaskOnChange' }))
         .resolve(UnsetConfigValue, ConfigMessage.Saved({ key: 'trust.reaskOnChange', notice: 'Reset trust.reaskOnChange.' }))
         // Read again: back at its default, it leaves the Modified list.
-        .resolve(LoadConfig, loaded({ infos: [poll, other], values: [pollValue, setting({ key: 'trust.reaskOnChange', value: false })] }))
+        .subscription('config:1', loaded({ infos: [poll, other], values: [pollValue, setting({ key: 'trust.reaskOnChange', value: false })] }))
         .expect(row('trust.reaskOnChange'))
         .toBeAbsent()
     }),
@@ -189,8 +188,8 @@ describe('Settings › Config on Effect UI', () => {
         { id: 'trust', title: 'Trust', description: '', settings: [other] },
       ]
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'trust' })
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         ConfigMessage.Loaded({ plugins, settings: [pollValue, setting({ key: 'trust.reaskOnChange', plugin: 'trust', value: false })], themes: [] }),
       )
         .expect(row('trust.reaskOnChange'))
@@ -212,7 +211,7 @@ describe('Settings › Config on Effect UI', () => {
         setting({ key: 'sessions.batchSize', plugin: 'sessions', value: 20 }),
       ]
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'sessions', omit: ['sessions.sources'] })
-      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
+      s.subscription('config:0', ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
         .expect(row('sessions.sources'))
         .toBeAbsent()
         .expect(row('sessions.batchSize'))
@@ -267,7 +266,7 @@ describe('Settings › Config on Effect UI', () => {
       }
       const rows = yield* Story.make(ConfigNoDeps, { ...every, plugin: 'greeter' })
       rows
-        .resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .subscription('config:0', loaded({ infos: [poll], values: [pollValue] }))
         .expectExact(LoadOutside.make({ id: 'greeter' }))
         .resolve(LoadOutside, ConfigMessage.LoadedOutside(outsideRows(greeter)))
         .send(ConfigMessage.SetAt({ key: 'greeter.loud', path: [], value: true }))
@@ -279,7 +278,7 @@ describe('Settings › Config on Effect UI', () => {
         .resolve(ConfigureOutside, ConfigMessage.Refused({ key: 'greeter.greeting', message: 'scene' }))
       const view = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'greeter' })
       view
-        .resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .subscription('config:0', loaded({ infos: [poll], values: [pollValue] }))
         .resolve(LoadOutside, ConfigMessage.LoadedOutside(outsideRows(greeter)))
         // The name a person reads, its description, its bounds and a switch: the Settings section's row, no Save.
         .expect(Locator.attr('for', 'setting-greeter-times'))
@@ -315,7 +314,7 @@ describe('Settings › Config on Effect UI', () => {
         setting({ key: 'inbox.enabled', plugin: 'inbox', value: true }),
       ]
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: 'enabled' })
-      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
+      s.subscription('config:0', ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
         .expect(row('web.enabled'))
         .toBeAbsent()
         .expect(row('plugin-manager.enabled'))
@@ -324,7 +323,7 @@ describe('Settings › Config on Effect UI', () => {
         .toExist()
       const general = yield* HtmlScene.make(ConfigNoDeps, every)
       general
-        .resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
+        .subscription('config:0', ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
         .expect(Locator.attr('data-general-topic', 'More'))
         .toBeAbsent()
         .expect(row('web.busyEnter'))
@@ -344,8 +343,8 @@ describe('Settings › Config on Effect UI', () => {
         source: 'build' as const,
       }
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: [poll] }], settings: [pollValue], themes: [], version: stamped }),
       )
         .expect(Locator.attr('data-version', '0.0.2'))
@@ -358,8 +357,8 @@ describe('Settings › Config on Effect UI', () => {
         .toHaveText('2026-12-05 09:30')
       const unknown = yield* HtmlScene.make(ConfigNoDeps, every)
       unknown
-        .resolve(
-          LoadConfig,
+        .subscription(
+          'config:0',
           ConfigMessage.Loaded({
             plugins: [{ id: 'x', description: '', settings: [poll] }],
             settings: [pollValue],
@@ -374,8 +373,8 @@ describe('Settings › Config on Effect UI', () => {
       // A plugin's own form names no version.
       const form = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'x' })
       form
-        .resolve(
-          LoadConfig,
+        .subscription(
+          'config:0',
           ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: [poll] }], settings: [pollValue], themes: [], version: stamped }),
         )
         .expect(Locator.attr('id', 'config-version'))
@@ -410,7 +409,7 @@ describe('Settings › Config on Effect UI', () => {
       const value = { order: ['codex'], pinned: ['codex'], hidden: [], shortNames: true }
       const plugins = [{ id: 'web', title: 'Web', description: '', settings: [chips] }]
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'web' })
-      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: [setting({ key: 'web.statusChips', plugin: 'web', value })], themes: [] }))
+      s.subscription('config:0', ConfigMessage.Loaded({ plugins, settings: [setting({ key: 'web.statusChips', plugin: 'web', value })], themes: [] }))
         .expectExact(LoadSource.make({ source }))
         .resolve(
           LoadSource,
@@ -449,7 +448,7 @@ describe('Settings › Config on Effect UI', () => {
         themes: [],
       })
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
-      s.resolve(LoadConfig, loadedOps)
+      s.subscription('config:0', loadedOps)
         .resolve(
           LoadSource,
           ConfigMessage.LoadedSource({
@@ -467,7 +466,7 @@ describe('Settings › Config on Effect UI', () => {
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'budgets.operations', message: 'scene' }))
       const again = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
       again
-        .resolve(LoadConfig, loadedOps)
+        .subscription('config:0', loadedOps)
         .resolve(
           LoadSource,
           ConfigMessage.LoadedSource({ key: JSON.stringify(['operations.list', null]), items: ['agent.run'].map(id => ({ id, label: 'Run an agent' })) }),
@@ -480,7 +479,7 @@ describe('Settings › Config on Effect UI', () => {
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'budgets.operations', message: 'scene' }))
       const unreadable = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
       unreadable
-        .resolve(LoadConfig, loadedOps)
+        .subscription('config:0', loadedOps)
         .resolve(LoadSource, ConfigMessage.LoadedSource({ key: JSON.stringify(['operations.list', null]), items: null }))
         // A declared source that could not be read keeps the words as chips and says what to do, never a dead picker.
         .expect(Locator.attr('data-setting-unread', 'budgets.operations'))
@@ -496,8 +495,8 @@ describe('Settings › Config on Effect UI', () => {
       const plugins = [{ id: 'annotations', title: 'Annotations', description: '', settings: [raw] }]
       const disclosure = Locator.attr('data-json-disclosure', 'annotations.config')
       const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'annotations' })
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         ConfigMessage.Loaded({ plugins, settings: [setting({ key: 'annotations.config', plugin: 'annotations', value: null })], themes: [] }),
       )
         .expect(Locator.inside(disclosure, Locator.tag('summary')))
@@ -527,7 +526,7 @@ describe('Settings › Config on Effect UI', () => {
       const values = plugins.flatMap(plugin => plugin.settings.map(entry => setting({ key: entry.key, plugin: plugin.id, value: 1 })))
       const rows = Locator.inside(Locator.attr('id', 'config'), Locator.tag('li'))
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
+      s.subscription('config:0', ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
         // Closed, a group is its head: no row, so no control, nothing to paint.
         .expect(rows)
         .toHaveCount(0)
@@ -543,7 +542,7 @@ describe('Settings › Config on Effect UI', () => {
       // A search draws what it matches in every group, opened or not.
       const searched = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: '.s1' })
       searched
-        .resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
+        .subscription('config:0', ConfigMessage.Loaded({ plugins, settings: values, themes: [] }))
         .expect(rows)
         .toHaveCount(3)
         .expect(Locator.attr('id', 'config-count'))
@@ -555,7 +554,7 @@ describe('Settings › Config on Effect UI', () => {
     Effect.gen(function* () {
       const columns = info({ key: 'x.columns', jsonSchema: jsonOf(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String }))) })
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [columns], values: [setting({ key: 'x.columns', value: [{ id: 'todo', name: 'Todo' }] })] }))
+      s.subscription('config:0', loaded({ infos: [columns], values: [setting({ key: 'x.columns', value: [{ id: 'todo', name: 'Todo' }] })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.inside(row('x.columns'), Locator.tag('fieldset')))
         .toExist()
@@ -582,7 +581,10 @@ describe('Settings › Config on Effect UI', () => {
       const enabled = info({ key: 'x.enabled', jsonSchema: jsonOf(Schema.Boolean) })
       const mode = info({ key: 'x.mode', jsonSchema: jsonOf(Schema.String) })
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: 'x', modifiedOnly: false })
-      s.resolve(LoadConfig, loaded({ infos: [enabled, mode], values: [setting({ key: 'x.enabled', value: false }), setting({ key: 'x.mode', value: 'a' })] }))
+      s.subscription(
+        'config:0',
+        loaded({ infos: [enabled, mode], values: [setting({ key: 'x.enabled', value: false }), setting({ key: 'x.mode', value: 'a' })] }),
+      )
         .expect(row('x.mode'))
         .toBeAbsent()
         .expect(Locator.attr('data-plugin-off', 'x'))
@@ -601,7 +603,7 @@ describe('Settings › Config on Effect UI', () => {
   it.effect('scene: General keeps no empty notice line in its column, so About sits right under the search (r36-img10)', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+      s.subscription('config:0', loaded({ infos: [poll], values: [pollValue] }))
         .expect(Locator.attr('id', 'config-notice'))
         .toHaveAttribute('hidden', '')
     }),
@@ -614,7 +616,7 @@ describe('Settings › Config on Effect UI', () => {
       const newValue = Locator.attr('id', fieldId('x.shortcuts', ['$new', 'value']))
       const add = Locator.inside(row('x.shortcuts'), HtmlLocator.role('button', { name: 'Add' }))
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [shortcuts], values: [setting({ key: 'x.shortcuts', value: { s: 'inbox' } })] }))
+      s.subscription('config:0', loaded({ infos: [shortcuts], values: [setting({ key: 'x.shortcuts', value: { s: 'inbox' } })] }))
         .click(Locator.attr('id', 'config-group-x'))
         // VS Code's object-setting table and dshfiles' RecordInput: the key is read, not an `entry1` field to rename.
         .expect(Locator.attr('data-setting-entry-key', 'x.shortcuts/s'))
@@ -657,7 +659,7 @@ describe('Settings › Config on Effect UI', () => {
       const tokens = info({ key: 'x.tokens', jsonSchema: jsonOf(Schema.Array(token)) })
       const value = [{ token: 'secret:SERVER_OWNER', participant: { id: 'local', kind: 'human' } }]
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [tokens], values: [setting({ key: 'x.tokens', value })] }))
+      s.subscription('config:0', loaded({ infos: [tokens], values: [setting({ key: 'x.tokens', value })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.attr('data-setting-item-title', 'x.tokens/0'))
         .toHaveText('SERVER_OWNER')
@@ -684,7 +686,7 @@ describe('Settings › Config on Effect UI', () => {
       const value = { claude: { binary: '/opt/claude', args: ['--fast', '--quiet'] } }
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
       const select = (state: Locator.Node) => selectProps(state, fieldId('x.cli', ['$add']))
-      s.resolve(LoadConfig, loaded({ infos: [cli], values: [setting({ key: 'x.cli', value, modified: true, source: 'installation' })] }))
+      s.subscription('config:0', loaded({ infos: [cli], values: [setting({ key: 'x.cli', value, modified: true, source: 'installation' })] }))
         .click(Locator.attr('id', 'config-group-x'))
         // VS Code's settings editor and Raycast's preferences: an override is one folded line saying what it changes.
         .expect(Locator.attr('data-setting-override', 'x.cli/claude'))
@@ -725,7 +727,7 @@ describe('Settings › Config on Effect UI', () => {
       const value = { claude: { binary: '/opt/claude' } }
       const layers = [{ source: 'project' as const, active: true, value, location: '/repo/.notrecode/config.json' }]
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [cli], values: [setting({ key: 'x.cli', value, modified: true, source: 'project', layers })] }))
+      s.subscription('config:0', loaded({ infos: [cli], values: [setting({ key: 'x.cli', value, modified: true, source: 'project', layers })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.attr('data-setting-overrides', 'x.cli'))
         .toHaveAttribute('open', false)
@@ -750,14 +752,14 @@ describe('Settings › Config on Effect UI', () => {
       const values = [setting({ key: 'x.cli', value: {} }), pollValue]
       const byKey = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: 'binary' })
       byKey
-        .resolve(LoadConfig, loaded({ infos: [cli, poll], values }))
+        .subscription('config:0', loaded({ infos: [cli, poll], values }))
         .expect(Locator.attr('id', 'config-count'))
         .toHaveText('1 of 2 settings')
         .expect(row('x.cli'))
         .toExist()
       const byDescription = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: 'executable' })
       byDescription
-        .resolve(LoadConfig, loaded({ infos: [cli, poll], values }))
+        .subscription('config:0', loaded({ infos: [cli, poll], values }))
         .expect(Locator.attr('id', 'config-count'))
         .toHaveText('1 of 2 settings')
     }),
@@ -766,13 +768,13 @@ describe('Settings › Config on Effect UI', () => {
   it.effect('scene: a saved edit offers Undo, which writes back what was there before', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+      s.subscription('config:0', loaded({ infos: [poll], values: [pollValue] }))
         .click(Locator.attr('id', 'config-group-x'))
         .change(Locator.attr('id', 'setting-runs-pollIntervalMillis'), '250')
         .expectExact(SetConfigValue.make({ scope: null, key: 'runs.pollIntervalMillis', value: 250 }))
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
-        .resolve(
-          LoadConfig,
+        .subscription(
+          'config:1',
           loaded({ infos: [poll], values: [setting({ key: 'runs.pollIntervalMillis', value: 250, modified: true, source: 'installation' })] }),
         )
         .expect(Locator.attr('id', 'config-notice'))
@@ -785,7 +787,7 @@ describe('Settings › Config on Effect UI', () => {
         .resolve(UnsetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Reset runs.pollIntervalMillis.' }))
         .expect(Locator.attr('id', 'config-undo'))
         .toBeAbsent()
-        .resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .subscription('config:2', loaded({ infos: [poll], values: [pollValue] }))
     }),
   )
 
@@ -801,7 +803,7 @@ describe('Settings › Config on Effect UI', () => {
         ),
       })
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [provider], values: [setting({ key: 'x.provider', value: { id: 'brave', key: 'secret:BRAVE' } })] }))
+      s.subscription('config:0', loaded({ infos: [provider], values: [setting({ key: 'x.provider', value: { id: 'brave', key: 'secret:BRAVE' } })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(HtmlLocator.label('x.provider id'))
         .toBeAbsent()
@@ -817,7 +819,7 @@ describe('Settings › Config on Effect UI', () => {
       const many = Schema.Literals(['one', 'two', 'three', 'four', 'five'])
       const prefs = info({ key: 'x.prefs', jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(many) })) })
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.prefs', value: { mode: 'two' } })] }))
+      s.subscription('config:0', loaded({ infos: [prefs], values: [setting({ key: 'x.prefs', value: { mode: 'two' } })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .childEmit(SelectField, fieldId('x.prefs', ['mode']), SelectFieldEvents.Changed({ value: '' }))
         // An emptied optional field is a value taken out of the setting, so the save carries the whole value.
@@ -831,7 +833,7 @@ describe('Settings › Config on Effect UI', () => {
       const prefs = info({ key: 'x.surface', jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['auto', 'flat'])) })) })
       const segment = (name: string) => Locator.inside(row('x.surface'), HtmlLocator.role('button', { name }))
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.surface', value: {} })] }))
+      s.subscription('config:0', loaded({ infos: [prefs], values: [setting({ key: 'x.surface', value: {} })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(segment('Default'))
         .toHaveAttribute('aria-pressed', 'true')
@@ -851,8 +853,8 @@ describe('Settings › Config on Effect UI', () => {
         const fps = fieldId('web.theme', ['fps'])
         const motion = Locator.attr('id', fieldId('web.theme', ['motion']))
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
-        s.resolve(
-          LoadConfig,
+        s.subscription(
+          'config:0',
           loaded({ infos: [theme], values: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'night-reef', motion: true, fps: 15 } })] }),
         )
         const picked = selectProps(s.get(row('web.theme')), fps)
@@ -875,7 +877,7 @@ describe('Settings › Config on Effect UI', () => {
       const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
       const motion = Locator.attr('id', fieldId('web.theme', ['motion']))
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [theme], values: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'night-reef' } })] }))
+      s.subscription('config:0', loaded({ infos: [theme], values: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'night-reef' } })] }))
         .expect(motion)
         .toHaveAttribute('aria-checked', 'true')
         .click(motion)
@@ -888,8 +890,8 @@ describe('Settings › Config on Effect UI', () => {
       const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
       const cards = Locator.attr('data-theme-name')
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         ConfigMessage.Loaded({
           plugins: [{ id: 'x', description: '', settings: [theme] }],
           settings: [setting({ key: 'web.theme', value: { mode: 'light', name: 'warm' } })],
@@ -922,8 +924,8 @@ describe('Settings › Config on Effect UI', () => {
       const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
       const pane = (id: string) => Locator.attr('data-theme-pane', id)
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         ConfigMessage.Loaded({
           plugins: [{ id: 'x', description: '', settings: [theme] }],
           settings: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'warm' } })],
@@ -953,8 +955,8 @@ describe('Settings › Config on Effect UI', () => {
       const search = Locator.attr('id', 'config-theme-search')
       const cards = Locator.attr('data-theme-name')
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         ConfigMessage.Loaded({
           plugins: [{ id: 'x', description: '', settings: [theme] }],
           settings: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'warm' } })],
@@ -974,8 +976,8 @@ describe('Settings › Config on Effect UI', () => {
       // Three built-in themes fit without a search field, which would only take room.
       const few = yield* HtmlScene.make(ConfigNoDeps, every)
       few
-        .resolve(
-          LoadConfig,
+        .subscription(
+          'config:0',
           ConfigMessage.Loaded({
             plugins: [{ id: 'x', description: '', settings: [theme] }],
             settings: [setting({ key: 'web.theme', value: { mode: 'light', name: 'default' } })],
@@ -997,8 +999,8 @@ describe('Settings › Config on Effect UI', () => {
       const notice = Locator.attr('id', 'config-theme-missing')
       const off = yield* HtmlScene.make(ConfigNoDeps, every)
       off
-        .resolve(
-          LoadConfig,
+        .subscription(
+          'config:0',
           ConfigMessage.Loaded({
             plugins: [{ id: 'x', description: '', settings: [theme, switchInfo] }],
             settings: [
@@ -1015,15 +1017,15 @@ describe('Settings › Config on Effect UI', () => {
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'themes.enabled', message: 'scene' }))
       const gone = yield* HtmlScene.make(ConfigNoDeps, every)
       gone
-        .resolve(LoadConfig, loaded({ infos: [theme], values: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'dracula' } })] }))
+        .subscription('config:0', loaded({ infos: [theme], values: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'dracula' } })] }))
         .expect(notice)
         .toHaveText('No plugin draws dracula any more: the default theme paints instead. Pick another theme below.')
         .expect(Locator.attr('id', 'config-enable-theme-plugin'))
         .toBeAbsent()
       const fine = yield* HtmlScene.make(ConfigNoDeps, every)
       fine
-        .resolve(
-          LoadConfig,
+        .subscription(
+          'config:0',
           ConfigMessage.Loaded({
             plugins: [{ id: 'x', description: '', settings: [theme] }],
             settings: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'warm' } })],
@@ -1042,7 +1044,7 @@ describe('Settings › Config on Effect UI', () => {
         jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['auto', 'flat', 'progressive'])) })),
       })
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.surface', value: {} })] })).click(Locator.attr('id', 'config-group-x'))
+      s.subscription('config:0', loaded({ infos: [prefs], values: [setting({ key: 'x.surface', value: {} })] })).click(Locator.attr('id', 'config-group-x'))
       const select = selectProps(s.get(row('x.surface')), fieldId('x.surface', ['mode']))
       assert.deepStrictEqual(
         select?.options.map(option => option.label),
@@ -1056,7 +1058,7 @@ describe('Settings › Config on Effect UI', () => {
     Effect.gen(function* () {
       const level = info({ key: 'x.level', hasDefault: false, jsonSchema: jsonOf(Schema.Literals(['one', 'two', 'three', 'four', 'five'])) })
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [level], values: [setting({ key: 'x.level', value: null, hasDefault: false })] })).click(
+      s.subscription('config:0', loaded({ infos: [level], values: [setting({ key: 'x.level', value: null, hasDefault: false })] })).click(
         Locator.attr('id', 'config-group-x'),
       )
       const select = selectProps(s.get(row('x.level')), fieldId('x.level'))
@@ -1089,7 +1091,7 @@ describe('Settings › Config on Effect UI', () => {
       })
       const name = (field: string) => Locator.attr('for', fieldId('x.surface', [field]))
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [surface], values: [setting({ key: 'x.surface', value: {} })] }))
+      s.subscription('config:0', loaded({ infos: [surface], values: [setting({ key: 'x.surface', value: {} })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(name('maxTools'))
         .toHaveText('Max tools')
@@ -1120,7 +1122,7 @@ describe('Settings › Config on Effect UI', () => {
         ),
       })
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [allowed], values: [setting({ key: 'x.allowed', value: {} })] }))
+      s.subscription('config:0', loaded({ infos: [allowed], values: [setting({ key: 'x.allowed', value: {} })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.attr('id', fieldId('x.allowed', ['samplePercent'])))
         .toHaveAttribute('placeholder', '100')
@@ -1140,7 +1142,7 @@ describe('Settings › Config on Effect UI', () => {
       })
       const described = (key: string) => Locator.attr('data-setting-description', key)
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [writes], values: [setting({ key: 'x.writes', value: {} })] }))
+      s.subscription('config:0', loaded({ infos: [writes], values: [setting({ key: 'x.writes', value: {} })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(described('x.writes'))
         .toHaveText('Writes: ask (default) asks; guards does not.')
@@ -1158,7 +1160,7 @@ describe('Settings › Config on Effect UI', () => {
       const clients = info({ key: 'x.clients', jsonSchema: jsonOf(Schema.Array(Schema.String)) })
       const entry = Locator.attr('id', fieldId('x.clients', ['$new']))
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [clients], values: [setting({ key: 'x.clients', value: ['claude-code'] })] }))
+      s.subscription('config:0', loaded({ infos: [clients], values: [setting({ key: 'x.clients', value: ['claude-code'] })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.attr('data-setting-token', 'claude-code'))
         .toHaveText('claude-code×')
@@ -1190,7 +1192,7 @@ describe('Settings › Config on Effect UI', () => {
       Effect.gen(function* () {
         registry([{ id: 'secrets.reference' }])
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
-        s.resolve(LoadConfig, loaded({ infos: [apiKey], values: [apiKeyValue] }))
+        s.subscription('config:0', loaded({ infos: [apiKey], values: [apiKeyValue] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-setting-control', 'x.apiKey'))
           .toExist()
@@ -1205,7 +1207,7 @@ describe('Settings › Config on Effect UI', () => {
       Effect.gen(function* () {
         registry([])
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
-        s.resolve(LoadConfig, loaded({ infos: [apiKey], values: [apiKeyValue] }))
+        s.subscription('config:0', loaded({ infos: [apiKey], values: [apiKeyValue] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-setting-control', 'x.apiKey'))
           .toBeAbsent()
@@ -1300,7 +1302,7 @@ describe('Settings › Config on Effect UI', () => {
       const { reset } = shellRegistry()
       return Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
-        s.resolve(LoadConfig, loaded({ infos: [named('model')], values: [model] }))
+        s.subscription('config:0', loaded({ infos: [named('model')], values: [model] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-setting-control', 'x.model'))
           .toExist()
@@ -1318,7 +1320,7 @@ describe('Settings › Config on Effect UI', () => {
       const { reset } = shellRegistry()
       return Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
-        s.resolve(LoadConfig, loaded({ infos: [namedList('command')], values: [setting({ key: 'x.commandList', value: ['new-thread'] })] }))
+        s.subscription('config:0', loaded({ infos: [namedList('command')], values: [setting({ key: 'x.commandList', value: ['new-thread'] })] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-setting-kind', 'command'))
           .toHaveCount(1)
@@ -1333,7 +1335,7 @@ describe('Settings › Config on Effect UI', () => {
       const { reset } = shellRegistry()
       return Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
-        s.resolve(LoadConfig, loaded({ infos: [named('account')], values: [setting({ key: 'x.account', value: null })] }))
+        s.subscription('config:0', loaded({ infos: [named('account')], values: [setting({ key: 'x.account', value: null })] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-slot-item', settingControls.pickerId('account')))
           .toExist()
@@ -1357,7 +1359,7 @@ describe('Settings › Config on Effect UI', () => {
       return Effect.gen(function* () {
         const replaced = yield* HtmlScene.make(ConfigNoDeps, every)
         replaced
-          .resolve(LoadConfig, loaded({ infos: [named('model')], values: [model] }))
+          .subscription('config:0', loaded({ infos: [named('model')], values: [model] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-slot-item', 'fixture.model-control'))
           .toExist()
@@ -1366,7 +1368,7 @@ describe('Settings › Config on Effect UI', () => {
         dispose()
         const back = yield* HtmlScene.make(ConfigNoDeps, every)
         back
-          .resolve(LoadConfig, loaded({ infos: [named('model')], values: [model] }))
+          .subscription('config:0', loaded({ infos: [named('model')], values: [model] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-slot-item', settingControls.pickerId('model')))
           .toExist()
@@ -1389,7 +1391,7 @@ describe('Settings › Config on Effect UI', () => {
       return Effect.gen(function* () {
         const own = yield* HtmlScene.make(ConfigNoDeps, every)
         own
-          .resolve(LoadConfig, loaded({ infos: [named('theme')], values: [setting({ key: 'x.theme', value: 'midnight' })] }))
+          .subscription('config:0', loaded({ infos: [named('theme')], values: [setting({ key: 'x.theme', value: 'midnight' })] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-setting-kind', 'theme'))
           .toHaveCount(1)
@@ -1398,7 +1400,7 @@ describe('Settings › Config on Effect UI', () => {
         dispose()
         const plain = yield* HtmlScene.make(ConfigNoDeps, every)
         plain
-          .resolve(LoadConfig, loaded({ infos: [named('theme')], values: [setting({ key: 'x.theme', value: 'midnight' })] }))
+          .subscription('config:0', loaded({ infos: [named('theme')], values: [setting({ key: 'x.theme', value: 'midnight' })] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-setting-control', 'x.theme'))
           .toBeAbsent()
@@ -1440,7 +1442,7 @@ describe('Settings › Config on Effect UI', () => {
       return Effect.gen(function* () {
         const declared = yield* HtmlScene.make(ConfigNoDeps, every)
         declared
-          .resolve(LoadConfig, loaded({ infos: [named('color')], values: [setting({ key: 'x.color', value: '#0af' })] }))
+          .subscription('config:0', loaded({ infos: [named('color')], values: [setting({ key: 'x.color', value: '#0af' })] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-setting-kind', 'color-text'))
           .toHaveCount(1)
@@ -1448,7 +1450,7 @@ describe('Settings › Config on Effect UI', () => {
           .toExist()
         const overridden = yield* HtmlScene.make(ConfigNoDeps, every)
         overridden
-          .resolve(LoadConfig, loaded({ infos: [named('color', 'color-hex')], values: [setting({ key: 'x.color', value: '#0af' })] }))
+          .subscription('config:0', loaded({ infos: [named('color', 'color-hex')], values: [setting({ key: 'x.color', value: '#0af' })] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-setting-kind', 'color-hex'))
           .toHaveCount(1)
@@ -1470,7 +1472,7 @@ describe('Settings › Config on Effect UI', () => {
       const { reset } = shellRegistry(['accounts.list', 'secrets.list'])
       return Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
-        s.resolve(LoadConfig, loaded({ infos: [named('model')], values: [model] }))
+        s.subscription('config:0', loaded({ infos: [named('model')], values: [model] }))
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-setting-control', 'x.model'))
           .toBeAbsent()
@@ -1485,8 +1487,8 @@ describe('Settings › Config on Effect UI', () => {
       const { reset } = shellRegistry([])
       return Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
-        s.resolve(
-          LoadConfig,
+        s.subscription(
+          'config:0',
           loaded({ infos: [named('secret')], values: [setting({ key: 'x.secret', value: 'secret:BRAVE', modified: true, source: 'installation' })] }),
         )
           .click(Locator.attr('id', 'config-group-x'))
@@ -1508,8 +1510,8 @@ describe('Settings › Config on Effect UI', () => {
         source: 'profile',
         note: 'Saved to the installation, but the mine profile sets it to 500, which wins: write it there instead.',
       })
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         ConfigMessage.Loaded({
           plugins: [{ id: 'x', description: '', settings: [poll] }],
           settings: [masked],
@@ -1532,8 +1534,8 @@ describe('Settings › Config on Effect UI', () => {
         .toHaveText(masked.note ?? '')
       const story = yield* Story.make(ConfigNoDeps, every)
       story
-        .resolve(
-          LoadConfig,
+        .subscription(
+          'config:0',
           ConfigMessage.Loaded({
             plugins: [{ id: 'x', description: '', settings: [poll] }],
             settings: [masked],
@@ -1545,9 +1547,9 @@ describe('Settings › Config on Effect UI', () => {
         .send(ConfigMessage.SetAt({ key: 'runs.pollIntervalMillis', path: [], value: 250 }))
         .expectExact(SetConfigValue.make({ key: 'runs.pollIntervalMillis', value: 250, scope: 'installation' }))
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
-        .resolve(LoadConfig, loaded({ infos: [poll], values: [masked] }))
+        .subscription('config:1', loaded({ infos: [poll], values: [masked] }))
       const builtin = yield* HtmlScene.make(ConfigNoDeps, every)
-      builtin.resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [], themes: [], profile: { name: 'minimal', own: false } }))
+      builtin.subscription('config:0', ConfigMessage.Loaded({ plugins: [], settings: [], themes: [], profile: { name: 'minimal', own: false } }))
       builtin
         .expect(Locator.attr('data-save-to', 'auto'))
         .toHaveText('This machine')
@@ -1557,12 +1559,12 @@ describe('Settings › Config on Effect UI', () => {
         .toHaveText('New profile')
       const created = yield* Story.make(ConfigNoDeps, every)
       created
-        .resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [], themes: [], profile: { name: 'minimal', own: false } }))
+        .subscription('config:0', ConfigMessage.Loaded({ plugins: [], settings: [], themes: [], profile: { name: 'minimal', own: false } }))
         .send(ConfigMessage.ProfileDrafted({ name: 'work' }))
         .send(ConfigMessage.CreateProfileAsked())
         .expectExact(CreateProfile.make({ name: 'work', from: { name: 'minimal', own: false } }))
         .resolve(CreateProfile, ConfigMessage.ProfileCreated({ error: '' }))
-        .resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [], themes: [], profile: { name: 'work', own: true } }))
+        .subscription('config:1', ConfigMessage.Loaded({ plugins: [], settings: [], themes: [], profile: { name: 'work', own: true } }))
       assert.deepInclude(created.model, { profileDraft: null, saveTo: 'auto', profile: { name: 'work', own: true } })
     }),
   )

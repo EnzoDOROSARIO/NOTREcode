@@ -1166,36 +1166,38 @@ describe('the Files panel', () => {
   // a file being edited keeps the person's draft (Save then offers Reload or Overwrite).
   it.effect('follows the open file and the open folders on disk, reloading in place and never over a draft', () =>
     Effect.gen(function* () {
-      const fileKey = Subscription.keyOf('files-watch', ['t1', 'src/index.ts'])
-      const changed = (path: string) => FilesMessage.Watched({ path })
+      const key = (name: string, path: string) => Subscription.keyOf(name, ['t1', path])
+      const file = 'src/index.ts'
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'preview', changesAs: 'list' }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file, line: 2, diff: false, view: 'preview', changesAs: 'list' }))
         .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
         .resolve(LoadChanges, unchanged)
         .expectHas(OpenFile)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
-        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nb\nc\n', bytes: 6 }))
-        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\nb\nc\n', lines: null }))
+      assert.notInclude([...s.subscriptions], key('file', file), 'a file still opening is not followed')
+      s.resolve(OpenFile, FilesMessage.Opened({ path: file, text: 'a\nb\nc\n', bytes: 6 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: file, text: 'a\nb\nc\n', lines: null }))
         .resolve(HtmlCommand.ScrollIntoView, { found: true })
-      assert.includeMembers([...s.subscriptions], [fileKey, Subscription.keyOf('files-watch', ['t1', '']), Subscription.keyOf('files-watch', ['t1', 'src'])])
-      s.subscription(fileKey, changed('src/index.ts'))
-        .expectExact(OpenFile.make({ thread: 't1', path: 'src/index.ts' }), LoadChanges.make({ thread: 't1' }))
-        .resolve(LoadChanges, unchanged)
-        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nB\nc\n', bytes: 6 }))
-        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\nB\nc\n', lines: null }))
+      assert.includeMembers([...s.subscriptions], [key('file', file), key('changes', file), key('folder', ''), key('folder', 'src')])
+      s.subscription(key('changes', file), unchanged)
+        .subscription(key('file', file), FilesMessage.Opened({ path: file, text: 'a\nB\nc\n', bytes: 6, again: true }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: file, text: 'a\nB\nc\n', lines: null }))
+        // No scroll to the line: the reader keeps their place.
         .expectNone()
         .expect(Locator.attr('data-files-line', '2'))
         .toHaveText(/B/u)
-        .subscription(Subscription.keyOf('files-watch', ['t1', 'src']), changed('src'))
-        .expectExact(ListFolder.make({ thread: 't1', path: 'src' }))
-        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: [...src, { name: 'new.ts', kind: 'file', ignored: false }], truncated: false }))
+        .subscription(
+          key('folder', 'src'),
+          FilesMessage.Listed({ path: 'src', entries: [...src, { name: 'new.ts', kind: 'file', ignored: false }], truncated: false }),
+        )
         .expect(Locator.attr('data-files-file', 'src/new.ts'))
         .toExist()
         .click(Locator.attr('data-files-action', 'edit'))
         .resolve(HtmlCommand.Focus, { found: true })
-        .subscription(fileKey, changed('src/index.ts'))
         .expectNone()
+      assert.notInclude([...s.subscriptions], key('file', file), 'a draft is never read over')
+      assert.include([...s.subscriptions], key('folder', 'src'))
     }),
   )
 

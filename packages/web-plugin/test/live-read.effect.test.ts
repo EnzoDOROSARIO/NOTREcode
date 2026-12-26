@@ -10,7 +10,12 @@ import { LiveRead } from '../src/live-read.ts'
  */
 
 /** A state that changes, a read of it that takes `takes` milliseconds, and what a view following it was told. */
-const followed = (options: { readonly takes: (read: number) => number; readonly fails?: (read: number) => boolean; readonly opensWithWord?: boolean }) =>
+const followed = (options: {
+  readonly takes: (read: number) => number
+  readonly fails?: (read: number) => boolean
+  readonly opensWithWord?: boolean
+  readonly alreadyRead?: boolean
+}) =>
   Effect.gen(function* () {
     // As the server's stream: a change nobody follows is gone.
     const changes = yield* PubSub.unbounded<void>()
@@ -28,6 +33,7 @@ const followed = (options: { readonly takes: (read: number) => number; readonly 
     })
     yield* LiveRead.follow({
       opensWithWord: options.opensWithWord ?? false,
+      alreadyRead: options.alreadyRead ?? false,
       changes: Stream.fromPubSub(changes),
       read,
       failed: error => `failed: ${typeof error === 'string' ? error : error._tag}`,
@@ -43,6 +49,24 @@ const followed = (options: { readonly takes: (read: number) => number; readonly 
 
     return { state, change }
   })
+
+/** The browser tab, turned hidden or visible by the test. */
+const tab = Effect.gen(function* () {
+  let visibility: 'hidden' | 'visible' = 'visible'
+  yield* Effect.acquireRelease(
+    Effect.sync(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })),
+    () => Effect.sync(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })),
+  )
+
+  return (next: 'hidden' | 'visible') =>
+    Effect.andThen(
+      Effect.sync(() => {
+        visibility = next
+        document.dispatchEvent(new Event('visibilitychange'))
+      }),
+      TestClock.adjust(0),
+    )
+})
 
 /** `for` seconds of a change every 100 ms. */
 const busy = (change: Effect.Effect<unknown>, seconds: number) =>
@@ -98,19 +122,7 @@ describe('LiveRead.follow', () => {
 
   it.effect('a hidden browser tab reads nothing, and once when it is shown again', () =>
     Effect.gen(function* () {
-      let visibility: 'hidden' | 'visible' = 'visible'
-      yield* Effect.acquireRelease(
-        Effect.sync(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })),
-        () => Effect.sync(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })),
-      )
-      const turn = (next: 'hidden' | 'visible') =>
-        Effect.andThen(
-          Effect.sync(() => {
-            visibility = next
-            document.dispatchEvent(new Event('visibilitychange'))
-          }),
-          TestClock.adjust(0),
-        )
+      const turn = yield* tab
       const { state, change } = yield* followed({ takes: () => 100 })
       yield* TestClock.adjust('1 second')
       yield* turn('hidden')
@@ -137,6 +149,35 @@ describe('LiveRead.follow', () => {
       const silent = yield* followed({ takes: () => 100, opensWithWord: true })
       yield* TestClock.adjust('2100 millis')
       assert.deepStrictEqual(silent.state.shown, ['0'])
+    }),
+  )
+
+  it.effect('a view that already holds an answer reads for the first change, and for what a hidden tab missed', () =>
+    Effect.gen(function* () {
+      const turn = yield* tab
+      const { state, change } = yield* followed({ takes: () => 100, alreadyRead: true })
+      yield* TestClock.adjust('5 seconds')
+      assert.deepStrictEqual(state.shown, [], 'nothing changed yet')
+      yield* change
+      yield* TestClock.adjust('3 seconds')
+      assert.deepStrictEqual(state.shown, ['1'])
+      yield* turn('hidden')
+      yield* change
+      yield* turn('visible')
+      yield* TestClock.adjust('3 seconds')
+      assert.deepStrictEqual(state.shown, ['1', '2'], 'the tab heard nothing while hidden, so it reads')
+    }),
+  )
+
+  it.effect('a view that holds an answer but starts in a hidden tab reads once it is shown', () =>
+    Effect.gen(function* () {
+      const turn = yield* tab
+      yield* turn('hidden')
+      const { state, change } = yield* followed({ takes: () => 100, alreadyRead: true })
+      yield* change
+      yield* turn('visible')
+      yield* TestClock.adjust('3 seconds')
+      assert.deepStrictEqual(state.shown, ['1'])
     }),
   )
 })

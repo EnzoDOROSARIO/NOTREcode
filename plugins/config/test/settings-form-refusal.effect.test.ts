@@ -8,7 +8,7 @@ import type { EffectiveSetting, PluginSettings } from '@notrecode/config/contrac
 import { distributionBuiltins } from '@notrecode/runtime'
 import { Effect } from 'effect'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { ConfigMessage, ConfigNoDeps, LoadConfig, LoadSource, SetConfigValue } from '../src/ui/settings-form.ts'
+import { ConfigMessage, ConfigNoDeps, LoadSource, SetConfigValue } from '../src/ui/settings-form.ts'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
@@ -61,7 +61,7 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       assert.match(data.refusal, /notre config/u, 'and hands out a CLI command the page cannot run')
 
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
-      s.resolve(LoadConfig, loaded(data))
+      s.subscription('config:0', loaded(data))
         .resolve(LoadSource, unread)
         .resolve(LoadSource, unread)
         // The declared pickers: operations and accounts ask their own lists, answered unreadable here.
@@ -71,7 +71,7 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
         .click(Locator.attr('id', 'config-group-runs'))
         .change(field, '250')
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
-        .resolve(LoadConfig, loaded({ ...data, settings: data.saved(250) }))
+        .subscription('config:1', loaded({ ...data, settings: data.saved(250) }))
         .expect(notice)
         .toHaveText('Saved runs.pollIntervalMillis.')
         .change(field, '500')
@@ -91,7 +91,7 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
     Effect.gen(function* () {
       const data = yield* panel
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
-      s.resolve(LoadConfig, loaded(data))
+      s.subscription('config:0', loaded(data))
         .resolve(LoadSource, unread)
         .resolve(LoadSource, unread)
         // The declared pickers: operations and accounts ask their own lists, answered unreadable here.
@@ -101,7 +101,7 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
         .click(Locator.attr('id', 'config-group-runs'))
         .change(field, '250')
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
-        .resolve(LoadConfig, loaded({ ...data, settings: data.saved(250) }))
+        .subscription('config:1', loaded({ ...data, settings: data.saved(250) }))
         .expect(notice)
         .toHaveText('Saved runs.pollIntervalMillis.')
         // Refused before it is sent: the earlier notice is about a value this one did not keep.
@@ -121,7 +121,7 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       assert.strictEqual(runs?.title, 'Runs')
 
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
-      s.resolve(LoadConfig, loaded(data))
+      s.subscription('config:0', loaded(data))
         .resolve(LoadSource, unread)
         .resolve(LoadSource, unread)
         // The declared pickers: operations and accounts ask their own lists, answered unreadable here.

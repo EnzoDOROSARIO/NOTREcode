@@ -6,7 +6,7 @@ import { Effect, type Scope } from 'effect'
 import { bootModel } from './fixtures/shell-root.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { ListUrl, LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '@notrecode/threads/ui/thread-list'
-import { BacklogMessage, BacklogNoDeps, boardUrl, LoadBoard, viewFromUrl } from '@notrecode/backlog/ui/board'
+import { BacklogMessage, BacklogNoDeps, boardUrl, viewFromUrl } from '@notrecode/backlog/ui/board'
 import { UsageDashboards } from '@notrecode/usage/dashboard'
 import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@notrecode/usage/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel } from '@notrecode/web-plugin/settings-sections-part'
@@ -123,7 +123,7 @@ const board = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(BacklogNoDeps, {})
-        panel = panel.resolve(boardUrl.reading, Effect.runSync(boardUrl.read)).resolve(LoadBoard, BacklogMessage.Loaded({ columns: [], items: [] }))
+        panel = panel.resolve(boardUrl.reading, Effect.runSync(boardUrl.read)).subscription('board:0', BacklogMessage.Loaded({ columns: [], items: [] }))
         choose = () => {
           panel = panel.send(BacklogMessage.Viewed({ view: { ...panel.model.view, group: 'priority' } }))
           // The page's runtime runs the save the view issued: the same write, through the same seam.

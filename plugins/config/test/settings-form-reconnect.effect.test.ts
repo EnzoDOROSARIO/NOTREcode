@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { Subscription } from '@effect/ui'
 import { BrowserHost } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -14,7 +13,7 @@ import type { ConnectionStatus } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Queue, Stream, SubscriptionRef } from 'effect'
 import { appeared } from '../../docklayout/test/ui-host.ts'
-import { Config, ConfigMessage, ConfigNoDeps, LoadConfig, SetConfigValue } from '../src/ui/settings-form.ts'
+import { Config, ConfigMessage, ConfigNoDeps, SetConfigValue } from '../src/ui/settings-form.ts'
 
 const alice = human('alice')
 
@@ -127,15 +126,14 @@ describe('the settings page after a reconnect', () => {
           themes: [],
         })
       const s = yield* HtmlScene.make(ConfigNoDeps, props)
-      s.resolve(LoadConfig, read('hello'))
+      s.subscription('config:0', read('hello'))
         .change(Locator.attr('id', 'setting-demo-greeting'), 'good evening')
         .keepPending(SetConfigValue)
-        .subscription(Subscription.keyOf('configChanges'), ConfigMessage.Changed())
-        .resolve(LoadConfig, read('hello'))
+        .subscription('config:0', read('hello'))
         .expect(Locator.attr('id', 'setting-demo-greeting'))
         .toHaveValue('good evening')
       s.resolve(SetConfigValue, ConfigMessage.Saved({ key: 'demo.greeting', notice: 'Saved demo.greeting.' }))
-        .resolve(LoadConfig, read('good night'))
+        .subscription('config:1', read('good night'))
         .expect(Locator.attr('id', 'setting-demo-greeting'))
         .toHaveValue('good night')
     }),

@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Fiber, Schema, Stream } from 'effect'
 import { BudgetStatus } from '../src/contracts.ts'
-import { BudgetChipNoDeps, ChipMessage, LoadChip } from '../src/ui/chip.ts'
+import { BudgetChip, ChipMessage } from '../src/ui/chip.ts'
 import { SpendChanges } from '../src/ui/spend-changes.ts'
 
 /**
@@ -41,13 +41,13 @@ const chip = Locator.attr('data-budget-indicator')
 describe('the budgets plugin’s header chip', () => {
   it.effect('draws nothing until a budget covers the thread, then its percent and state; a press opens the Budgets panel', () =>
     Effect.gen(function* () {
-      const none = yield* HtmlScene.make(BudgetChipNoDeps, {})
+      const none = yield* HtmlScene.make(BudgetChip, {})
       none
-        .resolve(LoadChip, ChipMessage.Loaded({ fullest: null }))
+        .subscription('budget', ChipMessage.Loaded({ fullest: null }))
         .expect(chip)
         .toHaveAttribute('hidden', '')
-      const s = yield* HtmlScene.make(BudgetChipNoDeps, {})
-      s.resolve(LoadChip, ChipMessage.Loaded({ fullest: status }))
+      const s = yield* HtmlScene.make(BudgetChip, {})
+      s.subscription('budget', ChipMessage.Loaded({ fullest: status }))
         .expect(Locator.attr('data-budget-indicator', 'monthly-spend'))
         .toHaveText('82%')
         .expect(chip)

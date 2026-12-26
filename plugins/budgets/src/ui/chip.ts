@@ -1,12 +1,12 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Schema, Stream } from 'effect'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
+import { Effect, Schema } from 'effect'
 import { amount } from '../amount.ts'
 import { BudgetStatus, budgetsStatus } from '../contracts.ts'
-import { SpendChanges } from './spend-changes.ts'
 import { spendSignals } from './spend-signals.ts'
 
 /**
@@ -21,27 +21,21 @@ import { spendSignals } from './spend-signals.ts'
 
 export const ChipMessage = UiSchema.TaggedEnum({
   Loaded: { fullest: Schema.NullOr(BudgetStatus) },
-  Refresh: {},
   Pressed: {},
 })
 
-/** The fullest covering budget; none when the plugin cannot answer, so a chip never claims a spend it did not read. */
-export class LoadChip extends Command.Service<LoadChip>()('budgets-chip/Load', { args: {}, success: ChipMessage, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      const thread = (yield* IslandParams).threadId ?? ''
+/** The fullest budget that covers this instance's thread. A read that fails keeps the last one read: the next change asks again. */
+const chipRead = LiveRead.follow({
+  changes: spendSignals,
+  read: Effect.gen(function* () {
+    const thread = (yield* IslandParams).threadId ?? ''
+    if (thread === '') return ChipMessage.Loaded({ fullest: null })
+    const client = yield* KernelClient
+    const statuses = yield* client.invoke(budgetsStatus, { thread })
 
-      return () =>
-        thread === ''
-          ? Effect.succeed(ChipMessage.Loaded({ fullest: null }))
-          : client.invoke(budgetsStatus, { thread }).pipe(
-              Effect.map(statuses => ChipMessage.Loaded({ fullest: statuses[0] ?? null })),
-              Effect.orElseSucceed(() => ChipMessage.Loaded({ fullest: null })),
-            )
-    }),
-  )
-}
+    return ChipMessage.Loaded({ fullest: statuses[0] ?? null })
+  }),
+})
 
 /**
  * The press target: no box of its own, so the page's 44 px phone target (the header's rule for its buttons) grows it
@@ -85,15 +79,11 @@ const Model = Schema.Struct({ fullest: Schema.NullOr(BudgetStatus) })
 
 const Def = Html.component({ name: 'BudgetChip', model: Model, message: ChipMessage, events: IslandEvents })
 
-export const BudgetChipNoDeps = Def.make({
-  init: $ => $.set({ fullest: null }).run(LoadChip.make()),
-  subscriptions: () => [
-    Subscription.make('run-steps', spendSignals.pipe(Stream.map(() => ChipMessage.Refresh()))),
-    Subscription.make('spend-changes', SpendChanges.changes.pipe(Stream.map(() => ChipMessage.Refresh()))),
-  ],
+export const BudgetChip = Def.make({
+  init: $ => $.set({ fullest: null }),
+  subscriptions: () => [Subscription.make('budget', chipRead)],
   update: {
     Loaded: ($, { fullest }) => $.set({ fullest }),
-    Refresh: $ => $.run(LoadChip.make()),
     Pressed: $ => $.emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
   },
   view: (h, model) => {
@@ -112,8 +102,5 @@ export const BudgetChipNoDeps = Def.make({
       .children(h.span.class(face).attr('data-state', fullest.state).children(`${fullest.percent}%`))
   },
 })
-
-/** The chip on Effect UI: its read takes this instance's thread (`local`), never a sibling tab's. */
-export const BudgetChip = BudgetChipNoDeps.pipe(Component.provide([LoadChip.layer], { local: true }))
 
 export default { component: BudgetChip, events: IslandEvents } satisfies IslandModule

@@ -1,5 +1,5 @@
 import { settled } from '@notrecode/runtime-contracts/settled'
-import { Duration, Effect, Queue, Schema, Stream } from 'effect'
+import { Duration, Effect, Queue, Ref, Schema, Stream } from 'effect'
 import { PageVisibility } from './visibility.ts'
 
 /** A read the server never answered: it counts as failed, so the reads after it still run. */
@@ -26,6 +26,9 @@ const longestWord = Duration.seconds(2)
  * `opensWithWord`: the watch behind `changes` says where things stand as soon as it opens (`processes.watch`,
  * `triggers.watch`). The first read then follows that word, so it is one read and not one before the word and one for it.
  *
+ * `alreadyRead`: the view holds an answer when it starts to follow (a folder just listed), so the first read is the one for
+ * the first change. A tab that comes back from hidden still reads at once: what changed meanwhile was not heard.
+ *
  * A failed read becomes `failed`'s message, or none: the view keeps what it shows, and the next change reads again.
  */
 const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
@@ -33,6 +36,7 @@ const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
   readonly read: Effect.Effect<A, E2, R2>
   readonly failed?: (error: E | E2 | ReadTimedOut) => F
   readonly opensWithWord?: boolean
+  readonly alreadyRead?: boolean
 }): Stream.Stream<A | F, never, R | R2> => {
   const { failed } = options
   const answersTo = (error: E | E2 | ReadTimedOut): ReadonlyArray<F> => (failed === undefined ? [] : [failed(error)])
@@ -50,7 +54,7 @@ const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
     Effect.match({ onSuccess: (answer): ReadonlyArray<A | F> => [answer], onFailure: answersTo }),
   )
 
-  return PageVisibility.follow(
+  const follow = (held: Ref.Ref<boolean>) =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Followed before the first read starts, so a change during that read is not missed.
@@ -59,12 +63,22 @@ const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
         if (options.opensWithWord === true) yield* Queue.take(changed).pipe(Effect.timeoutOption(longestWord), Effect.ignore)
         const again = Stream.fromQueue(changed).pipe(settled({ quiet: '150 millis', atMost: '2 seconds' }))
 
-        return Stream.concat(Stream.succeed<unknown>(undefined), again).pipe(
+        // Only the start holds an answer: a later follow is a tab that came back.
+        const first = (yield* Ref.getAndSet(held, false)) ? Stream.empty : Stream.succeed<unknown>(undefined)
+
+        return Stream.concat(first, again).pipe(
           Stream.mapEffect(() => answers),
           Stream.catch(error => Stream.succeed(answersTo(error))),
           Stream.flattenIterable,
         )
       }),
+    )
+
+  return Stream.unwrap(
+    // A view that starts in a hidden tab hears nothing until it is shown, so it reads then.
+    Effect.sync(() => options.alreadyRead === true && PageVisibility.now()).pipe(
+      Effect.flatMap(Ref.make),
+      Effect.map(held => PageVisibility.follow(follow(held))),
     ),
   )
 }

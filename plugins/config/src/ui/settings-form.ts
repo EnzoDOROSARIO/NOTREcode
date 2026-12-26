@@ -12,8 +12,9 @@ import { registryVersions } from '@notrecode/web-plugin/slot-items'
 import { classes, inlineError, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { settingLabel } from '@notrecode/web-plugin/settings-form/labels'
 import { descriptionNodes, fieldId, shapeControl } from '@notrecode/web-plugin/settings-form/controls'
@@ -88,8 +89,6 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   Undid: {},
   Saved: { key: Schema.String, notice: Schema.String },
   Refused: { key: Schema.String, message: Schema.String },
-  /** Another client (the CLI over the transport, an agent) wrote a setting: read them all again. */
-  Changed: {},
   /** Plugin UI registered or left: a field a plugin draws (`SettingControl`) draws with its control, or without it. */
   RegistryChanged: { version: Schema.Number },
   /** An Appearance card or the Motion switch: the page's theme command paints and saves it. */
@@ -126,50 +125,43 @@ const savedNotice = (result: Pick<typeof configSet.output.Type, 'key' | 'live' |
     .filter(part => part !== '')
     .join(' ')
 
-export class LoadConfig extends Command.Service<LoadConfig>()('config-island/LoadConfig', {
-  args: {},
-  success: ConfigMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
+/** Everything the form draws, read again when a setting is written anywhere: another client, the CLI, an agent. */
+const configRead = () =>
+  LiveRead.follow({
+    changes: changeEvents({ settings: () => true }),
+    read: Effect.gen(function* () {
       const client = yield* KernelClient
+      const [schema, values, entries, plugins, version, profile] = yield* Effect.all(
+        [
+          client.invoke(configSchema, {}),
+          client.invoke(configGet, {}),
+          // The themes plugins contribute, for Appearance's picker; a page whose layout lists none offers the built-in ones.
+          client.invoke(uiContributions, {}).pipe(Effect.orElseSucceed(() => [])),
+          // Every plugin's name, for Page regions' rows; without it an item still reads by its id.
+          client.invoke(pluginsList, {}).pipe(Effect.orElseSucceed(() => [])),
+          // Which notrecode this is, for General's About: the same answer the CLI and agents get.
+          client.invoke(installationVersion, {}).pipe(Effect.option),
+          // The profile Saving to names; without the config plugin's profiles the picker offers this machine only.
+          SaveTargets.load(client),
+        ],
+        { concurrency: 'unbounded' },
+      )
+      const loaded = {
+        plugins: schema.plugins,
+        settings: values.settings,
+        themes: ThemeCards.of(entries),
+        profile,
+        slotItems: slotItemsOf(entries),
+        pluginNames: Object.fromEntries(plugins.map(plugin => [plugin.id, plugin.name] as const)),
+      }
 
-      return () =>
-        Effect.all(
-          [
-            client.invoke(configSchema, {}),
-            client.invoke(configGet, {}),
-            // The themes plugins contribute, for Appearance's picker; a page whose layout lists none offers the built-in ones.
-            client.invoke(uiContributions, {}).pipe(Effect.orElseSucceed(() => [])),
-            // Every plugin's name, for Page regions' rows; without it an item still reads by its id.
-            client.invoke(pluginsList, {}).pipe(Effect.orElseSucceed(() => [])),
-            // Which notrecode this is, for General's About: the same answer the CLI and agents get.
-            client.invoke(installationVersion, {}).pipe(Effect.option),
-            // The profile Saving to names; without the config plugin's profiles the picker offers this machine only.
-            SaveTargets.load(client),
-          ],
-          { concurrency: 'unbounded' },
-        ).pipe(
-          Effect.map(([schema, values, entries, plugins, version, profile]) => {
-            const loaded = {
-              plugins: schema.plugins,
-              settings: values.settings,
-              themes: ThemeCards.of(entries),
-              profile,
-              slotItems: slotItemsOf(entries),
-              pluginNames: Object.fromEntries(plugins.map(plugin => [plugin.id, plugin.name] as const)),
-            }
-            return Option.match(version, {
-              onNone: () => ConfigMessage.Loaded(loaded),
-              onSome: answer => ConfigMessage.Loaded({ ...loaded, version: answer }),
-            })
-          }),
-          Effect.catch(error => Effect.succeed(ConfigMessage.Failed({ message: describeError(error) }))),
-        )
+      return Option.match(version, {
+        onNone: () => ConfigMessage.Loaded(loaded),
+        onSome: answer => ConfigMessage.Loaded({ ...loaded, version: answer }),
+      })
     }),
-  )
-}
+    failed: error => ConfigMessage.Failed({ message: describeError(error) }),
+  })
 
 /** A write's file: `null` lets `config.set` choose where it wins. */
 const WriteTarget = Schema.NullOr(Schema.Literals(['profile', 'installation']))
@@ -374,6 +366,8 @@ const ConfigModel = Schema.Struct({
   /** What the last write replaced, for the notice's Undo: its value, or none when it was the default. */
   undo: Schema.NullOr(Schema.Struct({ key: Schema.String, value: Schema.optionalKey(Schema.Json) })),
   error: Schema.String,
+  /** Counts this form's own writes: each reads the settings again at once. */
+  reads: Schema.Int,
   /** The page registry's version the form last drew with. */
   registry: Schema.Number,
   /** Where the next writes go (the Saving to picker). */
@@ -387,7 +381,7 @@ const ConfigModel = Schema.Struct({
 type ConfigModel = typeof ConfigModel.Type
 
 /** The Commands the panel runs, and the services their layers provide at mount. */
-type ConfigService = LoadConfig | SetConfigValue | UnsetConfigValue | LoadOutside | ConfigureOutside | LoadSource | CreateProfile
+type ConfigService = SetConfigValue | UnsetConfigValue | LoadOutside | ConfigureOutside | LoadSource | CreateProfile
 
 /** A step the panel takes: the Model it holds, and the one Command it runs when the step writes something. */
 interface ConfigStep {
@@ -1325,12 +1319,13 @@ export const ConfigNoDeps = ConfigDef.make({
       notice: '',
       undo: null,
       error: '',
+      reads: 0,
       registry: 0,
       saveTo: 'auto',
       profile: null,
       profileDraft: null,
       profileError: '',
-    }).run(LoadConfig.make()),
+    }),
   update: {
     ChoseTarget: ($, { target }) => $.evolve({ saveTo: target }),
     ProfileDrafted: ($, { name }) => $.evolve({ profileDraft: name, profileError: '' }),
@@ -1339,7 +1334,7 @@ export const ConfigNoDeps = ConfigDef.make({
         ? $
         : $.run(CreateProfile.make({ name: $.model.profileDraft.trim(), from: $.model.profile })),
     ProfileCreated: ($, { error }) =>
-      error === '' ? $.evolve({ profileDraft: null, profileError: '', saveTo: 'auto' }).run(LoadConfig.make()) : $.evolve({ profileError: error }),
+      error === '' ? $.evolve({ profileDraft: null, profileError: '', saveTo: 'auto', reads: $.model.reads + 1 }) : $.evolve({ profileError: error }),
     Loaded: ($, { plugins, settings, themes, version, profile, slotItems, pluginNames }) => {
       // A plugin the registry does not list keeps the rows `plugins.info` gave it; one asked for is read once.
       const listed = new Set(plugins.map(plugin => plugin.id))
@@ -1412,11 +1407,11 @@ export const ConfigNoDeps = ConfigDef.make({
         saving: savingWithout($.model.saving, key),
         drafts: withoutPrefix(withoutKey($.model.drafts, key), `${key}::`),
         errors: withoutKey($.model.errors, key),
-      }).run(LoadConfig.make(), ...$.model.outside.map(id => LoadOutside.make({ id }))),
+        reads: $.model.reads + 1,
+      }).run(...$.model.outside.map(id => LoadOutside.make({ id }))),
     Refused: ($, { key, message }) =>
       // A value that was not saved cannot sit under the notice of one that was: the form keeps only what is still true.
       $.evolve({ notice: '', undo: null, saving: savingWithout($.model.saving, key), errors: { ...$.model.errors, [key]: refusalSentence(message) } }),
-    Changed: $ => $.run(LoadConfig.make()),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     // Shown as chosen at once; the page's theme command paints it and saves it, and the next read confirms it.
     ChoseTheme: ($, { _tag, ...asked }) =>
@@ -1426,9 +1421,8 @@ export const ConfigNoDeps = ConfigDef.make({
     SearchedThemes: ($, { text }) => $.evolve({ themeQuery: text, hovered: null }),
     Failed: ($, { message }) => $.evolve({ error: message }),
   },
-  subscriptions: () => [
-    // Another client's write (the CLI over the transport, an agent) reloads the page's view of the settings.
-    Subscription.make('configChanges', changeSignals({ settings: () => true }).pipe(Stream.map(() => ConfigMessage.Changed()))),
+  subscriptions: ({ model }) => [
+    Subscription.make('config', [model.reads] as const, configRead),
     Subscription.make('registry', registryVersions.pipe(Stream.map(version => ConfigMessage.RegistryChanged({ version })))),
   ],
   view: (h, model) => {
@@ -1552,13 +1546,5 @@ export const ConfigNoDeps = ConfigDef.make({
 
 /** Settings › General on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
 export const Config = ConfigNoDeps.pipe(
-  Component.provide([
-    LoadConfig.layer,
-    SetConfigValue.layer,
-    UnsetConfigValue.layer,
-    LoadOutside.layer,
-    ConfigureOutside.layer,
-    LoadSource.layer,
-    CreateProfile.layer,
-  ]),
+  Component.provide([SetConfigValue.layer, UnsetConfigValue.layer, LoadOutside.layer, ConfigureOutside.layer, LoadSource.layer, CreateProfile.layer]),
 )

@@ -7,9 +7,10 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { composerDrafted, PluginComposer } from '@notrecode/web-plugin/composer'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -109,8 +110,12 @@ export const BacklogMessage = UiSchema.TaggedEnum({
     at: Schema.optionalKey(Schema.Number),
     /** Whether `titleRoutes` names a model, so the item menu's Generate title can answer. */
     titling: Schema.optionalKey(Schema.Boolean),
+    /** The live read's answer, not a write's: it says nothing about a write, its error or the composer that sent it. */
+    live: Schema.optionalKey(Schema.Boolean),
   },
   Failed: { message: Schema.String },
+  /** Why the live read failed. */
+  ReadFailed: { message: Schema.String },
   Selected: { id: Schema.String },
   /** The open item's page: the item before (-1) or after (1) it in the view. */
   Stepped: { by: Schema.Literals([-1, 1]) },
@@ -201,11 +206,8 @@ const dragType = 'application/x-notrecode-backlog'
 
 type BacklogReply = typeof BacklogMessage.Type
 
-/** The board read, as one Message: the columns and items, the plugin's off state, or why the read failed. */
-const readBoard = (
-  client: Context.Service.Shape<typeof KernelClient>,
-  asked: { readonly item: string; readonly capture: string } = { item: '', capture: '' },
-) =>
+/** The board read: the columns, the items, when, and whether a title can be generated. */
+const readBoard = (client: Context.Service.Shape<typeof KernelClient>) =>
   Effect.all([
     client.invoke(backlogList, {}),
     Clock.currentTimeMillis,
@@ -213,19 +215,7 @@ const readBoard = (
       Effect.map(titling => titling.configured),
       Effect.orElseSucceed(() => false),
     ),
-  ]).pipe(
-    Effect.map(([board, at, titling]) =>
-      BacklogMessage.Loaded({
-        columns: board.columns,
-        items: board.items,
-        at,
-        titling,
-        ...(asked.item === '' ? {} : { item: asked.item }),
-        ...(asked.capture === '' ? {} : { capture: asked.capture }),
-      }),
-    ),
-    Effect.catch(error => Effect.succeed(BacklogMessage.Failed({ message: describeError(error) }))),
-  )
+  ]).pipe(Effect.map(([board, at, titling]) => ({ columns: board.columns, items: board.items, at, titling })))
 
 /** One write, then the board again (the sheet reloads from the watch); a write failure names its reason. */
 const writeThenLoad =
@@ -233,6 +223,7 @@ const writeThenLoad =
   <A, E>(write: Effect.Effect<A, E>): Effect.Effect<BacklogReply> =>
     write.pipe(
       Effect.andThen(readBoard(client)),
+      Effect.map((board): BacklogReply => BacklogMessage.Loaded(board)),
       Effect.catch(error => Effect.succeed<BacklogReply>(BacklogMessage.Failed({ message: describeError(error) }))),
     )
 
@@ -253,21 +244,24 @@ const changeOne = (client: Context.Service.Shape<typeof KernelClient>, write: It
   return client.invoke(backlogUpdate, { id, dueOn: change.dueOn })
 }
 
-export class LoadBoard extends Command.Service<LoadBoard>()('backlog-island/LoadBoard', {
-  args: {},
-  success: BacklogMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
+/** The board kept up to date: runs, reviews and syncs move items on the server, and the watch says so. */
+const boardRead = () =>
+  LiveRead.follow({
+    changes: changeEvents({ watch: [watchOf(backlogWatch, { about: change => change._tag === 'Changed' })] }),
+    read: Effect.gen(function* () {
       const params = yield* IslandParams
-      const asked = { item: params.item ?? '', capture: params.capture ?? '' }
+      const client = yield* KernelClient
+      const board = yield* readBoard(client)
 
-      return (): Effect.Effect<BacklogReply> => readBoard(client, asked)
+      return BacklogMessage.Loaded({
+        ...board,
+        live: true,
+        ...(params.item === undefined || params.item === '' ? {} : { item: params.item }),
+        ...(params.capture === undefined || params.capture === '' ? {} : { capture: params.capture }),
+      })
     }),
-  )
-}
+    failed: error => BacklogMessage.ReadFailed({ message: describeError(error) }),
+  })
 
 export class LoadItem extends Command.Service<LoadItem>()('backlog-island/LoadItem', {
   args: { id: Schema.String },
@@ -546,7 +540,6 @@ const BrowseComposer = Command.make('backlog-island/BrowseComposer', { args: { m
 )
 
 type BacklogService =
-  | LoadBoard
   | LoadItem
   | MoveItem
   | ReadPicture
@@ -1526,6 +1519,10 @@ const BacklogModel = Schema.Struct({
   /** The item whose Start agent asks what runs; '' when none does. */
   starting: Schema.String,
   error: Schema.String,
+  /** Why the last live read failed; '' once one answers. */
+  readError: Schema.String,
+  /** Counts the person's Retry presses: each reads the board at once. */
+  reads: Schema.Int,
   /** A move to done of an item whose review is pending, waiting for the person to accept that review. */
   confirming: Schema.NullOr(Schema.Struct({ id: Schema.String, status: Schema.String })),
   menu: Schema.NullOr(MenuKind),
@@ -3280,6 +3277,7 @@ const board = (context: Board) => {
   const groups = groupsOf(model)
   const nothing = groups.every(group => group.items.length === 0)
   const layout = model.view.layout
+  const problem = model.error === '' ? model.readError : model.error
   return h.div
     .attr('id', 'backlog')
     .class(classes(styles.layer, phoneTargets))
@@ -3291,9 +3289,9 @@ const board = (context: Board) => {
       // keeps the focus.
       h.div.key('display-slot').children(...(model.display ? [displayPopover(context)] : [])),
       h.div.key('delete-report').attr('role', 'status').children(model.report),
-      model.error === ''
+      problem === ''
         ? h.p.key('error').attr('id', 'backlog-error').attr('hidden', '')
-        : h.p.key('error').attr('id', 'backlog-error').class(classes(inlineError, styles.errorLine)).attr('role', 'alert').children(model.error),
+        : h.p.key('error').attr('id', 'backlog-error').class(classes(inlineError, styles.errorLine)).attr('role', 'alert').children(problem),
       model.available === 'failed'
         ? h.div
             .key('failed')
@@ -3358,6 +3356,8 @@ export const BacklogNoDeps = BacklogDef.make({
       busy: false,
       starting: '',
       error: '',
+      readError: '',
+      reads: 0,
       confirming: null,
       menu: null,
       menuText: '',
@@ -3370,15 +3370,12 @@ export const BacklogNoDeps = BacklogDef.make({
       capture: null,
       captureAsk: 'none',
       suggestions: [],
-    }).run(
-      boardUrl.load(values => BacklogMessage.UrlViewOpened({ view: viewFromUrl(values) })),
-      LoadBoard.make(),
-    ),
+    }).run(boardUrl.load(values => BacklogMessage.UrlViewOpened({ view: viewFromUrl(values) }))),
   update: {
-    Refresh: $ => ($.model.busy ? $ : $.run(LoadBoard.make(), ...($.model.selected === '' ? [] : [LoadItem.make({ id: $.model.selected })]))),
+    Refresh: $ => $.evolve({ reads: $.model.reads + 1 }),
     // A write reloads the board; an open peek follows that reload, so the comment it just sent (or the status a move
     // changed) is drawn without reopening the item. A pick of an item that is gone is dropped.
-    Loaded: ($, { columns, items, item, capture, at, titling }) => {
+    Loaded: ($, { columns, items, item, capture, at, titling, live }) => {
       const asked = $.model.opened || item === undefined || item === '' ? $.model.selected : item
       const ids = new Set(items.map(entry => entry.id))
       const loaded = {
@@ -3387,8 +3384,9 @@ export const BacklogNoDeps = BacklogDef.make({
         items,
         readAt: at ?? $.model.readAt,
         titling: titling ?? $.model.titling,
-        busy: false,
-        error: '',
+        busy: live === true ? $.model.busy : false,
+        error: live === true ? $.model.error : '',
+        readError: '',
         picked: $.model.picked.filter(id => ids.has(id)),
         selected: asked,
         // The panel opened on an item (a link, the palette's row) shows its page, as a link to a Linear issue does.
@@ -3402,7 +3400,7 @@ export const BacklogNoDeps = BacklogDef.make({
         const composing = openCapture({ ...$.model, ...loaded }, columns.some(column => column.id === capture) ? capture : '')
         return $.set({ ...composing.model, captureAsk: 'open' }).run(...follow, ...composing.commands)
       }
-      if ($.model.captureAsk === 'release') return releaseCapture($.evolve(loaded).run(...follow))
+      if (live !== true && $.model.captureAsk === 'release') return releaseCapture($.evolve(loaded).run(...follow))
       return $.evolve(loaded).run(...follow)
     },
     Suggested: ($, { entries }) => $.evolve({ suggestions: entries }),
@@ -3410,7 +3408,8 @@ export const BacklogNoDeps = BacklogDef.make({
       $.evolve({ busy: true, suggestions: $.model.suggestions.filter(entry => entry.id !== id) }).run(
         AnswerTriage.make({ id, mode: accept ? 'apply' : 'dismiss' }),
       ),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message, available: $.model.available === 'loading' ? 'failed' : $.model.available }),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    ReadFailed: ($, { message }) => $.evolve({ readError: message, available: $.model.available === 'loading' ? 'failed' : $.model.available }),
     Selected: ($, { id }) => step($, openItem({ ...$.model, caret: id }, id, $.model.open)),
     Stepped: ($, { by }) => step($, stepItem($.model, by)),
     Viewed: ($, { view }) => {
@@ -3510,13 +3509,10 @@ export const BacklogNoDeps = BacklogDef.make({
             ...($.model.capture === null ? [] : [focusNew]),
           ),
   },
-  subscriptions: () => [
+  subscriptions: ({ model }) => [
     Subscription.make('boardUrl', boardUrl.changes.pipe(Stream.map(values => BacklogMessage.UrlViewChanged({ view: viewFromUrl(values) })))),
-    // Runs, reviews and syncs move items on the server: the watch is the signal to read the board again.
-    Subscription.make(
-      'boardChanges',
-      changeSignals({ watch: [watchOf(backlogWatch, { about: change => change._tag === 'Changed' })] }).pipe(Stream.map(() => BacklogMessage.Refresh())),
-    ),
+    // Nothing reads while a write runs: an answer from before it would undo what the person just did. One read follows it.
+    !model.busy && Subscription.make('board', [model.reads] as const, boardRead),
   ],
   // Nothing until the first read answers, so the panel never flashes an empty board before the columns arrive.
   view: (h, model) => (model.available === 'loading' ? h.div.attr('id', 'backlog-island-empty').attr('hidden', '').children() : board({ h, model })),
@@ -3526,7 +3522,6 @@ export const BacklogNoDeps = BacklogDef.make({
 export const Backlog = BacklogNoDeps.pipe(
   Component.provide(
     [
-      LoadBoard.layer,
       LoadItem.layer,
       MoveItem.layer,
       ReadPicture.layer,

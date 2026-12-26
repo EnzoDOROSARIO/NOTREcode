@@ -15,7 +15,7 @@ import {
   HeldRun,
 } from '../contracts.ts'
 import { runsResume, runsRetry } from '@notrecode/runs/contracts'
-import { Context, Effect, Layer, Schema, Stream } from 'effect'
+import { Context, Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { BudgetForm, formMetrics, formScopes, formWindows, type FormDraft } from './budget-form.ts'
@@ -25,6 +25,7 @@ import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/pane
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { amount } from '../amount.ts'
@@ -51,6 +52,9 @@ type DraftField = typeof DraftField.Type
  * asks for the limit in the metric's own unit (dollars, not micro-dollars) and names the budget itself unless told.
  */
 export const BudgetsMessage = UiSchema.TaggedEnum({
+  /** The live read's answer, and why the last one failed: the list alone. `Loaded` and `Failed` answer a write. */
+  Read: { entries: Schema.Array(BudgetEntry), statuses: Schema.Array(BudgetStatus) },
+  ReadFailed: { message: Schema.String },
   Loaded: { entries: Schema.Array(BudgetEntry), statuses: Schema.Array(BudgetStatus), note: Schema.optionalKey(Schema.String) },
   Failed: { message: Schema.String },
   Drafted: { field: DraftField, value: Schema.String },
@@ -65,39 +69,28 @@ export const BudgetsMessage = UiSchema.TaggedEnum({
   NameAsked: {},
   AddCancelled: {},
   FormFocused: {},
-  Refresh: {},
 })
 
 /** What the island tells the page: the generic island events (a write tells the chip through `SpendChanges`). */
 export const BudgetsEvents = IslandEvents
 
-export class LoadBudget extends Command.Service<LoadBudget>()('budgets-island/LoadBudget', {
-  args: {},
-  success: BudgetsMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
+const readBudgets = (client: Context.Service.Shape<typeof KernelClient>) =>
+  Effect.all({ entries: client.invoke(budgetsList, {}), statuses: client.invoke(budgetsStatus, {}) })
 
-      return () =>
-        Effect.all([client.invoke(budgetsList, {}), client.invoke(budgetsStatus, {})]).pipe(
-          Effect.match({
-            onSuccess: ([entries, statuses]) => BudgetsMessage.Loaded({ entries, statuses }),
-            onFailure: error => BudgetsMessage.Failed({ message: describeError(error) }),
-          }),
-        )
-    }),
-  )
-}
+/** The budgets and their spend, kept up to date: what it reads moves the list alone, never the form, a write or its error. */
+const budgetsRead = LiveRead.follow({
+  changes: spendSignals,
+  read: KernelClient.use(readBudgets).pipe(Effect.map(read => BudgetsMessage.Read(read))),
+  failed: error => BudgetsMessage.ReadFailed({ message: describeError(error) }),
+})
 
-/** One write, then the same read the init does; a failure names its reason. */
+/** One write, then the same read the panel keeps up to date; a failure names its reason. */
 const writeThenLoad = <A, E>(client: Context.Service.Shape<typeof KernelClient>, write: Effect.Effect<A, E>) =>
   write.pipe(
     Effect.tap(() => SpendChanges.announce),
-    Effect.andThen(Effect.all([client.invoke(budgetsList, {}), client.invoke(budgetsStatus, {})])),
+    Effect.andThen(readBudgets(client)),
     Effect.match({
-      onSuccess: ([entries, statuses]) => BudgetsMessage.Loaded({ entries, statuses }),
+      onSuccess: read => BudgetsMessage.Loaded(read),
       onFailure: error => BudgetsMessage.Failed({ message: describeError(error) }),
     }),
   )
@@ -134,15 +127,15 @@ export class RemoveBudget extends Command.Service<RemoveBudget>()('budgets-islan
   )
 }
 
-/** One resume, then the same read the init does: what it did is the note the panel says inline, a failure names its reason. */
+/** One resume, then the same read the panel keeps up to date: what it did is the note the panel says inline, a failure names its reason. */
 const resumeThenLoad = <A, E>(client: Context.Service.Shape<typeof KernelClient>, write: Effect.Effect<A, E>, note: (value: A) => string) =>
   write.pipe(
     Effect.tap(() => SpendChanges.announce),
     Effect.map(note),
     Effect.andThen(note =>
-      Effect.all([client.invoke(budgetsList, {}), client.invoke(budgetsStatus, {})]).pipe(
+      readBudgets(client).pipe(
         Effect.match({
-          onSuccess: ([entries, statuses]) => BudgetsMessage.Loaded({ entries, statuses, note }),
+          onSuccess: read => BudgetsMessage.Loaded({ ...read, note }),
           onFailure: error => BudgetsMessage.Failed({ message: describeError(error) }),
         }),
       ),
@@ -409,6 +402,8 @@ const BudgetsModel = Schema.Struct({
   loading: Schema.Boolean,
   busy: Schema.Boolean,
   error: Schema.String,
+  /** Why the last live read failed; '' once one answers. */
+  readError: Schema.String,
   /** What the last resume did, said inline; '' until one runs. */
   note: Schema.String,
   /** Whether the folded name field is open: off, because the form names a budget for whoever never does. */
@@ -717,12 +712,11 @@ const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) => {
 
 export const BudgetsNoDeps = BudgetsDef.make({
   init: $ =>
-    $.set({ entries: [], statuses: [], draft: draftInitial, adding: false, formName: false, loading: true, busy: false, error: '', note: '' }).run(
-      LoadBudget.make(),
-    ),
+    $.set({ entries: [], statuses: [], draft: draftInitial, adding: false, formName: false, loading: true, busy: false, error: '', readError: '', note: '' }),
   update: {
-    Refresh: $ => $.run(LoadBudget.make()),
-    // A save that landed closes the form; a resume or a refresh leaves it as the person left it.
+    Read: ($, { entries, statuses }) => $.evolve({ entries, statuses, loading: false, readError: '' }),
+    ReadFailed: ($, { message }) => $.evolve({ loading: false, readError: message }),
+    // A save that landed closes the form; a resume leaves it as the person left it.
     Loaded: ($, { entries, statuses, note }) =>
       $.evolve({
         entries,
@@ -730,6 +724,7 @@ export const BudgetsNoDeps = BudgetsDef.make({
         loading: false,
         busy: false,
         error: '',
+        readError: '',
         note: note ?? '',
         adding: $.model.busy && $.model.adding ? false : $.model.adding,
       }),
@@ -757,11 +752,13 @@ export const BudgetsNoDeps = BudgetsDef.make({
     AddCancelled: $ => $.evolve({ adding: false, formName: false, draft: draftInitial, error: '' }),
     FormFocused: $ => $,
   },
-  subscriptions: () => [Subscription.make('budgetRefresh', spendSignals.pipe(Stream.map(() => BudgetsMessage.Refresh())))],
+  // Nothing reads while a write runs: an answer from before it would draw the old spend over the new. One read follows it.
+  subscriptions: ({ model }) => [!model.busy && Subscription.make('budgets', budgetsRead)],
   view: (h, model) => {
     const byId = new Map(model.entries.map(entry => [entry.budget.id, entry] as const))
     const shown = new Set(model.statuses.map(status => status.id))
     const unspent = model.entries.filter(entry => !shown.has(entry.budget.id))
+    const problem = model.error === '' ? model.readError : model.error
     const nothing = model.entries.length === 0 && model.statuses.length === 0
     return h.section
       .attr('id', 'budgets')
@@ -776,18 +773,18 @@ export const BudgetsNoDeps = BudgetsDef.make({
             .attr('id', 'budgets-summary')
             .class(panelClasses.note)
             .children(nothing ? '' : listSummary(model)),
-          !(model.adding || model.loading || (nothing && model.error === '')) &&
+          !(model.adding || model.loading || (nothing && problem === '')) &&
             Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.AddAsked() })
               .attr('id', 'budgets-add')
               .class(classes(buttonClasses.primarySm, styles.tap, styles.end))
               .children('New budget'),
         ),
         model.adding && budgetForm(h, model),
-        model.error === '' ? h.p.attr('id', 'budgets-error') : PanelParts.error(h, { id: 'budgets-error', message: model.error }),
+        problem === '' ? h.p.attr('id', 'budgets-error') : PanelParts.error(h, { id: 'budgets-error', message: problem }),
         model.loading
           ? PanelParts.loading(h, { label: 'Reading the budgets', rows: 2, marker: 'data-budgets-loading' })
           : nothing
-            ? model.adding || model.error !== ''
+            ? model.adding || problem !== ''
               ? null
               : PanelParts.empty(h, {
                   icon: panelIcons.box,
@@ -810,14 +807,7 @@ export const BudgetsNoDeps = BudgetsDef.make({
 
 /** Budgets on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
 export const Budgets = BudgetsNoDeps.pipe(
-  Component.provide([
-    LoadBudget.layer,
-    SaveBudget.layer,
-    RemoveBudget.layer,
-    ResumeBudget.layer,
-    ResumeHeldRun.layer,
-    AskResume.layer.pipe(Layer.provide(PageDialog.layer)),
-  ]),
+  Component.provide([SaveBudget.layer, RemoveBudget.layer, ResumeBudget.layer, ResumeHeldRun.layer, AskResume.layer.pipe(Layer.provide(PageDialog.layer))]),
 )
 
 export default { component: Budgets, events: BudgetsEvents } satisfies IslandModule

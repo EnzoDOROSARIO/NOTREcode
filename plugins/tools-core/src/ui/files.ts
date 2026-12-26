@@ -6,7 +6,7 @@ import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { type MarkdownRefs, markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
@@ -16,11 +16,12 @@ import { Highlight, type Tone } from '@notrecode/web-plugin/highlight'
 import { toneClasses } from '@notrecode/web-plugin/highlight-tones'
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Match as EffectMatch, Option, Schema, Stream } from 'effect'
+import { Context, Effect, Match as EffectMatch, Option, Schema, Stream } from 'effect'
 import { AnyEntry, FsEntry, fsBrowseRoots, fsDownload, fsList, fsMentions, fsOpen, fsReadImage, fsReadText, fsWatch, fsWrite } from '../contracts.ts'
 import { FileIcons } from './file-icons.ts'
 import { FilesPackage } from './files-package.ts'
@@ -318,7 +319,13 @@ export const FilesMessage = UiSchema.TaggedEnum({
   /** Back to the tree from the file, in a narrow pane where the two take turns (GitHub mobile). */
   ClickedBack: {},
   ClickedRefresh: {},
-  Opened: { path: Schema.String, text: Schema.String, bytes: Schema.Int },
+  Opened: {
+    path: Schema.String,
+    text: Schema.String,
+    bytes: Schema.Int,
+    /** Read again after a change on disk: the reader keeps their place, and nothing scrolls to the line. */
+    again: Schema.optionalKey(Schema.Boolean),
+  },
   OpenedImage: { path: Schema.String, src: Schema.String, bytes: Schema.Int },
   OpenedBinary: { path: Schema.String },
   /** The plugin opener that claims the open file's kind (print3d's 3D view for a `.stl`), run on it. */
@@ -337,8 +344,6 @@ export const FilesMessage = UiSchema.TaggedEnum({
   Scrolled: {},
   /** The highlighter's lines for `text` of `path`, or null when the file stays plain (unknown language, too large). */
   Highlighted: { path: Schema.String, text: Schema.String, lines: Schema.NullOr(HighlightedLines) },
-  /** `fs.watch` on the open file or an open folder: `Changed` reloads it in place. */
-  Watched: { path: Schema.String },
   /** A folder outside the workspace opened (`fs.open` on a directory): the tree shows it, one level. */
   Browsed: { path: Schema.String, parent: Schema.NullOr(Schema.String), home: Schema.String, entries: Schema.Array(AnyEntry), truncated: Schema.Boolean },
   /** A file outside the workspace opened: read-only unless it lives inside it. */
@@ -353,6 +358,8 @@ export const FilesMessage = UiSchema.TaggedEnum({
     mediaType: Schema.NullOr(Schema.String),
     base64: Schema.NullOr(Schema.String),
     bytes: Schema.Int,
+    /** Read again after a change on disk, as in `Opened`. */
+    again: Schema.optionalKey(Schema.Boolean),
   },
   AnyFailed: { path: Schema.String, message: Schema.String },
   /** The 'Browse…' root list opened or closed. */
@@ -403,8 +410,6 @@ const FilesModel = Schema.Struct({
   notice: Schema.String,
   /** The open file's coloured lines, null while the highlighter has none for its text. */
   highlighted: Schema.NullOr(HighlightedLines),
-  /** The open file is being read again after a change on disk: keep the reader's place, scroll nowhere. */
-  reloading: Schema.Boolean,
   /** Go to file: what was typed, the ranked paths for its path part, the row Enter opens, and a failed ranking's message. */
   query: Schema.String,
   results: Schema.Array(Schema.String),
@@ -530,6 +535,16 @@ export class StartFiles extends Command.Service<StartFiles>()('files-island/Star
   )
 }
 
+type Client = Context.Service.Shape<typeof KernelClient>
+
+const listedFolder = (client: Client, { thread, path }: { readonly thread: string; readonly path: string }) =>
+  client.invoke(fsList, path === '' ? { thread } : { thread, path }).pipe(
+    Effect.match({
+      onSuccess: listed => FilesMessage.Listed({ path, entries: listed.entries, truncated: listed.truncated }),
+      onFailure: error => FilesMessage.ListFailed({ path, message: describeError(error) }),
+    }),
+  )
+
 /** One folder of the tree (`fs.list`). */
 export class ListFolder extends Command.Service<ListFolder>()('files-island/ListFolder', {
   args: { thread: Schema.String, path: Schema.String },
@@ -539,16 +554,27 @@ export class ListFolder extends Command.Service<ListFolder>()('files-island/List
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ thread, path }) =>
-        client.invoke(fsList, path === '' ? { thread } : { thread, path }).pipe(
-          Effect.match({
-            onSuccess: listed => FilesMessage.Listed({ path, entries: listed.entries, truncated: listed.truncated }),
-            onFailure: error => FilesMessage.ListFailed({ path, message: describeError(error) }),
-          }),
-        )
+      return at => listedFolder(client, at)
     }),
   )
 }
+
+/** The file as the workspace holds it now, as the message its viewer draws. */
+const openedFile = (client: Client, { thread, path }: { readonly thread: string; readonly path: string }) =>
+  isImage(path)
+    ? client.invoke(fsReadImage, { thread, path }).pipe(
+        Effect.match({
+          onSuccess: image => FilesMessage.OpenedImage({ path, src: `data:${image.mediaType};base64,${image.base64}`, bytes: image.bytes }),
+          onFailure: error => FilesMessage.OpenFailed({ path, message: describeError(error) }),
+        }),
+      )
+    : client.invoke(fsReadText, { thread, path }).pipe(
+        Effect.match({
+          onSuccess: read => FilesMessage.Opened({ path, text: read.text, bytes: read.bytes }),
+          onFailure: error =>
+            error._tag === 'BinaryFile' ? FilesMessage.OpenedBinary({ path }) : FilesMessage.OpenFailed({ path, message: describeError(error) }),
+        }),
+      )
 
 /** One file whole (`fs.readText`), or an image to draw (`fs.readImage`); a binary file says so instead of failing. */
 export class OpenFile extends Command.Service<OpenFile>()('files-island/OpenFile', {
@@ -574,23 +600,37 @@ export class OpenFile extends Command.Service<OpenFile>()('files-island/OpenFile
                 onFailure: error => FilesMessage.OpenFailed({ path, message: describeError(error) }),
               }),
             )
-          : isImage(path)
-            ? client.invoke(fsReadImage, { thread, path }).pipe(
-                Effect.match({
-                  onSuccess: image => FilesMessage.OpenedImage({ path, src: `data:${image.mediaType};base64,${image.base64}`, bytes: image.bytes }),
-                  onFailure: error => FilesMessage.OpenFailed({ path, message: describeError(error) }),
-                }),
-              )
-            : client.invoke(fsReadText, { thread, path }).pipe(
-                Effect.match({
-                  onSuccess: read => FilesMessage.Opened({ path, text: read.text, bytes: read.bytes }),
-                  onFailure: error =>
-                    error._tag === 'BinaryFile' ? FilesMessage.OpenedBinary({ path }) : FilesMessage.OpenFailed({ path, message: describeError(error) }),
-                }),
-              )
+          : openedFile(client, { thread, path })
     }),
   )
 }
+
+const openedPath = (client: Client, { thread, path }: { readonly thread: string; readonly path: string }) =>
+  client.invoke(fsOpen, thread === '' ? { path } : { path, thread }).pipe(
+    Effect.match({
+      onSuccess: opened =>
+        opened.kind === 'directory'
+          ? FilesMessage.Browsed({
+              path: opened.path,
+              parent: opened.parent,
+              home: opened.home,
+              entries: opened.entries,
+              truncated: opened.truncated,
+            })
+          : FilesMessage.OpenedAny({
+              requested: path,
+              path: opened.path,
+              home: opened.home,
+              insideWorkspace: opened.insideWorkspace,
+              kind: opened.kind,
+              text: opened.text,
+              mediaType: opened.mediaType,
+              base64: opened.base64,
+              bytes: opened.bytes,
+            }),
+      onFailure: error => FilesMessage.AnyFailed({ path, message: describeError(error) }),
+    }),
+  )
 
 /**
  * Open any path on the machine (`fs.open`, owner-only): a folder answers its entries one level, a file its text or image.
@@ -605,32 +645,7 @@ export class OpenPath extends Command.Service<OpenPath>()('files-island/OpenPath
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ thread, path }) =>
-        client.invoke(fsOpen, thread === '' ? { path } : { path, thread }).pipe(
-          Effect.match({
-            onSuccess: opened =>
-              opened.kind === 'directory'
-                ? FilesMessage.Browsed({
-                    path: opened.path,
-                    parent: opened.parent,
-                    home: opened.home,
-                    entries: opened.entries,
-                    truncated: opened.truncated,
-                  })
-                : FilesMessage.OpenedAny({
-                    requested: path,
-                    path: opened.path,
-                    home: opened.home,
-                    insideWorkspace: opened.insideWorkspace,
-                    kind: opened.kind,
-                    text: opened.text,
-                    mediaType: opened.mediaType,
-                    base64: opened.base64,
-                    bytes: opened.bytes,
-                  }),
-            onFailure: error => FilesMessage.AnyFailed({ path, message: describeError(error) }),
-          }),
-        )
+      return at => openedPath(client, at)
     }),
   )
 }
@@ -715,26 +730,15 @@ export class SaveFile extends Command.Service<SaveFile>()('files-island/SaveFile
 }
 
 /**
- * What the panel follows on disk (`fs.watch`): the open file and every open folder already listed, so an agent's write,
- * a build or another editor shows here without Refresh. A refused or failed watch leaves Refresh as the way.
- */
-const watchedPaths = (model: FilesModel): ReadonlyArray<string> =>
-  model.thread === '' || model.browseDir !== ''
-    ? []
-    : [...new Set([...model.expanded.filter(folder => model.dirs[folder]?.status === 'loaded'), ...(model.file === '' ? [] : [model.file])])]
-
-const watching = ([thread, path]: ReadonlyArray<string | number | boolean | null>) => {
-  const watched = String(path)
-  const input = watched === '' ? { thread: String(thread) } : { thread: String(thread), path: watched }
-  return changeSignals({ watch: [watchOf(fsWatch, { input, about: event => event._tag === 'Changed' })] }).pipe(
-    Stream.map(() => FilesMessage.Watched({ path: watched })),
-  )
-}
-
-/**
  * The thread's change against its base, by operation id (`reviews.threadDiff`): the reviews plugin builds on tools-core,
  * so tools-core cannot import its contract; the answer decodes through the fields this panel draws.
  */
+const loadedChanges = (client: Client, thread: string) =>
+  client.invokeById('reviews.threadDiff', { threadId: thread }, { readOnly: true }).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(ThreadChanges)),
+    Effect.map(changes => FilesMessage.LoadedChanges({ files: changes.files, note: changes.source === 'none' ? (changes.note ?? '') : '' })),
+  )
+
 export class LoadChanges extends Command.Service<LoadChanges>()('files-island/LoadChanges', {
   args: { thread: Schema.String },
   success: FilesMessage,
@@ -745,16 +749,46 @@ export class LoadChanges extends Command.Service<LoadChanges>()('files-island/Lo
       const client = yield* KernelClient
 
       return ({ thread }) =>
-        client.invokeById('reviews.threadDiff', { threadId: thread }, { readOnly: true }).pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(ThreadChanges)),
-          Effect.match({
-            onSuccess: changes => FilesMessage.LoadedChanges({ files: changes.files, note: changes.source === 'none' ? (changes.note ?? '') : '' }),
-            onFailure: error => FilesMessage.ChangesFailed({ message: describeError(error) }),
-          }),
-        )
+        loadedChanges(client, thread).pipe(Effect.catch(error => Effect.succeed(FilesMessage.ChangesFailed({ message: describeError(error) }))))
     }),
   )
 }
+
+/** A write to one path of the thread's workspace (`fs.watch`): an agent's, a build's, another editor's. A refused watch leaves Refresh as the way. */
+const pathChanges = (thread: string, path: string) =>
+  changeEvents({ watch: [watchOf(fsWatch, { input: path === '' ? { thread } : { thread, path }, about: event => event._tag === 'Changed' })] })
+
+/** An open folder, listed again as its entries change. */
+const folderRead = ([thread, path]: readonly [string, string]) =>
+  LiveRead.follow({ alreadyRead: true, changes: pathChanges(thread, path), read: KernelClient.use(client => listedFolder(client, { thread, path })) })
+
+/** The open file, read again as it changes on disk: the reader keeps their place. */
+const fileRead = ([thread, path]: readonly [string, string]) =>
+  LiveRead.follow({
+    alreadyRead: true,
+    changes: pathChanges(thread, path),
+    read: KernelClient.use((client): Effect.Effect<FilesMessage> =>
+      isAnyPath(path) ? openedPath(client, { thread, path }) : openedFile(client, { thread, path }),
+    ).pipe(Effect.map((read): FilesMessage => (read._tag === 'Opened' || read._tag === 'OpenedAny' ? { ...read, again: true } : read))),
+  })
+
+/** The thread's changes, read again with the open file; a read that fails keeps the ones listed. */
+const changesRead = ([thread, path]: readonly [string, string]) =>
+  LiveRead.follow({ alreadyRead: true, changes: pathChanges(thread, path), read: KernelClient.use(client => loadedChanges(client, thread)) })
+
+/** The folders followed on disk: the open ones already listed, while the tree shows the thread's workspace. */
+const followedFolders = (model: FilesModel): ReadonlyArray<string> =>
+  model.thread === '' || model.browseDir !== '' ? [] : [...new Set(model.expanded.filter(folder => model.dirs[folder]?.status === 'loaded'))]
+
+/** Whether the open file is followed. Not while it is edited: a draft stays the person's, and Save finds the change on disk. */
+const followsFile = (model: FilesModel) =>
+  model.thread !== '' &&
+  model.browseDir === '' &&
+  model.file !== '' &&
+  !model.editing &&
+  model.revision === '' &&
+  model.doc !== 'loading' &&
+  model.doc !== 'none'
 
 /**
  * The panel thread's comments on files: the annotation drafts that name a file, and the caller's rights on the thread
@@ -3304,7 +3338,6 @@ export const FilesNoDeps = FilesDef.make({
       saving: false,
       conflict: false,
       notice: '',
-      reloading: false,
       highlighted: null,
       query: '',
       results: [],
@@ -3595,16 +3628,10 @@ export const FilesNoDeps = FilesDef.make({
         ? relisted
         : relisted.run(openFileAt({ thread: $.model.thread, path: $.model.file, revision: $.model.revision }))
     },
-    Opened: ($, { path, text, bytes }) => {
+    Opened: ($, { path, text, bytes, again }) => {
       if (path !== $.model.file) return $
-      const opened = highlight(
-        $.evolve({ doc: 'text', text, bytes, error: '', reloading: false, highlighted: text === $.model.text ? $.model.highlighted : null }),
-        path,
-        text,
-      )
-      return $.model.line > 0 && !$.model.reloading
-        ? opened.run(HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' }))
-        : opened
+      const opened = highlight($.evolve({ doc: 'text', text, bytes, error: '', highlighted: text === $.model.text ? $.model.highlighted : null }), path, text)
+      return $.model.line > 0 && again !== true ? opened.run(HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' })) : opened
     },
     OpenedImage: ($, { path, src, bytes }) => (path === $.model.file ? $.evolve({ doc: 'image', image: src, bytes, text: '', error: '' }) : $),
     OpenedBinary: ($, { path }) => (path === $.model.file ? $.evolve({ doc: 'binary', text: '', bytes: 0, error: '' }) : $),
@@ -3656,12 +3683,6 @@ export const FilesNoDeps = FilesDef.make({
     ClickedOverwrite: $ =>
       $.evolve({ saving: true, conflict: false }).run(SaveFile.make({ thread: $.model.thread, path: $.model.file, text: $.model.draft, overwrite: true })),
     Scrolled: $ => $,
-    Watched: ($, { path }) => {
-      const relisted = $.model.dirs[path]?.status === 'loaded' ? $.run(listFolder($.model, path)) : $
-      // A draft stays the person's: Save finds the change on disk and offers Reload or Overwrite.
-      if (path !== $.model.file || $.model.editing || $.model.revision !== '' || $.model.doc === 'loading' || $.model.doc === 'none') return relisted
-      return relisted.evolve({ reloading: true }).run(openFileAt({ thread: $.model.thread, path, revision: '' }), LoadChanges.make({ thread: $.model.thread }))
-    },
     // A folder on the machine (`fs.open` on a directory): the tree shows it, one level, and it joins Recent.
     Browsed: ($, { path, parent, home, entries, truncated }) => {
       // The path opened as a file is this folder (or a folder pressed while the file still loaded): no file is open.
@@ -3685,7 +3706,7 @@ export const FilesNoDeps = FilesDef.make({
       return instead ? browsed.run(filesUrl.save({ file: '', line: '' })) : browsed
     },
     // A file on the machine: read-only unless it happens to live inside the thread's workspace.
-    OpenedAny: ($, { requested, path, home, insideWorkspace, kind, text, mediaType, base64, bytes }) => {
+    OpenedAny: ($, { requested, path, home, insideWorkspace, kind, text, mediaType, base64, bytes, again }) => {
       if (requested !== $.model.file) return $
       const opened = $.evolve({
         file: path,
@@ -3695,7 +3716,6 @@ export const FilesNoDeps = FilesDef.make({
         image: base64 === null ? '' : `data:${mediaType ?? 'image/png'};base64,${base64}`,
         bytes,
         error: '',
-        reloading: false,
         editing: false,
         conflict: false,
         readOnly: !insideWorkspace,
@@ -3705,7 +3725,7 @@ export const FilesNoDeps = FilesDef.make({
       // The address bar names the file as the server answered it (`~/notes.md` expanded), so Back compares like with like.
       const named = path === requested ? opened : opened.run(filesUrl.save({ file: path }))
       const coloured = kind === 'text' ? highlight(named, path, text ?? '') : named
-      return kind === 'text' && $.model.line > 0 && !$.model.reloading
+      return kind === 'text' && $.model.line > 0 && again !== true
         ? coloured.run(HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' }))
         : coloured
     },
@@ -3734,7 +3754,13 @@ export const FilesNoDeps = FilesDef.make({
   },
   subscriptions: ({ model }) => [
     Subscription.make('filesUrl', filesUrl.changes.pipe(Stream.map(values => FilesMessage.ReadUrl(values)))),
-    ...watchedPaths(model).map(path => Subscription.make('files-watch', [model.thread, path], watching)),
+    ...followedFolders(model).map(path => Subscription.make('folder', [model.thread, path] as const, folderRead)),
+    ...(followsFile(model)
+      ? [
+          Subscription.make('file', [model.thread, model.file] as const, fileRead),
+          Subscription.make('changes', [model.thread, model.file] as const, changesRead),
+        ]
+      : []),
   ],
   view: (h, model) => {
     if (model.refusal !== '')

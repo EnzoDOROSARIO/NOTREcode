@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { BudgetEntry, BudgetStatus } from '../src/contracts.ts'
 import { Effect, Schema } from 'effect'
-import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget, ResumeHeldRun } from '../src/ui/budgets.ts'
+import { AskResume, BudgetsMessage, BudgetsNoDeps, ResumeBudget, ResumeHeldRun } from '../src/ui/budgets.ts'
 
 /**
  * The held runs of Settings › Budgets (`plans/17-verification-debt.md` row W8): a budget pause or refusal leaves a run
@@ -79,6 +79,8 @@ const entries = Schema.decodeUnknownSync(Schema.Array(BudgetEntry))([
   { budget: { id: 'daily-tokens', scope: 'installation', metric: 'tokens', window: 'day', limit: 200_000 }, source: 'config' },
 ])
 
+const read = (each: ReadonlyArray<BudgetStatus>) => BudgetsMessage.Read({ entries: [...entries], statuses: [...each] })
+
 const loaded = (each: ReadonlyArray<BudgetStatus>, note?: string) =>
   BudgetsMessage.Loaded({ entries: [...entries], statuses: [...each], ...(note === undefined ? {} : { note }) })
 
@@ -100,7 +102,7 @@ describe('Settings › Budgets: holding and resuming runs', () => {
   it.effect('scene: every held run is a row of its own, under the budget that holds it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded(statuses))
+      s.subscription('budgets', read(statuses))
         .expect(Locator.attr('data-run'))
         .toHaveCount(3)
         .expect(Locator.text('run-parked · paused'))
@@ -117,7 +119,7 @@ describe('Settings › Budgets: holding and resuming runs', () => {
   it.effect('scene: resuming one held run asks first, then resumes that run alone', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded(statuses))
+      s.subscription('budgets', read(statuses))
         .click(Locator.attr('id', 'resume-run-run-parked'))
         // Asked a person in the page dialog: nothing was invoked, so nothing spent.
         .expectExact(AskResume.make({ id: 'monthly-spend', runId: 'run-parked', mode: 'paused', question: runConfirm }))
@@ -132,7 +134,7 @@ describe('Settings › Budgets: holding and resuming runs', () => {
   it.effect('scene: a refused run retries the call that was refused, not resumes the run', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded(statuses))
+      s.subscription('budgets', read(statuses))
         .click(Locator.attr('id', 'resume-run-run-refused'))
         .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: 'run-refused', mode: 'refused' }))
         .expectExact(ResumeHeldRun.make({ id: 'monthly-spend', runId: 'run-refused', mode: 'refused' }))
@@ -145,7 +147,7 @@ describe('Settings › Budgets: holding and resuming runs', () => {
   it.effect('scene: resuming all the runs a budget holds asks first, names its spend, and reports how many it resumed', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded(statuses))
+      s.subscription('budgets', read(statuses))
         .click(Locator.attr('id', 'resume-monthly-spend'))
         .expectExact(AskResume.make({ id: 'monthly-spend', runId: null, mode: null, question: budgetConfirm }))
         .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: null, mode: null }))
@@ -168,7 +170,7 @@ describe('Settings › Budgets: holding and resuming runs', () => {
   it.effect('scene: a cancel closes the confirm and spends nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded(statuses))
+      s.subscription('budgets', read(statuses))
         .click(Locator.attr('id', 'resume-monthly-spend'))
         .resolve(AskResume, BudgetsMessage.ResumeCancelled())
         .expectNone()

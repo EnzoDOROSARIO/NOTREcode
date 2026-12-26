@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { BudgetStatus } from '@notrecode/budgets/contracts'
 import { resumedNote, resumedRunNote } from '@notrecode/budgets/resume-notes'
-import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget } from '@notrecode/budgets/ui/budgets'
+import { AskResume, BudgetsMessage, BudgetsNoDeps, ResumeBudget } from '@notrecode/budgets/ui/budgets'
 import { budgetChipItem, budgetPageCommands } from '@notrecode/budgets/ui-metadata'
 import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect, Schema } from 'effect'
@@ -108,7 +108,7 @@ describe('one resume, one note', () => {
   it.effect('scene: Settings › Budgets shows that note, where the row that asked for it was', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, BudgetsMessage.Loaded({ entries: [], statuses: [status] }))
+      s.subscription('budgets', BudgetsMessage.Read({ entries: [], statuses: [status] }))
         .click(Locator.attr('id', 'resume-monthly-spend'))
         .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: null, mode: null }))
         .expectExact(ResumeBudget.make({ id: 'monthly-spend' }))

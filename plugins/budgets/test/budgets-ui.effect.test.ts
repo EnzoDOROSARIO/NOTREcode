@@ -7,7 +7,7 @@ import { BudgetEntry, BudgetStatus } from '../src/contracts.ts'
 import { Effect, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
 import * as budgetsUi from '../src/ui-metadata.ts'
-import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, RemoveBudget, ResumeHeldRun, SaveBudget } from '../src/ui/budgets.ts'
+import { AskResume, BudgetsMessage, BudgetsNoDeps, RemoveBudget, ResumeHeldRun, SaveBudget } from '../src/ui/budgets.ts'
 
 /**
  * The Budgets section (`plans/sandbox.md` chunk A, `plans/work/ui-parity.md`): every budget's spend in its window, the runs a
@@ -45,6 +45,8 @@ const errorOf = (scene: string): string => {
   return found.reply.error
 }
 
+const read = (scene: string) => BudgetsMessage.Read({ entries: [...entriesOf(scene)], statuses: [...statusesOf(scene)] })
+
 const loaded = (scene: string) => BudgetsMessage.Loaded({ entries: [...entriesOf(scene)], statuses: [...statusesOf(scene)] })
 
 const newBudget = HtmlLocator.role('button', { name: 'New budget' })
@@ -68,15 +70,14 @@ describe('Budgets on Effect UI', () => {
         .toExist()
         .expect(Locator.attr('data-budgets-empty'))
         .toBeAbsent()
-        .expectHas(LoadBudget)
-        .resolve(LoadBudget, loaded('budgets-empty'))
+        .subscription('budgets', read('budgets-empty'))
     }),
   )
 
   it.effect('scene: with no budget it offers New budget, which opens the form on its limit and Cancel closes it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded('budgets-empty'))
+      s.subscription('budgets', read('budgets-empty'))
         .expect(Locator.attr('data-budgets-empty'))
         .toHaveText('No budgetsNew budget')
         .expect(Locator.attr('id', 'budget-form-card'))
@@ -103,7 +104,7 @@ describe('Budgets on Effect UI', () => {
   it.effect('scene: a budget row is named by what it counts, says its spend in its unit, and a held one offers Resume', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded('budgets-populated'))
+      s.subscription('budgets', read('budgets-populated'))
         .expect(Locator.inside(Locator.attr('data-budget', 'daily-tokens'), Locator.attr('data-budget-title')))
         .toHaveText('Tokens per day')
         .expect(Locator.text('42,000 tokens of 200,000 tokens today · forecast 51,000 tokens'))
@@ -145,19 +146,39 @@ describe('Budgets on Effect UI', () => {
   it.effect('scene: a stored budget ships Remove, and a failed write shows why as an alert', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded('budgets-populated'))
+      s.subscription('budgets', read('budgets-populated'))
         .click(Locator.attr('id', 'remove-agent-calls'))
         .expectExact(RemoveBudget.make({ id: 'agent-calls' }))
         .resolve(RemoveBudget, BudgetsMessage.Failed({ message: errorOf('budgets-error') }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText(errorOf('budgets-error'))
+        // The list keeps reading: its next answer is not the write's, so the reason stays.
+        .subscription('budgets', read('budgets-populated'))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(errorOf('budgets-error'))
+    }),
+  )
+
+  it.effect('scene: a new read leaves a half-filled form open with what was typed, and none runs while a write does', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(BudgetsNoDeps, {})
+      s.subscription('budgets', read('budgets-empty'))
+        .send(BudgetsMessage.AddAsked())
+        .resolve(HtmlCommand.Focus, { found: true })
+        .send(BudgetsMessage.Drafted({ field: 'limit', value: '25' }))
+        .subscription('budgets', read('budgets-populated'))
+      assert.deepStrictEqual([s.model.adding, s.model.draft.limit, s.model.statuses.length], [true, '25', 3])
+      s.send(BudgetsMessage.Saved())
+      assert.deepStrictEqual(s.subscriptions, [], 'an answer from before the write would draw the old spend over the new')
+      s.resolve(SaveBudget, loaded('budgets-populated'))
+      assert.deepStrictEqual(s.subscriptions, ['budgets'])
     }),
   )
 
   it.effect('scene: a read that fails says why, claims no empty list, and New budget still opens the form', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, BudgetsMessage.Failed({ message: errorOf('budgets-error') }))
+      s.subscription('budgets', BudgetsMessage.ReadFailed({ message: errorOf('budgets-error') }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText(errorOf('budgets-error'))
         .expect(Locator.attr('data-budgets-empty'))
@@ -172,8 +193,8 @@ describe('Budgets on Effect UI', () => {
   it.effect('story: a form save stores the budget and tells the page, and a run refresh reads the statuses again', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(BudgetsNoDeps, {})
-      assert.deepStrictEqual(s.subscriptions, ['budgetRefresh'])
-      s.resolve(LoadBudget, loaded('budgets-empty')).send(BudgetsMessage.AddAsked()).resolve(HtmlCommand.Focus, { found: true }).send(BudgetsMessage.Saved())
+      assert.deepStrictEqual(s.subscriptions, ['budgets'])
+      s.subscription('budgets', read('budgets-empty')).send(BudgetsMessage.AddAsked()).resolve(HtmlCommand.Focus, { found: true }).send(BudgetsMessage.Saved())
       // Save is off until the sentence is true, so a press with no limit changes nothing and says nothing wrong.
       assert.strictEqual(s.model.error, '', 'no limit, nothing saved and nothing red')
       assert.strictEqual(s.model.busy, false, 'no save was sent')
@@ -183,8 +204,7 @@ describe('Budgets on Effect UI', () => {
         .resolve(SaveBudget, loaded('budgets-populated'))
       assert.strictEqual(s.model.statuses.length, 3)
       assert.isFalse(s.model.adding, 'a save that landed closes the form')
-      s.send(BudgetsMessage.Refresh()).expectExact(LoadBudget)
-      s.resolve(LoadBudget, loaded('budgets-empty'))
+      s.subscription('budgets', read('budgets-empty'))
       assert.strictEqual(s.model.statuses.length, 0)
     }),
   )
@@ -200,7 +220,7 @@ describe('the Budgets panel is the budgets plugin’s own panel, and Settings ke
   it.effect('draws the shared panel page: the Budgets header above the budgets and the runs they hold', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      s.resolve(LoadBudget, loaded('budgets-populated'))
+      s.subscription('budgets', read('budgets-populated'))
         .expect(Locator.attr('data-panel-header', ''))
         .toExist()
         .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('Budgets')))

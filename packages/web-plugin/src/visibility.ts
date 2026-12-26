@@ -128,6 +128,7 @@ const activeTick = (options: { readonly every: Duration.Input; readonly idleEver
 
 /** Streams paced by whether the person is looking at this page. */
 export class PageVisibility {
+  static readonly now = pageVisible
   static readonly tick = visibleTick
   static readonly activeTick = activeTick
   static readonly follow = whileVisible

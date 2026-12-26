@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { EffectiveSetting, SettingInfo } from '@notrecode/config/contracts'
 import { Effect, Schema } from 'effect'
 import { SettingShape } from '@notrecode/web-plugin/settings-form/shape'
-import { ConfigMessage, ConfigNoDeps, LoadConfig, SetConfigValue } from '../src/ui/settings-form.ts'
+import { ConfigMessage, ConfigNoDeps, SetConfigValue } from '../src/ui/settings-form.ts'
 
 /**
  * Settings › General › Page regions after the r85 forms round (owner: a record keyed by region id, each region three token
@@ -131,7 +131,7 @@ describe('Settings › Page regions is one card per region with names, not three
     Effect.gen(function* () {
       // General is the web UI's own settings: the form scoped to `web` draws it.
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'web', query: '', modifiedOnly: false })
-      s.resolve(LoadConfig, loaded)
+      s.subscription('config:0', loaded)
         .expect(card('statusbar.items'))
         .toExist()
         // The region's own name as the title, its technical id beside it: the card, not a token list of ids.
@@ -152,7 +152,7 @@ describe('Settings › Page regions is one card per region with names, not three
   it.effect('Hide and Add write the region’s item lists, one click each', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'web', query: '', modifiedOnly: false })
-      s.resolve(LoadConfig, loaded)
+      s.subscription('config:0', loaded)
         .click(Locator.inside(zone('statusbar.items', 'shown'), Locator.attr('data-region-item-action', 'host-monitor.memory/hide')))
         .expectExact(
           SetConfigValue.make({
@@ -162,15 +162,15 @@ describe('Settings › Page regions is one card per region with names, not three
           }),
         )
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'web.regions', notice: 'Saved' }))
-        .resolve(LoadConfig, loaded)
+        .subscription('config:1', loaded)
     }),
   )
 
   it.effect('a plugin renaming its item shows the new name, with no edit to the page', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'web', query: '', modifiedOnly: false })
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         fresh(
           { 'web.regions': { 'statusbar.items': { hidden: ['sessions'], shown: [], order: ['host-monitor.memory'] } } },
           // The same item, renamed by its plugin in this build.
@@ -191,8 +191,8 @@ describe('Settings › Page regions is one card per region with names, not three
   it.effect('an item the registry never declares reads by its id', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'web', query: '', modifiedOnly: false })
-      s.resolve(
-        LoadConfig,
+      s.subscription(
+        'config:0',
         fresh(
           { 'web.regions': { 'statusbar.items': { hidden: [], shown: [], order: ['gone-plugin.chip'] } } },
           { slotItems: { 'statusbar.items': [] }, pluginNames: {} },
