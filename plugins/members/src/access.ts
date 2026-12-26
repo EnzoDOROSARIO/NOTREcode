@@ -276,7 +276,7 @@ export interface TargetFacts {
 }
 
 /** What a thread's row says that never changes, as the guards keep it. */
-type FactsRow = Pick<Thread, 'id' | 'project' | 'createdBy' | 'forkedFrom'>
+type FactsRow = Pick<Thread, 'id' | 'project' | 'createdBy' | 'forkedFrom' | 'temporary'>
 interface Lineage extends Required<Pick<ThreadFacts, 'above' | 'worksFor'>> {
   /** Whether the way up was read to its end. */
   readonly complete: boolean
@@ -597,13 +597,14 @@ export const makeAccess = (options: AccessOptions) => {
   const factsOfThread = (thread: FactsRow): Effect.Effect<ThreadFacts, MembersFailure, Kernel> =>
     Effect.gen(function* () {
       const { id, project, createdBy, forkedFrom } = thread
-      remember(state.threads, id, { id, project, createdBy, forkedFrom })
+      remember(state.threads, id, { id, project, createdBy, forkedFrom, ...(thread.temporary === true ? { temporary: true } : {}) })
       const { above, worksFor, complete } = yield* lineageOf(thread)
 
       return {
         id,
         project,
         createdBy: createdBy.id,
+        ...(thread.temporary === true ? { temporary: true } : {}),
         ...(above.length === 0 ? {} : { above }),
         ...(complete ? {} : { aboveUnknown: true }),
         ...(worksFor.length === 0 ? {} : { worksFor }),

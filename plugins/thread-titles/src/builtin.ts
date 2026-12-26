@@ -2,7 +2,7 @@ import { ThreadTitlesConfig } from './config.ts'
 
 /**
  * The `thread-titles` built-in entry, as data (see `@notrecode/drop/builtin`): the runtime builds the registry entry from
- * it, so this module imports no runtime code. On by default: with no model chosen and automatic titles unset it does
+ * it, so this module imports no runtime code. On by default: with no model chosen and automatic titles at their default it does
  * nothing on its own; asking for a title needs a chosen model. `notre plugins disable thread-titles`, or its switch in
  * Settings › Plugins, turns it off.
  */

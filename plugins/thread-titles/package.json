@@ -11,6 +11,8 @@
     "./prompt": "./src/prompt.ts"
   },
   "dependencies": {
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",

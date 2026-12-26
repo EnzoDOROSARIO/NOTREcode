@@ -48,6 +48,7 @@ export interface ThreadFacts {
   readonly aboveUnknown?: true
   /** Of a thread an agent made: the thread it works for, and those above it up to the first a person made. Their people keep it. */
   readonly worksFor?: ReadonlyArray<Pick<ThreadFacts, 'id' | 'createdBy'>>
+  readonly temporary?: true
 }
 
 /**
@@ -317,6 +318,7 @@ export const defaultOperationRights = {
   'agent.queue.pause': 'steer',
   'agent.queue.resume': 'steer',
   'threads.create': 'queue',
+  'threads.createTemporary': 'queue',
   'agent.run': 'steer',
   // Its own start asks for `steer` again: someone who may only post still leaves the message, as two calls did.
   'agent.prompt': 'queue',
@@ -538,7 +540,7 @@ const settingOf = (options: { readonly snapshot: Snapshot; readonly thread: Thre
   // It holds what the thread above it says: while nobody chose for it, it is as private as the nearest one chosen.
   const source = options.thread.above?.map(chosen).find(setting => setting !== undefined)
   // What is not known above it counts as private.
-  const kept = source === undefined ? options.thread.aboveUnknown === true : source.visibility === 'private'
+  const kept = options.thread.temporary === true || (source === undefined ? options.thread.aboveUnknown === true : source.visibility === 'private')
   if (!kept) return named
 
   // A project rule shares new threads of the project, not what a thread kept private leads to.

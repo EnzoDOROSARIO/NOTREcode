@@ -18,6 +18,7 @@ import {
   ThreadProjectUnavailable,
   ThreadsInvalidCursor,
   ThreadsStorageFailure,
+  ThreadTitleChanged,
 } from './contracts.ts'
 import { type SearchWord, ThreadSearch } from './search.ts'
 import { makeSearchReads } from './search-reads.ts'
@@ -342,6 +343,10 @@ export const migrations: ReadonlyArray<Migration> = [
     ),
   },
   threadParentsKeptMigration,
+  {
+    id: '035-thread-temporary',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE threads ADD COLUMN temporary INTEGER NOT NULL DEFAULT 0`),
+  },
 ]
 
 /**
@@ -382,6 +387,7 @@ const ThreadRow = Schema.Struct({
   forked_from: Schema.NullOr(ForkJson),
   imported_from: Schema.NullOr(ImportJson),
   folder: Schema.NullOr(Schema.Literal('none')),
+  temporary: Schema.Number,
 })
 
 const MessageRow = Schema.Struct({
@@ -446,6 +452,7 @@ const toThread = (row: typeof ThreadRow.Type): Thread => {
     importedFrom: row.imported_from,
   }
   if (row.folder !== null) thread.folder = row.folder
+  if (row.temporary === 1) thread.temporary = true
   return thread
 }
 
@@ -487,11 +494,11 @@ const invalidCursor = (cursor: string) =>
  * are 0.6 MB, and copying and decoding them took most of every read of the thread. Written out, not built by a function:
  * `tooling/sql-plans` reads the statements from the source.
  */
-const threadColumns = `id, title, project, created_by, created_at, updated_at, archived_at, forked_from, folder,
+const threadColumns = `id, title, project, created_by, created_at, updated_at, archived_at, forked_from, folder, temporary,
   CASE WHEN imported_from IS NOT NULL THEN json_object('threadId', json_extract(imported_from, '$.threadId'),
     'exportedAt', json_extract(imported_from, '$.exportedAt')) END AS imported_from`
 /** `threadColumns` for a statement that joins `threads` with another table. */
-const qualifiedThreadColumns = `threads.id, threads.title, threads.project, threads.created_by, threads.created_at, threads.updated_at, threads.archived_at, threads.forked_from, threads.folder,
+const qualifiedThreadColumns = `threads.id, threads.title, threads.project, threads.created_by, threads.created_at, threads.updated_at, threads.archived_at, threads.forked_from, threads.folder, threads.temporary,
   CASE WHEN threads.imported_from IS NOT NULL THEN json_object('threadId', json_extract(threads.imported_from, '$.threadId'),
     'exportedAt', json_extract(threads.imported_from, '$.exportedAt')) END AS imported_from`
 /**
@@ -956,6 +963,7 @@ const makeOwnStore = (options: StoreOptions) => {
                   WHERE thread_links.thread_id = threads.id AND parents.archived_at IS NULL)`,
           ]
         : []),
+      sql`threads.temporary = 0`,
       ...(input.includeArchived === true ? [] : [sql`threads.archived_at IS NULL`]),
     ])
 
@@ -1016,8 +1024,8 @@ const makeOwnStore = (options: StoreOptions) => {
       const createdBy = yield* encodeParticipant(thread.createdBy)
       const forkedFrom = thread.forkedFrom === null ? null : yield* encodeFork(thread.forkedFrom)
       const importedFrom = thread.importedFrom === null ? null : yield* encodeImport(thread.importedFrom, sourceMessageIds)
-      yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder)
-        VALUES (${thread.id}, ${thread.title}, ${thread.project}, ${createdBy}, ${thread.createdAt}, ${thread.updatedAt}, ${thread.archivedAt}, ${forkedFrom}, ${importedFrom}, ${thread.folder ?? null})`
+      yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder, temporary)
+        VALUES (${thread.id}, ${thread.title}, ${thread.project}, ${createdBy}, ${thread.createdAt}, ${thread.updatedAt}, ${thread.archivedAt}, ${forkedFrom}, ${importedFrom}, ${thread.folder ?? null}, ${thread.temporary === true ? 1 : 0})`
     })
 
   const insertMessageRow = (message: NewMessage & { readonly seq: number }) =>
@@ -1095,7 +1103,7 @@ const makeOwnStore = (options: StoreOptions) => {
     childrenOf: (input: { readonly threads: ReadonlyArray<string>; readonly unlisted?: ReadonlyArray<string> | undefined }) =>
       sql<{ readonly thread: string; readonly parent: string }>`SELECT t.id AS thread, l.parent_thread AS parent
         FROM thread_links l JOIN threads t ON t.id = l.thread_id
-        WHERE ${sql.in('l.parent_thread', input.threads)} AND t.archived_at IS NULL AND ${listedT(input.unlisted)}`.pipe(Effect.mapError(storageFailure)),
+        WHERE ${sql.in('l.parent_thread', input.threads)} AND t.archived_at IS NULL AND t.temporary = 0 AND ${listedT(input.unlisted)}`.pipe(Effect.mapError(storageFailure)),
 
     /** The ids `counts` counts, archived ones included. */
     countedIds: (input: {
@@ -1105,7 +1113,7 @@ const makeOwnStore = (options: StoreOptions) => {
     }) =>
       sql<{ readonly id: string }>`SELECT t.id AS id FROM threads t
         WHERE (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
-          AND ${startedByOfT(input.startedBy)} AND ${listedT(input.unlisted)}`.pipe(
+          AND t.temporary = 0 AND ${startedByOfT(input.startedBy)} AND ${listedT(input.unlisted)}`.pipe(
         Effect.map(rows => rows.map(row => row.id)),
         Effect.mapError(storageFailure),
       ),
@@ -1130,7 +1138,7 @@ const makeOwnStore = (options: StoreOptions) => {
         ...(input.hidden.length === 0 ? [] : [sql`t.id NOT IN (SELECT value FROM json_each(${JSON.stringify(input.hidden)}))`]),
       ])
       const unread = sql`SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
-            WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
+            WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND t.temporary = 0 AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
               AND t.newest_seq > s.seq
               AND ${othersWrote({ thread: 's.thread_id', after: 's.seq', participant: input.participant })}`
       return sql<{
@@ -1141,12 +1149,12 @@ const makeOwnStore = (options: StoreOptions) => {
         readonly unread: number
         readonly answered: number
       }>`SELECT
-          (SELECT count(*) FROM threads t WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS "all",
-          (SELECT count(*) FROM threads t WHERE t.archived_at IS NOT NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS archived,
+          (SELECT count(*) FROM threads t WHERE t.archived_at IS NULL AND t.temporary = 0 AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS "all",
+          (SELECT count(*) FROM threads t WHERE t.archived_at IS NOT NULL AND t.temporary = 0 AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS archived,
           (SELECT count(*) FROM thread_marks k JOIN threads t ON t.id = k.thread_id
-            WHERE k.participant = ${input.participant} AND k.pinned = 1 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS pinned,
+            WHERE k.participant = ${input.participant} AND k.pinned = 1 AND t.archived_at IS NULL AND t.temporary = 0 AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS pinned,
           (SELECT count(*) FROM threads t LEFT JOIN thread_marks k ON k.thread_id = t.id AND k.participant = ${input.participant}
-            WHERE t.archived_at IS NULL AND COALESCE(k.pinned, 0) = 0
+            WHERE t.archived_at IS NULL AND t.temporary = 0 AND COALESCE(k.pinned, 0) = 0
               AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
               AND (t.updated_at <= ${input.settledBefore}
                 OR (k.done_seq IS NOT NULL
@@ -1199,7 +1207,7 @@ const makeOwnStore = (options: StoreOptions) => {
         FROM threads t
         LEFT JOIN thread_links l ON l.thread_id = t.id
         LEFT JOIN thread_marks k ON k.thread_id = t.id AND k.participant = ${input.participant}
-        WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
+        WHERE t.archived_at IS NULL AND t.temporary = 0 AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
           AND ${startedByOfT(input.startedBy)}
           AND ${input.threads === undefined ? listedT(input.unlisted) : sql.in('t.id', input.threads)}`.pipe(
         Effect.map(rows =>
@@ -1266,7 +1274,7 @@ const makeOwnStore = (options: StoreOptions) => {
       sql<{ readonly thread_id: string }>`UPDATE thread_seen AS s
         SET seq = (SELECT t.newest_seq FROM threads t WHERE t.id = s.thread_id), seen_at = ${input.at}
         WHERE s.participant = ${input.participant} AND s.seq > 0
-          AND EXISTS (SELECT 1 FROM threads t WHERE t.id = s.thread_id AND t.archived_at IS NULL
+          AND EXISTS (SELECT 1 FROM threads t WHERE t.id = s.thread_id AND t.archived_at IS NULL AND t.temporary = 0
             AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${listedT(input.unlisted)})
           AND ${othersWrote({ thread: 's.thread_id', after: 's.seq', participant: input.participant })}
         RETURNING thread_id`.pipe(
@@ -1421,8 +1429,28 @@ const makeOwnStore = (options: StoreOptions) => {
         Effect.mapError(storageFailure),
       ),
 
-    renameThread: (input: { readonly thread: string; readonly title: string; readonly at: number }) =>
+    renameThread: (input: { readonly thread: string; readonly title: string; readonly at: number; readonly expectedTitle?: string | undefined }) =>
       Effect.gen(function* () {
+        if (input.expectedTitle !== undefined) {
+          const updated = yield* threads(
+            sql`UPDATE threads SET title = ${input.title}
+              WHERE id = ${input.thread} AND archived_at IS NULL AND title = ${input.expectedTitle}
+              RETURNING ${threadFields}`,
+          )
+          const renamed = updated[0]
+          if (renamed !== undefined) {
+            yield* sql`UPDATE thread_search_entries SET text = ${input.title} WHERE id = ${titleEntryId(input.thread)}`
+            return renamed
+          }
+          const current = yield* getThread(input.thread)
+          if (current.archivedAt !== null) return yield* threadArchived(input.thread)
+          return yield* new ThreadTitleChanged({
+            thread: input.thread,
+            title: current.title,
+            message: `thread ${input.thread} is titled “${current.title}” now, not “${input.expectedTitle}”`,
+            hint: 'Read the thread’s current title and retry if you still mean to rename it.',
+          })
+        }
         const current = yield* getThread(input.thread)
         if (current.archivedAt !== null) return yield* threadArchived(input.thread)
         const renamed = yield* updateThread(
@@ -1460,10 +1488,12 @@ const makeOwnStore = (options: StoreOptions) => {
           RETURNING ${threadFields}`,
       ),
 
-    /** The thread, unless it is deleted or its purge began. */
+    /** The thread, unless it is deleted, temporary or its purge began. */
     threadToKeep: (thread: string) =>
       Effect.flatMap(
-        threads(sql`SELECT ${threadFields} FROM threads WHERE id = ${thread} AND NOT EXISTS (SELECT 1 FROM thread_purging p WHERE p.thread_id = threads.id)`),
+        threads(
+          sql`SELECT ${threadFields} FROM threads WHERE id = ${thread} AND temporary = 0 AND NOT EXISTS (SELECT 1 FROM thread_purging p WHERE p.thread_id = threads.id)`,
+        ),
         oneThread(thread),
       ),
 
@@ -1547,7 +1577,7 @@ const makeOwnStore = (options: StoreOptions) => {
     childCandidates: (parent: string) =>
       sql`SELECT ${joinedThreadFields}, thread_links.parent_thread AS link_parent, thread_links.kind AS link_kind, thread_links.seq AS link_seq
           FROM threads LEFT JOIN thread_links ON thread_links.thread_id = threads.id
-          WHERE threads.id IN (
+          WHERE threads.temporary = 0 AND threads.id IN (
             SELECT thread_id FROM thread_links WHERE parent_thread = ${parent}
             UNION ALL SELECT id FROM threads WHERE json_extract(forked_from, '$.threadId') = ${parent}
             UNION ALL SELECT id FROM threads WHERE json_extract(imported_from, '$.threadId') = ${parent})
@@ -1635,7 +1665,7 @@ const makeOwnStore = (options: StoreOptions) => {
     archivedBefore: (input: { readonly before: number; readonly project?: string | undefined; readonly limit: number }) =>
       threads(
         sql`SELECT ${threadFields} FROM threads
-            WHERE archived_at IS NOT NULL AND archived_at <= ${input.before}
+            WHERE archived_at IS NOT NULL AND archived_at <= ${input.before} AND temporary = 0
               ${input.project === undefined ? sql`` : sql`AND project = ${input.project}`}
             ORDER BY archived_at ASC, id ASC LIMIT ${input.limit + 1}`,
       ),
@@ -1644,7 +1674,7 @@ const makeOwnStore = (options: StoreOptions) => {
     idleSince: (input: { readonly before: number; readonly project?: string | undefined }) =>
       threads(
         sql`SELECT ${threadFields} FROM threads
-            WHERE archived_at IS NULL AND updated_at <= ${input.before}
+            WHERE archived_at IS NULL AND temporary = 0 AND updated_at <= ${input.before}
               ${input.project === undefined ? sql`` : sql`AND project = ${input.project}`}
             ORDER BY updated_at ASC, id ASC`,
       ),
@@ -1656,11 +1686,42 @@ const makeOwnStore = (options: StoreOptions) => {
     emptySince: (input: { readonly before: number }) =>
       threads(
         sql`SELECT ${threadFields} FROM threads t
-            WHERE t.archived_at IS NULL AND t.updated_at <= ${input.before}
+            WHERE t.archived_at IS NULL AND t.temporary = 0 AND t.updated_at <= ${input.before}
               AND t.newest_seq = 0
               AND NOT EXISTS (SELECT 1 FROM thread_marks k WHERE k.thread_id = t.id AND k.pinned = 1)
             ORDER BY t.updated_at ASC, t.id ASC`,
       ),
+
+    temporaryThreads: () =>
+      // whole-table-read: read once per server start, to delete the temporary threads a stopped process left behind.
+      sql`SELECT id FROM threads WHERE temporary = 1`.pipe(
+        Effect.flatMap(decodeThreadIds),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => rows.map(row => row.id)),
+      ),
+
+    removeTemporary: (thread: string) =>
+      Effect.gen(function* () {
+        const known = yield* sql`SELECT id FROM threads WHERE id = ${thread} AND temporary = 1`
+        if (known.length === 0) return false
+        yield* sql`DELETE FROM thread_search_entries WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_links WHERE thread_id = ${thread} OR parent_thread = ${thread}`
+        yield* sql`DELETE FROM messages WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM message_once WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_turns WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_turn_reads WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_turn_spans WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_marks WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_seen WHERE thread_id = ${thread}`
+        yield* sql`UPDATE threads SET forked_from = NULL WHERE json_extract(forked_from, '$.threadId') = ${thread}`
+        yield* sql`UPDATE threads SET imported_from = NULL WHERE json_extract(imported_from, '$.threadId') = ${thread}`
+        yield* sql`DELETE FROM thread_shared WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_purging WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_parents_kept WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM threads WHERE id = ${thread}`
+
+        return true
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     /**
      * Whether the durable message queue holds work for a thread. The table belongs to the queue feature, so this probes

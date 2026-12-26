@@ -6,6 +6,7 @@ import {
   messagesSend,
   messagesWatch,
   threadsCreate,
+  threadsCreateTemporary,
   threadsFork,
   threadsGet,
   threadsLink,
@@ -78,6 +79,22 @@ const reaches = (kernel: KernelShape, input: { readonly who: Invocation; readonl
 const nothing = { listed: false, found: false, direct: false, read: false, wrote: false }
 const everything = { listed: true, found: true, direct: true, read: true, wrote: true }
 const guest: Invocation = { ...carol, participant: { id: 'guest:inv_a:1', kind: 'human' } }
+
+describe('a temporary thread, where threads are shared by default', () => {
+  it.effect('is refused to another member by id, while its creator still reads it', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* team()
+      const temp = yield* kernel.invoke(threadsCreateTemporary, { title: 'Thread title' }).pipe(withInvocation(alice))
+      yield* send(kernel, temp.id, alice, 'private title prompt')
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: temp.id }).pipe(withInvocation(alice))).title, 'Thread title')
+      assert.lengthOf((yield* kernel.invoke(messagesList, { thread: temp.id }).pipe(withInvocation(alice))).messages, 1)
+      const refusedGet = yield* kernel.invoke(threadsGet, { thread: temp.id }).pipe(withInvocation(bob), Effect.flip)
+      assert.strictEqual(refusedGet._tag, 'OperationDenied')
+      const refusedList = yield* kernel.invoke(messagesList, { thread: temp.id }).pipe(withInvocation(bob), Effect.flip)
+      assert.strictEqual(refusedList._tag, 'OperationDenied')
+    }).pipe(Effect.provide(database)),
+  )
+})
 
 describe('who reaches a helper thread', () => {
   for (const kind of ['subagent', 'delegation', 'handoff'])
