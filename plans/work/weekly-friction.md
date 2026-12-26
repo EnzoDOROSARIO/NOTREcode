@@ -20,6 +20,6 @@ seven days. The time lost was not measured.
 - [ ] Noise in the friction list hides real signals: spent accounts counted as failures (`runs.body`, 148 in 25 threads), `runs.recover` counted as slow, `runs.get` for unknown runs 45,872 times in seven days (ask tp9ekv5r) ^wfr2j77j
 - [ ] The weekly watchtower asks for a trigger that is not found (`triggers.get`; 551 calls in 24 hours). Starts with the caller (ask tp9ekv5r) ^wfr3cw0b
 - [ ] The friction list keeps 5,000 events, about three days on a busy week, so a weekly look cannot cover its week. Keep counts per day for longer, or say in the answer how far back it reaches (ask tp9ekv5r) ^wfr70wve
-- [ ] What self-improve costs per call is not measured; its start-up cost is in its README. Measure once on a fleet host when one is free (ask tp9ekv5r) ^wfryz1c6
+- [x] What self-improve costs per call, measured on emi (run c9f345cca49422f9): 3.3 µs more on a mutation, nothing on a query, 186 µs more on a failed call it records (ask tp9ekv5r) ^wfryz1c6
 - [ ] Which written rules no longer help: not looked into yet. Starts with the rules of AGENTS.md that a machine check covers now (ask tp9ekv5r) ^wfrsp8ed
 - [ ] The word list that finds complaints was chosen on the messages it was measured on. On 2 January 2027, count hits and wrong hits on messages sent after 26 December only; if more than about one hit in four is wrong, narrow the list. The counts go here, never a message (ask tp9ekv5r) ^wfr2jan5

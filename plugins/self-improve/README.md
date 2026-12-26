@@ -82,6 +82,16 @@ The model half of a review spends money, so it is charged to the plugin's own pa
 
 Loaded, every mutation gains one `around` wrapper (two clock reads); queries stay on the direct path unless `collectors.queries`. Nothing is written unless a call fails or is slow. Not loaded, nothing.
 
+Measured on 2026-12-26 (emi, Node 24.22.3, Linux x64; the median of the time per call, the plugin on and off in turn):
+
+| Call                             | Off     | On     |
+| -------------------------------- | ------- | ------ |
+| a mutation that succeeds         | 3.6 µs  | 6.9 µs |
+| a query                          | 8.0 µs  | 8.0 µs |
+| a mutation that fails (recorded) | 11.8 µs | 198 µs |
+
+With the ledger full (5,000 events) a recorded failure takes about 256 µs. Not measured: a person's message, which is also compared with the complaint words.
+
 ## Provenance
 
 The correction themes, credential patterns and error signature are adapted from the user's dshfiles repository (`scripts/self-improve-mine.ts`, same author, no LICENSE file). The ledger discipline (one open entry per key, re-open only on new evidence, verdicts over percentages) follows dshfiles' `.agents/skills/self-improve`. Capturing per turn instead of mining logs later follows [joelclaw, "The memory system that watches itself"](https://joelclaw.com/memory-that-watches-itself).
