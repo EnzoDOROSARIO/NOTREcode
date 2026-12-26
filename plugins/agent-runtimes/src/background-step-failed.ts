@@ -1,5 +1,6 @@
 import { Cause, Effect } from 'effect'
 import { BackgroundRuns } from './contributions/run-kinds.ts'
+import type { WakePlace } from './warm-unposted.ts'
 
 /** The tag of the error a cause failed with, never its fields: a failure may carry a run's input or a token. */
 const errorTagOf = (cause: Cause.Cause<unknown>) => {
@@ -12,11 +13,7 @@ const errorTagOf = (cause: Cause.Cause<unknown>) => {
  * with nothing driving it (2026-12-16 02:36), so it warns with what `runs.get` needs and only the error's tag.
  */
 export const backgroundStepFailed =
-  (options: {
-    readonly step: 'start' | 'signal'
-    readonly kind: string
-    readonly work: { readonly threadId: string; readonly keeperId: string; readonly after: number }
-  }) =>
+  (options: { readonly step: 'start' | 'signal'; readonly kind: string; readonly work: WakePlace & { readonly threadId: string } }) =>
   (cause: Cause.Cause<unknown>) => {
     const runId = BackgroundRuns.runIdOf(options.work)
     return Effect.logWarning(

@@ -147,6 +147,8 @@ const PendingWake = Schema.Struct({
   keeperId: Schema.String,
   /** The keeper process of the CLI it watches; absent on a wake left by a build that kept none. */
   cli: Schema.optionalKey(Schema.Int),
+  /** That process as the run showing the wait is named by; absent on a wake whose run an earlier build started without it. */
+  runCli: Schema.optionalKey(Schema.Int),
   after: Schema.Int,
   taskIds: Schema.Array(Schema.String),
   /** What those tasks are; absent on a wake left by a build that kept no names. */
@@ -162,6 +164,9 @@ const PendingWake = Schema.Struct({
   armedPid: Schema.optionalKey(Schema.Int),
 })
 type PendingWake = typeof PendingWake.Type
+
+/** Where the run that shows a wake's wait stands. */
+const waitPlaceOf = (wake: PendingWake) => ({ keeperId: wake.keeperId, ...(wake.runCli === undefined ? {} : { cli: wake.runCli }), after: wake.after })
 const encodePendingWake = Schema.encodeSync(Schema.fromJsonString(PendingWake))
 const decodePendingWake = Schema.decodeUnknownOption(Schema.fromJsonString(PendingWake))
 
@@ -572,7 +577,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             const state = yield* EarlierHelper.jobsOf(other, ends)
             if (state !== 'gone' && (ended || state !== 'unknown' || other.cli !== wake.cli)) return []
             if (Option.exists(spool, held => held.lines.some(line => line.seq > other.after && wakesOn(other.taskIds)(line.text)))) return []
-            const run = yield* kernel.invoke(runsGet, { runId: BackgroundRuns.runIdOf(other) }).pipe(Effect.option)
+            const run = yield* kernel.invoke(runsGet, { runId: BackgroundRuns.runIdOf(waitPlaceOf(other)) }).pipe(Effect.option)
             if (Option.exists(run, each => each.state === 'cancelled')) return []
 
             return [{ cli: other.cli, taskIds: other.taskIds, names: other.names, outputs: other.outputs, ended: state === 'gone' }]
@@ -624,7 +629,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const kernel = yield* Kernel
           // Shown while the work runs; a re-armed wake finds its run already started (its id is fixed by the session line).
           // Started before the turn settles, so a delegation report of that turn sees the work still running.
-          const work = { threadId: wake.turn.threadId, keeperId: wake.keeperId, after: wake.after, tasks: wake.taskIds.length, names: wake.names ?? [] }
+          const work = { threadId: wake.turn.threadId, ...waitPlaceOf(wake), tasks: wake.taskIds.length, names: wake.names ?? [] }
           // A refused start means this process starts no run now (a handed-off `notre serve` while its successor is on
           // probation): the wake stays on disk for the server that does, re-armed by its recovery pass or by this one's
           // after a rollback, instead of being followed here into a wake run that is refused too.
@@ -1232,6 +1237,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               turn: wake.turn,
               keeperId: wake.keeperId,
               cli: wake.cli,
+              runCli: wake.cli,
               after: wake.after,
               taskIds: [...wake.taskIds],
               names: [...wake.names],

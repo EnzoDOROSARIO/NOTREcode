@@ -96,6 +96,8 @@ const leaveWake = Effect.fn(function* (
     readonly threadId: string
     readonly cli: number
     readonly after: number
+    /** Its CLI as the run that shows the wait is named by; an earlier build wrote none. */
+    readonly runCli?: number
     readonly groups?: ReadonlyArray<number>
     readonly task?: string
     readonly output?: string
@@ -167,6 +169,15 @@ const working = (threadId: string) =>
     const runs = yield* kernel.invoke(runsList, { threadId, limit: 50 })
 
     return runs.filter(run => run.kind.endsWith('.background') && !RunStates.isTerminal(run.state)).length
+  })
+
+/** Every wait for background work the thread ever showed, by the run that shows it. */
+const waitsOf = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const runs = yield* kernel.invoke(runsList, { threadId, kind: 'agent.external.claude-code.background', limit: 50 })
+
+    return Object.fromEntries(runs.map(run => [run.runId, run.state]))
   })
 
 /** The thread's turns of the agent, oldest first: what each read and how it went. */
@@ -381,6 +392,47 @@ describe('a wake an earlier helper of the session left', () => {
           yield* recover
           yield* closed(dirs, threadId)
           assert.strictEqual(yield* toldOf(threadId), 1, 'the next server does not say it again')
+        }),
+      )
+    }),
+  )
+
+  // 2026-12-26: a job started at the line an earlier CLI had one at found that one's ended run, and its thread read finished.
+  live('ends the wait an earlier build opened for it, and leaves the line free for the next CLI', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const [job, next] = [yield* outliving, yield* outliving]
+      const old = `background-${keeperId}-3`
+      const threadId = yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          const thread = yield* newThread
+          yield* present(dirs)
+          yield* leaveWake(dirs, { threadId: thread, cli: ended, after: 3, groups: [job.pid] })
+          yield* recover
+          yield* eventually(waitsOf(thread), waits => waits[old] === 'waiting')
+
+          return thread
+        }),
+      )
+      yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          const helper = yield* present(dirs)
+          yield* recover
+          yield* eventually(
+            Effect.sync(() => helper.attached),
+            attached => attached > 0,
+          )
+          assert.deepStrictEqual(yield* waitsOf(threadId), { [old]: 'waiting' }, 'the same wait, found under its old id')
+          yield* job.kill({ killSignal: 'SIGKILL' })
+          yield* closed(dirs, threadId)
+          assert.deepStrictEqual(yield* waitsOf(threadId), { [old]: 'completed' })
+          const cli = ended + 1
+          yield* leaveWake(dirs, { threadId, cli, runCli: cli, after: 3, groups: [next.pid], task: 'lint' })
+          yield* recover
+          yield* eventually(working(threadId), count => count === 1)
+          assert.deepStrictEqual(yield* waitsOf(threadId), { [old]: 'completed', [`background-${keeperId}-${String(cli)}-3`]: 'waiting' })
         }),
       )
     }),

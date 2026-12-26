@@ -180,12 +180,13 @@ const keeperIdOfSpool = (fileName: string): Option.Option<string> =>
   fileName.startsWith('session-') && fileName.endsWith(spoolSuffix) ? Option.some(fileName.slice(0, -spoolSuffix.length)) : Option.none()
 
 /**
- * A wake's place: the session, the keeper process of its CLI (`cli`) and the line it starts after. The next CLI of the
- * session counts from line 1 again, so without the process its wake would pass for one that already ran.
+ * The place of a wake and of the run that shows its wait: the session, the keeper process of its CLI (`cli`) and the line
+ * it starts after. The next CLI of the session counts from line 1 again, so without the process both would pass for ones
+ * that already ran.
  */
-interface WakePlace {
+export interface WakePlace {
   readonly keeperId: string
-  /** Absent on a wake left by a build that kept none. */
+  /** Absent on a wake or a run left by a build that kept none. */
   readonly cli?: number | undefined
   readonly after: number
 }
@@ -226,4 +227,4 @@ const postedAs = (keeperId: string, spool: Spooled, answer: RecoveredText) => ({
 const isWakeOf = (keeperId: string, runId: string) => runId.startsWith(`wake-${keeperId}-`)
 
 /** Reading a warm session's spool for what no run read, and the ids its wake or recovery is keyed by. */
-export const WarmSpool = { unpostedOf, recoveredOf, wokenOf, keeperIdOfSpool, wakeRunIdOf, wakeFileOf, wakePlaceOf, isWakeOf, postedAs } as const
+export const WarmSpool = { unpostedOf, recoveredOf, wokenOf, keeperIdOfSpool, placeOf, wakeRunIdOf, wakeFileOf, wakePlaceOf, isWakeOf, postedAs } as const

@@ -4,12 +4,15 @@ import type { Contribution } from '@notrecode/kernel/contribution'
 import type { WaitOutcome } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Duration, Effect, Option, Schema } from 'effect'
+import { type WakePlace, WarmSpool } from '../warm-unposted.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
 
 /** The background work one warm session reports after its turn settled: the thread, the session and its running tasks. */
 export const BackgroundWork = Schema.Struct({
   threadId: Schema.String,
   keeperId: Schema.String,
+  /** The keeper process of the CLI that runs them; absent on a run an earlier build started. */
+  cli: Schema.optionalKey(Schema.Int),
   after: Schema.Int,
   tasks: Schema.Int,
   /** What the tasks are, for the ones the CLI named; absent on a run an earlier build started. */
@@ -30,9 +33,9 @@ export interface BackgroundReport {
 }
 const decodeReport = Schema.decodeUnknownOption(Schema.Struct({ waitsFor: Schema.NullOr(Schema.String) }))
 
-const backgroundEventOf = (work: { readonly keeperId: string; readonly after: number }) => `agent.background:${work.keeperId}:${String(work.after)}`
+const backgroundEventOf = (work: WakePlace) => `agent.background:${WarmSpool.placeOf(work, ':')}`
 
-const backgroundRunIdOf = (work: { readonly keeperId: string; readonly after: number }) => `background-${work.keeperId}-${String(work.after)}`
+const backgroundRunIdOf = (work: WakePlace) => `background-${WarmSpool.placeOf(work, '-')}`
 
 /** How a background run is named: its id, the event that ends its wait, and what its row says meanwhile. */
 export class BackgroundRuns {

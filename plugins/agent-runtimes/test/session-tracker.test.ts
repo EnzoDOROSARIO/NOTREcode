@@ -79,6 +79,28 @@ describe('the warm session tracker', () => {
     }),
   )
 
+  // Thread 189f962d, 2026-12-26: a job of the session's next CLI, at a line an earlier one had also reached, found the
+  // earlier run already ended, so nothing waited and the thread read as finished while the job ran on.
+  it('names the wait of each CLI of a session apart at the same line, and one an earlier build started as it did', () => {
+    const first = { keeperId: 'session-1', cli: 41, after: 1158 }
+    const second = { keeperId: 'session-1', cli: 42, after: 1158 }
+    assert.notStrictEqual(BackgroundRuns.runIdOf(second), BackgroundRuns.runIdOf(first))
+    assert.notStrictEqual(BackgroundRuns.eventOf(second), BackgroundRuns.eventOf(first))
+    const earlier = { keeperId: 'session-1', after: 1158 }
+    assert.deepStrictEqual([BackgroundRuns.runIdOf(earlier), BackgroundRuns.eventOf(earlier)], ['background-session-1-1158', 'agent.background:session-1:1158'])
+  })
+
+  // Thread 189f962d, 2026-12-26: a job of the session's next CLI, at a line an earlier one had also reached, found the
+  // earlier run already ended, so nothing waited and the thread read as finished while the job ran on.
+  it('names the wait of each CLI of a session apart at the same line, and one an earlier build started as it did', () => {
+    const first = { keeperId: 'session-1', cli: 41, after: 1158 }
+    const second = { keeperId: 'session-1', cli: 42, after: 1158 }
+    assert.notStrictEqual(BackgroundRuns.runIdOf(second), BackgroundRuns.runIdOf(first))
+    assert.notStrictEqual(BackgroundRuns.eventOf(second), BackgroundRuns.eventOf(first))
+    const earlier = { keeperId: 'session-1', after: 1158 }
+    assert.deepStrictEqual([BackgroundRuns.runIdOf(earlier), BackgroundRuns.eventOf(earlier)], ['background-session-1-1158', 'agent.background:session-1:1158'])
+  })
+
   it.effect('names the background jobs that still run, by the words the CLI gave them', () =>
     Effect.gen(function* () {
       const tracker = yield* makeTracker(['m1'], false)
