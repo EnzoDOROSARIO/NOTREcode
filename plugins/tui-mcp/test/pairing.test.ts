@@ -90,6 +90,8 @@ describe('what the terminal channel never carries', () => {
     for (const action of ['runs.reject', 'reviews.reject', 'reviews.requestChanges', 'questions.answer'])
       assert.isTrue(Policies.decision({ action, approvals: new Set() }), `${action} is a consent decision`)
     assert.isTrue(Policies.consentDecisions.has('questions.answer'))
+    assert.isTrue(Policies.consentDecisions.has('questions.mark'))
+    assert.isTrue(Policies.consentDecisions.has('questions.sendReview'))
     // A terminal that declares a decision as one of its own actions smuggles nothing: the name decides.
     for (const action of ['tui.approve', 'tui.send', 'tui.reject', 'tui.deny', 'tui.answer', 'tui.submit', 'page.approval.approve'])
       assert.isTrue(Policies.decision({ action, approvals: new Set() }), `${action} must be refused by shape too`)

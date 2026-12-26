@@ -7,6 +7,7 @@ import { Deferred, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { agent } from '@notrecode/kernel-test/invocation'
+import { agentThreadRoute } from '../src/contracts.ts'
 import {
   questionsAnswer,
   questionsAsk,
@@ -71,6 +72,31 @@ const reviewOf = Effect.fn('test review')(function* (kernel: KernelShape, count:
   return { id: asked.questionId, changes }
 })
 
+/** A review one agent asked from its own thread, the way every thread of that program calls: under the same name. */
+const agentReview = Effect.fn('test agent review')(function* (kernel: KernelShape) {
+  const thread = yield* kernel.invoke(threadsCreate, { title: 'New header' })
+  const elsewhere = yield* kernel.invoke(threadsCreate, { title: 'Another thread' })
+  const program = (threadId: string) => agent('mcp:program', { scope: { thread: threadId }, correlationId: 'program' })
+  const before = yield* shot(kernel, 'before')
+  const after = yield* shot(kernel, 'after')
+  const fresh = yield* shot(kernel, 'fresh')
+  const review = { changes: [{ title: 'Header', before: before.id, after: after.id }] }
+  const asked = yield* kernel
+    .invoke(questionsAsk, { questions: [{ question: 'Good?', review }], threadId: thread.id, wait: false })
+    .pipe(withInvocation(program(thread.id)))
+  const replace = kernel.invoke(questionsReplacePicture, { id: asked.questionId, change: 0, after: fresh.id, why: 'cut off' })
+  const shown = Effect.map(kernel.invoke(questionsGet, { id: asked.questionId }), found => found.review?.changes[0]?.after)
+
+  return {
+    id: asked.questionId,
+    after: after.id,
+    fresh: fresh.id,
+    shown,
+    own: replace.pipe(withInvocation(program(thread.id))),
+    elsewhere: replace.pipe(withInvocation(program(elsewhere.id))),
+  }
+})
+
 const remove = (kernel: KernelShape, id: string) => kernel.invokeEncoded('artifacts.remove', { id, confirm: true })
 
 /** Waits until `check` holds on a fresh read: the sweep writes from its own fiber. */
@@ -116,6 +142,7 @@ const withRuntime = <A, E>(use: (sql: SqlClient.SqlClient) => Effect.Effect<A, E
         home: dirs.home,
         workspace: dirs.workspace,
         turns: [],
+        config: true,
         agentLoop: { questions: { pollMillis: 10, sweepMillis: 20 } },
         plugins: [database],
       },
@@ -338,6 +365,107 @@ describe('a visual review', () => {
         assert.include(JSON.stringify(yield* Effect.flip(mark(kernel, id, 0, { verdict: 'good' }).pipe(withInvocation(caller)))), 'a person’s decision')
         yield* mark(kernel, id, 0, { verdict: 'good' })
         assert.include(JSON.stringify(yield* Effect.flip(send(kernel, id).pipe(withInvocation(caller)))), 'a person’s decision')
+      }),
+    ),
+  )
+
+  it.live('is not answered or sent by an automation a person made', () =>
+    withRuntime(() =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const { id, changes } = yield* reviewOf(kernel, 1)
+        const fire = Effect.fn('fire an action')(function* (operation: string, input: Schema.Json) {
+          const trigger = yield* Effect.flatMap(
+            kernel.invokeEncoded('triggers.create', {
+              name: operation,
+              source: { type: 'timer', config: { every: '1h' } },
+              action: { _tag: 'Invoke', operation, input },
+            }),
+            Stored,
+          )
+
+          return JSON.stringify(yield* kernel.invokeEncoded('triggers.fire', { id: trigger.id }))
+        })
+        // The trigger's history keeps a refusal's hint.
+        const refusal = 'Answer it in the thread'
+        const shown = { after: changes[0]?.after ?? '', before: changes[0]?.before ?? null }
+        assert.include(yield* fire(questionsMark.id, { id, change: 0, verdict: 'good', words: '', ...shown, seen: null }), refusal)
+        assert.isNull((yield* kernel.invoke(questionsGet, { id })).review?.changes[0]?.mark)
+        const { at } = yield* Effect.map(mark(kernel, id, 0, { verdict: 'good' }), marked => ({ at: marked.review?.changes[0]?.mark?.at ?? null }))
+        assert.include(yield* fire(questionsSendReview.id, { id, seen: [at] }), refusal)
+        assert.strictEqual((yield* kernel.invoke(questionsGet, { id })).status, 'open')
+      }),
+    ),
+  )
+
+  // Nobody looked at the pictures there.
+  it.live('is not answered or sent by a step of a plan a person started', () =>
+    withRuntime(sql =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const { id, changes } = yield* reviewOf(kernel, 1)
+        const step = Effect.fn('run a plan step')(function* (operation: string, input: Schema.Json) {
+          const thread = yield* kernel.invoke(threadsCreate, { title: operation })
+          yield* kernel.invoke(agentThreadRoute, { threadId: thread.id, route: { model: 'scripted/default', account: null, effort: null } })
+          const started = yield* Effect.flatMap(
+            kernel.invokeEncoded('plans.start', {
+              threadId: thread.id,
+              plan: {
+                title: operation,
+                steps: [{ key: 'answer', run: [{ _tag: 'Invoke', operation, input }], condition: { _tag: 'Event', name: 'never' } }],
+              },
+            }),
+            Schema.decodeUnknownEffect(Schema.Struct({ runId: Schema.String })),
+          )
+
+          return JSON.stringify(yield* sql`SELECT result FROM run_activities WHERE run_id = ${started.runId}`)
+        })
+        // The journal names no reason, so each call is made again by the person: only who made it differs.
+        const good = { id, change: 0, verdict: 'good' as const, words: '', after: changes[0]?.after ?? '', before: changes[0]?.before ?? null, seen: null }
+        assert.include(yield* step(questionsMark.id, good), 'OperationFailed')
+        assert.isNull((yield* kernel.invoke(questionsGet, { id })).review?.changes[0]?.mark)
+        const marked = yield* kernel.invoke(questionsMark, good)
+        const answers = { id, seen: [marked.review?.changes[0]?.mark?.at ?? null] }
+        assert.include(yield* step(questionsSendReview.id, answers), 'OperationFailed')
+        assert.strictEqual((yield* kernel.invoke(questionsGet, { id })).status, 'open')
+        assert.strictEqual((yield* kernel.invoke(questionsSendReview, answers)).status, 'answered')
+      }),
+    ),
+  )
+
+  it.live('has its pictures replaced only from the thread that asked', () =>
+    withRuntime(() =>
+      Effect.gen(function* () {
+        const review = yield* agentReview(yield* Kernel)
+        assert.include(JSON.stringify(yield* Effect.flip(review.elsewhere)), 'only the agent that asked')
+        assert.strictEqual(yield* review.shown, review.after)
+        yield* review.own
+        assert.strictEqual(yield* review.shown, review.fresh)
+      }),
+    ),
+  )
+
+  it.live('keeps the pictures it was answered for once it was sent', () =>
+    withRuntime(() =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const review = yield* agentReview(kernel)
+        yield* mark(kernel, review.id, 0, { verdict: 'good' })
+        yield* send(kernel, review.id)
+        assert.include(JSON.stringify(yield* Effect.flip(review.own)), 'this visual review is already')
+        assert.strictEqual(yield* review.shown, review.after)
+      }),
+    ),
+  )
+
+  it.live('keeps its pictures once it was withdrawn', () =>
+    withRuntime(() =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const review = yield* agentReview(kernel)
+        yield* kernel.invoke(questionsWithdraw, { id: review.id })
+        assert.include(JSON.stringify(yield* Effect.flip(review.own)), 'this visual review is already')
+        assert.strictEqual(yield* review.shown, review.after)
       }),
     ),
   )

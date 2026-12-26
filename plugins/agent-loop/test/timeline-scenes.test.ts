@@ -20,6 +20,7 @@ describe('the agent loop timeline scenes', () => {
       'agent-loop-question-card-phone',
       'agent-loop-question-card-populated',
       'agent-loop-subagent-question-populated',
+      'agent-loop-visual-review-card',
     ])
   })
 

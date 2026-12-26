@@ -56,6 +56,7 @@
       "./follow-contracts",
       "./run-control",
       "./run-states",
+      "./scope",
       "./slot-place",
       "./web/run-control-part",
       "./web/slot-wait-component"

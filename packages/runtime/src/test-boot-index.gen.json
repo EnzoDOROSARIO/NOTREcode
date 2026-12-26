@@ -2149,7 +2149,7 @@
     "questions.mark": ["mcp","policies","relay","self-improve","tracing"],
     "questions.pending": ["policies","relay","tracing"],
     "questions.proposeAnswer": ["mcp","policies","self-improve","tracing"],
-    "questions.replacePicture": ["mcp","policies","self-improve","tracing"],
+    "questions.replacePicture": ["mcp","policies","relay","self-improve","tracing"],
     "questions.reviewed": ["policies","tracing"],
     "questions.sendReview": ["mcp","policies","relay","self-improve","tracing"],
     "questions.unlink": ["mcp","policies","self-improve","tracing"],

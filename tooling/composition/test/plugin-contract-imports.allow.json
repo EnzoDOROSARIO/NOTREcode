@@ -3,7 +3,6 @@
   "offenders": [
     "plugins/advisor/src/contracts.ts → @notrecode/models",
     "plugins/advisor/src/plugin.ts → @notrecode/models",
-    "plugins/agent-loop/bench/tool-batch.ts → @notrecode/runs/scope",
     "plugins/agent-loop/src/compaction.ts → @notrecode/models",
     "plugins/agent-loop/src/context-report.ts → @notrecode/models",
     "plugins/agent-loop/src/plugin.ts → @notrecode/runs",

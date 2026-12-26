@@ -785,6 +785,7 @@ export const questionsSendReview = defineOperation({
 export const questionsReplacePicture = defineOperation({
   id: 'questions.replacePicture',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Show newer pictures for one change of your open visual review. An answer the person already gave for that change was about the earlier pictures, so the change asks again and shows `why`; the earlier pictures and answer are kept. Refused once the review was sent: ask a new one. Runs only when the pictures you asked about are out of date.',
   input: Schema.Struct({

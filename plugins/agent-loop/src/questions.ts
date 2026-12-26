@@ -13,6 +13,7 @@ import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restar
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { runsGet, RunStates } from '@notrecode/runs/contracts'
+import { CurrentRunScope } from '@notrecode/runs/scope'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsGet, threadsTree } from '@notrecode/threads/contracts'
 import { Cause, Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Semaphore, Stream, Struct } from 'effect'
@@ -333,6 +334,24 @@ const exposures = exposeTools({
       operation: questionsProposeAnswer.id,
       cli: { positional: ['id'], flags: { messageId: 'message' } },
       render: { _tag: 'Text', lines: ['{status}: {question|firstLine|head:80}', 'a reply is proposed: answer it to confirm'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: questionsMark.id,
+      cli: { positional: ['id'], flags: { change: 'change' } },
+      render: { _tag: 'Text', lines: ['{status}: {question|firstLine|head:80}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: questionsSendReview.id,
+      cli: { positional: ['id'] },
+      render: { _tag: 'Text', lines: ['{status}: {question|firstLine|head:80}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: questionsReplacePicture.id,
+      cli: { positional: ['id'], flags: { change: 'change', why: 'why' } },
+      render: { _tag: 'Text', lines: ['{status}: {question|firstLine|head:80}'] },
     },
     {
       _tag: 'Tool',
@@ -2067,6 +2086,19 @@ export const questionContributions = Effect.fn('question contributions')(functio
       : Effect.succeed(participant),
   )
 
+  /**
+   * The person looking at a review. A call made inside a run is refused as well: nobody looked at the pictures there.
+   */
+  const reviewerCalling = Effect.gen(function* () {
+    if ((yield* CurrentRunScope) !== undefined)
+      return yield* new QuestionRefused({
+        message: 'a visual review is a person’s decision: a plan step or another run does not answer or send it, whoever started it',
+        hint: 'Open the review in its thread and answer it there.',
+      })
+
+    return yield* personCalling
+  })
+
   /** Stores one answer; `tell`: no call returns it, so the asking thread still has to be told. `sentReview`: the answer is what a sent review's own marks say. */
   const recordAnswer = (input: typeof questionsAnswer.input.Type, send: Send, sentReview = false) =>
     Effect.gen(function* () {
@@ -2220,7 +2252,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     reviewing
       .withPermits(1)(
         Effect.gen(function* () {
-          const participant = yield* personCalling
+          const participant = yield* reviewerCalling
           const { question, review } = yield* openReview(input.id)
           const change = yield* changeAt(review.changes, input.change)
           if (change.after !== input.after || change.before !== input.before)
@@ -2249,7 +2281,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     reviewing
       .withPermits(1)(
         Effect.gen(function* () {
-          yield* personCalling
+          yield* reviewerCalling
           const { question, review } = yield* openReview(input.id)
           const missing = review.changes.filter(change => change.mark === null).length
           if (missing > 0)
@@ -2284,10 +2316,13 @@ export const questionContributions = Effect.fn('question contributions')(functio
       .withPermits(1)(
         Effect.gen(function* () {
           const { question, review } = yield* openReview(input.id)
-          if ((yield* CurrentInvocation).participant.id !== question.askedBy)
+          const { participant, scope } = yield* CurrentInvocation
+          // Every thread of one agent program calls under the same name, so the thread and its person tell its askers apart.
+          const sameThread = participant.kind === 'human' || (scope.thread ?? null) === question.threadId
+          if (participant.id !== question.askedBy || humanBehind(participant) !== question.recipient || !sameThread)
             return yield* new QuestionRefused({
               message: 'only the agent that asked this visual review replaces its pictures',
-              hint: 'Ask a visual review of your own with `questions.ask`.',
+              hint: 'Replace them from the thread that asked, or ask a visual review of your own with `questions.ask`.',
             })
           const change = yield* changeAt(review.changes, input.change)
           const held = yield* holdPictures(question.id, input.before === undefined ? [input.after] : [input.before, input.after])

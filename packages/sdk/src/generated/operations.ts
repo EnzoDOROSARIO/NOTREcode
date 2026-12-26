@@ -423,8 +423,11 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "questions.get",
   "questions.link",
   "questions.list",
+  "questions.mark",
   "questions.pending",
   "questions.proposeAnswer",
+  "questions.replacePicture",
+  "questions.sendReview",
   "questions.unlink",
   "questions.withdraw",
   "reviews.accept",
@@ -1535,8 +1538,11 @@ export interface ExposedOperations {
   readonly "questions.get": { readonly kind: "query"; readonly input: { readonly id?: string; readonly threadId?: string; readonly callId?: string }; readonly output: QuestionsAnswerOutput }
   readonly "questions.link": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly kind: "change" | "commit" | "revset" | "pr" | "plan" | "phase" | "check" | "ask"; readonly value: string; readonly label?: string }; readonly output: QuestionsAnswerOutput }
   readonly "questions.list": { readonly kind: "query"; readonly input: { readonly status?: "open" | "all" | "answered" | "skipped" | "withdrawn" | "expired"; readonly threadId?: string; readonly limit?: number }; readonly output: ReadonlyArray<QuestionsAnswerOutput> }
+  readonly "questions.mark": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly change: number; readonly verdict: "good" | "change"; readonly words: string; readonly after: string; readonly before: string | null; readonly seen: number | null }; readonly output: QuestionsAnswerOutput }
   readonly "questions.pending": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: ReadonlyArray<QuestionsAnswerOutput> }
   readonly "questions.proposeAnswer": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly messageId: string; readonly selected?: ReadonlyArray<string>; readonly custom?: string }; readonly output: QuestionsAnswerOutput }
+  readonly "questions.replacePicture": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly change: number; readonly after: string; readonly before?: string; readonly why: string }; readonly output: QuestionsAnswerOutput }
+  readonly "questions.sendReview": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly seen: ReadonlyArray<number | null> }; readonly output: QuestionsAnswerOutput }
   readonly "questions.unlink": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly kind: "change" | "commit" | "revset" | "pr" | "plan" | "phase" | "check" | "ask"; readonly value: string }; readonly output: QuestionsAnswerOutput }
   readonly "questions.withdraw": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly skipped?: boolean }; readonly output: QuestionsAnswerOutput }
   readonly "reviews.accept": { readonly kind: "mutation"; readonly input: { readonly reviewId: string; readonly integrate?: boolean }; readonly output: ReviewsAcceptOutput }
