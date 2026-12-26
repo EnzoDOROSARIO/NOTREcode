@@ -345,6 +345,8 @@
     // The Alchemy CLI imports the stack module's default export (`alchemy deploy alchemy.run.ts`); nothing else does.
     "apps/chat-bridge-worker/alchemy.run.ts": ["exports"],
     "apps/landing-store-worker/alchemy.run.ts": ["exports"],
+    // workerd finds the Durable Object by the class name the Worker's entry exports; no module imports it from there.
+    "apps/work-service/src/worker.ts": ["exports"],
     // Vitest imports a reporter's default export from the path `--reporter` names (tooling/test-remote/host.sh).
     "tooling/test-remote/detached-reporter.ts": ["exports"],
     // `tooling/land-queue/test/warm-lander.ts` imports the `program` of the command file a stub's gate named, by path.
