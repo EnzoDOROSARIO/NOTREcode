@@ -8,6 +8,20 @@ const QuickActionId = Schema.String.check(Schema.isPattern(/^(?:new-thread|searc
 /** One action the phone's corner button holds: a built-in one, or a palette command by its id. */
 const WebQuickAction = QuickActionId.annotate({ [settingKindKey]: 'command' })
 
+/** One place of the phone's bottom bar: a built-in place, `inbox`, or any panel kind id. */
+const PhonePlace = Schema.String.check(Schema.isMinLength(1))
+
+/** The phone's bottom bar: the places it holds west to east, and the counts and current marks they follow. */
+const PhoneBar = Schema.Struct({
+  places: Schema.Array(PhonePlace).check(Schema.isMinLength(2), Schema.isMaxLength(5)),
+  /** Place → the kind whose declared badge it shows (Threads can show the inbox's waiting count). */
+  badges: Schema.optionalKey(Schema.Record(PhonePlace, Schema.String)),
+  /** Place → extra panel kinds that keep it marked as the current place (a thread keeps Threads current). */
+  current: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Array(Schema.String))),
+  /** What hides the bar: under the keyboard (the default), or on scrolling down too. */
+  hides: Schema.optionalKey(Schema.Literals(['keyboard', 'scroll'])),
+})
+
 /** The color scheme the web UI paints: the operating system's, or one picked. */
 const webThemeModes = ['system', 'light', 'dark'] as const
 const WebTheme = Schema.Struct({
@@ -101,6 +115,19 @@ const WebConfig = Schema.Struct({
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })).annotate({
       description: 'How many more subagent threads each Show more under an opened thread reads and draws. Every open page follows a change.',
       default: 20,
+    }),
+  ),
+  phoneBar: Schema.optionalKey(
+    PhoneBar.annotate({
+      description:
+        "The places the phone's bottom bar holds, west to east: `new` (the quick actions), `search`, `more`, `inbox` (the notifications), or any panel kind id. Unset, it is today's bar: Threads, Inbox, New, Search and More. Fewer than two places left falls back to today's bar. `badges` names the kind whose count a place shows, `current` the extra panel kinds that keep a place marked current, and `hides` whether it hides under the keyboard only or on scrolling down too. Every open page follows a change.",
+    }),
+  ),
+  searchOpensIn: Schema.optionalKey(
+    Schema.Literals(['palette', 'screen']).annotate({
+      description:
+        'Where Search opens on a phone: the palette sheet (`palette`), or a full screen that merges the palette with the views by category (`screen`). Every open page follows a change.',
+      default: 'palette',
     }),
   ),
   quickActions: Schema.optionalKey(

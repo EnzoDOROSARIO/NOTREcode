@@ -1,0 +1,36 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Option, Schema } from 'effect'
+import { webBuiltin } from '../src/builtin.ts'
+
+const decode = Schema.decodeUnknownOption(webBuiltin.config)
+
+const zen = {
+  places: ['threads', 'new', 'projects', 'search'],
+  badges: { threads: 'notification-inbox' },
+  current: { threads: ['thread'] },
+  hides: 'scroll',
+} as const
+
+describe('web.phoneBar and web.searchOpensIn', () => {
+  it('are absent from an empty config, leaving today’s bar and palette as the defaults', () => {
+    const decoded = Option.getOrThrow(decode({}))
+    assert.notProperty(decoded, 'phoneBar')
+    assert.notProperty(decoded, 'search')
+    // SAFETY: the document's schema is the JSON schema of this config, with the properties it annotates.
+    const schema = Schema.toJsonSchemaDocument(webBuiltin.config).schema as {
+      readonly properties: Readonly<Record<string, { readonly default?: unknown }>>
+    }
+    assert.strictEqual(schema.properties['searchOpensIn']?.default, 'palette')
+  })
+
+  it('accepts the zen bar and the search screen', () => {
+    assert.deepStrictEqual(Option.getOrThrow(decode({ phoneBar: zen, searchOpensIn: 'screen' })), { phoneBar: zen, searchOpensIn: 'screen' })
+  })
+
+  it('refuses a bar with one place or six, an unknown hide mode, and an unknown search place', () => {
+    assert.isTrue(Option.isNone(decode({ phoneBar: { places: ['threads'] } })))
+    assert.isTrue(Option.isNone(decode({ phoneBar: { places: ['threads', 'new', 'search', 'more', 'inbox', 'projects'] } })))
+    assert.isTrue(Option.isNone(decode({ phoneBar: { places: ['threads', 'search'], hides: 'mouse' } })))
+    assert.isTrue(Option.isNone(decode({ searchOpensIn: 'page' })))
+  })
+})
