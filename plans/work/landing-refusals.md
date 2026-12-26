@@ -143,3 +143,9 @@ delete the hold), and the rate over a week. After both, this file goes: its livi
       gates the halves without `gate_record`. Also: a line marked withdrawn while it runs (its corrected version is queued) is left
       out of the next split and of every new gate of that batch; the gate that is running is not stopped. Planted case: a batch
       of four with one withdrawn is gated again as three. Owner: the landing-plan thread, after its clean-links line. ^b7t3nw9r
+- [ ] **NOT STARTED** A jj write of the land tool that meets a busy `.git/index.lock` can be repeated safely when it moves git's HEAD.
+      Measured 2026-12-26 in a scratch repository, jj 0.46.0 and 0.48.0: a describe of the parent of a colocated workspace's `@`
+      moves HEAD, then fails on the lock (exit 1), and the next jj command takes the half-done write for a second copy of the
+      change. The retry in `write` (`tooling/land/jj.ts`) then fails with "Change ID is divergent" although the lock is gone:
+      loud, but a person has to abandon a copy. Not checked: whether a landing meets it, since the land workspace may have no git
+      folder of its own; and whether jj knows the fault. ^jjhdlk48

@@ -261,9 +261,14 @@ describe('land', () => {
         yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha work'])
         const tip = yield* tipOfWorkspace(repository)
         const lock = path.join(repository.repo, '.git', 'index.lock')
-        const readDescription = Effect.map(repository.jj(repository.repo, ['log', '-r', tip, '--no-graph', '-T', 'description.first_line()']), output =>
-          output.trim(),
+        // Read without a snapshot: under the lock, a snapshot would fail too.
+        const readDescription = Effect.map(
+          repository.jj(repository.repo, ['--ignore-working-copy', 'log', '-r', tip, '--no-graph', '-T', 'description.first_line()']),
+          output => output.trim(),
         )
+        // jj takes git's index lock only for a write that changes the index. A new file in this workspace is one: the
+        // describe has to snapshot it first.
+        yield* fs.writeFileString(path.join(repository.repo, 'src/new.ts'), 'export const added = 1\n')
         yield* fs.writeFileString(lock, '')
 
         // The old shell script ran this with stderr and the exit code thrown away.
