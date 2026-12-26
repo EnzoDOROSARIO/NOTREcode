@@ -1,4 +1,4 @@
-import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams, PluginUrl } from '@notrecode/web-plugin'
@@ -13,6 +13,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { markdownNodes } from '@notrecode/web-plugin/markdown'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { PanelParts } from '@notrecode/web-plugin/panel'
+import { slotSource } from '@notrecode/web-plugin/page-sources'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { CodeSource, SourceSide, vcsResolveSource, vcsSourceTrust } from '@notrecode/workspace/vcs-source-contracts'
 import { Effect, Match, Option, Schema, Stream } from 'effect'
@@ -54,8 +55,13 @@ const FileTexts = Schema.Struct({
 })
 type FileTexts = typeof FileTexts.Type
 
-const SheetKind = Schema.Literals(['hover', 'definition', 'references', 'outline', 'help'])
+const SheetKind = Schema.Literals(['hover', 'definition', 'references', 'outline', 'help', 'review'])
 type SheetKind = typeof SheetKind.Type
+
+const PhoneBarItem = Schema.Literals(['files', 'outline', 'previous', 'next', 'definition', 'references', 'review'])
+type PhoneBarItem = typeof PhoneBarItem.Type
+const PhoneBar = Schema.Array(PhoneBarItem).check(Schema.isMinLength(1), Schema.isMaxLength(6))
+const defaultPhoneBar: ReadonlyArray<PhoneBarItem> = ['files', 'previous', 'next', 'definition', 'references']
 
 /** The card over the code: a hover, a list of places, the outline or the keys; one at a time, like VS Code's peek. */
 const Sheet = Schema.Struct({
@@ -157,8 +163,10 @@ export const ViewerMessage = UiSchema.TaggedEnum({
   Trust: {},
   Trusted: {},
   TrustFailed: { message: Schema.String },
-  /** The `code-viewer.highlightMaxBytes` setting, read once. */
-  ReadHighlightMax: { max: Schema.Int },
+  /** The `code-viewer.highlightMaxBytes`, `phoneBar` and `phoneTapCard` settings, read once. */
+  ReadHighlightMax: { max: Schema.Int, phoneBar: Schema.optionalKey(PhoneBar), phoneTapCard: Schema.optionalKey(Schema.Boolean) },
+  /** An item of `viewer.review` asks its host for something (opens a panel, runs a command). */
+  SlotAsked: { event: IslandEvents },
   /** `c` or the code's own `c`: a comment on that line. 0 means the place the cursor is at. */
   Commenting: { side: SourceSide, line: Schema.Int },
   CommentTyped: { text: Schema.String },
@@ -217,6 +225,12 @@ const Model = Schema.Struct({
   trusting: Schema.Boolean,
   trustError: Schema.String,
   highlightMax: Schema.Int,
+  /** The keys of the phone bar (`code-viewer.phoneBar`), in order. */
+  phoneBar: Schema.Array(PhoneBarItem),
+  /** A tap on a name on a phone opens its card (`code-viewer.phoneTapCard`). */
+  phoneTapCard: Schema.Boolean,
+  /** The phone tap hint was seen this session: never stored. */
+  hintSeen: Schema.Boolean,
   /** The line comment being written: the annotations plugin's draft once sent. */
   comment: Schema.NullOr(
     Schema.Struct({ side: SourceSide, line: Schema.Int, text: Schema.String, sending: Schema.Boolean, error: Schema.String, sent: Schema.Boolean }),
@@ -469,6 +483,8 @@ export class Navigate extends Command.Service<Navigate>()('code-viewer/Navigate'
               )
             case 'help':
               return Effect.succeed(emptySheet('help'))
+            case 'review':
+              return Effect.succeed(emptySheet('review'))
           }
         })()
         return sheet.pipe(
@@ -584,17 +600,35 @@ export class AddComment extends Command.Service<AddComment>()('code-viewer/AddCo
   )
 }
 
-/** The `code-viewer.highlightMaxBytes` setting. */
+const ViewerConfig = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })) })
+
+/** The `code-viewer.phoneBar` and `code-viewer.phoneTapCard` settings; out of reach reads as the defaults. */
+const readPhoneOptions = Effect.gen(function* () {
+  const client = yield* KernelClient
+  return yield* client.invokeById('config.get', { plugin: 'code-viewer' }, { readOnly: true }).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(ViewerConfig)),
+    Effect.map(read => {
+      const value = (key: string) => read.settings.find(setting => setting.key === `code-viewer.${key}`)?.value
+      return {
+        phoneBar: Option.getOrElse(Schema.decodeUnknownOption(PhoneBar)(value('phoneBar')), () => defaultPhoneBar),
+        phoneTapCard: value('phoneTapCard') === true,
+      }
+    }),
+    Effect.orElseSucceed(() => ({ phoneBar: defaultPhoneBar, phoneTapCard: false })),
+  )
+})
+
+/** The `code-viewer.highlightMaxBytes`, `phoneBar` and `phoneTapCard` settings. */
 export class LoadHighlightMax extends Command.Service<LoadHighlightMax>()('code-viewer/LoadHighlightMax', { args: {}, success: ViewerMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
       return () =>
-        readHighlightMax.pipe(
-          Effect.provideService(KernelClient, client),
-          Effect.map(max => ViewerMessage.ReadHighlightMax({ max })),
-        )
+        Effect.all({
+          max: readHighlightMax.pipe(Effect.provideService(KernelClient, client)),
+          options: readPhoneOptions.pipe(Effect.provideService(KernelClient, client)),
+        }).pipe(Effect.map(({ max, options }) => ViewerMessage.ReadHighlightMax({ max, ...options })))
     }),
   )
 }
@@ -1250,12 +1284,24 @@ const styles = {
   commentActions: css.class({ display: 'flex', gap: 1 }),
   commentButton: css.class({ phone: { minHeight: '44px' } }),
   keyRow: css.class({ display: 'flex', justifyContent: 'space-between', gap: 2, paddingBlock: 0.25 }),
+  /** The phone tap hint under the bar, until a first card opened this session. */
+  tapHint: css.class({
+    margin: 0,
+    paddingBlock: 0.5,
+    paddingInline: 1.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'info-subtle',
+    color: 'info-ink',
+    fontSize: 'xs',
+  }),
   /** The thumb's keys on a phone: 44 px targets along the bottom (Working Copy's and GitHub mobile's bar). */
   bottomBar: css.class({
     display: 'none',
     phone: {
       display: 'grid',
-      gridTemplateColumns: 'repeat(5, 1fr)',
+      gridTemplateColumns: 'repeat(var(--bar-n), 1fr)',
       borderTopWidth: '1px',
       borderTopStyle: 'solid',
       borderTopColor: 'border',
@@ -1291,6 +1337,7 @@ const sheetTitle = {
   references: 'References',
   outline: 'Outline',
   help: 'Keys',
+  review: 'Review',
 } as const satisfies Record<SheetKind, string>
 
 /** The model on a new file: its place reset, its outline unread. */
@@ -1348,6 +1395,9 @@ export const CodeViewerNoDeps = ViewerDef.make({
       trusting: false,
       trustError: '',
       highlightMax: defaultHighlightMax,
+      phoneBar: defaultPhoneBar,
+      phoneTapCard: false,
+      hintSeen: false,
       comment: null,
     }).run(
       viewerUrl.load(values => ViewerMessage.ReadUrl(values)),
@@ -1473,16 +1523,19 @@ export const CodeViewerNoDeps = ViewerDef.make({
     Placed: ($, { side, line, col, x, y, word, jump }) => {
       const placed = $.evolve({ side, line, col, pendingG: false, ...(x === undefined || y === undefined ? {} : { anchor: { x, y } }) })
       // Cmd/Ctrl-click jumps to the definition (VS Code); a plain click on a name opens its card with Go to definition and
-      // Find references (GitHub's code view). A phone keeps its bottom bar: a card on every tap would cover the code.
-      const kind = jump === true ? 'definition' : word === true && !$.model.narrow ? 'hover' : undefined
+      // Find references (GitHub's code view). A phone keeps its bottom bar unless phoneTapCard turns the card on; the
+      // first card the tap opens clears the hint that taught it.
+      const kind = jump === true ? 'definition' : word === true && (!$.model.narrow || $.model.phoneTapCard) ? 'hover' : undefined
       if (kind === undefined) return placed
-      const asked = asking(placed.model, kind)
-      const next = placed.evolve({ menu: null, ...asked.patch })
+      const shown = kind === 'hover' && placed.model.narrow ? placed.evolve({ hintSeen: true }) : placed
+      const asked = asking(shown.model, kind)
+      const next = shown.evolve({ menu: null, ...asked.patch })
       return asked.command === undefined ? next : next.run(asked.command)
     },
     Narrowed: ($, { narrow }) => $.evolve({ narrow }),
     PressedG: $ => $.evolve({ pendingG: true }),
     Asked: ($, { kind }) => {
+      if (kind === 'review') return $.evolve({ sheet: emptySheet('review'), pendingG: false, menu: null })
       const asked = asking($.model, kind)
       const next = $.evolve({ pendingG: false, menu: null, ...asked.patch })
       return asked.command === undefined ? next : next.run(asked.command)
@@ -1584,7 +1637,13 @@ export const CodeViewerNoDeps = ViewerDef.make({
     Trust: $ => ($.model.source === null ? $ : $.evolve({ trusting: true, trustError: '' }).run(Trust.make({ source: $.model.source }))),
     Trusted: $ => ($.model.source === null ? $ : $.evolve({ trusting: false }).run(LoadSource.make({ source: $.model.source }))),
     TrustFailed: ($, { message }) => $.evolve({ trusting: false, trustError: message }),
-    ReadHighlightMax: ($, { max }) => $.evolve({ highlightMax: max }),
+    ReadHighlightMax: ($, { max, phoneBar, phoneTapCard }) =>
+      $.evolve({
+        highlightMax: max,
+        ...(phoneBar === undefined ? {} : { phoneBar }),
+        ...(phoneTapCard === undefined ? {} : { phoneTapCard }),
+      }),
+    SlotAsked: ($, { event }) => $.emit(event),
     Commenting: ($, { side, line }) => {
       if ($.model.path === '' || $.model.file === null) return $
       // The panel's `c` names no line: the place the cursor is at, else the first line.
@@ -1647,6 +1706,12 @@ export const CodeViewerNoDeps = ViewerDef.make({
     const outlineColumn = model.sheet?.kind === 'outline' && !model.narrow
     const viewedCount = resolved.files.filter(file => viewedSet.has(file.path)).length
     const crumb = model.history.at(-1)
+    const thread = threadOf(model.source)
+    const hasReview = thread !== undefined && slotSource().ordered('viewer.review', { threadId: thread, source: model.sourceText }).length > 0
+    const bar = model.phoneBar.flatMap(id => {
+      const button = barButtonOf(h, model, id, hasReview)
+      return button === undefined ? [] : [button]
+    })
     return h.section
       .attrs(root)
       .attr('data-code-viewer-panel', model.panel)
@@ -1696,6 +1761,9 @@ export const CodeViewerNoDeps = ViewerDef.make({
               }),
           moreMenu(h, model),
         ),
+        model.phoneTapCard && model.narrow && !model.hintSeen
+          ? h.p.attr('data-code-viewer-tap-hint', '').class(styles.tapHint).children('Touch a name for its definition and references')
+          : [],
         resolved.trusted
           ? []
           : h.p
@@ -1913,29 +1981,9 @@ export const CodeViewerNoDeps = ViewerDef.make({
           .attr('data-code-viewer-bottom-bar', '')
           .attr('data-panel-bottom-bar', '')
           .attr('aria-label', 'Viewer keys')
+          .style({ '--bar-n': String(bar.length) })
           .class(styles.bottomBar)
-          .children(
-            barButton(h, { id: 'files', label: 'Files', icon: iconMasks.folder, message: ViewerMessage.ToggledTree(), active: model.treeOpen }),
-            barButton(h, { id: 'previous', label: 'Prev', icon: iconMasks.arrowUp, message: ViewerMessage.MovedChunk({ delta: -1 }) }),
-            barButton(h, { id: 'next', label: 'Next', icon: iconMasks.arrowDown, message: ViewerMessage.MovedChunk({ delta: 1 }) }),
-            // Definition and references need a place in the code: until a tap picks one they read as unavailable.
-            barButton(h, {
-              id: 'definition',
-              label: 'Definition',
-              icon: iconMasks.target,
-              message: ViewerMessage.Asked({ kind: 'definition' }),
-              disabled: model.col === 0,
-              active: model.sheet?.kind === 'definition',
-            }),
-            barButton(h, {
-              id: 'references',
-              label: 'Refs',
-              icon: iconMasks.list,
-              message: ViewerMessage.Asked({ kind: 'references' }),
-              disabled: model.col === 0,
-              active: model.sheet?.kind === 'references',
-            }),
-          ),
+          .children(...bar),
       )
   },
 })
@@ -2040,6 +2088,55 @@ const barButton = (
     .class(styles.barButton)
     .on('click', () => item.message)
     .children(h.span.class(item.icon).attr('aria-hidden', 'true'), h.span.children(item.label))
+
+/** One key of the phone bar: the same button whether the phone bar or the default lists it. */
+const barButtonOf = (h: Html.H<ViewerMessage>, model: Model, id: PhoneBarItem, hasReview: boolean): View.Content<ViewerMessage> | undefined => {
+  switch (id) {
+    case 'files':
+      return barButton(h, { id: 'files', label: 'Files', icon: iconMasks.folder, message: ViewerMessage.ToggledTree(), active: model.treeOpen })
+    case 'outline':
+      return barButton(h, {
+        id: 'outline',
+        label: 'Outline',
+        icon: iconMasks.layers,
+        message: ViewerMessage.Asked({ kind: 'outline' }),
+        active: model.sheet?.kind === 'outline',
+      })
+    case 'previous':
+      return barButton(h, { id: 'previous', label: 'Prev', icon: iconMasks.arrowUp, message: ViewerMessage.MovedChunk({ delta: -1 }) })
+    case 'next':
+      return barButton(h, { id: 'next', label: 'Next', icon: iconMasks.arrowDown, message: ViewerMessage.MovedChunk({ delta: 1 }) })
+    case 'definition':
+      // Definition and references need a place in the code: until a tap picks one they read as unavailable.
+      return barButton(h, {
+        id: 'definition',
+        label: 'Definition',
+        icon: iconMasks.target,
+        message: ViewerMessage.Asked({ kind: 'definition' }),
+        disabled: model.col === 0,
+        active: model.sheet?.kind === 'definition',
+      })
+    case 'references':
+      return barButton(h, {
+        id: 'references',
+        label: 'Refs',
+        icon: iconMasks.list,
+        message: ViewerMessage.Asked({ kind: 'references' }),
+        disabled: model.col === 0,
+        active: model.sheet?.kind === 'references',
+      })
+    case 'review':
+      return hasReview
+        ? barButton(h, {
+            id: 'review',
+            label: 'Review',
+            icon: iconMasks.review,
+            message: ViewerMessage.Asked({ kind: 'review' }),
+            active: model.sheet?.kind === 'review',
+          })
+        : undefined
+  }
+}
 
 const menuEvents = (menu: 'filter' | 'more', picked: (value: string) => ViewerMessage | undefined) => ({
   Picked: ({ value }: { readonly value: string }) => picked(value),
@@ -2446,6 +2543,24 @@ const sheetRows = (h: Html.H<ViewerMessage>, model: Model, sheet: Sheet) => {
   }
 }
 
+/** What a card's body draws: the keys, the review's items, or the loading state and the list. */
+const sheetBodyView = (h: Html.H<ViewerMessage>, model: Model, sheet: Sheet) => {
+  switch (sheet.kind) {
+    case 'review':
+      return []
+    case 'help':
+      return keyHelp.map(([keys, what]) => h.div.class(styles.keyRow).children(h.span.children(what), h.kbd.class(styles.kbd).children(keys)))
+    default:
+      return sheet.loading
+        ? PanelParts.loading(h, {
+            label: `Asking for the ${sheetTitle[sheet.kind].toLowerCase()}`,
+            rows: 2,
+            marker: 'data-code-viewer-sheet-loading',
+          })
+        : [sheetRows(h, model, sheet), ...sheetNotes(h, sheet)]
+  }
+}
+
 const sheetView = (h: Html.H<ViewerMessage>, model: Model, sheet: Sheet) => {
   const hover = sheet.kind === 'hover'
   const docked = sheet.kind === 'references' || sheet.kind === 'outline'
@@ -2487,19 +2602,7 @@ const sheetView = (h: Html.H<ViewerMessage>, model: Model, sheet: Sheet) => {
         : [],
       hover ? [] : h.div.class(styles.sheetHead).children(h.span.class(styles.spacer).children(title), closeButton(h, 'Close')),
       docked && !sheet.loading && sheet.rows.length > 0 ? sheetFilter(h, sheet, sheet.kind === 'outline' ? 'Find symbols' : 'Filter references') : [],
-      hover
-        ? []
-        : h.div.class(styles.sheetBody).children(
-            sheet.kind === 'help'
-              ? keyHelp.map(([keys, what]) => h.div.class(styles.keyRow).children(h.span.children(what), h.kbd.class(styles.kbd).children(keys)))
-              : sheet.loading
-                ? PanelParts.loading(h, {
-                    label: `Asking for the ${sheetTitle[sheet.kind].toLowerCase()}`,
-                    rows: 2,
-                    marker: 'data-code-viewer-sheet-loading',
-                  })
-                : [sheetRows(h, model, sheet), ...sheetNotes(h, sheet)],
-          ),
+      hover ? [] : h.div.class(styles.sheetBody).children(sheetBodyView(h, model, sheet)),
       hover && !sheet.loading && sheet.markdown !== null
         ? h.div.class(styles.sheetActions).children(
             sheet.atDefinition

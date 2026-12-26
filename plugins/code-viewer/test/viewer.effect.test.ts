@@ -68,18 +68,39 @@ const codeArgs = (path: string, over: Partial<Parameters<typeof CodeView>[0]> = 
     ...over,
   })
 
+type PhoneBarItem = 'files' | 'outline' | 'previous' | 'next' | 'definition' | 'references' | 'review'
+
 /** A panel on the change set, its source read and its first file in tree order (`src/routes/health.ts`) open. */
-const opened = (answer: typeof vcsResolveSource.output.Type = resolved) =>
+const openedWith = (
+  options: {
+    readonly answer?: typeof vcsResolveSource.output.Type
+    readonly phoneBar?: ReadonlyArray<PhoneBarItem>
+    readonly phoneTapCard?: boolean
+  } = {},
+) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(CodeViewerNoDeps, {})
     s.resolve(ReadParams, ViewerMessage.Located({ sourceText, path: '', side: 'head', line: 0 }))
       .resolve(viewerUrl.reading, viewerUrl.defaults)
-      .resolve(LoadHighlightMax, ViewerMessage.ReadHighlightMax({ max: defaultHighlightMax }))
-      .resolve(LoadSource, ViewerMessage.Resolved({ resolved: answer }))
+      .resolve(
+        LoadHighlightMax,
+        ViewerMessage.ReadHighlightMax({
+          max: defaultHighlightMax,
+          ...(options.phoneBar === undefined ? {} : { phoneBar: options.phoneBar }),
+          ...(options.phoneTapCard === undefined ? {} : { phoneTapCard: options.phoneTapCard }),
+        }),
+      )
+      .resolve(LoadSource, ViewerMessage.Resolved({ resolved: options.answer ?? resolved }))
       .emitted(IslandEvents.TitleChanged({ title: 'Changes of th_viewer' }))
 
     return s
   })
+
+const opened = (answer: typeof vcsResolveSource.output.Type = resolved) => openedWith({ answer })
+
+const barIds = (scene: {
+  readonly all: (locator: Locator.Locator) => ReadonlyArray<{ readonly attrs?: Readonly<Record<string, string | undefined>> | undefined }>
+}) => scene.all(Locator.attr('data-code-viewer-bar')).map(node => node.attrs?.['data-code-viewer-bar'])
 
 const first = 'src/routes/health.ts'
 
@@ -259,6 +280,90 @@ describe('the viewer panel', () => {
         .toHaveAttribute('data-code-viewer-back', '0')
         .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first, { line: 3, reveal: 5, spot: { side: 'head', line: 3, col: 7 } }))
+    }),
+  )
+
+  it.effect('the default phone bar keeps Files, Previous, Next, Definition and References; a phone tap places only', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .mounted(CodeView, { _tag: 'Narrow', narrow: true })
+      assert.deepStrictEqual(barIds(s), ['files', 'previous', 'next', 'definition', 'references'])
+      s.expect(Locator.attr('data-code-viewer-tap-hint')).toBeAbsent()
+      s.mounted(CodeView, { _tag: 'Placed', side: 'head', line: 3, col: 7, x: 40, y: 60, word: true })
+        .expect(Locator.attr('data-code-viewer-sheet'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('phoneBar orders the bottom bar and leaves the other keys out', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith({ phoneBar: ['next', 'outline', 'files'] })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .mounted(CodeView, { _tag: 'Narrow', narrow: true })
+      assert.deepStrictEqual(barIds(s), ['next', 'outline', 'files'])
+      s.click(Locator.attr('data-code-viewer-bar', 'outline'))
+        .expect(Locator.attr('data-code-viewer-sheet', 'outline'))
+        .toExist()
+        .resolve(
+          Navigate,
+          ViewerMessage.Answered({
+            kind: 'outline',
+            shown: first,
+            side: 'head',
+            sheet: {
+              kind: 'outline',
+              loading: false,
+              rows: [],
+              markdown: null,
+              note: null,
+              hint: null,
+              error: null,
+              partial: false,
+              filter: '',
+              atDefinition: false,
+            },
+          }),
+        )
+    }),
+  )
+
+  it.effect('a tap on a name opens the card on a phone when phoneTapCard, and the hint is shown once', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith({ phoneTapCard: true })
+      s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first))
+        .mounted(CodeView, { _tag: 'Narrow', narrow: true })
+        .expect(Locator.attr('data-code-viewer-tap-hint'))
+        .toHaveText('Touch a name for its definition and references')
+        .mounted(CodeView, { _tag: 'Placed', side: 'head', line: 3, col: 7, x: 40, y: 60, word: true })
+        .expect(Locator.attr('data-code-viewer-sheet', 'hover'))
+        .toExist()
+        .expect(Locator.attr('data-code-viewer-tap-hint'))
+        .toBeAbsent()
+        .expectMount(codeArgs(first, { line: 3, spot: { side: 'head', line: 3, col: 7 } }))
+        .resolve(
+          Navigate,
+          ViewerMessage.Answered({
+            kind: 'hover',
+            shown: first,
+            side: 'head',
+            sheet: {
+              kind: 'hover',
+              loading: false,
+              rows: [],
+              markdown: null,
+              note: null,
+              hint: null,
+              error: null,
+              partial: false,
+              filter: '',
+              atDefinition: false,
+            },
+          }),
+        )
     }),
   )
 
