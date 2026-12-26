@@ -1320,6 +1320,7 @@ Counted by replaying ten landing gates of 2026-12-24 (1,755 to 3,200 test files 
 | Item                                                                                            | Status   | Why                                                                                                                                                                                                                |
 | ----------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | One fingerprint over all contracts instead of one each when page and server come from one build | DEFERRED | Orchestrator's decision: 169 ms on a phone slowed four times is less bad than hiding a contract that really differs, and it takes four changes. Reopen when the owner says opening is slow. Work item `^ctrfp7nt`. |
+
 ## Files on a question's answer: what is left (2026-12-26)
 
 | Item                                                                       | Status   | Why                                                                                                                              | Date       |

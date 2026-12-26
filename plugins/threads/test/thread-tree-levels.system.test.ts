@@ -110,7 +110,10 @@ describe('web: nested subagents in the thread list', () => {
               yield* seeVisible(page, `[data-child-of="${parent}"][data-thread="${child}"]`)
               yield* seeVisible(page, `[data-child-of="${parent}"][data-thread="${next}"]`)
               yield* seeVisible(page, `[data-row-children-more="${parent}"]`)
-              assert.isTrue(yield* Effect.promise(() => finished.evaluate(line => line === document.activeElement)), `the line pressed keeps the focus (${viewport.name})`)
+              assert.isTrue(
+                yield* Effect.promise(() => finished.evaluate(line => line === document.activeElement)),
+                `the line pressed keeps the focus (${viewport.name})`,
+              )
             }
             // Off the list: a pointed row is filled, and its card covers the lines.
             yield* Effect.promise(() => page.mouse.move(viewport.width - 5, 5))
