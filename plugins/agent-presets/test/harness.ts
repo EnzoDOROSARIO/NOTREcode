@@ -115,7 +115,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     ...presets,
   ]
   const runtime = local({
-    project: null,
+    project: options.workspace,
     pluginLoad: 'off',
     ...(options.onlyBuiltins === undefined ? {} : { onlyBuiltins: options.onlyBuiltins }),
     // NOTREui and the workstream each add their own paragraph to every thread's instructions; these tests read a prompt

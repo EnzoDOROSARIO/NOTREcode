@@ -87,7 +87,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     ...(options.plugins === undefined ? [] : [entry('scripted-landing', () => options.plugins ?? [])]),
   ]
   const runtime = local({
-    project: null,
+    project: options.workspace,
     pluginLoad: 'off',
     builtins: distribution => [
       // The landing queue ships on and drags `workspace` and `tools` with it: this suite adds its own entries for those

@@ -29,14 +29,16 @@ const environment = {
 }
 
 /**
- * This feature runs in a kernel whose installation root is the repository the shell works in: `workspace.root` answers
- * it for a thread with no workspace of its own, which is the shell an agent runs in a checkout it did not create.
+ * The thread's project is the repository the shell works in: `workspace.root` answers it for a thread with no workspace
+ * of its own, which is the shell an agent runs in a checkout it did not create.
  */
 const services = (root: string) => Layer.mergeAll(NodeServices.layer, temporaryDatabase('git-guard.db'), Workspace.layer(root), ShellJobs.layer)
 
-/** One command in the installation root, as an agent writes it: `shell.run` with no background flag, so it completes. */
-const shell = (options: { readonly kernel: KernelShape; readonly command: string }) =>
-  options.kernel.invoke(shellRun, { command: options.command }).pipe(withInvocation(human('alice', { scope: { thread: 'g1' }, correlationId: 'corr-g1' })))
+/** One command in the thread's project, as an agent writes it: `shell.run` with no background flag, so it completes. */
+const shell = (options: { readonly kernel: KernelShape; readonly root: string; readonly command: string }) =>
+  options.kernel
+    .invoke(shellRun, { command: options.command })
+    .pipe(withInvocation(human('alice', { scope: { thread: 'g1', project: options.root }, correlationId: 'corr-g1' })))
 
 /** The guarded kernel for one installation root, built and used inside the same region: its setups need the services. */
 const inGuardKernel = <A, E>(root: string, body: (kernel: KernelShape) => Effect.Effect<A, E>) =>
@@ -83,14 +85,14 @@ describe('destructive git in a shell', () => {
         const path = yield* Path.Path
         const repo = yield* colocatedRepo
         const file = path.join(repo.root, 'a.txt')
-        const refused = yield* inGuardKernel(repo.root, kernel => Effect.flip(shell({ kernel, command: 'git checkout -- a.txt' })))
+        const refused = yield* inGuardKernel(repo.root, kernel => Effect.flip(shell({ kernel, root: repo.root, command: 'git checkout -- a.txt' })))
         assert.strictEqual(refused._tag, 'OperationDenied')
         const reason = refused._tag === 'OperationDenied' ? refused.reason : ''
         assert.include(reason, 'colocated jj checkout')
         assert.include(reason, 'jj restore')
         assert.strictEqual(yield* fs.readFileString(file), 'two')
         // A read-only git command still runs: the guard names verbs that change files or the index, not git itself.
-        const status = yield* inGuardKernel(repo.root, kernel => shell({ kernel, command: 'git status --short' }))
+        const status = yield* inGuardKernel(repo.root, kernel => shell({ kernel, root: repo.root, command: 'git status --short' }))
         assert.strictEqual(status._tag, 'Completed')
         assert.strictEqual(status._tag === 'Completed' ? status.exitCode : -1, 0)
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
@@ -104,7 +106,7 @@ describe('destructive git in a shell', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const repo = yield* plainGitRepo
-        const result = yield* inGuardKernel(repo.root, kernel => shell({ kernel, command: 'git checkout -- a.txt' }))
+        const result = yield* inGuardKernel(repo.root, kernel => shell({ kernel, root: repo.root, command: 'git checkout -- a.txt' }))
         assert.strictEqual(result._tag, 'Completed')
         assert.strictEqual(result._tag === 'Completed' ? result.exitCode : -1, 0)
         assert.strictEqual(yield* fs.readFileString(path.join(repo.root, 'a.txt')), 'one')

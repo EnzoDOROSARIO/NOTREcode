@@ -42,7 +42,8 @@ const held = (tools: { readonly sandbox?: SandboxOptions } = {}) =>
     yield* fs.makeDirectory(outside)
     yield* fs.writeFileString(path.join(root, 'seed.txt'), 'seed\n')
     const bound = yield* workspace({ root, tools, approvals: { defaultMode: 'full-access' }, plugins: [heldThreads] })
-    const run = (command: string, thread = 'held') => Effect.map(bound.kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn(thread))), completed)
+    const run = (command: string, thread = 'held') =>
+      Effect.map(bound.kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn(thread, root))), completed)
     yield* run('git init -q . && git add seed.txt && git -c user.name=t -c user.email=t@example.com commit -qm seed', 'free')
 
     return { fs, path, root, outside, run, kernel: bound.kernel }

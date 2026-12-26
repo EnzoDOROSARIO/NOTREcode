@@ -21,8 +21,14 @@ import { makeTestCoordinator } from '../src/testing.ts'
 const deadline = 20_000
 
 /** One thread's call: a placement is found by the thread the call names, as every tool call at home is. */
-const asThread = <A, E, R>(thread: string, effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(withInvocation({ participant: localParticipant, scope: { thread }, correlationId: `workspace-worker-${thread}` }))
+const asThread = <A, E, R>(thread: string, effect: Effect.Effect<A, E, R>, project?: string) =>
+  effect.pipe(
+    withInvocation({
+      participant: localParticipant,
+      scope: project === undefined ? { thread } : { thread, project },
+      correlationId: `workspace-worker-${thread}`,
+    }),
+  )
 
 interface Cluster {
   readonly coordinator: Coordinator
@@ -46,7 +52,7 @@ const startCluster = Effect.fn('workspace worker test cluster')(function* (input
   })
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  // The installation root a thread with no placement writes into: the local fast path must keep landing here.
+  // The project folder of a thread with no placement: the local fast path must keep landing here.
   const localRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workspace-home-' })
   const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workspace-workers-' })
   const services = yield* Layer.build(Layer.mergeAll(Workspace.layer(localRoot), ShellJobs.layer, Layer.succeed(WorkspacePlacements, placements)))
@@ -117,7 +123,7 @@ describe('fleet workspace worker', () => {
           // A thread with no placement runs the same operation locally: the local fast path is unchanged, and it costs
           // the network nothing.
           const before = [...(cluster.seen.get('worker-1') ?? [])]
-          const localWrite = yield* asThread('thread-local', cluster.kernel.invoke(fsWrite, { path: 'notes/local.txt', content: 'local\n' }))
+          const localWrite = yield* asThread('thread-local', cluster.kernel.invoke(fsWrite, { path: 'notes/local.txt', content: 'local\n' }), cluster.localRoot)
           assert.strictEqual(localWrite.created, true)
           assert.strictEqual(yield* fs.readFileString(path.join(cluster.localRoot, 'notes', 'local.txt')), 'local\n')
           assert.deepStrictEqual([...(cluster.seen.get('worker-1') ?? [])], before)

@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, CallerOwner, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { hostEditors, hostOpen } from '../src/contracts.ts'
@@ -46,7 +47,7 @@ const argvOf = (file: string) =>
     return text.split('\n').filter(line => line !== '')
   })
 
-/** A kernel with the plugin and tools-core's `workspace.root` (the fallback when the thread has no JJ workspace). */
+/** A kernel with the plugin and tools-core's `workspace.root` (the project folder, when the thread has no JJ workspace). */
 const kernelWith = (directories: { readonly root: string; readonly bin: string; readonly home: string }) =>
   makeKernel([makeHostOpenPlugin({ home: directories.home, applicationsDirs: [], cacheMillis: 0, launchTimeoutMillis: 3_000 }), toolsCorePlugin()], {}).pipe(
     Effect.provide(
@@ -59,6 +60,10 @@ const kernelWith = (directories: { readonly root: string; readonly bin: string; 
     ),
   )
 
+/** This machine's user, with the thread's project in the scope: no threads plugin runs here to record it. */
+const open = (kernel: KernelShape, project: string, input: typeof hostOpen.input.Type) =>
+  kernel.invoke(hostOpen, input).pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project }, correlationId: 'test' }))
+
 describe('host.open', () => {
   it.effect('passes the workspace-relative file and line to each launch style', () =>
     Effect.gen(function* () {
@@ -67,19 +72,19 @@ describe('host.open', () => {
       const file = `${directories.root}/src/a.ts`
 
       // VS Code: `-g path:line`.
-      yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'vscode', path: 'src/a.ts', line: 42 })
+      yield* open(kernel, directories.root, { thread: 't1', editor: 'vscode', path: 'src/a.ts', line: 42 })
       assert.deepStrictEqual(yield* argvOf(directories.argv), ['-g', `${file}:42`])
 
       // Zed: `path:line`.
-      yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'zed', path: 'src/a.ts', line: 42 })
+      yield* open(kernel, directories.root, { thread: 't1', editor: 'zed', path: 'src/a.ts', line: 42 })
       assert.deepStrictEqual(yield* argvOf(directories.argv), [`${file}:42`])
 
       // JetBrains: `--line N path`.
-      yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'idea', path: 'src/a.ts', line: 42 })
+      yield* open(kernel, directories.root, { thread: 't1', editor: 'idea', path: 'src/a.ts', line: 42 })
       assert.deepStrictEqual(yield* argvOf(directories.argv), ['--line', '42', file])
 
       // No file: the folder alone, and the output says where it opened.
-      const opened = yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'vscode' })
+      const opened = yield* open(kernel, directories.root, { thread: 't1', editor: 'vscode' })
       assert.strictEqual(opened.target, directories.root)
       assert.strictEqual(opened.editor, 'vscode')
       assert.deepStrictEqual(yield* argvOf(directories.argv), [directories.root])
@@ -92,8 +97,8 @@ describe('host.open', () => {
       const path = yield* Path.Path
       const directories = yield* scratch(['code', 'zed'])
       const kernel = yield* kernelWith(directories)
-      yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'vscode' })
-      yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'zed' })
+      yield* open(kernel, directories.root, { thread: 't1', editor: 'vscode' })
+      yield* open(kernel, directories.root, { thread: 't1', editor: 'zed' })
       const stored = yield* fs.readFileString(path.join(directories.home, 'host-open', 'state.json'))
       assert.strictEqual(Schema.decodeUnknownSync(Schema.fromJsonString(State))(stored).editor, 'zed')
       const listed = yield* kernel.invoke(hostEditors, {})
@@ -111,11 +116,11 @@ describe('host.open', () => {
       const directories = yield* scratch(['code', 'zed'])
       const kernel = yield* kernelWith(directories)
       const file = `${directories.root}/src/a.ts`
-      const first = yield* kernel.invoke(hostOpen, { thread: 't1', path: 'src/a.ts', line: 3 })
+      const first = yield* open(kernel, directories.root, { thread: 't1', path: 'src/a.ts', line: 3 })
       assert.strictEqual(first.editor, 'vscode')
       assert.deepStrictEqual(yield* argvOf(directories.argv), ['-g', `${file}:3`])
-      yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'zed' })
-      const preferred = yield* kernel.invoke(hostOpen, { thread: 't1', path: 'src/a.ts', line: 3 })
+      yield* open(kernel, directories.root, { thread: 't1', editor: 'zed' })
+      const preferred = yield* open(kernel, directories.root, { thread: 't1', path: 'src/a.ts', line: 3 })
       assert.strictEqual(preferred.editor, 'zed')
       assert.deepStrictEqual(yield* argvOf(directories.argv), [`${file}:3`])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -125,7 +130,7 @@ describe('host.open', () => {
     Effect.gen(function* () {
       const directories = yield* scratch([])
       const kernel = yield* kernelWith(directories)
-      const missing = yield* kernel.invoke(hostOpen, { thread: 't1', path: 'src/a.ts' }).pipe(Effect.flip)
+      const missing = yield* open(kernel, directories.root, { thread: 't1', path: 'src/a.ts' }).pipe(Effect.flip)
       assert.strictEqual(missing._tag, 'EditorNotFound')
       if (missing._tag === 'EditorNotFound') assert.include(missing.hint, 'notre host editors')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -136,7 +141,7 @@ describe('host.open', () => {
       const directories = yield* scratch(['code'])
       const kernel = yield* kernelWith(directories)
       // The web page speaks for the owner as its own participant (`web-dev` in dev): the server marks it the owner.
-      yield* withInvocation({ participant: { id: 'web-dev', kind: 'human' }, scope: {}, correlationId: 'test' })(
+      yield* withInvocation({ participant: { id: 'web-dev', kind: 'human' }, scope: { project: directories.root }, correlationId: 'test' })(
         kernel.invoke(hostOpen, { thread: 't1', editor: 'vscode' }),
       ).pipe(Effect.provideService(CallerOwner, true))
       assert.isNotEmpty(yield* argvOf(directories.argv))
@@ -166,9 +171,9 @@ describe('host.open', () => {
     Effect.gen(function* () {
       const directories = yield* scratch(['code'])
       const kernel = yield* kernelWith(directories)
-      const outside = yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'vscode', path: '../x' }).pipe(Effect.flip)
+      const outside = yield* open(kernel, directories.root, { thread: 't1', editor: 'vscode', path: '../x' }).pipe(Effect.flip)
       assert.strictEqual(outside._tag, 'PathOutsideWorkspace')
-      const missing = yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'idea' }).pipe(Effect.flip)
+      const missing = yield* open(kernel, directories.root, { thread: 't1', editor: 'idea' }).pipe(Effect.flip)
       assert.strictEqual(missing._tag, 'EditorNotFound')
       if (missing._tag === 'EditorNotFound') {
         assert.deepStrictEqual(missing.detected, ['vscode'])
@@ -182,7 +187,7 @@ describe('host.open', () => {
     Effect.gen(function* () {
       const directories = yield* scratch([])
       const kernel = yield* kernelWith(directories)
-      const missing = yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'vscode' }).pipe(Effect.flip)
+      const missing = yield* open(kernel, directories.root, { thread: 't1', editor: 'vscode' }).pipe(Effect.flip)
       assert.strictEqual(missing._tag, 'EditorNotFound')
       if (missing._tag === 'EditorNotFound') {
         assert.deepStrictEqual(missing.detected, [])

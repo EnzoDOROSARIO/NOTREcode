@@ -2,11 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
-import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, Layer, Ref, Schema } from 'effect'
 import { agentExternalAccount, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
 import { vibeRuntime } from '../src/index.ts'
@@ -29,22 +27,6 @@ const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Prov
     version: plugin.version,
     operations: plugin.operations ?? [],
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
-  })
-
-/** Like a per-thread workspace plugin: the thread's directory only when the call carries the thread in its scope. */
-const fixtureWorkspace = (options: { readonly root: string; readonly withoutThread: string }) =>
-  definePlugin({
-    id: 'fixture-workspace',
-    version: '1.0.0',
-    operations: [workspaceRoot],
-    setup: Effect.succeed([
-      contribute(workspaceRoot).impl({
-        name: 'fixture-root',
-        strength: 'default',
-        run: () =>
-          Effect.map(Effect.service(CurrentInvocation), invocation => ({ root: invocation.scope.thread === undefined ? options.withoutThread : options.root })),
-      }),
-    ]),
   })
 
 /** What one turn asked the account seam: the auth policy it carried is what this file proves reached it. */
@@ -110,10 +92,10 @@ interface BootOptions {
 /** One process lifetime on the scratch home: built-ins, the agent loop, a workspace root, the runtime and the seam. */
 const boot = <A, E>(options: BootOptions, use: Effect.Effect<A, E, Kernel | Runtime | NodeServices.NodeServices>) => {
   const runtime = local({
-    project: null,
+    project: options.dirs.workspace,
     pluginLoad: 'off',
     builtins: distribution => [...distribution, agentLoop],
-    plugins: [fixtureWorkspace({ root: options.dirs.workspace, withoutThread: options.dirs.home }), options.runtime, ...options.plugins],
+    plugins: [options.runtime, ...options.plugins],
   })
   // `false` is not strict: it says so explicitly, so a case never inherits the mode of another.
   const provider = ConfigProvider.fromEnv({

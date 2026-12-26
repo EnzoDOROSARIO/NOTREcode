@@ -22,7 +22,7 @@ import {
   threadsTree,
   threadsUnarchive,
 } from '../src/contracts.ts'
-import { threadsPlugin } from '../src/index.ts'
+import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
 import { makePortableThreadsPlugin } from '../src/portable.ts'
 import { alice, createThread, database, send, watchThreads } from './harness.ts'
 
@@ -60,6 +60,21 @@ describe('threads', () => {
       const page = yield* kernel.invoke(threadsList, {})
       assert.deepStrictEqual(page.empty, [draft.id], 'only the thread no message was sent in is a draft')
       assert.deepStrictEqual(page.threads.map(thread => thread.id).toSorted(), [draft.id, written.id].toSorted(), 'both threads stay on the page')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a thread that names no project records the server’s own, unless it is a plain chat or its parent has none', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([makeThreadsPlugin({ serverProject: 'server-project' })])
+      const root = yield* kernel.invoke(threadsCreate, { title: 'Root' })
+      assert.strictEqual(root.project, 'server-project')
+      assert.strictEqual((yield* kernel.invoke(threadsCreate, { title: 'Named', project: 'other' })).project, 'other')
+      const chat = yield* kernel.invoke(threadsCreate, { title: 'Chat', folder: 'none' })
+      assert.isNull(chat.project)
+      assert.isNull((yield* kernel.invoke(threadsCreate, { title: 'Child of a chat', parent: chat.id })).project)
+      const from = (thread: string) => withInvocation({ participant: { id: 'agent:claude-code', kind: 'agent' }, scope: { thread }, correlationId: 'call-1' })
+      assert.isNull((yield* kernel.invoke(threadsCreate, { title: 'From a chat' }).pipe(from(chat.id))).project)
+      assert.isNull((yield* kernel.invoke(threadsCreate, { title: 'From an unknown thread' }).pipe(from('unknown'))).project)
     }).pipe(Effect.provide(database)),
   )
 

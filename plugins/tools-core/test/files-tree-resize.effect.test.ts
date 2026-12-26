@@ -21,12 +21,15 @@ import { alice, workspace } from './harness.ts'
 const defaultTreeWidth = 260
 const step = 32
 
-const connection = (kernel: KernelShape) =>
-  KernelClient.of({
+/** The page's connection, on a thread that works in `project`. */
+const connection = (kernel: KernelShape, project: string) => {
+  const caller = { ...alice, scope: { project } }
+
+  return KernelClient.of({
     participant: alice.participant,
-    invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(alice)),
-    invokeById: (operation, input) => kernel.invokeEncoded(operation, input).pipe(withInvocation(alice)),
-    stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.provideService(CurrentInvocation, alice)),
+    invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(caller)),
+    invokeById: (operation, input) => kernel.invokeEncoded(operation, input).pipe(withInvocation(caller)),
+    stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.provideService(CurrentInvocation, caller)),
     generations: Stream.empty,
     status: Stream.empty,
     nextAttempt: Stream.empty,
@@ -34,6 +37,7 @@ const connection = (kernel: KernelShape) =>
     protocol: Effect.succeed(2),
     backlog: Effect.succeed({ streams: 0, queued: 0 }),
   })
+}
 
 /** A Files panel as the layout provides it: its params (the thread whose workspace it shows) and its own panel id. */
 const panelIn = (instance: string, thread: string) =>
@@ -98,12 +102,12 @@ describe('the Files panel’s tree column', () => {
   it.live('is the shared width handle, and two panels keep their own width', () =>
     Effect.gen(function* () {
       window.history.replaceState(null, '', '/')
-      const { kernel } = yield* workspace({ files: { 'src/index.ts': 'export const one = 1\n' } })
+      const { kernel, root } = yield* workspace({ files: { 'src/index.ts': 'export const one = 1\n' } })
       const element = yield* Effect.acquireRelease(
         Effect.sync(() => document.body.appendChild(document.createElement('div'))),
         created => Effect.sync(() => created.remove()),
       )
-      yield* BrowserHost.mountEffect(twoFilesPanels('t1'), {}, element, { head: false }).pipe(Effect.provideService(KernelClient, connection(kernel)))
+      yield* BrowserHost.mountEffect(twoFilesPanels('t1'), {}, element, { head: false }).pipe(Effect.provideService(KernelClient, connection(kernel, root)))
       const listed = (instance: string) => element.querySelector(`[data-panel="${instance}"] [data-files-folder="src"]`) !== null
       yield* settled(element, () => listed('p8') && listed('p9'))
 

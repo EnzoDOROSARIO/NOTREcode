@@ -215,7 +215,7 @@ export interface ThreadsOptions {
    * they came through, like artifacts' `path` sources. Absent, the kernel's `local` participant.
    */
   readonly installation?: Participant
-  /** The server's own project (the runtime's): a remote caller may always start a thread there. */
+  /** The server's own project (the runtime's): a new thread that names none records it, and a remote caller may always start one there. */
   readonly serverProject?: string | undefined
   /**
    * `auto` (default) indexes threads and messages with SQLite FTS5 when the build has it and falls back to LIKE
@@ -733,13 +733,17 @@ export const makePortableThreadsPlugin = (
               // create, so a refused parent leaves no thread behind.
               const named = input.parent === undefined ? undefined : yield* readableParent(input.parent)
               if (named !== undefined) yield* ThreadLineage.refuseParentElsewhere(store, { caller: invocation, parent: named.id })
-              // Inherit only a readable parent's recorded project. The invocation may carry the server's own folder.
+              // A child takes its parent's recorded project, and stays without one when the parent has none or cannot be read.
+              // Any other thread records the server's own project, the default this operation documents: no tool guesses it later.
               const caller = invocation.scope.thread
-              const inherited =
-                input.project === undefined && input.folder !== 'none' && named === undefined && caller !== undefined && ThreadLineage.byProgram(invocation)
-                  ? yield* readableParent(caller).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(undefined)))
-                  : named
-              const requested = input.project ?? (input.folder === 'none' ? undefined : (inherited?.project ?? undefined))
+              const defaultProject = Effect.gen(function* () {
+                if (named !== undefined) return named.project ?? undefined
+                if (caller === undefined || !ThreadLineage.byProgram(invocation)) return options.serverProject
+                const own = yield* readableParent(caller).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(undefined)))
+
+                return own?.project ?? undefined
+              })
+              const requested = input.project ?? (input.folder === 'none' ? undefined : yield* defaultProject)
               const project = options.checkProject === undefined ? requested : yield* options.checkProject(requested)
               yield* checkRemoteProject(projects, project)
               const once =

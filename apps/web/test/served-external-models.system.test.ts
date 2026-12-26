@@ -2,13 +2,11 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { accountsAdd, aiAccountsPlugin } from '@notrecode/ai-accounts'
 import { type AgentInfo, agentLoopPlugin, agentRun, agentsList } from '@notrecode/agent-loop'
-import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import { runsGet } from '@notrecode/runs'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { codexRuntime } from '../../../plugins/agent-runtimes/src/index.ts'
 import { ModelId } from '@notrecode/models/contracts'
@@ -38,15 +36,6 @@ const agentLoop = builtin({
   config: NoConfig,
   plugins: () => [agentLoopPlugin()],
 })
-
-/** A fixed workspace root: the turn runs in the directory this test made, not in a checkout. */
-const fixtureWorkspace = (root: string) =>
-  definePlugin({
-    id: 'fixture-workspace',
-    version: '1.0.0',
-    operations: [workspaceRoot],
-    setup: Effect.succeed([contribute(workspaceRoot).impl({ name: 'fixture-root', strength: 'default', run: () => Effect.succeed({ root }) })]),
-  })
 
 /**
  * A stand-in for `codex app-server`: it answers `model/list` for the profile `CODEX_HOME` names, and appends one line to
@@ -104,7 +93,6 @@ const served = <A, E>(use: (installed: Served) => Effect.Effect<A, E, Kernel | F
     const missing = '/nonexistent/cli'
     const catalog = { binary: process.execPath, args: ['-e', codexAppServer(record)] }
     const plugins: ReadonlyArray<Plugin<RuntimeServices>> = [
-      fixtureWorkspace(workspace),
       codexRuntime({ binary: process.execPath, args: [fakeCli, '--fake-codex', '--fake-echo-argv'] }),
       aiAccountsPlugin({
         profilesRoot: path.join(home, 'profiles'),
@@ -112,7 +100,7 @@ const served = <A, E>(use: (installed: Served) => Effect.Effect<A, E, Kernel | F
         cli: { claude: { binary: missing }, codex: catalog, opencode: { binary: missing }, copilot: { binary: missing }, vibe: { binary: missing } },
       }),
     ]
-    const runtime = local({ project: null, pluginLoad: 'off', builtins: distribution => [...distribution, agentLoop], plugins })
+    const runtime = local({ project: workspace, pluginLoad: 'off', builtins: distribution => [...distribution, agentLoop], plugins })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, NOTRECODE_HOME: home } })))
     return yield* use({ home, record }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   })

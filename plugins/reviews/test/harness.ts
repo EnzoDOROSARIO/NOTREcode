@@ -93,7 +93,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     }),
   ]
   const runtime = local({
-    project: null,
+    project: options.workspace,
     pluginLoad: 'off',
     // The queue ships on and drags `workspace` and `tools` with it: this suite brings its own tools entry (and the
     // approval policy it can mount), so the built-in ones stay out.

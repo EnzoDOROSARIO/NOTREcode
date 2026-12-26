@@ -100,7 +100,7 @@ const runtimeOptionsOf = (binary: string | undefined) => (binary === undefined ?
 const smokeRuntime = (options: { readonly home: string; readonly workspace: string; readonly plugins: ReadonlyArray<Plugin<RuntimeServices>> }) => {
   const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(options.workspace), ShellJobs.layer))
   return local({
-    project: null,
+    project: options.workspace,
     pluginLoad: 'off',
     builtins: distribution => [
       ...distribution,

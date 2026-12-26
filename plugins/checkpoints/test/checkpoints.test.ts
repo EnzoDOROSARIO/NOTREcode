@@ -84,7 +84,7 @@ describe.concurrent('per-turn checkpoints and rewind (blob fallback)', () => {
     withScratch({ blobs: { maxTotalBytes: 8 } }, scratch =>
       Effect.gen(function* () {
         const kernel = scratch.kernel
-        const thread = yield* createThread(kernel, 'Large folder')
+        const thread = yield* createThread(kernel, 'Large folder', scratch.root)
         yield* scratch.write('before.txt', 'already more than eight bytes')
         yield* send(kernel, thread.id, 'hello')
         const run = yield* runTurn(kernel, { threadId: thread.id, path: 'work.txt', content: 'done' })
@@ -100,7 +100,7 @@ describe.concurrent('per-turn checkpoints and rewind (blob fallback)', () => {
       withScratch({ forkOperationId: 'missing.fork' }, scratch =>
         Effect.gen(function* () {
           const { kernel } = scratch
-          const thread = yield* createThread(kernel, 'checkpoints')
+          const thread = yield* createThread(kernel, 'checkpoints', scratch.root)
           yield* send(kernel, thread.id, 'first request')
           yield* scratch.write('notes.txt', 'A\n')
           const before = yield* create(kernel, thread.id, 'before the turn')
@@ -185,7 +185,7 @@ describe.concurrent('per-turn checkpoints and rewind (blob fallback)', () => {
     () =>
       withScratch({ forkOperationId: 'missing.fork' }, scratch =>
         Effect.gen(function* () {
-          const thread = yield* createThread(scratch.kernel, 'manual')
+          const thread = yield* createThread(scratch.kernel, 'manual', scratch.root)
           yield* send(scratch.kernel, thread.id, 'hello')
           const checkpoint = yield* create(scratch.kernel, thread.id, 'manual point')
           assert.strictEqual(checkpoint.messageSeq, 1)
@@ -217,7 +217,7 @@ describe.concurrent('per-turn checkpoints and rewind (blob fallback)', () => {
               const fs = yield* FileSystem.FileSystem
               const path = yield* Path.Path
               const kernel = yield* makeKernelWithBus([threadsPlugin, toolsCorePlugin(), checkpointsPlugin({ eachTurn: false })])
-              const thread = yield* createThread(kernel, 'standalone')
+              const thread = yield* createThread(kernel, 'standalone', root)
               yield* send(kernel, thread.id, 'hello')
               yield* fs.writeFileString(path.join(root, 'a.txt'), 'x\n')
               const checkpoint = yield* create(kernel, thread.id)
@@ -243,7 +243,7 @@ describe.concurrent('per-turn checkpoints and rewind (blob fallback)', () => {
         Effect.gen(function* () {
           const large = 'large.txt'
           yield* scratch.fs.writeFileString(scratch.path.join(scratch.root, large), 'x'.repeat(64))
-          const thread = yield* createThread(scratch.kernel, 'truncated')
+          const thread = yield* createThread(scratch.kernel, 'truncated', scratch.root)
           const checkpoint = yield* create(scratch.kernel, thread.id)
           assert.isTrue(checkpoint.truncated)
           assert.strictEqual(checkpoint.fileCount, 0)

@@ -9,6 +9,7 @@ import { memoryUsageStore } from '@notrecode/usage/store'
 import { usagePlugin } from '@notrecode/usage'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fsRead, shellRun } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
@@ -76,22 +77,21 @@ describe('uploads in the thread workspace', () => {
         yield* fs.makeDirectory(workspace, { recursive: true })
         const kernel = yield* uploadKernel({ workspace, database: dir.database, artifactsRoot: dir.root })
         const content = 'hello upload\n'
+        const { id: thread } = yield* kernel.invoke(threadsCreate, { title: 'uploads', project: workspace }).pipe(withInvocation(alice))
         const artifact = yield* kernel
-          .invoke(artifactsPut, { base64: Base64.encode(encoder.encode(content)), name: 'notes.txt', thread: 'thread-u' })
+          .invoke(artifactsPut, { base64: Base64.encode(encoder.encode(content)), name: 'notes.txt', thread })
           .pipe(withInvocation(alice))
-        const materialized = yield* kernel
-          .invoke(artifactsMaterialize, { artifactId: artifact.id, name: 'notes.txt' })
-          .pipe(withInvocation(agentIn('thread-u')))
+        const materialized = yield* kernel.invoke(artifactsMaterialize, { artifactId: artifact.id, name: 'notes.txt' }).pipe(withInvocation(agentIn(thread)))
         const expected = `.notrecode/uploads/${artifact.id.slice('sha256:'.length, 'sha256:'.length + 16)}-notes.txt`
         assert.strictEqual(materialized.path, expected)
         assert.strictEqual(materialized.bytes, content.length)
         assert.strictEqual(yield* fs.readFileString(path.join(workspace, expected)), content)
         assert.strictEqual(yield* fs.readFileString(path.join(workspace, '.notrecode/uploads/.gitignore')), '*\n')
 
-        const read = yield* kernel.invoke(fsRead, { path: expected }).pipe(withInvocation(agentIn('thread-u')))
+        const read = yield* kernel.invoke(fsRead, { path: expected }).pipe(withInvocation(agentIn(thread)))
         assert.strictEqual(read.content, '1: hello upload')
         const realWorkspace = yield* fs.realPath(workspace)
-        const shell = yield* kernel.invoke(shellRun, { command: `pwd -P; /bin/cat '${expected}'` }).pipe(withInvocation(agentIn('thread-u')))
+        const shell = yield* kernel.invoke(shellRun, { command: `pwd -P; /bin/cat '${expected}'` }).pipe(withInvocation(agentIn(thread)))
         assert.isTrue(shell._tag === 'Completed')
         if (shell._tag !== 'Completed') return
         assert.strictEqual(shell.exitCode, 0)
@@ -119,8 +119,9 @@ describe('uploads in the thread workspace', () => {
           artifacts: { materializeUploads: true },
           providers: [scripted(prompts)],
         })
+        const { id: thread } = yield* withPath.invoke(threadsCreate, { title: 'uploads', project: workspace }).pipe(withInvocation(alice))
         const artifact = yield* withPath
-          .invoke(artifactsPut, { base64: Base64.encode(encoder.encode(content)), name: 'notes.txt', thread: 'thread-u' })
+          .invoke(artifactsPut, { base64: Base64.encode(encoder.encode(content)), name: 'notes.txt', thread })
           .pipe(withInvocation(alice))
         yield* Stream.runCollect(
           withPath.stream(modelsInvoke, {
@@ -129,7 +130,7 @@ describe('uploads in the thread workspace', () => {
               { role: 'user', content: 'read it', attachments: [{ _tag: 'Ref', uri: artifact.uri, mediaType: artifact.mediaType, name: 'notes.txt' }] },
             ],
           }),
-        ).pipe(withInvocation(agentIn('thread-u')))
+        ).pipe(withInvocation(agentIn(thread)))
         const expected = `.notrecode/uploads/${artifact.id.slice('sha256:'.length, 'sha256:'.length + 16)}-notes.txt`
         const texts = prompts[0]?.content.flatMap(message =>
           message.role === 'user' ? message.content.flatMap(part => (part.type === 'text' ? [part.text] : [])) : [],
@@ -150,8 +151,9 @@ describe('uploads in the thread workspace', () => {
           artifactsRoot: offDir.root,
           providers: [scripted(offPrompts)],
         })
+        const { id: offThread } = yield* offKernel.invoke(threadsCreate, { title: 'uploads', project: offWorkspace }).pipe(withInvocation(alice))
         const offArtifact = yield* offKernel
-          .invoke(artifactsPut, { base64: Base64.encode(encoder.encode(content)), name: 'notes.txt', thread: 'thread-u' })
+          .invoke(artifactsPut, { base64: Base64.encode(encoder.encode(content)), name: 'notes.txt', thread: offThread })
           .pipe(withInvocation(alice))
         yield* Stream.runCollect(
           offKernel.stream(modelsInvoke, {
@@ -160,7 +162,7 @@ describe('uploads in the thread workspace', () => {
               { role: 'user', content: 'read it', attachments: [{ _tag: 'Ref', uri: offArtifact.uri, mediaType: offArtifact.mediaType, name: 'notes.txt' }] },
             ],
           }),
-        ).pipe(withInvocation(agentIn('thread-u')))
+        ).pipe(withInvocation(agentIn(offThread)))
         assert.isFalse(yield* fs.exists(path.join(offWorkspace, '.notrecode')), 'off by default, the thread tree is untouched')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,

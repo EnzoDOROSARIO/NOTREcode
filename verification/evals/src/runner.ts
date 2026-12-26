@@ -256,7 +256,7 @@ const runOne = (task: EvalTask, mode: EvalMode, attempt: number, options: EvalOp
       const entry = (id: string, plugins: ReadonlyArray<Plugin<RuntimeServices>>) =>
         builtin({ id, description: id, enabledByDefault: true, config: NoConfig, plugins: () => plugins })
       const runtime = local({
-        project: null,
+        project: workspaceRoot,
         pluginLoad: 'off',
         builtins: distribution => [
           ...distribution,

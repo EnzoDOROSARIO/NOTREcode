@@ -53,8 +53,8 @@ describe("a long command of an agent's turn", () => {
     'goes on as a background job, and its end is posted once to the thread that started it',
     () =>
       Effect.gen(function* () {
-        const { kernel, queued } = yield* detaching(50)
-        const moved = yield* kernel.invoke(shellRun, { command: untilTold }).pipe(withInvocation(agentIn('t1')))
+        const { kernel, queued, root } = yield* detaching(50)
+        const moved = yield* kernel.invoke(shellRun, { command: untilTold }).pipe(withInvocation(agentIn('t1', root)))
         if (moved._tag !== 'Backgrounded') return assert.fail(`the command was expected to be moved, and it answered ${moved._tag}`)
         assert.strictEqual(moved.status, 'running')
 
@@ -63,7 +63,7 @@ describe("a long command of an agent's turn", () => {
         assert.strictEqual(told.threadId, 't1')
         assert.include(told.text, `Background job ${moved.jobId} ended with exit code 0`)
         assert.strictEqual(told.by.kind, 'automation', 'the message is not the words of a person')
-        const read = yield* kernel.invoke(shellOutput, { jobId: moved.jobId }).pipe(withInvocation(agentIn('t1')))
+        const read = yield* kernel.invoke(shellOutput, { jobId: moved.jobId }).pipe(withInvocation(agentIn('t1', root)))
         assert.deepInclude(read, { status: 'exited', exitCode: 0, stdout: 'merged\n' })
         assert.strictEqual(yield* Queue.size(queued), 0)
       }),
@@ -74,19 +74,19 @@ describe("a long command of an agent's turn", () => {
     'is not announced to an agent that waited for its end or stopped it, and is when a person stopped it',
     () =>
       Effect.gen(function* () {
-        const { kernel, queued } = yield* detaching(50)
+        const { kernel, queued, root } = yield* detaching(50)
         const start = (command: string) =>
           kernel.invoke(shellRun, { command, background: true }).pipe(
-            withInvocation(agentIn('t1')),
+            withInvocation(agentIn('t1', root)),
             Effect.map(result => (result._tag === 'Completed' ? '' : result.jobId)),
           )
         const waited = yield* start(untilTold)
-        const waiting = yield* kernel.invoke(shellOutput, { jobId: waited, wait: true }).pipe(withInvocation(agentIn('t1')), Effect.forkChild)
+        const waiting = yield* kernel.invoke(shellOutput, { jobId: waited, wait: true }).pipe(withInvocation(agentIn('t1', root)), Effect.forkChild)
         yield* Effect.yieldNow
         yield* kernel.invoke(fsWrite, { path: 'go', content: '' })
         assert.strictEqual((yield* Fiber.join(waiting)).status, 'exited')
         const stopped = yield* start('/bin/sleep 30')
-        yield* kernel.invoke(shellKill, { jobId: stopped }).pipe(withInvocation(agentIn('t1')))
+        yield* kernel.invoke(shellKill, { jobId: stopped }).pipe(withInvocation(agentIn('t1', root)))
         const byPerson = yield* start('/bin/sleep 30')
         yield* kernel.invoke(shellKill, { jobId: byPerson }).pipe(withInvocation(alice))
 
@@ -105,15 +105,15 @@ describe("a long command of an agent's turn", () => {
     'stays in the foreground for a person, for a program that reads its result, with `onTimeout: "kill"`, and with the setting at 0',
     () =>
       Effect.gen(function* () {
-        const { kernel } = yield* detaching(50)
+        const { kernel, root } = yield* detaching(50)
         const never = yield* detaching(0)
         const command = '/bin/sleep 0.3; echo done'
         const results = yield* Effect.all(
           [
             kernel.invoke(shellRun, { command }).pipe(withInvocation(alice)),
-            kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('t1')), Effect.provideService(AwaitedResult, true)),
-            kernel.invoke(shellRun, { command, onTimeout: 'kill' }).pipe(withInvocation(agentIn('t1'))),
-            never.kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('t1'))),
+            kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('t1', root)), Effect.provideService(AwaitedResult, true)),
+            kernel.invoke(shellRun, { command, onTimeout: 'kill' }).pipe(withInvocation(agentIn('t1', root))),
+            never.kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('t1', never.root))),
           ],
           { concurrency: 'unbounded' },
         )
@@ -126,10 +126,10 @@ describe("a long command of an agent's turn", () => {
     "makes way for a person's message long before its wait ends, and goes on",
     () =>
       Effect.gen(function* () {
-        const { kernel, queued } = yield* detaching(600_000)
+        const { kernel, queued, root } = yield* detaching(600_000)
         const message = yield* Deferred.make<void>()
         const run = (input: { readonly command: string; readonly timeoutMs?: number }) =>
-          kernel.invoke(shellRun, input).pipe(withInvocation(agentIn('t1')), Effect.provideService(MessageWaiting, Deferred.await(message)))
+          kernel.invoke(shellRun, input).pipe(withInvocation(agentIn('t1', root)), Effect.provideService(MessageWaiting, Deferred.await(message)))
         yield* Deferred.succeed(message, undefined)
         const [quick, moved, limited] = yield* Effect.all(
           // One that ends at once is not worth a job, and one that named its own timeout makes way too.
@@ -157,7 +157,7 @@ describe("a long command of an agent's turn", () => {
         const { kernel, fs, path, root } = yield* detaching(60_000)
         const turn = yield* kernel
           .invoke(shellRun, { command: 'echo $$ > shell.pid.part; /bin/mv shell.pid.part shell.pid; while :; do /bin/sleep 0.05; done' })
-          .pipe(withInvocation(agentIn('t1')), Effect.forkChild)
+          .pipe(withInvocation(agentIn('t1', root)), Effect.forkChild)
         // The file is the shell's ready signal: a bounded read loop, as no operation reports the first output.
         const pid = yield* fs.readFileString(path.join(root, 'shell.pid')).pipe(Effect.retry({ schedule: Schedule.spaced('20 millis') }))
         yield* Fiber.interrupt(turn)

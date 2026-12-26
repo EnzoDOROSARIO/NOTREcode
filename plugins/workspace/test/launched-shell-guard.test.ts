@@ -55,7 +55,7 @@ const fullAccessInstallation = Effect.gen(function* () {
   ]).pipe(Effect.provide(services))
   const as: Invocation = {
     participant: { id: 'claude', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
-    scope: { thread: fullAccessThread },
+    scope: { thread: fullAccessThread, project: root },
     correlationId: 'run-full-access',
   }
 

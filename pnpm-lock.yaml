@@ -6329,9 +6329,6 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/tools-core':
-        specifier: workspace:*
-        version: link:../../tools-core
 
   plugins/health:
     dependencies:

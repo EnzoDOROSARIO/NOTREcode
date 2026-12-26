@@ -2,7 +2,7 @@
 import { Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { IslandEvents, IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -16,12 +16,15 @@ import { alice, workspace } from './harness.ts'
  * a real kernel over real folders, and reads and writes the page's address bar.
  */
 
-const pageClient = (kernel: KernelShape) =>
-  KernelClient.of({
+/** The page's connection, on a thread that works in `project`. */
+const pageClient = (kernel: KernelShape, project: string) => {
+  const caller = { ...alice, scope: { project } }
+
+  return KernelClient.of({
     participant: alice.participant,
-    invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(alice)),
-    invokeById: (operation, input) => kernel.invokeEncoded(operation, input).pipe(withInvocation(alice)),
-    stream: (operation, input) => kernel.stream(operation, input),
+    invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(caller)),
+    invokeById: (operation, input) => kernel.invokeEncoded(operation, input).pipe(withInvocation(caller)),
+    stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.provideService(CurrentInvocation, caller)),
     generations: Stream.empty,
     status: Stream.empty,
     nextAttempt: Stream.empty,
@@ -29,6 +32,7 @@ const pageClient = (kernel: KernelShape) =>
     protocol: Effect.succeed(2),
     backlog: Effect.succeed({ streams: 0, queued: 0 }),
   })
+}
 
 /** Resolves once `element` holds a node matching `selector`: the panel's Commands answer on their own fibers. */
 const appeared = (element: Element, selector: string) =>
@@ -49,7 +53,7 @@ const HostMessage = UiSchema.TaggedEnum({ Emitted: {} })
 
 /** One Files panel as the layout draws it: `asked` when a link opened it on this page, else it came back with the layout. */
 const panel = (options: {
-  readonly kernel: KernelShape
+  readonly client: KernelClient['Service']
   readonly id: string
   readonly params: Readonly<Record<string, string>>
   readonly live: ReadonlyArray<string>
@@ -82,7 +86,7 @@ const panel = (options: {
           }),
         ),
     })
-    yield* BrowserHost.mountEffect(host, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, pageClient(options.kernel)))
+    yield* BrowserHost.mountEffect(host, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, options.client))
 
     return { element, events }
   })
@@ -98,15 +102,15 @@ const twoWorkspaces = Effect.gen(function* () {
   const here = yield* workspace({ files: { [hook]: 'echo assets\n', 'src/a.ts': 'one\ntwo\nthree\n', '.gitignore': '.tmp/\n', [ideas]: '# Here\n' } })
   const there = yield* workspace({ files: { [ideas]: '# Fleet\n\nidea\n', 'src/b.ts': 'uno\ndos\ntres\n', '.gitignore': '.tmp/\n' } })
 
-  return { kernel: here.kernel, here: here.root, there: there.root }
+  return { client: pageClient(here.kernel, here.root), there: there.root }
 })
 
 describe('a link opens the file it names', () => {
   it.live('in another workspace, in an ignored folder, whatever a closed Files panel left in the address bar', () =>
     Effect.gen(function* () {
-      const { kernel, there } = yield* twoWorkspaces
+      const { client, there } = yield* twoWorkspaces
       yield* at(`?p.tools-core.p7.file=${hook}&p.tools-core.p7.line=1`)
-      const { element } = yield* panel({ kernel, id: 'p9', params: { path: `${there}/${ideas}` }, live: ['p9'], asked: true })
+      const { element } = yield* panel({ client, id: 'p9', params: { path: `${there}/${ideas}` }, live: ['p9'], asked: true })
       yield* appeared(element, `[data-files-markdown="${there}/${ideas}"]`)
       assert.isNull(element.querySelector(`[data-files-viewer="${hook}"]`))
       assert.strictEqual(carried('p9.file'), `${there}/${ideas}`, 'the address bar names the file shown')
@@ -117,18 +121,18 @@ describe('a link opens the file it names', () => {
 
   it.live('in the thread’s own ignored folder', () =>
     Effect.gen(function* () {
-      const { kernel } = yield* twoWorkspaces
+      const { client } = yield* twoWorkspaces
       yield* at('')
-      const { element } = yield* panel({ kernel, id: 'p9', params: { path: ideas }, live: ['p9'], asked: true })
+      const { element } = yield* panel({ client, id: 'p9', params: { path: ideas }, live: ['p9'], asked: true })
       yield* appeared(element, `[data-files-markdown="${ideas}"]`)
     }).pipe(Effect.scoped),
   )
 
   it.live('at its line, in another workspace', () =>
     Effect.gen(function* () {
-      const { kernel, there } = yield* twoWorkspaces
+      const { client, there } = yield* twoWorkspaces
       yield* at('')
-      const { element } = yield* panel({ kernel, id: 'p9', params: { path: `${there}/src/b.ts`, line: '2' }, live: ['p9'], asked: true })
+      const { element } = yield* panel({ client, id: 'p9', params: { path: `${there}/src/b.ts`, line: '2' }, live: ['p9'], asked: true })
       yield* appeared(element, `[data-files-viewer="${there}/src/b.ts"][data-files-selected-line="2"]`)
       assert.strictEqual(carried('p9.line'), '2')
     }).pipe(Effect.scoped),
@@ -136,19 +140,19 @@ describe('a link opens the file it names', () => {
 
   it.live('in a panel whose address named another file before the link', () =>
     Effect.gen(function* () {
-      const { kernel } = yield* twoWorkspaces
+      const { client } = yield* twoWorkspaces
       yield* at(`?p.tools-core.p9.file=${hook}&p.tools-core.p9.line=1`)
-      const { element } = yield* panel({ kernel, id: 'p9', params: { path: 'src/a.ts', line: '3' }, live: ['p9'], asked: true })
+      const { element } = yield* panel({ client, id: 'p9', params: { path: 'src/a.ts', line: '3' }, live: ['p9'], asked: true })
       yield* appeared(element, '[data-files-viewer="src/a.ts"][data-files-selected-line="3"]')
     }).pipe(Effect.scoped),
   )
 
   it.live('and a missing file says which one, why and what to do, never another file', () =>
     Effect.gen(function* () {
-      const { kernel, there } = yield* twoWorkspaces
+      const { client, there } = yield* twoWorkspaces
       yield* at(`?p.tools-core.p7.file=${hook}`)
       const gone = `${there}/.tmp/speed/gone.md`
-      const { element } = yield* panel({ kernel, id: 'p9', params: { path: gone }, live: ['p9'], asked: true })
+      const { element } = yield* panel({ client, id: 'p9', params: { path: gone }, live: ['p9'], asked: true })
       const said = yield* appeared(element, `[data-files-open-error="${gone}"]`)
       assert.include(said.textContent, gone)
       assert.match(said.textContent, /Nothing exists/u)
@@ -163,10 +167,10 @@ describe('a link opens the file it names', () => {
 
   it.live('in two panels side by side, each on its own', () =>
     Effect.gen(function* () {
-      const { kernel, there } = yield* twoWorkspaces
+      const { client, there } = yield* twoWorkspaces
       yield* at('')
-      const first = yield* panel({ kernel, id: 'p3', params: { path: `${there}/${ideas}` }, live: ['p3', 'p5'], asked: true })
-      const second = yield* panel({ kernel, id: 'p5', params: { path: 'src/a.ts' }, live: ['p3', 'p5'], asked: true })
+      const first = yield* panel({ client, id: 'p3', params: { path: `${there}/${ideas}` }, live: ['p3', 'p5'], asked: true })
+      const second = yield* panel({ client, id: 'p5', params: { path: 'src/a.ts' }, live: ['p3', 'p5'], asked: true })
       yield* appeared(first.element, `[data-files-markdown="${there}/${ideas}"]`)
       yield* appeared(second.element, '[data-files-viewer="src/a.ts"]')
       assert.strictEqual(carried('p3.file'), `${there}/${ideas}`)
@@ -176,9 +180,9 @@ describe('a link opens the file it names', () => {
 
   it.live('and a reload keeps the file the panel had moved to, telling the layout', () =>
     Effect.gen(function* () {
-      const { kernel } = yield* twoWorkspaces
+      const { client } = yield* twoWorkspaces
       yield* at('?p.tools-core.p9.file=src/a.ts&p.tools-core.p9.line=2')
-      const { element, events } = yield* panel({ kernel, id: 'p9', params: { path: hook }, live: ['p9'], asked: false })
+      const { element, events } = yield* panel({ client, id: 'p9', params: { path: hook }, live: ['p9'], asked: false })
       yield* appeared(element, '[data-files-viewer="src/a.ts"][data-files-selected-line="2"]')
       assert.deepInclude(events, IslandEvents.PanelMoved({ params: { path: 'src/a.ts', line: '', revision: '', goto: '' } }))
     }).pipe(Effect.scoped),

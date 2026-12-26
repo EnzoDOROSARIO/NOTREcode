@@ -328,7 +328,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
           setup: Effect.provideService(plugin.setup, PlainChatRoot, plainChatRoot),
         })
   const runtime = local({
-    project: null,
+    // The real tools work in the folder a thread recorded, as on a server with a project.
+    project: options.tools === true ? options.workspace : null,
     pluginLoad: 'off',
     ...(options.lifetime?.recoverRuns === undefined ? {} : { recoverRuns: options.lifetime.recoverRuns }),
     // A turn here runs on a fixture workspace root and an approval policy the case may mount, so the tooling the default

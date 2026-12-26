@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
@@ -8,6 +9,8 @@ import { hostEditors, hostWhere } from '../src/contracts.ts'
 import { whereCard } from '../src/ui-metadata.ts'
 import { makeHostOpenPlugin } from '@notrecode/host-open'
 import { folderName } from '../src/folder-name.ts'
+
+const inProject = (project: string) => withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project }, correlationId: 'test' })
 
 /**
  * `host.where`: the context column's Where card (owner round 39, t3code's machine row and Open in editor). It names the
@@ -33,7 +36,7 @@ describe('host.where', () => {
           ),
         ),
       )
-      const where = yield* kernel.invoke(hostWhere, { thread: 't1' })
+      const where = yield* kernel.invoke(hostWhere, { thread: 't1' }).pipe(inProject(root))
       assert.strictEqual(where.folder, root)
       assert.strictEqual(where.name, path.basename(root))
       assert.strictEqual(where.editor, 'Zed')
@@ -73,7 +76,7 @@ describe('host.where', () => {
           ),
         ),
       )
-      const where = yield* kernel.invoke(hostWhere, { thread: 't1' })
+      const where = yield* kernel.invoke(hostWhere, { thread: 't1' }).pipe(inProject(root))
       assert.strictEqual(where.name, 'postplan own workspace')
       const card = ContextCards.view({ now: 0, card: whereCard, answer: where, threadId: 't1' })
       assert.deepStrictEqual(

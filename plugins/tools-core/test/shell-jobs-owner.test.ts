@@ -15,8 +15,8 @@ describe('a background job and the thread that started it', () => {
     'an agent in another thread reads and kills nothing, and the refusal is the one an unknown id gives',
     () =>
       Effect.gen(function* () {
-        const { kernel } = yield* workspace()
-        const started = yield* kernel.invoke(shellRun, { command: '/bin/sleep 30', background: true }).pipe(withInvocation(agentIn('t1')))
+        const { kernel, root } = yield* workspace()
+        const started = yield* kernel.invoke(shellRun, { command: '/bin/sleep 30', background: true }).pipe(withInvocation(agentIn('t1', root)))
         if (started._tag !== 'Started') return assert.fail('a background job answers with its id')
 
         // The answer an id that never existed gives, to compare against: a job's existence never crosses threads.

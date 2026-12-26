@@ -52,14 +52,18 @@ describe('notre checks: adopted from dshfiles', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        let thread = 't1'
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
             directory: 'plugins/project-checks/artifacts',
             name,
-            command: `notre ${args.map(arg => (/[\s[{"]/.test(arg) ? `'${arg}'` : arg)).join(' ')}`.replaceAll(dirs.root, '<tmp>'),
+            command: `notre ${args.map(arg => (/[\s[{"]/.test(arg) ? `'${arg}'` : arg)).join(' ')}`.replaceAll(dirs.root, '<tmp>').replaceAll(thread, 't1'),
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
-            replace: [[dirs.root, '<tmp>']],
+            replace: [
+              [dirs.root, '<tmp>'],
+              [thread, 't1'],
+            ],
           })
         const step = (name: string, ...args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
@@ -88,18 +92,22 @@ describe('notre checks: adopted from dshfiles', () => {
         )
         const listed = yield* step('checks-list', 'checks', 'list')
         assert.include(listed.output, 'typecheck')
-        const ran = yield* step('checks-run', 'checks', 'run', '--thread', 't1')
+        // The thread records this project: its checks run there, wherever the command is typed.
+        const opened = yield* notre('threads', 'new', 'checks', '--json')
+        assert.isTrue(opened.success, opened.output)
+        thread = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))(opened.stdout).id
+        const ran = yield* step('checks-run', 'checks', 'run', '--thread', thread)
         assert.include(ran.output, 'failed · 1/2 passed · Unit tests failed (exit 1)')
         assert.include(ran.output, 'tests 5/8 passed')
-        const done = yield* step('checks-done', 'checks', 'done', '--thread', 't1')
+        const done = yield* step('checks-done', 'checks', 'done', '--thread', thread)
         assert.include(done.output, 'not done')
-        yield* step('checks-runs', 'checks', 'runs', '--thread', 't1')
-        const runs = yield* notre('checks', 'runs', '--thread', 't1', '--json')
+        yield* step('checks-runs', 'checks', 'runs', '--thread', thread)
+        const runs = yield* notre('checks', 'runs', '--thread', thread, '--json')
         assert.isTrue(runs.success, runs.output)
         const [firstRun] = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.String })))(JSON.parse(runs.output))
         const id = firstRun?.id ?? ''
         assert.isNotEmpty(id, 'checks runs --json lists the receipt')
-        const got = yield* step('checks-get', 'checks', 'get', id, '--thread', 't1')
+        const got = yield* step('checks-get', 'checks', 'get', id, '--thread', thread)
         assert.include(got.output, '- ')
         assert.include(got.output, '+ ')
         assert.include(got.output, '❯ 9|')

@@ -1,7 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { claudeCodeRuntime, codexRuntime } from '@notrecode/agent-runtimes'
-import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
@@ -11,7 +10,6 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsWatch } from '@notrecode/runs'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, type Message, threadsCreate } from '@notrecode/threads/contracts'
-import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import { threadSettings } from '../../agent-runtimes/test/thread-settings.ts'
 import { handoffPlugin, type HandoffOptions } from '../src/index.ts'
@@ -36,14 +34,6 @@ const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Prov
     version: plugin.version,
     operations: plugin.operations ?? [],
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
-  })
-
-const fixtureWorkspace = (root: string) =>
-  definePlugin({
-    id: 'fixture-workspace',
-    version: '1.0.0',
-    operations: [workspaceRoot],
-    setup: Effect.succeed([contribute(workspaceRoot).impl({ name: 'fixture-root', strength: 'default', run: () => Effect.succeed({ root }) })]),
   })
 
 export interface SessionInput {
@@ -97,13 +87,9 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
   const external: ReadonlyArray<Plugin<RuntimeServices>> =
     input.external === undefined
       ? []
-      : [
-          fixtureWorkspace(input.external.workspace),
-          withServices(claudeCodeRuntime(fake([])), NodeServices.layer),
-          withServices(codexRuntime(fake(['--fake-codex'])), NodeServices.layer),
-        ]
+      : [withServices(claudeCodeRuntime(fake([])), NodeServices.layer), withServices(codexRuntime(fake(['--fake-codex'])), NodeServices.layer)]
   const runtime = local({
-    project: null,
+    project: input.external?.workspace ?? null,
     pluginLoad: 'off',
     builtins: distribution => [...distribution.filter(entry => entry.id !== 'handoff' && input.without?.includes(entry.id) !== true), ...extra],
     plugins: [threadSettings(), ...external, handoffPlugin(input.handoff), ...(input.plugins ?? [])],

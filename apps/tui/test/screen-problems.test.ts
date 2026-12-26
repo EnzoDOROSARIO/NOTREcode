@@ -92,7 +92,7 @@ describe('the problems screen', () => {
 
         const connection = yield* bootedConnection({
           home,
-          project: null,
+          project: root,
           capabilities: ['models', 'agent-loop'],
           onlyBuiltins: builtins,
           plugins: [toolsIn(root), codeIntel],
@@ -182,7 +182,7 @@ describe('the problems screen', () => {
         // Its one write comes back clean, so the screen has a file and nothing to report in it.
         const connection = yield* bootedConnection({
           home,
-          project: null,
+          project: root,
           capabilities: ['models', 'agent-loop'],
           onlyBuiltins: builtins,
           plugins: [toolsIn(root), codeIntel],

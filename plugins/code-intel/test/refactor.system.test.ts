@@ -250,7 +250,7 @@ describe('rename and code actions through the fake language server', () => {
           codeIntel: fakeServers(),
           approvals: {},
         })
-        const agent = agentIn('t-rename')
+        const agent = agentIn('t-rename', workspace.root)
         // Under ask the preview re-runs the plan the same way; the mutation parks as one approval on code.rename.
         const preview = yield* workspace.kernel.invoke(codeRenamePreview, { path: 'src/a.ts', line: 1, col: 12, newName: 'hello' })
         const input = { path: 'src/a.ts', line: 1, col: 12, newName: 'hello', editHash: preview.preview.editHash ?? '' }
@@ -276,7 +276,7 @@ describe('rename and code actions through the fake language server', () => {
           approvals: {},
           issuers: [],
         })
-        const agent = agentIn('t-untrusted')
+        const agent = agentIn('t-untrusted', workspace.root)
         const preview = yield* workspace.kernel.invoke(codeRenamePreview, { path: 'src/a.ts', line: 1, col: 12, newName: 'hello' })
         const input = { path: 'src/a.ts', line: 1, col: 12, newName: 'hello', editHash: preview.preview.editHash ?? '' }
         const asked = yield* Effect.flip(workspace.kernel.invoke(codeRename, input).pipe(withInvocation(agent)))
@@ -298,7 +298,7 @@ describe('rename and code actions through the fake language server', () => {
           codeIntel: fakeServers(),
           approvals: {},
         })
-        const agent = agentIn('t-exact')
+        const agent = agentIn('t-exact', workspace.root)
         const preview = yield* workspace.kernel.invoke(codeRenamePreview, { path: 'src/a.ts', line: 1, col: 12, newName: 'hello' })
         const renameInput = { path: 'src/a.ts', line: 1, col: 12, newName: 'hello', editHash: preview.preview.editHash ?? '' }
         const granted = workspace.issuer.issue({ operationId: 'code.rename', input: renameInput, by: 'alice' })

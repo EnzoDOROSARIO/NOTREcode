@@ -11,13 +11,11 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { claudeCodeRuntime } from '@notrecode/agent-runtimes'
-import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { Config, ConfigProvider, Console, Effect, FileSystem, Layer, Schema } from 'effect'
 import { threadsHandoff } from '../src/index.ts'
@@ -31,15 +29,6 @@ const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Prov
     version: plugin.version,
     operations: plugin.operations ?? [],
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
-  })
-
-/** The plain directory Claude Code runs in: this smoke reads no project, so tools-core's own tools are not loaded. */
-const fixtureWorkspace = (root: string) =>
-  definePlugin({
-    id: 'smoke-workspace',
-    version: '1.0.0',
-    operations: [workspaceRoot],
-    setup: Effect.succeed([contribute(workspaceRoot).impl({ name: 'smoke-root', strength: 'default', run: () => Effect.succeed({ root }) })]),
   })
 
 /** The token the brief must carry: random, so nothing this smoke wrote can contain it by accident. */
@@ -57,9 +46,9 @@ const program = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-smoke-handoff-' })
   const workspace = yield* Config.String('NOTRECODE_SMOKE_WORKSPACE').pipe(Config.withDefault(root))
   yield* fs.makeDirectory(workspace, { recursive: true })
-  const plugins: ReadonlyArray<Plugin<RuntimeServices>> = [fixtureWorkspace(workspace), withServices(claudeCodeRuntime(), NodeServices.layer)]
+  const plugins: ReadonlyArray<Plugin<RuntimeServices>> = [withServices(claudeCodeRuntime(), NodeServices.layer)]
   const runtime = local({
-    project: null,
+    project: workspace,
     pluginLoad: 'off',
     builtins: distribution => [
       ...distribution.filter(entry => entry.id !== 'agent-loop'),

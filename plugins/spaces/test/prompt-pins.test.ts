@@ -42,8 +42,7 @@ const scratch = Effect.gen(function* () {
 /**
  * One local runtime on `home` with the built-ins (drafts among them) plus models (scripted), tools-core, instructions,
  * the agent loop and spaces. Deliberately no `workspace` and no workspace created for any thread: this is the
- * harness for the claim that a thread with no workspace still gets its pinned pages, through the installation-root
- * workspace root.
+ * harness for the claim that a thread with no workspace still gets its pinned pages, through its project folder.
  */
 const session = <A, E>(options: { readonly home: string; readonly workspace: string }, use: Effect.Effect<A, E, Kernel | Runtime>) => {
   const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(options.workspace), ShellJobs.layer))
@@ -74,7 +73,7 @@ const session = <A, E>(options: { readonly home: string; readonly workspace: str
   ]
   const booted = onlyBuiltins(['threads', 'runs', 'drafts', 'artifacts'])
   const runtime = local({
-    project: null,
+    project: options.workspace,
     pluginLoad: 'off',
     builtins: distribution => [...booted.entries(distribution), ...extra],
     plugins: [makeSpacesPlugin()],
@@ -86,8 +85,8 @@ const session = <A, E>(options: { readonly home: string; readonly workspace: str
 /**
  * VISION §5.24: a thread with no workspace is not a thread without pins. `instructionsFor` asks the workspace root and
  * resolves the instructions in the thread's scope, so a plugin that extends `instructions.resolve` (`pinned-pages`) is
- * answered even when nothing provisioned a JJ workspace for the thread and the profile has no project at all: the
- * tools-core default `installation-root` impl answers with the directory the tools run in.
+ * answered even when nothing provisioned a JJ workspace for the thread: the tools-core default `installation-root` impl
+ * answers with the project the thread recorded.
  */
 describe('spaces: pins for a thread with no workspace', () => {
   it.live('reaches the prompt of a thread with no workspace, and only that thread', () =>

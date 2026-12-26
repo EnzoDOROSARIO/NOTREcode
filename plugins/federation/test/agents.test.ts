@@ -1,9 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsApprove, runsGet, runsList } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { builtin } from '@notrecode/runtime'
-import { Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { Cause, Effect, Exit, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { budgetsPlugin } from '../../budgets/src/plugin.ts'
 import { agentsRemoteDescribe, agentsRemoteEvents, agentsRemoteRun, agentsShare, peersDiscover, sharesAudit } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
@@ -200,5 +201,22 @@ describe('federation: sharing an agent with another installation', () => {
         assert.strictEqual(ownerRun.threadId, resource, 'the durable turn on B names A’s thread')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     15_000,
+  )
+
+  it.live("an installation's folder serves a thread hosted elsewhere; a thread it hosts without a folder is refused, by its id or its address", () =>
+    Effect.gen(function* () {
+      const b = yield* startAgentInstallation({ name: 'b', turns: [] })
+      const a = yield* startCaller
+      const rootOf = (thread: string) =>
+        b.kernel.invoke(workspaceRoot, {}).pipe(
+          withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { thread, project: '/named/by/the/caller' }, correlationId: 'root' }),
+          Effect.exit,
+          Effect.map(exit => (Exit.isSuccess(exit) ? exit.value.root : String(Cause.squash(exit.cause)))),
+        )
+
+      assert.strictEqual(yield* rootOf(ResourceIds.of({ owner: a.did, thread: 'elsewhere' })), b.workspace, 'never the folder the caller named')
+      assert.include(yield* rootOf('unrecorded'), 'WorkspaceRootMissing')
+      assert.include(yield* rootOf(ResourceIds.of({ owner: b.did, thread: 'unrecorded' })), 'WorkspaceRootMissing')
+    }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
   )
 })

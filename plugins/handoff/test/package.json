@@ -14,7 +14,6 @@
     "@notrecode/handoff": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime": "workspace:*",
-    "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/tools-core": "workspace:*"
+    "@notrecode/runtime-contracts": "workspace:*"
   }
 }

@@ -2,14 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsFork, type Message } from '@notrecode/threads/contracts'
-import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { agentExternalAccount, agentExternalAccountFailed } from '@notrecode/agent-runtime-contracts/accounts'
 import { commandcodeAgentId, commandcodeRuntime } from '../src/index.ts'
@@ -32,22 +30,6 @@ const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Prov
     version: plugin.version,
     operations: plugin.operations ?? [],
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
-  })
-
-/** Like a per-thread workspace plugin: the thread's directory only when the call carries the thread in its scope. */
-const fixtureWorkspace = (options: { readonly root: string; readonly withoutThread: string }) =>
-  definePlugin({
-    id: 'fixture-workspace',
-    version: '1.0.0',
-    operations: [workspaceRoot],
-    setup: Effect.succeed([
-      contribute(workspaceRoot).impl({
-        name: 'fixture-root',
-        strength: 'default',
-        run: () =>
-          Effect.map(Effect.service(CurrentInvocation), invocation => ({ root: invocation.scope.thread === undefined ? options.withoutThread : options.root })),
-      }),
-    ]),
   })
 
 /**
@@ -155,15 +137,10 @@ interface BootOptions {
  */
 const boot = <A, E>(options: BootOptions, use: Effect.Effect<A, E, Kernel | Runtime | NodeServices.NodeServices>) => {
   const runtime = local({
-    project: null,
+    project: options.dirs.workspace,
     pluginLoad: 'off',
     builtins: distribution => [...distribution, agentLoop],
-    plugins: [
-      fixtureWorkspace({ root: options.dirs.workspace, withoutThread: options.dirs.home }),
-      options.runtime,
-      ...(options.accounts === undefined ? [] : [accountsFixture(options.accounts)]),
-      ...(options.plugins ?? []),
-    ],
+    plugins: [options.runtime, ...(options.accounts === undefined ? [] : [accountsFixture(options.accounts)]), ...(options.plugins ?? [])],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.dirs.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))

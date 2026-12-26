@@ -257,14 +257,14 @@
     {
       "id": "working-folder",
       "title": "File tools work in the thread’s folder",
-      "summary": "A thread started in a folder runs its file tools in that folder; a label or no project keeps them in the installation root.",
+      "summary": "A thread started in a folder runs its file tools in that folder; a thread with a label or no project cannot read the installation root, and its error names the command that sets a folder.",
       "surfaces": [],
       "operations": [],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/fs.test.ts",
-          "test": "a thread started in a folder works in that folder; a label or no project keeps the installation root"
+          "test": "a thread started in a folder works in that folder; a label or no project cannot read the installation root"
         }
       ]
     },

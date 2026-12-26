@@ -1,6 +1,6 @@
 import { Verdict, contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { type InvokeError, OperationDenied, WireError } from '@notrecode/kernel/errors'
-import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -29,7 +29,7 @@ import {
   threadsWatch,
 } from '@notrecode/threads/contracts'
 import { migrate } from '@notrecode/storage'
-import { Array, Cause, Clock, Deferred, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
+import { Array, Cause, Clock, Deferred, Effect, FileSystem, Option, Path, Predicate, PubSub, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
 import { SqlClient } from 'effect/sql'
@@ -799,6 +799,35 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 })),
               )
             }),
+        }),
+
+        // A shared agent works for a thread another installation records: that record's folder is a path on its machine, so
+        // the tools here use this installation's own folder, which its owner shared the agent from. The caller never picks
+        // it: the thread and any project in the scope are dropped. A workspace recorded here for the thread still wins, a
+        // thread this installation hosts is refused like any other without a folder, and so is a peer's own direct call.
+        contributeEach({
+          select: operation => operation.id === 'workspace.root',
+          build: () => ({
+            phase: 'around',
+            name: 'remote-thread-root',
+            band: 'innermost',
+            wrap: next => input => {
+              const run = next(input)
+              if (!Effect.isEffect(run)) return run
+              return run.pipe(
+                Effect.catchDefect(defect =>
+                  Effect.gen(function* () {
+                    const invocation = yield* CurrentInvocation
+                    const { thread } = invocation.scope
+                    if (thread === undefined || !Predicate.isTagged(defect, 'WorkspaceRootMissing')) return yield* Effect.die(defect)
+                    if ((yield* routeOf(thread).pipe(Effect.orDie)) !== 'remote') return yield* Effect.die(defect)
+                    const own = next(input)
+                    return yield* Effect.isEffect(own) ? own.pipe(withInvocation({ ...invocation, scope: {} })) : Effect.die(defect)
+                  }),
+                ),
+              )
+            },
+          }),
         }),
 
         // Secret sharing's machine picker, selected by id so federation never depends on it: every installation that

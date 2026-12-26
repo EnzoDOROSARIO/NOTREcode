@@ -139,8 +139,9 @@ describe('threads.facts', () => {
           const [childFacts, quickFacts] = (yield* kernel.invoke(threadsFacts, { threads: [child.id, quick.id] })).facts
           assert.deepInclude(childFacts, { parent: quick.id, empty: true, host: '' })
           assert.deepInclude(quickFacts, { parent: null, empty: false })
-          // `''` is the threads with no project: all three here.
-          assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '' }), { all: 3 })
+          // Every thread recorded the server's project; `''` is the threads with none.
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: dirs.workspace }), { all: 3 })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '' }), { all: 0 })
           yield* Deferred.succeed(gates.release, undefined)
           yield* settled(held.run.runId)
         }),

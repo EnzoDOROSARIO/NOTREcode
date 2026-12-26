@@ -26,7 +26,7 @@ describe('checkpoint retention', () => {
             const path = yield* Path.Path
             const sql = yield* SqlClient.SqlClient
             const kernel = yield* makeKernelWithBus([threadsPlugin, toolsCorePlugin(), checkpointsPlugin({ eachTurn: false, retention: { maxPerThread: 2 } })])
-            const thread = yield* createThread(kernel, 'kept')
+            const thread = yield* createThread(kernel, 'kept', root)
             yield* send(kernel, thread.id, 'hello')
             const created = yield* Effect.forEach(['v1', 'v2', 'v3', 'v4'], content =>
               Effect.andThen(

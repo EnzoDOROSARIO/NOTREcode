@@ -197,7 +197,7 @@ describe('the pull requests screen', () => {
         const home = yield* scratchHome(config)
         const connection = yield* bootedConnection({
           home,
-          project: null,
+          project: root,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['noted'] }],
           // The token is a reference the server resolves; this installation reads it from the environment.
@@ -286,7 +286,7 @@ describe('the pull requests screen', () => {
         // No `pullRequests`: publishing is off, exactly as a fresh installation has it.
         const connection = yield* bootedConnection({
           home,
-          project: null,
+          project: root,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['noted'] }],
           plugins: [toolsOn(root), workspacePlugin({ environment: jjIdentity })],

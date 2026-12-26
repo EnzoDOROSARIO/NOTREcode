@@ -123,7 +123,7 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
   ]
   const builtins = [...builtinPlugins, ...extra].filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation')
   const runtime = local({
-    project: null,
+    project: options.workspace,
     pluginLoad: 'off',
     builtins: () => builtins,
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin({}), ...options.fixtures],
