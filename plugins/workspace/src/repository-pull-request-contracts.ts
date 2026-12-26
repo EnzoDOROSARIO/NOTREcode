@@ -77,6 +77,7 @@ export type PullRequestSearchHit = typeof PullRequestSearchHit.Type
 export const vcsPullRequestList = defineOperation({
   id: 'vcs.pullRequest.list',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Pull requests of one repository, newest update first, read from its GitHub or GitLab forge with the configured token: state, draft flag, author, head and base branches, head and merge commits, added and deleted lines, review decision, and a checks rollup with the failing check names. Values the forge does not report (GitLab lines, checks) read null or unknown, never zero. `maxAge` serves an in-memory answer keyed by repository and state while it is that fresh. Read-only: it changes nothing in the repository or on the forge.',
   input: Schema.Struct({
@@ -103,6 +104,7 @@ export const vcsPullRequestList = defineOperation({
 export const vcsPullRequestGet = defineOperation({
   id: 'vcs.pullRequest.get',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'One pull request of a repository in full: its row as `vcs.pullRequest.list` reports it, its description, up to 100 changed files with added and deleted lines when the forge reports them (null for GitLab), and every check with its state, start and completion times and link. `filesCapped` says more files exist past the 100 listed. Read-only.',
   input: Schema.Struct({
@@ -122,6 +124,7 @@ export const vcsPullRequestGet = defineOperation({
 export const vcsPullRequestSearch = defineOperation({
   id: 'vcs.pullRequest.search',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Search pull requests by text across repositories (the given `roots`, else every known project): GitHub issue search restricted to this repository\u2019s pull requests, GitLab merge request search. Returns up to `limit` matches and, for each repository that could not be read, an `unread` entry with its reason and the one next step, never a silent gap. Read-only.',
   input: Schema.Struct({
@@ -162,6 +165,7 @@ export const vcsPullRequestSearch = defineOperation({
 export const vcsLastFetch = defineOperation({
   id: 'vcs.lastFetch',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'When a repository last fetched from its remote: on jj the newest `op log` operation whose description starts `fetch from git remote`, its end time; on git the modification time of `FETCH_HEAD`. Nothing found says `at: null` and `source: none` (never fetched), never a guessed time. Read-only.',
   input: Schema.Struct({ root: AbsolutePath }),

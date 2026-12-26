@@ -615,3 +615,26 @@ describe('repository pull requests', () => {
     30_000,
   )
 })
+
+describe('repository pull request exposures', () => {
+  const operations = workspacePlugin().operations ?? []
+  const expand = (expose: ReadonlyArray<string>) => exposureOf({ expose, operations })
+  const family = ['vcs.pullRequest.list', 'vcs.pullRequest.get', 'vcs.pullRequest.search'] as const
+
+  it('serves the three pull request reads only to @admin, never to a @default token', () => {
+    for (const operation of family) {
+      assert.notInclude(expand(['@default']), operation, `${operation} reveals forge data, so a @default token is refused`)
+      assert.notInclude(expand(['@ui']), operation, `${operation} is not served to @ui alone`)
+      assert.notInclude(expand(['@guest']), operation, `${operation} is outside the @guest ceiling`)
+      assert.include(expand(['@admin']), operation, `@admin serves ${operation}`)
+    }
+  })
+
+  it('serves vcs.lastFetch to @ui like vcs.log, and never to @default or @admin alone', () => {
+    assert.include(expand(['@ui']), 'vcs.lastFetch')
+    assert.include(expand(['@ui']), 'vcs.log')
+    assert.notInclude(expand(['@default']), 'vcs.lastFetch')
+    assert.notInclude(expand(['@admin']), 'vcs.lastFetch')
+    assert.notInclude(expand(['@guest']), 'vcs.lastFetch')
+  })
+})

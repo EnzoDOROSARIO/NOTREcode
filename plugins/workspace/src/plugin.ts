@@ -55,7 +55,7 @@ import {
 const LandingCompletion = Schema.Struct({ id: Schema.String, status: Schema.String })
 const decodeLandingCompletion = Schema.decodeUnknownOption(LandingCompletion)
 
-import { repositoryPullRequestContributions } from './repository-pull-requests.ts'
+import { repositoryPullRequestContributions, repositoryPullRequestExposures } from './repository-pull-requests.ts'
 import { vcsHistoryContributions } from './vcs-history.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
 
@@ -255,6 +255,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         // The harness catalog's workspace, vcs and project rows, next to the plugin that owns them (composition wave 6c):
         // `defaults: true` keeps their `harnessDefault` mark, so `mcp.defaultExposures: false` still drops them.
         whenLoaded(exposeTools({ name: 'workspace-catalog', defaults: true, entries: catalogRows })),
+        whenLoaded(exposeTools({ name: 'workspace-repository-pull-requests', defaults: true, entries: repositoryPullRequestExposures })),
         ...workspaceContributions({
           store,
           recipes: makeRecipeStore(sql),

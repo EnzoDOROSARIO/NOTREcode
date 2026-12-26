@@ -1,5 +1,6 @@
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { projectsList } from '@notrecode/threads/projects'
 import { Clock, Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http'
@@ -534,3 +535,11 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
     }),
   ]
 }
+
+/** The four repository reads as tools: CLI, MCP, palette and agent tools from one declaration each. */
+export const repositoryPullRequestExposures: ReadonlyArray<Exposure> = [
+  { _tag: 'Tool', operation: vcsPullRequestList.id, cli: { capabilities: ['tools', 'workspace'] } },
+  { _tag: 'Tool', operation: vcsPullRequestGet.id, cli: { capabilities: ['tools', 'workspace'] } },
+  { _tag: 'Tool', operation: vcsPullRequestSearch.id, cli: { capabilities: ['tools', 'workspace'] } },
+  { _tag: 'Tool', operation: vcsLastFetch.id, cli: { capabilities: ['tools', 'workspace'] } },
+]
