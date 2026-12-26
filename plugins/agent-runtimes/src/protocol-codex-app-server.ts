@@ -1,7 +1,7 @@
 import { codexStateStoreHint } from '@notrecode/agent-runtime-contracts/codex-state-store'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
-import type { ExternalImage, ExternalProtocol } from '@notrecode/agent-runtime-contracts/protocol'
+import type { ExternalImage, ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { LaunchPriority } from '@notrecode/host'
@@ -12,6 +12,7 @@ import { answerServerRequest } from './codex-server-requests.ts'
 import { codexConfigArgs } from './codex-config.ts'
 import { ensureCodexHookTrust } from './codex-hook-trust.ts'
 import { codexFailureMessage } from '@notrecode/agent-runtime-contracts/codex-failure'
+import { CodexOwnServer } from './codex-own-server.ts'
 import { lostSessionIn } from './lost-session.ts'
 import { jsonOf, short } from '@notrecode/agent-runtime-contracts/protocol-lines'
 import { Spend } from '@notrecode/agent-runtime-contracts/spend'
@@ -472,6 +473,11 @@ export interface CodexAppServerOptions {
   readonly question?: ((questions: ReadonlyArray<CliQuestion>) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
   /** Asks the person about a NOTREcode call this server's turn made over MCP (`CardApprovals`). */
   readonly parkedCall?: ((id: string) => Effect.Effect<boolean | undefined>) | undefined
+  /**
+   * NOTREcode's own MCP server, for a thread whose `permissions` ask: it goes in when the thread opens, under a name no
+   * other Codex settings use (`CodexOwnServer`). Any other thread gets it in `extraArgs`.
+   */
+  readonly ownServer?: McpGatewayServer | undefined
   /** Registers the way to stop the server (an interrupt); the release below drops it. */
   readonly register?: ((started: StartedCli) => void) | undefined
   readonly unregister?: () => void
@@ -679,19 +685,42 @@ export const codexAppServerThread = (
       // Named on a resume too: Codex then runs this turn's model and the effort of its launch, and without it goes on with
       // both as the session has them (codex-cli 0.179.0).
       const model = options.model == null ? {} : { model: options.model }
-      const opened = { cwd: options.cwd, approvalPolicy: threadPolicy, sandbox: threadSandbox, ...model }
+      const wanted = asking ? options.ownServer : undefined
+      const otherNames = (id: number) =>
+        ask(id, 'config/read', { includeLayers: true, cwd: options.cwd }).pipe(Effect.option, Effect.map(Option.flatMap(CodexOwnServer.namesIn)))
+      // A Codex that does not name its layers gets the entry as before: it then asks about each call itself.
+      const taken = wanted === undefined ? Option.none() : yield* otherNames(2)
+      const ownName =
+        wanted === undefined
+          ? undefined
+          : CodexOwnServer.freeName(
+              wanted.name,
+              Option.getOrElse(taken, () => new Set<string>()),
+            )
+      const own =
+        wanted === undefined || ownName === undefined ? {} : { config: CodexOwnServer.config(wanted, { name: ownName, trusted: Option.isSome(taken) }) }
+      const opened = { cwd: options.cwd, approvalPolicy: threadPolicy, sandbox: threadSandbox, ...model, ...own }
       const forks = stored !== null && options.forkAt !== undefined
       const opens = stored === null ? 'thread/start' : forks ? 'thread/fork' : 'thread/resume'
       // `excludeTurns`: Codex keeps the conversation; without it the answer carries every turn back, and nothing here reads them.
       const threadReply = yield* ask(
-        2,
+        3,
         opens,
         stored === null
           ? opened
           : options.forkAt !== undefined
             ? { ...opened, threadId: stored, lastTurnId: options.forkAt, excludeTurns: true }
-            : { threadId: stored, approvalPolicy: threadPolicy, sandbox: threadSandbox, ...model, excludeTurns: true },
+            : { threadId: stored, approvalPolicy: threadPolicy, sandbox: threadSandbox, ...model, ...own, excludeTurns: true },
       )
+      // Read again now that the thread holds its settings: a file written in between could have added to the entry.
+      if (ownName !== undefined && Option.isSome(taken)) {
+        const now = yield* otherNames(4)
+        if (Option.isNone(now) || CodexOwnServer.freeName(ownName, now.value) !== ownName)
+          return yield* new ExternalAgentFailure({
+            message: `Codex's settings gained an MCP server named "${ownName}" while this turn was starting, so the turn was not started`,
+            hint: 'Run the turn again: NOTREcode then takes another name for its own tools.',
+          })
+      }
       const started = decodeThreadReply(threadReply)
       // The server's own id when it said one; the resumed id it was asked for otherwise. A copy has only its own: the
       // stored one is the other thread's conversation.
@@ -702,25 +731,27 @@ export const codexAppServerThread = (
           hint: 'Update Codex (`npm i -g @openai/codex@latest`), then call agent.run again.',
         })
 
-      const nextId = yield* Ref.make(2)
+      const nextId = yield* Ref.make(4)
       /** The turn running now and the signal of its end, so a stop interrupts that turn before it kills the server. */
       const running = yield* Ref.make<{ readonly turnId: string; readonly ended: Deferred.Deferred<void> } | null>(null)
       /** Calls whose row went out when they started: their completion adds the result, never the call again. */
       const announced = new Set<string>()
       const readChild = childReader(threadId)
+      const ownRow = wanted === undefined || ownName === undefined ? (event: ExternalEvent) => event : CodexOwnServer.rows(wanted.name, ownName)
       const turnEvents = (message: ServerMessage): ReadonlyArray<ExternalEvent> => {
         if (message.method === 'item/started') {
           const started = decodeItemCompleted(message.params)
-          const call = Option.isSome(started) ? startedCall(started.value.item) : null
+          const begun = Option.isSome(started) ? startedCall(started.value.item) : null
+          const call = begun === null ? null : ownRow(begun)
           const clock = toolClock(started, true)
           if (call === null || call._tag !== 'ToolCall' || announced.has(call.callId)) return clock
           announced.add(call.callId)
           return [call, ...clock]
         }
         const elsewhere = Option.exists(decodeOnThread(message.params), params => params.threadId !== threadId)
-        const events = (notificationEvents(message) ?? []).filter(
-          event => (event._tag !== 'ToolCall' || !announced.has(event.callId)) && (event._tag !== 'Context' || !elsewhere),
-        )
+        const events = (notificationEvents(message) ?? [])
+          .map(ownRow)
+          .filter(event => (event._tag !== 'ToolCall' || !announced.has(event.callId)) && (event._tag !== 'Context' || !elsewhere))
         return message.method === 'item/completed' ? [...events, ...toolClock(decodeItemCompleted(message.params), false)] : events
       }
 
@@ -849,6 +880,8 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
           asked.tool === 'shell' || asked.tool === 'file_change'
             ? Effect.andThen(Deferred.await(rowOf(asked.callId)).pipe(Effect.timeout(rowGrace), Effect.ignore), ask(asked))
             : ask(asked)
+  /** The thread opens under a policy that asks, and with NOTREcode's own server in it (`CodexOwnServer`). */
+  const asks = !held && !fullAccess && askAfterRow !== undefined
   const turn = Effect.scoped(
     Effect.gen(function* () {
       if (request.askCall !== undefined) yield* request.askCall.listen
@@ -868,7 +901,14 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
         binary: request.binary,
         extraArgs: [
           ...request.extraArgs,
-          ...codexConfigArgs({ gateway: request.mcpGateway, effort: request.effort, instructions: request.instructions, onlyReads: held, fullAccess }),
+          ...codexConfigArgs({
+            gateway: request.mcpGateway,
+            opensWithServer: asks,
+            effort: request.effort,
+            instructions: request.instructions,
+            onlyReads: held,
+            fullAccess,
+          }),
         ],
         launchPriority: request.launchPriority,
         cwd: request.cwd,
@@ -878,7 +918,8 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
         forkAt: request.forkAt,
         // Held, it runs in the sandbox that writes nothing and asks nobody to leave it, whatever the thread's mode.
         fullAccess: fullAccess && !held,
-        permissions: held || askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
+        permissions: asks ? { ask: askAfterRow, edits: request.editsAllowed === true } : undefined,
+        ownServer: asks ? (request.mcpGateway ?? undefined) : undefined,
         question: request.askQuestion,
         parkedCall: request.askCall?.ask,
         register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),

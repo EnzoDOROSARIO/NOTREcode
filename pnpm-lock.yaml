@@ -2879,6 +2879,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       '@notrecode/usage':
         specifier: workspace:*
         version: link:../../usage

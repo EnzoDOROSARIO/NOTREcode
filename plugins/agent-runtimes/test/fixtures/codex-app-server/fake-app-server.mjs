@@ -154,14 +154,24 @@ const rememberOpened = params => {
   seen.approval = params?.approvalPolicy ?? 'unset'
   seen.sandbox = params?.sandbox ?? 'unset'
   seen.model = params?.model ?? 'unset'
+  seen.config = params?.config
 }
+
+/**
+ * `--fake-servers=<names>`: the MCP servers the person's settings name, one list per `config/read` with `|` between them (the
+ * last one stays). Without it the server does not know `config/read`, as an older one.
+ */
+const serverLists = argv
+  .find(arg => arg.startsWith('--fake-servers='))
+  ?.slice('--fake-servers='.length)
+  .split('|')
 
 /** The pictures the last `turn/start` carried as `localImage` parts, and how many of those files exist. */
 const pictures = { sent: 0, present: 0 }
 const fs = process.getBuiltinModule('fs')
 
 const report = (threadId, prompt) =>
-  `images:${pictures.sent}/${pictures.present} prompt:${prompt} thread:${threadId} threads:${seen.threads} resumes:${seen.resumes} turn:${seen.turns} approval:${seen.approval} sandbox:${seen.sandbox}${seen.forkedAt === null ? '' : ` forked at:${seen.forkedAt}`} conversation:${seen.turnsSent ? 'sent back' : 'kept'} model:${seen.model} pid:${process.pid} config:${overrides.join(';')}`
+  `images:${pictures.sent}/${pictures.present} prompt:${prompt} thread:${threadId} threads:${seen.threads} resumes:${seen.resumes} turn:${seen.turns} approval:${seen.approval} sandbox:${seen.sandbox}${seen.forkedAt === null ? '' : ` forked at:${seen.forkedAt}`} conversation:${seen.turnsSent ? 'sent back' : 'kept'} model:${seen.model}${seen.config === undefined ? '' : ` opened:${JSON.stringify(seen.config)}`} pid:${process.pid} config:${overrides.join(';')}`
 
 const finishTurn = (threadId, turnId, prompt, decision) => {
   completedItem(threadId, turnId, { id: `item_${seen.turns}_1`, type: 'agentMessage', text: `${report(threadId, prompt)} decision:${decision}` })
@@ -340,6 +350,12 @@ const handle = line => {
     return
   }
   if (message.method === 'initialized') return
+  if (message.method === 'config/read' && serverLists !== undefined) {
+    const names = (serverLists.length > 1 ? serverLists.shift() : serverLists[0]).split(',').filter(name => name !== '')
+    const person = { name: { type: 'user', file: '/config.toml' }, version: '1', config: { mcp_servers: Object.fromEntries(names.map(name => [name, {}])) } }
+    write({ id: message.id, result: { config: {}, origins: {}, layers: [person, { name: { type: 'system', file: '/system' }, version: '1', config: {} }] } })
+    return
+  }
   if (message.method === 'thread/start') {
     seen.threads += 1
     rememberOpened(message.params)

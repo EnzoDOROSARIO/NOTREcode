@@ -680,7 +680,12 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
 7. **The CLI owns its loop and approvals.** The runtime offers it no `approvalMode` and a nominal `maxSteps` (the CLI
    decides when to stop). Its own permission flags are what `args` is for. notrecode's tools reach it through the MCP
    gateway (`agent-runtimes.mcpGateway`, Claude Code and Codex): `notre mcp serve` with the turn's `NOTRE_THREAD_ID`,
-   `NOTRE_AGENT_ID` and `NOTRE_RUN_ID`, so each call runs in that thread, under the thread's own approval mode. The CLI's shell gets `NOTRE_THREAD_ID`, `NOTRE_AGENT_ID` and `NOTRE_HOME`,
+   `NOTRE_AGENT_ID` and `NOTRE_RUN_ID`, so each call runs in that thread, under the thread's own approval mode. In a Codex thread that asks
+   (`ask`, `auto-edit`) that one server carries `default_tools_approval_mode: approve`, so NOTREcode's own card asks
+   instead of Codex, whose question is a form without fields that nothing can show. Codex merges two entries of one name
+   field by field, so the entry goes in when the thread opens, under a name no Codex settings use (`notrecode`, else
+   `notrecode_2`…; `src/codex-own-server.ts`). Every other MCP server is asked about by Codex as before. A Codex that does
+   not know the setting refuses the call, and the thread says to update it. The CLI's shell gets `NOTRE_THREAD_ID`, `NOTRE_AGENT_ID` and `NOTRE_HOME`,
    so a `notre` command there is the agent's, not the person's.
 8. **An account switch never loses context, and never asks.** Every account here is the owner's, so a carry moves the
    transcript without a prompt (Claude Code's session file and folder, found by a checked id); a runtime that never
@@ -791,7 +796,11 @@ on an ended Claude run starts a follow-up turn that resumes `sess-1`, and `now` 
    one on the same home after a restart. Vibe's export report is driven through a fixture that writes one and prints the
    gateway's page on stderr: the run's reason is exactly the fixed diagnostic, with no stderr, no page and no credential,
    and one process.
-8. `test/switch-smoke.system.test.ts` (system, real processes): the combined smoke mode, run the way a person runs it,
+8. `test/codex-own-server.system.test.ts` (system, the real `codex` with a scripted model, a scratch home and no login;
+   skipped on a host without `codex`): NOTREcode's own tools in every approval mode, a yes, a no, a thread that only
+   reads, a person's own operation, a server of the same name in the person's or the project's Codex settings, another
+   server's tool and its form without fields, and a Codex that does not know the setting.
+9. `test/switch-smoke.system.test.ts` (system, real processes): the combined smoke mode, run the way a person runs it,
    against `fake-cli.mjs` behind two executable shims named `claude` and `codex`. It proves the mode refuses before it
    boots anything without both provider opt-ins and an explicit `NOTRECODE_SMOKE_WORKSPACE`, and that the round trip
    reports one thread with three completed runs in order (Claude Code, Codex, Claude Code), the handoff token posted
