@@ -536,6 +536,22 @@ check "a run sent to a host whose disk is short waits there, and the sender and 
 disk_real 1; remote wait "$id" 20 >/dev/null; rc=$?; drained a
 check "with room on the disk again it starts by itself" '[ $rc = 0 ]'
 fi
+if want tool-version; then
+# Host a has room and an older jj, host b the version of this machine. A test that runs jj says nothing on a.
+says_jj() { echo "echo 'jj $2'" | fake_command "$1" jj; }
+says_jj "$T/bin" 0.48.0-abc; says_jj "$T/a/.nix-profile/bin" 0.47.1-def; says_jj "$T/b/.nix-profile/bin" 0.48.0
+hosts a=a,b=b; echo "// run('jj')" >t/one.test.ts
+echo 'export NOTRECODE_TEST_DETACHED_CORES=1' >"$T/env-b"
+id=$(remote submit unit t/one.test.ts t/two.test.ts); sent=$(cat "$T/err"); remote wait "$id" 20 >/dev/null; rc=$?
+check "the file that runs jj goes to the host with this machine's version" '[ $rc = 0 ] && grep -qx t/one.test.ts "$T/b/d/runs/$id/files" && ! grep -qsx t/one.test.ts "$T/a/d/runs/$id/files"'
+check "one line says why, with both versions and how many files" '[ "$(echo "$sent" | grep -c "a has jj 0.47.1 and this machine 0.48.0: 1 file that runs it goes to another host")" = 1 ]'
+id=$(remote submit unit t/two.test.ts); check "a run without such a file says nothing about versions" '! grep -q "has jj" "$T/err"'; remote wait "$id" 20 >/dev/null
+drained b; echo first >"$T/boot"; echo 'export NOTRECODE_TEST_DETACHED_BOOT=$STUB/boot' >"$T/env-b"; echo 'boot other' >"$T/b/d/host-limits"; echo '// again' >>t/one.test.ts
+id=$(remote submit unit t/one.test.ts); remote wait "$id" 4 >/dev/null; rc=$?
+check "with that host closed it waits there, and no move brings it to the other" '[ $rc = 75 ] && [ "$(cat "$T/b/d/runs/$id/state")" = waiting ] && [ ! -e "$T/a/d/runs/$id" ]'
+remote stop "$id" >/dev/null; says_jj "$T/b/.nix-profile/bin" 0.49.0; before=$(ls "$T"/?/d/runs | wc -l); out=$(remote submit unit --fresh t/one.test.ts); rc=$?
+check "with no host of this version nothing is sent, and the message names each version" '[ $rc != 0 ] && [ "$(ls "$T"/?/d/runs | wc -l)" = "$before" ] && grep -q "a has jj 0.47.1" "$T/err" && grep -q "b has jj 0.49.0" "$T/err"'
+fi
 if want modules; then
 # Each run is told where Vitest keeps what it compiled; the fake one writes a file there. The other parts have an empty lockfile.
 hosts a=a; lane=$T/a/d/lanes/1; kept=$lane/node_modules/.notrecode-module-cache; lock=$lane/node_modules/.pnpm/lock.yaml

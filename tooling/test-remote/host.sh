@@ -935,6 +935,8 @@ case $verb in
     printf '%s\n' "$wanted" | older_of "${1:-}" "${3:-}" "${5:-}" "${6:--}" "${4:-}"
     printf '%s\n' "$wanted" | same_tree "${1:-}" "${5:-}" "${8:--}"
     printf '%s\n' "$wanted" | awk -F'\t' 'NR==FNR{want[$1]=1;next} $1 in want{ms[$1]=$2} END{for(f in ms)print "ms " ms[f] " " f}' - "$root/durations.tsv"
+    # The client sends no test that runs jj to a host with another version of it than its own (tools.ts).
+    space=$(jj --no-pager --color=never --version 2>/dev/null); [[ $space =~ [0-9]+\.[0-9]+\.[0-9]+ ]]; echo "tool jj ${BASH_REMATCH[0]:-none}"
     exit 0;;
   submit)
     # ID SHA BASE OWNER PROJECT WANT FILES_BYTES WHOLE (the files of every host's part together) ATTEMPT NOTE (base64url, or -) RECORDING (NAME=value,… or -)

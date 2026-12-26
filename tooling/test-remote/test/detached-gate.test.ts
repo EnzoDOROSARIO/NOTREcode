@@ -19,4 +19,5 @@ stubRows('runs beside a landing gate or on another host', {
   beside: 2,
   closed: 6,
   opening: 7,
+  'tool-version': 5,
 })
