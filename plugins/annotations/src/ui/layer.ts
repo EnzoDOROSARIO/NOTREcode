@@ -195,6 +195,7 @@ const sentFeed = Stream.unwrap(
     const changes = changeSignals({
       watch: [watchOf(annotationsWatch, { input: { threadId }, about: event => event._tag === 'Drafts', late: true })],
       settings: key => key === showSentKey,
+      reloads: true,
     })
 
     return Stream.concat(Stream.fromEffect(read), changes.pipe(Stream.mapEffect(() => read)))

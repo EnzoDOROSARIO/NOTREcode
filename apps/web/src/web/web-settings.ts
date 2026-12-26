@@ -22,7 +22,10 @@ export const followSettingReads = (client: TransportClient) =>
     Effect.ignore,
   )
 
-/** One read now and one after each `web.*` change; another plugin's setting reads nothing. */
+/**
+ * One read now, one after each `web.*` change and one when the plugins are reloaded: a preset, a pack or an edited file
+ * writes the configuration whole and announces no key. Another plugin's announced setting reads nothing.
+ */
 const follow = (client: TransportClient): Stream.Stream<WebSettings> =>
   Stream.unwrap(
     configContracts.pipe(
@@ -30,7 +33,7 @@ const follow = (client: TransportClient): Stream.Stream<WebSettings> =>
         const read = client
           .invoke(contracts.configGet, { plugin: 'web' })
           .pipe(Effect.map((result): WebSettings => new Map(result.settings.map(setting => [setting.key, setting.value]))))
-        const webChanges = changeSignals({ settings: key => key.startsWith('web.') }).pipe(Stream.provideService(KernelClient, client))
+        const webChanges = changeSignals({ settings: key => key.startsWith('web.'), reloads: true }).pipe(Stream.provideService(KernelClient, client))
         // A failed read keeps the last values.
         return Stream.concat(Stream.make(undefined), webChanges).pipe(Stream.flatMap(() => Stream.fromEffect(read).pipe(Stream.catch(() => Stream.empty))))
       }),
