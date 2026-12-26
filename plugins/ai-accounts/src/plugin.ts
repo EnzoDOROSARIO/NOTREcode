@@ -17,7 +17,7 @@ import { agentExternalCli, agentExternalModels, type ExternalModelCatalog } from
 import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { following } from '@notrecode/kernel/following'
-import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
+import { CallerGrant, callerRootedAtOwner } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -58,6 +58,7 @@ import {
   accountsLogin,
   accountsMarkRefused,
   accountsModels,
+  accountsNext,
   accountsObserveRateLimits,
   accountsOperations,
   accountsQuota,
@@ -1320,6 +1321,19 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           Effect.catch(error => Effect.succeed(noCatalog(error.message))),
         )
       /**
+       * A UI read of the owner's accounts: a caller that reached this kernel through a server needs `accounts.next` in
+       * its grant; the person at this machine (and the owner's own session, which hands no grant) may ask. An invited
+       * guest holds neither, and the refusal names the way in.
+       */
+      const nextCaller = Effect.gen(function* () {
+        const grant = yield* CallerGrant
+        if (grant === undefined || grant.has(accountsNext.id)) return Verdict.allow
+
+        return Verdict.deny(
+          'accounts.next reads the account quotas of this installation: open the web UI (`notre serve`) as the owner, or grant this caller accounts.next.',
+        )
+      })
+      /**
        * A subscription login is the owner's: only a caller rooted at the owner leases one (the person at the keyboard, the
        * owner's session, or a trigger, agent or task they started). A turn a grant started keeps API keys and free routes.
        */
@@ -1584,6 +1598,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsMarkRefused).impl({ name: 'sqlite', run: input => accounts.markRefused(input) }),
         contribute(accountsObserveRateLimits).impl({ name: 'sqlite', run: input => accounts.observeRateLimits(input) }),
         contribute(accountsRefresh).impl({ name: 'cli', run: input => accounts.refresh(input) }),
+        contribute(accountsNext).admit({ name: 'granted', guard: () => nextCaller }),
+        contribute(accountsNext).impl({ name: 'store', run: input => accounts.next(input) }),
         contribute(accountsSelect).impl({ name: 'strategies', run: input => accounts.select(input) }),
         contribute(accountsSelect).admit({
           name: 'owner-subscription',
