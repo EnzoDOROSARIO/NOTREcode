@@ -420,7 +420,7 @@ export const agentBackgroundCommands = defineOperation({
   exposure: ['ui'],
   description:
     'What a Force stop of a running turn (agent.interrupt with `force`) ends besides the turn, by name: the commands its thread left running in the background, and those it leaves because no thread started them. Stop ends none of them. A name is short, without environment variables, and hides values that look like secrets. Only a person of this installation reads it. Read-only.',
-  input: Schema.Struct({ runId: Schema.String }),
+  input: Schema.Struct({ runId: Schema.String.annotate({ description: 'The run of the turn, as `notre runs list` prints it.' }) }),
   output: Schema.Struct({
     ends: Schema.Array(BackgroundCommand),
     leaves: Schema.Array(BackgroundCommand),
@@ -440,7 +440,7 @@ export const agentStopBackgroundCommand = defineOperation({
   description:
     'Stops one command the agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Only a person of this installation calls it.',
   input: Schema.Struct({
-    threadId: Schema.String,
+    threadId: Schema.String.annotate({ description: 'The thread whose agent started the command.' }),
     id: Schema.String.annotate({ description: 'The id of the command in the thread’s list of background commands.' }),
   }),
   output: Schema.Struct({
