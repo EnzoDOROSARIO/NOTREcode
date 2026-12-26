@@ -127,12 +127,18 @@ describe('harness versions', () => {
         yield* mkdir(path.join(first, 'copilot'))
         // 9: an executable with the execute bit cleared is not a CLI either.
         yield* file(path.join(first, 'vibe'), script({ body: "printf 'vibe 3.1.5\\n'" }), 0o644)
-        const rows = yield* inventory({ path: first, accounts: { versionProbeTimeoutMs: 300 } })
+        // A short limit belongs to the one CLI that never answers: a shell that prints at once can still be started
+        // slower than that on a loaded machine, and its row then says `timeout` instead of what it printed.
+        const waiting = yield* inventory({ path: first, accounts: { versionProbeTimeoutMs: 300 } })
+        assert.include(row(waiting, 'opencode'), { installedState: 'timeout' })
+        // Everything else is read with the plugin's own limit, with the CLI that never answers taken out of the way.
+        const fs = yield* FileSystem.FileSystem
+        yield* fs.remove(path.join(first, 'opencode'))
+        const rows = yield* inventory({ path: first })
         assert.include(row(rows, 'claude'), { installedState: 'probe-failed' })
         // `boom` names no version, so the row carries no `rawVersion` rather than echoing CLI output.
         assert.isUndefined(row(rows, 'claude')?.rawVersion)
         assert.include(row(rows, 'codex'), { installedState: 'parse-failed' })
-        assert.include(row(rows, 'opencode'), { installedState: 'timeout' })
         assert.include(row(rows, 'copilot'), { installedState: 'missing' })
         assert.include(row(rows, 'vibe'), { installedState: 'missing' })
         // `version` stays absent unless a grammar matched: never `unknown` dressed as an installed version.
