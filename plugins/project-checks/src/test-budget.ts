@@ -1,4 +1,4 @@
-import { Array, Effect } from 'effect'
+import { Array, Effect, Record } from 'effect'
 import type { Selection } from './contracts.ts'
 import { treeGuardsIn } from './tree-guards.ts'
 
@@ -166,8 +166,33 @@ const boundedFrom = (input: {
   bounded: { reason: input.refused.reason, paths: input.refused.paths },
 })
 
+const unrecordedOverBudget = (files: ReadonlyArray<string>, unknownSeconds: number, budgetSeconds: number) => files.length * unknownSeconds > budgetSeconds
+
 /** The workspace package a path belongs to: its first two segments (`plugins/threads`), or the path itself at the root. */
 const packageOf = (path: string) => path.split('/').slice(0, 2).join('/')
+
+const boundedPartialRecord = (input: {
+  readonly selection: Extract<Selection, { _tag: 'Selected' }>
+  readonly changed: ReadonlyArray<string>
+  readonly budgetSeconds: number
+  readonly unknownSeconds: number
+}): Extract<Selection, { _tag: 'Selected' }> => {
+  const { selection } = input
+  if (!unrecordedOverBudget(selection.unrecorded, input.unknownSeconds, input.budgetSeconds)) return selection
+  const touchedPackages = new Set(input.changed.map(packageOf))
+  const unrecorded = new Set(selection.unrecorded)
+  const reasons = Record.map(selection.why ?? {}, (why, file) => {
+    if (!unrecorded.has(file) || touchedPackages.has(packageOf(file))) return why
+    return why.filter(reason => reason !== 'unrecorded')
+  })
+  const known = Record.filter(reasons, why => why.length > 0)
+  const bounded = boundedFrom({
+    refused: { _tag: 'Full', reason: 'no-record', paths: [], why: known },
+    universe: selection.files,
+  })
+
+  return { ...selection, ...bounded }
+}
 
 const moduleStem = (path: string) => {
   const base = path.slice(path.lastIndexOf('/') + 1)
@@ -331,4 +356,5 @@ export class TestShards {
   static readonly parseHosts = parseHosts
   static readonly planShards = planShards
   static readonly boundedFrom = boundedFrom
+  static readonly boundedPartialRecord = boundedPartialRecord
 }

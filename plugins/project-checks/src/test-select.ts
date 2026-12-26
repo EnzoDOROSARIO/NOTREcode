@@ -1946,7 +1946,7 @@ const fullReason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
     case 'unrecorded-input':
       return `${selection.paths.join(', ')} is not a module any record names, and a test file may read it without importing it.`
     case 'no-record':
-      return 'this checkout has no record yet (node_modules/.vitest), so nothing can answer for it.'
+      return 'this checkout has no usable record yet (node_modules/.vitest): there is no record, or one that leaves out too many unit files, so nothing can answer for it.'
   }
 }
 

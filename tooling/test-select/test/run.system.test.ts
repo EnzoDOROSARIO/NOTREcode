@@ -455,6 +455,72 @@ describe('node --run test:select', () => {
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
   )
+
+  it.live(
+    'refuses --sample-unrecorded without --budget and says what to add',
+    () =>
+      Effect.gen(function* () {
+        const answer = yield* fixture.entry(['--sample-unrecorded'])
+        expect(answer.code, `the entry: ${answer.stdout}${answer.stderr}`).toBe(2)
+        expect(answer.stderr).toContain('--sample-unrecorded')
+        expect(answer.stderr).toContain('needs --budget')
+        expect(answer.stderr).toContain('Add')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'samples a partial record to the budget with --sample-unrecorded and keeps the old answer without it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.write('a.test.ts', markedTest([]))
+        yield* fixture.write('pair.ts', `${moduleFile('first', 3)}${moduleFile('second', 2)}`)
+        yield* fixture.write(
+          'node_modules/durations.json',
+          JSON.stringify({ projects: { unit: { files: { 'first.test.ts': { duration: 2000 }, 'second.test.ts': { duration: 1000 } } } } }),
+        )
+        yield* fixture.forget
+        const partial = yield* run({
+          command: 'node',
+          args: [path.join(repo, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit', 'a.test.ts', 'first.test.ts', 'second.test.ts'],
+          cwd: fixture.root,
+          env: { CI: '1', NO_COLOR: '1' },
+          timeout: '120 seconds',
+        })
+        expect(partial.code, `the partial recording run: ${partial.stdout}${partial.stderr}`).toBe(0)
+        yield* Effect.ignore(fs.remove(fixture.marker))
+        const durations = fixture.path('node_modules/durations.json')
+        const old = yield* fixture.entry(['--json', '--budget', '2', '--durations', durations])
+        expect(old.code, old.stderr).toBe(0)
+        const oldSelection = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Selection))(old.stdout.trim())
+        expect(oldSelection._tag).toBe('Selected')
+        if (oldSelection._tag !== 'Selected') return
+        expect(oldSelection).not.toHaveProperty('bounded')
+        expect([...oldSelection.files].sort()).toEqual(['apps/cli/test/w1.test.ts', 'plugins/fleet/test/fleet.test.ts', 'second.test.ts'])
+        expect([...oldSelection.unrecorded].sort()).toEqual(['apps/cli/test/w1.test.ts', 'plugins/fleet/test/fleet.test.ts'])
+        expect(oldSelection.deferred?.files).toEqual(['first.test.ts'])
+        const flagged = yield* fixture.entry(['--json', '--budget', '2', '--sample-unrecorded', '--durations', durations])
+        expect(flagged.code, flagged.stderr).toBe(0)
+        const flaggedSelection = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Selection))(flagged.stdout.trim())
+        expect(flaggedSelection).toMatchObject({
+          _tag: 'Selected',
+          files: ['second.test.ts'],
+          recorded: 1,
+          unrecorded: [],
+          bounded: { reason: 'no-record', paths: [] },
+          deferred: {
+            files: ['apps/cli/test/w1.test.ts', 'first.test.ts', 'plugins/fleet/test/fleet.test.ts'],
+            budgetSeconds: 2,
+          },
+        })
+      }).pipe(
+        Effect.ensuring(Effect.orDie(Effect.andThen(fixture.write('pair.ts', `${moduleFile('first', 1)}${moduleFile('second', 2)}`), fixture.record))),
+        Effect.provide(NodeServices.layer),
+      ),
+    180_000,
+  )
 })
 
 /**
