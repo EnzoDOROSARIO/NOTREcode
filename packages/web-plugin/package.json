@@ -51,6 +51,8 @@
     "./shortcut-keys": "./src/shortcut-keys.ts",
     "./page-part": "./src/page-part.ts",
     "./retry-button": "./src/retry-button.ts",
+    "./stale-line": "./src/stale-line.ts",
+    "./live-trouble": "./src/live-trouble.ts",
     "./reload-save": "./src/reload-save.ts",
     "./reload-quiet": "./src/reload-quiet.ts",
     "./dialog": "./src/dialog.ts",

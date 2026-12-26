@@ -52,3 +52,12 @@ The bell commit first. Both commits start from main once the restart fix and the
 `context-column-component.ts` and `thread-view-part.ts` wait until the sync line is merged.
 - [x] The reads after a reconnect leave once the open threads have their messages again, or 2 s later. On the live server a settings read took up to 785 ms and the agent list up to 100 ms after pages connected (traces, 2026-12-25), so they no longer stand beside the text ^rcnwa2t1
 - [ ] Two subagent reads (`delegation.running`, `delegation.threadSubagents`) leave twice after a reconnect: the message list asks once, the lost connection once. Joining them would delay every normal update by 150 ms, and a test wants the first read at once. Starts again if traces show either over 50 ms after a restart ^rcndbw2x
+
+## A read that keeps failing
+
+**DECIDED** by the orchestrator (mail 81561a1b), from ask 2y70y95w. `LiveRead` tries again after 2 s, 4 s… up to 1 minute,
+each try with twice the time, and tells nobody for 30 s. Views that read the same thing share one `LiveTrouble`, so one of
+them draws one `staleLine` for all. References: Gmail's "Trying to connect… Try now", Slack's one connection line.
+
+- [x] In a thread: subagents (footers, row above the composer, card), automations and processes; a list with no rows says nothing (`plugins/delegation/test/turn-subagents-page-reads.effect.test.ts`, ask 2y70y95w) ^rcnqz7t2
+- [ ] Outside a thread: settings, Files, the board, Budgets, Plans and the branch map retry the same way but still say a lasting failure in their own red words. Each needs its line placed by hand; starts again when one of them is reported or next changed ^rcnqz8t3

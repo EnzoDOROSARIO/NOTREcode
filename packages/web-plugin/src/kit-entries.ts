@@ -36,6 +36,7 @@ import { stepTrailKit } from './step-trail.kit.ts'
 import { commandLineKit } from './command-line.kit.ts'
 import { hintActionsKit } from './hint-actions.kit.ts'
 import { retryButtonKit } from './retry-button.kit.ts'
+import { staleLineKit } from './stale-line.kit.ts'
 import { sandboxedPageKit } from './sandboxed-page.kit.ts'
 import { partsKit } from './parts.kit.ts'
 import { settingControlsKit } from './settings-form/controls.kit.ts'
@@ -78,6 +79,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   commandLineKit,
   hintActionsKit,
   retryButtonKit,
+  staleLineKit,
   sandboxedPageKit,
   partsKit,
   settingControlsKit,

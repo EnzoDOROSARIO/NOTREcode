@@ -51,6 +51,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/code-block-actions': 'action data',
     '@notrecode/web-plugin/query-answers': 'query cache',
     '@notrecode/web-plugin/live-read': 'keeps a read up to date; the view that uses it draws',
+    '@notrecode/web-plugin/live-trouble': 'what the reads of one list say together; the Out-of-date line entry draws it',
     '@notrecode/web-plugin/outbox': 'the messages this device keeps until the server has them, as data',
     '@notrecode/web-plugin/shortcut-keys': 'the words of a shortcut, as text',
     '@notrecode/web-plugin/status-item': 'the renderer of declared status items; they draw as the Header chip entry',

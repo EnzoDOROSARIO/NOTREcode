@@ -329,6 +329,8 @@ describe('a view while what it shows never stops changing', () => {
     it.effect(`${name} shows newer answers during the changes and the last one after them`, () =>
       Effect.gen(function* () {
         const page = yield* pageOf(view)
+        // A view that waits for the first word of its watch reads after 2 s when the watch says nothing (live-read.ts).
+        yield* PageTime.pass(1_500)
         assert.deepStrictEqual([page.drawn(), page.seen.asked], [0, 1], 'one read as it opens')
         yield* Effect.repeat(Effect.andThen(page.change, PageTime.pass(200)), { times: 49 })
         const during = `${page.drawn()} after ${page.seen.changes} changes in 10 s; ${page.seen.asked} reads asked, ${page.seen.answered} answered`

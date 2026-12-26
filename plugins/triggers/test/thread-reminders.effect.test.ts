@@ -10,6 +10,7 @@ import { Effect } from 'effect'
 import { threadRemindersItem } from '../src/ui-metadata.ts'
 import threadRemindersIsland, {
   CancelReminder,
+  ReadRemindersAgain,
   SetReminder,
   StartThreadReminders,
   ThreadReminders,
@@ -163,16 +164,30 @@ describe('the thread automations dock item', () => {
     }),
   )
 
-  it.effect('a list that could not be read keeps the rows, and the next one takes the reason away', () =>
+  it.effect('a list whose reads fail for a while keeps its rows under one quiet line, which goes when an answer comes', () =>
     Effect.gen(function* () {
       const armed = { reminders: [{ id: 'w1', title: 'Check in', nextAt: 1_800_000, nextText: 'in 30m', summary: 'after 30 minutes', fires: 0 }] }
       const s = yield* started('t1')
       answered(s, 't1', armed)
-      s.subscription(Subscription.keyOf('triggers', ['t1', 0]), ThreadRemindersMessage.Failed({ message: 'Could not read the automations: gone', list: true }))
-      s.expect(Locator.attr('role', 'alert')).toHaveText('Could not read the automations: gone')
-      s.expect(Locator.attr('data-part', 'reminders-count')).toHaveText('1')
-      answered(s, 't1', armed)
+      const told = (state: 'none' | 'waits') => s.subscription(Subscription.keyOf('trouble', 't1'), ThreadRemindersMessage.TroubleChanged({ state }))
+      const line = Locator.attr('data-stale-line', 'waits')
+      told('waits')
+      s.expect(line).toHaveText('Automations may be out of date. Trying again.Retry')
       s.expect(Locator.attr('role', 'alert')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'reminders-count')).toHaveText('1')
+      s.click(Locator.attr('aria-label', 'Retry: Automations')).expectHas(ReadRemindersAgain.make({ threadId: 't1' }))
+      s.resolve(ReadRemindersAgain, ThreadRemindersMessage.Asked())
+      told('none')
+      s.expect(line).toBeAbsent()
+    }),
+  )
+
+  it.effect('a thread with nothing armed says nothing when its reads fail', () =>
+    Effect.gen(function* () {
+      const s = yield* started('t1')
+      answered(s, 't1', { reminders: [] })
+      s.subscription(Subscription.keyOf('trouble', 't1'), ThreadRemindersMessage.TroubleChanged({ state: 'waits' }))
+      s.expect(Locator.attr('data-stale-line', 'waits')).toBeAbsent()
     }),
   )
 

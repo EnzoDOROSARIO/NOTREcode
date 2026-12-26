@@ -12,6 +12,8 @@ import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
+import { LiveTrouble } from '@notrecode/web-plugin/live-trouble'
+import { staleLine } from '@notrecode/web-plugin/stale-line'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
@@ -68,7 +70,9 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
   },
   /** Nothing kept for it yet. */
   Missed: {},
-  Failed: { message: Schema.String },
+  /** How the reads of the thread's subagents stand, for every place that draws them: only the row above the composer hears it. */
+  TroubleChanged: { state: Schema.Literals(['none', 'waits', 'reads']) },
+  AskedAgain: {},
   Ticked: { now: Schema.Number },
   /** A row's Open thread or Show its call. */
   Pressed: { id: Schema.String },
@@ -111,6 +115,8 @@ const turnRowsOf = perConnection((client: KernelClient['Service']) =>
           }
           return byTurn
         }),
+        // A call that lost its answer must not hold back the turns drawn after it.
+        Effect.timeout('1 minute'),
       ),
   }),
 )
@@ -299,6 +305,29 @@ const movedOn = (drawn: ReadonlyArray<TurnChild>, thread: ReadonlyArray<TurnChil
   return thread.some(row => (row.state === 'running' || states.has(childKey(row))) && states.get(childKey(row)) !== shownOf(row))
 }
 
+/** The thread's one line about reads that fail for a while is the row above the composer's: a footer says nothing of it. */
+const troubles = Stream.unwrap(
+  Effect.gen(function* () {
+    const params = yield* IslandParams
+    if (params.threadId === undefined || !isDocked(params)) return Stream.empty
+    const trouble = yield* ThreadSubagentsSource.trouble(params.threadId)
+
+    return trouble.state.pipe(Stream.map(state => TurnSubagentsMessage.TroubleChanged({ state })))
+  }),
+)
+
+/** The line's Retry: every place that draws the thread's subagents reads now. */
+export class ReadSubagentsAgain extends Command.Service<ReadSubagentsAgain>()('turn-subagents/ReadAgain', { args: {}, success: TurnSubagentsMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const params = yield* IslandParams
+      const trouble = yield* ThreadSubagentsSource.trouble(params.threadId ?? '')
+
+      return () => Effect.as(trouble.retry, TurnSubagentsMessage.Missed())
+    }),
+  )
+}
+
 const isRunning = (rows: ReadonlyArray<TurnChild>) => rows.some(row => row.state === 'running')
 
 const statesOf = (rows: ReadonlyArray<TurnChild>) => rows.map(row => `${childKey(row)} ${shownOf(row)}`).join('\n')
@@ -327,14 +356,14 @@ const liveRows = Stream.unwrap(
     const turnRows = docked
       ? client.invoke(delegationRunning, { threads: [threadId] }).pipe(Effect.map(threads => threads.flatMap(thread => thread.children)))
       : turnRowsOf(client)({ group: threadId, id: runId }).pipe(Effect.map(rows => rows ?? []))
-    // A thread read that fails leaves the list what it drew last, never fewer subagents.
-    const threadRows: Effect.Effect<ReadonlyArray<TurnChild>> = docked
+    // A thread read this server refuses leaves the list what it drew last, never fewer subagents.
+    const threadRows = docked
       ? ThreadSubagentsSource.read(threadId).pipe(
           Effect.provideService(KernelClient, client),
           Effect.map(answer => answer.rows),
-          Effect.catch(() => Effect.sync(() => keptRows.get(key) ?? [])),
+          Effect.catch(error => (LiveTrouble.passes(error) ? Effect.fail(error) : Effect.sync(() => keptRows.get(key) ?? []))),
         )
-      : Effect.succeed([])
+      : Effect.succeed<ReadonlyArray<TurnChild>>([])
     const read = Effect.gen(function* () {
       const [turn, thread, now] = yield* Effect.all([turnRows, threadRows, Clock.currentTimeMillis], { concurrency: 'unbounded' })
       const rows = TurnSubagentRows.withRunning({ turn, thread })
@@ -360,7 +389,7 @@ const liveRows = Stream.unwrap(
     const rows = LiveRead.follow({
       changes: docked ? Stream.mergeAll([thread, woken, whileRunning(polls)], { concurrency: 'unbounded' }) : whileRunning(Stream.merge(thread, polls)),
       read,
-      failed: error => TurnSubagentsMessage.Failed({ message: `The subagents could not be read: ${describeError(error)}` }),
+      trouble: yield* ThreadSubagentsSource.trouble(threadId),
     })
 
     // A footer with nothing running is done: a tab that comes back reads no finished turn again.
@@ -822,6 +851,7 @@ const Model = Schema.Struct({
   rows: Schema.Array(TurnChild),
   now: Schema.Number,
   error: Schema.String,
+  trouble: Schema.Literals(['none', 'waits', 'reads']),
   threadId: Schema.String,
   /** The turn that started them: its card names it, so the composer's link can tell when the list is in view. */
   runId: Schema.String,
@@ -1241,6 +1271,7 @@ export const TurnSubagentsNoDeps = Def.make({
       rows: [],
       now: 0,
       error: '',
+      trouble: 'none',
       threadId: '',
       runId: '',
       panel: '',
@@ -1258,7 +1289,8 @@ export const TurnSubagentsNoDeps = Def.make({
     Recalled: ($, { threadId, runId, rows, now, docked, panel }) =>
       $.model.threadId === '' ? $.set(placed($.model, { ...$.model, threadId, runId, rows, now, docked, panel })) : $,
     Missed: $ => $,
-    Failed: ($, { message }) => $.evolve({ error: message }),
+    TroubleChanged: ($, { state }) => (state === 'none' ? $.evolve({ trouble: state }) : $.evolve({ trouble: state, docked: true })),
+    AskedAgain: $ => ($.model.trouble === 'waits' ? $.run(ReadSubagentsAgain.make()) : $),
     Ticked: ($, { now }) => $.evolve({ now }),
     Toggled: $ => {
       const folded = !$.model.folded
@@ -1316,10 +1348,13 @@ export const TurnSubagentsNoDeps = Def.make({
   },
   subscriptions: ({ model }) => [
     Subscription.make('rows', [model.asked] as const, () => liveRows),
+    // Only the row above the composer tells a trouble; an instance that knows it is a footer stops listening.
+    model.threadId === '' || model.docked ? Subscription.make('trouble', troubles) : false,
     isRunning(model.rows) ? Subscription.make('tick', ticks) : false,
   ],
   view: (h, model) => {
-    if (model.rows.length === 0 && model.error === '') return h.div.attr('data-turn-subagents', String(model.rows.length)).attr('hidden', '')
+    if (model.rows.length === 0 && model.error === '' && model.trouble === 'none')
+      return h.div.attr('data-turn-subagents', String(model.rows.length)).attr('hidden', '')
     const folded = model.folded
     const listId = `turn-subagents-${model.rows[0]?.id ?? 'none'}`
     return h.div
@@ -1355,6 +1390,8 @@ export const TurnSubagentsNoDeps = Def.make({
                 h.span.class(styles.elapsed).attr('data-part', 'elapsed').children(TurnSubagentRows.total(model.rows, model.now)),
             ),
         folded ? h.ul.attr('id', listId).attr('hidden', '') : listView(h, model, listId),
+        model.trouble !== 'none' &&
+          h.div.class(stackBanner.row).children(staleLine(h, { what: 'Subagents', state: model.trouble, onRetry: TurnSubagentsMessage.AskedAgain() })),
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },
@@ -1367,6 +1404,7 @@ export const TurnSubagents = TurnSubagentsNoDeps.pipe(
       RecallTurnSubagents.layer,
       StopTurnSubagent.layer,
       RetryTurnSubagent.layer,
+      ReadSubagentsAgain.layer,
       CopyFailure.layer,
       AskStopTurnSubagent.layer.pipe(Layer.provide(PageDialog.layer)),
     ],
