@@ -44,7 +44,12 @@ describe('a draft edited and then reloaded', () => {
     ThreadViewPart.update(attached, ThreadViewMessage.ComposerTyped({ value: 'read this report' }))
     assert.strictEqual(attached.pending.length, 1)
     assert.strictEqual(Drafts.read('t-large')?.draft, 'read this report')
-    assert.deepStrictEqual(Drafts.read('t-large')?.pending, [])
+    // This page still holds the file, so a closed tab reopens with it. A reload reads what is stored: the words.
+    assert.strictEqual(Drafts.read('t-large')?.pending.length, 1)
+    const stored = globalThis.localStorage.getItem('notrecode.draft.t-large') ?? ''
+    assert.isBelow(stored.length, 1_000)
+    assert.include(stored, 'read this report')
+    assert.include(stored, '"pending":[]')
   })
 
   it('keeps a very large draft when the page goes, without writing it on each key press', () => {
