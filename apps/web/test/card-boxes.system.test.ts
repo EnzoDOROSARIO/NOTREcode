@@ -132,7 +132,7 @@ const turnMark = '[data-part="turn-rail"] [data-turn-mark]'
 /**
  * A phone's approval, from the coding-agent phone apps (owner, 2026-12-16): Reject and Allow once side by side under one
  * thumb with Allow for this thread under them (Orca); the request stays on the message box while the reader is back in the
- * history (RM-1), so the back-to-newest arrow does not repeat it (RM-6); the turn rail's marks keep to a 44 px gutter and
+ * history (RM-1), so the button back to the newest does not repeat it (RM-6); the turn rail's marks keep to a 44 px gutter and
  * end above the request.
  */
 const approvalIsUnderOneThumb = (page: Page) =>
@@ -162,7 +162,9 @@ const approvalIsUnderOneThumb = (page: Page) =>
     yield* Effect.promise(() => page.locator('[id$="thread-scroll"]').evaluate(node => node.scrollBy(0, -900)))
     yield* seeVisible(page, '[id$="to-bottom"]')
     yield* seeVisible(page, '#approval #approve')
-    assert.strictEqual(yield* Effect.promise(() => page.locator('[id$="to-bottom"]').textContent()), '', 'nothing said twice')
+    // `innerText`: only the word that is drawn, of the long and the short one the button holds.
+    const drawn = yield* Effect.promise(() => page.locator('[id$="to-bottom"]').innerText())
+    assert.strictEqual(drawn.trim(), 'Newest', 'the button says where it goes, and the request is not said twice')
     const later = yield* boxOf(page, turnMark)
     assert.isAtMost(later.y + later.height, (yield* boxOf(page, '#approval')).y, 'the marks end above the request, never over its answers')
     yield* clickOn(page, '[id$="to-bottom"]')
