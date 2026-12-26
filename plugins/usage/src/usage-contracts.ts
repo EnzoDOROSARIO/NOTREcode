@@ -431,6 +431,57 @@ export const usagePutBack = defineOperation({
   error: UsageArchiveFailure,
 })
 
+/** The amounts of one stored call. */
+const CallAmounts = Schema.Struct({
+  inputTokens: Count,
+  outputTokens: Count,
+  cachedTokens: Count,
+  cacheWriteTokens: Count,
+  costMicros: Count,
+})
+
+/** A stored call that counts, or may count, spending a second time. */
+export const WrongCall = Schema.Struct({
+  id: Count,
+  at: Count,
+  thread: Schema.String,
+  /** The run it was made in; null for a call stored before runs were. */
+  run: Schema.NullOr(Schema.String),
+  /** What stored it wrong: a resumed session's total, a warm process's total at each turn, or the session's total in a keep-warm call. */
+  fault: Schema.Literals(['resumed-total', 'running-total', 'keep-warm']),
+  certainty: Schema.Literals(['proven', 'likely', 'unclear']),
+  proof: Schema.String,
+  recorded: CallAmounts,
+  /** What the call really spent, all 0 when it spent nothing; null when nothing tells. */
+  should: Schema.NullOr(CallAmounts),
+})
+export type WrongCall = typeof WrongCall.Type
+
+/** `usage.check`: stored calls that count spending a second time. It changes nothing. */
+export const usageCheck = defineOperation({
+  id: 'usage.check',
+  kind: 'query',
+  exposure: ['admin'],
+  description:
+    'List the stored Claude Code calls of a day or month that count spending a second time, each with the fault, how certain that is (`proven`, `likely` or `unclear`), the proof, and what it should say. Changes nothing. It reads in short steps while the server has nothing else to do, so a month can take minutes.',
+  input: Schema.Struct({
+    days: Schema.String.check(
+      Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/, { message: 'expected a day such as "2026-12-24" or a month such as "2026-12"' }),
+    ).annotate({ description: 'The UTC day to check, as "2026-12-24", or a whole month, as "2026-12".' }),
+  }),
+  output: Schema.Struct({
+    days: Schema.String,
+    /** Claude Code calls looked at. */
+    checked: Count,
+    wrong: Schema.Array(WrongCall),
+    /** Threads whose messages, and so the proof for their calls, were moved to a file: opening one brings them back. */
+    unread: Schema.Array(Schema.String),
+    /** The longest one step kept the server from everything else. */
+    longestHoldMs: Count,
+  }),
+  error: UsageArchiveFailure,
+})
+
 /** The usage operations a CLI may call, `usage.record` and `usage.report` included: what `notre ops list` shows for it. */
 export const usageOperations = [
   usageRecord,
@@ -446,4 +497,5 @@ export const usageOperations = [
   usageArchive,
   usageRestore,
   usagePutBack,
+  usageCheck,
 ] as const

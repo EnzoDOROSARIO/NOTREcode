@@ -381,6 +381,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'threads.messagesAway',
+    reason: 'asked by a reader of many old threads, so it restores none of them; threads.archiveMessages is the exposed way to move them',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'threads.adopt',
     reason: 'hosting seam: a server move takes an exported thread over keeping its ids; threads.import is the user-facing copy',
   },

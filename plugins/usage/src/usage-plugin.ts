@@ -15,6 +15,7 @@ import {
   type ThreadUsage,
   UsageArchiveFailure,
   usageArchive,
+  usageCheck,
   usageDashboard,
   usageImport,
   usageQuotaRises,
@@ -29,6 +30,7 @@ import {
 import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
 import { archiveUsage, planUsageArchive, prunableUsageSegments, pruneArchivedUsage, restoreUsage } from './usage-archive.ts'
 import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
+import { UsageCheck } from './usage-check.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
 import { UsageHours } from './usage-hours.ts'
 import { UsageRefill } from './usage-refill.ts'
@@ -229,6 +231,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
       usageArchive,
       usageRestore,
       usagePutBack,
+      usageCheck,
     ],
     setup: Effect.gen(function* () {
       const store = yield* UsageStore
@@ -557,6 +560,23 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
                 ),
               ),
             ),
+        }),
+        contribute(usageCheck).impl({
+          name: 'sqlite',
+          run: input =>
+            Option.match(archiveContext, {
+              onNone: () => Effect.fail(archiveFailure('this usage store has no SQLite table to check', 'Run it against an installation: notre usage check.')),
+              onSome: ({ sql }) =>
+                UsageCheck.run({ days: input.days, pause: buildPause }).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.mapError(error =>
+                    archiveFailure(
+                      `the check of ${input.days} stopped: ${String(error)}`,
+                      'It changed nothing: run it again, or check one day such as 2026-12-24 to find where it stops.',
+                    ),
+                  ),
+                ),
+            }),
         }),
         contributeUi({ plugin: 'usage', entries: [usagePanel, usageSettingsLink, threadMeter, usageCommand] }),
       ]

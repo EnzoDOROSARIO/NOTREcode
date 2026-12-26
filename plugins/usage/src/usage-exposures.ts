@@ -178,6 +178,31 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'usage.check',
+    render: {
+      _tag: 'Table',
+      rows: 'wrong',
+      columns: [
+        { label: 'AT', value: '{at|time}' },
+        { label: 'THREAD', value: '{thread}' },
+        { label: 'FAULT', value: '{fault}' },
+        { label: 'CERTAINTY', value: '{certainty}' },
+        { label: 'RECORDED', value: '{recorded.costMicros|dollars}' },
+        { label: 'SHOULD BE', value: '{should.costMicros|dollars|default:?}' },
+        { label: 'PROOF', value: '{proof}' },
+      ],
+      after: [
+        { status: '{wrong|count} of {checked} Claude Code call(s) of {days} · nothing was changed' },
+        {
+          when: '{unread|count|unless:0}',
+          lines: ['{unread|count} archived thread(s) have their messages in a file, so nothing in them is proven: open one and check again'],
+        },
+      ],
+    },
+  },
+
   { _tag: 'Internal', operation: 'usage.watchThread', reason: 'subscription: the line under the message box follows it; usage.thread is the exposed read' },
 
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },

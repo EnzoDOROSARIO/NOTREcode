@@ -806,6 +806,7 @@
     "tunnel.status",
     "tunnel.stop",
     "usage.archive",
+    "usage.check",
     "usage.import",
     "usage.putBack",
     "usage.restore",

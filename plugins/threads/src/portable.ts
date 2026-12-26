@@ -84,7 +84,7 @@ import {
   type StartedByCreator,
   type StartedByRef,
 } from './contracts.ts'
-import { threadsArchiveMessages } from './message-archive-contracts.ts'
+import { threadsArchiveMessages, threadsMessagesAway } from './message-archive-contracts.ts'
 import { threadsAncestry } from './ancestry-contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
 import {
@@ -441,6 +441,7 @@ export const makePortableThreadsPlugin = (
     operations: [
       ...operations,
       threadsArchiveMessages,
+      threadsMessagesAway,
       threadsAncestry,
       ...seenOperations,
       threadsFacts,
@@ -1577,6 +1578,15 @@ export const makePortableThreadsPlugin = (
                 segmentBytes: frozen.reduce((sum, each) => sum + each.segmentBytes, 0),
               }
             }).pipe(Effect.withSpan('threads archive messages')),
+        }),
+        contribute(threadsMessagesAway).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Option.match(messageArchive, {
+              onNone: () => Effect.succeed({ away: [] }),
+              onSome: archive => Effect.map(archive.away(input.threads), away => ({ away })),
+            }),
         }),
         contribute(threadsHousekeeping).impl({
           name: 'sqlite',

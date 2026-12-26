@@ -574,6 +574,7 @@ trust.grant
 trust.revoke
 trust.status
 usage.archive
+usage.check
 usage.dashboard
 usage.import
 usage.putBack

@@ -1176,6 +1176,7 @@
     "tools surface": "the fixture cannot answer channel",
     "triggers show": "the fixture cannot answer id",
     "tui tools": "the fixture cannot answer pairing",
+    "usage check": "the fixture cannot answer days",
     "usage dashboard": "the fixture cannot answer from, to",
     "usage quota-rises": "the fixture cannot answer account, from, to",
     "vision look": "the fixture cannot answer image",
