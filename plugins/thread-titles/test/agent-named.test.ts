@@ -60,7 +60,7 @@ const briefed = <A, E>(withModel: boolean, use: (kernel: KernelShape) => Effect.
       threadsPlugin,
       modelsPlugin(),
       ...(withModel ? [scriptedModels({ provider: 'scripted', models: ['titler'], turns: [] })] : []),
-      threadTitlesPlugin(withModel ? { model: 'scripted/titler' } : {}),
+      threadTitlesPlugin(withModel ? { model: { model: 'scripted/titler', account: null, effort: null } } : { automatic: true }),
       seams,
       countedPages(pages),
     ])
