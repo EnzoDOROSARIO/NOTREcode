@@ -110,7 +110,9 @@ describe('web: the wakes of an archived thread', () => {
               page.locator(`${line} [data-reminders-action="toggle"]`).evaluate(fold => fold.scrollWidth <= fold.clientWidth),
             )
             assert.isTrue(uncut, 'the opened line has room for its words beside its two buttons')
-            // The drawn button is 30 px high and takes a finger 21 px above and below its middle.
+            const drawn = yield* Effect.promise(() => page.locator(all).evaluate(button => button.getBoundingClientRect().height))
+            assert.isAtMost(drawn, 30, 'the one bordered button is no taller than on the other banners')
+            // It is drawn 30 px high and takes a finger 21 px above and below its middle, as a row's word does.
             if (viewport.touch === true)
               for (const selector of [all, one]) {
                 const reached = yield* Effect.promise(() =>
@@ -133,8 +135,10 @@ describe('web: the wakes of an archived thread', () => {
             yield* seeText(page, `${panel} [data-part="line-counts"]:not(:has-text("off"))`, '1 automation')
             yield* paths.shoot(page, `archived-wakes/${viewport.name}-06-one-on.png`)
 
-            yield* Effect.promise(() => page.locator(all).click())
+            const last = `${line} [data-reminder-off] [data-reminder-action="on"]`
             yield* seeGone(page, all)
+            yield* Effect.promise(() => page.locator(last).click())
+            yield* seeGone(page, last)
             assert.strictEqual(yield* enabled, 2, 'both are on again')
             yield* Effect.promise(() => page.close())
           }

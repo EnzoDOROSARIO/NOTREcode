@@ -296,6 +296,20 @@ export const stackRow = {
   }),
 }
 
+/** A text action at a row's end, without its colour. */
+const word = {
+  flex: 'none',
+  alignSelf: 'center',
+  minHeight: '28px',
+  paddingInline: 1,
+  border: 0,
+  borderRadius: 'sm',
+  backgroundColor: 'transparent',
+  font: 'inherit',
+  fontSize: 'xs',
+  cursor: 'pointer',
+} as const
+
 /**
  * One folded banner above the composer, modelled on the Automations banner (owner 2026-12-21): a quiet card whose
  * folded line is the fold, a bold label, a count or summary and the right-side meta, and whose expanded body is rows of
@@ -350,20 +364,9 @@ export const stackBanner = {
   /** A row's right-aligned fact: a time, a count, a state word. */
   meta: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   /** A quiet text action at a row's end (Run now, Cancel, Open in Runs). */
-  action: css.class({
-    flex: 'none',
-    alignSelf: 'center',
-    minHeight: '28px',
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-subtle',
-    font: 'inherit',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-  }),
+  action: css.class({ ...word, color: 'fg-subtle', _hover: { backgroundColor: 'bg-hover', color: 'fg' } }),
+  /** The one of a row's text actions a person most likely came for (Turn on): dark, still without a box. */
+  mainAction: css.class({ ...word, color: 'fg', _hover: { backgroundColor: 'bg-hover' } }),
   /** The one thing a person does with a row, on its line: Stop, Resume, Show. A finger gets 44 px around the drawn box. */
   button: css.class({
     position: 'relative',

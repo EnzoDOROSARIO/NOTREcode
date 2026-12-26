@@ -177,7 +177,7 @@ describe('the thread automations dock item', () => {
         const both = [off('w1', 'Check the deploy'), off('w2', 'Weekday triage')]
         answered(s, 't1', { reminders: [], off: both })
         s.expect(line).toHaveText('Automations2 off since archived')
-        s.expect(allOn).toHaveText('Turn on')
+        s.expect(allOn).toHaveText('Turn on all')
         s.click(allOn)
         s.expectHas(TurnRemindersOn.make({ ids: ['w1', 'w2'] })).resolve(
           TurnRemindersOn,
@@ -186,16 +186,18 @@ describe('the thread automations dock item', () => {
         s.expect(Locator.attr('role', 'alert')).toHaveText(/Could not turn it on/u)
 
         s.click(line)
-        s.expect(line).toHaveText('Automations2 off')
-        s.expect(allOn).toHaveText('Turn on')
+        s.expect(line).toHaveText('Automations')
+        s.expect(allOn).toHaveText('Turn on all')
         s.expect(Locator.attr('data-reminder-off', 'w1')).toHaveText('Check the deployoff · after 30 minutesTurn onDismiss')
         s.click(Locator.attr('aria-label', 'Turn on: Check the deploy'))
         s.expectHas(TurnRemindersOn.make({ ids: ['w1'] })).resolve(TurnRemindersOn, ThreadRemindersMessage.Acted())
         answered(s, 't1', { reminders: [{ ...off('w1', 'Check the deploy'), nextAt: 1_800_000, nextText: 'in 30m' }], off: [off('w2', 'Weekday triage')] }, 1)
-        s.expect(line).toHaveText('Automations1 off')
-        s.expect(allOn).toHaveText('Turn on')
+        // One left, open: its own row turns it on, and the line repeats nothing.
+        s.expect(line).toHaveText('Automations')
+        s.expect(allOn).toBeAbsent()
         s.click(line)
         s.expect(line).toHaveText(/^Automations1 on · 1 off/u)
+        s.expect(allOn).toHaveText('Turn on')
         s.click(line)
         s.click(Locator.attr('aria-label', 'Dismiss: Weekday triage'))
         s.expectHas(CancelReminder.make({ id: 'w2' })).resolve(CancelReminder, ThreadRemindersMessage.Acted())

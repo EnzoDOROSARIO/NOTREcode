@@ -27,7 +27,8 @@ import { triggersDisable, triggersEnable, triggersFire, triggersList, triggersWa
  * fires next; a press unfolds every row with its actions.
  *
  * Archiving a thread turns its automations off. They stay listed here: while the thread is archived the line says so,
- * and once it is restored each has Turn on (`triggers.enable`) and Dismiss, with one button for all of them on the line.
+ * and once it is restored each has Turn on (`triggers.enable`) and Dismiss, with one button for all of them on the line: the
+ * only one with a border, because the rows' actions are quiet words like Run now and Cancel.
  * None comes back by itself, because a timer that passed meanwhile would fire at once.
  */
 
@@ -252,6 +253,8 @@ export class SetReminder extends Command.Service<SetReminder>()('thread-reminder
 }
 
 const styles = {
+  /** A row's inset is 4 px wider than the line's: without this its last action ends left of + Remind. */
+  rows: css.class({ marginInlineEnd: '-4px' }),
   picks: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, paddingInline: 1.5 }),
   /** What is off and when it ran: side by side, and on a phone under each other, so two buttons do not cut the name away. */
   offered: css.class({
@@ -308,11 +311,12 @@ export const ThreadRemindersNoDeps = Def.make({
       readonly label: string
       readonly message: ThreadRemindersMessage
       readonly attrs: Readonly<Record<string, string>>
-      readonly main?: boolean
+      /** `line`: the bordered button of the whole line. `row`: the dark one of a row's words. */
+      readonly main?: 'line' | 'row'
     }) =>
       h.button
         .attr('type', 'button')
-        .class(options.main === true ? stackBanner.button : classes(stackBanner.action, phoneTargets))
+        .class(options.main === 'line' ? stackBanner.button : classes(options.main === 'row' ? stackBanner.mainAction : stackBanner.action, phoneTargets))
         .attrs(options.attrs)
         .on('click', options.message)
         .children(options.label)
@@ -356,7 +360,7 @@ export const ThreadRemindersNoDeps = Def.make({
           !model.archived &&
             button({
               label: 'Turn on',
-              main: true,
+              main: 'row',
               message: ThreadRemindersMessage.TurnedOn({ ids: [reminder.id] }),
               attrs: { 'data-reminder-action': 'on', 'aria-label': `Turn on: ${reminder.title}` },
             }),
@@ -369,20 +373,19 @@ export const ThreadRemindersNoDeps = Def.make({
         )
     const next = nextOf(model.reminders)
     const count = `${model.off.length} off`
-    // Open, the rows say what is on, and a phone's line has two buttons to fit: only what the first one turns on is counted.
-    const counted = model.off.length === 0 ? String(model.reminders.length) : model.open ? count : `${model.reminders.length} on · ${count}`
+    const counted = model.off.length === 0 ? String(model.reminders.length) : `${model.reminders.length} on · ${count}`
     return h.div
       .class(classes(stackCard, stackBanner.card))
       .attr('data-part', 'reminders')
       .attr('aria-label', 'Automations')
       .children(
         h.div
-          .class(classes(stackRow.line, phoneTargets))
+          .class(stackRow.line)
           .attr('data-row-fold', '')
           .children(
             h.button
               .attr('type', 'button')
-              .class(stackBanner.fold)
+              .class(classes(stackBanner.fold, phoneTargets))
               .attr('data-reminders-action', 'toggle')
               .attr('aria-expanded', model.open ? 'true' : 'false')
               .on('click', ThreadRemindersMessage.ToggledOpen())
@@ -394,7 +397,9 @@ export const ThreadRemindersNoDeps = Def.make({
                     h.span.class(stackIcons.chevron).attr('data-part', 'reminders-chevron').attr('data-banner-chevron', '').attr('aria-hidden', 'true'),
                   ),
                 h.span.class(stackRow.word).attr('data-banner-title', '').children('Automations'),
-                (model.reminders.length !== 0 || (model.open && model.off.length !== 0)) &&
+                // Open, the rows say what is on and off, and a phone's line has two buttons to fit.
+                model.reminders.length !== 0 &&
+                  (!model.open || model.off.length === 0) &&
                   h.span.class(stackBanner.count).attr('data-part', 'reminders-count').children(counted),
                 !model.open &&
                   next !== undefined &&
@@ -408,12 +413,12 @@ export const ThreadRemindersNoDeps = Def.make({
                     .attr('data-part', 'reminders-off')
                     .children(`${count} ${model.archived ? 'while archived' : 'since archived'}`),
               ),
-            model.off.length !== 0 &&
+            // Open, a single one has its own Turn on right below.
+            model.off.length > (model.open ? 1 : 0) &&
               !model.archived &&
               button({
-                // The count beside it says how many: "Turn all on" does not fit an opened line on a phone with a wide font.
-                label: 'Turn on',
-                main: true,
+                label: model.off.length === 1 ? 'Turn on' : 'Turn on all',
+                main: 'line',
                 message: ThreadRemindersMessage.TurnedOn({ ids: model.off.map(reminder => reminder.id) }),
                 attrs: { 'data-reminders-action': 'all-on', 'aria-label': `Turn on what archiving this thread turned off: ${model.off.length}` },
               }),
@@ -433,7 +438,7 @@ export const ThreadRemindersNoDeps = Def.make({
                 button({ label, message: ThreadRemindersMessage.PickedRemind({ after }), attrs: { 'data-remind-after': after } }),
               ),
             ),
-        model.open && h.div.class(stackBanner.rows).children(...bySoonest(model.reminders).map(reminderRow), ...model.off.map(offRow)),
+        model.open && h.div.class(classes(stackBanner.rows, styles.rows)).children(...bySoonest(model.reminders).map(reminderRow), ...model.off.map(offRow)),
         model.trouble !== 'none' &&
           h.div.class(stackBanner.row).children(staleLine(h, { what: 'Automations', state: model.trouble, onRetry: ThreadRemindersMessage.AskedAgain() })),
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
