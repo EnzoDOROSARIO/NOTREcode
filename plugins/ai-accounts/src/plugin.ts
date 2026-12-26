@@ -6,6 +6,7 @@ import {
   accountsSettingsSection,
   accountStatusChips,
   harnessesSettingsSection,
+  limitCard,
   quotaPanel,
   quotaRing,
   routeChip,
@@ -1501,7 +1502,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         // The status bar's account chips: a kernel without the layout plugin skips them (`contributeUi` is guarded).
         contributeUi({
           plugin: 'ai-accounts',
-          entries: [accountStatusChips, routeChip, setupAccounts, accountsPanel, quotaRing, quotaPanel, accountsSettingsSection, harnessesSettingsSection],
+          entries: [
+            accountStatusChips,
+            routeChip,
+            setupAccounts,
+            accountsPanel,
+            quotaRing,
+            quotaPanel,
+            limitCard,
+            accountsSettingsSection,
+            harnessesSettingsSection,
+          ],
         }),
         unmapped,
         unmappedModels,

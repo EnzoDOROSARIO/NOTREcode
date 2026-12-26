@@ -4,6 +4,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import Island from '../src/ui/panel.ts'
+import * as uiMetadata from '../src/ui-metadata.ts'
 import { accountsKernel } from './harness.ts'
 
 /** The AI accounts panel kind as the shell reads it from `ui.contributions`: a panel nobody lists draws nothing. */
@@ -31,6 +32,8 @@ const PanelKind = Schema.Struct({
   source: Schema.Struct({ _tag: Schema.String, module: Schema.optionalKey(Schema.String) }),
 })
 
+const PageItem = Schema.Struct({ _tag: Schema.String, plugin: Schema.Literal('ai-accounts'), id: Schema.String })
+
 describe('AI accounts panel kind', () => {
   it.effect('ai-accounts contributes the panel kind, opened on an `account` and drawn by its own island', () =>
     Effect.gen(function* () {
@@ -48,6 +51,22 @@ describe('AI accounts panel kind', () => {
         ],
       )
       assert.isDefined(Island.component)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('every page item the plugin defines reaches the page', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [uiSeam] })
+      const reached = (yield* kernel.invoke(uiContributions, {})).flatMap(raw => {
+        const decoded = Schema.decodeUnknownOption(PageItem)(raw)
+        return decoded._tag === 'Some' ? [`${decoded.value._tag} ${decoded.value.id}`] : []
+      })
+      const defined = Object.values(uiMetadata).flatMap(raw => {
+        const decoded = Schema.decodeUnknownOption(PageItem)(raw)
+        return decoded._tag === 'Some' ? [`${decoded.value._tag} ${decoded.value.id}`] : []
+      })
+      assert.includeMembers(reached, defined)
+      assert.include(defined, 'SlotItem ai-accounts.limit-card')
     }).pipe(Effect.scoped),
   )
 })
