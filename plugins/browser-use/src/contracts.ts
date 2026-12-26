@@ -67,7 +67,7 @@ const chromeStatus = defineOperation({
   }),
   ...errors,
 })
-const chromeSession = defineOperation({
+export const chromeSession = defineOperation({
   id: 'chrome.session',
   kind: 'query',
   description: 'What this thread does in the person’s own Chrome now, or what it asks them. Read-only.',

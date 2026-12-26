@@ -12,7 +12,7 @@ import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { Notice } from '@notrecode/web-plugin/notice'
 import { Effect, Schema, Stream } from 'effect'
-import { ChromeSession, BrowserUse } from '../contracts.ts'
+import { ChromeSession, chromeSession, BrowserUse } from '../contracts.ts'
 
 /**
  * What an agent does in the person's Chrome, above the composer of its thread, on the desktop and the phone: at work,
@@ -62,7 +62,7 @@ const followed = Stream.unwrap(
         : LiveRead.follow({
             opensWithWord: true,
             changes: changeEvents({ watch: [watchOf(BrowserUse.watch, { retried: true })] }),
-            read: Effect.map(client.invoke(BrowserUse.session, { threadId }), ({ session }) => SessionCardMessage.Loaded({ session })),
+            read: Effect.map(client.invoke(chromeSession, { threadId }), ({ session }) => SessionCardMessage.Loaded({ session })),
             failed: error => SessionCardMessage.ReadFailed({ message: describeError(error) }),
           }),
     ),
