@@ -18,8 +18,8 @@ const scout = (request: ModelRequest) => {
   const seen = JSON.stringify(request.messages)
   const thread = /thread \\"([^\\]+)\\"/u.exec(seen)?.[1] ?? ''
   const entry = /- (\d{4}-\d\d-\d\d-[a-z0-9-]+): /u.exec(seen)?.[1] ?? ''
-  if (seen.includes('plan-0')) return { text: ['done'] }
-  if (seen.includes('verdict-0'))
+  if (seen.includes('"plan-0"')) return { text: ['done'] }
+  if (seen.includes('"verdict-0"'))
     return {
       toolCalls: [
         {
@@ -55,7 +55,7 @@ describe('a plan drafted from a links verdict', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-links-plan-' })
+          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-links-verdict-0-plan-0' })
           yield* serving(kernel)
           yield* kernel.invoke(chatBridgeChannelsAdd, { channels: ['channel-2'], mode: 'links' })
           yield* kernel.invoke(chatBridgeChannelsSet, { channel: 'channel-2', profile: 'scout', project })
