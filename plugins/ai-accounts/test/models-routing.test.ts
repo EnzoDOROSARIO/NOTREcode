@@ -16,7 +16,8 @@ import {
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { Effect, Redacted, Stream, Tracer } from 'effect'
 import { AiError, LanguageModel, type Response } from 'effect/ai'
-import { accountsAdd, accountsList, accountsMarkRefused } from '../src/contracts.ts'
+import { HttpClient, HttpClientResponse } from 'effect/http'
+import { accountsAdd, accountsList, accountsMarkRefused, accountsQuota } from '../src/contracts.ts'
 import { accountsUpdate } from '../src/panel-contracts.ts'
 import { aiAccountsModelsPlugin } from '../src/models-routing.ts'
 import { accountsKernel, recordingTracer, sentinel, withEnv } from './harness.ts'
@@ -551,6 +552,53 @@ describe('agent routes across providers', () => {
       const finish = parts.at(-1)
       assert(finish?._tag === 'Finish')
       assert.strictEqual(finish.model, 'other/m')
+    }),
+  )
+
+  it.effect('a Mistral key with credit left is passed over in a fallback list until a person turns its credit on', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const bucket = { usage_percentage: 0, initial_budget: 25.5, currency: 'EUR', reset_at: '2027-02-01T00:00:00Z', payg_enabled: false }
+      const { kernel } = yield* accountsKernel({
+        plugins: [modelsPlugin({ usage: false }), keyed(hits), keyed(hits, 'mistral'), aiAccountsModelsPlugin()],
+        httpClient: HttpClient.make(request =>
+          Effect.sync(() =>
+            HttpClientResponse.fromWeb(request, new globalThis.Response(JSON.stringify({ api_budget: bucket, vibe_budget: bucket }), { status: 200 })),
+          ),
+        ),
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'go-1', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B' })
+      yield* kernel.invoke(accountsMarkRefused, { account: 'go-1', refusal: 'quota', message: 'plan spent' })
+      yield* kernel.invoke(accountsAdd, { id: 'mistral-1', kind: 'api', provider: 'mistral', secret: 'secret:KEY_B' })
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-1', kind: 'vibe' })
+      const quota = yield* kernel.invoke(accountsQuota, { account: 'mistral-1' }).pipe(withEnv(env))
+      assert.deepStrictEqual([quota.exhausted, quota.windows.find(window => window.id === 'api-credit')?.usedPercent], [false, 0], 'its credit is all there')
+
+      const viaApi = [
+        { model: 'keyed/m', account: 'go-1' },
+        { model: 'mistral/m', account: 'mistral-1' },
+      ]
+      const plan = kernel.invoke(modelsRoutes, { routes: [...viaApi, { model: 'vibe/m', account: 'vibe-1' }] }).pipe(withEnv(env))
+      const call = Stream.runCollect(kernel.stream(modelsInvoke, { model: 'keyed/m', messages: [{ role: 'user', content: 'hi' }], routes: viaApi })).pipe(
+        withEnv(env),
+      )
+
+      const off = yield* plan
+      assert.deepStrictEqual(
+        off.attempts.map(attempt => attempt.account),
+        ['vibe-1'],
+      )
+      assert.strictEqual(off.skipped.find(skip => skip.account === 'mistral-1')?.reason, 'API credit off')
+      yield* Effect.flip(call)
+      assert.deepStrictEqual(hits, [], 'nothing was sent on its key')
+
+      yield* kernel.invoke(accountsUpdate, { account: 'mistral-1', spendCredit: true })
+      assert.deepStrictEqual(
+        (yield* plan).attempts.map(attempt => attempt.account),
+        ['mistral-1', 'vibe-1'],
+      )
+      yield* call
+      assert.deepStrictEqual(hits, ['mistral-1'])
     }),
   )
 })
