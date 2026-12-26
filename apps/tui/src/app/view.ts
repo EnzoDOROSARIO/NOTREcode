@@ -376,8 +376,11 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
     return { shown, text: shown.length === 0 ? '' : KeyHelp.footerText(shown) }
   }
   // The plugins' status items, as their declarations fill them (`StatusItem`): the budget, the context share, the web
-  // status bar's items, in the same words.
-  const metrics: ReadonlyArray<StatusChip> = model.statusItems.map(item => ({
+  // status bar's items, in the same words. The line stops at the first that does not fit, so a warning or a danger is
+  // drawn before the rest: on 80 columns a count must not push "budget 100%" off.
+  const alerts = (item: Model['statusItems'][number]) => item.tone === 'warning' || item.tone === 'danger'
+  const ordered = [...model.statusItems.filter(alerts), ...model.statusItems.filter(item => !alerts(item))]
+  const metrics: ReadonlyArray<StatusChip> = ordered.map(item => ({
     text: ` ${item.text} `,
     style: bar(theme[statusTones[item.tone ?? 'muted']]),
     action: null,

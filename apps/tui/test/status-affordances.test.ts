@@ -168,6 +168,27 @@ describe('a contributed status item', () => {
     assert.notInclude(statusLine(base({ width: 140, statusItems: [] })), 'Watchtower')
   })
 
+  it('gives a warning its place before the items that only report, which keep their order', () => {
+    const statusItems: Model['statusItems'] = [
+      { id: 'runs.at-work', text: '1 waiting', tone: null },
+      { id: 'inbox.unread', text: '2 unread', tone: 'accent' },
+      { id: 'budgets.spend', text: 'budget 100%', tone: 'warning' },
+      { id: 'health.failing', text: '1 failing', tone: 'danger' },
+    ]
+    const wide = statusLine(base({ width: 200, statusItems }))
+    const places = ['budget 100%', '1 failing', '1 waiting', '2 unread'].map(text => wide.indexOf(text))
+    assert.notInclude(places, -1)
+    assert.deepStrictEqual(
+      places,
+      places.toSorted((left, right) => left - right),
+    )
+    // Where the width takes one item only, the count is what leaves the line, not the warning.
+    const narrow =
+      Array.from({ length: 160 }, (_, index) => statusLine(base({ width: 40 + index, statusItems }))).find(line => /budget|waiting/u.test(line)) ?? ''
+    assert.include(narrow, 'budget 100%')
+    assert.notInclude(narrow, '1 waiting')
+  })
+
   it('is read once connected and again when a turn ends', () => {
     const tui = makeRawDriver(base({ connection: 'connecting' }))
     tui.send({ _tag: 'Connected', me: 'local' })
