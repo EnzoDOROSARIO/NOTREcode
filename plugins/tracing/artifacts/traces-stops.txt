@@ -13,6 +13,7 @@ what held the server
         200 ms  1 stop(s)  op ui.contributions
 
 largest programs around the first five, share of all processors
+averages over about 30 s, not of the stop alone; brief programs are in the rest
   <time>  2600 ms · the rest 12%
      41.5%  node
       6.0%  git

@@ -73,6 +73,7 @@ export const entries: ReadonlyArray<Exposure> = [
           lines: [
             '',
             'largest programs around the first five, share of all processors',
+            'averages over about 30 s, not of the stop alone; brief programs are in the rest',
             {
               each: 'stops',
               take: 5,
