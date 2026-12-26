@@ -272,6 +272,61 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/thread-work.test.ts",
+          "test": "whoever only reads it changes nothing in it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-work.test.ts",
+          "test": "a member who may steer and approve it does"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-work.test.ts",
+          "test": "its creator is not held back, and neither is a server job that acts for nobody"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-work.test.ts",
+          "test": "a call that leaves its thread out is decided on the calling one, and one without any by the project"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-work.test.ts",
+          "test": "a folder is decided by the thread whose workspace or project it is, whatever thread the call names"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-work.test.ts",
+          "test": "what is left of a deleted thread, or holds for more than one, is the owner’s to change"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-reach.test.ts",
+          "test": "whoever cannot read the thread, or only reads it, uses none of it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-reach.test.ts",
+          "test": "whoever may steer or manage it does, and the server closes the browser of a thread for nobody"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-reach.test.ts",
+          "test": "a pull request steward is checked, stopped and merged by the rights in its thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-reach.test.ts",
+          "test": "notices of a thread go to one the caller may steer, and mail to one the sender may post in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/thread-reach.test.ts",
+          "test": "a line of the landing queue is its thread’s, and the order of the queue an admin’s"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/thread-asks.test.ts",
           "test": "on the board, in the list, by its id and in the history, with numbers over the rows shown"
         },

@@ -2,7 +2,7 @@ import { contributeEach, type EachContribution, Verdict } from '@notrecode/kerne
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema, Stream } from 'effect'
-import { isNoAsk } from './thread-writes.ts'
+import { isNoAsk } from './thread-guards.ts'
 import type { ThreadReadsOptions } from './trigger-reads.ts'
 
 /** Keeps the fields a check does not read, so a filtered answer is the answer it was given. */

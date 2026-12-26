@@ -28,6 +28,7 @@ import {
 import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { type PlacementFacts, threadsCountsChanges, threadsFacts, threadsPersonWaits, threadsPlacementFacts, threadsReadable } from '@notrecode/threads/facts'
 import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
+import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { workspaceChangeIds } from '@notrecode/tools-core/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Clock, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
@@ -47,7 +48,8 @@ import type { MembersStore } from './store.ts'
 import { makeThreadChanges } from './thread-changes.ts'
 import { makeAskReads } from './ask-reads.ts'
 import { makeReviewReads } from './review-reads.ts'
-import { makeThreadWrites } from './thread-writes.ts'
+import { makeThreadWork } from './thread-work.ts'
+import { hiddenRun, makeThreadWrites } from './thread-writes.ts'
 import { makeTriggerReads } from './trigger-reads.ts'
 import { WatchResumes, watchResumesOf } from './watch-resume.ts'
 
@@ -83,7 +85,7 @@ const filteredWhenUnscoped = new Set(['runs.list', 'runs.watch', 'agent.events']
  */
 const portalOperations = ['portals.close', 'portals.extend', 'portals.ticket', 'portals.link', 'portals.connect']
 
-/** Changes whose input names no thread of its own, or may leave out the calling one: `makeThreadWrites` finds it and decides. */
+/** Changes whose input names no thread of its own, or may leave out the calling one: `makeThreadWrites` and `makeThreadWork` find it and decide. */
 const lookedUpWrites = [
   'todos.write',
   'triggers.create',
@@ -108,6 +110,56 @@ const lookedUpWrites = [
   'reviews.reject',
   'reviews.requestChanges',
   'reviews.comment',
+  'questions.ask',
+  'questions.escalate',
+  'questions.link',
+  'questions.unlink',
+  'projectScripts.run',
+  'bestof.start',
+  'swarm.start',
+  'goals.create',
+  'goals.block',
+  'goals.complete',
+  'goals.extend',
+  'goals.pause',
+  'goals.resume',
+  'goals.update',
+  'plans.start',
+  'plans.cancel',
+  'plans.extend',
+  'plans.pause',
+  'plans.resume',
+  'plans.approve',
+  'plans.reject',
+  'artifacts.put',
+  'artifacts.deliver',
+  'whiteboard.create',
+  'envelopes.create',
+  'prSteward.check',
+  'prSteward.stop',
+  'prSteward.merge',
+  'delegation.resolve',
+  'models.route.set',
+  'threads.mute',
+  'threads.subscribe',
+  'threads.purge',
+  'runs.prune',
+  'landing.drop',
+  'landing.requeue',
+  'chatBridge.pause',
+  'chatBridge.resume',
+  'vcs.abandon',
+  'vcs.bookmark.set',
+  'vcs.describe',
+  'vcs.duplicate',
+  'vcs.edit',
+  'vcs.fetch',
+  'vcs.new',
+  'vcs.push',
+  'vcs.rebase',
+  'vcs.revert',
+  'vcs.tag.set',
+  'vcs.undo',
 ]
 const resolvesOwnThread = new Set([...portalOperations, ...lookedUpWrites])
 
@@ -140,7 +192,45 @@ const outlivesThread = new Set([
   'workspaces.diff',
   'workspaces.paths',
   'workspaces.status',
+  'agent.threadRoute',
+  'agent.external.sessions.wake',
+  'accounts.useForThread',
+  'context.compact',
+  'checkpoints.create',
+  'checks.run',
+  'prSteward.watch',
+  'runs.fork',
+  'runs.skip',
+  'runs.compensate',
+  'references.attach',
+  'references.detach',
+  'browser.navigate',
+  'browser.click',
+  'browser.fill',
+  'chatBridge.catchUp',
+  'chatBridge.unbind',
+  'chatBridge.route',
+  'chatBridge.bind',
+  'chatBridge.move',
+  'hosting.export',
+  'backlog.start',
+  'thread.pullRequest.open',
+  'swarm.land',
+  'artifacts.copyNamed',
+  'drafts.create',
+  'drafts.append',
+  'notreui.state.put',
+  'notreui.saved.save',
+  'threads.side.open',
+  'threads.side.ask',
+  'threads.side.promote',
+  'viewer.open',
+  'threads.setProject',
 ])
+/** Changes to a run named by its id alone: an unknown run and one of a thread the caller cannot read get the same answer. */
+const changesRun = new Set(['runs.fork', 'runs.skip', 'runs.compensate'])
+/** What ends with its thread: a server job does it for nobody, and once the thread is gone there is nothing left to guard. */
+const endsWithThread = new Set(['browser.close'])
 
 export interface CachedSnapshot {
   readonly snapshot: Snapshot
@@ -664,11 +754,12 @@ export const makeAccess = (options: AccessOptions) => {
     })
 
   /**
-   * Whether the call skips every check: the guard's own lookups, or — for anyone but a guest — no organization yet or
-   * the caller owns the installation. A guest is never exempt: its invitation grant is the only thing it has.
+   * Whether the call skips every check: the guard's own lookups, a run keeping its own record (both recognized by
+   * identity), or — for anyone but a guest — no organization yet or the caller owns the installation. A guest is never
+   * exempt: its invitation grant is the only thing it has.
    */
   const exempt = (snapshot: Snapshot, invocation: Invocation) => {
-    if (invocation.participant === lookup) return true
+    if (invocation.participant === lookup || invocation.participant === runRecorder) return true
     const subject = subjectOf(invocation)
     if (Policy.isGuest(subject)) return false
     return !Policy.enforced(snapshot) || options.installationOwners.has(subject)
@@ -747,11 +838,20 @@ export const makeAccess = (options: AccessOptions) => {
       const invocation = yield* CurrentInvocation
       if (invocation.participant === lookup) return Verdict.allow
       const snapshot = yield* current
-      if (exempt(snapshot, invocation) || (outlivesThread.has(operation) && (yield* actsForNobody(invocation)))) return Verdict.allow
+      if (exempt(snapshot, invocation) || ((outlivesThread.has(operation) || endsWithThread.has(operation)) && (yield* actsForNobody(invocation))))
+        return Verdict.allow
       const target = yield* targetOf(decoded, invocation)
       const subject = subjectOf(invocation)
       const guest = Policy.isGuest(subject)
 
+      const mayAct = (needs: { readonly operation: string; readonly right: Right }) =>
+        decide({ snapshot, invocation, ...needs, thread: target.thread, project: target.project }).allowed
+      if (
+        changesRun.has(operation) &&
+        decoded?.runId !== undefined &&
+        (target.missing || (!mayAct({ operation, right }) && !mayAct({ operation: threadsGet.id, right: 'read' })))
+      )
+        return hiddenRun(decoded.runId)
       if (target.missing && guest) return Verdict.deny(Policy.guestRefused({ subject, right }).reason)
       // What a thread planned and changed outlives its row, and nobody can say any more who may read it.
       if (target.missing && outlivesThread.has(operation))
@@ -1720,6 +1820,7 @@ export const makeAccess = (options: AccessOptions) => {
     whenLoaded(contribute(approvalsTakeBack).admit({ name: 'admit-approvals-take-back', guard: takesBack })),
     ...makeThreadChanges({ current, exempt, administers, decide, factsOf, threadOfRun, subjectOf, asLookup }),
     ...makeThreadWrites({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
+    ...makeThreadWork({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
     ...makeTriggerReads(threadReads),
     ...makeReviewReads(threadReads),
     ...makeAskReads(threadReads),

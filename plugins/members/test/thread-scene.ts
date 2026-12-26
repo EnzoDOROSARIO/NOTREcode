@@ -8,7 +8,7 @@ import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { builtin, type BuiltinPlugin, local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Record, Schema } from 'effect'
 
 /**
  * Two threads and the people around them. alice, dave are members, bob a viewer, carol is in no organization, and a guest
@@ -34,7 +34,7 @@ const models = builtin({
 
 /**
  * One runtime on a scratch home whose agent loop can wake a thread. `also` names the built-ins a file needs besides,
- * `own` adds its own plugins; `inProject` runs it in an empty project, which holds the asks.
+ * `own` adds its own plugins and `settings` configures some; `inProject` runs it in an empty project, which holds the asks.
  */
 export const boot = <A, E, R>(
   use: Effect.Effect<A, E, R>,
@@ -42,7 +42,13 @@ export const boot = <A, E, R>(
     also = [],
     inProject = false,
     own = [],
-  }: { readonly also?: ReadonlyArray<string>; readonly inProject?: boolean; readonly own?: ReadonlyArray<BuiltinPlugin> } = {},
+    settings = {},
+  }: {
+    readonly also?: ReadonlyArray<string>
+    readonly inProject?: boolean
+    readonly own?: ReadonlyArray<BuiltinPlugin>
+    readonly settings?: Readonly<Record<string, Schema.Json>>
+  } = {},
 ) =>
   Effect.gen(function* () {
     const booted = onlyBuiltins([...always, ...also])
@@ -59,6 +65,7 @@ export const boot = <A, E, R>(
           workspace: { enabled: true },
           reviews: { enabled: true, config: { mode: 'human' } },
           'agent-loop': { enabled: true, config: { defaultModel: 'scripted/default', agents: [{ id: 'default', tools: [] }] } },
+          ...Record.map(settings, configured => ({ enabled: true, config: configured })),
         },
       },
     }
@@ -73,7 +80,7 @@ export const boot = <A, E, R>(
           project,
           pluginLoad: 'off',
           builtins: distribution => withConfigBuiltin([...booted.entries(distribution).filter(entry => entry.id !== 'models'), models, ...own]),
-        }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))), Layer.provide(NodeServices.layer)),
+        }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, NOTRECODE_HOME: home } }))), Layer.provide(NodeServices.layer)),
       ),
       booted.named,
     )

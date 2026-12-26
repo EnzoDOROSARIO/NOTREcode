@@ -99,7 +99,10 @@ describe('what names a thread has a right on it', () => {
               builtins: () => catalog.map(({ people: _people, ...entry }) => ({ ...entry, enabledByDefault: true })),
               pluginLoad: 'off',
               eventsBackend: 'in-process',
-            }).pipe(Layer.provideMerge(NodeServices.layer), Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))),
+            }).pipe(
+              Layer.provideMerge(NodeServices.layer),
+              Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, NOTRECODE_HOME: home } }))),
+            ),
           ),
         )
         // What a plugin declares and does not add here counts as well: read, never started.

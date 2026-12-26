@@ -3,9 +3,20 @@ export const exceptions = {
   'a person’s, or the owner’s of this computer, whatever thread it names': ['chrome.answer', 'chrome.goOn', 'fs.open', 'runs.decideMany', 'web.serverStart'],
   'the caller’s own inbox and marks': ['inbox.list', 'inbox.markAllRead', 'inbox.watch', 'threads.mark', 'threads.see', 'threads.seen', 'threads.seenMany'],
   'checks by itself who may': [
+    'agents.send',
+    'chrome.back',
+    'chrome.choose',
+    'chrome.click',
+    'chrome.fill',
+    'chrome.handOver',
+    'chrome.open',
+    'chrome.press',
+    'chrome.scroll',
+    'chrome.stop',
     'drop.keys.get',
     'drop.send',
     'drop.targets',
+    'host.open',
     'invites.askLink',
     'invites.audit',
     'invites.create',
@@ -42,23 +53,15 @@ export const exceptions = {
     'team.comment',
     'team.comments',
     'team.visibility',
+    'terminal.open',
+    'terminal.run',
     'threads.decide',
     'threads.keepPrivate',
     'threads.request',
     'threads.requests',
     'vcs.source.trust',
   ],
-  'called from inside, by an operation that has passed its own right': [
-    'accounts.rank',
-    'accounts.select',
-    'agent.external.account',
-    'agent.external.accountFailed',
-    'agent.external.planCheck',
-    'agent.external.rateLimits',
-    'agent.external.room',
-    'agent.external.session.carry',
-    'fleet.readHost',
-  ],
+  'called from inside, by an operation that has passed its own right': ['fleet.readHost'],
 } satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
 /** Operations that reach a thread through a project, a queue, an answer or a list, so no field of theirs names it. */
@@ -78,4 +81,4 @@ export const reachesThrough: ReadonlyArray<string> = [
  * How many other operations name a thread, and the hash of their sorted ids. A new operation gets its right instead of a
  * place in this count; the count goes down when the members plugin gives one of them its right (^apm9rght).
  */
-export const counted = { operations: 268, hash: '21e067aa3c7a0508' }
+export const counted = { operations: 166, hash: '40cc5100c413137e' }

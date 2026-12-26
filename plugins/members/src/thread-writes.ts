@@ -1,36 +1,8 @@
-import { contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
-import { threadsGet } from '@notrecode/threads/contracts'
+import { type EachContribution, Verdict } from '@notrecode/kernel/contribution'
 import { Effect, Option, Schema } from 'effect'
-import type { MembersFailure, Right } from './contracts.ts'
-import type { Decision, Snapshot, ThreadFacts } from './policy.ts'
+import type { Right } from './contracts.ts'
+import { beyondThread, makeThreadGuards, namesNone, type Needs, type ThreadGuardsOptions, type Who } from './thread-guards.ts'
 import { type Name, TriggerNames, TriggerRow } from './trigger-reads.ts'
-
-interface Who {
-  readonly snapshot: Snapshot
-  readonly invocation: Invocation
-}
-
-/** What the members guards already know how to answer (`makeAccess`): this file decides nothing on its own. */
-export interface ThreadWritesOptions {
-  readonly current: Effect.Effect<Snapshot, MembersFailure>
-  readonly exempt: (snapshot: Snapshot, invocation: Invocation) => boolean
-  readonly administers: (who: Who) => boolean
-  /** Whether a server job acts for nobody: no person's rights apply to it. */
-  readonly actsForNobody: (invocation: Invocation) => Effect.Effect<boolean>
-  readonly decide: (
-    options: Who & { readonly operation: string; readonly right: Right; readonly thread: ThreadFacts; readonly project: string | null },
-  ) => Decision
-  readonly factsOf: (thread: string) => Effect.Effect<ThreadFacts | undefined, MembersFailure, Kernel>
-  readonly threadOfRun: (run: string) => Effect.Effect<string | null | undefined, MembersFailure, Kernel>
-  readonly asLookup: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
-}
-
-interface Needs {
-  readonly operation: string
-  readonly right: Right
-}
 
 /** What a trigger does: the threads and runs its action names, and the ones its source watches. */
 interface Armed {
@@ -53,19 +25,8 @@ const Delegated = Schema.Struct({ children: Schema.Array(Schema.Struct({ runId: 
 const AskRow = Schema.Struct({ path: Schema.String, threads: Schema.Array(Schema.String) })
 const Entries = Schema.Array(Schema.Struct({ thread: Schema.String }))
 const ReviewRow = Schema.Struct({ threadId: Schema.String })
-/** The error an operation declares for an id nobody knows (`TriggerNotFound`, `ReviewNotFound`). */
-const NotFound = Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Struct({ _tag: Schema.String.check(Schema.isPattern(/NotFound$/u)) }) })
-const isNotFound = Schema.is(NotFound)
-/** The work files were read and hold no such ask; a read that failed says nothing of the kind. */
-export const isNoAsk = Schema.is(Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Struct({ reason: Schema.Literal('no-ask') }) }))
-
-const beyondThread = Verdict.deny('this holds beyond one thread, so only an owner or admin of the organization changes it')
-const namesNone = Verdict.deny(
-  'this names no thread it acts in, so only an owner or admin of the organization may do it. Name a thread you may steer, then try again.',
-)
-const unread = Verdict.deny('what this call changes could not be read, so nothing was changed. Try again.')
-const hiddenThread = (thread: string) => Verdict.deny(`there is no thread ${thread} you may change; \`notre threads list\` shows the ones you read`)
-const hiddenRun = (run: string) => Verdict.deny(`there is no run ${run} you may name here; \`notre runs list\` shows the ones you read`)
+/** One answer for a run nobody knows and for one the caller may not see, so the answer tells nobody which runs exist. */
+export const hiddenRun = (run: string) => Verdict.deny(`there is no run ${run} you may name here; \`notre runs list\` shows the ones you read`)
 
 /** What an action names stands where it acts; one that acts in what its source saw acts in every thread the source watches. */
 const armedBy = ({ source, action }: Pick<TriggerRow, 'source' | 'action'>): Armed => {
@@ -83,55 +44,9 @@ const armedBy = ({ source, action }: Pick<TriggerRow, 'source' | 'action'>): Arm
  * Whoever may not read the thread gets the answer of an id that does not exist. Selected by id: members depends on none
  * of these plugins.
  */
-export const makeThreadWrites = (options: ThreadWritesOptions): ReadonlyArray<EachContribution> => {
-  const { administers, factsOf } = options
-  const allows = (who: Who, thread: ThreadFacts, needs: Needs) => options.decide({ ...who, ...needs, thread, project: thread.project })
-  const asReader: Needs = { operation: threadsGet.id, right: 'read' }
-
-  const judge = (who: Who, thread: string, needs: Needs, hidden: Verdict = hiddenThread(thread)) =>
-    Effect.gen(function* () {
-      const facts = yield* factsOf(thread)
-      // Nobody can say any more who may change a thread that is gone; only an owner, who never gets here, still does.
-      if (facts === undefined) return hidden
-      const decision = allows(who, facts, needs)
-
-      if (decision.allowed) return Verdict.allow
-      return allows(who, facts, asReader).allowed ? Verdict.deny(decision.reason) : hidden
-    })
-  const worst = <R>(verdicts: ReadonlyArray<Effect.Effect<Verdict, unknown, R>>) =>
-    Effect.map(Effect.all(verdicts, { concurrency: 4 }), each => each.find(verdict => verdict._tag !== 'Allow') ?? Verdict.allow)
-
-  /** One guard: whoever no check applies to passes, and a check that cannot be made refuses. */
-  const guarded = <A>(id: string, input: Schema.Codec<A, unknown>, check: (call: A, who: Who) => Effect.Effect<Verdict, unknown, Kernel>): EachContribution => {
-    const decode = Schema.decodeUnknownEffect(input)
-    return contributeEach({
-      select: operation => operation.id === id,
-      build: () => ({
-        phase: 'admit',
-        name: `admit-thread-of-${id}`,
-        guard: call =>
-          Effect.gen(function* () {
-            const invocation = yield* CurrentInvocation
-            const snapshot = yield* options.current
-            if (options.exempt(snapshot, invocation) || (yield* options.actsForNobody(invocation))) return Verdict.allow
-
-            return yield* check(yield* decode(call), { snapshot, invocation })
-          }).pipe(Effect.catch(() => Effect.succeed(unread))),
-      }),
-    })
-  }
-  const lookedUp = <A>(operation: string, input: Schema.Json, answer: Schema.Codec<A, unknown>) =>
-    Effect.gen(function* () {
-      const kernel = yield* Kernel
-
-      return yield* kernel.invokeEncoded(operation, input).pipe(options.asLookup, Effect.flatMap(Schema.decodeUnknownEffect(answer)))
-    })
-  /** None for an id nobody knows: the operation says so itself. Any other failure refuses the call. */
-  const known = <A>(found: Effect.Effect<A, unknown, Kernel>) =>
-    found.pipe(
-      Effect.asSome,
-      Effect.catch(error => (isNotFound(error) || isNoAsk(error) ? Effect.succeed(Option.none<A>()) : Effect.fail(error))),
-    )
+export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<EachContribution> => {
+  const { administers } = options
+  const { judge, worst, guarded, lookedUp, known, calling, asReader } = makeThreadGuards(options)
 
   /**
    * The thread of a run: its own, or the one a subagent was given that has not started yet, whose report is armed before
@@ -177,12 +92,6 @@ export const makeThreadWrites = (options: ThreadWritesOptions): ReadonlyArray<Ea
         return yield* arms(who, operation, armedBy({ source: source ?? found.value.source, action: action ?? found.value.action }))
       }),
     )
-
-  /** The calling thread when the call names none, as the operation itself takes it; nothing to decide without one. */
-  const calling = (operation: string, named: string | undefined, who: Who, without: Verdict = Verdict.allow) => {
-    const thread = named ?? who.invocation.scope.thread
-    return thread === undefined ? Effect.succeed(administers(who) ? Verdict.allow : without) : judge(who, thread, { operation, right: 'steer' })
-  }
 
   /**
    * An ask captured from a thread holds a person's message, so changing it needs the right in every thread it is linked

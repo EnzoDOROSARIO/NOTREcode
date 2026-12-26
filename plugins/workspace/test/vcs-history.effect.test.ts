@@ -321,7 +321,7 @@ describe('VCS graph on Effect UI', () => {
       s.expect(Locator.attr('data-vcs-confirm', 'push')).toHaveText(/Everyone with access to the remote/)
       s.expectNone()
       s.click(Locator.attr('data-vcs-action', 'confirm-push'))
-      s.expectExact(RunWrite.make({ write: 'push', root }))
+      s.expectExact(RunWrite.make({ write: 'push', root, thread }))
       s.expect(Locator.attr('data-vcs-confirm')).toBeAbsent()
       s.resolve(RunWrite, VcsHistoryMessage.Wrote({ write: 'push', output: 'Changes to push to origin:\n  bookmark: main' }))
       s.expect(Locator.attr('data-vcs-notice')).toHaveText(/bookmark: main/)
@@ -332,7 +332,7 @@ describe('VCS graph on Effect UI', () => {
       s.click(Locator.attr('data-vcs-action', 'cancel-push'))
       s.expectNone()
       s.click(Locator.attr('data-vcs-action', 'fetch'))
-      s.expectExact(RunWrite.make({ write: 'fetch', root }))
+      s.expectExact(RunWrite.make({ write: 'fetch', root, thread }))
       s.resolve(RunWrite, VcsHistoryMessage.Wrote({ write: 'fetch', output: '' }))
       s.expect(Locator.attr('data-vcs-notice')).toHaveText('Fetch done')
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
@@ -454,7 +454,7 @@ describe('VCS graph on Effect UI', () => {
       assert.deepStrictEqual(s.model.draft, { kind: 'describe', changeId: 'mmmmmmmm', text: 'merge a and b' })
       s.send(VcsHistoryMessage.TypedDraft({ text: 'merge: a and b, described' }))
         .send(VcsHistoryMessage.SubmittedDraft())
-        .expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Describe', revision: 'mmmmmmmm', message: 'merge: a and b, described' } }))
+        .expectExact(RunRewrite.make({ root, thread, rewrite: { _tag: 'Describe', revision: 'mmmmmmmm', message: 'merge: a and b, described' } }))
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: 'Working copy now at: mmmmmmmm' })).expectExact(
         LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
       )
@@ -560,14 +560,14 @@ describe('VCS graph on Effect UI', () => {
       assert.deepStrictEqual(s.model.pending, { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' })
       s.resolve(HtmlCommand.Focus, { found: true })
       s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(
-        RunRewrite.make({ root, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }),
+        RunRewrite.make({ root, thread, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }),
       )
       assert.isNull(s.model.pending)
       s.resolve(RunRewrite, VcsHistoryMessage.RewriteFailed({ problem: { message: 'conflict', hint: '' } }))
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'bbbbbbbb', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'abandon' }))
       assert.deepStrictEqual(s.model.pending, { _tag: 'Abandon', revision: 'bbbbbbbb' })
       s.resolve(HtmlCommand.Focus, { found: true })
-      s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Abandon', revision: 'bbbbbbbb' } }))
+      s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(RunRewrite.make({ root, thread, rewrite: { _tag: 'Abandon', revision: 'bbbbbbbb' } }))
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(
         LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
       )
@@ -591,14 +591,16 @@ describe('VCS graph on Effect UI', () => {
       s.send(VcsHistoryMessage.Dropped({ changeId: 'aaaaaaaa', data: { [dragTypes.bookmark]: 'main' } }))
       assert.deepStrictEqual(s.model.pending, { _tag: 'Bookmark', name: 'main', revision: 'aaaaaaaa' })
       s.resolve(HtmlCommand.Focus, { found: true })
-      s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Bookmark', name: 'main', revision: 'aaaaaaaa' } }))
+      s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(
+        RunRewrite.make({ root, thread, rewrite: { _tag: 'Bookmark', name: 'main', revision: 'aaaaaaaa' } }),
+      )
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(
         LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
       )
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       // A tag no listed revision holds yet is created, not moved: it runs at once.
       s.send(VcsHistoryMessage.Dropped({ changeId: 'bbbbbbbb', data: { [dragTypes.tag]: 'v1' } })).expectExact(
-        RunRewrite.make({ root, rewrite: { _tag: 'Tag', name: 'v1', revision: 'bbbbbbbb' } }),
+        RunRewrite.make({ root, thread, rewrite: { _tag: 'Tag', name: 'v1', revision: 'bbbbbbbb' } }),
       )
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(
         LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
@@ -607,7 +609,7 @@ describe('VCS graph on Effect UI', () => {
       s.send(VcsHistoryMessage.Dropped({ changeId: 'bbbbbbbb', data: { [dragTypes.revision]: 'aaaaaaaa' } }))
       s.resolve(HtmlCommand.Focus, { found: true })
       s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(
-        RunRewrite.make({ root, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }),
+        RunRewrite.make({ root, thread, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }),
       )
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(
         LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
@@ -643,7 +645,7 @@ describe('VCS graph on Effect UI', () => {
       s.drop(row('bbbbbbbb'), { data: { [dragTypes.revision]: 'aaaaaaaa' } })
       s.resolve(HtmlCommand.Focus, { found: true })
       s.click(Locator.attr('data-vcs-action', 'confirm-rewrite'))
-      s.expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }))
+      s.expectExact(RunRewrite.make({ root, thread, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }))
       s.expect(Locator.attr('data-vcs-confirm-rewrite')).toBeAbsent()
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
     }),
@@ -658,7 +660,7 @@ describe('VCS graph on Effect UI', () => {
         /Move bookmark “main”.*from.*kkkk · base.*onto.*aaaa · feat: a.*Move main forwards to aaaa/,
       )
       s.click(Locator.attr('data-vcs-action', 'confirm-rewrite'))
-      s.expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Bookmark', name: 'main', revision: 'aaaaaaaa' } }))
+      s.expectExact(RunRewrite.make({ root, thread, rewrite: { _tag: 'Bookmark', name: 'main', revision: 'aaaaaaaa' } }))
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
     }),
   )
@@ -710,7 +712,7 @@ describe('VCS graph on Effect UI', () => {
       assert.strictEqual(s.model.notice, 'Name the branch first.')
       s.send(VcsHistoryMessage.TypedDraft({ text: 'fix-b' }))
         .send(VcsHistoryMessage.SubmittedDraft())
-        .expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Bookmark', name: 'fix-b', revision: 'bbbbbbbb' } }))
+        .expectExact(RunRewrite.make({ root, thread, rewrite: { _tag: 'Bookmark', name: 'fix-b', revision: 'bbbbbbbb' } }))
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now }))
       // An existing branch moves only after the card under the row, in git's words.
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'bbbbbbbb', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'bookmark' }))
@@ -726,7 +728,7 @@ describe('VCS graph on Effect UI', () => {
       assert.deepStrictEqual(s.model.draft, { kind: 'tag', changeId: 'aaaaaaaa', text: '' })
       s.send(VcsHistoryMessage.TypedDraft({ text: 'v1' }))
         .send(VcsHistoryMessage.SubmittedDraft())
-        .expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Tag', name: 'v1', revision: 'aaaaaaaa' } }))
+        .expectExact(RunRewrite.make({ root, thread, rewrite: { _tag: 'Tag', name: 'v1', revision: 'aaaaaaaa' } }))
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now }))
       // Focus history on git names the commit alone: git lists its ancestors.
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 }))

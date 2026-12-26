@@ -388,29 +388,36 @@ export class ReadPatch extends Command.Service<ReadPatch>()('vcs-history/ReadPat
   )
 }
 
+interface Place {
+  readonly root: string
+  readonly thread?: string
+}
+/** The repository a write goes to, and the thread the panel reads it for: whoever may steer that thread may write there. */
+const placeOf = (root: string, thread: string): Place => (thread === '' ? { root } : { root, thread })
+
 /** A menu pick or a drop, run as its `vcs.*` write; the answer is what jj printed, or why it refused. */
 export class RunRewrite extends Command.Service<RunRewrite>()('vcs-history/RunRewrite', {
-  args: { root: Schema.String, rewrite: Rewrite },
+  args: { root: Schema.String, thread: Schema.String, rewrite: Rewrite },
   success: VcsHistoryMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      const run = (root: string, rewrite: Rewrite) =>
+      const run = (place: Place, rewrite: Rewrite) =>
         Match.valueTags(rewrite, {
-          Describe: describe => client.invoke(vcsDescribe, { root, revision: describe.revision, message: describe.message }),
-          Edit: edit => client.invoke(vcsEdit, { root, revision: edit.revision }),
-          New: created => client.invoke(vcsNew, { root, revision: created.revision }),
-          Duplicate: duplicate => client.invoke(vcsDuplicate, { root, revision: duplicate.revision }),
-          Revert: revert => client.invoke(vcsRevert, { root, revision: revert.revision }),
-          Abandon: abandon => client.invoke(vcsAbandon, { root, revision: abandon.revision, confirm: true }),
-          Rebase: rebase => client.invoke(vcsRebase, { root, revision: rebase.revision, onto: rebase.onto, what: rebase.what }),
-          Bookmark: bookmark => client.invoke(vcsBookmarkSet, { root, name: bookmark.name, revision: bookmark.revision }),
-          Tag: tag => client.invoke(vcsTagSet, { root, name: tag.name, revision: tag.revision }),
+          Describe: describe => client.invoke(vcsDescribe, { ...place, revision: describe.revision, message: describe.message }),
+          Edit: edit => client.invoke(vcsEdit, { ...place, revision: edit.revision }),
+          New: created => client.invoke(vcsNew, { ...place, revision: created.revision }),
+          Duplicate: duplicate => client.invoke(vcsDuplicate, { ...place, revision: duplicate.revision }),
+          Revert: revert => client.invoke(vcsRevert, { ...place, revision: revert.revision }),
+          Abandon: abandon => client.invoke(vcsAbandon, { ...place, revision: abandon.revision, confirm: true }),
+          Rebase: rebase => client.invoke(vcsRebase, { ...place, revision: rebase.revision, onto: rebase.onto, what: rebase.what }),
+          Bookmark: bookmark => client.invoke(vcsBookmarkSet, { ...place, name: bookmark.name, revision: bookmark.revision }),
+          Tag: tag => client.invoke(vcsTagSet, { ...place, name: tag.name, revision: tag.revision }),
         })
-      return ({ root, rewrite }: { readonly root: string; readonly rewrite: Rewrite }) =>
-        run(root, rewrite).pipe(
+      return ({ root, thread, rewrite }: { readonly root: string; readonly thread: string; readonly rewrite: Rewrite }) =>
+        run(placeOf(root, thread), rewrite).pipe(
           Effect.map(written => VcsHistoryMessage.Rewrote({ output: written.output })),
           Effect.catch(error => Effect.succeed(VcsHistoryMessage.RewriteFailed({ problem: problemOf(error) }))),
         )
@@ -436,18 +443,21 @@ export class CopyId extends Command.Service<CopyId>()('vcs-history/CopyId', { ar
 }
 
 /** Fetch, Push or Undo, on the repository the log read: each a write the person asked for by pressing its button. */
-export class RunWrite extends Command.Service<RunWrite>()('vcs-history/RunWrite', { args: { write: Write, root: Schema.String }, success: VcsHistoryMessage }) {
+export class RunWrite extends Command.Service<RunWrite>()('vcs-history/RunWrite', {
+  args: { write: Write, root: Schema.String, thread: Schema.String },
+  success: VcsHistoryMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      const invoke = (write: Write, root: string) => {
-        if (write === 'fetch') return client.invoke(vcsFetch, { root })
-        if (write === 'push') return client.invoke(vcsPush, { root, confirm: true })
-        return client.invoke(vcsUndo, { root })
+      const invoke = (write: Write, place: Place) => {
+        if (write === 'fetch') return client.invoke(vcsFetch, place)
+        if (write === 'push') return client.invoke(vcsPush, { ...place, confirm: true })
+        return client.invoke(vcsUndo, place)
       }
-      return ({ write, root }: { readonly write: Write; readonly root: string }) =>
-        invoke(write, root).pipe(
+      return ({ write, root, thread }: { readonly write: Write; readonly root: string; readonly thread: string }) =>
+        invoke(write, placeOf(root, thread)).pipe(
           Effect.map(written => VcsHistoryMessage.Wrote({ write, output: written.output })),
           Effect.catch(error => Effect.succeed(VcsHistoryMessage.WriteFailed({ problem: problemOf(error) }))),
         )
@@ -1761,7 +1771,9 @@ const droppedChange = (log: Log, onto: string, data: Readonly<Record<string, str
 
 /** Runs one rewrite, once at a time: a second pick while jj works waits for its answer. */
 const rewrite = (step: Step, root: string, change: Rewrite): Step =>
-  step.model.rewriting ? step : step.evolve({ rewriting: true, notice: '', problem: null }).run(RunRewrite.make({ root, rewrite: change }))
+  step.model.rewriting
+    ? step
+    : step.evolve({ rewriting: true, notice: '', problem: null }).run(RunRewrite.make({ root, thread: targetOf(step.model)?.thread ?? '', rewrite: change }))
 
 /**
  * A rewrite that moves history waits under its row as DSH's inline confirm, its verb focused so Enter confirms and
@@ -1974,7 +1986,9 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       if (root === undefined || $.model.writing !== null) return $.evolve({ actionsOpen: false })
       // Push reaches everyone with access to the remote: it asks once before anything leaves the machine.
       if (write === 'push' && !$.model.confirmingPush) return $.evolve({ actionsOpen: false, confirmingPush: true, notice: '' })
-      return $.evolve({ actionsOpen: false, writing: write, confirmingPush: false, notice: '', problem: null }).run(RunWrite.make({ write, root }))
+      return $.evolve({ actionsOpen: false, writing: write, confirmingPush: false, notice: '', problem: null }).run(
+        RunWrite.make({ write, root, thread: targetOf($.model)?.thread ?? '' }),
+      )
     },
     CancelledPush: $ => $.evolve({ confirmingPush: false }),
     Wrote: ($, { write, output }) => reading($.evolve({ writing: null, notice: output === '' ? `${writeLabel[write]} done` : output })),
