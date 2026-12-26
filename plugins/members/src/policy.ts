@@ -637,6 +637,59 @@ const reportingChain = (options: {
   return next === null || seen.includes(next) ? seen : reportingChain({ snapshot: options.snapshot, org: options.org, from: next, seen })
 }
 
+/** A person this installation has no account for: a guest, or someone another installation vouches for. */
+interface Subject {
+  readonly id: string
+  readonly outside: boolean
+}
+
+/** Whether `writer` holds every role right `reader` holds, organization by organization and project by project. */
+const rolesCover = (options: { readonly snapshot: Snapshot; readonly writer: string; readonly reader: string }) => {
+  const { snapshot, writer, reader } = options
+  const theirs = snapshot.memberships.filter(row => row.participant === reader || row.participant === writer)
+
+  return theirs.every(({ org, project }) => {
+    const held = membershipOf(snapshot, { org, subject: reader, project })?.role
+    const own = membershipOf(snapshot, { org, subject: writer, project })?.role
+    if (held === undefined || held === own || own === 'owner') return true
+    if (isAdminRole(held) || own === undefined) return false
+    const patterns = patternsOf(snapshot, { org, role: own })
+
+    return (
+      own === 'admin' || patternsOf(snapshot, { org, role: held }).every(needed => patterns.some(pattern => pattern === needed || matches(pattern, needed)))
+    )
+  })
+}
+
+/**
+ * Whether what `writer` writes may join a turn that runs for `reader` (owner 2026-12-26): only when the writer may do
+ * all the reader may, on the thread and by role, since the turn acts for the reader. `reader` undefined is a turn that
+ * runs for no person, which nothing narrows. Someone from outside never covers someone from here.
+ */
+const joinsTurnOf = (options: {
+  readonly snapshot: Snapshot
+  readonly writer: Subject
+  readonly reader: Subject | undefined
+  readonly installationOwners: ReadonlySet<string>
+  readonly thread: ThreadFacts
+  readonly defaultVisibility: Visibility
+  readonly defaultApprovals?: ApprovalPolicy
+}): boolean => {
+  const { snapshot, writer, reader, installationOwners } = options
+  if (installationOwners.has(writer.id) || (!writer.outside && !enforced(snapshot))) return true
+  if (reader === undefined || installationOwners.has(reader.id) || (writer.outside && !reader.outside)) return false
+  if (asksApproval({ ...options, subject: writer.id }) && !asksApproval({ ...options, subject: reader.id })) return false
+  const setting = settingOf(options)
+  // Someone from outside holds what was shared with them and nothing else, whatever this installation leaves open.
+  const held = (subject: Subject): ReadonlyArray<Right> =>
+    subject.outside
+      ? setting.grants.filter(grant => grantMatches(grant.participant, subject.id)).flatMap(grant => grant.rights)
+      : threadRights({ ...options, subject: subject.id })
+  const own = held(writer)
+
+  return held(reader).every(right => own.includes(right)) && rolesCover({ snapshot, writer: writer.id, reader: reader.id })
+}
+
 export const Policy = {
   subjectOf,
   enforced,
@@ -671,4 +724,5 @@ export const Policy = {
   opensBelow,
   approvalPolicyOf,
   asksApproval,
+  joinsTurnOf,
 }

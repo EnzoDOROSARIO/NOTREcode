@@ -17,6 +17,7 @@ import { type ForkOrigin, ForkOrigins } from './fork-origin.ts'
 import { toolNameOf } from './tool-name.ts'
 import { Conversation, type ThreadHistory } from './history.ts'
 import { liveGoalRounds } from './goal-rounds.ts'
+import { TurnMessages, type TurnReader } from './turn-messages.ts'
 import { activeGoalTools } from './goal-tools.ts'
 import { memoryForPrompt } from './memory.ts'
 import { type FrozenPrefixes, PromptPrefix } from './prompt-prefix.ts'
@@ -205,6 +206,8 @@ const systemPromptOf = (parts: SystemParts) =>
 
 export interface Prompt extends AgentContext {
   readonly history: ThreadHistory
+  /** Messages up to `through` this prompt leaves out: they wait for a turn of their writer's own. */
+  readonly unread: ReadonlyArray<number>
   readonly systemParts: SystemParts
   /** What moved since the frozen system prompt was minted, for the reminders the turn appends. */
   readonly drift: SystemDrift | undefined
@@ -296,8 +299,14 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
    * model gets the thread as stored even when the person who started the turn reads its calls redacted (multiplayer D24).
    */
   readonly forModel?: boolean
+  /** Whose turn reads the thread: messages that may not join it are left out. */
+  readonly reader?: TurnReader | undefined
+  /** The messages to leave out, when a recorded step already says which. */
+  readonly unread?: ReadonlyArray<number>
 }) {
-  const raw = withoutRepeats(input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true))))
+  const stored = input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true)))
+  const unread = input.unread ?? (input.reader === undefined ? [] : yield* TurnMessages.leftUnread(stored, { threadId: input.threadId, reader: input.reader }))
+  const raw = withoutRepeats(unread.length === 0 ? stored : stored.filter(message => !unread.includes(message.seq)))
   // Only an unread goal round prompt is dropped when its goal left active; rounds the agent already answered stay history.
   const own = raw.findLast(message => message.author.kind === 'agent' && message.author.id === input.agent.participantId)?.seq ?? 0
   const liveUnread = new Set((yield* liveGoalRounds(raw.filter(message => message.seq > own))).map(message => message.id))
@@ -369,6 +378,7 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
     tools: toolset.specs,
     estimatedTokens: Conversation.estimateTokens({ system, messages: promptMessages, tools: toolset.specs }),
     through: history.through,
+    unread: unread.filter(seq => seq <= history.through),
     instructions: (frozen?.instructions ?? liveInstructions).map(document => document.path),
     memory: promptMemory === undefined ? null : { notes: promptMemory.notes, bytes: promptMemory.bytes, truncated: promptMemory.truncated },
     mode,

@@ -113,6 +113,8 @@ type Drag = typeof Drag.Type
 export const QueueMessage = UiSchema.TaggedEnum({
   Loaded: { messages: Schema.Array(QueuedMessage), paused: Schema.Boolean, held: Schema.NullOr(QueueHold) },
   Failed: { message: Schema.String },
+  /** The names of the other people whose messages wait, by participant id. */
+  Named: { writers: Schema.Record(Schema.String, Schema.String) },
   /** The first read, or the add of these pressed drafts, has no answer after `patience`. */
   Waited: { ids: Schema.Array(Schema.String) },
   /** An unconfirmed draft's Send again, and Edit and Delete on any draft the server has not confirmed. */
@@ -191,6 +193,8 @@ const segmentsOf = (queued: QueuedMessage) => {
 
 const QueueModel = Schema.Struct({
   messages: Schema.Array(QueuedMessage),
+  /** Who wrote the messages of others, by participant id: a person's own rows name nobody. */
+  writers: Schema.Record(Schema.String, Schema.String),
   /** The queue was read once: before that, an empty `messages` says nothing. */
   read: Schema.Boolean,
   /** No answer after `patience`: to the first read, and to the add of these drafts. */
@@ -207,6 +211,28 @@ const QueueModel = Schema.Struct({
   /** The row whose "…" menu is open. */
   more: Schema.NullOr(Schema.String),
 })
+
+const decodeWriters = Schema.decodeUnknownEffect(Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) }))
+
+/** Names the other people with a message in the queue. Without their profiles a row names them by participant id. */
+const namesWriters = (messages: ReadonlyArray<QueuedMessage>): Stream.Stream<typeof QueueMessage.Type, never, KernelClient> =>
+  Stream.unwrap(
+    KernelClient.use(client => {
+      const ids = [
+        ...new Set(messages.flatMap(({ sender }) => (sender === null || sender.kind !== 'human' || sender.id === client.participant.id ? [] : [sender.id]))),
+      ]
+      if (ids.length === 0) return Effect.succeed(Stream.empty)
+      return client.invokeById('participants.resolve', { ids }, { readOnly: true }).pipe(
+        Effect.flatMap(decodeWriters),
+        Effect.map(({ profiles }) => profiles),
+        Effect.orElseSucceed(() => []),
+        Effect.map(profiles => {
+          const names = new Map(profiles.map(({ participant, name }) => [participant, name]))
+          return Stream.succeed(QueueMessage.Named({ writers: Object.fromEntries(ids.map(id => [id, names.get(id) ?? id])) }))
+        }),
+      )
+    }),
+  )
 
 /**
  * The queue as stored, read again whenever the panel raises `version` (it changed it, or a turn started or ended). While it
@@ -228,7 +254,12 @@ const watchQueue = ([threadId]: readonly [string, string]) =>
       ),
     ),
     Schedule.spaced('1 minute'),
-  ).pipe(Stream.takeUntil(message => message._tag === 'Loaded' && (message.held?.continuesAt ?? null) === null))
+  ).pipe(
+    Stream.takeUntil(message => message._tag === 'Loaded' && (message.held?.continuesAt ?? null) === null),
+    Stream.flatMap((message): Stream.Stream<typeof QueueMessage.Type, never, KernelClient> =>
+      message._tag === 'Loaded' ? Stream.concat(Stream.succeed(message), namesWriters(message.messages)) : Stream.succeed(message),
+    ),
+  )
 
 /** How long a call may stay unanswered before the card says what it waits for. */
 const patience = '2500 millis'
@@ -413,6 +444,8 @@ const styles = {
     phone: { width: '32px', height: '44px' },
   }),
   text: css.class({ minWidth: 0, flex: 1 }),
+  /** Who wrote a row that is not the reader's own; the words keep the room a long name would take. */
+  writer: css.class({ flex: 'none', maxWidth: '30%', fontSize: 'xs', color: 'fg-muted' }),
   /** A draft the server has not stored yet: muted, no grip and no actions until its stored row replaces it. */
   pending: css.class({ color: 'fg-muted', $raw: { paddingLeft: '12px' }, phone: { $raw: { paddingLeft: '12px' } } }),
   /** An unconfirmed one on a phone: its words have the first line, its state and its buttons the second. */
@@ -729,6 +762,7 @@ export const Queue = QueueDef.make({
   init: $ =>
     $.set({
       messages: [],
+      writers: {},
       // A thread still being made has nothing stored to read.
       read: $.props.threadId === '',
       late: false,
@@ -760,6 +794,7 @@ export const Queue = QueueDef.make({
         ? loaded
         : loaded.emit(QueueEvents.Read({ ids, sendable }))
     },
+    Named: ($, { writers }) => $.evolve({ writers }),
     Waited: ($, { ids }) => $.evolve({ late: !$.model.read, slow: [...$.model.slow, ...ids] }),
     PressedAgain: ($, { id }) => $.evolve({ slow: $.model.slow.filter(each => each !== id) }).emit(QueueEvents.SendAgain({ id })),
     PressedTakeBack: ($, { id }) => $.emit(QueueEvents.TakeBack({ id })),
@@ -870,6 +905,7 @@ export const Queue = QueueDef.make({
       const carries = carried(queued.attachments)
       const { going, reason } = sendWordsOf(queued, h.props)
       const refusedByTurn = queued.heldBy !== null && h.props.busy
+      const writer = queued.sender === null ? undefined : model.writers[queued.sender.id]
       const stateWords = going === undefined ? stateWordsOf(queued) : null
       const said = going === undefined ? (stateWords ?? reason?.words ?? null) : [going.words, going.tip ?? ''].join(' ').trim()
       return h.li
@@ -881,7 +917,10 @@ export const Queue = QueueDef.make({
         .attr('data-drop', dropSide(model, queued.id, index) ?? '')
         .attr('tabindex', '0')
         .attr('data-queue-state', queued.state)
-        .attr('aria-label', `Queued ${index + 1} of ${count}${said === null ? '' : ` (${said})`}: ${queued.text}${carries === '' ? '' : `, with ${carries}`}`)
+        .attr(
+          'aria-label',
+          `Queued ${index + 1} of ${count}${writer === undefined ? '' : `, from ${writer}`}${said === null ? '' : ` (${said})`}: ${queued.text}${carries === '' ? '' : `, with ${carries}`}`,
+        )
         .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
         .on(
           'keydown',
@@ -900,6 +939,8 @@ export const Queue = QueueDef.make({
             .attr('data-tip', 'Drag to reorder')
             .attr('aria-hidden', 'true')
             .children(h.span.class(gripGlyph)),
+          writer !== undefined &&
+            h.span.class(classes(styles.writer, stackText)).attr('data-queue-writer', '').attr('data-tip', `Written by ${writer}`).children(writer),
           h.span
             .class(classes(carries === '' ? styles.text : styles.textCarrying, stackText))
             .attrs(stackReadable(queued.text))

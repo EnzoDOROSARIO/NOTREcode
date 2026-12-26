@@ -256,6 +256,7 @@ interface HistoryRange {
  * decides whether there is anything to run) and the journaled body apply the same rules.
  */
 export class ExternalThreadHistory {
+  static readonly participantIdOf = participantIdOf
   /** Visits the thread's messages past `after` (all of them without it) a page at a time, holding no more than one page. */
   static readonly each = (input: HistoryRange & { readonly visit: (message: Message) => void }) =>
     Effect.gen(function* () {

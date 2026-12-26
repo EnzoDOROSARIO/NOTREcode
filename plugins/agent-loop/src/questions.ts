@@ -20,6 +20,7 @@ import { threadsReadable } from '@notrecode/threads/facts'
 import { Cause, Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Semaphore, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { LastTurn, nextTurnOf } from './last-turn.ts'
+import { turnClosedTo } from './own-turn.ts'
 import { QuestionNotices } from './notification.ts'
 import {
   askToolView,
@@ -2106,6 +2107,18 @@ export const questionContributions = Effect.fn('question contributions')(functio
     return yield* personCalling
   })
 
+  /** Refuses an answer the asking turn would read from someone whose words may not join it: the question stays open. */
+  const answerJoins = (question: Question, writer: Participant) =>
+    Effect.gen(function* () {
+      if (question.threadId === null || (yield* askingTurn(question)).state !== 'live') return
+      const closed = yield* turnClosedTo({ threadId: question.threadId, writer, runId: question.runId }).pipe(Effect.mapError(storageFailure))
+      if (Option.isNone(closed)) return
+      return yield* new QuestionRefused({
+        message: 'The turn that asks was started by someone who may do more, so your message starts its own turn and does not answer this question.',
+        hint: 'Write it as a message: it waits in line and starts the next turn. The question stays open for the person the turn runs for.',
+      })
+    })
+
   /** Stores one answer; `tell`: no call returns it, so the asking thread still has to be told. `sentReview`: the answer is what a sent review's own marks say. */
   const recordAnswer = (input: typeof questionsAnswer.input.Type, send: Send, sentReview = false) =>
     Effect.gen(function* () {
@@ -2168,6 +2181,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
           message: 'a visual review is answered change by change, so each answer names the pictures it is about',
           hint: 'Open it in the Questions panel, answer each change, then send it.',
         })
+      if (!late) yield* answerJoins(question, participant)
       const attachments = input.attachments ?? []
       if (attachments.some(file => !/^artifact:sha256:[a-f0-9]{64}$/u.test(file.uri)))
         return yield* new QuestionRefused({ message: 'This file has no uploaded artifact.', hint: 'Attach the file again.' })

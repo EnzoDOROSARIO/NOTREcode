@@ -27,7 +27,6 @@ import { assemblePrompt, threadMessages } from './context.ts'
 import { liveGoalRounds } from './goal-rounds.ts'
 import type { ContextInjection } from './context-injection-contracts.ts'
 import { StoredContextInjection } from './context-injection.ts'
-import { contextInjectionRecipient } from './context-injection-delta.ts'
 import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact, ThreadModelRoute } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
@@ -49,6 +48,7 @@ import { ThreadSettings } from './thread-settings.ts'
 import type { Steering } from './steering.ts'
 import { scheduleTools, type ToolSlot } from './tool-scheduler.ts'
 import { AgentChange, agentChangePartKind } from './agent-change.ts'
+import { CompactingFor, TurnMessages, type TurnReader } from './turn-messages.ts'
 import { capToolResult } from './tools.ts'
 
 export const TurnInput = Schema.Struct({
@@ -74,6 +74,8 @@ export const TurnInput = Schema.Struct({
   route: Schema.optionalKey(ThreadModelRoute),
   /** The agent switch this turn makes the thread's own, recorded on its first answer. */
   agentChange: Schema.optionalKey(AgentChange),
+  /** The thread's newest message when the turn, or the one it follows, was claimed: of what comes later it reads only what may join it. */
+  readsAfter: Schema.optionalKey(Schema.Int),
 })
 export type TurnInput = typeof TurnInput.Type
 
@@ -82,6 +84,8 @@ export const TurnOutput = Schema.Struct({
   stopReason: Schema.Literals(['stop', 'max-steps', 'rejected']),
   /** Highest thread seq the last model call saw; messages after it that the agent did not write are still pending. */
   seenThrough: Schema.Int,
+  /** Messages up to `seenThrough` this turn left for a turn of their writer's own. */
+  unread: Schema.optionalKey(Schema.Array(Schema.Int)),
 })
 export type TurnOutput = typeof TurnOutput.Type
 
@@ -93,6 +97,7 @@ const ModelStep = Schema.Struct({
   toolCalls: Schema.Array(ToolCallRecord),
   finishReason: Schema.NullOr(Schema.String),
   promptThrough: Schema.Int,
+  unread: Schema.optionalKey(Schema.Array(Schema.Int)),
   messageSeq: Schema.NullOr(Schema.Int),
 })
 
@@ -183,6 +188,7 @@ export interface TurnDeps {
     readonly threadId: string
     readonly seenThrough: number
     readonly selfId: string
+    readonly reader: TurnReader | undefined
   }) => ReturnType<typeof hasPending>
   /** Marks the turn ended (a resumed turn replays its journaled close). */
   readonly markEnded: (runId: string) => Effect.Effect<void>
@@ -221,13 +227,24 @@ const cutOffCall = (tool: string): ToolOutcome => ({
   interrupted: true,
 })
 
-/** True when someone other than the agent posted after `seenThrough`: the turn has input it has not answered. */
-export const hasPending = Effect.fn('has pending')(function* (input: { readonly threadId: string; readonly seenThrough: number; readonly selfId: string }) {
+/**
+ * True when someone other than the agent posted after `seenThrough`: the turn has input it has not answered. With a
+ * `reader`, only what may join that turn counts.
+ */
+export const hasPending = Effect.fn('has pending')(function* (input: {
+  readonly threadId: string
+  readonly seenThrough: number
+  readonly selfId: string
+  readonly reader?: TurnReader | undefined
+}) {
   const kernel = yield* Kernel
   const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
   const live = yield* liveGoalRounds(page.messages)
 
-  return live.some(message => contextInjectionRecipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId))
+  const waiting = live.filter(message => TurnMessages.isInput(message, input.selfId))
+  if (input.reader === undefined || waiting.length === 0) return waiting.length > 0
+
+  return (yield* TurnMessages.closedTo(waiting, { threadId: input.threadId, reader: input.reader })).length < waiting.length
 })
 
 /**
@@ -460,6 +477,10 @@ const routesOf = (agent: Pick<ResolvedAgent, 'model' | 'account' | 'fallbacks'>,
   return { routes: [routeOf({ model, account: agent.account }), ...fallbacks] }
 }
 
+/** How far a prompt read the thread, as its step records it. */
+const readOf = (prompt: { readonly through: number; readonly unread: ReadonlyArray<number> }) =>
+  prompt.unread.length === 0 ? { promptThrough: prompt.through } : { promptThrough: prompt.through, unread: prompt.unread }
+
 /** The body of an `agent.turn` run: model call, tool calls, repeat, each step journaled so a resume skips what committed. */
 export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
   Effect.gen(function* () {
@@ -485,8 +506,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const cacheKey = cache.enabled ? ForkOrigins.root({ threadId: input.threadId, origins: yield* ForkOrigins.of(input.threadId) }) : input.threadId
     // An `own`-memory preset reads its role's notes; anything else keeps the shared digest it always had.
     const memoryRole = input.preset?.memory === 'own' ? input.preset.id : undefined
+    const reader: TurnReader | undefined = input.readsAfter === undefined ? undefined : { user, readsAfter: input.readsAfter, selfId: agent.participantId }
     const promptOptions = {
       threadId: input.threadId,
+      reader,
       agent,
       model: input.model,
       memory: deps.settings.memory,
@@ -544,6 +567,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         yield* scope.progress({ key, label: contextCompact.id, phase: 'started' })
         return yield* kernel.invoke(contextCompact, { threadId: input.threadId, agent: agent.id, model: input.model, ...request }).pipe(
           withInvocation(as),
+          Effect.provideService(CompactingFor, reader),
           Effect.onExit(exit => scope.progress({ key, label: null, phase: Exit.isSuccess(exit) ? 'succeeded' : 'failed' })),
         )
       })
@@ -694,7 +718,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           const partialMeta: StepMeta = {
             runId,
             step,
-            promptThrough: prompt.through,
+            ...readOf(prompt),
             prefix,
             interrupted: true,
             ...(section === undefined ? {} : { cacheBreak: section }),
@@ -734,7 +758,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         })
         const warmLifetime = cache.warmLifetime(input.model)
         if (compactAt !== undefined && deps.compactor !== undefined && !replaying && !answer.interrupted)
-          yield* deps.compactor.arm({ threadId: input.threadId, agent: agent.id, model: input.model, as, lifetime: compactAt })
+          yield* deps.compactor.arm({ threadId: input.threadId, agent: agent.id, model: input.model, as, reader, lifetime: compactAt })
         else if (
           deps.warmer !== undefined &&
           warmLifetime !== undefined &&
@@ -763,7 +787,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
               : [[call.callId, operation.description] as const]
           }),
         )
-        const stepStamp: StepMeta = { runId, step, promptThrough: prompt.through, prefix }
+        const stepStamp: StepMeta = { runId, step, ...readOf(prompt), prefix }
         const stamp: StepMeta = section === undefined ? stepStamp : { ...stepStamp, cacheBreak: section }
         const answered = answer.finish
         const cutShort = answer.interrupted || answer.steered
@@ -801,7 +825,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           interrupted: answer.interrupted,
           toolCalls,
           finishReason: answer.finishReason ?? null,
-          promptThrough: prompt.through,
+          ...readOf(prompt),
           messageSeq: posted?.seq ?? null,
         }
       })
@@ -1138,6 +1162,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       }
       const answer = yield* answeredStep(step)
       seenThrough = Math.max(seenThrough, answer.promptThrough)
+      const { unread = [] } = answer
       if (answer.interrupted) {
         // The recorded cancel applies at this boundary and suspends the run as cancelled.
         yield* activity(`step:${step}:interrupted`, deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'interrupted' }).pipe(Effect.as({})), {
@@ -1146,7 +1171,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         continue
       }
       if (answer.toolCalls.length === 0) {
-        const pending = yield* activity(`step:${step}:pending`, hasPending({ threadId: input.threadId, seenThrough, selfId: agent.participantId }), {
+        const pending = yield* activity(`step:${step}:pending`, hasPending({ threadId: input.threadId, seenThrough, selfId: agent.participantId, reader }), {
           output: Schema.Boolean,
         })
         if (pending) continue
@@ -1156,7 +1181,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         if (reviewed === 'changes-requested') continue
         if (reviewed === 'rejected') {
           yield* StepRecords.outsideReplay(Effect.andThen(deps.markEnded(runId), deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'rejected' })))
-          return { steps: step, stopReason: 'rejected', seenThrough } satisfies TurnOutput
+          return { steps: step, stopReason: 'rejected', seenThrough, ...(unread.length === 0 ? {} : { unread }) } satisfies TurnOutput
         }
         if (stopContinues < deps.settings.maxStopContinues && (yield* stopCheckContributed(as))) {
           const check = yield* activity(
@@ -1184,12 +1209,16 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
         // The last look for input, under the thread lock agent.run claims with: a message that lands after it starts a
         // new turn; one that landed before it is answered by this one.
-        const reopened = yield* activity(`step:${step}:close`, deps.closeTurn({ runId, threadId: input.threadId, seenThrough, selfId: agent.participantId }), {
-          output: Schema.Boolean,
-        })
+        const reopened = yield* activity(
+          `step:${step}:close`,
+          deps.closeTurn({ runId, threadId: input.threadId, seenThrough, selfId: agent.participantId, reader }),
+          {
+            output: Schema.Boolean,
+          },
+        )
         if (reopened) continue
         yield* StepRecords.outsideReplay(Effect.andThen(deps.markEnded(runId), deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'stop' })))
-        return { steps: step, stopReason: 'stop', seenThrough } satisfies TurnOutput
+        return { steps: step, stopReason: 'stop', seenThrough, ...(unread.length === 0 ? {} : { unread }) } satisfies TurnOutput
       }
       const results: Array<MessagePart> = []
       const outcomes = new Map<string, ToolOutcome>()
@@ -1235,7 +1264,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             )
           }),
       })
-      const meta: StepMeta = { runId, step, promptThrough: answer.promptThrough }
+      const meta: StepMeta = { runId, step, ...readOf({ through: answer.promptThrough, unread: answer.unread ?? [] }) }
       const resultsName = `step:${step}:results`
       const resultsJournaled = scope.mode === 'forward' && (yield* scope.lookup(resultsName))._tag === 'Some'
       const resultsSeq = yield* activity(

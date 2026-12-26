@@ -115,6 +115,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'agent.context.inject impl snapshot strength=default',
         '(when loaded) prepare preset-role',
         'agent.stopCheck impl stop strength=default',
+        'agent.turn.admits impl everyone strength=default',
         'agents.get impl configured strength=default',
         'agents.ofThread impl configured strength=default',
         'agent.context impl native strength=default',
@@ -130,6 +131,8 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'agent.prompt impl native strength=default',
         'agent.writers impl none strength=default',
         'agent.onlyReads impl report strength=default',
+        'agent.steer around agent-own-turn band=policy',
+        'agent.run around agent-own-turn band=policy',
       ]),
     ),
   )

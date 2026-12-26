@@ -20,6 +20,7 @@
     "./thread-settings": "./src/thread-settings.ts",
     "./terminal-messages": "./src/terminal-messages.ts",
     "./tool-name": "./src/tool-name.ts",
+    "./turn-messages": "./src/turn-messages.ts",
     "./cli/threads": "./src/cli/threads.ts",
     "./cli/placement": "./src/cli/placement.ts",
     "./cli/run-again": "./src/cli/run-again.ts",
@@ -83,7 +84,8 @@
       "./queue",
       "./terminal-messages",
       "./thread-settings",
-      "./tool-name"
+      "./tool-name",
+      "./turn-messages"
     ],
     "cli": [
       {

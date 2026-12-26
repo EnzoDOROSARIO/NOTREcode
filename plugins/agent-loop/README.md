@@ -57,6 +57,8 @@ The web composer sends `next-step` on Enter and `now` on ⌘/Ctrl+Enter or its l
 `notre threads steer --now`, and the REPL steers a running turn with whatever is typed (Enter) or `/now <text>`, printing
 `[steer queued|delivered|applied]`. External runtimes accept `next-step` only (see `@notrecode/agent-runtimes`).
 
+A guest's message starts its own turn; the queue row names who wrote it.
+
 ## Use
 
 ```ts
