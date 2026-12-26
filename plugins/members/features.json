@@ -317,6 +317,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/watched-commands.test.ts",
+          "test": "is hidden in whatever field it is, as it is held to be one when the trigger is set up"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/thread-lists.test.ts",
           "test": "goals, plans, drafts, boards, files and mails"
         },

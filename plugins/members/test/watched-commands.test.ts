@@ -113,6 +113,48 @@ describe('the command a trigger runs', () => {
     ),
   )
 
+  it.live('is hidden in whatever field it is, as it is held to be one when the trigger is set up', () =>
+    boot(
+      Effect.gen(function* () {
+        const { read, said, shared } = yield* scene
+        const wake = { _tag: 'Wake', threadId: shared.id, message: 'Look again' }
+        const daily = { type: 'timer', config: { every: '24h' } }
+        const steps = (operation: string, input: Schema.Json) => ({ _tag: 'Steps', steps: [wake, { _tag: 'Invoke', operation, input }] })
+        const runs: ReadonlyArray<readonly [string, Schema.Json, Schema.Json]> = [
+          ['gh', { type: 'github.pr', config: { repo: 'a/b', number: 1, gh: '/tmp/hall' } }, wake],
+          ['executable', { type: 'vcs.ref', config: { ref: 'main', executable: '/tmp/hall' } }, wake],
+          ['code', daily, steps('codemode.run', { code: "return 'hall'" })],
+          ['text', daily, steps('terminal.run', { thread: shared.id, text: command })],
+          ['data', daily, steps('processes.input', { name: 'dev', data: `${command}\r` })],
+          ['nested', daily, steps('tools.call', { operation: 'terminal.run', input: { thread: shared.id, text: command } })],
+        ]
+        for (const [field, source, action] of runs) {
+          const { id } = yield* read(root, 'triggers.create', { name: `Runs ${field}`, enabled: false, source, action }).pipe(Effect.flatMap(decodeId))
+          yield* read(root, 'triggers.fire', { id, dryRun: true, summary: 'the hall changed', data: { value: 'swept' } })
+          for (const [name, who, whole] of people)
+            for (const [operation, input] of [
+              ['triggers.get', { id }],
+              ['triggers.list', { threadId: shared.id }],
+              ['triggers.history', { id }],
+            ] as const) {
+              const answer = yield* said(who, operation, input)
+              const asked = `${name}: ${operation} ${field}`
+              assert.include(answer, id, asked)
+              assert.strictEqual(
+                words.some(word => answer.includes(word)),
+                whole,
+                asked,
+              )
+            }
+          // What it is and whose thread it wakes stay readable.
+          const row = yield* said(bob, 'triggers.get', { id })
+          for (const kept of [`Runs ${field}`, shared.id, 'Look again', '[redacted:arguments]']) assert.include(row, kept, field)
+          yield* read(root, 'triggers.remove', { id, confirm: true })
+        }
+      }),
+    ),
+  )
+
   it.live('is shown to who may approve in every thread the trigger names; one that names none, to an admin', () =>
     boot(
       Effect.gen(function* () {

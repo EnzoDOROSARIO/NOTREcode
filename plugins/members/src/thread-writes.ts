@@ -151,10 +151,9 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
       if (Option.isNone(found)) return Verdict.allow
       const stored = yield* arms(who, operation, armedBy(found.value), hiddenTrigger(id))
       if (stored._tag !== 'Allow' || [source, action, where, dedupKey].every(part => part === undefined)) return stored
-      const moved =
-        WatchedCommands.inTrigger(found.value) || WatchedCommands.runsIn(found.value)
-          ? yield* approves(who, operation, found.value, { approvers: approversCommand, admins: adminsCommand })
-          : Verdict.allow
+      const moved = WatchedCommands.inTrigger(found.value)
+        ? yield* approves(who, operation, found.value, { approvers: approversCommand, admins: adminsCommand })
+        : Verdict.allow
       if (moved._tag !== 'Allow') return moved
 
       const changed = { source: source ?? found.value.source, action: action ?? found.value.action }
