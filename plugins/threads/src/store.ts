@@ -1103,7 +1103,9 @@ const makeOwnStore = (options: StoreOptions) => {
     childrenOf: (input: { readonly threads: ReadonlyArray<string>; readonly unlisted?: ReadonlyArray<string> | undefined }) =>
       sql<{ readonly thread: string; readonly parent: string }>`SELECT t.id AS thread, l.parent_thread AS parent
         FROM thread_links l JOIN threads t ON t.id = l.thread_id
-        WHERE ${sql.in('l.parent_thread', input.threads)} AND t.archived_at IS NULL AND t.temporary = 0 AND ${listedT(input.unlisted)}`.pipe(Effect.mapError(storageFailure)),
+        WHERE ${sql.in('l.parent_thread', input.threads)} AND t.archived_at IS NULL AND t.temporary = 0 AND ${listedT(input.unlisted)}`.pipe(
+        Effect.mapError(storageFailure),
+      ),
 
     /** The ids `counts` counts, archived ones included. */
     countedIds: (input: {

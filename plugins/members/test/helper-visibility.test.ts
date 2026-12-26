@@ -5,12 +5,14 @@ import {
   messagesList,
   messagesSend,
   messagesWatch,
+  threadsArchive,
   threadsCreate,
   threadsCreateTemporary,
   threadsFork,
   threadsGet,
   threadsLink,
   threadsList,
+  threadsPurge,
   threadsSearch,
   threadsWatch,
 } from '@notrecode/threads/contracts'
@@ -305,3 +307,24 @@ describe('a thread nobody chose for, where threads are private', () => {
     }).pipe(Effect.provide(database)),
   )
 })
+
+for (const scenario of [
+  { label: 'a private source thread', options: {}, unshare: true },
+  { label: 'threads private by default', options: { defaultVisibility: 'private' as const }, unshare: false },
+] as const)
+  it.effect(
+    `a temporary thread with no link still runs a title turn with ${scenario.label}, and another member's list and search show neither it nor its text`,
+    () =>
+      Effect.gen(function* () {
+        const { kernel, main } = yield* team(scenario.options)
+        if (scenario.unshare) yield* kernel.invoke(threadsUnshare, { thread: main }).pipe(withInvocation(alice))
+        const temp = yield* kernel.invoke(threadsCreateTemporary, { title: 'Thread title' }).pipe(withInvocation(alice))
+        yield* send(kernel, temp.id, alice, 'private title prompt')
+        assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: temp.id }).pipe(withInvocation(alice))).temporary, true)
+        assert.lengthOf((yield* kernel.invoke(messagesList, { thread: temp.id }).pipe(withInvocation(alice))).messages, 1)
+        assert.deepStrictEqual((yield* kernel.invoke(threadsList, { limit: 200 }).pipe(withInvocation(bob))).threads, [])
+        assert.deepStrictEqual((yield* kernel.invoke(threadsSearch, { query: 'private title prompt' }).pipe(withInvocation(bob))).hits, [])
+        yield* kernel.invoke(threadsArchive, { thread: temp.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual((yield* kernel.invoke(threadsPurge, { threads: [temp.id], confirm: true }).pipe(withInvocation(alice))).purged, [temp.id])
+      }).pipe(Effect.provide(database)),
+  )
