@@ -642,12 +642,10 @@ export const codexAppServerThread = (
       const asking = options.permissions !== undefined && options.fullAccess !== true
       const threadSandbox = asking && options.permissions?.edits === true ? 'workspace-write' : sandbox(options.fullAccess === true)
       const threadPolicy = asking ? (options.permissions?.edits === true ? 'on-request' : 'untrusted') : approvalPolicy
-      const opened = {
-        cwd: options.cwd,
-        approvalPolicy: threadPolicy,
-        sandbox: threadSandbox,
-        ...(options.model == null ? {} : { model: options.model }),
-      }
+      // Named on a resume too: Codex then runs this turn's model and the effort of its launch, and without it goes on with
+      // both as the session has them (codex-cli 0.179.0).
+      const model = options.model == null ? {} : { model: options.model }
+      const opened = { cwd: options.cwd, approvalPolicy: threadPolicy, sandbox: threadSandbox, ...model }
       const forks = stored !== null && options.forkAt !== undefined
       const opens = stored === null ? 'thread/start' : forks ? 'thread/fork' : 'thread/resume'
       const threadReply = yield* ask(
@@ -657,7 +655,7 @@ export const codexAppServerThread = (
           ? opened
           : options.forkAt !== undefined
             ? { ...opened, threadId: stored, lastTurnId: options.forkAt, excludeTurns: true }
-            : { threadId: stored, approvalPolicy: threadPolicy, sandbox: threadSandbox },
+            : { threadId: stored, approvalPolicy: threadPolicy, sandbox: threadSandbox, ...model },
       )
       const started = decodeThreadReply(threadReply)
       // The server's own id when it said one; the resumed id it was asked for otherwise. A copy has only its own: the

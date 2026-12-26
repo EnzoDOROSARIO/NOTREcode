@@ -214,7 +214,7 @@ describe('the external model choices a served agents list carries', () => {
         const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
         assert.strictEqual(detail.kind, 'agent.external.codex', 'the turn ran as the Codex runtime, not the native loop')
         const answered = yield* answersOf(thread.id)
-        assert.include(answered, '--model gpt-5-codex', 'the CLI received exactly the picked id as its own model flag')
+        assert.include(answered, ' model:gpt-5-codex pid:', 'the CLI received exactly the picked id as the model it opens the thread with')
         assert.notInclude(answered, 'scripted', 'no native model answered the turn')
         // The catalog read is still the one read: a turn names a model, it never re-reads a catalog.
         assert.strictEqual((yield* starts(record)).length, 1)

@@ -99,6 +99,8 @@ describe('web: a guarded write on a subscription runtime', () => {
           // approval mode used to be silently replaced by.
           yield* seeText(page, '#messages', 'approval:untrusted sandbox:read-only')
           yield* paths.shoot(page, 'external-guarded-desktop.png')
+          // The answer is drawn before the turn ends.
+          yield* seeAttached(page, '#run-state[data-state="completed"]')
           assert.strictEqual(
             (yield* Schema.decodeUnknownEffect(Detail)(yield* invoke('runs.get', { runId: codex.runId }))).state,
             'completed',

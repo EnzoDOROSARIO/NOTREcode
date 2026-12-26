@@ -351,3 +351,7 @@ every line is applied again as before, each message still posted once.
 ## A message sent while the server restarts (2026-12-24)
 
 - [x] An agent's message sent while the server hands over is posted once and its turn starts on the next server; before, the sender was told it lacked permission (orchestrator, mail 0fe45ee4) ^d8wk3rzn
+
+## What a resumed Codex thread runs with (2026-12-26, mail d76c1879)
+
+- [ ] **NOT STARTED** A reasoning effort changed in the middle of a Codex thread on which no model was ever chosen reaches Codex. Asked of the installed server (codex-cli 0.179.0, `thread/start` then `thread/resume`, no turn): a resume that names no model keeps the session's model and effort and ignores `model_reasoning_effort` of the launch; one that names a model takes both. So with a chosen model the effort arrives, without one it does not. Do not send the effort as `config` on the resume: that moved the thread to Codex's default model. To try: `effort` on `turn/start`, which the server's schema takes. ^cdxeff7k

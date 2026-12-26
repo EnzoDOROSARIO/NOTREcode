@@ -5,8 +5,8 @@
 // `plugins/agent-runtimes/README.md` maps for the rest). No real Codex call, so no subscription is spent.
 //
 // Every answer carries what the server actually received: `threads` is how many `thread/start` requests it saw,
-// `resumes` the `thread/resume` ones, `turn` the turn number, `approval`/`sandbox` the policy the thread was opened
-// with, `pid` this process and `config` the `-c` overrides it started with, so a test proves from the events the
+// `resumes` the `thread/resume` ones, `turn` the turn number, `approval`/`sandbox` the policy and `model`
+// the model the thread was opened with (`unset` when the client named none), `pid` this process and `config` the `-c` overrides it started with, so a test proves from the events the
 // runtime posts that two turns shared one process and one thread. `--fake-crash` exits 1 after the first item of a turn, the way a sandbox or a state directory stops the
 // real server mid-turn. `--fake-approval` asks `item/commandExecution/requestApproval` mid-turn and finishes the turn
 // only once the client answers, the way the real server under an approval policy does. `thread/fork` copies a session of
@@ -132,7 +132,7 @@ if (argv.includes('--fake-state-db')) {
 const overrides = argv.flatMap((arg, index) => (argv[index - 1] === '-c' ? [arg] : []))
 
 /** The log of what this process was asked, as the answers below report it. */
-const seen = { threads: 0, resumes: 0, turns: 0, approval: 'unset', sandbox: 'unset', forkedAt: null }
+const seen = { threads: 0, resumes: 0, turns: 0, approval: 'unset', sandbox: 'unset', model: 'unset', forkedAt: null }
 
 /** The long command's turn while it runs, which `turn/interrupt` ends. */
 let running = null
@@ -149,10 +149,11 @@ const notify = (method, params) => write({ method, params })
 
 const completedItem = (threadId, turnId, item) => notify('item/completed', { threadId, turnId, item })
 
-/** The thread policy the client asked for, which one answer reports back. */
-const rememberPolicy = params => {
+/** The policy and the model the client opened the thread with, which one answer reports back. */
+const rememberOpened = params => {
   seen.approval = params?.approvalPolicy ?? 'unset'
   seen.sandbox = params?.sandbox ?? 'unset'
+  seen.model = params?.model ?? 'unset'
 }
 
 /** The pictures the last `turn/start` carried as `localImage` parts, and how many of those files exist. */
@@ -160,7 +161,7 @@ const pictures = { sent: 0, present: 0 }
 const fs = process.getBuiltinModule('fs')
 
 const report = (threadId, prompt) =>
-  `images:${pictures.sent}/${pictures.present} prompt:${prompt} thread:${threadId} threads:${seen.threads} resumes:${seen.resumes} turn:${seen.turns} approval:${seen.approval} sandbox:${seen.sandbox}${seen.forkedAt === null ? '' : ` forked at:${seen.forkedAt}`} pid:${process.pid} config:${overrides.join(';')}`
+  `images:${pictures.sent}/${pictures.present} prompt:${prompt} thread:${threadId} threads:${seen.threads} resumes:${seen.resumes} turn:${seen.turns} approval:${seen.approval} sandbox:${seen.sandbox}${seen.forkedAt === null ? '' : ` forked at:${seen.forkedAt}`} model:${seen.model} pid:${process.pid} config:${overrides.join(';')}`
 
 const finishTurn = (threadId, turnId, prompt, decision) => {
   completedItem(threadId, turnId, { id: `item_${seen.turns}_1`, type: 'agentMessage', text: `${report(threadId, prompt)} decision:${decision}` })
@@ -278,7 +279,7 @@ const handle = line => {
   if (message.method === 'initialized') return
   if (message.method === 'thread/start') {
     seen.threads += 1
-    rememberPolicy(message.params)
+    rememberOpened(message.params)
     const threadId = `thr_${seen.threads}`
     write({ id: message.id, result: { thread: { id: threadId } } })
     notify('thread/started', { threadId })
@@ -286,7 +287,7 @@ const handle = line => {
   }
   if (message.method === 'thread/resume') {
     seen.resumes += 1
-    rememberPolicy(message.params)
+    rememberOpened(message.params)
     write({ id: message.id, result: { thread: { id: message.params.threadId } } })
     return
   }
@@ -296,7 +297,7 @@ const handle = line => {
     const refused = forkSession(threadId, fork, lastTurnId)
     if (refused !== null) return write({ id: message.id, error: { code: -32600, message: refused } })
     seen.forkedAt = lastTurnId
-    rememberPolicy(message.params)
+    rememberOpened(message.params)
     write({ id: message.id, result: { thread: { id: fork, forkedFromId: threadId } } })
     return
   }

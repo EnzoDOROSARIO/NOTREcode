@@ -5,6 +5,7 @@ import { agentQueueList } from '@notrecode/agent-loop/queue'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { questionsAnswer, questionsList } from '@notrecode/agent-loop/questions'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsApprove, runsGet, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'
@@ -40,6 +41,7 @@ const serverOf = (
     /** A shell script that stands in for the server. */
     readonly script?: string
     readonly threadId?: string | null
+    readonly model?: string
     readonly fullAccess?: boolean
     readonly permissions?: CodexAppServerOptions['permissions']
     readonly question?: CodexAppServerOptions['question']
@@ -58,6 +60,7 @@ const serverOf = (
       extraArgs: options.script === undefined ? [yield* fixtureOf(path), ...(options.mode ?? [])] : ['-c', options.script],
       cwd,
       threadId: options.threadId ?? null,
+      model: options.model ?? null,
       fullAccess: options.fullAccess ?? false,
       permissions: options.permissions,
       question: options.question,
@@ -179,6 +182,18 @@ describe.concurrent('codex app-server: one process per thread', () => {
       assert.deepStrictEqual(events[0], { _tag: 'Session', sessionId: 'thr_stored' })
       assert.match(textsOf(events).join('\n'), /thread:thr_stored threads:0 resumes:1 turn:1/)
       assert.strictEqual(session.threadId, 'thr_stored')
+    }),
+  )
+
+  live('names the model on start and on resume, so a model changed inside a thread reaches Codex', () =>
+    Effect.gen(function* () {
+      const started = yield* serverOf({ model: 'gpt-5' })
+      assert.match(textsOf(yield* eventsOfTurn(started, 'first')).join('\n'), / model:gpt-5 pid:/)
+      const resumed = yield* serverOf({ threadId: 'thr_stored', model: 'gpt-5-codex' })
+      assert.match(textsOf(yield* eventsOfTurn(resumed, 'again')).join('\n'), /resumes:1 [^]* model:gpt-5-codex pid:/)
+      // A turn that chose no model names none: Codex keeps the one its thread has.
+      const unchosen = yield* serverOf({ threadId: 'thr_stored' })
+      assert.match(textsOf(yield* eventsOfTurn(unchosen, 'again')).join('\n'), / model:unset pid:/)
     }),
   )
 
@@ -624,6 +639,54 @@ describe('codex app-server: a runtime that names the protocol', () => {
             // The fake answers with what it received: the prompt on a `turn/start`, on the thread `thread/start` opened.
             assert.match(textOf(messages), /prompt:[^]*hello app-server[^]*thread:thr_1 threads:1 resumes:0 turn:1/)
             assert.deepStrictEqual(sessionMarkers(messages), ['thr_1'])
+          }),
+        )
+      }),
+    ),
+  )
+
+  live('a model and an effort switched inside a thread reach Codex on the resume, and a turn that names none runs the model of the session marker', () =>
+    Effect.flatMap(scratch, dirs =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const fixture = yield* fixtureOf(path)
+        return yield* session(
+          {
+            ...dirs,
+            mode: 'protocols',
+            providers: [
+              {
+                definition: {
+                  id: 'codex-app',
+                  description: 'Codex through its app-server.',
+                  protocol: 'codex-app-server',
+                  binary: process.execPath,
+                  args: [fixture],
+                },
+                protocols: [],
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('first question')
+            const turn = { threadId, agent: 'codex-app', wait: true }
+            const first = yield* kernel.invoke(agentRun, { ...turn, model: 'codex-app/gpt-5', reasoningEffort: 'low' })
+            assert.strictEqual(first.state, 'completed')
+            assert.match(textOf(yield* messagesOf(threadId)), /resumes:0 [^]* model:gpt-5 pid:/)
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'second question' }] })
+            const second = yield* kernel.invoke(agentRun, { ...turn, model: 'codex-app/gpt-5-codex', reasoningEffort: 'high' })
+            assert.strictEqual(second.state, 'completed')
+            const messages = yield* messagesOf(threadId)
+            // Codex reads the effort of its launch on a resume only when the resume names a model.
+            assert.match(textOf(messages), /thread:thr_1 threads:0 resumes:1 [^]* model:gpt-5-codex pid:\d+ config:[^]*model_reasoning_effort="high"/)
+            const markers = messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === sessionMarkerKind ? [part.data] : [])))
+            // The marker keeps the model the session was opened with, and that is the one Codex is given when a turn names none.
+            assert.deepInclude(markers.at(-1), { sessionId: 'thr_1', model: 'gpt-5' })
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'third question' }] })
+            const third = yield* kernel.invoke(agentRun, turn)
+            assert.strictEqual(third.state, 'completed')
+            assert.match(textOf(yield* messagesOf(threadId)), /third question thread:thr_1 threads:0 resumes:1 [^]* model:gpt-5 pid:/)
           }),
         )
       }),
