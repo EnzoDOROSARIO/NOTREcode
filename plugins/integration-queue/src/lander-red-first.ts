@@ -1,7 +1,8 @@
 /**
  * The files a unit gate runs first: the ones most likely to be red for this change, by the changed files' own paths and
  * by which test files went red in earlier gates (each kept gate folder's `changed.files` and `tests.failing`). It is an
- * order, never a selection: every file still runs, and a file with no score keeps today's place, the longest first.
+ * order, never a selection: every file still runs, and a file with no score keeps today's place, the longest first inside
+ * its environment.
  */
 
 /** One earlier gate: what it changed and the test files its triage read as failing. */
