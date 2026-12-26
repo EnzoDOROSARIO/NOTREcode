@@ -75,6 +75,8 @@ const zen: ReadonlyArray<PackPlugin> = [
   { id: 'checkpoints' },
   { id: 'annotations', config: { showSent: true } },
   { id: 'code-viewer', config: { phoneBar: ['files', 'outline', 'previous', 'next', 'review'], phoneTapCard: true } },
+  // Definitions and references for the viewer. Agents' edits stay as they are outside zen: no formatting, no diagnostics.
+  { id: 'code-intel', config: { fileMutations: false } },
   { id: 'processes' },
   { id: 'ai-accounts', config: { quotaRing: true, limitCard: true } },
 ]

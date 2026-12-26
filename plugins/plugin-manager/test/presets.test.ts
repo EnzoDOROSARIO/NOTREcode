@@ -603,6 +603,8 @@ describe('presets exposure, active and leave', () => {
               phoneHeader: 'project',
               listDisplay: { dense: false, creators: false, projectIcon: true, largeIcon: true, quietHead: true, filterRow: false, modelLogos: false },
             })
+            // The viewer gets definitions and references; what an agent writes is not touched.
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'code-intel' })).settings.installation.config, { fileMutations: false })
             for (const id of ids) assert.include(['enabled', 'settings-only'], (yield* kernel.invoke(pluginsInfo, { id })).status, `${id} is on in zen`)
 
             yield* kernel.invoke(presetsLeave, { name: 'zen', confirm: true })
