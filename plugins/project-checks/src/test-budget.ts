@@ -32,17 +32,15 @@ import { treeGuardsIn } from './tree-guards.ts'
  * left three such files out on a host whose predicted wall the guards had filled (2026-12-25).
  *
  * Tiers 4 and 6 are in this order because of 54 refused gates of 2026-12 replayed against 191 files that were really red
- * (2026-12-24, calculated on one record): in a batch the readers of a widely shared path are 507 files and 2,681 s, three
- * budgets on their own, at 0.1 red per 1,000 s outside the changed packages against 0.5 to 0.8 inside them. Running them
- * first left 32 of the 191 to main at 900 s; this order leaves 16.
+ * (2026-12-24, calculated on one record): with the readers of a widely shared path first, 32 of the 191 were left to main
+ * at 900 s; this order leaves 16.
  *
  * Tiers 1 and 2 always run. A file whose recorded time is over `maxFileSeconds` never runs in a gate whatever its tier:
  * it is deferred and named in `slow`, so the slowest file in a gate is the cap, not a 296 s site build.
  *
  * Each file costs its recorded time plus `fileOverheadSeconds`: Vitest's recorded `duration` leaves out the file's
- * import, transform and setup, which were 52 % of the lander's worker time (2026-12-08, m1 shard: 855 files, 124.76 s,
- * tests 48 %). Without it the shortest-first fill packs the budget with tiny files: the first budgeted gate ran 1,862
- * files for 1,095 recorded s and its tests step still took 405 s, against 503–643 s for the whole 2,080 files.
+ * import, transform and setup, 52 % of the lander's worker time (2026-12-08, m1 shard). Without it the first budgeted
+ * gate ran 1,862 files for 1,095 recorded s, and its tests step still took 405 s.
  */
 
 /** A recorded time in seconds per test file (main-check's `results.json`), and the time assumed for a file it lacks. */
