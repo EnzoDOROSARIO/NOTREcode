@@ -7,6 +7,7 @@ import { entries as catalogRows } from './exposures.ts'
 import { SubagentFacts } from './thread-facts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions, UndoneWorkspace } from '@notrecode/fanout'
 import { contribute } from '@notrecode/kernel/contribution'
+import { InvalidInput } from '@notrecode/kernel/errors'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -385,13 +386,24 @@ const failure = (what: string) => (error: { readonly _tag: string; readonly mess
 const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
 const decodeInner = Schema.decodeUnknownOption(InnerFailure)
 
+const isInvalidInput = Schema.is(InvalidInput)
+
+/** Names the field, never the kernel's message: that one quotes the value, which can be a key or private text. */
+const refusedInput = (error: InvalidInput) =>
+  `InvalidInput: ${error.path === undefined ? 'the input as a whole' : `the field \`${error.path.join('.')}\``} is not what ${error.operationId} accepts`
+
 /**
  * A by-id call fails with `OperationFailed` wrapping the operation's own error: name that one, with its message and
  * hint, so the coordinator (and the person reading its thread) sees why the child did not start.
  */
 const describeFailure = (what: string, error: { readonly _tag: string; readonly error?: unknown; readonly hint?: unknown }, fallbackHint: string) => {
   const inner = decodeInner(error.error)
-  const detail = inner._tag === 'Some' ? `${inner.value._tag}${inner.value.message === undefined ? '' : `: ${inner.value.message}`}` : error._tag
+  const detail =
+    inner._tag === 'Some'
+      ? `${inner.value._tag}${inner.value.message === undefined ? '' : `: ${inner.value.message}`}`
+      : isInvalidInput(error)
+        ? refusedInput(error)
+        : error._tag
   const hint = inner._tag === 'Some' && inner.value.hint !== undefined ? inner.value.hint : typeof error.hint === 'string' ? error.hint : fallbackHint
   return new DelegationFailure({ message: `${what} failed: ${detail}`, hint })
 }

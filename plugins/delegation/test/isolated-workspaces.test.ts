@@ -242,6 +242,36 @@ describe('a delegated batch in isolated workspaces', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('a refused input names the operation and the field, never the value', () =>
+    Effect.gen(function* () {
+      const home = yield* scratchHome
+      const strictCreate = defineOperation({
+        id: 'workspaces.create',
+        kind: 'mutation',
+        input: Schema.Struct({ thread: Schema.String, project: Schema.Literal('elsewhere') }),
+        output: Schema.Struct({ path: Schema.String, base: Schema.String }),
+      })
+      const strict = definePlugin({
+        id: 'fixture-strict-workspace',
+        version: '1.0.0',
+        operations: [strictCreate],
+        setup: Effect.succeed([
+          contribute(strictCreate).impl({ name: 'fixture', strength: 'default', run: () => Effect.succeed({ path: '/tmp/workspace', base: 'main' }) }),
+        ]),
+      })
+      yield* session(
+        { home, plugins: [strict] },
+        Effect.gen(function* () {
+          const parent = yield* parentIn(home)
+          const failure = yield* Effect.flip(delegate({ threadId: parent, workspace: 'isolated' }))
+          assert.strictEqual(failure._tag, 'DelegationFailure')
+          assert.include(failure.message, 'the field `project` is not what workspaces.create accepts')
+          assert.notInclude(`${failure.message} ${failure.hint}`, home, 'the refused value stays out of the text')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('a workspace that fails mid-batch leaves no child thread, workspace or row behind', () =>
     Effect.gen(function* () {
       const home = yield* scratchHome
