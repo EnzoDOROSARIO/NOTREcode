@@ -73,6 +73,8 @@ const TimelineProps = Schema.Struct({
       open: Schema.Boolean,
       asks: Schema.optionalKey(Schema.Boolean),
       own: Schema.optionalKey(OwnCount),
+      /** What a card in the transcript's foot already shows: the line leaves those facts out (`thread-line.ts`). */
+      omit: Schema.optionalKey(Schema.Array(Schema.String)),
       version: Schema.String,
       id: Schema.String,
       controls: Schema.String,
@@ -1353,6 +1355,18 @@ const styles = {
     _groupHover: { opacity: 1 },
     // A slot item that must stay readable without hover (a count of open comments) marks itself `data-meta-pinned`.
     '&:focus-within, &[data-last="true"], &:has([aria-expanded="true"]), &:has([data-meta-pinned])': { opacity: 1 },
+    // On a phone under the project header, a message's time and Copy take no height until the message is touched,
+    // focused or holds its keyboard (an open menu), and the newest answer keeps them; focus reveals them in place, so
+    // Tab still reaches Copy and the ⋯.
+    '[data-phone-header="project"] &': { opacity: 0, minHeight: 0, maxHeight: 0, marginTop: 0, overflow: 'hidden' },
+    '[data-phone-header="project"] &:focus-within, [data-phone-header="project"] &[data-last="true"], [data-phone-header="project"] &:active, [data-phone-header="project"] &:has([aria-expanded="true"]), [data-phone-header="project"] &:has([data-meta-pinned]), [data-phone-header="project"] [data-turn]:is(:active, :focus-within) &':
+      {
+        opacity: 1,
+        minHeight: '24px',
+        maxHeight: 'none',
+        marginTop: 0.5,
+        overflow: 'visible',
+      },
     // A slot item that belongs at the row's right end (a reading mark, `data-meta-end`) goes last, at the right on either side.
     '[data-turn="user"] > &': { justifyContent: 'flex-end', '& > :has([data-meta-end])': { marginLeft: 0 } },
     '& > :has([data-meta-end])': { order: 1, marginLeft: 'auto' },
@@ -1498,7 +1512,12 @@ const styles = {
   workingLine: css.class({ flex: '1 1 100%', order: 1, minWidth: 0 }),
   // The line's place under the last message, held whether it has something to say or not: opencode's lane, so a line
   // that comes or goes never moves the text.
-  lane: css.class({ height: '32px', phone: { height: '44px' } }),
+  lane: css.class({
+    height: '32px',
+    phone: { height: '44px' },
+    // Under the project header the line is often empty, since the review card says its own state: an empty one takes no room.
+    '[data-phone-header="project"] &': { '&:has(> [hidden]:only-child)': { height: 0 } },
+  }),
   /** A turn that has not started, in the reading colour: it is the one thing the thread has to say now. */
   inLine: css.class({ minWidth: 0, margin: 0, color: 'fg', fontSize: 'sm', fontWeight: 'medium' }),
   turnLive: css.class({

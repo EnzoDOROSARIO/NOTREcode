@@ -162,6 +162,23 @@ describe('a phone thread header’s project and Back button', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('the phone header names its setting, and the one line leaves the review card out only under it', () =>
+    Effect.gen(function* () {
+      const element = yield* mounted('phone-header-project-mark', { phone: true, phoneHeader: 'project', project: '/srv/alpha' }, [projectPictures])
+      assert.strictEqual(element.querySelector('[data-thread-panel]')?.getAttribute('data-phone-header'), 'project')
+      const titled = yield* mounted('phone-header-title-mark', { phone: true, phoneHeader: 'title', project: '/srv/alpha' }, [projectPictures])
+      assert.strictEqual(titled.querySelector('[data-thread-panel]')?.getAttribute('data-phone-header'), 'title')
+      const wide = yield* mounted('phone-header-wide-mark', { phone: false, phoneHeader: 'project', project: '/srv/alpha' }, [projectPictures])
+      assert.isNull(wide.querySelector('[data-thread-panel]')?.getAttribute('data-phone-header'))
+      const model = {
+        ...showThread(ThreadPanelPart.init().model, { threadId: 't1', title: 'Fix login', choice: undefined, runId: '' }),
+        phoneHeader: 'project' as const,
+      }
+      assert.deepStrictEqual(ThreadPanelPart.lineOf(model, message => message, true).omit, ['reviews.review'])
+      assert.strictEqual(ThreadPanelPart.lineOf(model, message => message, false).omit, undefined)
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('`project` draws neither on a wide page', () =>
     Effect.gen(function* () {
       const element = yield* mounted('phone-header-wide', { phone: false, phoneHeader: 'project', project: '/srv/alpha' }, [projectPictures])

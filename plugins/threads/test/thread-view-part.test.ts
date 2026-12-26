@@ -1,7 +1,9 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagesEvent, TurnSummary } from '@notrecode/threads/contracts'
-import { Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { earlyDrops } from '@notrecode/threads/web/attachments'
 import { openThread, Recording, SteerAnswer, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { timelinePage, windowItems } from '@notrecode/threads/timeline'
@@ -27,6 +29,44 @@ const send = (model: ThreadViewModel, message: ThreadViewMessage) => ThreadViewP
 const received = (event: MessagesEvent) => Schema.decodeUnknownSync(ThreadViewMessage)({ _tag: 'ReceivedMessages', event })
 
 describe('thread view preferences', () => {
+  it.effect('reads `web.threadMarks` when the shell names pageSettings after this module loaded', () => {
+    const none: KernelClient['Service'] = {
+      participant: { id: 'local', kind: 'human' },
+      invoke: operation => Effect.die(`no ${operation.id} in this test`),
+      invokeById: operation => Effect.die(`no ${operation} in this test`),
+      stream: operation => Stream.die(`no ${operation.id} in this test`),
+      generations: Stream.empty,
+      status: Stream.empty,
+      nextAttempt: Stream.empty,
+      retryNow: Effect.void,
+      protocol: Effect.succeed(2),
+      backlog: Effect.succeed({ streams: 0, queued: 0 }),
+    }
+    return Effect.gen(function* () {
+      const previous = pageSettings.of()
+      pageSettings.provide({
+        follow: () => Stream.succeed([undefined, undefined, undefined, undefined, 'list']),
+        thread: () => Effect.succeed(undefined),
+        setThread: () => Effect.void,
+        unsetThread: () => Effect.void,
+        setInstallation: () => Effect.void,
+      })
+      try {
+        const model = openThread(ThreadViewPart.init().model, 't1', 'Fix login', undefined)
+        const subscription = ThreadViewPart.subscriptions(model, message => message, 'p').find(each => each.name === 'p/preferences')
+        assert.ok(subscription !== undefined, 'the preferences subscription is listed')
+        const messages = yield* Stream.runCollect(subscription.stream).pipe(Effect.provideService(KernelClient, KernelClient.of(none)))
+        const preferences = [...messages].flatMap(each => (each._tag === 'ReceivedPreferences' ? [each] : []))
+        assert.deepStrictEqual(
+          preferences.map(each => each.threadMarks),
+          ['list'],
+        )
+      } finally {
+        pageSettings.provide(previous)
+      }
+    })
+  })
+
   it('follows `web.fontSize` within 13–18 px and keeps 14 for anything else', () => {
     const sized = (fontSize: Schema.Json | undefined) => ThreadViewPart.preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize }).fontSize
     assert.deepStrictEqual([13, 16, 18].map(sized), [13, 16, 18])

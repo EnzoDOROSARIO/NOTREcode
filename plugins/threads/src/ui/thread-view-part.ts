@@ -5830,14 +5830,18 @@ const preferencesOf = (values: {
  * Force stop) and `web.threadMarks` (the marks beside the thread, the Your messages button, or both). A page without the config
  * plugin keeps the defaults.
  */
-const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = pageSettings
-  .of()
-  .follow(['web.toolCalls', 'web.busyEnter', 'web.fontSize', 'web.forceStopAfter', 'web.threadMarks'])
-  .pipe(
-    Stream.map(([toolCalls, busyEnter, fontSize, forceStopAfter, threadMarks]) =>
-      preferencesOf({ toolCalls, busyEnter, fontSize, forceStopAfter, threadMarks }),
+// `Stream.suspend`: the shell names `pageSettings` at boot, after this module loads; reading the view here woke up on
+// the empty default and a phone never heard `web.threadMarks: 'list'` (its rail and 44 px gutter stayed drawn).
+const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Stream.suspend(() =>
+  pageSettings
+    .of()
+    .follow(['web.toolCalls', 'web.busyEnter', 'web.fontSize', 'web.forceStopAfter', 'web.threadMarks'])
+    .pipe(
+      Stream.map(([toolCalls, busyEnter, fontSize, forceStopAfter, threadMarks]) =>
+        preferencesOf({ toolCalls, busyEnter, fontSize, forceStopAfter, threadMarks }),
+      ),
     ),
-  )
+)
 
 /** The delay between two markers while a replay plays at 1x. */
 const replayTickMillis = 800
@@ -6768,6 +6772,8 @@ interface ThreadViewInputs<M> {
     readonly open: boolean
     /** The count this page draws itself, before any answer (`thread-line.ts`). */
     readonly own?: typeof OwnCount.Type
+    /** The facts the line leaves out: what a card in the thread's foot already shows (`thread-line.ts`). */
+    readonly omit?: ReadonlyArray<string>
     readonly version: string
     readonly id: string
     readonly controls: string
@@ -6795,6 +6801,7 @@ const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
                 line: {
                   open: line.open,
                   ...(line.own === undefined ? {} : { own: line.own }),
+                  ...(line.omit === undefined ? {} : { omit: [...line.omit] }),
                   version: line.version,
                   id: line.id,
                   controls: line.controls,

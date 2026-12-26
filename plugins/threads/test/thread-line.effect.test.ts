@@ -98,6 +98,28 @@ describe("the thread's one line", () => {
     }),
   )
 
+  it.effect('leaves out a card the thread’s foot already shows, keeps a working turn, and is not drawn when nothing else is left', () =>
+    Effect.gen(function* () {
+      const review: ThreadBandView = { id: 'reviews.review', title: 'Review', state: 'needs', text: 'Review: default · round 1 · 3 files' }
+      const checks = band('project-checks.checks', 'needs', 'Checks failed')
+      const props = { threadId: 't-foot', version: '0', open: false, id: 'line', controls: 'status', omit: ['reviews.review'] }
+      const working = { clock: '32m', tool: '', thought: '' }
+      const s = yield* HtmlScene.make(Line, { ...props, working })
+      s.subscription(Subscription.keyOf('read', ['t-foot', '0', 0] as const), ThreadLineMessage.Read({ threadId: 't-foot', views: [review, checks] }))
+      s.expect(narrow).toHaveText('Checks failedWorking32m')
+      s.expect(line).toHaveAttribute('aria-label', 'Status, Checks failed, Working for 32m')
+      // Without the flag the review is the need the line leads with.
+      const { omit: _omit, ...bare } = props
+      const shown = yield* HtmlScene.make(Line, { ...bare, threadId: 't-foot-shown', working })
+      shown.subscription(Subscription.keyOf('read', ['t-foot-shown', '0', 0] as const), ThreadLineMessage.Read({ threadId: 't-foot-shown', views: [review] }))
+      shown.expect(narrow).toHaveText('Review: default · round 1 · 3 filesWorking32m')
+      // Nothing else left: the line is not drawn at all.
+      const alone = yield* HtmlScene.make(Line, props)
+      alone.subscription(Subscription.keyOf('read', ['t-foot', '0', 0] as const), ThreadLineMessage.Read({ threadId: 't-foot', views: [review] }))
+      alone.expect(line).toBeAbsent()
+    }),
+  )
+
   it.effect('stays with its bands open while this page has a message queued that the server has not counted yet', () =>
     Effect.gen(function* () {
       const own = (text: string | null) => ({ id: 'agent-loop.queue', title: 'Queue', text })

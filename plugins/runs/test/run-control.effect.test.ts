@@ -577,6 +577,31 @@ describe('everyone watching reads who answered an approval (multiplayer M5)', ()
     assert.deepStrictEqual(ended.model.decided, { kind: 'approve', name: 'Bea', race: false }, 'the receipt stays after the turn ends')
   })
 
+  it('the receipt leaves once the run parks in a wait, as its review gate does', () => {
+    const parkedRun = { ...RunControlPart.init('run-1'), state: 'waitingApproval', pendingApproval: { key: 'approval-1', reason: 'fs.write' } }
+    const answered = RunControlPart.update(parkedRun, answeredEvent('running'))
+    const named = RunControlPart.update(answered.model, PartMessage.NamedDecider({ by: 'guest:inv_1:1', name: 'Bea' }))
+    assert.deepStrictEqual(named.model.decided, { kind: 'approve', name: 'Bea', race: false })
+    const waiting = RunControlPart.update(
+      named.model,
+      PartMessage.ReceivedRunEvent({
+        event: {
+          cursor: 5,
+          runId: 'run-1',
+          at: 5,
+          event: {
+            _tag: 'Lifecycle',
+            state: 'waiting',
+            reason: null,
+            pendingApproval: null,
+            pendingWait: { key: 'wait:step:1:review:1', kind: 'event', until: null, event: 'review:run-1-r1' },
+          },
+        },
+      }),
+    )
+    assert.strictEqual(waiting.model.decided, null, 'Approved by is history once the run moved on to its review')
+  })
+
   it('the person who answered keeps the receipt when their own answer lands after it', () => {
     const answering = { ...RunControlPart.init('run-1'), state: 'waitingApproval', answering: true, pendingApproval: { key: 'approval-1', reason: 'fs.write' } }
     const receipt = RunControlPart.update(answering, answeredEvent('running')).model

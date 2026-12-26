@@ -453,7 +453,10 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
           commands: byQuestion ? read.commands : [NameDecider.make({ by: event.answered.by }), ...read.commands],
         }
       }
-      return { model: { ...read.model, decided: event.pendingApproval === null ? model.decided : null }, commands: read.commands }
+      // The receipt is history once the run moved on to a rest that is not the approval it answered: the review gate
+      // parks it in a wait (`waiting`), as a timer or an event does.
+      const kept = event.pendingApproval === null && event.state !== 'waiting' ? model.decided : null
+      return { model: { ...read.model, decided: kept }, commands: read.commands }
     },
     ReadQueued: ({ place, reason, runId }): RunControlStep => {
       if (model.state !== 'queued' || model.runId !== runId) return { model, commands: [] }
