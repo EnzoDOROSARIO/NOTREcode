@@ -174,6 +174,19 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'accounts.models.allow',
+    cli: { positional: ['kind'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{kind}\t{list|default:every model}\t{counts.allowed} of {counts.offered} offered',
+        { each: 'models', lines: ['  {id}\t{allowed|yes:allowed}{allowed|no:not allowed}{offered|yes:}{offered|no:\tno longer offered}'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'accounts.modelSettings',
     render: {
       _tag: 'Text',

@@ -219,6 +219,29 @@ export const accountsModelsAllowed = defineOperation({
   error: AccountsError,
 })
 
+/** The ids one change names, or `every` on its own to take the list away. */
+export const ProviderModelsChange = Schema.Struct({
+  kind: AccountKind.annotate({ description: 'The provider whose list changes: `claude`, `codex`, `opencode`, `copilot`, `vibe` or `antigravity`.' }),
+  allow: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    description: 'Model ids to add to this provider’s list, in this order, as that CLI names them.',
+  }),
+  disallow: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({ description: 'Model ids to take out of this provider’s list.' }),
+  every: Schema.optionalKey(Schema.Boolean).annotate({
+    description: '`true`: take the list away, so every model this provider offers is allowed again, including the ones it ships later. Not with `allow` or `disallow`.',
+  }),
+})
+export const accountsModelsAllow = defineOperation({
+  id: 'accounts.models.allow',
+  kind: 'mutation',
+  idempotent: true,
+  exposure: ['admin'],
+  description:
+    "Changes which models one provider allows: adds ids, takes ids out, or takes the list away so every model is allowed again, including the ones a provider ships later. Every account of that provider follows the new list, the ones added later too. A change is a person's answer: an agent asks, and nothing is written until that answer, each call; a list that would leave the provider allowing nothing is refused with the way out. Answers the provider as accounts.models.allowed does. Runs only when the user asked.",
+  input: ProviderModelsChange,
+  output: ProviderModels,
+  error: AccountsError,
+})
+
 export const RecoveryEntry = Schema.Struct({
   account: AccountId,
   displayName: Schema.String,
@@ -260,6 +283,7 @@ export const accountPanelOperations = [
   accountsModelSettings,
   accountsModelSettingsUpdate,
   accountsModelsAllowed,
+  accountsModelsAllow,
   accountsRecovery,
   accountsClearRefusal,
 ] as const

@@ -17,7 +17,7 @@ import { agentExternalCli, agentExternalModels, type ExternalModelCatalog } from
 import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { following } from '@notrecode/kernel/following'
-import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
+import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -85,11 +85,12 @@ import {
   accountsModelSettings,
   accountsModelSettingsUpdate,
   accountsModelsAllowed,
+  accountsModelsAllow,
   accountsRecovery,
   accountsClearRefusal,
   guardHookOperations,
 } from './panel-contracts.ts'
-import { providerModelsAnswer } from './provider-models.ts'
+import { describeList, providerListAfter, providerListWrite, providerModelsAnswer } from './provider-models.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { ClaudeProfileSettings } from './claude-settings.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
@@ -1217,7 +1218,52 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           })
         })
       /**
-       * The prefix the model catalog files a CLI's models under, so `models.limits` can name their windows (`gpt-6-luna`
+       * Writes one provider's list where every account reads it: the plugin's own setting, through the config plugin,
+       * which validates it before anything is stored. `null` takes the setting away, so every model is allowed again.
+       */
+      const writeProviderList = (kind: CliKind, value: ReadonlyArray<string> | null) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const call = providerListWrite(kind, value)
+
+          return yield* kernel.invokeEncoded(call.operationId, call.input).pipe(
+            Effect.mapError(
+              error =>
+                new InvalidAccount({
+                  message: `the ${kind} list could not be saved: ${'message' in error && typeof error.message === 'string' ? error.message : error._tag}`,
+                  hint: `Every setting is written by the config plugin: \`notre plugins enable config\`, or \`notre config set ai-accounts.cli.${kind}.only …\` by hand.`,
+                }),
+            ),
+          )
+        })
+
+      /** The write one answered change makes, and the provider as it reads afterwards. */
+      const applyProviderModels = (change: typeof accountsModelsAllow.input.Type) =>
+        Effect.gen(function* () {
+          if (!isCliKind(change.kind))
+            return yield* new InvalidAccount({
+              message: 'a provider list covers the subscription CLIs; an API key limits itself',
+              hint: 'Limit an API-key account to named models with `notre accounts update <id> --models …` (accounts.update).',
+            })
+          const kind = change.kind
+          const { only } = cliOf(kind)
+          const after = providerListAfter({ list: only.length === 0 ? null : only, change })
+          if (after._tag === 'mixed')
+            return yield* new InvalidAccount({
+              message: 'one change either names ids or takes the list away',
+              hint: 'Call it again with `every: true` alone, or with `allow` and `disallow` and no `every`.',
+            })
+          if (after._tag === 'empty')
+            return yield* new InvalidAccount({
+              message: `${kind} would allow no model at all, so every turn would be refused`,
+              hint: 'Allow at least one id, or take the provider’s accounts away instead (`notre accounts disable <id>`).',
+            })
+          yield* writeProviderList(kind, after._tag === 'every' ? null : after.ids)
+
+          return yield* providerModelsOf(kind)
+        })
+
+      /** The prefix the model catalog files a CLI's models under, so `models.limits` can name their windows (`gpt-6-luna`
        * → `openai/gpt-6-luna`); OpenCode's ids carry their own provider, Copilot's catalog names no single one.
        */
       const catalogPrefix = {
@@ -1630,6 +1676,26 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsModelSettings).impl({ name: 'catalog', run: input => curation.read(input) }),
         contribute(accountsModelSettingsUpdate).impl({ name: 'catalog', run: input => curation.update(input) }),
         contribute(accountsModelsAllowed).impl({ name: 'allow-list', run: input => providerModelsOf(input.kind) }),
+        contribute(accountsModelsAllow).impl({ name: 'allow-list', run: input => applyProviderModels(input) }),
+        // A provider's list changes what every account of it may run, so an agent asks and a person answers; the answer
+        // covers that one call, and the next change is asked again.
+        contribute(accountsModelsAllow).admit({
+          name: 'a-person-answers',
+          guard: change =>
+            Effect.gen(function* () {
+              const { participant } = yield* CurrentInvocation
+              if (participant.kind === 'human') return Verdict.allow
+              if (!isCliKind(change.kind)) return Verdict.allow
+              const kind = change.kind
+              const { only } = cliOf(kind)
+              const after = providerListAfter({ list: only.length === 0 ? null : only, change })
+              const words = after._tag === 'every' ? 'every model, including new ones' : after._tag === 'list' ? describeList(after.ids) : 'nothing'
+
+              return Verdict.ask(
+                `${participant.kind} ${participant.id} asks to change which models ${kind} allows: ${describeList(only.length === 0 ? null : only)} → ${words}. Applies to every ${kind} account, now and later.`,
+              )
+            }),
+        }),
         contribute(accountsRemove).impl({ name: 'sqlite', run: input => accounts.remove(input) }),
         contribute(accountsMarkRefused).impl({ name: 'sqlite', run: input => accounts.markRefused(input) }),
         contribute(accountsObserveRateLimits).impl({ name: 'sqlite', run: input => accounts.observeRateLimits(input) }),

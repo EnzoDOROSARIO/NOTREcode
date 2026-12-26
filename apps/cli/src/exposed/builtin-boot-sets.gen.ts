@@ -128,6 +128,7 @@ export const builtinContributors: Contributors = {
   "accounts.markRefused": ["mcp","self-improve"],
   "accounts.mergeHomes": ["mcp","self-improve"],
   "accounts.modelSettings.update": ["mcp","self-improve"],
+  "accounts.models.allow": ["mcp","self-improve"],
   "accounts.move": ["mcp","self-improve"],
   "accounts.observeRateLimits": ["mcp","self-improve"],
   "accounts.provision.approve": ["mcp","self-improve"],

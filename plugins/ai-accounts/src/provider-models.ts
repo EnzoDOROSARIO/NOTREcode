@@ -1,3 +1,4 @@
+import type { Schema } from 'effect'
 import type { AccountId, AccountKind } from './contracts.ts'
 import type { ProviderModelRow, ProviderModels } from './panel-contracts.ts'
 
@@ -60,4 +61,56 @@ export const providerModelsAnswer = (input: {
     enforcedBy: input.enforcedBy,
     outOfSync: input.outOfSync,
   }
+}
+
+/** What one change asks a provider's list to become, before anything is written. */
+export type ProviderListChange =
+  /** Take the list away: every model, including the ones the provider ships later. */
+  | { readonly _tag: 'every' }
+  | { readonly _tag: 'list'; readonly ids: ReadonlyArray<string> }
+  /** Ids and `every` in one call: two intents, and a person cannot answer both. */
+  | { readonly _tag: 'mixed' }
+  /** The change would leave the provider allowing nothing, so every turn would be refused. */
+  | { readonly _tag: 'empty' }
+
+/**
+ * The list a change asks for, worked out before it is written and before a person is asked, so the words a person
+ * reads and the list that is saved are the same list: the ids kept keep their place, the disallowed ones go, the
+ * allowed ones are added in their order.
+ */
+export const providerListAfter = (input: {
+  readonly list: ReadonlyArray<string> | null
+  readonly change: { readonly allow?: ReadonlyArray<string> | undefined; readonly disallow?: ReadonlyArray<string> | undefined; readonly every?: boolean | undefined }
+}): ProviderListChange => {
+  const names = (input.change.allow?.length ?? 0) + (input.change.disallow?.length ?? 0) > 0
+  if (input.change.every === true) return names ? { _tag: 'mixed' } : { _tag: 'every' }
+  const kept = (input.list ?? []).filter(id => !(input.change.disallow ?? []).includes(id))
+  const ids = [...new Set([...kept, ...(input.change.allow ?? [])])]
+
+  return ids.length === 0 ? { _tag: 'empty' } : { _tag: 'list', ids }
+}
+
+/**
+ * The one call that stores a provider's list: the plugin's own setting, written through the config plugin. `null` takes
+ * the setting away, which is what "every model, including the ones it ships later" is.
+ */
+export const providerListWrite = (
+  kind: string,
+  value: ReadonlyArray<string> | null,
+): { readonly operationId: string; readonly input: Schema.Json } => {
+  const key = `ai-accounts.cli.${kind}.only`
+
+  return value === null ? { operationId: 'config.unset', input: { key } } : { operationId: 'config.set', input: { key, value: [...value] } }
+}
+
+/**
+ * A list as a person reads it in one line: `every model`, at most five ids and a count of the rest, so a card or a
+ * refusal never grows with the catalog.
+ */
+export const describeList = (list: ReadonlyArray<string> | null): string => {
+  if (list === null) return 'every model'
+  if (list.length === 0) return 'no model'
+  const shown = list.slice(0, 5).join(', ')
+
+  return list.length > 5 ? `${shown} and ${list.length - 5} more` : shown
 }
