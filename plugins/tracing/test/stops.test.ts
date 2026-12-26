@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from 'effect'
+import { Clock, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
@@ -319,6 +319,66 @@ describe('server stops', () => {
         [{ ms: 800, cause: 'disk', used }],
       )
       assert.deepStrictEqual(answer.causes, [{ cause: 'disk', totalMs: 800, stops: 1 }])
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.effect('keeps the largest programs of the half minute a stop ended in, and asks for them only while a stop waits', () =>
+    Effect.gen(function* () {
+      const stops = yield* recorder()
+      const began = yield* Clock.currentTimeMillis
+      let asked = 0
+      const reading = (from: number, to: number, name: string) =>
+        stops.namePrograms(
+          Effect.sync(() => {
+            asked += 1
+            return { from: began + from, to: began + to, programs: [{ name, percent: 41.5 }], restPercent: 12 }
+          }),
+        )
+      yield* reading(-30_000, 0, 'calm')
+      assert.strictEqual(asked, 0)
+
+      yield* TestClock.adjust('10 seconds')
+      yield* stops.hold(900)
+      yield* stops.look
+      yield* stops.read({})
+      yield* reading(-30_000, 0, 'before')
+      yield* reading(0, 30_000, 'node')
+      yield* reading(30_000, 60_000, 'after')
+      assert.strictEqual(asked, 2)
+
+      // Another recorder on the same database, as after a restart.
+      const answer = yield* (yield* makeStops()).read({ since: 0 })
+      assert.deepStrictEqual(
+        answer.stops.map(stop => stop.programs),
+        [{ overMs: 30_000, top: [{ name: 'node', percent: 41.5 }], restPercent: 12 }],
+      )
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.effect('gives up on the programs of a stop nobody read in time, and never asks for a command', () =>
+    Effect.gen(function* () {
+      let asked = 0
+      const nobody = Effect.sync(() => {
+        asked += 1
+        return null
+      })
+      const stops = yield* recorder()
+      yield* stops.hold(900)
+      yield* stops.look
+      yield* stops.read({})
+      yield* stops.namePrograms(nobody)
+      yield* TestClock.adjust('3 minutes')
+      yield* stops.namePrograms(nobody)
+      yield* stops.namePrograms(nobody)
+      assert.strictEqual(asked, 2)
+      assert.isNull((yield* stops.read({})).stops[0]?.programs)
+
+      const command = yield* recorder({ server: false })
+      yield* command.hold(900)
+      yield* command.look
+      yield* command.read({})
+      yield* command.namePrograms(nobody)
+      assert.strictEqual(asked, 2)
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
 

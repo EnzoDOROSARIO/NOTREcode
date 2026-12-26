@@ -49,6 +49,7 @@ export const hostMonitorBuiltin = {
         'host.kill',
         'host.limits',
         'host.endSurplus',
+        'host.programs',
         'peers.host.*',
         'harness.processes',
       ],

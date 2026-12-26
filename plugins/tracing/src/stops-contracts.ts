@@ -70,6 +70,17 @@ export const StopSeen = Schema.Struct({
 })
 export type StopSeen = typeof StopSeen.Type
 
+/** The programs that used most of the machine around one stop: names and shares, never arguments. */
+export const StopPrograms = Schema.Struct({
+  /** Length of the stretch the shares are of, about 30 s: the stop ended in it. */
+  overMs: Count,
+  /** Largest first, five at most; the share is of all processors together. */
+  top: Schema.Array(Schema.Struct({ name: Schema.String, percent: Schema.Number })),
+  /** What else was used: smaller programs, and those that started and ended within the stretch. */
+  restPercent: Schema.Number,
+})
+export type StopPrograms = typeof StopPrograms.Type
+
 /** `during`: the picture was finished before the stop ended. `too-late`: it was not, so it does not name what held the server. */
 const Taken = Schema.Literals(['during', 'too-late'])
 
@@ -87,6 +98,8 @@ export const Stop = Schema.Struct({
   used: Schema.NullOr(StopUsed),
   /** What ran, longest first, five at most. What is missing up to `ms` had no name. */
   work: Schema.Array(StopWork),
+  /** `null` where nobody read the programs: another program's stop, one in the first minute after a start, or no Host plugin. */
+  programs: Schema.NullOr(StopPrograms),
   /** `null` where no second thread watched. */
   seen: Schema.NullOr(Schema.Struct({ ...StopSeen.fields, taken: Schema.NullOr(Taken) })),
 })
@@ -132,7 +145,7 @@ export const tracesStops = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'When the server answered nobody, and what it was running then: each stretch of 250 ms or more in which its one thread was held, with the operations and database statements that held it, their own time without waiting, how many of each there were and the longest one, the load of the machine, and the likely cause: `computing`, `memory` (collecting it), `disk`, or `waiting` (no processor given, or blocked by one thing). Stops of other `notre` programs, such as commands, are counted apart in `others`. With `stops.nameBlockedCall` on, `seen` names the system call a stop stood in (macOS) and says whether the whole machine stood still. Use it first when pages are slow or empty. Kept for days, unlike traces. Needs the tracing plugin with its store.',
+    'When the server answered nobody, and what it was running then: each stretch of 250 ms or more in which its one thread was held, with the operations and database statements that held it, their own time without waiting, how many of each there were and the longest one, the load of the machine, and the likely cause: `computing`, `memory` (collecting it), `disk`, or `waiting` (no processor given, or blocked by one thing). `programs` names the programs that used most of the machine in the half minute around it. Stops of other `notre` programs, such as commands, are counted apart in `others`. With `stops.nameBlockedCall` on, `seen` names the system call a stop stood in (macOS) and says whether the whole machine stood still. Use it first when pages are slow or empty. Kept for days, unlike traces. Needs the tracing plugin with its store.',
   input: Query,
   output: Answer,
   error: TraceStoreError,

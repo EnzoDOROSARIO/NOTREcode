@@ -22,6 +22,7 @@ import {
   hostLimits,
   hostMetrics,
   hostQueue,
+  hostPrograms,
   hostProcesses,
   hostStatus,
   type HostTarget,
@@ -34,6 +35,7 @@ import {
   type ProcessScope,
   SurplusRefused,
 } from './contracts.ts'
+import { BusiestPrograms } from './busiest-programs.ts'
 import { watchHeavyTsc } from './heavy-tsc.ts'
 import { surplusOf } from './limits.ts'
 import { listProcesses } from './process-list.ts'
@@ -49,7 +51,8 @@ import { HostWatchFeed } from './watch-feed.ts'
  * With `host`, both readings are produced by a paired installation and come back through federation's `peers.call`;
  * with `worker`, by a fleet worker through `fleet.readHost`. Every machine is read with the same two operations, and
  * `host.watch` follows one through them while a Host panel is open. The one background read is a
- * `ps` every 30 seconds that logs the parent chain of a `tsc` past 4 GiB.
+ * `ps` every 30 seconds that logs the parent chain of a `tsc` past 4 GiB and keeps which programs used the processors
+ * since the one before (`host.programs`).
  */
 export interface HostMonitorOptions {
   /** Two reads closer than this share one reading. Default 1000. */
@@ -199,6 +202,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
       hostMetrics,
       hostStatus,
       hostWatch,
+      hostPrograms,
       hostProcesses,
       hostTargets,
       hostKill,
@@ -220,7 +224,17 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         Option.orElse(configuredHome, () => userHome),
         () => '/',
       )
-      yield* Effect.forkScoped(watchHeavyTsc({ spawner, every: '30 seconds', thresholdKib: 4 * 1024 * 1024, handle: yield* KernelHandle }))
+      const programs = BusiestPrograms.make(host.cpuTimes)
+      yield* Effect.forkScoped(
+        watchHeavyTsc({
+          spawner,
+          every: '30 seconds',
+          thresholdKib: 4 * 1024 * 1024,
+          platform: host.platform,
+          onRows: programs.add,
+          handle: yield* KernelHandle,
+        }),
+      )
 
       // The processes the supervisor runs, with their threads: read through the processes plugin when it is loaded, and
       // nothing (never a failure) when it is not.
@@ -395,6 +409,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
       })
 
       return [
+        contribute(hostPrograms).impl({ name: 'kept', run: () => programs.latest }),
         contribute(harnessProcesses).impl({ name: 'recorded', strength: 'default', run: () => Effect.succeed([]) }),
         contribute(hostTargets).impl({ name: 'known', run: () => targets }),
         contribute(hostMetrics).impl({

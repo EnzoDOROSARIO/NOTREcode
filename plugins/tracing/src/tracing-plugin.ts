@@ -10,6 +10,7 @@ import { analyticsOperations, analyticsSkills, operationAnalytics, skillAnalytic
 import { analyticsStatements, statementAnalytics } from './statement-analytics.ts'
 import { healthReport, reportHealth } from '@notrecode/runtime-contracts/health'
 import { inspectRun } from './inspector.ts'
+import { LargestPrograms } from './largest-programs.ts'
 import { makeOtlpExporter, type OtlpExporterOptions, type OtlpOutcome } from './otlp.ts'
 import { analyticsRepeats, makeRepeatCounter, notCounting } from './repeats.ts'
 import { makeStops, type StopsOptions } from './stops.ts'
@@ -72,7 +73,7 @@ const storeHealth = (report: ReturnType<typeof healthFrom>) => (outcome: TraceSt
 const isDatabaseSpan = (span: FinishedSpan) =>
   span.attributes.has('db.query.text') || span.attributes.has('db.operation.name') || span.attributes.has('db.system.name') || span.name === 'sql.transaction'
 
-/** The reads this plugin serves, and the failure reports its own exporters raise: never traced into the store. */
+/** The reads this plugin serves or makes for itself, and the failure reports its own exporters raise: never traced into the store. */
 const storeReads: ReadonlyArray<string> = [
   tracesList.id,
   tracesGet.id,
@@ -82,6 +83,7 @@ const storeReads: ReadonlyArray<string> = [
   analyticsRepeats.id,
   analyticsStatements.id,
   healthReport.id,
+  LargestPrograms.operation,
 ]
 
 const stopsOff = 'Turn them on with `notre config set plugins.builtin.tracing.config.stops.enabled true`.'
@@ -140,7 +142,7 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
       if (counter !== undefined) contributions.push(counter.contribution)
       contributions.push(contribute(analyticsRepeats).impl({ name: 'memory', run: input => Effect.sync(() => counter?.report(input) ?? notCounting) }))
       const recorder = stops === undefined ? undefined : yield* makeStops(stops)
-      if (recorder !== undefined) yield* recorder.watch(handle)
+      if (recorder !== undefined) yield* recorder.watch(handle, LargestPrograms.read(handle))
       if (store !== undefined)
         contributions.push(
           contribute(tracesStops).impl({

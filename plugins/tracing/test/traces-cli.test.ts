@@ -148,10 +148,11 @@ describe('traces, run inspector and health on the CLI', () => {
           used: string | null,
           work: ReadonlyArray<{ name: string; caller: string | null; ms: number; times: number; longestMs: number }>,
           seen: string | null = null,
+          programs: string | null = null,
         ) =>
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient
-            yield* sql`INSERT INTO server_stops (at_ms, ms, load, pid, server, work, used, seen) VALUES (${at}, ${ms}, ${load}, ${1}, ${1}, ${JSON.stringify(work)}, ${used}, ${seen})`
+            yield* sql`INSERT INTO server_stops (at_ms, ms, load, pid, server, work, used, seen, programs) VALUES (${at}, ${ms}, ${load}, ${1}, ${1}, ${JSON.stringify(work)}, ${used}, ${seen}, ${programs})`
           })
         yield* Effect.all([
           stop(
@@ -178,6 +179,14 @@ describe('traces, run inspector and health on the CLI', () => {
               inside: ['pread (libsystem_kernel.dylib)', 'unixRead (libsqlite3.dylib)', 'sqlite3_step (libsqlite3.dylib)'],
               others: ['pwrite < walCheckpoint'],
             }),
+            JSON.stringify({
+              overMs: 30_100,
+              top: [
+                { name: 'node', percent: 41.5 },
+                { name: 'git', percent: 6 },
+              ],
+              restPercent: 12,
+            }),
           ),
           stop(now - 90_000, 300, 6.5, did(10, 900), [], saw(0, 'known', null)),
           SqlClient.SqlClient.use(sql => sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (${now - 30_000}, 700, 'cut o')`),
@@ -194,6 +203,7 @@ describe('traces, run inspector and health on the CLI', () => {
 
         assert.include(listed.stdout, '400 ms  1 stop(s)  waiting: no core given or blocked')
 
+        assert.match(listed.stdout, /2600 ms · the rest 12%\n +41\.5% {2}node\n +6\.0% {2}git\n/u)
         assert.match(listed.stdout, /2600 ms, it was late itself for 12 ms · picture after 310 ms\n +in pread \(libsystem_kernel\.dylib\) < unixRead/u)
         assert.include(listed.stdout, 'other threads: pwrite < walCheckpoint')
         assert.include(listed.stdout, 'picture after 390 ms (too late: not the cause)')

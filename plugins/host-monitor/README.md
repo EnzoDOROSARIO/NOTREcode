@@ -20,6 +20,7 @@ temperatures, disk I/O and per-process network need per-platform tools the sampl
 | `host.kill`            | mutation | SIGTERM to one process notrecode owns, checked again against a fresh reading; never the server or the supervisor. Person-only, `confirm: true`. Not offered for a paired host.                 |
 | `host.limits`          | query    | The processes plugin's per-command limits against this machine's attributed processes: running count, the newer `surplus` past `max` and the agents past it (`leftAlone`). Read-only.          |
 | `host.endSurplus`      | mutation | SIGTERM to the killable surplus past one limit (or every limit), never an agent, re-reading ownership first; person-only, `confirm: true`.                                                     |
+| `host.programs`        | query    | Internal: the five programs that used most of the processors between the last two background readings, names and shares only, for `traces.stops`.                                              |
 | `peers.host.metrics`   | query    | Internal: answers `host.metrics` for this machine to a peer holding a `host` grant.                                                                                                            |
 | `peers.host.processes` | query    | Internal: the same for `host.processes`.                                                                                                                                                       |
 
@@ -69,7 +70,7 @@ ends one agent.
 
 ## Sampling
 
-No background work: a reading is taken when somebody asks and shared for `intervalMs` (default 1 s); the history (default
+One background read: a `ps` every 30 seconds, which logs the parents of a `tsc` past 4 GiB and keeps the largest programs since the one before (`host.programs`). Any other reading is taken when somebody asks and shared for `intervalMs` (default 1 s); the history (default
 120 points) grows only while somebody reads. macOS reads `ps`, `sysctl`, `vm_stat`, `netstat -ibn`, `df`; Linux reads
 `ps`, `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`, `/proc/net/dev`, `df`. On macOS a process's memory is its own (`top -l 1 -stats pid,mem`, read at most every 10 s, as
 Activity Monitor shows it); on Linux it is `rss`, which counts shared pages in every process. A probe that does not answer is listed in

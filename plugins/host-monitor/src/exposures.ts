@@ -145,6 +145,7 @@ export const hostMonitorExposureEntries = [
   },
   { _tag: 'Internal', operation: 'peers.host.metrics', reason: 'peer seam: a paired installation answers host.metrics for its own machine' },
   { _tag: 'Internal', operation: 'peers.host.processes', reason: 'peer seam: a paired installation answers host.processes for its own machine' },
+  { _tag: 'Internal', operation: 'host.programs', reason: 'read by tracing, which keeps the largest programs with each stop (traces.stops)' },
   // The runtime composition seam the dashboard attributes a claude or codex process to its thread with: each agent
   // runtime adds its own row, and nobody is offered it as a tool.
   { _tag: 'Internal', operation: 'harness.processes', reason: 'composition seam: each agent runtime contributes the harness CLIs it runs; no tool' },

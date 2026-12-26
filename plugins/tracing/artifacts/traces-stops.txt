@@ -12,6 +12,11 @@ what held the server
        2300 ms  1 stop(s)  SELECT body FROM messages WHERE thread = ? · from op threads.turns
         200 ms  1 stop(s)  op ui.contributions
 
+largest programs around the first five, share of all processors
+  <time>  2600 ms · the rest 12%
+     41.5%  node
+      6.0%  git
+
 seen by the second thread
   <time>  2600 ms, it was late itself for 12 ms · picture after 310 ms
     in pread (libsystem_kernel.dylib) < unixRead (libsqlite3.dylib) < sqlite3_step (libsqlite3.dylib)

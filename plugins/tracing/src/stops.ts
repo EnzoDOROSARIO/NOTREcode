@@ -7,7 +7,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { ServerStop, StopCause, StopsAnswer, StopsQuery } from './stops-contracts.ts'
-import { Stop, StopSeen, StopUsed, StopWork } from './stops-contracts.ts'
+import { Stop, StopPrograms, StopSeen, StopUsed, StopWork } from './stops-contracts.ts'
 import { causeOf, collectedWithin, type Collection, useBetween } from './stop-causes.ts'
 import { makeRunningWork } from './running-work.ts'
 import { makeStopSampler, type SamplerCommand, samplerFor, type StopSampler, WatchEnd } from './stop-sampler.ts'
@@ -63,7 +63,22 @@ const migrations: ReadonlyArray<Migration> = [
       )`
     }),
   },
+  {
+    id: '007_the_largest_programs_around_it',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`ALTER TABLE server_stops ADD COLUMN programs TEXT`
+    }),
+  },
 ]
+
+/** The largest programs between two readings of the machine's processes, `from` and `to` in epoch milliseconds. */
+export interface ProgramsRead {
+  readonly from: number
+  readonly to: number
+  readonly programs: StopPrograms['top']
+  readonly restPercent: number
+}
 
 export interface StopsOptions {
   /** A stretch shorter than this is ordinary work and not kept. Default 250. */
@@ -84,6 +99,8 @@ export interface StopsOptions {
 const tickMillis = 100
 /** A stop is written with the others of the last seconds: writing each at once would add to the next one. */
 const writeEveryMillis = 5_000
+/** A stop whose half minute nobody has read by then gets no programs. */
+const programsWithinMillis = 120_000
 /** Pieces of work named per stop, longest first. */
 const maxWork = 5
 /** A stop is at least this long when the second thread takes its picture. */
@@ -110,6 +127,9 @@ const decodeUse = Schema.decodeUnknownEffect(Use)
 const Seen = Schema.fromJsonString(StopSeen)
 const encodeSeen = Schema.encodeEffect(Seen)
 const decodeSeen = Schema.decodeUnknownEffect(Seen)
+const Programs = Schema.fromJsonString(StopPrograms)
+const encodePrograms = Schema.encodeEffect(Programs)
+const decodePrograms = Schema.decodeUnknownEffect(Programs)
 const { fields } = Stop
 const StopRow = Schema.Struct({
   at_ms: fields.at,
@@ -120,6 +140,7 @@ const StopRow = Schema.Struct({
   used: Schema.NullOr(Schema.String),
   server: Schema.NullOr(Schema.BooleanFromBit),
   seen: Schema.NullOr(Schema.String),
+  programs: Schema.NullOr(Schema.String),
 })
 const decodeRow = Schema.decodeUnknownEffect(StopRow)
 
@@ -141,6 +162,7 @@ const stopOf = Effect.fnUntraced(function* (row: typeof StopRow.Type) {
   // Another version may read other things of the process; the stop itself still counts, its cause is then unknown.
   const used = row.used === null ? null : yield* decodeUse(row.used).pipe(Effect.orElseSucceed(() => null))
   const seen = row.seen === null ? null : yield* decodeSeen(row.seen).pipe(Effect.orElseSucceed(() => null))
+  const programs = row.programs === null ? null : yield* decodePrograms(row.programs).pipe(Effect.orElseSucceed(() => null))
   const stop: ServerStop = {
     at: row.at_ms,
     ms: row.ms,
@@ -150,6 +172,7 @@ const stopOf = Effect.fnUntraced(function* (row: typeof StopRow.Type) {
     cause: causeOf({ ms: row.ms, used }),
     used,
     work: row.work,
+    programs,
     seen: seen === null ? null : { ...seen, taken: takenIn(row.ms, seen) },
   }
 
@@ -163,7 +186,7 @@ interface WatchNews {
 }
 
 /** A stop not yet written: collections of memory are heard of only after it, so theirs is added when it is written. */
-interface PendingStop extends Omit<ServerStop, 'cause' | 'seen'> {
+interface PendingStop extends Omit<ServerStop, 'cause' | 'seen' | 'programs'> {
   readonly key: number
   readonly from: number
   readonly to: number
@@ -228,6 +251,8 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
   /** What the second thread saw arrives after the stop, before or after it is written. */
   const seen = new Map<number, StopSeen>()
   const rows = new Map<number, number>()
+  /** The server's written stops whose half minute is not read yet, and when each ended. */
+  const unread: Array<{ readonly id: number; readonly ended: number }> = []
   /** The pictures and the end the table does not have yet. */
   const news: WatchNews = { pictures: [], ended: null }
 
@@ -305,22 +330,45 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     if (pending.length === 0) return yield* writeSeen
     // Taken here, because a stop may arrive while these are written.
     const stops = pending.splice(0).map(stop => withCollections(stop, heard))
-    yield* Effect.gen(function* () {
-      yield* Effect.forEach(stops, stop =>
+    const written = yield* Effect.gen(function* () {
+      const ids = yield* Effect.forEach(stops, stop =>
         Effect.gen(function* () {
           const [row] = yield* sql<{
             readonly id: number
           }>`INSERT INTO server_stops (at_ms, ms, load, pid, server, work, used) VALUES (${stop.at}, ${stop.ms}, ${stop.load}, ${stop.pid}, ${stop.server === true ? 1 : 0}, ${yield* encodeWork(stop.work)}, ${stop.used === null ? null : yield* encodeUse(stop.used)}) RETURNING id`
           if (sampler !== undefined && row !== undefined) rows.set(stop.key, row.id)
+
+          return row === undefined ? [] : [{ id: row.id, ended: stop.at + stop.ms }]
         }),
       )
       yield* sql`DELETE FROM server_stops WHERE id <= (SELECT MAX(id) FROM server_stops) - ${maxStops}`
+
+      return ids.flat()
     }).pipe(
       sql.withTransaction,
       // Kept for the next turn; a database that stays away must not grow this for ever.
       Effect.tapError(() => Effect.sync(() => void pending.splice(0, pending.length, ...[...stops, ...pending].slice(-1_000)))),
     )
+    if (server) unread.push(...written)
     yield* writeSeen
+  })
+
+  /** Adds the largest programs to the stops that wait for them. Asks only while one does, so a calm server asks nothing. */
+  const namePrograms = Effect.fnUntraced(function* (ask: Effect.Effect<ProgramsRead | null>) {
+    if (unread.length === 0) return
+    // Taken here, because a stop may be written while these are named.
+    const stops = unread.splice(0)
+    const oldest = (yield* Clock.currentTimeMillis) - programsWithinMillis
+    const found = yield* ask
+    // One that ended after the last reading waits for the next.
+    unread.push(...stops.filter(({ ended }) => ended > Math.max(oldest, found?.to ?? 0)))
+    const inside = found === null ? [] : stops.filter(({ ended }) => ended > found.from && ended <= found.to)
+    if (found === null || inside.length === 0) return
+    const programs = yield* encodePrograms({ overMs: found.to - found.from, top: found.programs, restPercent: found.restPercent })
+    yield* Effect.forEach(inside, ({ id }) => sql`UPDATE server_stops SET programs = ${programs} WHERE id = ${id}`).pipe(
+      sql.withTransaction,
+      Effect.tapError(() => Effect.sync(() => void unread.push(...inside))),
+    )
   })
 
   const read = Effect.fn('server stops read')(function* (input: StopsQuery) {
@@ -328,7 +376,7 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     const until = yield* Clock.currentTimeMillis
     const since = input.since ?? Math.max(0, until - 3_600_000)
     // whole-table-read: the table keeps `maxStops` at most, and only `traces.stops` asks. An index would add a write to every stop.
-    const rows = yield* sql`SELECT at_ms, ms, load, pid, server, work, used, seen FROM server_stops WHERE at_ms >= ${since} ORDER BY id DESC`
+    const rows = yield* sql`SELECT at_ms, ms, load, pid, server, work, used, seen, programs FROM server_stops WHERE at_ms >= ${since} ORDER BY id DESC`
     const [kept, unreadable] = yield* Effect.partition(rows, row => Effect.flatMap(decodeRow(row), stopOf))
     // One nobody says is another program's counts as the server's: at a restart the older server still writes such ones.
     const stops = kept.filter(stop => stop.server !== false)
@@ -384,13 +432,20 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
   )
 
   /** Looks and writes until a newer generation does, which would count each stop twice; what is left is written when the scope closes. */
-  const watch = Effect.fn('server stops watch')(function* (handle: Pick<KernelHandleShape, 'retired'>) {
+  const watch = Effect.fn('server stops watch')(function* (
+    handle: Pick<KernelHandleShape, 'retired'>,
+    programs: Effect.Effect<ProgramsRead | null> = Effect.succeed(null),
+  ) {
     const end = Effect.sync(running.end)
     yield* Effect.addFinalizer(() => Effect.andThen(end, Effect.ignore(write)))
     const looks = look.pipe(repeatWhileCurrent(handle, tickMillis, { waitFirst: true }))
     yield* Effect.andThen(beWatched, looks).pipe(Effect.scoped, Effect.ensuring(end), realTime, Effect.forkScoped)
-    yield* Effect.ignore(write).pipe(repeatWhileCurrent(handle, writeEveryMillis, { waitFirst: true }), realTime, Effect.forkScoped)
+    yield* Effect.andThen(Effect.ignore(write), Effect.ignore(namePrograms(programs))).pipe(
+      repeatWhileCurrent(handle, writeEveryMillis, { waitFirst: true }),
+      realTime,
+      Effect.forkScoped,
+    )
   })
 
-  return { context: running.context, look, read, watch }
+  return { context: running.context, look, read, namePrograms, watch }
 })

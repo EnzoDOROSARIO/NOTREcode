@@ -210,6 +210,27 @@ export const hostProcesses = defineOperation({
   error: HostMonitorFailure,
 })
 
+/** Which programs used this machine's processors in one stretch of about 30 seconds. */
+export const HostPrograms = Schema.Struct({
+  /** Epoch milliseconds of the two readings the stretch lies between. */
+  from: Schema.Int,
+  to: Schema.Int,
+  /** Largest first, five at most, all processes of one program together: its name, never its arguments, and its share of all processors. */
+  programs: Schema.Array(Schema.Struct({ name: Schema.String, percent: measured })),
+  /** What else was used: smaller programs, and those that started and ended between the two readings. */
+  restPercent: measured,
+})
+export type HostPrograms = typeof HostPrograms.Type
+
+export const hostPrograms = defineOperation({
+  id: 'host.programs',
+  kind: 'query',
+  description:
+    'The programs that used most of this machine’s processors between the last two readings of its processes, about 30 seconds apart: names and shares only. Answers what is kept and reads no process; null until two readings are there. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.NullOr(HostPrograms),
+})
+
 /** What following a machine takes: the table's own ask, the pace, and where the caller's history ends. */
 export const HostWatchInput = Schema.Struct({
   ...HostProcessesInput.fields,

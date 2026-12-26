@@ -69,6 +69,21 @@ export const entries: ReadonlyArray<Exposure> = [
           lines: ['', 'what held the server', { each: 'work', lines: ['  {totalMs|padStart:9} ms  {stops} stop(s)  {name}[[ · from {caller}]]'] }],
         },
         {
+          when: '{stops|count:programs|unless:0}',
+          lines: [
+            '',
+            'largest programs around the first five, share of all processors',
+            {
+              each: 'stops',
+              take: 5,
+              lines: [
+                '[[  {at|time}  {ms} ms · the rest {programs|pick:restPercent}%]]',
+                { each: 'programs.top', lines: ['    {percent|fixed:1|padStart:5}%  {name}'] },
+              ],
+            },
+          ],
+        },
+        {
           when: '{stops|count:seen|unless:0}',
           lines: [
             '',
