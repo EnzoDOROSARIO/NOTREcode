@@ -120,7 +120,6 @@ describe('web: the zen Threads header and New page on a phone', () => {
               const button = document.querySelector('#leave-zen')
               if (!(button instanceof HTMLElement)) return null
               const icon = button.querySelector('[data-part="leave-zen-icon"]')
-              const words = button.querySelector('[data-part="leave-zen-words"]')
               const box = button.getBoundingClientRect()
               return {
                 width: box.width,
@@ -129,7 +128,6 @@ describe('web: the zen Threads header and New page on a phone', () => {
                 tip: button.getAttribute('data-tip'),
                 iconDisplay: icon instanceof HTMLElement ? getComputedStyle(icon).display : '',
                 iconWidth: icon instanceof HTMLElement ? icon.getBoundingClientRect().width : 0,
-                wordsDisplay: words instanceof HTMLElement ? getComputedStyle(words).display : '',
               }
             }),
           )
@@ -139,7 +137,6 @@ describe('web: the zen Threads header and New page on a phone', () => {
             assert.isAtLeast(leave.height, 44)
             assert.strictEqual(leave.label, 'Leave zen mode')
             assert.strictEqual(leave.tip, 'Leave zen mode')
-            assert.strictEqual(leave.wordsDisplay, 'none', 'the words are not drawn on a phone')
             assert.notStrictEqual(leave.iconDisplay, 'none', 'the minimize icon is drawn')
             assert.isAbove(leave.iconWidth, 0)
           }
@@ -148,14 +145,11 @@ describe('web: the zen Threads header and New page on a phone', () => {
             page.evaluate(() => {
               const button = document.querySelector('button[data-quota-ring]')
               if (!(button instanceof HTMLElement)) return null
-              const words = button.querySelector('[data-part="quota-words"]')
               const box = button.getBoundingClientRect()
               return {
                 width: box.width,
                 height: box.height,
                 label: button.getAttribute('aria-label') ?? '',
-                words: words instanceof HTMLElement ? words.textContent : null,
-                wordsDisplay: words instanceof HTMLElement ? getComputedStyle(words).display : null,
               }
             }),
           )
@@ -164,7 +158,6 @@ describe('web: the zen Threads header and New page on a phone', () => {
             assert.isAtLeast(ring.width, 44)
             assert.isAtLeast(ring.height, 44)
             assert.isAbove(ring.label.length, 0)
-            if (ring.wordsDisplay !== null) assert.strictEqual(ring.wordsDisplay, 'none', 'no words beside the ring on a phone')
           }
 
           // A long project name is the one thing the picker cuts, with an ellipsis.
@@ -237,26 +230,21 @@ describe('web: the zen Threads header and New page on a phone', () => {
           assert.deepStrictEqual(startProblems, [], 'each chip is whole, wrapped under the composer')
           yield* Effect.promise(() => page.close())
 
-          // A wide screen keeps the words on both slot controls.
+          // The desktop list is a narrow column too: a control past its edge is out of reach.
           const wide = yield* session.open(desktop)
           yield* seeVisible(wide, '#thread-filters', 20_000)
           yield* seeVisible(wide, '#leave-zen', 20_000)
-          yield* seeVisible(wide, '[data-quota-ring]', 20_000)
-          const wideDisplays = yield* Effect.promise(() =>
+          yield* seeVisible(wide, 'button[data-quota-ring]', 20_000)
+          const cut = yield* Effect.promise(() =>
             wide.evaluate(() => {
-              const icon = document.querySelector('[data-part="leave-zen-icon"]')
-              const words = document.querySelector('[data-part="leave-zen-words"]')
-              const quota = document.querySelector('[data-part="quota-words"]')
-              return {
-                icon: icon instanceof HTMLElement ? getComputedStyle(icon).display : '',
-                words: words instanceof HTMLElement ? getComputedStyle(words).display : '',
-                quota: quota instanceof HTMLElement ? getComputedStyle(quota).display : '',
-              }
+              const list = document.querySelector('#thread-list')?.getBoundingClientRect()
+              return ['#leave-zen', 'button[data-quota-ring]'].filter(name => {
+                const box = document.querySelector(name)?.getBoundingClientRect()
+                return list === undefined || box === undefined || box.width < 24 || box.left < list.left - 0.5 || box.right > list.right + 0.5
+              })
             }),
           )
-          assert.strictEqual(wideDisplays.icon, 'none', 'a wide screen draws no icon over the words')
-          assert.notStrictEqual(wideDisplays.words, 'none', 'a wide screen keeps Leave zen mode')
-          assert.notStrictEqual(wideDisplays.quota, 'none', 'a wide screen keeps the ring’s words')
+          assert.deepStrictEqual(cut, [], 'each control is whole inside the desktop list')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
       240_000,

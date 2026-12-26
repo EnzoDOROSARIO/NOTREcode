@@ -265,18 +265,20 @@ describe('the quota ring', () => {
       const s = yield* HtmlScene.make(QuotaRing, {})
       s.subscription('quota', RingMessage.Loaded({ next: null, spent: [] }))
       const button = Locator.attr('data-quota-ring', 'none')
-      s.expect(Locator.inside(button, Locator.text('No account'))).toExist()
-      s.expect(Locator.inside(button, Locator.attr('data-part', 'quota-words'))).toHaveText('No account')
-      s.expect(button).toHaveAttribute('aria-label', 'No account available. Open Quota to add or sign in to an account.')
+      const words = 'No account available. Open Quota to add or sign in to an account.'
+      s.expect(button).toHaveText('?')
+      s.expect(button).toHaveAttribute('aria-label', words)
+      s.expect(button).toHaveAttribute('data-tip', words)
     }),
   )
 
-  it.effect('says No quota, not No account, when every account is spent', () =>
+  it.effect('says no quota is left, not that no account exists, when every account is spent', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuotaRing, {})
       s.subscription('quota', RingMessage.Loaded({ next: null, spent: [{ account: 'claude-work', name: 'Claude Work', kind: 'claude', resetsAt: null }] }))
-      s.expect(Locator.inside(Locator.attr('data-quota-ring', 'none'), Locator.text('No quota'))).toExist()
-      s.expect(Locator.inside(Locator.attr('data-quota-ring', 'none'), Locator.attr('data-part', 'quota-words'))).toHaveText('No quota')
+      const button = Locator.attr('data-quota-ring', 'none')
+      s.expect(button).toHaveText('?')
+      s.expect(button).toHaveAttribute('data-tip', 'No account has quota left. Open Quota to see when each one resets.')
     }),
   )
 })

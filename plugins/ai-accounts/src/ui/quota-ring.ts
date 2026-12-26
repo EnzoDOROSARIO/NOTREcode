@@ -71,9 +71,9 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 0.5,
-    minWidth: '32px',
-    minHeight: '32px',
+    flex: 'none',
+    minWidth: '28px',
+    minHeight: '28px',
     padding: 0,
     border: 0,
     borderRadius: 'sm',
@@ -84,12 +84,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { minWidth: '44px', minHeight: '44px', width: '44px', height: '44px' },
-    touch: { minWidth: '44px', minHeight: '44px' },
-  }),
-  withWords: css.class({
-    width: 'auto',
-    paddingInline: 0.75,
-    phone: { width: '44px', paddingInline: 0 },
+    touch: { minHeight: '44px' },
   }),
   mark: css.class({ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }),
   svg: css.class({ display: 'block', flex: 'none' }),
@@ -106,7 +101,6 @@ const styles = {
     fontWeight: 'medium',
     lineHeight: 'none',
   }),
-  words: css.class({ fontSize: 'xs', color: 'fg-muted', whiteSpace: 'nowrap', phone: { display: 'none' } }),
 }
 
 /** The ring mark: a track and an arc for what is used. */
@@ -167,6 +161,7 @@ export const QuotaRing = Def.make({
     const next = model.next
     const percent = next?.usedPercent ?? null
     const unknown = percent === null
+    const words = ringWords(next, model.spent)
     const mark = h.span
       .class(styles.mark)
       .children(quotaRingMark(h, { usedPercent: percent, size: 20 }), unknown && h.span.class(styles.unknown).attr('aria-hidden', 'true').children('?'))
@@ -174,17 +169,11 @@ export const QuotaRing = Def.make({
       .attr('type', 'button')
       .attr('data-quota-ring', next === null ? 'none' : next.account)
       .attr('data-quota-usage', unknown ? 'unknown' : String(Math.round(percent ?? 0)))
-      .attr('aria-label', ringWords(next, model.spent))
-      .class(styles.button, next === null ? styles.withWords : '')
+      .attr('aria-label', words)
+      .attr('data-tip', words)
+      .class(styles.button)
       .on('click', RingMessage.Pressed())
-      .children(
-        mark,
-        next === null &&
-          h.span
-            .class(styles.words)
-            .attr('data-part', 'quota-words')
-            .children(model.spent ? 'No quota' : 'No account'),
-      )
+      .children(mark)
   },
 })
 

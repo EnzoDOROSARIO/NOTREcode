@@ -16,7 +16,7 @@ import { PresetLeaveResult, RevertedItem, presetsActive, presetsLeave } from '..
 /**
  * The Leave zen mode control (`threads.list-toolbar`): drawn only while `presets.active` names `zen`, so today's toolbar
  * is unchanged without it. A press previews what leaving puts back (`presets.leave` without `confirm`, writing nothing),
- * asks in the page dialog with every item that goes back, and only the dialog's confirm calls `presets.leave` with
+ * asks in the page dialog with what goes back and what stays, and only the dialog's confirm calls `presets.leave` with
  * `confirm: true`. A failure says why and the next step in the dialog.
  */
 
@@ -68,8 +68,23 @@ export class PreviewLeave extends Command.Service<PreviewLeave>()('leave-zen/Pre
   )
 }
 
-/** One item that goes back, in the words the dialog lists it with. */
-const itemLine = (item: RevertedItem): string => `• ${item.outcome} ${item.kind} ${item.id}${item.reason === null ? '' : ` — ${item.reason}`}`
+/** One item under its heading: a plugin by its name alone, anything else with its kind. */
+const itemLine = (item: RevertedItem): string =>
+  `• ${item.kind === 'plugin' ? item.id : `${item.kind} ${item.id}`}${item.reason === null ? '' : ` — ${item.reason}`}`
+
+/** What leaving does, grouped by what happens to each item; an empty group is not drawn. */
+export const leaveWords = (items: ReadonlyArray<RevertedItem>): string => {
+  const group = (heading: string, outcomes: ReadonlyArray<RevertedItem['outcome']>) => {
+    const listed = items.filter(item => outcomes.includes(item.outcome))
+    return listed.length === 0 ? [] : [[heading, ...listed.map(itemLine)].join('\n')]
+  }
+  const groups = [
+    ...group('Back to how it was before zen mode:', ['restored', 'patched']),
+    ...group('Removed:', ['removed']),
+    ...group('Stays as it is now:', ['kept']),
+  ]
+  return groups.length === 0 ? 'Nothing else changes.' : groups.join('\n\n')
+}
 
 /** The page-dialog question a person answers before leaving: its yes is the only path to `presets.leave { confirm: true }`. */
 export class AskLeave extends Command.Service<AskLeave>()('leave-zen/AskLeave', {
@@ -84,7 +99,7 @@ export class AskLeave extends Command.Service<AskLeave>()('leave-zen/AskLeave', 
         askPerson<typeof LeaveZenMessage.Type>(dialogs, {
           plugin: 'plugin-manager',
           title: 'Leave zen mode?',
-          body: `These go back:\n${items.map(itemLine).join('\n')}`,
+          body: leaveWords(items),
           confirmLabel: 'Leave',
           tone: 'primary',
           yes: LeaveZenMessage.LeaveConfirmed(),
@@ -137,29 +152,21 @@ const styles = {
     alignItems: 'center',
     justifyContent: 'center',
     boxSizing: 'border-box',
-    minHeight: '32px',
-    paddingInline: 1,
-    gap: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
+    flex: 'none',
+    width: '28px',
+    minHeight: '28px',
+    padding: 0,
+    border: 0,
     borderRadius: 'sm',
     backgroundColor: 'transparent',
-    color: 'fg',
-    fontFamily: 'sans',
-    fontWeight: 'medium',
-    fontSize: 'sm',
-    lineHeight: 'none',
-    whiteSpace: 'nowrap',
+    color: 'fg-muted',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     _disabled: { opacity: 0.5, cursor: 'not-allowed' },
-    phone: { minHeight: '44px', width: '44px', paddingInline: 0, gap: 0 },
+    phone: { minHeight: '44px', width: '44px' },
     touch: { minHeight: '44px' },
   }),
-  leaveIcon: css.class({ display: 'none', alignItems: 'center', justifyContent: 'center', phone: { display: 'inline-flex' } }),
-  leaveWords: css.class({ phone: { display: 'none' } }),
   error: css.class({ fontSize: 'xs', color: 'danger-ink', overflowWrap: 'anywhere' }),
 }
 
@@ -197,10 +204,7 @@ export const leaveZenComponent = Html.component({ name: 'LeaveZen', model: Model
               .attr('aria-label', 'Leave zen mode')
               .attr('data-tip', 'Leave zen mode')
               .class(styles.leave)
-              .children(
-                h.span.class(styles.leaveIcon).attr('data-part', 'leave-zen-icon').attr('aria-hidden', 'true').children(h.span.class(iconMasks.collapse)),
-                h.span.class(styles.leaveWords).attr('data-part', 'leave-zen-words').children('Leave zen mode'),
-              ),
+              .children(h.span.class(iconMasks.collapse).attr('data-part', 'leave-zen-icon').attr('aria-hidden', 'true')),
             model.error === '' ? [] : h.span.attr('role', 'alert').class(styles.error).children(model.error),
           ),
 })

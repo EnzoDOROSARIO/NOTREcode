@@ -9,7 +9,7 @@ import { Command } from '@effect/ui'
 import { Effect, Fiber, Schedule, Schema, Stream } from 'effect'
 import type { PresetLeaveResult, RevertedItem } from '../src/contracts.ts'
 import { leaveZenCommand, leaveZenItem, zenModeCommand } from '../src/ui-metadata.ts'
-import { AskLeave, ExplainFailure, LeaveZen, LeaveZenMessage, leaveZenComponent, PreviewLeave, readActive } from '../src/ui/leave-zen.ts'
+import { AskLeave, ExplainFailure, LeaveZen, LeaveZenMessage, leaveWords, leaveZenComponent, PreviewLeave, readActive } from '../src/ui/leave-zen.ts'
 
 /**
  * The Leave zen mode control (`threads.list-toolbar`): drawn only while the zen preset is on, its press previews what goes
@@ -81,13 +81,10 @@ describe('Leave zen mode', () => {
 
       const on = yield* HtmlScene.make(leaveZenComponent, {})
       on.subscription('active', LeaveZenMessage.Loaded({ active: true }))
-      on.expect(button).toExist().expect(button).toHaveText('Leave zen mode')
+      on.expect(button).toExist().expect(button).toHaveText('')
       on.expect(button).toHaveAttribute('aria-label', 'Leave zen mode')
       on.expect(button).toHaveAttribute('data-tip', 'Leave zen mode')
-      const words = Locator.inside(button, Locator.attr('data-part', 'leave-zen-words'))
       const icon = Locator.inside(button, Locator.attr('data-part', 'leave-zen-icon'))
-      on.expect(words).toExist()
-      on.expect(words).toHaveText('Leave zen mode')
       on.expect(icon).toExist()
       on.expect(icon).toHaveAttribute('aria-hidden', 'true')
     }),
@@ -171,14 +168,22 @@ describe('Leave zen mode', () => {
       const fiber = yield* Effect.forkChild(call(ask({ items })), { startImmediately: true })
       const pending = yield* pendingDialog
       assert.strictEqual(pending.request.title, 'Leave zen mode?')
-      assert.include(pending.request.body ?? '', 'These go back:')
-      assert.include(pending.request.body ?? '', 'restored plugin web')
-      assert.include(pending.request.body ?? '', 'restored plugin reviews')
+      assert.strictEqual(pending.request.body, 'Back to how it was before zen mode:\n• web\n• reviews')
       assert.deepInclude(pending.request.choices, { id: 'confirm', label: 'Leave', tone: 'primary' })
       yield* pageDialogs.answer({ id: pending.id, choice: 'confirm', by: 'human' })
       assert.deepStrictEqual(yield* Fiber.join(fiber), LeaveZenMessage.LeaveConfirmed())
     }).pipe(Effect.ensuring(pageDialogs.close())),
   )
+
+  it('the dialog keeps what stays apart from what goes back, with its reason', () => {
+    const kept: RevertedItem = { kind: 'plugin', id: 'checkpoints', outcome: 'kept', reason: 'already on' }
+    const removed: RevertedItem = { kind: 'prompt', id: 'Tidy', outcome: 'removed', reason: null }
+    assert.strictEqual(
+      leaveWords([kept, restored('web'), removed]),
+      'Back to how it was before zen mode:\n• web\n\nRemoved:\n• prompt Tidy\n\nStays as it is now:\n• checkpoints — already on',
+    )
+    assert.strictEqual(leaveWords([]), 'Nothing else changes.')
+  })
 
   it.effect('the failure dialog shows why and the next step', () =>
     Effect.gen(function* () {
