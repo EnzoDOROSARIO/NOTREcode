@@ -1,4 +1,5 @@
 import { Option, Schema } from 'effect'
+import { PullRequestRefused } from '../pull-request-contracts.ts'
 import type { PullRequestRow } from '../repository-pull-request-contracts.ts'
 
 /**
@@ -7,10 +8,11 @@ import type { PullRequestRow } from '../repository-pull-request-contracts.ts'
  * shared `Refusal` of `@notrecode/web-plugin/refusal`.
  */
 
-const PullRequestRefusal = Schema.Struct({ message: Schema.String, hint: Schema.String })
+const PullRequestRefusal = Schema.Struct({ message: Schema.String, hint: Schema.String, reason: PullRequestRefused.fields.reason })
 type PullRequestRefusal = typeof PullRequestRefusal.Type
 
-const Problem = Schema.Struct({ message: Schema.String, hint: Schema.String })
+/** `quiet`: a fact about the folder (no repository, no remote), said without the look of a fault. */
+const Problem = Schema.Struct({ message: Schema.String, hint: Schema.String, quiet: Schema.optionalKey(Schema.Boolean) })
 
 /** What the review decision says, never whose review is missing (`REVIEW_REQUIRED` names no person). */
 const reviewNote = (row: PullRequestRow): string => {

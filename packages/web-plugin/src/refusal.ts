@@ -1,6 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { CommandLines } from './command-line.ts'
+import { classes } from './design.ts'
 import { PanelParts } from './panel.ts'
 
 /**
@@ -20,6 +21,7 @@ const styles = {
     backgroundColor: 'danger-subtle',
     minWidth: 0,
   }),
+  quiet: css.class({ backgroundColor: 'transparent', paddingBlock: 0.75, paddingInline: 2 }),
   message: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
   row: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0 }),
   hint: css.class({
@@ -55,14 +57,18 @@ const commandOf = (text: string): string | null => {
   return spans.find(span => /\s/u.test(span)) ?? null
 }
 
-/** One refusal block: the message, the hint's command as wrapping code, and Copy for that exact command. */
-const view = <M>(h: Html.H<M>, refusal: { readonly message: string; readonly hint: string }) => {
+/**
+ * One refusal block: the message, the hint's command as wrapping code, and Copy for that exact command. `quiet` is for a
+ * state that is no fault (a repository without a remote): the same words, without the danger tint or the alert.
+ */
+const view = <M>(h: Html.H<M>, refusal: { readonly message: string; readonly hint: string; readonly quiet?: boolean }) => {
+  const quiet = refusal.quiet === true
   const hint = refusal.hint.trim()
   const command = hint === '' ? null : commandOf(hint)
   return h.div
     .attr('data-refusal', '')
-    .attr('role', 'alert')
-    .class(styles.refusal)
+    .attr('role', quiet ? 'note' : 'alert')
+    .class(classes(styles.refusal, quiet ? styles.quiet : false))
     .children(
       h.p
         .attr('data-refusal-message', '')

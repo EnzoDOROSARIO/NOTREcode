@@ -19,13 +19,13 @@ import {
   PullRequestFilter as PullRequestFilterSchema,
   type PullRequestRow,
   PullRequestRow as PullRequestRowSchema,
-  vcsPullRequestList,
+  vcsPullRequestOverview,
 } from '../repository-pull-request-contracts.ts'
 import { PullRequestUi } from './pull-request-shared.ts'
 
 /**
  * The Pull requests tab of a project page (`project.tabs`, id `workspace.pull-requests`): one repository's pull
- * requests, read by `vcs.pullRequest.list` for the state picked (Open, Closed or All), grouped under Open, Merged and
+ * requests, read by `vcs.pullRequest.overview` for the state picked (Open, Closed or All), grouped under Open, Merged and
  * Closed. Each row shows its number, title, author, age, lines when the forge reports them and a checks dot; joined on a
  * phone, a row opens the pull request detail panel. A read that refuses (a missing token, a repository with no remote)
  * shows the operation's own message and next step with a copy button, never an empty list; rows already read stay with
@@ -50,7 +50,14 @@ export const RepositoryPullRequestsMessage = UiSchema.TaggedEnum({
     /** The open pull requests were read but the merged ones were not: the rows stay and the page says what is missing. */
     mergedProblem: Schema.optionalKey(PullRequestUi.Problem),
   },
-  Refused: { root: Schema.String, state: PullRequestFilterSchema, message: Schema.String, hint: Schema.String, now: Schema.Number },
+  Refused: {
+    root: Schema.String,
+    state: PullRequestFilterSchema,
+    message: Schema.String,
+    hint: Schema.String,
+    quiet: Schema.optionalKey(Schema.Boolean),
+    now: Schema.Number,
+  },
   Failed: { root: Schema.String, state: PullRequestFilterSchema, message: Schema.String, now: Schema.Number },
   /** The slot named no project folder: a project tab always carries one. */
   MissingProject: {},
@@ -84,7 +91,15 @@ export class LoadPullRequests extends Command.Service<LoadPullRequests>()('repos
 
       const failed = (error: unknown, state: PullRequestFilter, now: number): RepositoryPullRequestsMessage =>
         Option.match(PullRequestUi.refusalOf(error), {
-          onSome: refusal => RepositoryPullRequestsMessage.Refused({ root, state, message: refusal.message, hint: refusal.hint, now }),
+          onSome: refusal =>
+            RepositoryPullRequestsMessage.Refused({
+              root,
+              state,
+              message: refusal.message,
+              hint: refusal.hint,
+              quiet: refusal.reason === 'noRemote' || refusal.reason === 'notRepository',
+              now,
+            }),
           onNone: () => RepositoryPullRequestsMessage.Failed({ root, state, message: describeError(error), now }),
         })
 
@@ -92,7 +107,7 @@ export class LoadPullRequests extends Command.Service<LoadPullRequests>()('repos
         root === ''
           ? Effect.succeed(RepositoryPullRequestsMessage.MissingProject())
           : Effect.gen(function* () {
-              const list = (which: PullRequestFilter) => Effect.result(client.invoke(vcsPullRequestList, { root, state: which }))
+              const list = (which: PullRequestFilter) => Effect.result(client.invoke(vcsPullRequestOverview, { root, state: which }))
               if (state === 'open') {
                 const [opened, closed] = yield* Effect.all([list('open'), list('closed')], { concurrency: 2 })
                 const now = yield* Clock.currentTimeMillis
@@ -330,7 +345,8 @@ export const RepositoryPullRequestsNoDeps = RepositoryPullRequestsDef.make({
   update: {
     Loaded: ($, { root, rows, readAt, now, state, mergedProblem }) =>
       $.evolve({ root, rows: [...rows], readAt, now, filter: state, loading: false, problem: mergedProblem ?? null }),
-    Refused: ($, { root, state, message, hint, now }) => $.evolve({ root, filter: state, now, loading: false, problem: { message, hint } }),
+    Refused: ($, { root, state, message, hint, quiet, now }) =>
+      $.evolve({ root, filter: state, now, loading: false, problem: { message, hint, quiet: quiet === true } }),
     Failed: ($, { root, state, message, now }) => $.evolve({ root, filter: state, now, loading: false, problem: { message, hint: '' } }),
     MissingProject: $ => $.evolve({ root: '', loading: false, problem: null }),
     ReadUrl: ($, { filter }) => $.evolve({ filter, loading: true, problem: null }).run(LoadPullRequests.make({ state: filter })),

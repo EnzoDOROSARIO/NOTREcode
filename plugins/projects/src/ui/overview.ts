@@ -81,7 +81,9 @@ const partField = { threads: 'threads', reviews: 'reviews', pullRequests: 'pullR
 const currentPart = (model: OverviewModel, part: SummaryPart): PartValue | null => model[partField[part]]
 
 const unknownBlock = (h: Html.H<OverviewMsg>, part: SummaryPart, value: UnknownPart) =>
-  Refusal.view(h, value).attr('data-projects-unknown', value.reason).attr('data-unknown-part', part)
+  Refusal.view(h, { message: value.message, hint: value.hint, quiet: isFactUnknown(value) })
+    .attr('data-projects-unknown', value.reason)
+    .attr('data-unknown-part', part)
 
 const hasTab = (project: string, id: string): boolean => pageSlots.ordered('project.tabs', { project }).some(item => item.id === id)
 

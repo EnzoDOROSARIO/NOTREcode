@@ -909,6 +909,8 @@ describe('the Overview tab', () => {
           now,
         } satisfies typeof OverviewMessage.Type)
         const section = Locator.attr('data-projects-unknown', reason)
+        // A folder that is no repository, or has no remote, is a fact about it: said quietly, not as a fault.
+        s.expect(section).toHaveAttribute('role', reason === 'noRemote' || reason === 'notRepository' ? 'note' : 'alert')
         s.expect(Locator.inside(section, Locator.attr('data-refusal-message'))).toHaveText(message)
         s.expect(Locator.inside(section, Locator.attr('data-refusal-hint'))).toHaveText(hint)
       }

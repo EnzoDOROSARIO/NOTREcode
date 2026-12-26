@@ -10,7 +10,7 @@ import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageOperations, pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { slotItemChild } from '@notrecode/web-plugin/slot-items'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 import { workspacePlugin } from '../../src/index.ts'
 import type { PullRequestCheck, PullRequestFile, PullRequestRow } from '../../src/repository-pull-request-contracts.ts'
 import { vcsPullRequestList } from '../../src/repository-pull-request-contracts.ts'
@@ -21,6 +21,7 @@ import {
   RepositoryPullRequestNoDeps,
 } from '../../src/ui/repository-pull-request.ts'
 import { LoadPullRequests, pullRequestsUrl, RepositoryPullRequestsMessage, RepositoryPullRequestsNoDeps } from '../../src/ui/repository-pull-requests.ts'
+import { PullRequestUi } from '../../src/ui/pull-request-shared.ts'
 import { initRepo, services } from '../harness.ts'
 
 /**
@@ -89,6 +90,26 @@ describe('Repository pull requests tab', () => {
       s.expect(Locator.attr('data-pr-empty')).toBeAbsent()
       s.expect(Locator.text('0 pull requests')).toBeAbsent()
     }).pipe(Effect.provide(services)),
+  )
+
+  it.effect('the refusal of a folder without a remote keeps its reason, which is what makes it a note', () =>
+    Effect.gen(function* () {
+      const repo = yield* initRepo
+      const kernel = yield* makeKernel([workspacePlugin(), toolsCorePlugin()])
+      const refused = yield* Effect.result(kernel.invoke(vcsPullRequestList, { root: repo.root, state: 'open' })).pipe(withInvocation(human('alice')))
+      if (refused._tag !== 'Failure') assert.fail('a folder without a remote must refuse the pull request list')
+      assert.strictEqual(Option.getOrUndefined(PullRequestUi.refusalOf(refused.failure))?.reason, 'noRemote')
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.effect('scene: a folder without a remote is said as a note, while a failed read is an alert', () =>
+    Effect.gen(function* () {
+      const refused = { root, state: 'open', message: 'No origin remote', hint: 'Add one, then read again.', now } as const
+      const missing = yield* openedTab(RepositoryPullRequestsMessage.Refused({ ...refused, quiet: true }))
+      missing.expect(Locator.attr('data-refusal')).toHaveAttribute('role', 'note')
+      const failed = yield* openedTab(RepositoryPullRequestsMessage.Refused(refused))
+      failed.expect(Locator.attr('data-refusal')).toHaveAttribute('role', 'alert')
+    }),
   )
 
   it.effect('scene: rows show number, title, author, age, lines and checks, and a row opens the detail panel', () =>
