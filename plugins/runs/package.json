@@ -10,6 +10,7 @@
     "./elsewhere-server": "./src/elsewhere-server.ts",
     "./authoring": "./src/authoring.ts",
     "./continued-elsewhere": "./src/continued-elsewhere.ts",
+    "./client-contracts": "./src/client-contracts.ts",
     "./contracts": "./src/contracts.ts",
     "./follow-contracts": "./src/follow-contracts.ts",
     "./run-control": "./src/run-control.ts",

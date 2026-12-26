@@ -15,7 +15,7 @@ import {
   runsRetry,
   runsStart,
   runsWatch,
-} from '@notrecode/runs/contracts'
+} from '@notrecode/runs/client-contracts'
 import { presenceLeave, presenceList, presenceWatch } from '@notrecode/presence/contracts'
 import {
   messagesList,
