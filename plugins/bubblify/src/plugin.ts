@@ -1,6 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
+import type { BubblifyOptions } from './settings.ts'
 import { addProjects, moveProject, projectApps, projectBubbles, projectChip } from './ui-metadata.ts'
 
 /**
@@ -10,9 +11,15 @@ import { addProjects, moveProject, projectApps, projectBubbles, projectChip } fr
  * project's picture through the threads plugin's shared sheet (`page.threads.projectImage`, VP17), and the layout keeps
  * whether scope is on.
  */
-export const bubblifyPlugin = () =>
+export const bubblifyPlugin = (options: BubblifyOptions = {}) =>
   definePlugin({
     id: 'bubblify',
     version: '0.1.0',
-    setup: Effect.succeed([contributeUi({ plugin: 'bubblify', entries: [projectBubbles, projectApps, projectChip, moveProject, addProjects] })]),
+    setup: Effect.succeed([
+      contributeUi({
+        plugin: 'bubblify',
+        // The phone chip (`shell.phone-lead`) hides when another place chooses projects on a phone (`phoneChip: false`).
+        entries: [projectBubbles, projectApps, ...(options.phoneChip === false ? [] : [projectChip]), moveProject, addProjects],
+      }),
+    ]),
   })

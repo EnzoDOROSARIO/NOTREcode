@@ -13,8 +13,8 @@ export const bubblifyBuiltin = {
   config: BubblifyOptions,
   manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'Bubblify', requires: { plugins: ['threads'] } },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
-  load: async () => {
+  load: async (config: BubblifyOptions) => {
     const { bubblifyPlugin } = await import('./index.ts')
-    return [bubblifyPlugin()]
+    return [bubblifyPlugin(config)]
   },
 }
