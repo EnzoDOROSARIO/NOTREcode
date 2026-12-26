@@ -2657,7 +2657,7 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
             ChoseWhere: event => toThreadView(ThreadViewMessage.ChoseWhere({ mode: event.mode, base: event.base })),
             ChoseFolder: event => toThreadView(ThreadViewMessage.ChoseFolder({ project: event.project })),
             ChoseHost: event => toThreadView(ThreadViewMessage.ChoseHost({ host: event.host })),
-            RequestedAddMachine: () => toThreadView(ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })),
+            RequestedAddMachine: ({ name }) => toThreadView(ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '', name })),
             AnsweredHost: () => toThreadView(ThreadViewMessage.AnsweredHostMenu()),
           })(event),
       }),

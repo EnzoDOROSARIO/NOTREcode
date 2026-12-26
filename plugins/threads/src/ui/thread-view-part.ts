@@ -879,8 +879,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ChoseWhere: { mode: StartMode, base: Schema.String },
   /** The start bar's Runs on pick (`page.composer.host`): `''` is this machine, else a paired server's name. */
   ChoseHost: { host: Schema.String },
-  /** Clone a repository… or Add a machine… opened (`page.composer.clone`, `page.composer.machine.add`). */
-  OpenedAdd: { flow: Schema.Literals(['clone', 'machine']), source: Schema.String, parent: Schema.String },
+  /** Clone a repository… or Add a machine… opened (`page.composer.clone`, `page.composer.machine.add`); `name` prefills the machine form when Runs on picked an unpaired host. */
+  OpenedAdd: { flow: Schema.Literals(['clone', 'machine']), source: Schema.String, parent: Schema.String, name: Schema.optionalKey(Schema.String) },
   /** The add flow closed: `result` is the cloned folder or the paired machine's name, `''` when dismissed; `draft` what was left typed. */
   ClosedAdd: {
     result: Schema.String,
@@ -4466,7 +4466,19 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         : only(model),
     // Only a thread that does not exist yet picks where it runs, so only the new-thread page adds a folder or a machine.
     OpenedAdd: (message): ThreadViewStep =>
-      only(model.threadId === '' ? { ...model, adding: { flow: message.flow, source: message.source, parent: message.parent } } : model),
+      only(
+        model.threadId === ''
+          ? {
+              ...model,
+              adding: { flow: message.flow, source: message.source, parent: message.parent },
+              // What was typed for that machine stays; another machine's address and code do not carry over to it.
+              machineDraft:
+                message.name === undefined || message.name === '' || message.name === model.machineDraft.name
+                  ? model.machineDraft
+                  : { ...emptyMachineDraft, name: message.name },
+            }
+          : model,
+      ),
     ConnectMachine: (message): ThreadViewStep => ({
       model: { ...model, adding: null, machineDraft: message.draft, connecting: { name: message.name, failed: false, error: '' } },
       commands: [PairMachine.make({ name: message.name, url: message.url, code: message.code })],

@@ -1984,6 +1984,16 @@ describe('the new-thread page connects a computer in the background', () => {
     assert.strictEqual(send(missing, ThreadViewMessage.ChoseFolder({ project: '/home/me/app' })).model.folderMissing, '')
   })
 
+  it("Pair it opens the form with that machine's name; what was typed for the same machine stays, another machine starts clean", () => {
+    const pair = (from: ReturnType<typeof threadViewInitial>, name: string) =>
+      send(from, ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '', name })).model
+    const typed = { ...threadViewInitial('', ''), machineDraft: draft }
+    assert.deepStrictEqual(pair(threadViewInitial('', ''), 'emi-wsl').machineDraft, { address: '', code: '', name: 'emi-wsl' })
+    assert.deepStrictEqual(pair(typed, 'box').machineDraft, draft)
+    assert.deepStrictEqual(pair(typed, 'emi-wsl').machineDraft, { address: '', code: '', name: 'emi-wsl' })
+    assert.deepStrictEqual(pair(typed, '').machineDraft, draft, 'a plain Add machine keeps the draft')
+  })
+
   it('Back returns to the Runs on menu with the draft kept', () => {
     const page = send(threadViewInitial('', ''), ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })).model
     const back = send(page, ThreadViewMessage.ClosedAdd({ result: '', machineDraft: draft, back: true })).model
