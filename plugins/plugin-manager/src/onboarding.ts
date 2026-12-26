@@ -390,7 +390,14 @@ const evaluateStep = Effect.fn('evaluate step')(function* (
   const action = yield* actionOf(step)
 
   const status = skipped.has(stepKey(plugin, step.id)) ? 'skipped' : 'todo'
-  const reported: OnboardingStepStatus = { ...base, command: commandOf(plugin, step, action), action, status, hint: step.hint }
+  const reported: OnboardingStepStatus = {
+    ...base,
+    command: commandOf(plugin, step, action),
+    action,
+    status,
+    hint: step.hint,
+    ...(step.note === undefined ? {} : { note: step.note }),
+  }
   // What the check saw, so a setup action that ran without taking effect names the state it left behind.
   if (Option.isNone(json)) return reported satisfies OnboardingStepStatus
   return {

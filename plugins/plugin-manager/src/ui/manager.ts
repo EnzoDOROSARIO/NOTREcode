@@ -33,6 +33,7 @@ import {
   pluginsList,
   pluginsRemove,
 } from '../contracts.ts'
+import { stepWords } from '../step-words.ts'
 import { PluginVersions } from '../plugin-versions.ts'
 import { PluginGroups, PluginOrigin, PluginStatusFilter, PluginTagFilter } from './plugin-groups.ts'
 import { ProfileTarget, SaveTarget, SaveTargets } from './save-target.ts'
@@ -1179,7 +1180,7 @@ const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
                     .children(
                       h.span.class(stepMarks[step.status]).children(step.status === 'done' ? '✓ ' : '○ '),
                       step.title,
-                      step.status === 'done' ? '' : ` — ${step.hint}`,
+                      step.status === 'done' ? '' : ` — ${stepWords(step)}`,
                     ),
                 ),
               ),

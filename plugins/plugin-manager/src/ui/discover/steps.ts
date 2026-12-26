@@ -32,36 +32,15 @@ const styles = {
   current: css.class({ margin: 0, fontSize: 'sm', lineHeight: 'tight', fontWeight: 'semibold' }),
   note: css.class({ color: 'fg-muted', fontSize: 'sm', margin: 0, maxWidth: '65ch' }),
   command: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 1,
     minWidth: 0,
     maxWidth: '65ch',
     paddingBlock: 0.5,
     paddingInline: 1,
     borderRadius: 'sm',
     backgroundColor: 'bg',
-    phone: { '& button': { minWidth: '44px', minHeight: '44px' } },
   }),
   code: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg', minWidth: 0, overflowWrap: 'anywhere', fontVariantLigatures: 'none' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  /** The setting of a step whose turn has not come: a plain link, so the current step keeps the only button. */
-  later: css.class({
-    alignSelf: 'flex-start',
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    textDecoration: 'underline',
-    cursor: 'pointer',
-    hoverable: { '&:hover': { color: 'fg' } },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    phone: { minHeight: '44px' },
-  }),
 }
 
 const SettingWrite = Schema.Struct({ key: Schema.NonEmptyString })
@@ -72,10 +51,11 @@ const settingOf = (step: OnboardingStepStatus): string | null =>
 
 /**
  * The plugin's own setup steps as an ordered list, and how far the reader is. The first step left to do is where they are
- * (a screen reader hears it): it alone says what to do and shows its command, so the page never asks for everything at
- * once, and it has the button that looks again after the reader did it elsewhere. A step this machine cannot check says it too, because the reader can still do it by hand. A done or skipped step
- * and a later one keep their title. A step that writes a setting has a button that opens it, also before its turn, until
- * it is done (the report leaves a done step no action).
+ * (a screen reader hears it): it alone says what to do, shows its command and what to know about it, so the page never asks
+ * for everything at once. Its buttons are one row: what the step takes (open its setting, or copy its command), then the one
+ * that looks again after the reader did it elsewhere. A step this machine cannot check says it too, because the reader can
+ * still do it by hand. A done or skipped step and a later one keep their title. The setting of a later step waits for its
+ * turn; a skipped step never gets one, so it keeps the button.
  */
 const listOf = <M>(
   h: Html.H<M>,
@@ -96,7 +76,9 @@ const listOf = <M>(
         ...steps.map(step => {
           const done = step.status === 'done' || step.status === 'skipped'
           const told = step === open || step.status === 'unavailable'
-          const setting = settingOf(step)
+          const later = step.status === 'todo' && step !== open
+          const opened = later ? null : settingOf(step)
+          const copied = told ? step.command : null
           return h.li
             .key(step.id)
             .class(styles.step)
@@ -113,18 +95,20 @@ const listOf = <M>(
               h.div.class(styles.body).children(
                 h.p.class(step === open ? styles.current : styles.title).children(step.title),
                 told && h.p.class(styles.note).children(step.hint),
-                told &&
-                  step.command !== null &&
-                  h.div.class(styles.command).children(h.code.class(styles.code).children(step.command), CommandLines.copyButton(h, step.command, true)),
-                step === open
-                  ? h.div.class(styles.actions).children(
-                      setting !== null &&
-                        h.button
-                          .attr('type', 'button')
-                          .attr('data-setting', setting)
-                          .class(buttonClasses.primarySm)
-                          .on('click', on.openSetting(setting))
-                          .children('Open this setting'),
+                told && step.command !== null && h.div.class(styles.command).children(h.code.class(styles.code).children(step.command)),
+                told && step.note !== undefined && h.p.class(styles.note).attr('data-part', 'setup-note').children(step.note),
+                (copied !== null || opened !== null || step === open) &&
+                  h.div.class(styles.actions).children(
+                    opened !== null &&
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-setting', opened)
+                        .class(step === open ? buttonClasses.primarySm : buttonClasses.secondarySm)
+                        .on('click', on.openSetting(opened))
+                        .children('Open this setting'),
+                    copied !== null &&
+                      CommandLines.copyButton(h, copied, step === open && opened === null ? buttonClasses.primarySm : buttonClasses.secondarySm),
+                    step === open &&
                       h.button
                         .attr('type', 'button')
                         .attr('data-part', 'setup-check')
@@ -132,14 +116,7 @@ const listOf = <M>(
                         .class(buttonClasses.secondarySm)
                         .on('click', on.check)
                         .children(on.checking ? 'Checking…' : 'Check again'),
-                    )
-                  : setting !== null &&
-                      h.button
-                        .attr('type', 'button')
-                        .attr('data-setting', setting)
-                        .class(styles.later)
-                        .on('click', on.openSetting(setting))
-                        .children('Open this setting'),
+                  ),
               ),
             )
         }),

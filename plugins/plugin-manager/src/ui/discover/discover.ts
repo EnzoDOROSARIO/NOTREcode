@@ -1957,15 +1957,22 @@ const technicalView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, anatomy: 
               ),
         )
 
+/** The design system's `phone` width (`packages/design/src/preset.ts`). */
+const onPhone = () => globalThis.matchMedia?.('(max-width: 767px)').matches ?? false
+
 /**
  * A plugin's page, after the App Store's product page: the name, its state and the switch; one summary; the screenshot
- * strip, each opening full screen; the key features as short bullets; the setup; then the long parts folded.
+ * strip, each opening full screen; the key features as short bullets; the setup; then the long parts folded. A phone shows
+ * one part at a time, so there the setup comes before the pictures.
  */
 const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) => {
   const anatomy = model.anatomy?.id === entry.id ? model.anatomy : null
   const impact = model.impact?.id === entry.id ? model.impact : null
   const goesWith = impact === null ? [] : [...impact.turnsOff, ...impact.degrades]
   const files = stripShots(entry, model.shots)
+  const setup = stepsView(h, DiscoverSteps.of(model.steps, entry.id), model)
+  // Placed, not only drawn there: a screen reader and the Tab key meet the parts in the order the eye does.
+  const setupFirst = onPhone()
   return h.section
     .attr('id', 'discover-detail')
     .attr('data-view', 'detail')
@@ -2003,6 +2010,7 @@ const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Disco
             impact === null || impact.turnsOff.length === 0 ? '' : `Disabling it also disables ${impact.turnsOff.join(', ')}. `,
             impact === null || impact.degrades.length === 0 ? '' : `${impact.degrades.join(', ')} lose${impact.degrades.length === 1 ? 's' : ''} a feature.`,
           ),
+      setupFirst && setup,
       files.length !== 0 &&
         h.ul
           .attr('id', 'discover-shots')
@@ -2019,7 +2027,7 @@ const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Disco
               .class(styles.keyFeatures)
               .children(...entry.features.map(feature => h.li.key(feature.id).attr('data-feature', feature.id).children(InlineMarkdown(h, feature.title)))),
           ),
-      stepsView(h, DiscoverSteps.of(model.steps, entry.id), model),
+      !setupFirst && setup,
       technicalView(h, entry, anatomy),
       model.detailError !== '' && h.p.attrs({ id: 'discover-detail-error', role: 'alert' }).class(panelClasses.note).children(model.detailError),
       !(model.gallery === null || files.length === 0) &&
