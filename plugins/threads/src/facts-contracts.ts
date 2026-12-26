@@ -135,6 +135,8 @@ export const ThreadCounts = Schema.Struct({
    * between two reads, also a paired server's row its own server did not say settled.
    */
   settleAfter: Schema.Number,
+  /** How long a wait lasts before its row leaves Running for Waiting, in milliseconds (`threads.waitingAfterMinutes`): the list moves it between two reads. */
+  waitingAfter: Schema.Number,
   /**
    * Each section's rows over every unarchived thread, placed by the list's own rules (`thread-sections.ts`): subagents
    * nested under their parent and empty drafts are in no section.
@@ -143,13 +145,14 @@ export const ThreadCounts = Schema.Struct({
     'needs-you': Schema.Number,
     pinned: Schema.Number,
     active: Schema.Number,
+    waiting: Schema.Number,
     failed: Schema.Number,
     idle: Schema.Number,
     done: Schema.Number,
   }),
   /**
-   * The subagents a turn works or waits on, at any depth, with their ancestors root first (at most 100): the list draws
-   * them under Active, where a folded or unloaded parent hid them.
+   * The subagents a turn works or waits on, at any depth, with their ancestors root first (at most 100, the ones that work
+   * first): the list draws them under Active, where a folded or unloaded parent hid them.
    */
   activeSubagents: Schema.Array(Schema.Struct({ thread: Schema.String, ancestors: Schema.Array(Schema.String) })),
   /**

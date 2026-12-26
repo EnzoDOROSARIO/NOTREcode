@@ -339,7 +339,7 @@
       "summary": "threads.archive hides a thread and makes it read-only without deleting anything, and unarchive reverses it. The auto-archive sweep archives idle threads, skipping a thread that keeps itself, one with queued messages and one with a live run; threads.housekeeping reports each settled thread and why it is kept. threads.purgeable previews archived threads past olderThanDays before threads.purge deletes only those still archived, with confirm: true. Without it threads.purge previews: it names the threads forked from each. Those keep every message they show, the files as their agent read them and their prompt cache key, unless the person names them in `forks` to delete them too. A plugin holding unfinished work on a thread (open goal, failed last turn, pending question, unlanded revisions) appends a hold to threads.archiveHolds; the sweep skips it and housekeeping lists who holds it and why. The terminal UI's `/purge` screen lists what threads.purgeable answers and purges the row it names after a second press.",
       "surfaces": ["cli", "tui", "agent", "server"],
       "operations": ["threads.archive", "threads.unarchive", "threads.purgeable", "threads.purge", "threads.housekeeping", "threads.archiveHolds"],
-      "settings": ["threads.autoArchive", "threads.settleAfterHours", "threads.archiveAfterDays", "threads.sweepEveryMinutes", "threads.respectHolds"],
+      "settings": ["threads.autoArchive", "threads.settleAfterHours", "threads.waitingAfterMinutes", "threads.archiveAfterDays", "threads.sweepEveryMinutes", "threads.respectHolds"],
       "proof": [
         {
           "kind": "unit",

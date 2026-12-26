@@ -115,7 +115,7 @@ const Facts = Schema.Struct({
   waitingOn: Schema.String,
   inLine: Schema.Boolean,
   resumesAt: Schema.NullOr(Schema.Number),
-  wake: Schema.NullOr(Schema.Struct({ on: Schema.String, at: Schema.NullOr(Schema.Number) })),
+  wake: Schema.NullOr(Schema.Struct({ on: Schema.String, at: Schema.NullOr(Schema.Number), dead: Schema.optionalKey(Schema.String) })),
   startedAt: Schema.NullOr(Schema.Number),
   endedAt: Schema.NullOr(Schema.Number),
   model: Schema.String,
@@ -155,10 +155,12 @@ const Counts = Schema.Struct({
   inLine: Schema.Number,
   elsewhere: Schema.Array(Schema.Struct({ name: Schema.String, working: Schema.Number })),
   settleAfter: Schema.Number,
+  waitingAfter: Schema.Number,
   sections: Schema.Struct({
     'needs-you': Schema.Number,
     pinned: Schema.Number,
     active: Schema.Number,
+    waiting: Schema.Number,
     failed: Schema.Number,
     idle: Schema.Number,
     done: Schema.Number,
@@ -547,7 +549,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   UndoneView: { view: SavedView, index: Schema.Int },
   ToggledProject: { project: Schema.String },
   /** A phone's summary card pressed: its section unfolds and scrolls to the top of the list. */
-  JumpedToSection: { section: Schema.Literals(['needs-you', 'running', 'earlier']) },
+  JumpedToSection: { section: Schema.Literals(['needs-you', 'running', 'waiting', 'earlier']) },
   /**
    * An item another plugin put in the list (`sidebar.sections`, `threads.list-head`, `threads.list-foot`) asked the page
    * to run a command or open a panel (a DSH session's row opens it, a layout plugin's head + starts a thread): passed on.
@@ -999,7 +1001,8 @@ const inScope = (
   if (states.length === 0) return !archived
   const facts = model.facts[thread.id]
   const state = stateOfModel(model, thread.id)
-  const section = ThreadSections.sectionOf({ archived: false, state, facts, workingBelow: 0 })
+  // Only needs you and failed are read from it, and neither depends on the clock or on what waits below.
+  const section = ThreadSections.sectionOf({ archived: false, state, facts, workingBelow: 0, waitsBelow: undefined, now: 0, waitingAfter: 0 })
   const done = facts?.done === true
   const settled = facts?.settled === true && !done
   const is = (each: ThreadFilter): boolean => {
@@ -1309,7 +1312,7 @@ const agedRows = (model: SettleInput): ReadonlyArray<Facts> => {
 const unreadPlacement = (model: Pick<SettleInput, 'counts' | 'now'>, thread: Thread) => {
   const settleAfter = model.counts?.settleAfter ?? null
   if (settleAfter === null || thread.updatedAt > model.now - settleAfter) return undefined
-  return { pinned: false, done: false, settled: true, snoozedUntil: null, waitingOn: '', wake: null, inLine: false }
+  return { pinned: false, done: false, settled: true, snoozedUntil: null, waitingOn: '', wake: null, inLine: false, endedAt: null }
 }
 
 /** The rows' facts as of the list's clock: a row that aged past the settle delay since its read is settled. */
@@ -1334,7 +1337,7 @@ const standsInLine = (facts: Pick<Facts, 'inLine' | 'waitingOn'>): boolean => fa
 /**
  * Whether a thread waits on something that comes by itself: an armed wake, its background jobs, a quota that resets, a
  * free slot. A turn in line for one is live before it starts, so the line is read first; any other live turn that waits,
- * or a wait that names nothing or something else, is read as asking for the person.
+ * a wake that will never come, or a wait that names nothing or something else, is read as asking for the person.
  */
 const waitsByItself = (
   model: { readonly activity: ReadonlyArray<ThreadActivity>; readonly facts: Readonly<Record<string, Facts>> },
@@ -1343,7 +1346,12 @@ const waitsByItself = (
   const facts = model.facts[threadId]
   if (facts === undefined || stateOfModel(model, threadId) !== 'waiting') return false
   if (facts.waitingOn === 'quota' || standsInLine(facts)) return true
-  return !model.activity.some(entry => entry.threadId === threadId) && facts.waitingOn === '' && (facts.wake !== null || facts.backgroundJobs > 0)
+  return (
+    !model.activity.some(entry => entry.threadId === threadId) &&
+    facts.waitingOn === '' &&
+    (facts.wake !== null || facts.backgroundJobs > 0) &&
+    facts.wake?.dead === undefined
+  )
 }
 
 /** How many subagents work below each thread now, by the live states and the ancestors `threads.counts` names. */
@@ -1373,16 +1381,62 @@ const workingBelowOf = (model: {
   return below
 }
 
-const sectionOfModel = (
-  model: { readonly activity: ReadonlyArray<ThreadActivity>; readonly facts: Readonly<Record<string, Facts>>; readonly counts: Counts | null },
-  threadId: string,
-): ThreadSection =>
-  ThreadSections.sectionOf({
-    archived: false,
-    state: stateOfModel(model, threadId),
-    facts: model.facts[threadId],
-    workingBelow: workingBelowOf(model).get(threadId) ?? 0,
+type SectionInput = Pick<SettleInput, 'facts' | 'counts' | 'now'> & { readonly activity: ReadonlyArray<ThreadActivity> }
+
+/** How long a wait lasts before its row leaves Running, by the counts; the setting's default until they are read. */
+const waitClock = (model: Pick<SectionInput, 'counts' | 'now'>) => ({ now: model.now, waitingAfter: model.counts?.waitingAfter ?? 2 * 60_000 })
+
+/** A thread's facts beside its live state: a turn that began to wait since they were read has no end to count from. */
+const liveFacts = <Read extends Pick<Facts, 'state' | 'endedAt'>>(facts: Read, state: Facts['state']): Read & Pick<Facts, 'state' | 'endedAt'> => ({
+  ...facts,
+  state,
+  endedAt: state === 'waiting' && facts.state !== 'waiting' ? null : facts.endedAt,
+})
+
+/** How the subagents that wait below each thread stand: by their facts as the list reads them now, else by the counts. */
+const waitsBelowOf = (model: SectionInput) => {
+  const active = model.counts?.activeSubagents ?? []
+  const below = new Map(
+    ThreadSections.waitsBelow(
+      Object.values(model.facts).flatMap(facts => (facts.parent === null ? [] : [liveFacts(facts, stateOfModel(model, facts.thread))])),
+      waitClock(model),
+      new Map(active.map(entry => [entry.thread, entry.ancestors])),
+    ),
+  )
+  // As for the working ones, the counts speak only for subagents whose facts this list did not read, or left out by name.
+  const unread = new Set(active.flatMap(entry => (model.facts[entry.thread] === undefined ? entry.ancestors : [])))
+  for (const { thread, inLine, waiting } of model.counts?.subagents ?? []) {
+    if (below.get(thread) === 'active' || (active.length < maxActiveSubagents && !unread.has(thread))) continue
+    if (inLine > 0) below.set(thread, 'active')
+    else if (waiting > 0) below.set(thread, 'waiting')
+  }
+
+  return below
+}
+
+/** What stands below each thread, read once for a whole list. */
+const belowOf = (model: SectionInput) => ({ working: workingBelowOf(model), waits: waitsBelowOf(model) })
+
+/** The section of one row, by the rules `threads.counts` places every thread by, with the live state and the list's clock. */
+const sectionIn = (
+  model: SectionInput,
+  below: ReturnType<typeof belowOf>,
+  row: { readonly id: string; readonly archived: boolean; readonly facts: Facts | ReturnType<typeof unreadPlacement> },
+): ThreadSection => {
+  const state = stateOfModel(model, row.id)
+  const facts = row.facts
+  return ThreadSections.sectionOf({
+    archived: row.archived,
+    state,
+    facts: facts !== undefined && 'state' in facts ? liveFacts(facts, state) : facts,
+    workingBelow: below.working.get(row.id) ?? 0,
+    waitsBelow: below.waits.get(row.id),
+    ...waitClock(model),
   })
+}
+
+const sectionOfModel = (model: SectionInput, threadId: string): ThreadSection =>
+  sectionIn(model, belowOf(model), { id: threadId, archived: false, facts: model.facts[threadId] })
 
 const adjustCounts = (counts: Counts | null, from: ThreadSection, to: ThreadSection): Counts | null => {
   if (counts === null || from === to) return counts
@@ -2156,7 +2210,7 @@ type StandingInput = Pick<DrawnInput, 'activity' | 'facts' | 'counts' | 'now' | 
  * else where it last stood on this device, else with the rest under Earlier. A row whose facts are not read says so by its
  * mark (`unchecked`), wherever it stands. `child` for a subagent, which its parent draws.
  */
-const standingOf = (model: StandingInput, thread: Thread, workingBelow: number): ThreadSection | 'child' => {
+const standingOf = (model: StandingInput, thread: Thread, below: ReturnType<typeof belowOf>): ThreadSection | 'child' => {
   const last = model.lastSections[thread.id]
   const facts = model.facts[thread.id]
   if (thread.archivedAt !== null) return 'archived'
@@ -2164,25 +2218,20 @@ const standingOf = (model: StandingInput, thread: Thread, workingBelow: number):
   if (!parentElsewhere && ((facts?.parent ?? null) !== null || (model.counts?.activeSubagents ?? []).some(entry => entry.thread === thread.id))) return 'child'
   const live = model.activity.some(entry => entry.threadId === thread.id)
   if (facts === undefined && (!live || last === 'pinned' || last === 'child')) return last ?? 'idle'
-  return ThreadSections.sectionOf({ archived: false, state: stateOfModel(model, thread.id), facts, workingBelow })
+  return sectionIn(model, below, { id: thread.id, archived: false, facts })
 }
 
 /** Where each row whose facts are read stands now, as JSON: what this device keeps for the next first paint. `''` before it. */
 const sectionsToKeep = (model: DrawnInput & { readonly painted: boolean }): string => {
   if (!model.painted) return ''
-  const below = workingBelowOf(model)
+  const below = belowOf(model)
   const facts = settledFacts(model)
   return JSON.stringify(
     Object.fromEntries(
       model.threads.flatMap(thread => {
         const read = facts[thread.id]
         if (read === undefined || thread.archivedAt !== null) return []
-        const section = ThreadSections.sectionOf({
-          archived: false,
-          state: stateOfModel(model, thread.id),
-          facts: read,
-          workingBelow: below.get(thread.id) ?? 0,
-        })
+        const section = sectionIn(model, below, { id: thread.id, archived: false, facts: read })
         return [[thread.id, read.parent === null || (aboutProjects(model) && read.parentElsewhere === true) ? section : 'child']]
       }),
     ),
@@ -2198,7 +2247,7 @@ const sectionFolded = (model: Pick<DrawnInput, 'collapsed'>, section: Section) =
 /** Where the list draws each loaded row by its facts as they read now: a row, a subagent's, a draft or an orphan. */
 const placesOf = (model: DrawnInput) => {
   const facts = settledFacts(model)
-  const read = { activity: model.activity, facts }
+  const read = { activity: model.activity, facts, counts: model.counts, now: model.now }
   const threads = model.threads.filter(thread => inScope({ ...model, facts }, thread))
   const loaded = new Set(model.threads.map(thread => thread.id))
   const open = openThreads(model)
@@ -2218,18 +2267,13 @@ const placesOf = (model: DrawnInput) => {
 const drawnRoots = (model: DrawnInput): ReadonlyArray<Thread> => {
   const { read, facts, threads, placeOf } = placesOf(model)
   const rows = threads.filter(thread => placeOf(thread) === 'row')
-  const below = workingBelowOf({ ...read, counts: model.counts })
+  const below = belowOf(read)
   return model.group === 'state'
     ? rows.filter(
         thread =>
           !sectionFolded(
             model,
-            ThreadSections.sectionOf({
-              archived: thread.archivedAt !== null,
-              state: stateOfModel(read, thread.id),
-              facts: facts[thread.id] ?? unreadPlacement(model, thread),
-              workingBelow: below.get(thread.id) ?? 0,
-            }),
+            sectionIn(read, below, { id: thread.id, archived: thread.archivedAt !== null, facts: facts[thread.id] ?? unreadPlacement(model, thread) }),
           ),
       )
     : model.group === 'none'
@@ -3573,14 +3617,15 @@ type Section = ThreadSection
 
 /**
  * The list's state groups (the design's NEEDS YOU, RUNNING, EARLIER): each gathers the sections `threads.counts` counts
- * (`thread-sections.ts`). A failed last turn asks for the person like a question does; finished and done rows are
- * Earlier. Pinned keeps its own group, and Archived is the Archived view's only one.
+ * (`thread-sections.ts`). A failed last turn asks for the person like a question does; a thread that only waits stands
+ * under Waiting (owner 2026-12-23: two such threads read as running); finished and done rows are Earlier. Pinned keeps its own group, and Archived is the Archived view's only one.
  */
-type StateGroup = 'needs-you' | 'pinned' | 'running' | 'earlier' | 'archived'
+type StateGroup = 'needs-you' | 'pinned' | 'running' | 'waiting' | 'earlier' | 'archived'
 const stateGroups: ReadonlyArray<{ readonly key: StateGroup; readonly title: string; readonly sections: ReadonlyArray<Section> }> = [
   { key: 'needs-you', title: 'Needs you', sections: ['needs-you', 'failed'] },
   { key: 'pinned', title: 'Pinned', sections: ['pinned'] },
   { key: 'running', title: 'Running', sections: ['active'] },
+  { key: 'waiting', title: 'Waiting', sections: ['waiting'] },
   { key: 'earlier', title: 'Earlier', sections: ['idle', 'done'] },
   { key: 'archived', title: 'Archived', sections: ['archived'] },
 ]
@@ -4615,7 +4660,7 @@ const makeThreadList = (compact: boolean) =>
         const pending = pendingMark(mark, current, $.model.now)
         const facts = { ...$.model.facts, [threadId]: withPendingMark(current, pending) }
         const from = sectionOfModel($.model, threadId)
-        const to = sectionOfModel({ activity: $.model.activity, facts, counts: $.model.counts }, threadId)
+        const to = sectionOfModel({ ...$.model, facts }, threadId)
         return $.evolve({
           menu: '',
           facts,
@@ -4635,7 +4680,7 @@ const makeThreadList = (compact: boolean) =>
         if (pending === undefined || pending.mark !== mark) return $.evolve({ factsVersion: $.model.factsVersion + 1, error: message })
         const facts = { ...$.model.facts, [threadId]: pending.before }
         const from = sectionOfModel($.model, threadId)
-        const to = sectionOfModel({ activity: $.model.activity, facts, counts: $.model.counts }, threadId)
+        const to = sectionOfModel({ ...$.model, facts }, threadId)
         const { [threadId]: _rolledBack, ...pendingMarks } = $.model.pendingMarks
         return $.evolve({
           facts,
@@ -4707,7 +4752,7 @@ const makeThreadList = (compact: boolean) =>
         const facts = { ...$.model.facts, ...Object.fromEntries(moved.map(([threadId, pending]) => [threadId, shown(pending)])) }
         const counts = moved.reduce<Counts | null>(
           (current, [threadId]) =>
-            adjustCounts(current, sectionOfModel($.model, threadId), sectionOfModel({ activity: $.model.activity, facts, counts: $.model.counts }, threadId)),
+            adjustCounts(current, sectionOfModel($.model, threadId), sectionOfModel({ ...$.model, facts }, threadId)),
           $.model.counts,
         )
         return $.evolve({
@@ -4989,9 +5034,9 @@ const makeThreadList = (compact: boolean) =>
         return model.facts[threadId]?.state ?? 'idle'
       }
 
-      const belowRows = workingBelowOf(model)
+      const belowRows = belowOf(model)
       /** How many subagents work below a row, at any depth: a row with some is at work itself. */
-      const workingUnder = (threadId: string): number => belowRows.get(threadId) ?? 0
+      const workingUnder = (threadId: string): number => belowRows.working.get(threadId) ?? 0
 
       /**
        * The background CLI jobs the row's latest run waits on, when no live turn chip overrides it: `threads.facts` derives
@@ -5041,16 +5086,20 @@ const makeThreadList = (compact: boolean) =>
       const titleTone = (threadId: string) => {
         const state = stateOf(threadId)
         const facts = model.facts[threadId]
-        if (state === 'waiting' && parkedWords(threadId) === '') return styles.titleAttention
+        if (state === 'waiting' && (parkedWords(threadId) === '' || facts?.wake?.dead !== undefined)) return styles.titleAttention
         if (state === 'failed' && facts?.done !== true) return styles.titleAttention
-        if (state === 'working' || state === 'waiting' || workingUnder(threadId) > 0) return false
+        if (state === 'working' || state === 'waiting' || workingUnder(threadId) > 0 || waitsThroughSubagents(threadId)) return false
         if (facts?.unread === true) return false
         return state === 'idle' && (facts?.done === true || facts?.settled === true) ? styles.titlePutAway : styles.titleDone
       }
 
+      /** A thread whose own turn ended while its subagents only wait: it goes on by itself, as they do. */
+      const waitsThroughSubagents = (threadId: string) =>
+        stateOf(threadId) === 'idle' && model.facts[threadId]?.done !== true && workingUnder(threadId) === 0 && belowRows.waits.get(threadId) === 'waiting'
+
       /** The glyph before the title: the live run's chip while a turn moves, else the state the facts or the marks say. */
       const glyphOf = (thread: Thread) => {
-        const words = parkedWords(thread.id)
+        const words = waitsThroughSubagents(thread.id) ? 'Its subagents are waiting' : parkedWords(thread.id)
         // A turn in line is live before it starts, and its chip would say it waits for the person.
         if (runState(thread.id) !== undefined && words === '') return stateChip(thread.id)
         if (words !== '') {
@@ -6829,13 +6878,12 @@ const makeThreadList = (compact: boolean) =>
 
       /** The section a row sits in, by `threads.counts`' rules, with the live state a run moved it to since. */
       const sectionOf = (thread: Thread): Section => {
-        const standing = model.painted ? 'child' : standingOf(model, thread, workingUnder(thread.id))
+        const standing = model.painted ? 'child' : standingOf(model, thread, belowRows)
         if (standing !== 'child') return standing
-        return ThreadSections.sectionOf({
+        return sectionIn(model, belowRows, {
+          id: thread.id,
           archived: thread.archivedAt !== null,
-          state: stateOf(thread.id),
           facts: model.facts[thread.id] ?? unreadPlacement(model, thread),
-          workingBelow: workingUnder(thread.id),
         })
       }
 
@@ -6949,10 +6997,13 @@ const makeThreadList = (compact: boolean) =>
 
       /**
        * A group's threads in the order it draws them: the ones a run works on first. Every row of the Active section is
-       * active, also one whose turn began before this page read `agent.events`, so that section is in the stable order alone.
+       * active, also one whose turn began before this page read `agent.events`, so that section is in the stable order alone,
+       * and so is Waiting: its rows keep their place while they wait.
        */
       const inOrder = (threads: ReadonlyArray<Thread>, section?: Section) =>
-        section === 'active' ? ThreadRow.orderActive(threads, model.sort, naming) : activeFirst(threads, model.activity, model.sort, naming)
+        section === 'active' || section === 'waiting'
+          ? ThreadRow.orderActive(threads, model.sort, naming)
+          : activeFirst(threads, model.activity, model.sort, naming)
 
       /** Where a row belongs outside the sections (`threads.counts`' rules): under its loaded parent, its missing parent's group, or a draft. */
       const placeOf = (thread: Thread) =>
@@ -7028,7 +7079,8 @@ const makeThreadList = (compact: boolean) =>
       const groupCollapsed = (key: StateGroup) => model.collapsed.includes(`section:${key}`)
 
       /** The rows a state group draws, in its own order: Running in the stable order its runs started in. */
-      const groupRows = (key: StateGroup, threads: ReadonlyArray<Thread>) => inOrder(threads, key === 'running' ? 'active' : undefined)
+      const groupRows = (key: StateGroup, threads: ReadonlyArray<Thread>) =>
+        inOrder(threads, key === 'running' ? 'active' : key === 'waiting' ? 'waiting' : undefined)
 
       /** Whether Earlier's Done sub-category is folded: it starts open, a press on its header flips it. */
       const doneCollapsed = () => model.collapsed.includes('section:earlier-done')
@@ -7297,7 +7349,7 @@ const makeThreadList = (compact: boolean) =>
       /** The state groups before the first reads answered: each row where it stands (`standingOf`). */
       const firstSections = (rows: ReadonlyArray<Thread>, countOf: (sections: ReadonlyArray<Section>, inside: number) => number) => {
         if (model.group !== 'state') return []
-        const standing = new Map(rows.map(thread => [thread.id, standingOf(model, thread, workingUnder(thread.id))]))
+        const standing = new Map(rows.map(thread => [thread.id, standingOf(model, thread, belowRows)]))
         return stateGroups.flatMap(group => {
           const inside = rows.filter(thread => group.sections.some(section => section === standing.get(thread.id)))
           if (inside.length === 0) return []
@@ -7361,9 +7413,11 @@ const makeThreadList = (compact: boolean) =>
                 // A running subagent at any depth joins Active (owner 2026-12-20), or Needs you when it waits on the owner or stalled.
                 const subagents = subagentRows.map(entry => entry.thread).filter(thread => group.sections.includes(namedSection(thread)))
                 const inside = [...roots, ...subagents]
-                const count = countOf(group.sections, roots.length) + subagents.length
-                if (count === 0) return []
                 const running = group.key === 'running'
+                // Time alone moves a waiting row out of Running, and no new count comes for that: with nothing at work, its rows say how many are left.
+                const stale = running && working + inLine + workingElsewhere === 0
+                const count = stale ? inside.length : countOf(group.sections, roots.length) + subagents.length
+                if (count === 0) return []
                 return [
                   {
                     key: group.key,
@@ -7598,8 +7652,7 @@ const makeThreadList = (compact: boolean) =>
         if (model.compact || model.group !== 'state' || searchActive || !model.painted) return null
         const countIn = (section: StateGroup) => listed.sections.find(entry => entry.key === section)?.count ?? 0
         // A card for a section with nothing in it is dead weight (visual council round 8): only the counts that hold some.
-        const card = (section: 'needs-you' | 'running' | 'earlier', label: string) => {
-          const count = countIn(section)
+        const card = (section: 'needs-you' | 'running' | 'waiting' | 'earlier', label: string, count = countIn(section)) => {
           if (count === 0) return null
           return h.button
             .key(`summary-${section}`)
@@ -7611,8 +7664,14 @@ const makeThreadList = (compact: boolean) =>
             .on('click', ThreadListMessage.JumpedToSection({ section }))
             .children(h.span.class(styles.summaryCount).children(String(count)), h.span.class(styles.summaryLabel).children(label))
         }
-        const onlyWaits = listed.sections.some(entry => entry.waits)
-        const cards = [card('needs-you', 'Needs you'), card('running', onlyWaits ? 'Waiting' : 'Running'), card('earlier', 'Earlier')]
+        // The middle card says what runs. With nothing running it counts what waits, in both groups, and leads to Waiting when it has rows.
+        const running = listed.sections.find(entry => entry.key === 'running')
+        const waiting = countIn('waiting')
+        const middle =
+          running !== undefined && !running.waits
+            ? card('running', 'Running')
+            : card(waiting > 0 ? 'waiting' : 'running', 'Waiting', waiting + (running?.count ?? 0))
+        const cards = [card('needs-you', 'Needs you'), middle, card('earlier', 'Earlier')]
         // One card only repeats the section heading under it: the cards earn their row when they compare two places.
         if (cards.filter(each => each !== null).length < 2) return null
         return h.nav

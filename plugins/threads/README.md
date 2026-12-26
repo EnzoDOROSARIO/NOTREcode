@@ -47,10 +47,12 @@ Other plugins and apps import `contracts` only; they never import the implementa
 
 ## The thread list
 
-The web thread list is DSH's, at DSH's density: sections **Pinned**, **Active**, **Idle**, **Done** (marked) and
-**Archived**, each collapsible with its count and its open state in the address bar. A pinned thread marked done stays in
+The web thread list is DSH's, at DSH's density: groups **Needs you**, **Pinned**, **Running**, **Waiting**, **Earlier**
+(with **Done** inside) and **Archived**, each collapsible with its count and its open state in the address bar. A pinned thread marked done stays in
 Pinned with a check, so a pin is never lost to a fold; a done mark clears when someone else posts in the thread; snooze
-offers an hour and until tomorrow 09:00. Pin, done and snooze are the reader's own marks (`threads.mark`), never another
+offers an hour and until tomorrow 09:00. A thread that only waits
+(background jobs, a wake, its subagents) leaves Running for Waiting after `threads.waitingAfterMinutes` (default 2), and one
+whose wake can no longer come stands under Needs you. Pin, done and snooze are the reader's own marks (`threads.mark`), never another
 person's, and a row is drawn from one batched `threads.facts` read per page. The list's remaining DSH tail (row menu
 extras, filters popover) is deferred in [plans/31](../../plans/31-deferred.md#the-thread-list-and-account-status-bar).
 

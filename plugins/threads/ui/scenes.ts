@@ -76,7 +76,8 @@ const counts = (extra: Partial<ThreadCounts> = {}): ThreadCounts => ({
   elsewhere: [],
   attention: 0,
   settleAfter: 24 * 60 * minute,
-  sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 0, done: 0 },
+  waitingAfter: 2 * 60_000,
+  sections: { 'needs-you': 0, pinned: 0, active: 0, waiting: 0, failed: 0, idle: 0, done: 0 },
   activeSubagents: [],
   runningThreads: [],
   subagents: [],
@@ -118,7 +119,7 @@ const listed = answers({
     working: 1,
     waiting: 1,
     attention: 1,
-    sections: { 'needs-you': 1, pinned: 0, active: 1, failed: 0, idle: 3, done: 0 },
+    sections: { 'needs-you': 1, pinned: 0, active: 1, waiting: 0, failed: 0, idle: 3, done: 0 },
   }),
   projects: [project('shop', 3), project('website', 2)],
 })

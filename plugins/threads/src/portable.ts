@@ -157,6 +157,8 @@ const sectionCounts = Effect.fn('threads count sections')(function* (input: {
   readonly project: string | undefined
   readonly open: ReadonlyArray<string>
   readonly startedBy: ReadonlyArray<StartedByRef> | undefined
+  readonly now: number
+  readonly waitingAfter: number
 }) {
   const kernel = yield* Kernel
   const read = yield* kernel.invoke(threadsPlacementFacts, {
@@ -166,7 +168,13 @@ const sectionCounts = Effect.fn('threads count sections')(function* (input: {
   yield* Effect.annotateCurrentSpan({ threads: read.facts.length })
 
   return {
-    sections: ThreadSections.count({ facts: read.facts, open: input.open, byProject: input.project !== undefined }),
+    sections: ThreadSections.count({
+      facts: read.facts,
+      open: input.open,
+      byProject: input.project !== undefined,
+      now: input.now,
+      waitingAfter: input.waitingAfter,
+    }),
     activeSubagents: ThreadSections.activeSubagents(read.facts),
     runningThreads: ThreadSections.runningThreads(read.facts),
     subagents: ThreadSections.subagentCounts(read.facts),
@@ -261,6 +269,8 @@ export interface ThreadsOptions {
   readonly rowReadThreads?: number
   /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 6 h. */
   readonly settleAfter?: Duration.Input
+  /** How long a wait lasts before its row leaves Running for Waiting. Default 2 minutes. */
+  readonly waitingAfter?: Duration.Input
   /**
    * `threads.archiveMessages` moves messages only behind a verified backup younger than a day (`installation.recentBackup`),
    * reused or taken first, and refuses without one. Default false; an installation turns it on.
@@ -548,6 +558,7 @@ export const makePortableThreadsPlugin = (
       const sharedCounts = new Map<string, Stream.Stream<typeof ThreadCounts.Type, typeof ReadError.Type | InvokeError>>()
       // The housekeeping sweeper's own delay when it runs, so `threads.housekeeping` and the list's Done agree.
       const settleMillis = Duration.toMillis(options.settleAfter ?? options.housekeeping?.settleAfter ?? Duration.hours(6))
+      const waitingAfter = Duration.toMillis(options.waitingAfter ?? Duration.minutes(2))
       // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
       const housekeeping = options.housekeeping
       const isWatched = (thread: string) => live.presence.read(thread).state === 'attended'
@@ -974,6 +985,8 @@ export const makePortableThreadsPlugin = (
                 project: input.project,
                 open: input.open ?? [],
                 startedBy: storedStartedBy(input.startedBy),
+                now,
+                waitingAfter,
               })
               const scope = { project: input.project ?? null, startedBy: storedStartedBy(input.startedBy), unlisted: yield* unlistedKinds }
               const stored = yield* store.countedIds(scope)
@@ -991,6 +1004,7 @@ export const makePortableThreadsPlugin = (
                 ...placed,
                 attention: 0,
                 settleAfter: settleMillis,
+                waitingAfter,
                 ...(input.startedBy === undefined ? {} : { narrowed: true as const }),
               }
             }),

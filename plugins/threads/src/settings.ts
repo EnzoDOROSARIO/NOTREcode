@@ -12,6 +12,11 @@ export const ThreadsConfig = Schema.Struct({
       'Hours without a write before a thread counts as settled: the thread list draws it under Done, and `threads.housekeeping` reports it. Default 6.',
     default: 6,
   }),
+  waitingAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1440 }))).annotate({
+    description:
+      'Minutes a thread waits on something that comes by itself (its background jobs, a timer, its subagents) before the thread list moves it from Running to Waiting. Its words say that it waits at once. Default 2.',
+    default: 2,
+  }),
   archiveAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))).annotate({
     description: 'Days without a write before a thread is archived, total idle. Default 7.',
     default: 7,
@@ -58,13 +63,15 @@ export type ThreadsConfig = typeof ThreadsConfig.Type
  */
 export const threadsOptionsOf = (config: ThreadsConfig) => {
   const settleAfter = Duration.hours(config.settleAfterHours ?? 6)
+  const waitingAfter = Duration.minutes(config.waitingAfterMinutes ?? 2)
   const detectProjectImages = config.detectProjectImages !== false
   const longReadRows = config.longReadRows ?? 5_000
   const rowReadThreads = config.rowReadThreads ?? 20
   return config.autoArchive === false
-    ? { settleAfter, detectProjectImages, longReadRows, rowReadThreads, requireBackup: true }
+    ? { settleAfter, waitingAfter, detectProjectImages, longReadRows, rowReadThreads, requireBackup: true }
     : {
         settleAfter,
+        waitingAfter,
         detectProjectImages,
         longReadRows,
         rowReadThreads,

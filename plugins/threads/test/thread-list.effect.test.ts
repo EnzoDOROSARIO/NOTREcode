@@ -104,7 +104,7 @@ const counts = (input: {
     readonly asks: number
   }>
   readonly settleAfter?: number
-  readonly sections: Partial<Record<'needs-you' | 'pinned' | 'active' | 'failed' | 'idle' | 'done', number>>
+  readonly sections: Partial<Record<'needs-you' | 'pinned' | 'active' | 'waiting' | 'failed' | 'idle' | 'done', number>>
   readonly activeSubagents?: ReadonlyArray<{ readonly thread: string; readonly ancestors: ReadonlyArray<string> }>
   readonly runningThreads?: ReadonlyArray<{ readonly thread: string; readonly ancestors: ReadonlyArray<string> }>
 }) => ({
@@ -119,7 +119,8 @@ const counts = (input: {
   elsewhere: input.elsewhere ?? [],
   subagents: input.subagents ?? [],
   settleAfter: input.settleAfter ?? 86_400_000,
-  sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 0, done: 0, ...input.sections },
+  waitingAfter: 2 * 60_000,
+  sections: { 'needs-you': 0, pinned: 0, active: 0, waiting: 0, failed: 0, idle: 0, done: 0, ...input.sections },
   activeSubagents: input.activeSubagents ?? [],
   runningThreads: input.runningThreads ?? [],
 })
@@ -707,7 +708,9 @@ describe('the thread list granular scope', () => {
         ]
         s.subscription(
           Subscription.keyOf('counts', ['', '', '']),
-          ThreadListMessage.LoadedCounts({ counts: counts({ all: 5, working: 4, sections: { active: 2, failed: 1, idle: 1 }, runningThreads: running }) }),
+          ThreadListMessage.LoadedCounts({
+            counts: counts({ all: 5, working: 4, sections: { active: 2, waiting: 0, failed: 1, idle: 1 }, runningThreads: running }),
+          }),
         )
         assert.isUndefined(activeSubagentKey(s), 'without the filter the list asks for none of them')
         listOption(s, 'filter:working')
@@ -2401,7 +2404,9 @@ describe('the thread list empty drafts', () => {
         // 52 threads: 2 loaded rows, 17 done, 3 failed, and 30 subagents and empty drafts drawn in no section.
         s.subscription(
           Subscription.keyOf('counts', ['', '', '']),
-          ThreadListMessage.LoadedCounts({ counts: counts({ all: 52, done: 17, working: 1, sections: { active: 1, failed: 3, idle: 1, done: 17 } }) }),
+          ThreadListMessage.LoadedCounts({
+            counts: counts({ all: 52, done: 17, working: 1, sections: { active: 1, waiting: 0, failed: 3, idle: 1, done: 17 } }),
+          }),
         )
         s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
         s.expect(Locator.inside(Locator.attr('id', 'section-needs-you'), Locator.text('3'))).toExist()
@@ -3769,6 +3774,109 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
+  // Owner 2026-12-23: two threads that only waited were "shown as running", "just plain wrong".
+  it.effect('scene: a thread that only waits leaves Running for Waiting after two minutes, by the list clock alone', () =>
+    Effect.gen(function* () {
+      const minute = 60_000
+      const s = yield* loadedScene([thread('works', 9), thread('waits', 8)], { facts: 'pending' })
+      const read = (waits: 'waiting' | 'working') => {
+        s.subscription(
+          s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+          ThreadListMessage.LoadedFacts({
+            facts: [
+              { ...fact('works', false), state: 'working' },
+              waits === 'working'
+                ? { ...fact('waits', false), state: 'working' }
+                : { ...fact('waits', false), state: 'waiting', backgroundJobs: 1, waitReason: 'pnpm build', startedAt: 1, endedAt: 10_000 },
+            ],
+          }),
+        )
+      }
+      read('waiting')
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('counts:')) ?? '',
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, working: 1, sections: { active: 2 } }) }),
+      )
+      const under = (section: string) => Locator.inside(Locator.attr('data-section', section), Locator.attr('data-thread', 'waits'))
+      const header = (section: string) => Locator.inside(Locator.attr('id', `section-${section}`), Locator.attr('data-part', 'section-count'))
+      s.expect(under('running')).toExist()
+      s.expect(Locator.attr('data-section', 'waiting')).toBeAbsent()
+      // The words say that it waits from the first moment, only its place comes later.
+      s.expect(Locator.inside(Locator.attr('data-thread', 'waits'), Locator.attr('data-part', 'row-glyph'))).toHaveText('Waiting · pnpm build')
+
+      s.subscription('clock', ThreadListMessage.Ticked({ now: 10_000 + 2 * minute }))
+      s.expect(under('waiting')).toExist()
+      s.expect(under('running')).toBeAbsent()
+      s.expect(header('waiting')).toHaveText('1')
+      s.expect(header('running')).toHaveText('1')
+      assert.deepStrictEqual(
+        Locator.all(s.root, Locator.attr('data-section')).map(node => node.attrs?.['data-section']),
+        ['running', 'waiting'],
+      )
+
+      s.click(Locator.attr('id', 'section-waiting')).resolve(RememberListFolds, Component.noop)
+      s.expect(under('waiting')).toBeAbsent()
+      s.expect(Locator.attr('id', 'section-waiting')).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
+
+  it.effect('scene: with nothing at work, an older count draws no empty Running over the rows that wait', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('waits', 9), thread('rests', 8)], { facts: 'pending' })
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('waits', false), state: 'waiting', backgroundJobs: 1, startedAt: 1, endedAt: 10_000 }, fact('rests', false)],
+        }),
+      )
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('counts:')) ?? '',
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { active: 1, idle: 1 } }) }),
+      )
+      s.subscription('clock', ThreadListMessage.Ticked({ now: 200_000 }))
+      s.expect(Locator.attr('data-section', 'running')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('id', 'section-waiting'), Locator.attr('data-part', 'section-count'))).toHaveText('1')
+      s.expect(Locator.attr('data-summary', 'waiting')).toHaveText('1Waiting')
+    }),
+  )
+
+  it.effect('scene: a parent whose own turn ended stands with its subagents that only wait, and a wake that will never come needs the person', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('child', 8), thread('stuck', 7)], { facts: 'pending' })
+      const child = (state: 'working' | 'waiting') =>
+        s.subscription(
+          s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+          ThreadListMessage.LoadedFacts({
+            facts: [
+              fact('lead', false),
+              { ...fact('child', false), parent: 'lead', state, ...(state === 'waiting' ? { wake: { on: 'a landing', at: null }, endedAt: 1 } : {}) },
+              { ...fact('stuck', false), state: 'waiting', wake: { on: 'a message', at: null, dead: 'its sender is archived' }, endedAt: 1 },
+            ],
+          }),
+        )
+      child('waiting')
+      const counted = (working: number) =>
+        s.subscription(
+          s.subscriptions.find(each => each.startsWith('counts:')) ?? '',
+          ThreadListMessage.LoadedCounts({
+            counts: counts({
+              all: 3,
+              working,
+              subagents: [{ thread: 'lead', working, inLine: 0, waiting: 1 - working, asks: 0 }],
+              sections: { 'needs-you': 1, waiting: 1 - working, active: working },
+              activeSubagents: [{ thread: 'child', ancestors: ['lead'] }],
+            }),
+          }),
+        )
+      counted(0)
+      s.subscription('clock', ThreadListMessage.Ticked({ now: 200_000 }))
+      const under = (section: string, id: string) => Locator.inside(Locator.attr('data-section', section), Locator.attr('data-thread', id))
+      s.expect(under('waiting', 'lead')).toExist()
+      s.expect(under('needs-you', 'stuck')).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'lead'), Locator.attr('data-part', 'row-glyph'))).toHaveText('Its subagents are waiting')
+    }),
+  )
+
   // The counts come with their next read, a turn's end at once: an older count must not hold the parent under Running.
   it.effect('scene: a parent leaves Running when its last subagent ends, while the counts still say one works', () =>
     Effect.gen(function* () {
@@ -4669,7 +4777,7 @@ describe('the thread list first paint and subagent toggles', () => {
         ThreadListMessage.LoadedCounts({
           counts: counts({
             all: 3,
-            sections: { idle: 1, active: 1, failed: 1 },
+            sections: { idle: 1, active: 1, waiting: 0, failed: 1 },
             runningThreads: [
               { thread: 'stalled', ancestors: ['lead'] },
               { thread: 'older', ancestors: [] },

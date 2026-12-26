@@ -120,7 +120,8 @@ describe('threads.facts', () => {
             elsewhere: [],
             attention: 0,
             settleAfter: 21_600_000,
-            sections: { 'needs-you': 0, pinned: 0, active: 1, failed: 0, idle: 1, done: 0 },
+            waitingAfter: 2 * 60_000,
+            sections: { 'needs-you': 0, pinned: 0, active: 1, waiting: 0, failed: 0, idle: 1, done: 0 },
             activeSubagents: [],
             runningThreads: [{ thread: held.id, ancestors: [] }],
             subagents: [],
@@ -221,7 +222,7 @@ describe('threads.facts', () => {
 
           const counts = yield* kernel.invoke(threadsCounts, {})
           assert.strictEqual(counts.all, 7)
-          assert.deepStrictEqual(counts.sections, { 'needs-you': 0, pinned: 1, active: 0, failed: 0, idle: 2, done: 1 })
+          assert.deepStrictEqual(counts.sections, { 'needs-you': 0, pinned: 1, active: 0, waiting: 0, failed: 0, idle: 2, done: 1 })
           assert.deepInclude((yield* kernel.invoke(threadsCounts, { open: [opened.id] })).sections, { idle: 3 }, 'an open empty thread is a row')
           assert.deepInclude((yield* kernel.invoke(threadsCounts, { project: '/no/such/project' })).sections, { idle: 0, pinned: 0, done: 0 })
         }),
@@ -727,7 +728,10 @@ describe('threads.facts', () => {
             map: own =>
               Effect.succeed(
                 ThreadTally.merge(own, [
-                  { name: 'build-box', counts: { ...ThreadTally.ofShared({ threads: [], facts: [], open: [], now: 0, settleAfter: 0 }), all: 1, working: 1 } },
+                  {
+                    name: 'build-box',
+                    counts: { ...ThreadTally.ofShared({ threads: [], facts: [], open: [], now: 0, settleAfter: 0, waitingAfter: 0 }), all: 1, working: 1 },
+                  },
                 ]),
               ),
           }),

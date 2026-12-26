@@ -123,6 +123,7 @@ first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any wor
 | A capability package installed into the harness         | plugin         | extension (of the harness), `add-on`, `addon` |
 | A browser signed in until revoked or long unused        | paired device  | `trusted device`, `remembered device`         |
 | Threads, turns or subagents that work now, in a count   | running        | `at work`                                     |
+| Threads that only wait and go on by themselves          | waiting        | a parked or sleeping thread                   |
 | The phone corner button's bound shortcuts               | quick actions  | `fast actions`, `speed dial`                  |
 | A file an agent hands over in a thread, to download     | delivered file | attachment (that is what a message carries)   |
 | A change proposed on GitHub, waiting to be merged       | pull request   | PR, except where a phone's bar has no room    |

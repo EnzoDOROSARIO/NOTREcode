@@ -35,6 +35,7 @@ const merge = (own: Counts, holders: ReadonlyArray<Holder>): Counts => {
       'needs-you': sum(counts => counts.sections['needs-you']),
       pinned: sum(counts => counts.sections.pinned),
       active: sum(counts => counts.sections.active),
+      waiting: sum(counts => counts.sections.waiting),
       failed: sum(counts => counts.sections.failed),
       idle: sum(counts => counts.sections.idle),
       done: sum(counts => counts.sections.done),
@@ -55,6 +56,7 @@ const ofShared = (input: {
   readonly open: ReadonlyArray<string>
   readonly now: number
   readonly settleAfter: number
+  readonly waitingAfter: number
 }): Counts => {
   const live = new Map(input.threads.flatMap(thread => (thread.archivedAt === null ? [[thread.id, thread.updatedAt] as const] : [])))
   const facts = input.facts.flatMap(fact => {
@@ -77,7 +79,8 @@ const ofShared = (input: {
     elsewhere: [],
     attention: 0,
     settleAfter: input.settleAfter,
-    sections: ThreadSections.count({ facts, open: input.open, byProject: false }),
+    waitingAfter: input.waitingAfter,
+    sections: ThreadSections.count({ facts, open: input.open, byProject: false, now: input.now, waitingAfter: input.waitingAfter }),
     activeSubagents: [],
     runningThreads: ThreadSections.runningThreads(facts),
     subagents: [],
