@@ -65,18 +65,22 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
     assert.lengthOf(step({ ...named.model, runId: 'run-2' }, names).commands, 0, 'another turn asks for its own')
   })
 
-  it('asks a guest’s page for no names, and its line stays general', () => {
-    const before = viewer.participant
-    try {
+  it.effect('offers a guest no Force stop: the seat keeps saying Stopping, and the line says who can force it', () =>
+    Effect.gen(function* () {
+      const before = viewer.participant
+      yield* Effect.addFinalizer(() => Effect.sync(() => (viewer.participant = before)))
       viewer.participant = Option.some('guest:inv:1')
       const pressed = step(running, ThreadViewMessage.Interrupt()).model
       const offered = step(pressed, ThreadViewMessage.StopOverdue({ runId: 'run-1' }))
-      assert.deepStrictEqual(offered.model.stopping, { runId: 'run-1', force: true, also: null }, 'Force stop is offered as to anyone')
-      assert.lengthOf(offered.commands, 0)
-    } finally {
-      viewer.participant = before
-    }
-  })
+      assert.deepStrictEqual(offered.model.stopping, { runId: 'run-1', force: true, also: null })
+      assert.lengthOf(offered.commands, 0, 'and asks for no names')
+      assert.lengthOf(step(offered.model, ThreadViewMessage.ForceStop()).commands, 0, 'a Force stop from elsewhere sends nothing')
+      const scene = yield* HtmlScene.make(SeatHost(offered.model), {})
+      scene.expect(Locator.attr('aria-label', 'Force stop')).toBeAbsent()
+      scene.expect(Locator.attr('aria-label', 'Stopping…')).toExist()
+      scene.expect(Locator.attr('data-part', 'stop-note')).toHaveText('Still stopping. Ask the thread’s owner to force it.')
+    }).pipe(Effect.scoped),
+  )
 
   it('gives the button back when the request fails, and never calls a running turn over', () => {
     const refused = (force: boolean, tag: string) => ThreadViewMessage.StopFailed({ runId: 'run-1', force, message: 'No answer', tag })

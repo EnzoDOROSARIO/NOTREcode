@@ -87,6 +87,7 @@ import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './hou
 import { makeDatabaseVacuum, makeVacuumOperations } from './database-vacuum.ts'
 import { makeRunArchive, type RunArchive } from './run-archive.ts'
 import { RunSlots, type SlotLine } from './run-slots.ts'
+import { forceStopGuard } from '@notrecode/runtime-contracts/force-stop'
 import { runsHostHeld, runsTakeHeld } from '@notrecode/runtime-contracts/held-runs'
 import { SlotWords } from './slot-place.ts'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
@@ -4282,6 +4283,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
               }),
             ),
         }),
+        contribute(runsCancel).admit({ name: 'person-forces', guard: forceStopGuard('approvals.getMode') }),
         contribute(runsCancel).impl({
           name: 'journal',
           run: input =>

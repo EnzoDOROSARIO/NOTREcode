@@ -9,7 +9,7 @@ import { isGuestSubject } from './guests.ts'
 export const TurnAgent = Context.Reference<string | undefined>('notrecode/TurnAgent', { defaultValue: () => undefined })
 
 /** Whether anyone in the chain is a guest or comes from another installation. */
-const fromOutside = (participant: Participant): boolean => {
+export const fromOutside = (participant: Participant): boolean => {
   for (let each: Participant | undefined = participant; each !== undefined; each = each.onBehalfOf)
     if (each.installation !== undefined || isGuestSubject(each.id)) return true
 

@@ -6,8 +6,8 @@ import { Kernel, type KernelHandleShape, type KernelShape } from '@notrecode/ker
 import { type AnyOperation } from '@notrecode/kernel/operation'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
-import { ApprovalMode, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
-import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { effectiveMode } from '@notrecode/runtime-contracts/approval-mode'
+import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { migrate } from '@notrecode/storage'
 import { type Duration, Effect, Option, Record, Redacted, Schema } from 'effect'
@@ -71,22 +71,6 @@ export interface McpPluginOptions {
 /** The name the MCP client reports (`clientInfo.name`): its participant id without the `mcp:` prefix. */
 const clientNameOf = (participantId: string) => participantId.replace(/^mcp:/u, '')
 
-const ApprovalModeOutput = Schema.Struct({ mode: Schema.String })
-const decodeMode = Schema.decodeUnknownEffect(ApprovalModeOutput)
-
-/**
- * The approval mode for the caller's scope: `approvals.getMode` when an approvals plugin is loaded (thread, project,
- * then installation), else the effective `approvals.mode` through `config.resolve`, else `ask`.
- */
-const effectiveMode = Effect.gen(function* () {
-  const kernel = yield* Kernel
-  const registered = yield* Effect.option(kernel.operation('approvals.getMode'))
-  if (registered._tag === 'None') return Option.getOrElse(yield* resolveSetting({ key: 'approvals.mode', schema: ApprovalMode }), (): string => 'ask')
-  const output = yield* kernel.invokeEncoded('approvals.getMode', {})
-
-  return (yield* decodeMode(output)).mode
-}).pipe(Effect.orElseSucceed(() => 'ask'))
-
 /** Whether the exposure of one operation marks it destructive (`tools.exposed`); read only where an approval covers it. */
 const markedDestructive = (id: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel =>
@@ -112,7 +96,7 @@ const callerWritesAsk = (standing: StandingApprovals) =>
         match: { participant: 'mcp' as const },
         guard: () =>
           Effect.gen(function* () {
-            const mode = yield* effectiveMode
+            const mode = yield* effectiveMode('approvals.getMode')
             if (ApprovalModes.isFullAccess(mode)) return Verdict.allow
             const invocation = yield* CurrentInvocation
             const name = clientNameOf(invocation.participant.id)

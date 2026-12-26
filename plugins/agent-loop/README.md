@@ -55,9 +55,14 @@ the command printed until then and who stopped it. A command the agent started i
 the server: it lives on after a normal end, a `now` message and Stop. Force stop ends the ones this thread's agent started,
 as it does with Claude, and a line on the thread names them; one that no thread started stays and is named as left running
 (`background-commands.ts`). `agent.backgroundCommands` answers the same names before the press.
+Force stop reaches any thread, so it is a person's to press: `agent.interrupt` and `runs.cancel` share one guard
+(`@notrecode/runtime-contracts/force-stop`) that refuses `force` to a guest, and to an agent outside full access. A plain
+stop stays open to both. A plugin that undoes a run it started itself marks that stop with `ownCleanup`.
+`shell.kill` is another matter and not part of this rule: it ends a shell job of the caller's own thread, never a turn, so
+an agent may end there a command it did not start. Do not merge the two.
 A name is one short line without the environment variables the command sets, and with values that look like secrets hidden
 (`CommandText` of `@notrecode/runtime-contracts/command-text`). Names are for a person of this installation and its agent in that thread: a guest's page
-says that Force stop ends the thread's background commands, and the line on the thread gives a reader who may not approve its
+names none, and the line on the thread gives a reader who may not approve its
 tool calls their number alone (`redacted` on the text part).
 `agent.stopBackgroundCommand` ends one of them and leaves the turn and the others alone; a line on the thread tells the agent
 with its next message, and no turn starts. An agent ends only a command it started itself: the job keeps who started it

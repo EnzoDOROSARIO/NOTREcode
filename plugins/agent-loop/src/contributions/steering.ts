@@ -2,9 +2,11 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { callingAgent } from '@notrecode/runtime-contracts/calling-agent'
+import { forceStopGuard } from '@notrecode/runtime-contracts/force-stop'
 import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 import { runsCancel, runsDriving, runsGet } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
+import { approvalsGetMode } from '@notrecode/tools-core/contracts'
 import { Array, Effect, Option } from 'effect'
 import { BackgroundCommands } from '../background-commands.ts'
 import {
@@ -106,6 +108,7 @@ export const steeringDomain: ContributionDomain = {
             }
           }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
       }),
+      contribute(agentInterrupt).admit({ name: 'person-forces', guard: forceStopGuard(approvalsGetMode.id) }),
       contribute(agentInterrupt).impl({
         name: 'native',
         strength: 'default',

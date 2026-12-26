@@ -108,6 +108,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'agent.run impl native strength=default',
         'agent.cliFallback impl native strength=default',
         'agent.steer impl native strength=default',
+        'agent.interrupt admit person-forces',
         'agent.interrupt impl native strength=default',
         'runs.cancel around agent-loop-background-commands band=policy',
         'agent.backgroundCommands admit own-person-or-agent',

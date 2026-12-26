@@ -42,6 +42,7 @@ import { SweepOwner } from './sweep-owner.ts'
 import { type FollowedChild, settledSteps } from './settled.ts'
 import { openFailures, openFailuresText, TurnRuns } from './open-failures.ts'
 import { SpentSweep } from './spent-sweep.ts'
+import { ownCleanup } from '@notrecode/runtime-contracts/force-stop'
 import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { SpentChildren } from './spent-children.ts'
 import { type AccountLimit, limitResumeOf, resumeText, SettledTurn } from './limit-resume.ts'
@@ -701,9 +702,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           yield* Effect.forEach(
             keepStarted ? [] : made.started,
             child =>
-              Effect.ignore(
-                kernel.invokeEncoded('agent.interrupt', { runId: child.runId, reason: 'agent.delegate failed: its batch was undone', force: true }),
-              ),
+              kernel
+                .invokeEncoded('agent.interrupt', { runId: child.runId, reason: 'agent.delegate failed: its batch was undone', force: true })
+                .pipe(ownCleanup, Effect.ignore),
             { discard: true },
           )
           yield* Effect.forEach(threads, thread => Effect.ignore(kernel.invoke(threadsArchive, { thread })), { discard: true })

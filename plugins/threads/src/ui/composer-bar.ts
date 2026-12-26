@@ -3,6 +3,7 @@ import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { viewer } from '@notrecode/web-plugin/viewer'
 import { ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
@@ -133,7 +134,7 @@ const pressedStop = (model: ThreadViewModel) => (model.busy && model.stopping !=
 /**
  * The line above the composer's controls while a turn is asked to stop: a phone's row has no room for the button's word,
  * and no pointer to read a tooltip. Once Force stop is offered it says, on every width, what a press ends and what it
- * leaves: the background commands by name (`agent.backgroundCommands`), or that there may be some until those are read, and for a guest, who is not told them.
+ * leaves: the background commands by name (`agent.backgroundCommands`), or that there may be some until those are read. A guest may not force a stop, so their line says who can.
  */
 const stopNote = <M>(h: Html.H<M>, model: ThreadViewModel) => {
   const pressed = pressedStop(model)
@@ -148,7 +149,9 @@ const stopNote = <M>(h: Html.H<M>, model: ThreadViewModel) => {
     .children(
       !pressed.force
         ? 'Stopping…'
-        : `${external ? 'The command is still running. ' : ''}Force stop ends this turn${also === null ? " and the thread's background commands." : `. ${also}`.trimEnd()}`,
+        : viewer.guest()
+          ? 'Still stopping. Ask the thread’s owner to force it.'
+          : `${external ? 'The command is still running. ' : ''}Force stop ends this turn${also === null ? " and the thread's background commands." : `. ${also}`.trimEnd()}`,
     )
 }
 
@@ -163,10 +166,10 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   const preparing = model.preparing > 0
   // A press waits for the read it caught up with: the seat names what it is waiting for, and sends when it is ready.
   const spoken = (label: string) => (preparing ? 'Preparing your files…' : label)
-  // A turn still running past its Stop (it never reached a step boundary) gets Force stop in the same place.
+  // A turn still running past its Stop (it never reached a step boundary) gets Force stop in the same place, but for a guest.
   const pressed = pressedStop(model)
-  const forced = pressed?.force === true
-  const stopping = pressed?.force === false
+  const forced = pressed?.force === true && !viewer.guest()
+  const stopping = pressed !== null && !forced
   const stop: ButtonSpec = forced
     ? {
         id: 'interrupt',

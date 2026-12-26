@@ -2473,6 +2473,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const stopping = thread.threadView.stopping
       if (!thread.threadView.busy || stopping === null || !stopping.force || stopping.runId !== thread.threadView.runId)
         return 'The focused thread has no turn that ran on past Stop: page.agentloop.interrupt stops it first.'
+      if (viewer.guest()) return 'A guest may not force a stop: ask the thread’s owner to press Force stop.'
       return toThreadView(call, [ThreadViewMessage.ForceStop()])
     },
   }),

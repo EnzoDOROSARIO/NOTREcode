@@ -10,7 +10,7 @@ import { runsApprove, runsGet, runsList, runsReject, type RunState } from '@notr
 import { TurnAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { fsWrite, shellKill, shellOutput, shellRun } from '@notrecode/tools-core/contracts'
-import { Deferred, Effect, Schedule, type Schema, type Scope } from 'effect'
+import { Deferred, Effect, Exit, Schedule, type Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { threadsShare } from '../../members/src/contracts.ts'
 import { agentBackgroundCommands, agentStopBackgroundCommand } from '../src/contracts.ts'
@@ -493,11 +493,13 @@ describe('a command the agent started in the background on purpose', () => {
         assert.match(named.text, /^Also ends 1 background command: sh -c /u)
         assert.notInclude(JSON.stringify(named), 'PLANTED')
 
-        yield* kernel
-          .invoke(agentInterrupt, { runId, force: true })
-          .pipe(withInvocation({ participant: { id: 'guest:inv_s:1', kind: 'human' }, scope: {}, correlationId: 'guest-force' }))
+        const guest = withInvocation({ participant: { id: 'guest:inv_s:1', kind: 'human' }, scope: {}, correlationId: 'guest-force' })
+        const forced = yield* Effect.exit(kernel.invoke(agentInterrupt, { runId, force: true }).pipe(guest))
+        assert.isTrue(yield* host.isAlive(job), 'a guest’s Force stop ended the background commands')
+        assert.include(JSON.stringify(forced), 'A guest may not force a stop')
+        yield* stop(true)
         yield* reaches('cancelled')
-        assert.isFalse(yield* host.isAlive(job), 'a guest’s Force stop ends the background commands too')
+        assert.isFalse(yield* host.isAlive(job))
         assert.include(yield* said, 'Force stop ended 1 background command: sh -c ')
         const read = yield* kernel
           .invoke(messagesList, { thread: threadId })
@@ -505,7 +507,50 @@ describe('a command the agent started in the background on purpose', () => {
         const texts = read.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
         assert.include(texts, 'Force stop ended 1 background command.')
         assert.notInclude(JSON.stringify(read), 'sh -c')
-        yield* stop(true).pipe(Effect.ignore)
+      }),
+    ),
+  )
+
+  /** An agent at work in another thread asks to stop this thread's turn by force. */
+  const forceFromElsewhere = Effect.fn(function* (kernel: Kernel['Service'], runId: string) {
+    const other = yield* kernel.invoke(threadsCreate, { title: 'other' })
+    const participant = { id: 'agent:default', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } } as const
+    const as = withInvocation({ participant, scope: { thread: other.id }, correlationId: 'agent-force' })
+
+    return yield* Effect.exit(kernel.invoke(agentInterrupt, { runId, force: true }).pipe(as))
+  })
+
+  live('Force stop of another thread’s turn is refused to an agent outside full access, and a person still has it', () =>
+    turn({ ...besideBackground, approvals: { defaultMode: 'auto-edit', exempt: ['human', 'agent'] } }, ({ kernel, runId, dirs, stop, state, reaches }) =>
+      Effect.gen(function* () {
+        const host = yield* Host
+        const child = yield* childOf(dirs)
+        const job = Number(yield* dirs.read('job.pid'))
+        yield* Effect.addFinalizer(() => Effect.ignore(host.signal({ pid: job, signal: 'SIGKILL' })))
+        const asked = yield* forceFromElsewhere(kernel, runId)
+        assert.deepStrictEqual(
+          [yield* state, yield* child.alive, yield* host.isAlive(job)],
+          ['running', true, true],
+          'an agent ended the turn and the background command of a thread it is not in',
+        )
+        assert.include(JSON.stringify(asked), 'An agent may not force a stop')
+        yield* stop(true)
+        yield* reaches('cancelled')
+        assert.isFalse(yield* host.isAlive(job))
+      }),
+    ),
+  )
+
+  live('an agent forces a stop in full access, where nothing asks a person', () =>
+    turn({ ...besideBackground, approvals: { defaultMode: 'full-access' } }, ({ kernel, runId, dirs, reaches }) =>
+      Effect.gen(function* () {
+        const host = yield* Host
+        yield* childOf(dirs)
+        const job = Number(yield* dirs.read('job.pid'))
+        const asked = yield* forceFromElsewhere(kernel, runId)
+        assert.isTrue(Exit.isSuccess(asked), JSON.stringify(asked))
+        yield* reaches('cancelled')
+        assert.isFalse(yield* host.isAlive(job))
       }),
     ),
   )

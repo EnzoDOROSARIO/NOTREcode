@@ -5375,7 +5375,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (model.runId === '') return only(model.busy ? { ...model, stopping: { runId: '', force: false, also: null } } : model)
       return model.stopping?.runId === model.runId ? only(model) : stopPressed(model, false)
     },
-    ForceStop: (): ThreadViewStep => (model.runId === '' ? only(model) : stopPressed(model, true)),
+    ForceStop: (): ThreadViewStep => (model.runId === '' || viewer.guest() ? only(model) : stopPressed(model, true)),
     RunSettled: (message): ThreadViewStep => (message.runId === model.runId ? only(idleTurn(settledLive(model))) : only(model)),
     Retried: (message): ThreadViewStep => only({ ...model, runId: message.runId, busy: true, error: '' }),
     Interrupted: (message): ThreadViewStep => {
@@ -5396,7 +5396,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       model.busy && model.runId === message.runId && model.stopping?.runId === message.runId
         ? {
             model: { ...model, stopping: { runId: message.runId, force: true, also: model.stopping.also } },
-            // A guest is not told the names of the commands: the line beside Force stop stays general.
+            // A guest is offered no Force stop, and is not told the names of the commands.
             commands: viewer.guest() ? [] : [NameBackground.make({ runId: message.runId, afterMillis: 0 })],
           }
         : only(model),

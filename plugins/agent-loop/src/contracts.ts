@@ -394,13 +394,14 @@ export const agentInterrupt = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Stops a turn: a model call in flight is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running command ends with its child processes and a read is cut, any other started change finishes first, and the run ends `cancelled`. Parked turns cancel at once. `force` ends a turn that never reaches a step boundary (runs.cancel `force`). Background commands the thread started go on after a stop; `force` ends them too and names them on the thread (agent.backgroundCommands lists them first). Runs only when the user asked; agent.run starts a new turn.',
+    'Stops a turn: a model call in flight is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running command ends with its child processes and a read is cut, any other started change finishes first, and the run ends `cancelled`. Parked turns cancel at once. `force` ends a turn that never reaches a step boundary (runs.cancel `force`). Background commands the thread started go on after a stop; `force` ends them too and names them on the thread (agent.backgroundCommands lists them first). `force` is a person’s to use, and an agent’s only in full access. Runs only when the user asked; agent.run starts a new turn.',
   input: Schema.Struct({
     runId: Schema.String,
     reason: Schema.optionalKey(Schema.String),
     force: Schema.optionalKey(
       Schema.Boolean.annotate({
-        description: 'Cancel the turn now even if it never reaches a step boundary (a hung turn), and end the background commands its thread started.',
+        description:
+          'Cancel the turn now even if it never reaches a step boundary (a hung turn), and end the background commands its thread started. A person’s to use: an agent may only in full access, a guest never.',
       }),
     ),
   }),
