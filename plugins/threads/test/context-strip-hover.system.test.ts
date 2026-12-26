@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
-import { desktop, fill, foldContextColumn, openSession, platform, press, seeAttached, seeText } from '@notrecode/web-testing'
+import { desktop, fill, foldContextColumn, openSession, platform, press, seeAttached, seeText } from '@notrecode/web-plugin/testing'
 import { Effect, type Schema } from 'effect'
 
 /**
