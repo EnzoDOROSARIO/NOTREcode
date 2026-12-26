@@ -274,21 +274,21 @@ const pluginModuleSchema = (): Plugin => ({
  * Yjs, the WebMCP polyfill, Pele, `uqr`, React) is split by the bundler with the chunk that imports it.
  */
 const vendorPackages = ['/node_modules/effect/', '/node_modules/@effect/platform-browser/']
-/** Effect modules only a lazy chunk uses stay out of `vendor`. */
+/**
+ * Effect modules only a lazy chunk uses stay out of `vendor`. A module the page's own Effect code calls must not be named
+ * here: it would land in `boot`, and `vendor` and `boot` would import each other (`test/bundle-budget.test.ts`).
+ */
 const lazyEffect = [
-  // Effect's crypto: the relay handshake, loaded with the pairing page.
-  '/effect/dist/crypto/',
-  // Effect's JSON Schema conversion: only a plugin's page command decodes its input with it, in the lazy action table.
-  '/effect/dist/JsonSchema.js',
-  '/effect/dist/SchemaRepresentation.js',
-  '/effect/dist/internal/schema/fromJsonSchemaDocument.js',
-  '/effect/dist/internal/schema/toJsonSchemaDocument.js',
+  // Effect's crypto: the relay handshake, shared drops and the whole `Schema` below.
+  /\/effect\/dist\/crypto\/(?!(?:SecureRandom|WebCrypto)\.js$)/u,
+  // Reading a JSON Schema back into a schema: only a plugin's page command does, in the lazy action table.
+  /\/effect\/dist\/(?:SchemaRepresentation|internal\/schema\/fromJsonSchemaDocument)\.js$/u,
   // The whole `Schema` a plugin module is handed (`pluginModuleSchema`).
-  `/effect/dist/Schema.js${pluginModuleCopy}`,
+  /\/effect\/dist\/Schema\.js\?plugin-module$/u,
   // The terminal panel's emulator (`plugins/terminal`, xterm.js and its addons): fetched when a terminal mounts.
-  '/@xterm/',
+  /\/@xterm\//u,
 ]
-const vendorModule = (id: string) => vendorPackages.some(path => id.includes(path)) && !lazyEffect.some(path => id.includes(path))
+const vendorModule = (id: string) => vendorPackages.some(path => id.includes(path)) && !lazyEffect.some(late => late.test(id))
 
 /**
  * The `boot` group takes the modules the entry imports statically (Rolldown's `$initial` tag) into one chunk. Left to the
@@ -303,7 +303,7 @@ const bootGroupModule = (id: string) => !/(?:index\.html|\/src\/web\/entry\.ts)$
 /**
  * Contract modules of one or two schemas that the lazy boot modules and many panels share. Alone each was a file of 34 to
  * 284 bytes and a request on every load (2026-12-25); together they are one. Only modules that import nothing but Effect
- * belong here: a group takes what its modules import with them.
+ * belong here: whatever else they import would be one more file to fetch with this one.
  */
 const smallContractModule =
   /\/packages\/runtime-contracts\/src\/(?:account-choice|render-formatter-output|secret-reference|setting-controls|usage-purpose)\.ts$/u
@@ -459,13 +459,15 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       // One atomic stylesheet: the lazily loaded view bodies use the same `yumcss:css` classes as the page.
       cssCodeSplit: false,
       // Libraries (Effect, Effect UI) in their own chunk: a change to the app's views does not invalidate the cached vendor
-      // code. A group takes every matching module, also one only a lazy chunk uses, so Effect's crypto (the relay
-      // handshake, loaded with the pairing page) stays out of it. The rest of what the entry imports statically is the
-      // `boot` group (`bootGroupModule`).
+      // code. A group takes every matching module, also one only a lazy chunk uses, so Effect's crypto (`lazyEffect`) stays
+      // out of it. The rest of what the entry imports statically is the `boot` group (`bootGroupModule`).
+      // A group takes only what it names. By default it also takes every file those import, called or not: Effect's
+      // `Schema` imports the crypto, so the page loaded it although `lazyEffect` leaves it out (422 962 → 410 247 B gz).
       rolldownOptions: {
         output: {
           chunkFileNames: chunkFileName,
           codeSplitting: {
+            includeDependenciesRecursively: false,
             groups: [
               { name: 'vendor', test: vendorModule, priority: 2 },
               { name: 'boot', test: bootGroupModule, tags: ['$initial'], priority: 1 },

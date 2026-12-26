@@ -26,7 +26,8 @@ describe('web bundle budget', () => {
     'the page loads under its gzip budgets, without the lazy components, the pairing page or the relay client',
     () =>
       Effect.gen(function* () {
-        const measured = yield* productionBuild.pipe(Effect.flatMap(measureBuild))
+        const files = yield* productionBuild
+        const measured = yield* measureBuild(files)
         const initialModules = measured.chunks.filter(chunk => chunk.initial).flatMap(chunk => chunk.modules.map(module => module.id))
         for (const component of lazyComponents) {
           assert.isTrue(
@@ -192,6 +193,32 @@ describe('web bundle budget', () => {
         const whole = schemaBytes({ initial: false, file: 'Schema.js?plugin-module' })
         assert.isAbove(whole, 0, "a plugin module's Schema has no late file of its own")
         assert.isBelow(page, whole * 0.9, `the page loads the whole Schema namespace (${page} of ${whole} B): some code of the page hands it out`)
+        // Effect's `Schema` imports the crypto for schemas the page never uses; a chunk group that takes what its modules
+        // import brought the ciphers and key formats into the first load (`includeDependenciesRecursively`, vite-config.ts).
+        assert.deepStrictEqual(
+          initialModules.filter(id => /\/effect\/dist\/crypto\/(?!(?:SecureRandom|WebCrypto)\.js$)/u.test(id)),
+          [],
+          "Effect's ciphers, signatures and key formats load with the page: only pairing, drops and plugin modules use them",
+        )
+        // Two chunks that import each other run in an order nobody chose: one of them can read the other before it is ready.
+        const importsOf = new Map(files.flatMap(file => (file.kind === 'chunk' ? [[file.fileName, file.imports] as const] : [])))
+        const reachedFrom = (start: string) => {
+          const reached = new Set<string>()
+          const visit = (name: string): void => {
+            for (const imported of importsOf.get(name) ?? []) {
+              if (reached.has(imported)) continue
+              reached.add(imported)
+              visit(imported)
+            }
+          }
+          visit(start)
+          return reached
+        }
+        assert.deepStrictEqual(
+          [...importsOf.keys()].filter(name => reachedFrom(name).has(name)),
+          [],
+          'chunks import each other: a module the vendor chunk calls is named in `lazyEffect` (vite-config.ts)',
+        )
         const sizes = `entry ${measured.entryGzipBytes} B gz, initial ${measured.initialGzipBytes} B gz (run \`node apps/web/src/bundle-size.ts\` for the largest modules)`
         assert.isAtMost(measured.entryGzipBytes, webBudgets.entryGzipBytes, `entry chunk over its budget: ${sizes}`)
         assert.isAtMost(measured.initialGzipBytes, webBudgets.initialGzipBytes, `initial chunks over their budget: ${sizes}`)
