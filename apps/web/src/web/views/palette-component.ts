@@ -59,6 +59,12 @@ export const PaletteProps = Schema.Struct({
       list: Schema.optionalKey(Schema.String),
     }),
   ),
+  /** Drawn as the phone's full Search screen: the field waits at the thumb and the tiles fill an empty field. */
+  screen: Schema.optionalKey(Schema.Boolean),
+  /** The panel kinds pinned on the rail (`Rails.pinnedPanel`), for the first-result card's Pin or Unpin action. */
+  pinnedKinds: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** A tile's own sheet is open over the Search screen: the screen's Escape belongs to that sheet first. */
+  tileSheetOpen: Schema.optionalKey(Schema.Boolean),
 })
 export type PaletteProps = typeof PaletteProps.Type
 
@@ -67,10 +73,16 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   Moved: { key: Schema.String },
   Ran: { command: PaletteCommand },
   Closed: {},
+  /** The first-result card's Pin or Unpin pressed on a view row. */
+  Pinned: { kind: Schema.String, pinned: Schema.Boolean },
   /** A scope chosen from the chip's menu, a typed prefix, or Backspace in an empty field (back to Everything). */
   ScopeChosen: { scope: Schema.String },
   /** The chip's menu opened or closed. */
   MenuToggled: {},
+  /** The Search field's X pressed with text in it: the text is cleared first. */
+  Cleared: {},
+  /** The Search field took or lost the caret (its field's X shows while either text or focus is there). */
+  InputFocused: { focused: Schema.Boolean },
   /** A row that types instead of running (the "N matching operations" row): the field takes the focus, then the text. */
   FieldFilled: { value: Schema.String },
   /** Retry on a failed scope: that scope's read runs again (council 2026-12-14). */
@@ -117,6 +129,8 @@ export type PaletteMessage = typeof PaletteMessage.Type
 export const PaletteEvents = UiSchema.TaggedEnum({
   Ran: { command: PaletteCommand },
   Closed: {},
+  /** The first-result card's Pin or Unpin on a view row: the shell pins or unpins the kind. */
+  Pinned: { kind: Schema.String, pinned: Schema.Boolean },
   /**
    * The highlight moved onto a row that shows what it would run (`PaletteRow.previews`, the theme quick pick): the page
    * paints that row's command at once, and saves nothing until Enter runs the row.
@@ -357,6 +371,242 @@ export const FocusFirstField = Mount.make('PaletteFocusFirstField', { args: {} }
 
 const styles = {
   body: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }),
+  screenBody: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }),
+  screenMain: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, overflow: 'hidden' }),
+  tilesHost: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, overflow: 'hidden' }),
+  screenList: css.class({
+    flex: 1,
+    minHeight: 0,
+    minWidth: 0,
+    padding: 0,
+    paddingBlockEnd: '12px',
+    overflowY: 'auto',
+    scrollPaddingBlockEnd: '12px',
+    overscrollBehavior: 'contain',
+  }),
+  scopeChips: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'stretch',
+    gap: 2.5,
+    boxSizing: 'border-box',
+    width: '100%',
+    maxWidth: '100%',
+    paddingInline: 2,
+    overflowX: 'auto',
+    overflowY: 'hidden',
+    overscrollBehaviorX: 'contain',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  scopeChip: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    minHeight: '44px',
+    padding: 0,
+    borderWidth: 0,
+    borderBottomWidth: '2px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'transparent',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'base',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    '&[aria-pressed="true"]': { color: 'fg', borderBottomColor: 'fg' },
+    _hover: { color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+  }),
+  screenFieldWrap: css.class({ flex: 'none', paddingInline: 1.5, paddingBlock: 1, backgroundColor: 'bg' }),
+  screenField: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    boxSizing: 'border-box',
+    minHeight: '46px',
+    paddingLeft: 1.5,
+    paddingRight: 0,
+    paddingBlock: 0,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg-subtle',
+    '&:focus-within': { borderColor: 'accent' },
+  }),
+  screenInput: css.class({
+    flex: 1,
+    minWidth: 0,
+    width: 0,
+    height: '44px',
+    padding: 0,
+    border: 'none',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'field',
+    outline: 'none',
+    _placeholder: { color: 'fg-subtle' },
+  }),
+  screenClose: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '44px',
+    height: '44px',
+    padding: 0,
+    border: 'none',
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  card: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    minWidth: 0,
+    padding: 2,
+    backgroundColor: 'bg-sidebar',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  cardMain: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.75,
+    width: '100%',
+    minWidth: 0,
+    padding: 0,
+    border: 'none',
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  cardLines: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: 1, minWidth: 0 }),
+  cardLabel: css.class({
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontSize: 'lg',
+    fontWeight: 'semibold',
+    lineHeight: 'snug',
+  }),
+  cardActions: css.class({ display: 'flex', gap: 1, minWidth: 0 }),
+  cardPrimary: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
+    minWidth: 0,
+    minHeight: '44px',
+    paddingInline: 1.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'fg',
+    borderRadius: 'md',
+    backgroundColor: 'fg',
+    color: 'bg',
+    font: 'inherit',
+    fontSize: 'base',
+    fontWeight: 'medium',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  cardAction: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
+    minWidth: 0,
+    minHeight: '44px',
+    paddingInline: 1.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'base',
+    fontWeight: 'medium',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  cardPrimaryDanger: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
+    minWidth: 0,
+    minHeight: '44px',
+    paddingInline: 1.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'danger',
+    borderRadius: 'md',
+    backgroundColor: 'danger-subtle',
+    color: 'danger-ink',
+    font: 'inherit',
+    fontSize: 'base',
+    fontWeight: 'medium',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    _hover: { backgroundColor: 'danger-subtle' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  askRow: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1.5,
+    minHeight: '58px',
+    paddingInline: 2,
+    paddingBlock: 0.75,
+    borderWidth: 0,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'base',
+    textAlign: 'left',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+  }),
+  askPlate: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '36px',
+    height: '36px',
+    borderRadius: 'md',
+    backgroundColor: 'accent-subtle',
+    color: 'accent-ink',
+  }),
   searchRow: css.class({
     display: 'flex',
     flex: 'none',
@@ -769,6 +1019,8 @@ const glyphNameOf = (icon: string): keyof typeof iconMasks => (icon !== '' && is
 
 const PaletteModel = Schema.Struct({
   query: Schema.String,
+  /** The field holds the caret: the Search screen's X shows while text or focus is there. */
+  focused: Schema.optionalKey(Schema.Boolean),
   /** The row the keys highlight; empty means the first one. */
   active: Schema.String,
   /** The chosen scope: Everything (`''`), the commands alone (`>`) or a scope's id. */
@@ -817,6 +1069,8 @@ const PaletteDef = Html.component({
   model: PaletteModel,
   message: PaletteMessage,
   events: PaletteEvents,
+  // The Search screen's tiles (category chips and docklayout's own tiles), placed above the field while the query is empty.
+  slots: ['tiles'],
 })
 
 /**
@@ -936,6 +1190,7 @@ export const PaletteNoDeps = PaletteDef.make({
     const onObject = $.props.objectOnly && heading !== ''
     const seeded = $.set({
       query,
+      focused: false,
       active: '',
       scope: onObject ? objectPage : everything,
       menu: false,
@@ -982,7 +1237,9 @@ export const PaletteNoDeps = PaletteDef.make({
     ]
     const search = [ReadScopes.make({ query: query.trim(), threadId: $.props.context.threadId })]
     // A form opened by a command takes its own focus as it mounts; the rows start in the query field, except on a sheet.
-    return $.props.tool === '' && !$.props.sheet ? opened.run(...reads, ...search, FocusInput.make()) : opened.run(...reads, ...search)
+    return $.props.tool === '' && !$.props.sheet && $.props.screen !== true
+      ? opened.run(...reads, ...search, FocusInput.make())
+      : opened.run(...reads, ...search)
   },
   update: {
     // A typed `t:` or `>` picks that scope and leaves the rest in the field, as VS Code's `>` does; typing closes the menu.
@@ -995,6 +1252,16 @@ export const PaletteNoDeps = PaletteDef.make({
     },
     ScopeChosen: ($, { scope }) => $.evolve({ scope, menu: false, active: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
     MenuToggled: $ => $.evolve({ menu: !$.model.menu }),
+    Cleared: $ => {
+      const cleared = $.evolve({ query: '', menu: false, active: '', loading: false, error: '' })
+      const rows = rowReads(cleared.model, $.props.context)
+      return cleared.evolve({ asked: rows.asked }).run(
+        ...rows.commands,
+        ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
+        HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
+      )
+    },
+    InputFocused: ($, { focused }) => $.evolve({ focused }),
     FieldFilled: ($, { value }) => $.run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Typed({ value }))),
     Retried: $ => $.evolve({ loading: true, error: '' }).run(ReadScopes.make({ query: $.model.query.trim(), threadId: $.props.context.threadId })),
     PageOpened: ($, { page, title }) =>
@@ -1206,7 +1473,8 @@ export const PaletteNoDeps = PaletteDef.make({
       ($.model.form === null ? $.evolve({ running: false, error: message }) : $.evolve({ running: false, form: { ...$.model.form, error: message } })).run(
         HtmlCommand.focus(ToolRun, () => PaletteMessage.Focused()),
       ),
-    Focused: $ => $,
+    Pinned: ($, { kind, pinned }) => $.emit(PaletteEvents.Pinned({ kind, pinned })),
+    Focused: $ => $.evolve({ focused: true }),
   },
   subscriptions: () => [Subscription.make('commands', commandChanges), Subscription.make('held', rowHeld)],
   view: (h, model) => {
@@ -1231,6 +1499,7 @@ export const PaletteNoDeps = PaletteDef.make({
     const onRowActions = model.scope === rowActionsPage
 
     const apple = isApple()
+    const screen = h.props.screen === true
     const typed = model.query.trim()
 
     /**
@@ -1255,11 +1524,11 @@ export const PaletteNoDeps = PaletteDef.make({
       }
       return hits
     }
-    const labelView = (label: string) => {
+    const labelView = (label: string, labelClass: string = styles.label) => {
       const hits = matched(label)
-      if (hits.size === 0) return h.span.class(styles.label).children(label)
+      if (hits.size === 0) return h.span.class(labelClass).children(label)
       return h.span
-        .class(styles.label)
+        .class(labelClass)
         .children(...[...label].map((character, index) => (hits.has(index) ? h.mark.class(styles.match).children(character) : character)))
     }
 
@@ -1365,12 +1634,93 @@ export const PaletteNoDeps = PaletteDef.make({
         )
     }
 
+    /** A row that opens a panel kind (`page.panel.open`): the first-result card offers its Pin or Unpin. */
+    const viewRowOf = (row: BoundPaletteRow): { readonly kind: string; readonly pinned: boolean } | undefined => {
+      if (row.action._tag !== 'Page' || row.action.name !== 'panel.open') return undefined
+      const input = row.action.input
+      if (typeof input !== 'object' || input === null || Array.isArray(input)) return undefined
+      // SAFETY: a `panel.open` row's input is a JSON object whose `kind` is the panel kind string.
+      const kind = (input as { readonly kind?: unknown }).kind
+      if (typeof kind !== 'string' || kind === '') return undefined
+      return { kind, pinned: (h.props.pinnedKinds ?? []).includes(kind) }
+    }
+
+    /** The first result of typed text in the Search screen: a large card with its own actions under it. */
+    const cardView = (row: BoundPaletteRow) => {
+      const viewed = viewRowOf(row)
+      const marked = row.state !== undefined && row.state !== '' && row.state !== 'idle' && row.state !== 'none'
+      const icon = glyphNameOf(row.icon)
+      const opensSomething = row.opens !== undefined || viewed !== undefined
+      const primaryLabel = opensSomething ? 'Open' : row.kind === 'Command' || row.kind === 'Operation' ? 'Run' : 'Open'
+      return h.div
+        .key(row.key)
+        .class(styles.card)
+        .attr('data-palette-card', row.key)
+        .attr('data-active', row.key === active ? 'true' : 'false')
+        .children(
+          h.button
+            .attr('type', 'button')
+            .attr('role', 'option')
+            .attr('id', `palette-row-${row.key}`)
+            .attr('data-value', row.key)
+            .attr('aria-selected', row.key === active ? 'true' : 'false')
+            .class(styles.cardMain)
+            .on('click', chose(row))
+            .children(
+              h.span
+                .class(styles.stateSlot)
+                .attr('data-mark', marked ? 'on' : 'off')
+                .children(marked ? stateView(row.state ?? '') : ''),
+              h.span
+                .class(classes(styles.plate, plateClass(row.tone), row.danger === true && styles.dangerPlate))
+                .attr('data-tone', row.tone === '' ? 'neutral' : row.tone)
+                .attr('aria-hidden', 'true')
+                .children(h.span.class(classes(styles.plateGlyph, iconMasks[icon])).attr('data-icon', icon)),
+              h.span
+                .class(styles.cardLines)
+                .children(
+                  row.danger === true
+                    ? h.span.class(classes(styles.cardLabel, styles.dangerLabel)).children(row.label)
+                    : labelView(row.label, styles.cardLabel),
+                  ...(row.description === '' && row.kind === '' ? [] : [metaView(row, row.key === active)]),
+                ),
+            ),
+          h.div
+            .class(styles.cardActions)
+            .attr('role', 'group')
+            .attr('aria-label', row.label)
+            .children(
+              h.button
+                .attr('type', 'button')
+                .attr('id', 'palette-card-primary')
+                .attr('data-palette-card-action', primaryLabel)
+                .class(row.danger === true ? styles.cardPrimaryDanger : styles.cardPrimary)
+                .on('click', chose(row))
+                .children(primaryLabel),
+              ...(viewed === undefined
+                ? []
+                : [
+                    h.button
+                      .attr('type', 'button')
+                      .attr('id', 'palette-card-pin')
+                      .class(styles.cardAction)
+                      .on('click', PaletteMessage.Pinned({ kind: viewed.kind, pinned: !viewed.pinned }))
+                      .children(viewed.pinned ? 'Unpin' : 'Pin to the top'),
+                  ]),
+            ),
+        )
+    }
+
     /**
      * At rest the list holds two sections, Recent (the scopes' rows) and Commands (every verb); a typed query is one flat
      * ranked list with no headings at all (council 2026-12-14), except the no-match block, which keeps its one heading so
      * the rows read as what the query could be used with. A scoped list or a page names itself in the chip.
      */
     const fallbackShown = rows.some(row => row.fallback === true)
+    const firstResultKey =
+      screen && model.form === null && model.pageTitle === '' && model.captured === null && !onObject && !onRowActions && typed !== '' && !fallbackShown
+        ? rows[0]?.key
+        : undefined
     const headings = model.form === null && model.scope === everything && (typed === '' || fallbackShown)
     const headingOf = (row: BoundPaletteRow) => (row.fallback === true ? row.group : row.group === 'Recent' ? 'Recent' : 'Commands')
     const sections = rows.reduce<Array<{ readonly heading: string; readonly rows: Array<BoundPaletteRow> }>>((found, row) => {
@@ -1440,10 +1790,12 @@ export const PaletteNoDeps = PaletteDef.make({
             ),
         )
 
+    const drawRow = (row: BoundPaletteRow) => (row.key === firstResultKey ? cardView(row) : rowView(row))
+
     const listView = () =>
       h.div
         .attr('id', 'palette-list')
-        .class(styles.list)
+        .class(screen ? styles.screenList : styles.list)
         .attr('role', 'listbox')
         .attr('aria-label', chosenScope?.title ?? 'Commands')
         .children(
@@ -1466,8 +1818,8 @@ export const PaletteNoDeps = PaletteDef.make({
                   .children(
                     ...section.rows.flatMap(row =>
                       row.divided === true
-                        ? [h.div.key(`divider:${row.key}`).attr('data-divider', 'true').class(styles.divider), rowView(row)]
-                        : [rowView(row)],
+                        ? [h.div.key(`divider:${row.key}`).attr('data-divider', 'true').class(styles.divider), drawRow(row)]
+                        : [drawRow(row)],
                     ),
                   ),
               ])
@@ -1510,6 +1862,7 @@ export const PaletteNoDeps = PaletteDef.make({
       if (onObject || onRowActions) return 'Search actions…'
       if (capture !== undefined) return capture.hint
       if (chosenScope !== undefined) return `Search ${chosenScope.title.toLowerCase()}…`
+      if (h.props.screen === true) return 'Search everything'
       return h.props.sheet ? 'Search…' : 'Search threads, messages and commands…'
     }
     const chipView = () =>
@@ -1522,6 +1875,29 @@ export const PaletteNoDeps = PaletteDef.make({
         .class(styles.chip)
         .on('click', PaletteMessage.MenuToggled())
         .children(chipTitle, h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'))
+
+    /** The Search screen's scopes as one row of plain toggle buttons above the results. */
+    const scopeChipsView = () =>
+      h.div
+        .class(styles.scopeChips)
+        .attr('role', 'group')
+        .attr('aria-label', 'Scopes')
+        .children(
+          ...[
+            { id: everything, label: 'Everything' },
+            ...scopes.map(scope => ({ id: scope.id, label: scope.title })),
+            { id: commandsOnly, label: 'Commands' },
+          ].map(option =>
+            h.button
+              .key(option.id === '' ? 'everything' : option.id)
+              .attr('type', 'button')
+              .attr('aria-pressed', model.scope === option.id ? 'true' : 'false')
+              .attr('data-palette-scope-chip', option.id)
+              .class(styles.scopeChip)
+              .on('click', PaletteMessage.ScopeChosen({ scope: option.id }))
+              .children(option.label),
+          ),
+        )
 
     const menuRow = (id: string, title: string, prefix: string | undefined, icon: string) =>
       h.button
@@ -1832,77 +2208,170 @@ export const PaletteNoDeps = PaletteDef.make({
     }
 
     const chosen = model.form === null ? undefined : model.tools.find(tool => tool.operation === model.form?.operation)
+    const tilesShown =
+      screen &&
+      model.query.trim() === '' &&
+      model.form === null &&
+      model.scope === everything &&
+      model.pageTitle === '' &&
+      model.rowActions === null &&
+      !onObject &&
+      model.captured === null
+
+    const searchInput = () =>
+      h.input
+        .ref(PaletteInput)
+        .attr('id', 'palette-input')
+        .class(screen ? styles.screenInput : styles.input)
+        .attr('type', 'text')
+        .attr(
+          'aria-label',
+          capture === undefined
+            ? chosenScope === undefined
+              ? screen
+                ? 'Search'
+                : 'Search commands and threads'
+              : `Search ${chosenScope.title.toLowerCase()}`
+            : capture.title,
+        )
+        .attr('role', 'combobox')
+        .attr('aria-expanded', 'true')
+        .attr('aria-controls', 'palette-list')
+        .attr('aria-activedescendant', active === '' ? '' : `palette-row-${active}`)
+        .attr('placeholder', placeholderOf())
+        .value(model.query)
+        .on('focus', () => PaletteMessage.InputFocused({ focused: true }))
+        .on('blur', () => PaletteMessage.InputFocused({ focused: false }))
+        .on('input', ({ value }) => PaletteMessage.Typed({ value }))
+        .on(
+          'keydown',
+          ({ key, meta, ctrl, alt }) => {
+            if (key === 'ArrowDown') return alt ? scopeCycle(1) : move(1)
+            if (key === 'ArrowUp') return alt ? scopeCycle(-1) : move(-1)
+            // ⌘K (and Mod+.) opens the highlighted row's own actions page when it stands for an object.
+            if ((key === 'k' || key === '.') && (meta || ctrl)) {
+              const row = rows.find(candidate => candidate.key === active)
+              if (row?.object !== undefined) return PaletteMessage.ObjectOpened({ object: row.object })
+              return row?.actions === undefined || row.actions.length === 0
+                ? undefined
+                : PaletteMessage.RowActionsOpened({ key: row.key, title: row.label, icon: row.icon, actions: row.actions })
+            }
+            // A row's own secondary key runs from anywhere in the list (Raycast's ⌘↵): Mod+Enter is the row that
+            // declares it, never the highlight.
+            if (key === 'Enter' && (meta || ctrl)) {
+              const declared = rows.find(candidate => candidate.keys?.[0] === 'Mod')
+              return declared === undefined ? undefined : chose(declared)
+            }
+            if (key === 'Enter') return ranOf(active)
+            // The chip's menu closes first; then a row's actions go back to their list; then the palette closes.
+            if (key === 'Escape') {
+              // A tile's own sheet (the Search screen's tiles) answers Escape first.
+              if (h.props.tileSheetOpen === true) return undefined
+              if (model.menu) return PaletteMessage.MenuToggled()
+              return onObject ? PaletteMessage.ObjectBack() : onRowActions ? PaletteMessage.RowActionsBack() : PaletteMessage.Closed()
+            }
+            // An empty field leaves Tab to the page: the focus moves on, to Ask the agent first.
+            if (key === 'Tab' && typed !== '') return ask
+            // Backspace in an empty field leaves the tab for Everything, as Raycast and Linear leave a nested page.
+            if (key === 'Backspace' && model.query === '' && model.scope !== everything) return PaletteMessage.ScopeChosen({ scope: everything })
+            return undefined
+          },
+          { preventDefault: true },
+        )
+
+    const escapeKey = ({ key }: { readonly key: string }) => {
+      if (key !== 'Escape' || model.form !== null) return undefined
+      // A tile's own sheet answers Escape before the palette or the Search screen.
+      if (h.props.tileSheetOpen === true) return undefined
+      // The chip's menu is one level: Escape closes it before the palette; the actions page one below that.
+      if (model.menu) return PaletteMessage.MenuToggled()
+      return onObject ? PaletteMessage.ObjectBack() : onRowActions ? PaletteMessage.RowActionsBack() : PaletteMessage.Closed()
+    }
+
+    /** The Search screen's last typed row: ask the agent about the query, through the palette's own ask message. */
+    const askRowView = () =>
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'palette-ask-row')
+        .class(styles.askRow)
+        .on('click', ask)
+        .children(
+          h.span.class(styles.askPlate).attr('aria-hidden', 'true').children(h.span.class(iconMasks.bot)),
+          h.span.class(styles.lines).children(h.span.class(styles.label).children(`Ask the agent about “${typed}”`)),
+        )
+
+    const resultsContent = [
+      ...(loading ? [h.div.attr('id', 'palette-loading').class(styles.loadingStrip)] : []),
+      ...(Object.keys(model.scoped.failures ?? {}).length === 0 ? [] : [failuresView()]),
+      ...(model.form !== null && chosen !== undefined
+        ? [formView(model.form, chosen)]
+        : [
+            ...(model.menu ? [menuView()] : []),
+            ...(onObject ? objectHeader() : []),
+            ...(onRowActions ? rowActionsHeader() : []),
+            ...(h.props.needsReload && !onObject && !onRowActions ? [needsReloadLine()] : []),
+            listView(),
+            ...notSearched(),
+          ]),
+      model.error === ''
+        ? h.p.attr('id', 'palette-error').children('')
+        : h.p.attr('id', 'palette-error').class(inlineError).attr('role', 'alert').children(model.error),
+    ]
+
+    if (screen) {
+      const showAskRow =
+        !tilesShown &&
+        typed !== '' &&
+        !fallbackShown &&
+        model.form === null &&
+        model.pageTitle === '' &&
+        !onObject &&
+        !onRowActions &&
+        settled &&
+        rows.length > 0
+      const mainChildren = tilesShown
+        ? [
+            h.div
+              .class(styles.tilesHost)
+              .attr('data-palette-tiles', '')
+              .children(h.slots.tiles ?? null),
+          ]
+        : [scopeChipsView(), ...resultsContent, ...(showAskRow ? [askRowView()] : [])]
+      const fieldClose = model.query !== '' || model.focused === true
+      return h.div
+        .attr('id', 'palette-body')
+        .class(classes(styles.body, styles.screenBody))
+        .attr('data-palette-screen', '')
+        .on('keydown', escapeKey, { preventDefault: true })
+        .children(
+          h.div.class(styles.screenMain).children(...mainChildren),
+          h.div.class(styles.screenFieldWrap).children(
+            h.div.class(styles.screenField).children(
+              h.span.class(iconMasks.search).attr('aria-hidden', 'true'),
+              searchInput(),
+              fieldClose &&
+                h.button
+                  .attr('type', 'button')
+                  .attr('id', 'search-screen-close')
+                  .attr('aria-label', model.query !== '' ? 'Clear' : 'Close')
+                  .class(styles.screenClose)
+                  .on('click', model.query !== '' ? PaletteMessage.Cleared() : PaletteMessage.Closed())
+                  .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+            ),
+          ),
+        )
+    }
+
     return (
       h.div
         .attr('id', 'palette-body')
         .class(styles.body)
         // Escape anywhere but a form (which steps back itself): a row's actions go back to Everything, Everything closes.
-        .on(
-          'keydown',
-          ({ key }) => {
-            if (key !== 'Escape' || model.form !== null) return undefined
-            // The chip's menu is one level: Escape closes it before the palette; the actions page one below that.
-            if (model.menu) return PaletteMessage.MenuToggled()
-            return onObject ? PaletteMessage.ObjectBack() : onRowActions ? PaletteMessage.RowActionsBack() : PaletteMessage.Closed()
-          },
-          { preventDefault: true },
-        )
+        .on('keydown', escapeKey, { preventDefault: true })
         .children(
           h.div.class(styles.searchRow).children(
             h.span.class(iconMasks.search).attr('aria-hidden', 'true'),
-            h.input
-              .ref(PaletteInput)
-              .attr('id', 'palette-input')
-              .class(styles.input)
-              .attr('type', 'text')
-              .attr(
-                'aria-label',
-                capture === undefined
-                  ? chosenScope === undefined
-                    ? 'Search commands and threads'
-                    : `Search ${chosenScope.title.toLowerCase()}`
-                  : capture.title,
-              )
-              .attr('role', 'combobox')
-              .attr('aria-expanded', 'true')
-              .attr('aria-controls', 'palette-list')
-              .attr('aria-activedescendant', active === '' ? '' : `palette-row-${active}`)
-              .attr('placeholder', placeholderOf())
-              .value(model.query)
-              .on('input', ({ value }) => PaletteMessage.Typed({ value }))
-              .on(
-                'keydown',
-                ({ key, meta, ctrl, alt }) => {
-                  if (key === 'ArrowDown') return alt ? scopeCycle(1) : move(1)
-                  if (key === 'ArrowUp') return alt ? scopeCycle(-1) : move(-1)
-                  // ⌘K (and Mod+.) opens the highlighted row's own actions page when it stands for an object.
-                  if ((key === 'k' || key === '.') && (meta || ctrl)) {
-                    const row = rows.find(candidate => candidate.key === active)
-                    if (row?.object !== undefined) return PaletteMessage.ObjectOpened({ object: row.object })
-                    return row?.actions === undefined || row.actions.length === 0
-                      ? undefined
-                      : PaletteMessage.RowActionsOpened({ key: row.key, title: row.label, icon: row.icon, actions: row.actions })
-                  }
-                  // A row's own secondary key runs from anywhere in the list (Raycast's ⌘↵): Mod+Enter is the row that
-                  // declares it, never the highlight.
-                  if (key === 'Enter' && (meta || ctrl)) {
-                    const declared = rows.find(candidate => candidate.keys?.[0] === 'Mod')
-                    return declared === undefined ? undefined : chose(declared)
-                  }
-                  if (key === 'Enter') return ranOf(active)
-                  // The chip's menu closes first; then a row's actions go back to their list; then the palette closes.
-                  if (key === 'Escape') {
-                    if (model.menu) return PaletteMessage.MenuToggled()
-                    return onObject ? PaletteMessage.ObjectBack() : onRowActions ? PaletteMessage.RowActionsBack() : PaletteMessage.Closed()
-                  }
-                  // An empty field leaves Tab to the page: the focus moves on, to Ask the agent first.
-                  if (key === 'Tab' && typed !== '') return ask
-                  // Backspace in an empty field leaves the tab for Everything, as Raycast and Linear leave a nested page.
-                  if (key === 'Backspace' && model.query === '' && model.scope !== everything) return PaletteMessage.ScopeChosen({ scope: everything })
-                  return undefined
-                },
-                { preventDefault: true },
-              ),
+            searchInput(),
             ...(h.props.sheet
               ? []
               : [

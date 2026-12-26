@@ -27,10 +27,9 @@ import { orderSlot } from '@notrecode/runtime-contracts/slot-order'
 import { type Body, Bodies, type PanelKind, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, needsReload } from './model.ts'
 import type { ActionsMenuEntry, RailPopoverInputs } from './rail-popovers.ts'
-import { railTileCategories, type RailTileCategory } from './tile-categories.ts'
+import { railTileCategories } from './tile-categories.ts'
 
 export { railTileCategories }
-export type { RailTileCategory }
 
 /** A strip control's look: each button class adds its own size, since joined atomic classes must not set one property twice. */
 const iconButtonBase = {
@@ -869,10 +868,7 @@ const menuGlyphs = {
   folder: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 10v6'/%3E%3Cpath d='M9 13h6'/%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E")`,
   }),
-  // Lucide's `pin`: Pin to the top.
-  pin: css.class({
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3h6M10 3v6l-3 4h10l-3-4V3M12 13v8'/%3E%3C/svg%3E")`,
-  }),
+  pin: glyphs.pin,
 } satisfies Record.ReadonlyRecord<GroupAction | 'restore' | 'layout' | 'reset' | 'revert' | 'rename' | 'remove' | 'folder' | 'pin', string>
 
 /** The shape every menu icon shares; each entry of `menuGlyphs` adds only its outline, so the page ships one copy. */
@@ -1004,10 +1000,10 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly panelActions?: (panel: Panel) => ReadonlyArray<PanelHeaderAction<M>>
   readonly wrap: (message: LayoutMessage) => M
   /**
-   * The phone More sheet drawn as tiles (`look: 'tiles'`), optionally only one category and with or without its
-   * 'Search views' field (`search: false` for a host with its own search field, such as the Search screen).
+   * The phone More sheet drawn as tiles (`look: 'tiles'`), with or without its 'Search views' field (`search: false`
+   * for a host with its own search field, such as the Search screen).
    */
-  readonly tiles?: { readonly category?: RailTileCategory | undefined; readonly search?: boolean | undefined } | undefined
+  readonly tiles?: { readonly search?: boolean | undefined } | undefined
   /**
    * Whether the strips end with a `+` that opens a new tab and the rails with Add to the sidebar
    * (default true): false for a host whose person may not open what they open, such as an invitation's guest, who may not
@@ -2786,7 +2782,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ? {}
           : {
               look: 'tiles' as const,
-              ...(tiles.category === undefined ? {} : { category: tiles.category }),
               search: tiles.search ?? true,
             }),
       })

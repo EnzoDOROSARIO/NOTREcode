@@ -11,7 +11,6 @@ import { emptyLayout, type Layout, Layouts, Rail, Rails } from '@notrecode/runti
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
 import { type RailPopoverInputs, RailPopovers, tileMenuKey, type RailLook } from '../src/ui/rail-popovers.ts'
-import type { RailTileCategory } from '../src/ui/tile-categories.ts'
 import { FocusSelector, makeLayoutPart } from '../src/ui/update.ts'
 import { RailPopoversChunk } from '../src/ui/view.ts'
 import { emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
@@ -38,7 +37,7 @@ const layout: Layout = Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 
   to: { _tag: 'Dock', side: 'left', index: 0 },
 })
 
-const host = (options: { readonly look?: RailLook; readonly category?: RailTileCategory } = {}) => {
+const host = (options: { readonly look?: RailLook } = {}) => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
   const part = makeLayoutPart({ registry, defaultDocument: emptyDocument })
@@ -77,7 +76,7 @@ const host = (options: { readonly look?: RailLook; readonly category?: RailTileC
           close: 'close',
         },
       }
-      return h.div.children(RailPopovers.phoneMore(inputs, { only: 'head', newTab: true, look: options.look ?? 'tiles', category: options.category }))
+      return h.div.children(RailPopovers.phoneMore(inputs, { only: 'head', newTab: true, look: options.look ?? 'tiles' }))
     },
   })
 }
@@ -106,24 +105,12 @@ describe('rail tiles', () => {
     }),
   )
 
-  it.effect('the category filter keeps only the views of that category', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(host({ category: 'code' }), {})
-      s.expect(Locator.attr('data-wb-tile', 'counter'))
-        .toExist()
-        .expect(Locator.attr('data-wb-tile', 'notes'))
-        .toBeAbsent()
-        .expect(Locator.attr('data-wb-tile', 'usage'))
-        .toBeAbsent()
-    }),
-  )
-
   it.effect('the phone-more part draws tiles from its tiles input and leaves out its search field when search is false', () =>
     Effect.gen(function* () {
       yield* Effect.promise(RailPopoversChunk.fetch)
       const registry = createRegistry<IslandParams>()
       for (const kind of testKinds) registry.registerKind({ ...kind, icon: iconOfKind(kind.id) })
-      const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { part: 'phone-more', tiles: { category: 'code', search: false } })
+      const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { part: 'phone-more', tiles: { search: false } })
       const s = yield* HtmlScene.make(Host, {})
       const model: LayoutModel = { ...part.layoutInit().model, restored: true, phone: true, layout }
       s.given(model)

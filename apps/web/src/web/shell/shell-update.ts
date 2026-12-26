@@ -1746,7 +1746,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       // A thread opened in the same command is shown first, so what follows the open (its found message) reaches that tab.
       PressedCommand: (message): ShellStep => {
         const shown = shownNow(step(model))
-        const ran = runCommand({ ...shown.model, sidebarOpen: false }, message.command)
+        // A phone bar press while the Search screen is open goes there and puts the screen away first.
+        const base = model.palette.open
+          ? { ...shown.model, palette: paletteInitial, paletteFocus: '', sidebarOpen: false }
+          : { ...shown.model, sidebarOpen: false }
+        const ran = runCommand(base, message.command)
         return step(ran.model, [...shown.commands, ...ran.commands])
       },
       GotThreadsMessage: (message): ShellStep => {

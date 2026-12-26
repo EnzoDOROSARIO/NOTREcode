@@ -5,6 +5,7 @@ import { PendingDialog } from '@notrecode/ui-control/dialog'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
+export { LayoutMessage, LayoutModel }
 import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { HotUpdate } from '@notrecode/runtime-contracts/serve-restart'
 import { Schema } from 'effect'

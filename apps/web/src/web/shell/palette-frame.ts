@@ -69,6 +69,8 @@ export interface PaletteFrameInputs<M, R> {
   readonly onPreview: (event: { readonly _tag: 'Previewed' | 'Unpreviewed'; readonly command: PaletteCommand }) => M
   /** Plugin controls (`palette.actions`), drawn under the rows; omitted when nothing is contributed. */
   readonly pluginActions: View.Content<M, R> | null
+  /** A first-result card's Pin or Unpin on a view row (the Search screen draws the card). */
+  readonly onPinned: (event: { readonly kind: string; readonly pinned: boolean }) => M
 }
 
 export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R>) => {
@@ -108,6 +110,7 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
                   Match.typeTags<typeof event, M>()({
                     Closed: () => inputs.onClose,
                     Ran: event => inputs.onRan(event.command),
+                    Pinned: event => inputs.onPinned(event),
                     Previewed: event => inputs.onPreview(event),
                     Unpreviewed: event => inputs.onPreview(event),
                   })(event),

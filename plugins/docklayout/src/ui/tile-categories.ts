@@ -2,9 +2,9 @@
  * The rail's tile groups, in order: the views pinned to the rail, then each job a view serves (`PanelKind.category`).
  * Kept out of the lazy rail-popover chunk so the shell reads the list without loading it.
  */
-export type RailTileCategory = 'pinned' | 'agents' | 'work' | 'code' | 'system' | 'people'
+type RailTileCategory = 'pinned' | 'agents' | 'work' | 'code' | 'system' | 'people'
 
-export interface RailTileCategoryEntry {
+interface RailTileCategoryEntry {
   readonly id: RailTileCategory
   readonly label: string
 }

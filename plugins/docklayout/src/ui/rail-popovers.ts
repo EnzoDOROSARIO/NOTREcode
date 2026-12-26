@@ -9,7 +9,7 @@ import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { KeyHints } from '../keys.ts'
 import { Layouts, Rail, Rails, type Group, type Panel, type RailFolder } from '@notrecode/runtime-contracts/layout'
 import type { LayoutMessage as Messages, LayoutModel } from './model.ts'
-import { railTileCategories, type RailTileCategory } from './tile-categories.ts'
+import { railTileCategories } from './tile-categories.ts'
 import type { LayoutChild, MenuKeysMount, PanelHeaderAction } from './view.ts'
 
 /**
@@ -719,7 +719,7 @@ const tileSheet = <M, R>(inputs: RailPopoverInputs<M, R>, entry: TileEntry<M, R>
   })
 }
 
-/** The rail contents as tiles, optionally of one category (`pinned` be the views on the rail). */
+/** The rail contents as tiles: the views on the rail first, then each job's views. */
 const tileContents = <M, R>(
   inputs: RailPopoverInputs<M, R>,
   options: {
@@ -728,7 +728,6 @@ const tileContents = <M, R>(
     readonly onRail: ReadonlyArray<string>
     readonly tabs: ReadonlyArray<string>
     readonly only?: 'head' | 'tail'
-    readonly category?: RailTileCategory | undefined
     readonly search?: boolean | undefined
   },
 ): ReadonlyArray<LayoutChild<M, R>> => {
@@ -753,18 +752,15 @@ const tileContents = <M, R>(
     .map(panel => tileEntryOfPanel(inputs, panel, { pinned: true, action: LayoutMessage.ActivatedTab({ panel: panel.id }) }))
   const hiddenEntries = hiddenPanels.map(panel => tileEntryOfPanel(inputs, panel, { pinned: false, action: showHidden(panel), keyPrefix: 'hidden-' }))
   const kindEntries = kindRows.map(kind => tileEntryOfKind(inputs, kind, openKind(kind)))
-  const matches = (entry: TileEntry<M, R>) =>
-    options.category === undefined ? true : options.category === 'pinned' ? entry.pinned : entry.category === options.category
-  const pinnedShown = pinnedEntries.filter(matches)
-  const addableShown = options.category === 'pinned' ? [] : [...hiddenEntries, ...kindEntries].filter(matches)
+  const addableShown = [...hiddenEntries, ...kindEntries]
   const groups = categories.flatMap(([category, label]) => {
     const members = addableShown.filter(entry => entry.category === category)
     return members.length === 0 ? [] : [{ category, label, members }]
   })
   const head = options.only !== 'tail'
   const tail = options.only !== 'head'
-  const sheetEntry = [...pinnedShown, ...addableShown].find(entry => model.menu === tileMenuKey(entry.kind))
-  const noMatch = query !== '' && pinnedShown.length === 0 && addableShown.length === 0 && rail.length === 0
+  const sheetEntry = [...pinnedEntries, ...addableShown].find(entry => model.menu === tileMenuKey(entry.kind))
+  const noMatch = query !== '' && pinnedEntries.length === 0 && addableShown.length === 0 && rail.length === 0
   const field =
     head && options.search !== false
       ? h.input
@@ -777,7 +773,7 @@ const tileContents = <M, R>(
           .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
           .on('keydown', key => {
             if (key.key !== 'Enter') return undefined
-            const first = [...pinnedShown, ...addableShown][0]
+            const first = [...pinnedEntries, ...addableShown][0]
             return first === undefined ? undefined : wrap(first.action)
           })
       : null
@@ -786,7 +782,7 @@ const tileContents = <M, R>(
         .class(styles.tileSet)
         .attr('data-wb-tile-set', '')
         .children(
-          pinnedShown.length > 0 &&
+          pinnedEntries.length > 0 &&
             h.div.attr('data-wb-tile-group', 'pinned').children(
               h.p
                 .class(inputs.classes.heading)
@@ -796,7 +792,7 @@ const tileContents = <M, R>(
                 .class(styles.tileGrid)
                 .attr('role', 'group')
                 .attr('aria-label', model.phone ? 'Pinned' : 'On the rail')
-                .children(...pinnedShown.map(entry => tileButton(inputs, entry))),
+                .children(...pinnedEntries.map(entry => tileButton(inputs, entry))),
             ),
           ...groups.map(group =>
             h.div
@@ -868,8 +864,6 @@ const addContents = <M, R>(
     readonly only?: 'head' | 'tail'
     /** Rows (today's) or the grid of tiles a phone's sheet and search use. */
     readonly look?: RailLook | undefined
-    /** Keep only one tile group: `pinned` or a view's job. */
-    readonly category?: RailTileCategory | undefined
     /** `false` leaves out the 'Search views' field (a host with its own search, such as the Search screen). */
     readonly search?: boolean | undefined
   },
@@ -1082,7 +1076,6 @@ const phoneMore = <M, R>(
     readonly only: 'head' | 'tail'
     readonly newTab: boolean
     readonly look?: RailLook | undefined
-    readonly category?: RailTileCategory | undefined
     readonly search?: boolean | undefined
   },
 ) => {
@@ -1098,7 +1091,6 @@ const phoneMore = <M, R>(
         tabs,
         only: options.only,
         ...(options.look === undefined ? {} : { look: options.look }),
-        ...(options.category === undefined ? {} : { category: options.category }),
         ...(options.search === undefined ? {} : { search: options.search }),
       })
     : []
