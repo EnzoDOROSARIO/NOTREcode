@@ -2,14 +2,16 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { Connection, isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
+import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
-import { Effect, Schedule, Schema, Stream } from 'effect'
+import { Effect, Schema } from 'effect'
 import { triggersDisable, triggersFire, triggersList, triggersWatch, wakeMe } from '../contracts.ts'
 
 /**
@@ -92,16 +94,8 @@ const nextOf = (reminders: ReadonlyArray<typeof Reminder.Type>) =>
     return soonest.nextAt === null || reminder.nextAt < soonest.nextAt ? reminder : soonest
   }, undefined)
 
-/** A watch that failed is followed again after this wait. */
-const retryAfter = Schedule.spaced('30 seconds')
-
 /** One armed, changed, fired or disabled for the thread, here or anywhere else, or the connection is back after a drop. */
-const reminderChanges = (threadId: string) =>
-  Stream.unwrap(
-    KernelClient.use(client =>
-      Effect.succeed(Stream.merge(client.stream(triggersWatch, { threadId, enabled: true }).pipe(Stream.retry(retryAfter)), Connection.returns(client))),
-    ),
-  ).pipe(Stream.catchCause(() => Stream.empty))
+const reminderChanges = (threadId: string) => changeEvents({ watch: [watchOf(triggersWatch, { input: { threadId, enabled: true }, retried: true })] })
 
 /** What is armed for the thread, read again as it changes. A credential that cannot reach the triggers sees none. */
 const remindersRead = (threadId: string) =>

@@ -7,13 +7,15 @@ import { RunState } from '@notrecode/runs/contracts'
 import { threadsList } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { Connection, KernelClient } from '@notrecode/web-plugin/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { Clock, Effect, Match, Schedule, Schema, Stream } from 'effect'
+import { Clock, Effect, Match, Schema } from 'effect'
 import {
   type ApprovalReason,
   type Condition,
@@ -109,16 +111,8 @@ export class LoadPlans extends Command.Service<LoadPlans>()('plans-island/LoadPl
   )
 }
 
-/** A watch that failed is followed again after this wait. */
-const retryAfter = Schedule.spaced('30 seconds')
-
 /** Each event of the run behind the thread's plan, or the connection is back after a drop. */
-const planChanges = (threadId: string) =>
-  Stream.unwrap(
-    KernelClient.use(client =>
-      Effect.succeed(Stream.merge(client.stream(plansWatch, { threadId }).pipe(Stream.retry(retryAfter)), Connection.returns(client))),
-    ),
-  ).pipe(Stream.catchCause(() => Stream.empty))
+const planChanges = (threadId: string) => changeEvents({ watch: [watchOf(plansWatch, { input: { threadId }, retried: true })] })
 
 /** The open plan, read again as its run moves. */
 const planRead = (options: { readonly id: string; readonly threadId: string }) =>

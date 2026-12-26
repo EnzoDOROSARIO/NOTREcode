@@ -11,25 +11,26 @@ import {
   accountsLogin,
   accountsQuota,
   accountsStatus,
-  accountsWatch,
   DetectedLogin,
   LoginInstructions,
 } from '../contracts.ts'
 import { accountsImportFrom, ImportResult, type ImportRow } from '../import-contracts.ts'
 import { pagePart } from '@notrecode/web-plugin/page-part'
 import type { IslandModule } from '@notrecode/web-plugin'
-import { Clock, Context, Effect, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Schema } from 'effect'
 import { copyText, CopyUnavailable } from '@notrecode/web-plugin/clipboard'
 import { AccountNames } from '../account-names.ts'
 import { AccountParts } from './parts.ts'
 import { QuotaWindowView } from './quota-window.ts'
+import { accountWatch } from './account-changes.ts'
 
 /** DSH's Add account dialog, the one the AI accounts panel opens: fetched only when Add an account is pressed. */
 const AddAccountChild = pagePart('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
 import { inlineError, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Connection, KernelClient } from '@notrecode/web-plugin/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
@@ -208,19 +209,7 @@ const readAccounts = Effect.fn('accounts read')(function* (client: Kernel) {
 })
 
 /** Every account written anywhere, unsettled (`LiveRead` paces it), and a connection that is back after a drop. */
-const accountsChanged = Stream.unwrap(
-  KernelClient.use(client =>
-    Effect.succeed(
-      Stream.merge(
-        client.stream(accountsWatch, {}).pipe(
-          Stream.catch(() => Stream.empty),
-          Stream.filter(event => event.change !== 'working'),
-        ),
-        Connection.returns(client),
-      ),
-    ),
-  ),
-)
+const accountsChanged = changeEvents({ watch: [accountWatch(change => change !== 'working')] })
 
 const accountsRead = () =>
   LiveRead.follow({
