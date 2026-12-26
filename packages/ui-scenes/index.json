@@ -26959,6 +26959,1107 @@
             }
           }
         ]
+      },
+      {
+        "id": "runs-at-work-one",
+        "label": "The status bar list: one thread works",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runs.statusLines",
+            "reply": {
+              "ok": true,
+              "output": {
+                "lines": ["Fix the flaky login test"],
+                "count": 1,
+                "working": 1
+              }
+            }
+          },
+          {
+            "operation": "threads.atWork",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": [
+                  {
+                    "id": "working",
+                    "title": "Working",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "w-1",
+                        "title": "Fix the flaky login test",
+                        "detail": "Editing files",
+                        "at": null,
+                        "since": 1796489760000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "w-1",
+                            "title": "Fix the flaky login test"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "runs-at-work-five",
+        "label": "The status bar list: one asks, three work (one a subagent), one waits",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runs.statusLines",
+            "reply": {
+              "ok": true,
+              "output": {
+                "lines": [
+                  "Rename the billing table",
+                  "Land the round-28 line",
+                  "Check the phone layout of the thread list",
+                  "Fix the flaky login test",
+                  "Compare the three queue designs"
+                ],
+                "count": 5,
+                "working": 3
+              }
+            }
+          },
+          {
+            "operation": "threads.atWork",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": [
+                  {
+                    "id": "asks",
+                    "title": "Needs you",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "a-1",
+                        "title": "Rename the billing table",
+                        "detail": "Asks to run a command",
+                        "at": null,
+                        "since": 1796489640000,
+                        "state": "asks",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "a-1",
+                            "title": "Rename the billing table"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "working",
+                    "title": "Working",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "w-1",
+                        "title": "Land the round-28 line",
+                        "detail": "Reading files",
+                        "at": null,
+                        "since": 1796489880000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "w-1",
+                            "title": "Land the round-28 line"
+                          }
+                        }
+                      },
+                      {
+                        "id": "w-2",
+                        "title": "Check the phone layout of the thread list",
+                        "detail": "Thinking",
+                        "at": null,
+                        "since": 1796489820000,
+                        "state": "working",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 1,
+                        "parent": "Land the round-28 line",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "w-2",
+                            "title": "Check the phone layout of the thread list"
+                          }
+                        }
+                      },
+                      {
+                        "id": "w-3",
+                        "title": "Fix the flaky login test",
+                        "detail": "Editing files",
+                        "at": null,
+                        "since": 1796489160000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "w-3",
+                            "title": "Fix the flaky login test"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "waiting",
+                    "title": "Waiting",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "p-1",
+                        "title": "Compare the three queue designs",
+                        "detail": "Waits for 2 background jobs",
+                        "at": null,
+                        "since": 1796487720000,
+                        "state": "waiting",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "p-1",
+                            "title": "Compare the three queue designs"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "runs-at-work-forty",
+        "label": "The status bar list: forty rows",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runs.statusLines",
+            "reply": {
+              "ok": true,
+              "output": {
+                "lines": [
+                  "Rename the billing table",
+                  "Land the round-28 line",
+                  "Check the phone layout of the thread list",
+                  "Fix the flaky login test",
+                  "Compare the three queue designs",
+                  "Speed up the first page load",
+                  "Move the settings search into the palette",
+                  "Read the crash report from build 412",
+                  "Write the release notes for December",
+                  "Trim the web bundle under its budget",
+                  "Keep drafts when the server restarts",
+                  "Show who is typing in a shared thread",
+                  "Explain the memory growth on the build machine",
+                  "Port the diff viewer keyboard shortcuts",
+                  "Make the calendar sync survive a lost connection and a second sign-in",
+                  "Speed up the first page load",
+                  "Move the settings search into the palette",
+                  "Read the crash report from build 412",
+                  "Rebuild the search index",
+                  "Write the release notes for December",
+                  "Trim the web bundle under its budget",
+                  "Keep drafts when the server restarts",
+                  "Show who is typing in a shared thread",
+                  "Explain the memory growth on the build machine",
+                  "Port the diff viewer keyboard shortcuts",
+                  "Make the calendar sync survive a lost connection and a second sign-in",
+                  "Speed up the first page load",
+                  "Move the settings search into the palette",
+                  "Read the crash report from build 412",
+                  "Write the release notes for December",
+                  "Trim the web bundle under its budget",
+                  "Keep drafts when the server restarts",
+                  "Show who is typing in a shared thread",
+                  "Explain the memory growth on the build machine",
+                  "Port the diff viewer keyboard shortcuts",
+                  "Make the calendar sync survive a lost connection and a second sign-in",
+                  "Speed up the first page load"
+                ],
+                "count": 37,
+                "working": 10,
+                "inLine": 6
+              }
+            }
+          },
+          {
+            "operation": "threads.atWork",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": [
+                  {
+                    "id": "asks",
+                    "title": "Needs you",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "a-1",
+                        "title": "Rename the billing table",
+                        "detail": "Asks to run a command",
+                        "at": null,
+                        "since": 1796489640000,
+                        "state": "asks",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "a-1",
+                            "title": "Rename the billing table"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "working",
+                    "title": "Working",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "w-1",
+                        "title": "Land the round-28 line",
+                        "detail": "Reading files",
+                        "at": null,
+                        "since": 1796489880000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "w-1",
+                            "title": "Land the round-28 line"
+                          }
+                        }
+                      },
+                      {
+                        "id": "w-2",
+                        "title": "Check the phone layout of the thread list",
+                        "detail": "Thinking",
+                        "at": null,
+                        "since": 1796489820000,
+                        "state": "working",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 1,
+                        "parent": "Land the round-28 line",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "w-2",
+                            "title": "Check the phone layout of the thread list"
+                          }
+                        }
+                      },
+                      {
+                        "id": "w-3",
+                        "title": "Fix the flaky login test",
+                        "detail": "Editing files",
+                        "at": null,
+                        "since": 1796489160000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "w-3",
+                            "title": "Fix the flaky login test"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-w-0",
+                        "title": "Speed up the first page load",
+                        "detail": "Running a command",
+                        "at": null,
+                        "since": 1796489820000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-w-0",
+                            "title": "Speed up the first page load"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-w-1",
+                        "title": "Move the settings search into the palette",
+                        "detail": "Thinking",
+                        "at": null,
+                        "since": 1796489400000,
+                        "state": "working",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-w-1",
+                            "title": "Move the settings search into the palette"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-w-2",
+                        "title": "Read the crash report from build 412",
+                        "detail": "Searching",
+                        "at": null,
+                        "since": 1796488980000,
+                        "state": "working",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-w-2",
+                            "title": "Read the crash report from build 412"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-w-3",
+                        "title": "Write the release notes for December",
+                        "detail": "Editing files",
+                        "at": null,
+                        "since": 1796488560000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-w-3",
+                            "title": "Write the release notes for December"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-w-4",
+                        "title": "Trim the web bundle under its budget",
+                        "detail": "Running a command",
+                        "at": null,
+                        "since": 1796488140000,
+                        "state": "working",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-w-4",
+                            "title": "Trim the web bundle under its budget"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-w-5",
+                        "title": "Keep drafts when the server restarts",
+                        "detail": "Thinking",
+                        "at": null,
+                        "since": 1796487720000,
+                        "state": "working",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-w-5",
+                            "title": "Keep drafts when the server restarts"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-w-6",
+                        "title": "Show who is typing in a shared thread",
+                        "detail": "Searching",
+                        "at": null,
+                        "since": 1796487300000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-w-6",
+                            "title": "Show who is typing in a shared thread"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "inLine",
+                    "title": "In line",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "more-l-0",
+                        "title": "Explain the memory growth on the build machine",
+                        "detail": "Next to start",
+                        "at": null,
+                        "since": 1796489820000,
+                        "state": "inLine",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-l-0",
+                            "title": "Explain the memory growth on the build machine"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-l-1",
+                        "title": "Port the diff viewer keyboard shortcuts",
+                        "detail": "1 ahead",
+                        "at": null,
+                        "since": 1796489400000,
+                        "state": "inLine",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-l-1",
+                            "title": "Port the diff viewer keyboard shortcuts"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-l-2",
+                        "title": "Make the calendar sync survive a lost connection and a second sign-in",
+                        "detail": "2 ahead",
+                        "at": null,
+                        "since": 1796488980000,
+                        "state": "inLine",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-l-2",
+                            "title": "Make the calendar sync survive a lost connection and a second sign-in"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-l-3",
+                        "title": "Speed up the first page load",
+                        "detail": "3 ahead",
+                        "at": null,
+                        "since": 1796488560000,
+                        "state": "inLine",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-l-3",
+                            "title": "Speed up the first page load"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-l-4",
+                        "title": "Move the settings search into the palette",
+                        "detail": "4 ahead",
+                        "at": null,
+                        "since": 1796488140000,
+                        "state": "inLine",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-l-4",
+                            "title": "Move the settings search into the palette"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-l-5",
+                        "title": "Read the crash report from build 412",
+                        "detail": "5 ahead",
+                        "at": null,
+                        "since": 1796487720000,
+                        "state": "inLine",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-l-5",
+                            "title": "Read the crash report from build 412"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "waiting",
+                    "title": "Waiting",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "p-1",
+                        "title": "Compare the three queue designs",
+                        "detail": "Waits for 2 background jobs",
+                        "at": null,
+                        "since": 1796487720000,
+                        "state": "waiting",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "p-1",
+                            "title": "Compare the three queue designs"
+                          }
+                        }
+                      },
+                      {
+                        "id": "q-1",
+                        "title": "Rebuild the search index",
+                        "detail": "Quota spent, resumes",
+                        "at": 1796495700000,
+                        "since": 1796486940000,
+                        "state": "waiting",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "q-1",
+                            "title": "Rebuild the search index"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-0",
+                        "title": "Write the release notes for December",
+                        "detail": "Waits for its subagents",
+                        "at": null,
+                        "since": 1796489820000,
+                        "state": "waiting",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-0",
+                            "title": "Write the release notes for December"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-1",
+                        "title": "Trim the web bundle under its budget",
+                        "detail": "Waits for: Run the unit tests",
+                        "at": null,
+                        "since": 1796489400000,
+                        "state": "waiting",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-1",
+                            "title": "Trim the web bundle under its budget"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-2",
+                        "title": "Keep drafts when the server restarts",
+                        "detail": "Waits for a background job",
+                        "at": null,
+                        "since": 1796488980000,
+                        "state": "waiting",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-2",
+                            "title": "Keep drafts when the server restarts"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-3",
+                        "title": "Show who is typing in a shared thread",
+                        "detail": "Until PR acme/app#12 merged",
+                        "at": null,
+                        "since": 1796488560000,
+                        "state": "waiting",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-3",
+                            "title": "Show who is typing in a shared thread"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-4",
+                        "title": "Explain the memory growth on the build machine",
+                        "detail": "Waits for its subagents",
+                        "at": null,
+                        "since": 1796488140000,
+                        "state": "waiting",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-4",
+                            "title": "Explain the memory growth on the build machine"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-5",
+                        "title": "Port the diff viewer keyboard shortcuts",
+                        "detail": "Waits for: Run the unit tests",
+                        "at": null,
+                        "since": 1796487720000,
+                        "state": "waiting",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-5",
+                            "title": "Port the diff viewer keyboard shortcuts"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-6",
+                        "title": "Make the calendar sync survive a lost connection and a second sign-in",
+                        "detail": "Waits for a background job",
+                        "at": null,
+                        "since": 1796487300000,
+                        "state": "waiting",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-6",
+                            "title": "Make the calendar sync survive a lost connection and a second sign-in"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-7",
+                        "title": "Speed up the first page load",
+                        "detail": "Until PR acme/app#12 merged",
+                        "at": null,
+                        "since": 1796486880000,
+                        "state": "waiting",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-7",
+                            "title": "Speed up the first page load"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-8",
+                        "title": "Move the settings search into the palette",
+                        "detail": "Waits for its subagents",
+                        "at": null,
+                        "since": 1796486460000,
+                        "state": "waiting",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-8",
+                            "title": "Move the settings search into the palette"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-9",
+                        "title": "Read the crash report from build 412",
+                        "detail": "Waits for: Run the unit tests",
+                        "at": null,
+                        "since": 1796486040000,
+                        "state": "waiting",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-9",
+                            "title": "Read the crash report from build 412"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-10",
+                        "title": "Write the release notes for December",
+                        "detail": "Waits for a background job",
+                        "at": null,
+                        "since": 1796485620000,
+                        "state": "waiting",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-10",
+                            "title": "Write the release notes for December"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-11",
+                        "title": "Trim the web bundle under its budget",
+                        "detail": "Until PR acme/app#12 merged",
+                        "at": null,
+                        "since": 1796485200000,
+                        "state": "waiting",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-11",
+                            "title": "Trim the web bundle under its budget"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-12",
+                        "title": "Keep drafts when the server restarts",
+                        "detail": "Waits for its subagents",
+                        "at": null,
+                        "since": 1796484780000,
+                        "state": "waiting",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-12",
+                            "title": "Keep drafts when the server restarts"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-13",
+                        "title": "Show who is typing in a shared thread",
+                        "detail": "Waits for: Run the unit tests",
+                        "at": null,
+                        "since": 1796484360000,
+                        "state": "waiting",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-13",
+                            "title": "Show who is typing in a shared thread"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-14",
+                        "title": "Explain the memory growth on the build machine",
+                        "detail": "Waits for a background job",
+                        "at": null,
+                        "since": 1796483940000,
+                        "state": "waiting",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-14",
+                            "title": "Explain the memory growth on the build machine"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-15",
+                        "title": "Port the diff viewer keyboard shortcuts",
+                        "detail": "Until PR acme/app#12 merged",
+                        "at": null,
+                        "since": 1796483520000,
+                        "state": "waiting",
+                        "model": "claude-code/opus",
+                        "account": "Claude work",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-15",
+                            "title": "Port the diff viewer keyboard shortcuts"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-16",
+                        "title": "Make the calendar sync survive a lost connection and a second sign-in",
+                        "detail": "Waits for its subagents",
+                        "at": null,
+                        "since": 1796483100000,
+                        "state": "waiting",
+                        "model": "codex/gpt",
+                        "account": "Codex",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-16",
+                            "title": "Make the calendar sync survive a lost connection and a second sign-in"
+                          }
+                        }
+                      },
+                      {
+                        "id": "more-p-17",
+                        "title": "Speed up the first page load",
+                        "detail": "Waits for: Run the unit tests",
+                        "at": null,
+                        "since": 1796482680000,
+                        "state": "waiting",
+                        "model": "vibe/devstral",
+                        "account": "Vibe",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "more-p-17",
+                            "title": "Speed up the first page load"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "loose",
+                    "title": "Not in a thread",
+                    "folded": true,
+                    "rows": [
+                      {
+                        "id": "run-0",
+                        "title": "Weekly digest",
+                        "detail": "Running",
+                        "at": null,
+                        "since": 1796489940000,
+                        "state": "working",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "runs",
+                            "params": {
+                              "runId": "run-0"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "run-1",
+                        "title": "Backup",
+                        "detail": "Running",
+                        "at": null,
+                        "since": 1796489880000,
+                        "state": "working",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "runs",
+                            "params": {
+                              "runId": "run-1"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "run-2",
+                        "title": "Index the docs",
+                        "detail": "Running",
+                        "at": null,
+                        "since": 1796489820000,
+                        "state": "working",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "runs",
+                            "params": {
+                              "runId": "run-2"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "runs-at-work-error",
+        "label": "The status bar list could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runs.statusLines",
+            "reply": {
+              "ok": true,
+              "output": {
+                "lines": ["Fix the flaky login test"],
+                "count": 1,
+                "working": 1
+              }
+            }
+          },
+          {
+            "operation": "threads.atWork",
+            "reply": {
+              "ok": false,
+              "error": "database is locked"
+            }
+          }
+        ]
       }
     ]
   },
