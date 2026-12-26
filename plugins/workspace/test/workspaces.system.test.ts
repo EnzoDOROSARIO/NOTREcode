@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Effect, Fiber, FileSystem, Path, Schema } from 'effect'
+import { WorkspaceRootMissing, workspaceRoot } from '@notrecode/tools-core/contracts'
+import { Cause, Effect, Exit, Fiber, FileSystem, Path, Schema } from 'effect'
 import {
   workspacesBase,
   workspacesChanges,
@@ -25,7 +25,6 @@ import {
   executable,
   initGitRepo,
   initRepo,
-  installationRoot,
   publishOrigin,
   runsWorkspaceKernel,
   services,
@@ -613,7 +612,14 @@ describe.concurrent('jj thread workspaces', () => {
         assert.deepStrictEqual(status.files, [{ path: 'work.txt', status: 'added', additions: null, deletions: null }])
 
         assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t1'))), { root: workspace.path })
-        assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: installationRoot })
+        // A thread with no workspace and no project is refused, never given the server's own folder.
+        const folderless = yield* Effect.exit(kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))))
+        assert.isTrue(Exit.isFailure(folderless) && Cause.hasDies(folderless.cause))
+        if (Exit.isFailure(folderless)) {
+          const defect = Cause.squash(folderless.cause)
+          assert.instanceOf(defect, WorkspaceRootMissing)
+          assert.strictEqual(defect.message, 'Thread t2 has no folder. Run notre threads set-project t2 <folder>.')
+        }
         assert.strictEqual((yield* kernel.invoke(workspacesGet, { thread: 't1' })).path, workspace.path)
         assert.deepStrictEqual(
           (yield* kernel.invoke(workspacesList, { project: root })).map(entry => entry.thread),
