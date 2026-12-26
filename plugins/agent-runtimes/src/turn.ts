@@ -52,6 +52,7 @@ import {
   sessionSpentKind,
   subagentPartKind,
   subagentThreadPartKind,
+  TurnMessageId,
   vibeProtocolId,
   unreadNoticeKind,
 } from '@notrecode/agent-runtime-contracts/ids'
@@ -1363,10 +1364,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       if (first === undefined) return Effect.succeed(false)
       const nonEmpty: [MessagePart, ...Array<MessagePart>] = [first, ...rest]
       if (key !== undefined)
-        return postOnce({ threadId: input.threadId, parts: nonEmpty, key: `${runId}:${key}`, once, as }).pipe(
+        return postOnce({ threadId: input.threadId, parts: nonEmpty, key: TurnMessageId.make(runId, key), once, as }).pipe(
           withInvocation(as),
           Effect.provideService(Kernel, kernel),
-          Effect.map(posted => posted.correlationId !== `${runId}:${key}`),
+          Effect.map(posted => posted.correlationId !== TurnMessageId.make(runId, key)),
         )
       return Effect.as(kernel.invoke(messagesSend, { thread: input.threadId, parts: nonEmpty }).pipe(withInvocation(as)), false)
     }
@@ -1725,7 +1726,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               : postOnce({
                   threadId,
                   parts: [first, ...rest],
-                  key: `${runId}:${key}/subagent/${String(mirroredPosts)}`,
+                  key: TurnMessageId.make(runId, `${key}/subagent/${String(mirroredPosts)}`),
                   once: position === undefined ? undefined : `${position}/subagent`,
                   as,
                 }).pipe(withInvocation(as), Effect.provideService(Kernel, kernel))

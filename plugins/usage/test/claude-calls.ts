@@ -1,6 +1,6 @@
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as NodePath from '@effect/platform-node/NodePath'
-import { sessionSpentKind } from '@notrecode/agent-runtime-contracts/ids'
+import { sessionSpentKind, TurnMessageId } from '@notrecode/agent-runtime-contracts/ids'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -61,7 +61,7 @@ export const installationWith = Effect.fnUntraced(function* (plugins: ReadonlyAr
 
     return sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
       VALUES (${`m-${seq}`}, ${thread}, ${seq}, ${JSON.stringify([{ _tag: 'Extension', kind: sessionSpentKind, data }])},
-        '{"id":"claude-code","kind":"agent","installation":null}', NULL, NULL, ${`${options.run}:${seq}.0/1`}, ${options.at})`
+        '{"id":"claude-code","kind":"agent","installation":null}', NULL, NULL, ${TurnMessageId.make(options.run, `${seq}.0/1`)}, ${options.at})`
   }
   const call = (options: {
     readonly at: number
