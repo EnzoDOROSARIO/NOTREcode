@@ -76,6 +76,7 @@ import {
 import { type EventTail, makeEventTail } from './event-tail.ts'
 import { runsChangedSince } from './changed-since.ts'
 import { runsCountByKind } from './count-by-kind.ts'
+import { planPool, runsPool } from './pool.ts'
 import { RunHandoverFailed, runsHandedOver, runsHandover, runsTakeOver } from '@notrecode/runtime-contracts/run-handover'
 import { runsRested } from './rested.ts'
 import { runActivity } from './activity.ts'
@@ -3911,6 +3912,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsTakeHeld,
       runsHandover,
       runsCountByKind,
+      runsPool,
       runsChangedSince,
       runsRested,
       runsHandedOver,
@@ -4404,6 +4406,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsAsked).impl({ name: 'journal', run: () => Effect.succeed({}) }),
         contribute(runsHandover).impl({ name: 'journal', run: engine.handover }),
         contribute(runsRested).impl({ name: 'journal', run: () => Effect.succeed({}) }),
+        // The pool's decision is pure: the caller reads the counts, the load and the queue, and starts what it answers.
+        contribute(runsPool).impl({ name: 'pool', run: input => Effect.succeed(planPool(input)) }),
         contribute(runsHandedOver).impl({ name: 'journal', run: engine.handedOver }),
         contribute(runsTakeOver).impl({ name: 'journal', run: engine.takeOver }),
         contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),

@@ -61,9 +61,7 @@ describe('the coordinator lock', () => {
       // The marker is signalled in the fiber that then waits, so the interrupt below lands on a call that is already
       // parked on the permit and not on one that has yet to ask for it.
       const arrived = yield* Deferred.make<void>()
-      const waiting = yield* Effect.forkChild(
-        Effect.andThen(Deferred.succeed(arrived, undefined), lock.hold('coordinator', body(log, 'waiting', { gate }))),
-      )
+      const waiting = yield* Effect.forkChild(Effect.andThen(Deferred.succeed(arrived, undefined), lock.hold('coordinator', body(log, 'waiting', { gate }))))
       yield* Deferred.await(arrived)
       yield* Effect.yieldNow
 

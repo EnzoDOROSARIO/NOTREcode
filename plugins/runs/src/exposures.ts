@@ -393,6 +393,13 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'runs.pool',
+    reason:
+      'decision seam: delegation.fill reads how many ready items to start so the working turns stay in the band; it starts nothing and writes nothing, and the count it answers for is runs.list',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'runs.changedSince',
     reason: 'follow-up seam: usage.threadTiming keeps the times of ended turns and reads only the runs that changed since; runs.list is the exposed read',
   },

@@ -61,9 +61,7 @@ const brokenReads = (broken: { failing: boolean }) =>
       contribute(runsList).around({
         name: 'broken',
         wrap: next => input =>
-          broken.failing
-            ? Effect.fail(new JournalError({ operation: 'runs.list', message: 'the journal is unreadable (test)' }))
-            : next(input),
+          broken.failing ? Effect.fail(new JournalError({ operation: 'runs.list', message: 'the journal is unreadable (test)' })) : next(input),
       }),
     ]),
   })

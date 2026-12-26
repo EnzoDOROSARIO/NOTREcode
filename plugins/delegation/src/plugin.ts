@@ -14,7 +14,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { type RunSummary, runsChildren, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs'
+import { type RunSummary, runsChildren, runsGet, runsKinds, runsList, runsPool, runsWatch } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
 import {
   type Message,
@@ -79,7 +79,6 @@ import {
 import { ChildOutcome, cliTurnChildren, maxTurnChildDepth, oneLine } from './turn-children.ts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { CallSubagents } from './call-subagents.ts'
-import { planFill } from './fill.ts'
 import { KeptPlacements, type KeptPlacementsShape } from './kept-placements.ts'
 import { type Followed, SharedSubagents } from './shared-subagents.ts'
 import { Redos } from './redos.ts'
@@ -2723,6 +2722,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           ),
         )
       })
+      /** Which of the pool's three creators a backlog principal is: a person, an agent of this board, or an imported service. */
+      const creatorOf = (kind: string): 'human' | 'agent' | 'service' => (kind === 'human' ? 'human' : kind === 'service' ? 'service' : 'agent')
       /**
        * Serialized process-wide: two fills never see the same deficit, and active turns are read again after the lock
        * is held. A load reading that failed or answered no load is unknown and starts nothing.
@@ -2753,16 +2754,31 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               Effect.mapError(failure('reading the ready queue')),
             )
             const ready = items.filter(item => item.createdBy.kind !== 'service')
-            const plan = planFill({
-              active,
-              target: input.target,
-              load,
-              loadBelow: input.loadBelow,
-              ready: ready.length,
-              max: input.max,
-            })
+            // The band's arithmetic and its words are `runs.pool`'s, here and on every other surface: a request keeps
+            // `target` turns working, is capped by `max`, and has no ceiling of its own. The pool decides; this starts
+            // what it answers.
+            const plan = yield* kernel
+              .invoke(runsPool, {
+                trigger: 'request',
+                minimum: input.target,
+                maximum: null,
+                occupied: active,
+                working: active,
+                cap: input.max,
+                load,
+                loadBelow: input.loadBelow,
+                items: ready.map(item => ({ id: item.id, createdBy: creatorOf(item.createdBy.kind), ask: null })),
+              })
+              .pipe(Effect.mapError(failure('reading the pool decision')))
+            // The three words a request cannot answer — a minimum it always has, a ceiling it never has, and a queue it
+            // filtered to this board — read as the closed end each means; `blocked` means no item may start.
+            const refused: 'none' | 'atTarget' | 'load' | 'loadUnknown' | 'emptyQueue' =
+              plan.idle === 'atMinimum' || plan.idle === 'off' || plan.idle === 'atMaximum' ? 'atTarget' : plan.idle === 'blocked' ? 'emptyQueue' : plan.idle
+            // Exactly the ids the pool answered, in the queue's order: no caller slices a list any more, so the items a
+            // minimum may start are the items that start.
+            const wanted = new Set(plan.start)
             const outcomes = yield* Effect.forEach(
-              ready.slice(0, plan.start),
+              ready.filter(item => wanted.has(item.id)),
               item =>
                 kernel
                   .invokeEncoded('backlog.start', {
@@ -2794,7 +2810,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               started.push({ itemId: item.id, threadId: read.value.threadId })
             }
 
-            return { active, load, ready: ready.length, started, refused: plan.refused, failed }
+            return { active, load, ready: ready.length, started, refused, failed }
           }),
         )
       yield* Effect.forkScoped(

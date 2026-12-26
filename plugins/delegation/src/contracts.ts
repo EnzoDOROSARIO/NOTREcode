@@ -165,7 +165,7 @@ export const delegationLineage = defineOperation({
  * Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced
  * ones, and never past the host load gate or `max`: reads active turns, host load and the ready queue itself, then
  * claims each item with `backlog.start`. Refuses (starting nothing) at target, on load at or past `loadBelow`, on
- * unknown load or an empty queue. Runs only when the user or an automation asked.
+ * unknown load or an empty queue, with the arithmetic and the words `runs.pool` answers.
  */
 export const delegationFill = defineOperation({
   id: 'delegation.fill',
