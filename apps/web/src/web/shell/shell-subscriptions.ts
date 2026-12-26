@@ -56,7 +56,7 @@ import { ThemeMessage, ThemePart } from './theme-part.ts'
 import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { PaletteChild } from './children.ts'
 import { boundOf, isCommandQuickAction } from './quick-actions.ts'
-import { decodePhoneBar, phoneBadgeSources, resolvePhonePlaces } from './phone-places.ts'
+import { decodePhoneBar, PhonePlaces, resolvePhonePlaces } from './phone-places.ts'
 
 /** The names the server gave these side chats (`ShellRead.unnamedSides`), without one that still has none. */
 const sideChatNames = (unnamed: string) =>
@@ -591,7 +591,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     const phoneBarSetting = Option.getOrUndefined(model.phoneBar)
     const phoneBadgeSourcesHere =
       connected && model.panels.phone && phoneBarSetting !== undefined
-        ? phoneBadgeSources(
+        ? PhonePlaces.badgeSources(
             phoneBarSetting,
             resolvePhonePlaces(phoneBarSetting, { known: kind => options.registry.kind(kind) !== undefined, guest: viewer.guest() }),
           )

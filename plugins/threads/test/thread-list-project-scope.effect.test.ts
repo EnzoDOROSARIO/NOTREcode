@@ -223,6 +223,7 @@ describe('the thread list and the page’s project scope', () => {
             pinned: 0,
             done: 0,
             unread: 0,
+            needsYou: 0,
             working: 4,
             inLine: 0,
             elsewhere: [],

@@ -46,7 +46,7 @@ const inboxKind = 'notification-inbox'
 const defaultPlaces = ['threads', 'inbox', 'new', 'search', 'more'] as const
 
 /** The count key of a badge the bar declares itself: kept apart from every panel kind id. */
-export const phoneBadgeKey = (place: string) => `phone:${place}`
+const phoneBadgeKey = (place: string) => `phone:${place}`
 
 const viewOf = (
   word: string,
@@ -105,7 +105,7 @@ export const resolvePhonePlaces = (
 }
 
 /** The bar's own declared badges, keyed `phone:<place>`, for the resolved places that show one. */
-export const phoneBadgeSources = (
+const phoneBadgeSources = (
   bar: PhoneBar | undefined,
   places: ReadonlyArray<PhonePlaceView>,
 ): ReadonlyArray<{ readonly kind: string; readonly badge: PanelBadge }> => {
@@ -117,4 +117,8 @@ export const phoneBadgeSources = (
       ? [{ kind: place.badge, badge: configured }]
       : []
   })
+}
+
+export class PhonePlaces {
+  static readonly badgeSources = phoneBadgeSources
 }

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Option } from 'effect'
-import { decodePhoneBar, phoneBadgeSources, resolvePhonePlaces, type PhoneBar } from '../src/web/shell/phone-places.ts'
+import { decodePhoneBar, PhonePlaces, resolvePhonePlaces, type PhoneBar } from '../src/web/shell/phone-places.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
 import { bootShell, shellRegistry, untilDrawn } from './fixtures/shell-root.ts'
@@ -108,10 +108,10 @@ describe('the phone bar’s resolved places', () => {
 
     assert.strictEqual(places.find(place => place.place === 'threads')?.badge, 'phone:threads')
     assert.strictEqual(places.find(place => place.place === 'inbox')?.badge, 'threads')
-    assert.deepStrictEqual(phoneBadgeSources(configured, places), [{ kind: 'phone:threads', badge: declared }])
-    assert.deepStrictEqual(phoneBadgeSources(undefined, resolvePhonePlaces(undefined, { known: everyone, guest: false })), [])
+    assert.deepStrictEqual(PhonePlaces.badgeSources(configured, places), [{ kind: 'phone:threads', badge: declared }])
+    assert.deepStrictEqual(PhonePlaces.badgeSources(undefined, resolvePhonePlaces(undefined, { known: everyone, guest: false })), [])
     const kindsOnly = bar(['threads'], { badges: { threads: 'notification-inbox' } })
-    assert.deepStrictEqual(phoneBadgeSources(kindsOnly, resolvePhonePlaces(kindsOnly, { known: everyone, guest: false })), [])
+    assert.deepStrictEqual(PhonePlaces.badgeSources(kindsOnly, resolvePhonePlaces(kindsOnly, { known: everyone, guest: false })), [])
   })
 
   it('decodes the zen bar and refuses a malformed value as unset', () => {

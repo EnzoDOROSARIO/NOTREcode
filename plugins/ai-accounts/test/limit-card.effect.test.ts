@@ -196,6 +196,16 @@ describe('the usage-limit card', () => {
     )
   })
 
+  it.effect('marks the drawn card for the dock and leaves the mark off while hidden', () =>
+    Effect.gen(function* () {
+      const hidden = yield* scene(null)
+      hidden.expect(Locator.attr('data-limit-card')).toBeAbsent()
+      hidden.expect(Locator.attr('hidden')).toExist()
+      const shown = yield* scene(card())
+      shown.expect(Locator.attr('data-limit-card', 'run-1')).toExist()
+    }),
+  )
+
   it.effect('draws nothing while the setting is off, before reading the queue, the newest run or the accounts', () =>
     Effect.gen(function* () {
       const mock = cardClient({ on: false, held: { runId: 'run-1' }, runs: [parkedQuota({ until: 1 })] })
@@ -206,7 +216,8 @@ describe('the usage-limit card', () => {
         ['config.get'],
       )
       const s = yield* scene(null)
-      s.expect(Locator.attr('data-limit-card', 'off')).toHaveAttribute('hidden')
+      s.expect(Locator.attr('data-limit-card')).toBeAbsent()
+      s.expect(Locator.attr('hidden')).toExist()
     }),
   )
 
@@ -297,9 +308,11 @@ describe('the usage-limit card', () => {
       assert.strictEqual(shown.runId, 'run-7')
       const closing = yield* scene(shown)
       closing.click(Locator.attr('data-limit-action', 'wait'))
-      closing.expect(Locator.attr('data-limit-card', 'off')).toHaveAttribute('hidden')
+      closing.expect(Locator.attr('data-limit-card')).toBeAbsent()
+      closing.expect(Locator.attr('hidden')).toExist()
       closing.subscription(Subscription.keyOf('limit-card', ['t1', 0]), LimitCardMessage.Loaded({ card: shown }))
-      closing.expect(Locator.attr('data-limit-card', 'off')).toHaveAttribute('hidden')
+      closing.expect(Locator.attr('data-limit-card')).toBeAbsent()
+      closing.expect(Locator.attr('hidden')).toExist()
       closing.subscription(Subscription.keyOf('limit-card', ['t1', 0]), LimitCardMessage.Loaded({ card: card({ runId: 'run-8' }) }))
       closing.expect(Locator.attr('data-limit-card', 'run-8')).toExist()
 
@@ -424,9 +437,11 @@ describe('the usage-limit card', () => {
 
       const closing = yield* scene(shown)
       closing.click(Locator.attr('data-limit-action', 'wait'))
-      closing.expect(Locator.attr('data-limit-card', 'off')).toHaveAttribute('hidden')
+      closing.expect(Locator.attr('data-limit-card')).toBeAbsent()
+      closing.expect(Locator.attr('hidden')).toExist()
       closing.subscription(Subscription.keyOf('limit-card', ['t1', 0]), LimitCardMessage.Loaded({ card: shown }))
-      closing.expect(Locator.attr('data-limit-card', 'off')).toHaveAttribute('hidden')
+      closing.expect(Locator.attr('data-limit-card')).toBeAbsent()
+      closing.expect(Locator.attr('hidden')).toExist()
       closing.subscription(Subscription.keyOf('limit-card', ['t1', 0]), LimitCardMessage.Loaded({ card: card({ runId: 'run-2' }) }))
       closing.expect(Locator.attr('data-limit-card', 'run-2')).toExist()
     }),
@@ -493,7 +508,8 @@ describe('the usage-limit card', () => {
       const s = yield* scene(card())
       s.click(Locator.attr('data-limit-action', 'continue'))
       s.resolve(ContinueWith, LimitCardMessage.Continued())
-      s.expect(Locator.attr('data-limit-card', 'off')).toHaveAttribute('hidden')
+      s.expect(Locator.attr('data-limit-card')).toBeAbsent()
+      s.expect(Locator.attr('hidden')).toExist()
       assert.deepStrictEqual([...s.subscriptions], [Subscription.keyOf('limit-card', ['t1', 1])])
 
       const picking = yield* scene(card({ resume: null, waitLabel: 'Wait' }))

@@ -319,7 +319,7 @@ export const LimitCardNoDeps = Def.make({
     model.threadId === '' ? [] : [Subscription.make('limit-card', [model.threadId, model.asked] as const, ([threadId]) => liveLimitCard(threadId))],
   view: (h, model) => {
     const card = model.card
-    if (card === null || model.dismissed === card.runId) return h.div.attr('data-limit-card', 'off').attr('hidden', '')
+    if (card === null || model.dismissed === card.runId) return h.div.attr('hidden', '')
     const button = (input: {
       readonly action: 'continue' | 'wait' | 'pick'
       readonly label: string
