@@ -133,7 +133,7 @@ the product's behavior.
 - [x] Try the put-off rule on five tasks, with and without the text (orchestrator, 24 Dec: "Try it on five real tasks with and without the text"). Done 2026-12-24 on modelled tasks with stand-in Work tools. Work the agent found and left was saved 8 of 8 with the text, 0 of 8 without; what the person put off, 2 of 2 on both sides; no duplicates. Output grew about 45% (15.0k against 10.3k tokens). Five tasks show only a large difference ^qv7tm3xe
 - [ ] On 2027-01-01 (one week after 2026-12-24; later if the put-off text lands later), count read-only from real threads: work items saved by agents, how many were duplicates or closed as unneeded, and the output tokens of those calls (orchestrator, 24 Dec: "One week after it is live, count read-only from real threads"); waits for a week of real use; the wake of that day starts it ^wq5t8n3c
 - [ ] Put-off work that is never saved (owner, 24 Dec: "if not followed then ensure this is fixed"): count again once the text with the reason is live, reading a sample by hand, and find a signal for a reminder that is reliable on those turns; the words alone are not (WH40); waits for the put-off text to land and be used; its landing starts it ^pf7rmnd3
-- [ ] Visual reviews as the default (owner, 24 Dec: "i dont want to miss stuff to review and we have to be careful so we dont delete screenshots before i have reviewed them"), in the three slices of "Visual reviews" below; slices 1 and 2 (page and list) are built; slice 3 (the rule) is left ^rv4pgs8e
+- [x] Visual reviews as the default (owner, 24 Dec: "i dont want to miss stuff to review and we have to be careful so we dont delete screenshots before i have reviewed them"), in the three slices of "Visual reviews" below; all three are built: the protection, the page with its list (`ac53e33e2165`) and the rule (`AGENTS.md`, baseline rule 16) ^rv4pgs8e
 
 ## Visual reviews
 
@@ -158,7 +158,9 @@ after pictures, what changed, what to decide. No new system: questions hold the 
    - Our own font on the page: the page may load nothing from outside, and a font inside every page makes each stored
      review bigger for no gain in comparing pictures.
 3. **The rule in `AGENTS.md`.** A visible change ends with a visual review. A plain fix that brings back what the owner
-   asked for only keeps its pictures. Several small changes of one day go into one review.
+   asked for only keeps its pictures. Several small changes of one day go into one review. Agents keep making the
+   before/after HTML pages too, until the owner says the review replaces them.
+   Built: baseline rule 16.
 
 One rule says "not reviewed yet": `Pictures` of the disk/44 change, where every picture counts as not reviewed. Agreed with
 that thread: a visual review answered "Good" or "Change this" becomes the record it lacks (item `pctrs3wn`, built
