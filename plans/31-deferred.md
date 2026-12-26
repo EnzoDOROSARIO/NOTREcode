@@ -1326,3 +1326,15 @@ Source: [research/chat-file-delivery-2026-12-24.md](../research/chat-file-delive
 | Local plugins outside the project: `plugins.revert` leaves the helper file as it is   | DEFERRED  | Other programs may use that file, so the plugin runs the kept copy instead; the outcome says so                                                                                                                    | 2026-12-26 |
 | Local plugins: helpers inside an npm package are not followed                         | DEFERRED  | Only relative imports count as the plugin's own; a changed package needs a restart                                                                                                                                 | 2026-12-26 |
 | Local plugins: does a release ship a loader (Vite) for `plugins.imports: 'closure'`?  | DEFERRED  | No bundle carries Vite, so an installed notre outside a checkout loads plugins as `file` does; decide it, and with it the default, at the first public release ([plans/09](09-decisions.md), External plugins X3b) | 2026-12-26 |
+
+## A text wrapped at a fixed width (2026-12-26)
+
+Source: ask `2a8s9cq7`. A text somebody wrapped at a fixed width reads back as the paragraphs it was written as, and —
+because it is then known to be hand-written plain text — its headings in capitals and an indented block it holds are drawn
+as such (`joinHardWrapped` in [the shared parser](../packages/runtime-contracts/src/markdown.ts)). Two readings it does
+not make:
+
+| Item                                                                 | Status   | Why                                                                                                                                                                                | Date       |
+| -------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| A single indented line of a hand-written report keeps its line       | DEFERRED | Two indented lines or more are fenced and drawn as code; one is left where it stands, and it reads as the short line it is                                                         | 2026-12-26 |
+| A heading whose first word is under three letters stays a plain line | DEFERRED | `IS THE backlog.start LINE … IMPLICATED?` is such a line in the report this fixes; a two-letter first word is also how `OK`, `NO` and `ID` are written, so the rule asks for three | 2026-12-26 |

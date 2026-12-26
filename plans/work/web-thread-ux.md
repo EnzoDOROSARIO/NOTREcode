@@ -893,3 +893,9 @@ From ask 30mcfkkc. Reasons: [plans/31-deferred.md](../31-deferred.md#files-hande
 ## Left by the column edge repair (2026-12-26, message 46a988f2)
 
 - [x] `apps/web/test/chrome-steady.system.test.ts` waited 45 s for a rail item's "Threads" tooltip that never showed (fleet run `bc992406f445c692`). The page was right and the test out of date: a rail label that fits has had no tooltip since 5 December (`data-tip-when`, cb0d0ff98404). The test now cuts the label before it hovers; green in fleet run `398561ae632d1a17`. ^c7hr9mst
+
+## Left by reading a wrapped report as paragraphs (2026-12-26, ask `2a8s9cq7`)
+
+- [x] “the rendering here is horrible we need a proper one … i think this might be cause its vibe?” (26 Dec, ask 2a8s9cq7): a report wrapped by hand reads as the paragraphs, headings and indented block it was written as. Proof: `markdown.test.ts` 24 tests in `32c49dd3875902f7`, old parser red `071bdf4b7df730c2`; `hard-wrapped-answer.system.test.ts` in `4c198a497da68613`, red `b833bc24ce79bac2`; pictures in `plugins/threads/artifacts{,/before}/hard-wrapped-answer/`. ^2a8s9cq7
+- [x] A line in capitals alone is not drawn as a heading: it is, in a text proven to be wrapped by hand, and an ordinary message keeps its plain lines. Proof: `markdown.test.ts` and the page test above. ^hwdrft8x
+- [ ] A hand-written report's single indented line keeps its line, and a heading whose first word is under three letters stays plain: two indented lines are fenced, one is left where it stands, and `IS THE … IMPLICATED?` is such a heading in this report. Waits for a report that needs them ([plans/31](../../31-deferred.md#a-text-wrapped-at-a-fixed-width-2026-12-26)). ^cmand7vk
