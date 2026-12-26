@@ -3,7 +3,8 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Deferred, Effect, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Schema, Stream, Tracer } from 'effect'
+import { TestClock } from 'effect/testing'
 import type { ContextCard } from '../src/context-cards.ts'
 import { type ThreadBand, type ThreadBandView, ThreadBands, uiThreadBands } from '../src/thread-bands.ts'
 import { contributeUi } from '../src/ui.ts'
@@ -170,6 +171,39 @@ describe('ThreadBands.read', () => {
           ['needs', 'Checks: 2 red'],
         ],
       )
+    }),
+  )
+
+  // A read another caller already started leaves no span of its own, so a slow line did not say which band it waited for.
+  it.effect('gives every band and the cards a span that lasts as long as the line waits for it, also a band left out', () =>
+    Effect.gen(function* () {
+      const spans: Array<Tracer.NativeSpan> = []
+      const tracer = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          spans.push(span)
+          return span
+        },
+      })
+      const late = { ...queue, id: 'late', query: { operation: 'demo.late' } }
+      const answer = (operation: string): Effect.Effect<Schema.Json> => {
+        if (operation === 'ui.contributions') return Effect.succeed([queue, late])
+
+        return operation === 'demo.late' ? Effect.never : Effect.succeed({ messages: [{ state: 'waiting' }] })
+      }
+      const line = yield* Effect.forkChild(ThreadBands.read(answer, 't9').pipe(Effect.withTracer(tracer)), { startImmediately: true })
+      yield* TestClock.adjust('5 seconds')
+      assert.deepStrictEqual((yield* Fiber.join(line)).map(each => each.id), ['demo.queue'])
+      const waits = spans.map(({ name, attributes, status }) => [
+        name,
+        attributes.get('band') ?? attributes.get('cards'),
+        status._tag === 'Ended' ? Number((status.endTime - status.startTime) / 1_000_000n) : null,
+      ])
+      assert.sameDeepMembers(waits, [
+        ['thread band read', 'demo.queue', 0],
+        ['thread band read', 'demo.late', 5000],
+        ['thread band cards read', 0, 0],
+      ])
     }),
   )
 })

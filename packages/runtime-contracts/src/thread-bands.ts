@@ -121,13 +121,15 @@ const read = <E>(
               Effect.map(value => view(band, value)),
               Effect.timeout(bandTimeout),
               Effect.catchCause(() => Effect.succeed(null)),
+              // The wait, not the query: a read another caller already started has no span in this trace.
+              Effect.withSpan('thread band read', { attributes: { band: `${band.plugin}.${band.id}` } }),
             ),
           { concurrency: 'unbounded' },
         ),
         ContextCards.read((operation, payload) => (operation === 'ui.contributions' ? Effect.succeed(asking) : invoke(operation, payload)), {
           threadId,
           since: null,
-        }),
+        }).pipe(Effect.withSpan('thread band cards read', { attributes: { cards: asking.length } })),
       ],
       { concurrency: 'unbounded' },
     )
