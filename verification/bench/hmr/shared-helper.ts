@@ -8,7 +8,7 @@
  * Runs on a scratch directory under the repository's ignored `.tmp`, removed at the end. Prints one JSON line per case.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Clock, Console, Effect, FileSystem, Layer, Path, PubSub } from 'effect'
+import { Clock, Console, Effect, FileSystem, Layer, Path, PubSub, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makeKernel } from '../../../packages/kernel/src/kernel.ts'
 import { definePlugin } from '../../../packages/kernel/src/plugin.ts'
@@ -96,7 +96,7 @@ export default definePlugin({ id: 'p${index}', version: '1.0.' + value, setup: E
   }).pipe(Effect.scoped)
 
 const program = Effect.gen(function* () {
-  const saves = Number(globalThis.process?.argv[2] ?? '15')
+  const saves = Number((yield* (yield* Stdio.Stdio).args)[0] ?? '15')
   yield* measure({ plugins: 1, shared: false, saves })
   yield* measure({ plugins: 10, shared: false, saves })
   yield* measure({ plugins: 1, shared: true, saves })
