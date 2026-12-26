@@ -148,7 +148,6 @@ describe('the command a trigger runs', () => {
           ['triggers.disable', { id: trigger.id }],
           ['triggers.update', { id: trigger.id, once: true }],
           ['triggers.fire', { id: trigger.id, dryRun: true, summary: `${command} changed` }],
-          ['triggers.enable', { id: trigger.id }],
           ['triggers.remove', { id: trigger.id, confirm: true }],
         ] as const) {
           const answer = yield* said(bob, operation, input)
@@ -206,6 +205,139 @@ describe('the command a trigger runs', () => {
         const { id: wide } = yield* read(root, 'triggers.create', none).pipe(Effect.flatMap(decodeId))
         assert.strictEqual(yield* said(alice, 'triggers.update', { id: wide, action: moved }), 'OperationDenied')
         assert.include(yield* said(job, 'triggers.update', { id: wide, source: harmless }), '"timer"')
+      }),
+    ),
+  )
+
+  it.live('is set up by who may approve in every thread the trigger names, and by an admin when it names none', () =>
+    boot(
+      Effect.gen(function* () {
+        const { kernel, read, said, shared } = yield* scene
+        yield* kernel.invoke(threadsShare, { thread: shared.id, with: 'bob', rights: ['read', 'steer'] }).pipe(withInvocation(alice))
+        const wake = { _tag: 'Wake', threadId: shared.id, message: 'Look again' }
+        const listing = { _tag: 'Invoke', operation: 'threads.list', input: {} }
+        const daily = { type: 'timer', config: { every: '24h' } }
+        const poll = { type: 'poll', config: { command, every: '2h' } }
+        const made = (source: Schema.Json, action: Schema.Json) => ['triggers.create', { name: 'New', enabled: false, source, action }] as const
+        const { id: plain } = yield* read(root, 'triggers.create', { name: 'Plain', enabled: false, source: daily, action: wake }).pipe(
+          Effect.flatMap(decodeId),
+        )
+        const count = Effect.map(read(root, 'triggers.list', {}), rows => (Array.isArray(rows) ? rows.length : -1))
+        const stored = read(root, 'triggers.get', { id: plain }).pipe(Effect.flatMap(decodeChanged))
+        const before = [yield* count, yield* stored]
+        const holding: ReadonlyArray<readonly [string, Schema.Json]> = [
+          ['wake.me', { threadId: shared.id, on: 'poll', target: command, every: '2h' }],
+          ['wake.me', { threadId: shared.id, on: 'script', target: command }],
+          made(poll, wake),
+          made({ type: 'script', config: { command } }, wake),
+          made({ type: 'vcs', config: { ref: 'main', executable: '/tmp/hall' } }, wake),
+          made({ type: 'github.pr', config: { repo: 'a/b', number: 1, gh: '/tmp/hall' } }, wake),
+          made(daily, { _tag: 'Steps', steps: [wake, { _tag: 'Invoke', operation: 'shell.run', input: { command } }] }),
+          made(daily, { _tag: 'Steps', steps: [wake, { _tag: 'Invoke', operation: 'tools.call', input: { operation: 'codemode.run', input: {} } }] }),
+          ['triggers.update', { id: plain, source: poll }],
+        ]
+        // An agent's action that nobody can approve when it fires is refused for that as well, in either guard's words.
+        const watching = holding.filter(([, input]) => !JSON.stringify(input).includes('"Invoke"'))
+        for (const [who, calls] of [
+          [bob, holding],
+          [agentOf(bob), watching],
+        ] as const)
+          for (const [operation, input] of calls) {
+            const asked = `${operation} ${JSON.stringify(input)}`
+            assert.include(JSON.stringify(yield* Effect.flip(read(who, operation, input))), 'may approve in every thread it names sets it up', asked)
+          }
+        for (const who of [agentOf(bob), guest, carol])
+          for (const [operation, input] of holding)
+            assert.strictEqual(yield* said(who, operation, input), 'OperationDenied', `${operation} ${JSON.stringify(input)}`)
+        assert.deepStrictEqual([yield* count, yield* stored], before, 'nothing was made or changed')
+        // What runs no command stays with who may steer.
+        assert.include(yield* said(bob, 'wake.me', { threadId: shared.id, on: 'timer', every: '2h', message: 'again' }), shared.id)
+        assert.include(yield* said(bob, ...made(daily, wake)), shared.id)
+        // Whoever may approve there sets it up, and so does an owner.
+        for (const who of [alice, dave, root]) assert.include(yield* said(who, ...made(poll, wake)), 'hall')
+        // Their agent may be asked first, as for running the command; the right does not refuse it.
+        assert.notStrictEqual(yield* said(agentOf(dave), ...made(poll, wake)), 'OperationDenied')
+        assert.include(yield* said(dave, 'triggers.update', { id: plain, source: poll }), 'hall')
+        // One that names no thread is an admin's, and this right does not hold a job for nobody.
+        assert.strictEqual(yield* said(dave, ...made(poll, listing)), 'OperationDenied')
+        assert.include(yield* said(root, ...made(poll, listing)), 'hall')
+        assert.notStrictEqual(yield* said(job, ...made(poll, listing)), 'OperationDenied')
+      }),
+    ),
+  )
+
+  it.live('is run by firing or switching on the trigger only for who may approve in every thread it names', () =>
+    boot(
+      Effect.gen(function* () {
+        const { kernel, read, said, shared } = yield* scene
+        yield* kernel.invoke(threadsShare, { thread: shared.id, with: 'bob', rights: ['read', 'steer'] }).pipe(withInvocation(alice))
+        const wake = { _tag: 'Wake', threadId: shared.id, message: 'Look again' }
+        const daily = { type: 'timer', config: { every: '24h' } }
+        const poll = { type: 'poll', config: { command, every: '2h' } }
+        const make = (source: Schema.Json, action: Schema.Json) =>
+          read(root, 'triggers.create', { name: 'Stored', enabled: false, source, action }).pipe(
+            Effect.flatMap(decodeId),
+            Effect.map(({ id }) => id),
+          )
+        const steps = (operation: string, input: Schema.Json) => ({ _tag: 'Steps', steps: [wake, { _tag: 'Invoke', operation, input }] })
+        const templated = yield* make(daily, steps('shell.run', { command: 'echo {{event.data.due}}' }))
+        const acting = [
+          templated,
+          yield* make(daily, steps('codemode.run', { code: 'return 1' })),
+          yield* make(daily, steps('tools.call', { operation: '{{event.data.due}}', input: {} })),
+          yield* make(daily, steps('tools.call', '{{event.data}}')),
+          // It opens a shell, types into one or starts a program, under whatever field its text is in.
+          yield* make(daily, steps('terminal.run', { thread: shared.id, text: command })),
+          yield* make(daily, steps('terminal.input', { name: `terminal:${shared.id}:one`, data: `${command}\r` })),
+          yield* make(daily, steps('terminal.open', { thread: shared.id, size: { cols: 80, rows: 24 } })),
+          yield* make(daily, steps('processes.input', { name: 'dev', data: `${command}\r` })),
+          yield* make(daily, steps('processes.restart', { name: 'dev' })),
+          yield* make(daily, steps('envelopes.invoke', { operationId: 'terminal.run', input: { thread: shared.id, text: command } })),
+          yield* make(daily, steps('tools.call', { operation: 'terminal.run', input: { thread: shared.id, text: command } })),
+          // It has another trigger do it, or starts a run of a kind that does.
+          yield* make(daily, steps('triggers.fire', { id: templated, data: '{{event.data}}' })),
+          yield* make(daily, steps('triggers.enable', { id: templated })),
+          yield* make(daily, steps('runs.start', { kind: '{{event.data.due}}', input: '{{event.data}}' })),
+          yield* make(daily, { _tag: 'Steps', steps: [wake, { _tag: 'StartRun', kind: 'federation.spread', input: '{{event.data}}' }] }),
+        ]
+        const watching = yield* make(poll, wake)
+        const plain = yield* make(daily, wake)
+        const stored = (id: string) => read(root, 'triggers.get', { id }).pipe(Effect.flatMap(decodeChanged))
+        const fires = (id: string) => Effect.map(read(root, 'triggers.history', { id }).pipe(Effect.flatMap(decodeFires)), rows => rows.length)
+        const data = { due: 'swept', operation: 'shell.run', input: { command } }
+        for (const who of [bob, agentOf(bob)]) {
+          for (const id of acting) {
+            for (const [operation, input] of [
+              ['triggers.fire', { id, data }],
+              ['triggers.enable', { id }],
+              ['triggers.update', { id, where: [{ path: 'data.due', op: 'contains', value: 'a' }] }],
+              ['triggers.update', { id, dedupKey: '{{event.data.due}}' }],
+              ['triggers.update', { id, action: wake }],
+            ] as const)
+              assert.include(JSON.stringify(yield* Effect.flip(read(who, operation, input))), 'may approve in every thread it names', `${operation} ${id}`)
+            assert.strictEqual((yield* stored(id)).enabled, false)
+            assert.strictEqual(yield* fires(id), 0, 'nothing fired')
+          }
+          assert.strictEqual(yield* said(who, 'triggers.enable', { id: watching }), 'OperationDenied')
+        }
+        // A dry run fills nothing in, and a fire does not run what the source runs.
+        for (const who of [bob, agentOf(bob)]) {
+          const dry = yield* said(who, 'triggers.fire', { id: templated, data, summary: 'swept', dryRun: true })
+          assert.include(dry, '"dryRun"')
+          assert.notInclude(dry, 'swept')
+        }
+        assert.include(yield* said(bob, 'triggers.fire', { id: watching, data }), watching)
+        assert.include(yield* said(bob, 'triggers.enable', { id: plain }), '"enabled":true')
+        // Whoever may approve there switches it on, and whoever may steer still switches it off.
+        for (const id of [...acting, watching]) {
+          assert.include(yield* said(dave, 'triggers.enable', { id }), '"enabled":true')
+          assert.include(yield* said(bob, 'triggers.disable', { id }), '"enabled":false')
+        }
+        for (const who of [dave, alice, root]) assert.notStrictEqual(yield* said(who, 'triggers.fire', { id: watching, data }), 'OperationDenied')
+        // One that names no thread is an admin's, and a job for nobody goes on.
+        const none = yield* make(daily, { _tag: 'Invoke', operation: 'shell.run', input: { command } })
+        for (const operation of ['triggers.enable', 'triggers.fire']) assert.strictEqual(yield* said(dave, operation, { id: none }), 'OperationDenied')
+        for (const who of [root, job]) assert.include(yield* said(who, 'triggers.enable', { id: none }), '"enabled":true')
       }),
     ),
   )

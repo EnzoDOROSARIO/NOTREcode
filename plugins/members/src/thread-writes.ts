@@ -19,6 +19,7 @@ const TriggerChange = Schema.Struct({
   where: Schema.optionalKey(Schema.Json),
   dedupKey: Schema.optionalKey(Schema.Json),
 })
+const Fired = Schema.Struct({ id: Schema.String, dryRun: Schema.optionalKey(Schema.Boolean) })
 const NewTrigger = Schema.Struct({ id: Schema.optionalKey(Schema.String), source: Schema.Json, action: Schema.Json })
 const Wake = Schema.Struct({ threadId: Schema.optionalKey(Schema.String), on: Schema.String, target: Schema.optionalKey(Schema.String) })
 const MaybeThread = Schema.Struct({ threadId: Schema.optionalKey(Schema.String) })
@@ -41,6 +42,20 @@ const approversCommand = Verdict.deny(
 )
 const adminsCommand = Verdict.deny(
   'this trigger runs a command and names no thread, so only an owner or admin of the organization changes what it watches or does. Ask one of them.',
+)
+
+const approversSetUp = Verdict.deny(
+  'this trigger would run a command, so only somebody who may approve in every thread it names sets it up. Ask one of them, or wake the thread on a timer or a message, which runs none.',
+)
+const adminsSetUp = Verdict.deny(
+  'this trigger would run a command and names no thread, so only an owner or admin of the organization sets it up. Ask one of them, or name a thread you may approve in.',
+)
+
+const approversRun = Verdict.deny(
+  'this trigger runs a command, so only somebody who may approve in every thread it names fires it or turns it on. Ask one of them; you can still turn it off.',
+)
+const adminsRun = Verdict.deny(
+  'this trigger runs a command and names no thread, so only an owner or admin of the organization fires it or turns it on. Ask one of them.',
 )
 
 /** What an action names stands where it acts; one that acts in what its source saw acts in every thread the source watches. */
@@ -101,21 +116,34 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
    * while the row says nothing of the command to who may not approve. So whoever changes one of them approves in every
    * thread the trigger names, or is an admin when it names none.
    */
-  const movesCommand = (who: Who, operation: string, { source, action }: TriggerRow) =>
+  const approves = (
+    who: Who,
+    operation: string,
+    { source, action }: Pick<TriggerRow, 'source' | 'action'>,
+    refused: { readonly approvers: Verdict; readonly admins: Verdict },
+  ) =>
     Effect.gen(function* () {
       const names = [...TriggerNames.namedIn(source), ...TriggerNames.namedIn(action)]
-      if (names.length === 0) return administers(who) ? Verdict.allow : adminsCommand
+      if (names.length === 0) return administers(who) ? Verdict.allow : refused.admins
       const fixed = names.filter(name => name.kind === 'thread' || !TriggerNames.isTemplate(name))
-      if (fixed.length === 0) return approversCommand
+      if (fixed.length === 0) return refused.approvers
       const verdicts = yield* Effect.forEach(fixed, name =>
         Effect.map(threadOf(name), thread => {
           if (thread === null) return Effect.succeed(Verdict.allow)
-          return thread === undefined ? Effect.succeed(approversCommand) : judge(who, thread, { operation, right: 'approve' })
+          return thread === undefined ? Effect.succeed(refused.approvers) : judge(who, thread, { operation, right: 'approve' })
         }),
       )
       const verdict = yield* worst(verdicts)
 
-      return verdict._tag === 'Allow' ? verdict : approversCommand
+      return verdict._tag === 'Allow' ? verdict : refused.approvers
+    })
+  /** Who sets a trigger up runs the command it holds, so that asks for more than waking the thread does. */
+  const setsUp = (who: Who, operation: string, trigger: Pick<TriggerRow, 'source' | 'action'>) =>
+    Effect.gen(function* () {
+      const steered = yield* arms(who, operation, armedBy(trigger))
+      if (steered._tag !== 'Allow' || !WatchedCommands.runsIn(trigger)) return steered
+
+      return yield* approves(who, operation, trigger, { approvers: approversSetUp, admins: adminsSetUp })
     })
   const changesStored = (operation: string, { id, source, action, where, dedupKey }: typeof TriggerChange.Type, who: Who) =>
     Effect.gen(function* () {
@@ -123,10 +151,24 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
       if (Option.isNone(found)) return Verdict.allow
       const stored = yield* arms(who, operation, armedBy(found.value), hiddenTrigger(id))
       if (stored._tag !== 'Allow' || [source, action, where, dedupKey].every(part => part === undefined)) return stored
-      const moved = WatchedCommands.inTrigger(found.value) ? yield* movesCommand(who, operation, found.value) : Verdict.allow
+      const moved =
+        WatchedCommands.inTrigger(found.value) || WatchedCommands.runsIn(found.value)
+          ? yield* approves(who, operation, found.value, { approvers: approversCommand, admins: adminsCommand })
+          : Verdict.allow
       if (moved._tag !== 'Allow') return moved
 
-      return yield* arms(who, operation, armedBy({ source: source ?? found.value.source, action: action ?? found.value.action }))
+      const changed = { source: source ?? found.value.source, action: action ?? found.value.action }
+      return yield* source === undefined && action === undefined ? arms(who, operation, armedBy(changed)) : setsUp(who, operation, changed)
+    })
+  /** Whoever has a stored trigger run its command takes the right setting it up takes; `runs` says whether this call does. */
+  const runsStored = (operation: string, id: string, who: Who, runs: (trigger: TriggerRow) => boolean) =>
+    Effect.gen(function* () {
+      const found = yield* storedTrigger(id)
+      if (Option.isNone(found)) return Verdict.allow
+      const steered = yield* arms(who, operation, armedBy(found.value), hiddenTrigger(id))
+      if (steered._tag !== 'Allow' || !runs(found.value)) return steered
+
+      return yield* approves(who, operation, found.value, { approvers: approversRun, admins: adminsRun })
     })
   const changesTrigger = (operation: string) => guarded(operation, TriggerChange, (change, who) => changesStored(operation, change, who))
 
@@ -163,19 +205,28 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
   return [
     // Made under the id of one that exists, it takes that one's place.
     guarded('triggers.create', NewTrigger, ({ id, source, action }, who) =>
-      worst([
-        ...(id === undefined ? [] : [changesStored('triggers.create', { id, source, action }, who)]),
-        arms(who, 'triggers.create', armedBy({ source, action })),
-      ]),
+      worst([...(id === undefined ? [] : [changesStored('triggers.create', { id, source, action }, who)]), setsUp(who, 'triggers.create', { source, action })]),
     ),
-    ...['triggers.update', 'triggers.enable', 'triggers.disable', 'triggers.remove', 'triggers.fire'].map(changesTrigger),
+    ...['triggers.update', 'triggers.disable', 'triggers.remove'].map(changesTrigger),
+    guarded('triggers.enable', Named, ({ id }, who) => runsStored('triggers.enable', id, who, WatchedCommands.runsIn)),
+    // A fire fills the action in with what the caller gives it; a dry run fills nothing in.
+    guarded('triggers.fire', Fired, ({ id, dryRun }, who) =>
+      runsStored('triggers.fire', id, who, trigger => dryRun !== true && WatchedCommands.runsInAction(trigger)),
+    ),
     guarded('wake.me', Wake, ({ threadId, on, target }, who) => {
       const woken = threadId ?? who.invocation.scope.thread
       if (woken === undefined) return Effect.succeed(Verdict.allow)
       const targets = target === undefined ? [] : target.split(',').flatMap(id => (id.trim() === '' ? [] : [id.trim()]))
       const watches = on === 'thread' || on === 'run' ? targets.map((id): Name => ({ kind: on, id })) : []
 
-      return arms(who, 'wake.me', { acts: [{ kind: 'thread', id: woken }], watches })
+      const steered = arms(who, 'wake.me', { acts: [{ kind: 'thread', id: woken }], watches })
+      if (on !== 'poll' && on !== 'script') return steered
+
+      return Effect.flatMap(steered, verdict =>
+        verdict._tag === 'Allow'
+          ? approves(who, 'wake.me', { source: {}, action: { threadId: woken } }, { approvers: approversSetUp, admins: adminsSetUp })
+          : Effect.succeed(verdict),
+      )
     }),
     guarded('todos.write', MaybeThread, ({ threadId }, who) => calling('todos.write', threadId, who)),
     ...['workstream.link', 'workstream.unlink'].map(changesLinks),

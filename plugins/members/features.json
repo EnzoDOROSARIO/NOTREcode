@@ -297,6 +297,16 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/watched-commands.test.ts",
+          "test": "is set up by who may approve in every thread the trigger names, and by an admin when it names none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/watched-commands.test.ts",
+          "test": "is run by firing or switching on the trigger only for who may approve in every thread it names"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/thread-lists.test.ts",
           "test": "goals, plans, drafts, boards, files and mails"
         },
