@@ -5,6 +5,8 @@
  * path). A click runs the page command its plugin declares (a thread opens beside, a backlog item opens the board) the
  * way a palette row does; a kind with none pins the card, so a phone, which has no hover, reads it with a tap.
  *
+ * A mouse on its way from a reference to its card keeps that card, whatever reference it crosses (`SafeTriangle`).
+ *
  * One card per bound root, placed against the reference with the room the viewport leaves; Escape and a press anywhere
  * else close it. The references are found by their `data-mention-chip` attributes, so a sent message and the composer
  * bind the same way.
@@ -13,10 +15,11 @@
  * Finder and DSH's image menu): a click pins the card and moves the focus to its first button, so the keyboard reaches
  * it; Escape closes the card and hands the focus back to the reference.
  */
-import { Effect, Option, Schema } from 'effect'
+import { Effect, FiberHandle, Option, Schema, Stream } from 'effect'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
+import { SafeTriangle } from '@notrecode/web-plugin/safe-triangle'
 import { mentionClose, mentionOpen } from '@notrecode/threads/web/composer-field'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { ChipAction } from '@notrecode/threads/web/mention-chips'
@@ -113,9 +116,21 @@ export const bindMentionCards = Effect.fn('mention cards bind')(function* (input
   let shownFor: HTMLElement | null = null
   let pinned = false
   let timer: ReturnType<typeof setTimeout> | undefined
+  /** The mouse left the shown reference and may be on its way to the card; `crossed` is the other reference it is over. */
+  let aiming = false
+  let crossed: HTMLElement | null = null
+  const watch = yield* FiberHandle.makeRuntime<never>()
 
-  const later = (run: () => void, delay: number) => {
+  /** Drops what was about to happen: a rest, a linger, or the watch on the way to the card. */
+  const settle = () => {
     clearTimeout(timer)
+    crossed = null
+    if (!aiming) return
+    aiming = false
+    watch(Effect.void)
+  }
+  const later = (run: () => void, delay: number) => {
+    settle()
     timer = setTimeout(run, delay)
   }
 
@@ -131,7 +146,7 @@ export const bindMentionCards = Effect.fn('mention cards bind')(function* (input
   }
 
   const show = (chip: HTMLElement, pin: boolean) => {
-    clearTimeout(timer)
+    settle()
     pinned = pin
     if (shownFor !== chip) {
       shownFor?.removeAttribute('aria-describedby')
@@ -147,25 +162,45 @@ export const bindMentionCards = Effect.fn('mention cards bind')(function* (input
   }
 
   const hide = () => {
-    clearTimeout(timer)
+    settle()
     shownFor?.removeAttribute('aria-describedby')
     shownFor = null
     pinned = false
     card.remove()
   }
 
+  const aim = (from: { readonly x: number; readonly y: number }) => {
+    settle()
+    aiming = true
+    watch(
+      SafeTriangle.gaveUp({ from, card }).pipe(
+        Stream.runForEach(() =>
+          Effect.sync(() => {
+            if (!aiming) return
+            if (crossed === null) later(hide, hideDelay)
+            else show(crossed, false)
+          }),
+        ),
+      ),
+    )
+  }
+
   const onOver = (event: PointerEvent) => {
     const chip = chipOf(event.target)
     if (chip === null || event.pointerType !== 'mouse') return
-    if (chip === shownFor) clearTimeout(timer)
+    if (chip === shownFor) settle()
+    else if (aiming) crossed = chip
     else later(() => show(chip, false), shownFor === null ? showDelay : 0)
   }
   const onOut = (event: PointerEvent) => {
-    if (chipOf(event.target) === null || pinned || event.pointerType !== 'mouse') return
+    const chip = chipOf(event.target)
+    if (chip === null || pinned || event.pointerType !== 'mouse') return
+    if (event.relatedTarget instanceof Node && chip.contains(event.relatedTarget)) return
     if (event.relatedTarget instanceof Node && card.contains(event.relatedTarget)) return
-    later(hide, hideDelay)
+    if (aiming) crossed = null
+    else if (chip === shownFor) aim({ x: event.clientX, y: event.clientY })
+    else later(hide, hideDelay)
   }
-  const onCardOver = () => clearTimeout(timer)
   const onCardOut = (event: PointerEvent) => {
     if (pinned || (event.relatedTarget instanceof Node && (card.contains(event.relatedTarget) || chipOf(event.relatedTarget) === shownFor))) return
     later(hide, hideDelay)
@@ -229,7 +264,7 @@ export const bindMentionCards = Effect.fn('mention cards bind')(function* (input
   root.addEventListener('click', onClick)
   root.addEventListener(mentionOpen, onAskedOpen)
   root.addEventListener(mentionClose, onAskedClose)
-  card.addEventListener('pointerover', onCardOver)
+  card.addEventListener('pointerover', settle)
   card.addEventListener('pointerout', onCardOut)
   card.addEventListener('click', onCardClick)
   globalThis.document.addEventListener('keydown', onKey)

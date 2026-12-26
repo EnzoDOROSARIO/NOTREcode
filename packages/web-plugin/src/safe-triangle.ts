@@ -18,18 +18,26 @@ const inTriangle = (point: PointerPoint, a: PointerPoint, b: PointerPoint, c: Po
   return !(turns.some(turn => turn < 0) && turns.some(turn => turn > 0))
 }
 
-/** The card's edge that faces `from`, as its two corners; `null` when `from` is on the card. */
-const facingEdge = (from: PointerPoint, card: Box): readonly [PointerPoint, PointerPoint] | null => {
+/**
+ * The triangle from `from` to the two corners of the card's edge that faces it; `null` when `from` is on the card. It
+ * starts one pixel further back: a browser reports a move in whole pixels and a leave in fractions, and next to `from` the
+ * triangle is narrower than that rounding.
+ */
+const wayTo = (from: PointerPoint, card: Box): readonly [PointerPoint, PointerPoint, PointerPoint] | null => {
   if (from.x < card.left || from.x > card.right) {
-    const x = from.x < card.left ? card.left : card.right
+    const before = from.x < card.left
+    const x = before ? card.left : card.right
     return [
+      { x: before ? from.x - 1 : from.x + 1, y: from.y },
       { x, y: card.top },
       { x, y: card.bottom },
     ]
   }
   if (from.y < card.top || from.y > card.bottom) {
-    const y = from.y < card.top ? card.top : card.bottom
+    const above = from.y < card.top
+    const y = above ? card.top : card.bottom
     return [
+      { x: from.x, y: above ? from.y - 1 : from.y + 1 },
       { x: card.left, y },
       { x: card.right, y },
     ]
@@ -50,19 +58,20 @@ export class SafeTriangle {
   static readonly holds = (options: { readonly point: PointerPoint; readonly from: PointerPoint; readonly card: Box }): boolean => {
     const { point, from, card } = options
     if (point.x >= card.left && point.x <= card.right && point.y >= card.top && point.y <= card.bottom) return true
-    const edge = facingEdge(from, card)
-    return edge !== null && inTriangle(point, from, edge[0], edge[1])
+    if (Math.abs(point.x - from.x) < 1 && Math.abs(point.y - from.y) < 1) return true
+    const way = wayTo(from, card)
+    return way !== null && inTriangle(point, ...way)
   }
 
   /**
-   * Ends once the mouse gave up on the card `card` selects: `left` as it moves out of the triangle, `still` when it stopped
+   * Ends once the mouse gave up on `card` (the element, or its selector): `left` as it moves out of the triangle, `still` when it stopped
    * inside it. One listener and one slow look (never a timer per move), both only while a mouse travels.
    */
-  static readonly gaveUp = (options: { readonly from: PointerPoint; readonly card: string }): Stream.Stream<'left' | 'still'> =>
+  static readonly gaveUp = (options: { readonly from: PointerPoint; readonly card: string | Element }): Stream.Stream<'left' | 'still'> =>
     Stream.callback<'left' | 'still'>(queue =>
       Effect.gen(function* () {
         const page = globalThis.document
-        const card = page.querySelector(options.card)?.getBoundingClientRect()
+        const card = (typeof options.card === 'string' ? page.querySelector(options.card) : options.card)?.getBoundingClientRect()
         if (card === undefined) {
           Queue.offerUnsafe(queue, 'left')
           return yield* Effect.never

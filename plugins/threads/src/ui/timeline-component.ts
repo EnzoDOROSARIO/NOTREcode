@@ -16,6 +16,7 @@ import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { NearView, ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { Format } from '@notrecode/web-plugin/format'
+import { hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { agentToneSlot } from '@notrecode/web-plugin/agent-tile'
 import { Identity } from '@notrecode/web-plugin/identity'
@@ -126,7 +127,12 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ToggledMessageMenu: { key: Schema.String },
   ClosedMessageMenu: {},
   /** The pointer or focus reached an image a message names: the preview card shows that one. */
-  HoveredImage: { uri: Schema.String, name: Schema.String },
+  HoveredImage: { uri: Schema.String, name: Schema.String, trigger: Schema.String },
+  /** The pointer left an image's link, maybe on its way to the preview card. */
+  LeftImage: { trigger: Schema.String, at: LeftAt },
+  /** The pointer gave up on the card, for the link it is on or for none. */
+  SettledOnImage: {},
+  SettledOffImages: {},
   /** Try again on a picture that is not shown. */
   RetriedImage: { uri: Schema.String },
   /** An image a message names is within a screen of the reader, or no longer. */
@@ -1702,6 +1708,10 @@ const Preview = Schema.Struct({
   trigger: Schema.NullOr(Schema.String),
   /** The address the card's picture was last drawn from: until it is the current one, the card says it is reading. */
   drawn: Schema.String,
+  /** Where the mouse left the open card's link, while it may be on its way to the card; `null` otherwise. */
+  from: LeftAt,
+  /** The other link that mouse is over: its picture shows once the mouse stops there or gives up on the card. */
+  crossed: Schema.NullOr(Schema.Struct({ uri: Schema.String, name: Schema.String, trigger: Schema.String })),
 })
 
 const TimelineModel = Schema.Struct({
@@ -1975,7 +1985,7 @@ export const Timeline = TimelineDef.make({
       copied: '',
       menu: '',
       registry: pageRegistry.of().version(),
-      preview: { uri: '', name: '', open: false, trigger: null, drawn: '' },
+      preview: { uri: '', name: '', open: false, trigger: null, drawn: '', from: null, crossed: null },
       mentionLabels: {},
       threadStates: {},
       anchors: {},
@@ -1985,7 +1995,17 @@ export const Timeline = TimelineDef.make({
     const unread = unlabelled($.model)
     const unstated = unstatedThreads($.model)
     const anchored = unreadAnchors($.model)
+    const { preview } = $.model
     return [
+      ...(preview.open && preview.from !== null
+        ? hoverIntent.subscriptions({
+            key: 'image',
+            state: { open: preview.trigger ?? '', pointing: preview.crossed?.trigger ?? '', from: preview.from },
+            card: '[data-image-preview]',
+            rested: () => TimelineMessage.SettledOnImage(),
+            closed: () => TimelineMessage.SettledOffImages(),
+          })
+        : []),
       Subscription.make('registry', registryChanges),
       Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
       Subscription.make('since', sinceFactsChannels.of($.props.panel).changes.pipe(Stream.map(since => TimelineMessage.SinceRead({ since })))),
@@ -2030,7 +2050,7 @@ export const Timeline = TimelineDef.make({
             facts,
             copied: '',
             menu: '',
-            preview: { uri: '', name: '', open: false, trigger: null, drawn: '' },
+            preview: { uri: '', name: '', open: false, trigger: null, drawn: '', from: null, crossed: null },
             mentionLabels: {},
             threadStates: {},
             anchors: {},
@@ -2058,11 +2078,33 @@ export const Timeline = TimelineDef.make({
     OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
     OpenedImageMenu: ($, { uri, x, y }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImageMenu({ uri, x, y })),
     BrokeImage: ($, { uri, src }) => $.emit(TimelineEvents.BrokeImage({ uri, src })),
-    HoveredImage: ($, { uri, name }) =>
-      $.model.preview.uri === uri ? $.evolve({}) : $.evolve({ preview: { ...$.model.preview, uri, name } }).emit(TimelineEvents.PreviewedImage({ uri })),
+    HoveredImage: ($, { uri, name, trigger }) => {
+      const { preview } = $.model
+      if (preview.open && preview.from !== null && trigger !== preview.trigger) return $.evolve({ preview: { ...preview, crossed: { uri, name, trigger } } })
+      const next = $.evolve({ preview: { ...preview, uri, name, from: null, crossed: null } })
+      return preview.uri === uri ? next : next.emit(TimelineEvents.PreviewedImage({ uri }))
+    },
+    LeftImage: ($, { trigger, at }) => {
+      const { preview } = $.model
+      if (preview.open && trigger === preview.trigger) return $.evolve({ preview: { ...preview, from: at, crossed: null } })
+      return preview.crossed?.trigger === trigger ? $.evolve({ preview: { ...preview, crossed: null } }) : $
+    },
+    SettledOnImage: $ => {
+      const { crossed, ...preview } = $.model.preview
+      return crossed === null
+        ? $
+        : $.evolve({ preview: { ...preview, ...crossed, from: null, crossed: null } }).emit(TimelineEvents.PreviewedImage({ uri: crossed.uri }))
+    },
+    // The kit's card closes itself, on its own delay.
+    SettledOffImages: $ => $.evolve({ preview: { ...$.model.preview, from: null, crossed: null } }),
     RetriedImage: ($, { uri }) => $.emit(TimelineEvents.RetriedImage({ uri })),
     NearedImage: ($, { uri, near }) => $.emit(TimelineEvents.NearedImage({ uri, near })),
-    RequestedPreview: ($, { trigger }) => $.evolve({ preview: { ...$.model.preview, open: $.model.preview.uri !== '', trigger } }),
+    // The kit's card moves to any link the mouse enters: one it only crosses on its way to the card waits in `crossed`.
+    RequestedPreview: ($, { trigger }) => {
+      const { preview } = $.model
+      if (preview.open && preview.from !== null && trigger !== preview.trigger) return $
+      return $.evolve({ preview: { ...preview, open: preview.uri !== '', trigger, from: null, crossed: null } })
+    },
     ClosedPreview: $ => $.evolve({ preview: { ...$.model.preview, open: false } }),
     DrewPreview: ($, { src }) => $.evolve({ preview: { ...$.model.preview, drawn: src } }),
     OpenedPanel: ($, { kind, params }) => $.emit(TimelineEvents.OpenedPanel({ kind, params })),
@@ -2220,16 +2262,18 @@ export const Timeline = TimelineDef.make({
           const uri = resolved(image.uri)
           // A read that already failed shows on the link itself; its card still says why.
           const broken = problemOf(uri, refused) !== undefined
+          const trigger = domId(`${id('image-ref')}-${itemKey}-${index}`)
           return [
-            triggerOf(domId(`${id('image-ref')}-${itemKey}-${index}`))
+            triggerOf(trigger)
               .attr('role', 'button')
               .attr('tabindex', '0')
               .attr('data-image-ref', image.uri)
               .attr('data-broken', broken ? '' : undefined)
               .attr('aria-label', `Open ${image.name}`)
               .class(styles.imageRef)
-              .on('mouseenter', TimelineMessage.HoveredImage({ uri, name: image.name }))
-              .on('focus', TimelineMessage.HoveredImage({ uri, name: image.name }))
+              .on('mouseenter', TimelineMessage.HoveredImage({ uri, name: image.name, trigger }))
+              .on('mouseleave', payload => TimelineMessage.LeftImage({ trigger, at: hoverIntent.at(payload) }))
+              .on('focus', TimelineMessage.HoveredImage({ uri, name: image.name, trigger }))
               .on('click', TimelineMessage.OpenedImage({ uri }))
               .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri, x, y }), { preventDefault: true })
               .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? TimelineMessage.OpenedImage({ uri }) : undefined))

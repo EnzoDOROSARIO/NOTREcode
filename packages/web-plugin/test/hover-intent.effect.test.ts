@@ -58,6 +58,25 @@ describe('the safe triangle', () => {
     assert.isTrue(SafeTriangle.holds({ point: { x: 40, y: -10 }, from: { x: 40, y: -20 }, card }))
   })
 
+  it('holds a straight way whose moves come in whole pixels, from a point left at a fraction of one', () => {
+    const box = { left: 100, right: 250, top: 100, bottom: 200 }
+    const ways = [
+      { left: { x: 146, y: 84 }, goal: { x: 246, y: 108 } },
+      { left: { x: 204, y: 84 }, goal: { x: 104, y: 108 } },
+      { left: { x: 146, y: 216 }, goal: { x: 246, y: 192 } },
+      { left: { x: 84, y: 110 }, goal: { x: 108, y: 196 } },
+      { left: { x: 266, y: 190 }, goal: { x: 242, y: 104 } },
+    ]
+    for (const { left, goal } of ways)
+      for (const tenth of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+        const from = { x: left.x + tenth / 10, y: left.y + tenth / 10 }
+        for (let step = 0; step <= 30; step++) {
+          const point = { x: Math.floor(from.x + ((goal.x - from.x) * step) / 30), y: Math.floor(from.y + ((goal.y - from.y) * step) / 30) }
+          assert.isTrue(SafeTriangle.holds({ point, from, card: box }), `${JSON.stringify(point)} from ${JSON.stringify(from)}`)
+        }
+      }
+  })
+
   it('lets go of a mouse going along the items or away from the card', () => {
     assert.isFalse(SafeTriangle.holds({ point: { x: 100, y: 60 }, from, card }))
     assert.isFalse(SafeTriangle.holds({ point: { x: 120, y: 10 }, from, card }))
