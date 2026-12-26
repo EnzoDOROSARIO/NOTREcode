@@ -145,7 +145,8 @@ after pictures, what changed, what to decide. No new system: questions hold the 
    Built: the store holds the files as `review:<questionId>`, in the table its own clean-ups already read, so they are
    safe before any other plugin loads. A review that ends unseen passes them to `unreviewed:<questionId>`.
    `questions.reviewed` says which stored files a person looked at. An id is the digest of the bytes, so a picture that
-   only lies in a folder can be looked up the same way. No clean-up takes a reviewed picture yet: that is `pctrs3wn`.
+   only lies in a folder can be looked up the same way. The clean-up list takes a reviewed picture once the
+   waiting days have passed since the review was sent (`pctrs3wn`).
 2. **Page and list.** One template; open reviews are a filter of the questions panel. Answers: "Good", "Change this" with
    a text, "Later" (stays open, pictures stay safe). Works at 390 px; before and after at the same size, switched in
    place. Look at Chromatic, Percy and GitHub's image comparison, then one scoring round.
@@ -162,7 +163,7 @@ after pictures, what changed, what to decide. No new system: questions hold the 
    before/after HTML pages too, until the owner says the review replaces them.
    Built: baseline rule 16.
 
-One rule says "not reviewed yet": `Pictures` of the disk/44 change, where every picture counts as not reviewed. Agreed with
+One rule says "not reviewed yet": `Pictures` of the disk/44 change, where every picture counted as not reviewed. Agreed with
 that thread: a visual review answered "Good" or "Change this" becomes the record it lacks (item `pctrs3wn`, built
 here). "Later", a timeout, an archived thread or a record that cannot be read is "not reviewed".
 The workspace check stays as it is: it asks whether a file is committed, not whether it was reviewed.

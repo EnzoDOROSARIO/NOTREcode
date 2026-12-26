@@ -1383,9 +1383,15 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const answered = yield* readableReviews(
         sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'answered' AND instr(question, '"review":') > 0`,
       )
-      const files = new Set(answered.flatMap(lookedAt))
+      const sent = new Map<string, number>()
+      for (const question of answered) for (const file of lookedAt(question)) sent.set(file, Math.max(sent.get(file) ?? 0, question.answer?.at ?? 0))
 
-      return { reviewed: input.ids.filter(id => files.has(id)) }
+      return {
+        reviewed: input.ids.flatMap(id => {
+          const at = sent.get(id)
+          return at === undefined ? [] : [{ id, at }]
+        }),
+      }
     }).pipe(Effect.withSpan('questions reviewed', { attributes: { files: input.ids.length } }))
 
   const ask = (input: typeof questionsAsk.input.Type) =>

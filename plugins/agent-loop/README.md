@@ -171,7 +171,7 @@ A visual review is a question with a page attached: `questions.ask { questions: 
 - **Keys**: `↓` `↑` (or `j` `k`) another change, `←` `→` before and after, `g` good, `c` change this, `n` the next one without an answer, `z` real size, `o` outlines.
 - **It waits for a person**: no timeout answers it, no parent agent answers it, and archiving its thread does not withdraw it.
 - **Its files are safe**: the store holds them as `review:<questionId>`, so `artifacts.remove` is refused and says which review. A review withdrawn or skipped passes them to `unreviewed:<questionId>`: clean-ups keep them, deleting one by its id works.
-- **`questions.reviewed { ids }`** returns the files a person has looked at, meaning a review showing them was answered "Good" or "Change this". Anything else, a record that cannot be read included, is not in the list.
+- **`questions.reviewed { ids }`** returns the files a person has looked at and when (`at`), meaning a review showing them was answered "Good" or "Change this". Anything else, a record that cannot be read included, is not in the list. The clean-up of stored files asks it: a picture reviewed longer ago than its waiting days may go, any other stays.
 
 Tests: `test/visual-review.test.ts`, `test/visual-review.effect.test.ts`, `test/picture-diff.test.ts`, `test/visual-review.system.test.ts` (browser, 1280 and 390 px, on the dev app and on the built one). Sources: [research](../../research/visual-review-page-2026-12-25.md).
 

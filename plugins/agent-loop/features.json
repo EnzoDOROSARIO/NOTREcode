@@ -494,7 +494,7 @@
     {
       "id": "visual-review",
       "title": "Visual review: pictures wait until a person looked at them",
-      "summary": "questions.ask with `review` takes stored before and after pictures and opens as a window over the app: one change at a time, before and after switching in place, what differs outlined when both have one size, real size on a press, desktop and phone. Each change is answered on its own, Good or Change this with words that may be empty; every answer is saved as it is given, also from two windows, and can be changed until the person sends the review. A picture replaced afterwards asks again and says why. No timeout answers it, archiving its thread does not withdraw it, only a person answers, and nothing deletes its files while it is open. questions.reviewed says which stored files a person has looked at.",
+      "summary": "questions.ask with `review` takes stored before and after pictures and opens as a window over the app: one change at a time, before and after switching in place, what differs outlined when both have one size, real size on a press, desktop and phone. Each change is answered on its own, Good or Change this with words that may be empty; every answer is saved as it is given, also from two windows, and can be changed until the person sends the review. A picture replaced afterwards asks again and says why. No timeout answers it, archiving its thread does not withdraw it, only a person answers, and nothing deletes its files while it is open. questions.reviewed says which stored files a person has looked at and when, and the clean-up of stored files takes only those, after its waiting days.",
       "surfaces": ["agent", "mcp", "web"],
       "evidence": {
         "web": {
