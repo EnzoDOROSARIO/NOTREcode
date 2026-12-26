@@ -727,6 +727,21 @@ export const makePortableThreadsPlugin = (
               needsThread: true,
             },
             {
+              // The row menu's Done as a typed command (owner ask `ask00052`): `/settle` runs the mark and nothing else,
+              // so no message goes to the agent and no turn starts. Done is the interface's word for the mark, and
+              // `/settle` is what a person types for it; a thread already done answers the same mark again, not an error.
+              _tag: 'ComposerCommand',
+              plugin: 'threads',
+              id: 'threads.settle',
+              slash: 'settle',
+              title: 'Done',
+              description: 'Mark this thread done, as its row menu does, without sending a message.',
+              icon: 'circleCheck',
+              section: 'commands',
+              run: { _tag: 'Operation', operation: 'threads.mark', input: { thread: '{threadId}', done: true } },
+              needsThread: true,
+            },
+            {
               // The page opens the fork form (which message to branch at); a terminal forks the whole thread, or at
               // `--at-seq <n>`, and moves to the branch.
               _tag: 'ComposerCommand',

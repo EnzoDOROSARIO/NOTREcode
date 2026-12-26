@@ -43,6 +43,7 @@ import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { HoverIntent, hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
 import { HoveredRow } from '@notrecode/web-plugin/hovered-row'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { composerRequests } from '@notrecode/web-plugin/composer-requests'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { toasts } from '@notrecode/web-plugin/toast'
@@ -462,6 +463,11 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   MarkAllReadFailed: { message: Schema.String },
   /** A rename, an archive or a mark pressed anywhere on the page: drawn at once, kept or taken back as its write ends. */
   Guessed: { event: ThreadGuessEvent },
+  /**
+   * A composer command marked a thread (`/settle`, `threads.mark`): the row took no pick of this list's own, so its
+   * facts are read again and the row moves to the section the mark puts it in.
+   */
+  RemoteMarked: {},
   CopyLink: { threadId: Schema.String },
   CopiedLink: { copied: Schema.Boolean },
   /** A `threads.facts` read started for these rows at this facts version: a later change waits for its answer. */
@@ -4016,6 +4022,15 @@ const makeThreadList = (compact: boolean) =>
       ),
       Subscription.make('last-sections', sectionsToKeep($.model), rememberLastSections),
       Subscription.make('thread-guesses', ThreadGuesses.changes.pipe(Stream.map(event => ThreadListMessage.Guessed({ event })))),
+      // A mark a composer command made (`/settle`): the counts push says nothing of a row's marks, and the list made no
+      // pick of its own to apply at once, so every drawn row's facts are read again (the plan chip follows `/plan` so).
+      Subscription.make(
+        'composer-marks',
+        composerRequests.pipe(
+          Stream.filter(request => request._tag === 'Ran' && request.operation === 'threads.mark'),
+          Stream.map(() => ThreadListMessage.RemoteMarked()),
+        ),
+      ),
       Subscription.make(
         'hosts',
         [[...new Set($.model.threads.map(thread => ThreadRow.hostOf(thread.id)).filter(host => host !== ''))].join(','), $.model.factsVersion] as const,
@@ -4760,6 +4775,8 @@ const makeThreadList = (compact: boolean) =>
           pendingMarks: step === 'guessed' ? { ...$.model.pendingMarks, ...pressed } : Record.filter($.model.pendingMarks, pending => pending.guess !== id),
         })
       },
+      // A mark a command made elsewhere: nothing of it is applied here, so the rows' facts are read again.
+      RemoteMarked: $ => $.evolve({ factsVersion: $.model.factsVersion + 1 }),
       CopyLink: ($, { threadId }) => $.evolve({ menu: '' }).run(CopyLink.make({ threadId })),
       CopiedLink: ($, { copied }) => {
         toasts.show({ message: copied ? 'Link copied' : 'Could not copy the link: the browser refused the clipboard.' })

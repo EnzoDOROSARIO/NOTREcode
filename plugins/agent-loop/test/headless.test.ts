@@ -159,10 +159,10 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'only-reads',
       ],
     )
-    // The composer's `/` commands the loop and the threads plugin contribute (DSH's /plan, /compact, /archive, /tree, /diff, /context).
+    // The composer's `/` commands the loop and the threads plugin contribute (DSH's /plan, /compact, /archive, /settle, /tree, /diff, /context).
     assert.sameMembers(
       entries.flatMap(entry => (entry._tag === 'ComposerCommand' ? [entry.id] : [])),
-      ['threads.archive', 'threads.fork', 'threads.tree', 'threads.diff', 'agent-loop.plan', 'agent-loop.compact', 'agent-loop.context'],
+      ['threads.archive', 'threads.settle', 'threads.fork', 'threads.tree', 'threads.diff', 'agent-loop.plan', 'agent-loop.compact', 'agent-loop.context'],
     )
   }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: ':memory:' })), Effect.provide(NodeServices.layer)),
 )
