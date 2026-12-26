@@ -43,6 +43,8 @@ export type ImportKind = 'type-only' | 'contract' | 'runtime' | 'test-kit' | 'bu
  */
 const contractSubpaths: ReadonlySet<string> = new Set([
   'contracts',
+  'client-contracts',
+  'follow-contracts',
   'settings',
   'schemas',
   'options',
