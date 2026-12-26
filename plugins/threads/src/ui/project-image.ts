@@ -255,7 +255,7 @@ const styles = {
     clipPath: 'inset(50%)',
     whiteSpace: 'nowrap',
     // The input is drawn by its label, the row right after it: the keyboard's ring goes there.
-    $raw: { '&:focus-visible + label': { outline: '2px solid var(--notre-color-focus)', outlineOffset: '1px' } },
+    '&:focus-visible + label': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
   }),
   error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   actions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1, marginTop: 0.5 }),
