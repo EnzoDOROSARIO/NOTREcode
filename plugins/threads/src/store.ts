@@ -551,12 +551,19 @@ const makeOwnStore = (options: StoreOptions) => {
   const correlationKey = (correlationId: string | undefined) => (correlationId === undefined ? sql.literal('') : sql`AND correlation_id = ${correlationId}`)
   // `+seq` keeps SQLite from walking the whole thread by `seq` to find one correlation id: it takes `messages_by_correlation`
   // and sorts the few messages under that id (2026-12-24: 92.7 ms to 0.015 ms in a thread of 69,942 messages, no match).
-  // The same for the kinds `message_marks` keeps: their few messages are looked up one by one, then sorted.
+  // The kinds `message_marks` keeps are read from their marks instead (`markOf`), in the page's order, so they need no sort.
   const walksThread = (input: {
     readonly correlationId?: string | undefined
     readonly extension?: string | undefined
     readonly comment?: string | undefined
   }) => input.correlationId === undefined && !isMarked(input.extension) && input.extension !== modelChangePartKind && input.comment !== cardComment
+  /** The mark a page is read from: SQLite goes over the marks in order and stops at the page's limit, however many the thread has. */
+  const markOf = (input: Parameters<typeof walksThread>[0]) => {
+    if (input.correlationId !== undefined) return undefined
+    if (isMarked(input.extension)) return input.extension
+
+    return input.comment === cardComment ? cardMark : undefined
+  }
   // `messages_model_changes` holds the model changes of a thread by `seq` already: no sort, so a page stops at its limit.
   const seqKey = (input: Parameters<typeof walksThread>[0]) =>
     sql.literal(walksThread(input) || (input.correlationId === undefined && input.extension === modelChangePartKind) ? 'seq' : '+seq')
@@ -565,7 +572,7 @@ const makeOwnStore = (options: StoreOptions) => {
     kind === undefined
       ? sql.literal('')
       : isMarked(kind)
-        ? sql`AND seq IN (SELECT seq FROM message_marks WHERE thread_id = ${thread} AND kind = ${kind})`
+        ? sql`AND +seq IN (SELECT seq FROM message_marks WHERE thread_id = ${thread} AND kind = ${kind})`
         : sql`AND ${plainKind.test(kind) ? sql.literal(`parts LIKE '%"${kind}"%'`) : sql`parts LIKE ${`%${JSON.stringify(kind)}%`}`} AND EXISTS (SELECT 1 FROM json_each(parts) part
           WHERE json_extract(part.value, '$._tag') = 'Extension' AND json_extract(part.value, '$.kind') = ${kind})`
   /** The messages that hold `<!--name`; the contract keeps the name to letters, digits and dashes, so it holds no wildcard. */
@@ -573,7 +580,7 @@ const makeOwnStore = (options: StoreOptions) => {
     name === undefined
       ? sql.literal('')
       : name === cardComment
-        ? sql`AND seq IN (SELECT seq FROM message_marks WHERE thread_id = ${thread} AND kind = ${cardMark})`
+        ? sql`AND +seq IN (SELECT seq FROM message_marks WHERE thread_id = ${thread} AND kind = ${cardMark})`
         : sql`AND parts LIKE ${`%<!--${name}%`}`
   const authorKey = (kind: string | undefined) => (kind === undefined ? sql.literal('') : sql`AND json_extract(author, '$.kind') = ${kind}`)
   const notByKey = (id: string | undefined) => (id === undefined ? sql.literal('') : sql`AND json_extract(author, '$.id') <> ${id}`)
@@ -581,10 +588,10 @@ const makeOwnStore = (options: StoreOptions) => {
   const amongKey = (among: SeqRange | undefined, seq: ReturnType<typeof sql.literal>) =>
     among === undefined ? sql.literal('') : sql`AND ${seq} > ${among.after} AND ${seq} <= ${among.upto}`
   /** The extra `AND` that keeps a page among the thread's newest `within` messages; a shorter thread is read whole. */
-  const withinKey = (input: { readonly thread: string; readonly within?: number | undefined }) =>
+  const withinKey = (input: { readonly thread: string; readonly within?: number | undefined }, seq: ReturnType<typeof sql.literal>) =>
     input.within === undefined
       ? sql.literal('')
-      : sql`AND seq >= coalesce((SELECT seq FROM messages WHERE thread_id = ${input.thread} ORDER BY seq DESC LIMIT 1 OFFSET ${input.within - 1}), 0)`
+      : sql`AND ${seq} >= coalesce((SELECT seq FROM messages WHERE thread_id = ${input.thread} ORDER BY seq DESC LIMIT 1 OFFSET ${input.within - 1}), 0)`
   const oneThread = (thread: string) => (rows: ReadonlyArray<Thread>) => {
     const [first] = rows
     return first ? Effect.succeed(first) : Effect.fail(threadNotFound(thread))
@@ -1551,7 +1558,14 @@ const makeOwnStore = (options: StoreOptions) => {
           limit: input.limit,
         })
 
-      const kept = sql`${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)}`
+      const mark = markOf(input)
+      const seq = mark === undefined ? seqKey(input) : sql.literal('mark')
+      const kept = sql`${correlationKey(input.correlationId)} ${mark === undefined || mark === cardMark ? extensionKey(input.extension, input.thread) : sql.literal('')} ${mark === cardMark ? sql.literal('') : commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input, mark === undefined ? sql.literal('seq') : seq)}`
+      // CROSS JOIN keeps SQLite from starting at the messages: the marks lead, and each one finds its message by its place.
+      const source =
+        mark === undefined
+          ? sql`messages`
+          : sql`(SELECT seq AS mark FROM message_marks WHERE thread_id = ${input.thread} AND kind = ${mark}) CROSS JOIN messages ON seq = mark`
       const order = sql.literal(input.order === 'asc' ? 'ASC' : 'DESC')
       // An index names the few messages, or `within` bounds the walk: one statement reads no more than it has to.
       const read =
@@ -1565,7 +1579,7 @@ const makeOwnStore = (options: StoreOptions) => {
                 ),
             })
           : messages(
-              sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`} ${amongKey(input.among, seqKey(input))} ${kept} ORDER BY ${seqKey(input)} ${order} LIMIT ${input.limit}`,
+              sql`SELECT ${fields} FROM ${source} WHERE thread_id = ${input.thread} AND ${seq} ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`} ${amongKey(input.among, seq)} ${kept} ORDER BY ${seq} ${order} LIMIT ${input.limit}`,
             )
 
       return Effect.tap(read, rows => (walksThread(input) ? sayWalked(input, rows) : Effect.void))

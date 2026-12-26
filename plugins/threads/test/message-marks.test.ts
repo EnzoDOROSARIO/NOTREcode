@@ -1,6 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
+import { statementPlans } from '@notrecode/storage/testing'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { messagesList, messagesSend } from '../src/contracts.ts'
@@ -109,6 +110,38 @@ describe("a CLI session's messages are found by their marks", () => {
         Schema.decodeUnknownEffect(Marks),
       )
       assert.deepStrictEqual(left, [{ kind: 'comment:notreui', seq: sent.seq }], 'a message that goes takes its marks with it')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a page of marked messages is read from the marks in order and ends at its limit', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel, { title: 'Many marks' })
+      const sql = yield* SqlClient.SqlClient
+      const both = JSON.stringify([
+        { _tag: 'Extension', kind: spent, data: {} },
+        { _tag: 'Text', text: '<!--notreui root = Button("Go") -->' },
+      ])
+      yield* sql`WITH RECURSIVE n(seq) AS (SELECT 1 UNION ALL SELECT seq + 1 FROM n WHERE seq < 40)
+        INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
+        SELECT 'm-' || seq, ${thread.id}, seq, CASE WHEN seq % 2 = 0 THEN ${both} ELSE '[]' END,
+          json_object('id', 'alice', 'kind', CASE WHEN seq % 4 = 0 THEN 'human' ELSE 'agent' END, 'installation', NULL), NULL, NULL, 'c' || seq, seq FROM n`
+
+      for (const filter of [{ extension: spent }, { comment: 'notreui' }, { extension: spent, comment: 'notreui' }]) {
+        const page = (input: { readonly order: 'asc' | 'desc'; readonly cursor?: number; readonly within?: number; readonly author?: 'human' }) =>
+          Effect.map(kernel.invoke(messagesList, { thread: thread.id, limit: 3, ...filter, ...input }), read => read.messages.map(message => message.seq))
+        assert.deepStrictEqual(yield* page({ order: 'desc', cursor: 21 }), [20, 18, 16])
+        assert.deepStrictEqual(yield* page({ order: 'asc', cursor: 20 }), [22, 24, 26])
+        assert.deepStrictEqual(yield* page({ order: 'desc', within: 3 }), [40, 38])
+        assert.deepStrictEqual(yield* page({ order: 'desc', author: 'human' }), [40, 36, 32])
+
+        const plans = yield* statementPlans(sql, page({ order: 'desc', cursor: 21 }), statement => /message_marks/u.test(statement))
+        assert.lengthOf(plans, 1)
+        for (const { steps } of plans) {
+          assert.match(steps[0] ?? '', /message_marks USING PRIMARY KEY \(thread_id=\? AND kind=\? AND seq<\?\)/u, 'the marks lead, from the cursor on')
+          assert.notInclude(steps.join('\n'), 'TEMP B-TREE', 'a sort would read every mark of the thread first')
+        }
+      }
     }).pipe(Effect.provide(database)),
   )
 })
