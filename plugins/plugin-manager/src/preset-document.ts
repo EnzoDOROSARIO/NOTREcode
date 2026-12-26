@@ -56,6 +56,8 @@ const zen: ReadonlyArray<PackPlugin> = [
   { id: 'bubblify', config: { phoneChip: false } },
   // A run a person started waits for their review; the subagents it starts do not.
   { id: 'reviews', config: { mode: 'human', delegated: 'off' } },
+  // The turn's checkpoint is what a review in a folder without a thread workspace reads its lines from.
+  { id: 'checkpoints' },
   { id: 'annotations', config: { showSent: true } },
   { id: 'code-viewer', config: { phoneBar: ['files', 'outline', 'previous', 'next', 'review'], phoneTapCard: true } },
   { id: 'processes' },

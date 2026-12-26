@@ -50,8 +50,8 @@ export const DiffFile = Schema.Struct({
 export type DiffFile = typeof DiffFile.Type
 
 export const ChangeSet = Schema.Struct({
-  /** `jj`: the thread workspace against its base; `tool-calls`: the files the run's tool calls wrote (no hunks); `none`. */
-  source: Schema.Literals(['jj', 'tool-calls', 'none']),
+  /** `jj`: the thread workspace against its base; `checkpoint`: the checkpoint recorded at this run's turn; `tool-calls`: the files the run's tool calls wrote (no hunks); `none`. */
+  source: Schema.Literals(['jj', 'checkpoint', 'tool-calls', 'none']),
   files: Schema.Array(DiffFile),
   /** The patch was larger than the plugin keeps; the files after the cut are missing. */
   truncated: Schema.Boolean,
@@ -348,7 +348,7 @@ export const reviewsChanges = defineOperation({
   id: 'reviews.changes',
   kind: 'query',
   description:
-    'What a run changed in its thread: the JJ workspace diff against its base when the thread has one (workspaces.diff), else the files its tool calls wrote. Replace the impl to review another VCS.',
+    "What a run changed in its thread: the JJ workspace diff against its base when the thread has one (workspaces.diff), else the diff since the checkpoint recorded at this run's turn (checkpoints.diff), else the files its tool calls wrote. Replace the impl to review another VCS.",
   input: Schema.Struct({ threadId: Schema.String, runId: Schema.String }),
   output: ChangeSet,
   error: ReviewsFailure,

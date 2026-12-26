@@ -152,8 +152,10 @@ describe.concurrent('per-turn checkpoints and rewind (blob fallback)', () => {
           assert.strictEqual(earlier.messageSeq, 2)
 
           const diff = yield* kernel.invoke(checkpointsDiff, { checkpointId: turnCheckpoint.id })
-          assert.deepStrictEqual(diff.files, [{ path: 'notes.txt', change: 'modified', additions: null, deletions: null }])
-          assert.strictEqual(diff.patch, '', 'a blob checkpoint carries no unified patch')
+          assert.deepStrictEqual(diff.files, [{ path: 'notes.txt', change: 'modified', additions: 1, deletions: 1 }])
+          assert.include(diff.patch, '-C')
+          assert.include(diff.patch, '+D')
+          assert.isFalse(diff.patchTruncated)
           assert.isFalse(diff.truncated)
           assert.deepStrictEqual(diff.conversation, { newMessages: 0, latestSeq: null, truncated: false })
 
