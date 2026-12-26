@@ -1,7 +1,7 @@
 import type { Participant } from '@notrecode/kernel/invocation'
-import { Effect, Schema } from 'effect'
+import { Array, Effect, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { KeptDraft } from './contracts.ts'
+import { DraftThreadGone, KeptDraft } from './contracts.ts'
 import { storageFailure } from './store.ts'
 
 /**
@@ -39,6 +39,13 @@ const Row = Schema.Struct({
   updated_at: KeptDraft.fields.updatedAt,
 })
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
+const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String })))
+
+/** A row that does not decode is named without its content: a decode error quotes the value, here a person's words. */
+const keptFailure = (cause: { readonly _tag: string; readonly message: string }) =>
+  storageFailure(cause._tag === 'SchemaError' ? { message: 'a kept draft is stored in a form this version does not read' } : cause)
+
+const threadGone = (thread: string) => new DraftThreadGone({ thread, hint: 'the thread was deleted for good; copy the text into another thread to keep it' })
 
 const keptOf = (thread: string, row: typeof Row.Type | undefined): KeptDraft =>
   row === undefined
@@ -50,14 +57,44 @@ export const makeKeptStore = (sql: SqlClient.SqlClient) => {
     const rows = yield* sql`SELECT text, seq, write_id, emptied, updated_at FROM draft_kept
       WHERE participant = ${owner.participant} AND installation = ${owner.installation} AND thread = ${thread}`.pipe(
       Effect.flatMap(decodeRows),
-      Effect.mapError(storageFailure),
+      Effect.mapError(keptFailure),
     )
 
     return keptOf(thread, rows[0])
   })
 
+  const isPurged = Effect.fn('drafts kept purged')(function* (thread: string) {
+    const rows = yield* sql`SELECT 1 FROM draft_kept_purged WHERE thread = ${thread}`.pipe(Effect.mapError(keptFailure))
+
+    return rows.length > 0
+  })
+
+  /** Forgets that a thread's deletion was asked for: its drafts are gone, or the thread stayed. */
+  const settled = Effect.fn('drafts kept settled')(function* (threads: ReadonlyArray<string>) {
+    if (threads.length === 0) return
+    yield* sql`DELETE FROM draft_kept_purging WHERE ${sql.in('thread', threads)}`.pipe(Effect.mapError(keptFailure))
+  })
+
   return {
     read,
+    settled,
+
+    /** Notes the threads a deletion is about to start on, so a deletion that stops half way is not forgotten. */
+    purging: Effect.fn('drafts kept purging')(function* (threads: ReadonlyArray<string>) {
+      if (!Array.isReadonlyArrayNonEmpty(threads)) return
+      yield* sql`INSERT INTO draft_kept_purging ${sql.insert(Array.map(threads, thread => ({ thread })))} ON CONFLICT (thread) DO NOTHING`.pipe(
+        Effect.mapError(keptFailure),
+      )
+    }),
+
+    /** The threads whose deletion never said how it ended. */
+    // whole-table-read: it holds only the threads whose purge has not finished, and each of them is asked for
+    unsettled: sql`SELECT thread FROM draft_kept_purging ORDER BY thread`.pipe(
+      Effect.flatMap(decodeThreads),
+      Effect.map(rows => rows.map(row => row.thread)),
+      Effect.mapError(keptFailure),
+      Effect.withSpan('drafts kept unsettled'),
+    ),
 
     /** Writes `text` over the `seq` it was edited from; a draft that moved on since is answered, not overwritten. */
     keep: Effect.fn('drafts kept keep')(function* (input: {
@@ -72,15 +109,20 @@ export const makeKeptStore = (sql: SqlClient.SqlClient) => {
       const current = yield* read(input.owner, input.thread)
       // The answer of an earlier try was lost: that write landed.
       if (current.write === input.write) return { kept: true, changed: false, draft: current }
-      if (current.seq !== input.base) return { kept: false, changed: false, draft: current }
+      if (current.seq !== input.base) {
+        if (current.seq === 0 && (yield* isPurged(input.thread))) return yield* threadGone(input.thread)
+        return { kept: false, changed: false, draft: current }
+      }
       const emptied = input.text === '' ? input.emptied : null
       const written = yield* sql`INSERT INTO draft_kept (participant, installation, thread, text, seq, write_id, emptied, updated_at)
-        VALUES (${input.owner.participant}, ${input.owner.installation}, ${input.thread}, ${input.text}, ${input.base + 1}, ${input.write}, ${emptied}, ${input.at})
+        SELECT ${input.owner.participant}, ${input.owner.installation}, ${input.thread}, ${input.text}, ${input.base + 1}, ${input.write}, ${emptied}, ${input.at}
+        WHERE NOT EXISTS (SELECT 1 FROM draft_kept_purged WHERE thread = ${input.thread})
         ON CONFLICT (participant, installation, thread) DO UPDATE SET
           text = excluded.text, seq = excluded.seq, write_id = excluded.write_id, emptied = excluded.emptied, updated_at = excluded.updated_at
         WHERE draft_kept.seq = ${input.base}
-        RETURNING text, seq, write_id, emptied, updated_at`.pipe(Effect.flatMap(decodeRows), Effect.mapError(storageFailure))
+        RETURNING text, seq, write_id, emptied, updated_at`.pipe(Effect.flatMap(decodeRows), Effect.mapError(keptFailure))
       const row = written[0]
+      if (row === undefined && (yield* isPurged(input.thread))) return yield* threadGone(input.thread)
       // Another process wrote between the read and this statement.
       if (row === undefined) return { kept: false, changed: false, draft: yield* read(input.owner, input.thread) }
 
@@ -96,10 +138,28 @@ export const makeKeptStore = (sql: SqlClient.SqlClient) => {
       if (current.text.trim() === '' || !isWordsOf(current, input.text, input.at)) return undefined
       const cleared = yield* sql`UPDATE draft_kept SET text = '', seq = seq + 1, write_id = NULL, emptied = 'sent', updated_at = ${input.at}
         WHERE participant = ${input.owner.participant} AND installation = ${input.owner.installation} AND thread = ${input.thread} AND seq = ${current.seq}
-        RETURNING text, seq, write_id, emptied, updated_at`.pipe(Effect.flatMap(decodeRows), Effect.mapError(storageFailure))
+        RETURNING text, seq, write_id, emptied, updated_at`.pipe(Effect.flatMap(decodeRows), Effect.mapError(keptFailure))
       const row = cleared[0]
 
       return row === undefined ? undefined : keptOf(input.thread, row)
+    }),
+
+    /**
+     * Removes every person's draft of threads deleted for good. The threads are marked first, and `keep` reads the mark in
+     * the statement that writes, so no write lands after the removal.
+     */
+    purge: Effect.fn('drafts kept purge')(function* (input: { readonly threads: ReadonlyArray<string>; readonly at: number }) {
+      if (!Array.isReadonlyArrayNonEmpty(input.threads)) return
+      yield* sql`INSERT INTO draft_kept_purged ${sql.insert(Array.map(input.threads, thread => ({ thread, at: input.at })))} ON CONFLICT (thread) DO NOTHING`.pipe(
+        Effect.mapError(keptFailure),
+      )
+      yield* sql`DELETE FROM draft_kept WHERE ${sql.in('thread', input.threads)}`.pipe(Effect.mapError(keptFailure))
+      yield* settled(input.threads)
+    }),
+
+    /** A thread deleted here came back with its id (a hosting move), so drafts are kept on it again. */
+    revive: Effect.fn('drafts kept revive')(function* (thread: string) {
+      yield* sql`DELETE FROM draft_kept_purged WHERE thread = ${thread}`.pipe(Effect.mapError(keptFailure))
     }),
   }
 }

@@ -116,6 +116,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "drafts.create",
   "drafts.cursor",
   "drafts.get",
+  "drafts.keep",
+  "drafts.kept",
   "drafts.list",
   "drafts.open",
   "drafts.remove",
@@ -752,6 +754,7 @@ export type PresetsItem = { readonly name: string; readonly panels: number; read
 export type DocklayoutPresetsRemoveInput = { readonly name: string; readonly confirm: true }
 export type Draft = { readonly id: string; readonly title: string; readonly thread: string | null; readonly message: string | null; readonly owner: string | null; readonly project: string | null; readonly createdBy: string; readonly createdAt: number; readonly updatedAt: number; readonly characters: number; readonly seq: number; readonly compactedThrough: number }
 export type DraftsCreateOutput = { readonly draft: Draft; readonly text: string; readonly state: string; readonly seq: number }
+export type Draft2 = { readonly thread: string; readonly text: string; readonly seq: number; readonly write: string | null; readonly emptied: "sent" | "deleted" | "moved" | null; readonly updatedAt: number }
 export type Scope2 = { readonly operations: ReadonlyArray<string>; readonly paths?: ReadonlyArray<string>; readonly commands?: ReadonlyArray<string>; readonly maxCalls?: number; readonly budget?: string }
 export type UsesItem = { readonly operationId: string; readonly runId: string; readonly at: number | "Infinity" | "-Infinity" | "NaN" }
 export type EnvelopesCreateOutput = { readonly id: string; readonly threadId: string; readonly runId: string | null; readonly scope: Scope2; readonly approvedBy: string; readonly createdAt: number | "Infinity" | "-Infinity" | "NaN"; readonly expiresAt: number | "Infinity" | "-Infinity" | "NaN"; readonly revokedAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly uses: ReadonlyArray<UsesItem> }
@@ -1242,6 +1245,8 @@ export interface ExposedOperations {
   readonly "drafts.create": { readonly kind: "mutation"; readonly input: { readonly title?: string; readonly text?: string; readonly thread?: string; readonly message?: string; readonly owner?: string; readonly project?: string }; readonly output: DraftsCreateOutput }
   readonly "drafts.cursor": { readonly kind: "mutation"; readonly input: { readonly draftId: string; readonly session: string; readonly anchor: string | null; readonly head: string | null }; readonly output: null }
   readonly "drafts.get": { readonly kind: "query"; readonly input: { readonly draftId: string }; readonly output: DraftsCreateOutput }
+  readonly "drafts.keep": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly text: string; readonly base: number; readonly write: string; readonly emptied?: "deleted" | "moved" }; readonly output: { readonly kept: boolean; readonly draft: Draft2 } }
+  readonly "drafts.kept": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: Draft2 }
   readonly "drafts.list": { readonly kind: "query"; readonly input: { readonly search?: string; readonly thread?: string; readonly limit?: number }; readonly output: { readonly drafts: ReadonlyArray<Draft> } }
   readonly "drafts.open": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly purpose: "composer" }; readonly output: DraftsCreateOutput }
   readonly "drafts.remove": { readonly kind: "mutation"; readonly input: { readonly draftId: string; readonly confirm: true }; readonly output: { readonly removed: Draft } }

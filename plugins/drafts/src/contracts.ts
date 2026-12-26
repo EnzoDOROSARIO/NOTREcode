@@ -151,6 +151,12 @@ export class DraftStorageFailure extends Schema.TaggedError<DraftStorageFailure>
   hint: Schema.String,
 }) {}
 
+/** The thread was deleted for good, and its kept drafts with it: nothing is kept there any more. */
+export class DraftThreadGone extends Schema.TaggedError<DraftThreadGone>()('DraftThreadGone', {
+  thread: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** The shared composer is switched off in the configuration, so no draft is opened or created. */
 export class DraftComposerOff extends Schema.TaggedError<DraftComposerOff>()('DraftComposerOff', {
   reason: Schema.Literal('composer-off'),
@@ -340,7 +346,7 @@ const KeptEmptied = Schema.Literals(['sent', 'deleted', 'moved'])
 
 /**
  * What one person has typed in a thread's composer and not sent, as the server keeps it for all their devices. Private:
- * only its owner reads it. `seq` counts its changes and stays after the draft is emptied, so a device that was away
+ * only its owner reads it, and no agent, not even one acting for them. `seq` counts its changes and stays after the draft is emptied, so a device that was away
  * tells "sent meanwhile" from "never typed"; 0 when nothing was ever kept.
  */
 export const KeptDraft = Schema.Struct({
@@ -359,9 +365,11 @@ const KeptThread = Schema.String.check(Schema.isBetweenLength(1, 512)).annotate(
 export const draftsKept = defineOperation({
   id: 'drafts.kept',
   kind: 'query',
-  exposure: ['default', 'guest'],
+  exposure: ['ui', 'guest'],
+  personOnly: 'read it themselves in the thread, or with `notre drafts kept <thread>`',
+  confidential: true,
   description:
-    "Read the caller's own unsent text in one thread's composer, as it is kept for all their devices: the text, how many times it changed (`seq`) and, when it is empty, why (`sent`, `deleted` or `moved` into the thread's shared draft). Nobody else's draft can be read. Read-only.",
+    "Read the caller's own unsent text in one thread's composer, as it is kept for all their devices: the text, how many times it changed (`seq`) and, when it is empty, why (`sent`, `deleted` or `moved` into the thread's shared draft). Only a person may, and only for their own: no agent, not even one acting for them. Read-only.",
   input: Schema.Struct({ thread: KeptThread }),
   output: KeptDraft,
   error: DraftStorageFailure,
@@ -376,12 +384,17 @@ export const maxKeptCharacters = 200_000
 export const draftsKeep = defineOperation({
   id: 'drafts.keep',
   kind: 'mutation',
-  exposure: ['default', 'guest'],
+  exposure: ['ui', 'guest'],
+  personOnly: 'type it themselves in the thread, or keep it with `notre drafts keep <thread>`',
+  confidential: true,
   description:
-    "Keep the caller's own unsent text of one thread's composer for all their devices. Runs only when the user typed it or asked. `base` is the `seq` the text was edited from: when another device changed the draft since, nothing is written and `kept: false` answers the current draft to merge with. `write` names this write, so a retry of one that already landed answers `kept: true`. An empty `text` says why in `emptied` (`deleted` by default). Reversible: keep the earlier text again.",
+    "Keep the caller's own unsent text of one thread's composer on the server, for all their devices. Runs only when the person types in that composer or asks for it; an agent is refused. `base` is the `seq` the text was edited from: when another device changed the draft since, nothing is written and `kept: false` answers the current draft to merge with. `write` names this write, so a retry of one that already landed answers `kept: true`. An empty `text` says why in `emptied` (`deleted` by default). Reversible: keep the earlier text again.",
   input: Schema.Struct({
     thread: KeptThread,
-    text: Schema.String.check(Schema.isMaxLength(maxKeptCharacters)).annotate({ description: 'The whole unsent text to keep; empty clears the draft.' }),
+    // The check says its own message: the default one quotes the text, and this one is a person's unsent words.
+    text: Schema.String.check(
+      Schema.isMaxLength(maxKeptCharacters, { message: `at most ${maxKeptCharacters} characters are kept; send or shorten the text` }),
+    ).annotate({ description: 'The whole unsent text to keep; empty clears the draft.' }),
     base: Count.annotate({ description: 'The `seq` of the kept draft this text was edited from, as `drafts.kept` answers it; 0 when none was kept.' }),
     write: KeptWrite.annotate({ description: 'A name for this write, 1 to 64 characters: a retry with the same name is not a second change.' }),
     emptied: Schema.optionalKey(
@@ -389,15 +402,17 @@ export const draftsKeep = defineOperation({
     ),
   }),
   output: Schema.Struct({ kept: Schema.Boolean, draft: KeptDraft }),
-  error: DraftStorageFailure,
+  error: Schema.Union([DraftThreadGone, DraftStorageFailure]),
 })
 
 export const draftsKeptWatch = defineOperation({
   id: 'drafts.keptWatch',
   kind: 'subscription',
-  exposure: ['default', 'guest'],
+  exposure: ['ui', 'guest'],
+  personOnly: 'open the thread themselves; an agent works from what they send',
+  confidential: true,
   description:
-    "Follow the caller's own unsent text in one thread's composer: the draft as it is kept now, then again each time another device of theirs, or a send, changes it. Nobody else's draft is ever sent.",
+    "Follow the caller's own unsent text in one thread's composer: the draft as it is kept now, then again each time another device of theirs, or a send, changes it. Only a person may, and only for their own.",
   input: Schema.Struct({ thread: KeptThread }),
   output: KeptDraft,
   error: DraftStorageFailure,

@@ -73,9 +73,6 @@
     "drafts.create",
     "drafts.cursor",
     "drafts.get",
-    "drafts.keep",
-    "drafts.kept",
-    "drafts.keptWatch",
     "drafts.list",
     "drafts.open",
     "drafts.update",
@@ -545,7 +542,10 @@
     "workspace.root",
     "workspaces.base",
     "workspaces.diff",
-    "workspaces.get"
+    "workspaces.get",
+    "drafts.keep",
+    "drafts.kept",
+    "drafts.keptWatch"
   ],
   "admin": [
     "accounts.add",

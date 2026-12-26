@@ -93,6 +93,8 @@ const follow = Effect.fn('kept draft follow')(function* (options: KeptDraftOptio
   let retryMillis = firstRetryMillis
   let retryAt = 0
   let isTooLongSaid = false
+  /** The thread was deleted for good: its text stays in this browser, and nothing is sent any more. */
+  let isThreadGone = false
 
   /** A word being composed is the input method's: never read as the draft, never rewritten. */
   let composing = false
@@ -140,7 +142,8 @@ const follow = Effect.fn('kept draft follow')(function* (options: KeptDraftOptio
     yield* Fiber.join(request).pipe(
       Effect.match({
         // The text stays in the field and in this browser; the same write is tried again.
-        onFailure: () => {
+        onFailure: error => {
+          if (error._tag === 'DraftThreadGone') isThreadGone = true
           retryAt = now + retryMillis
           retryMillis = Math.min(longestRetryMillis, retryMillis * 2)
         },
@@ -171,7 +174,7 @@ const follow = Effect.fn('kept draft follow')(function* (options: KeptDraftOptio
       return
     }
     changedAt ??= now
-    if (!isOpen || now < retryAt) return
+    if (!isOpen || isThreadGone || now < retryAt) return
     if (text === '' && !isDeleted) {
       if (now - changedAt < sendMillis) return
     } else if (!isFlush && !isStill && now - changedAt < longestUnkeptMillis) return

@@ -870,6 +870,7 @@ Requests judged done from the source alone, checked in a browser at 1280 and 390
 - [x] (ask s93rwe70) An opened result in Past sessions reads well in the side panel of a wide screen: the message count and the date go under the title when the panel is narrow, as on the phone, and the title keeps its line. `apps/web/test/islands.system.test.ts` measures the title's width in the panel at 1280 and 390 px (2026-12-26). ^pssrsrw4
 - [ ] **NOT STARTED** (ask va68gz7d) A context card for a pull request with its checks: the one "follow-up" of the decision table in `research/context-column-2026-12-14.md` that no list holds (dev servers and portals are in `plans/31-deferred.md`). ^prccard7
 - [ ] **NOT STARTED** (ask 4wf8kmq7) The working mark of a DSH session is a still dot like every other: it still pulses in the list and in the read-only view (`plugins/sessions/src/ui/dsh-sessions.ts`, `dsh-read-only.ts`). Read in the code, not seen on screen. ^dshpsdt5
+- [ ] Draw the composer that keeps unsent text as a web scene (`apps/web/sandbox/islands.ts` has no island for `drafts`), then name it as the web evidence of `kept-draft` in `plugins/drafts/features.json` (ask n31anv3z) ^kdraftwb
 
 ## Files handed over in a thread: left to do (2026-12-24)
 

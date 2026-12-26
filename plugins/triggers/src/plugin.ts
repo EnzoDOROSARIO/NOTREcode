@@ -674,7 +674,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       const ownSources = [
         ...triggerSource({
           type: 'operation',
-          description: 'An operation call finished (succeeded or failed), e.g. fs.write, workspaces.integrate. Observed only while a trigger watches it.',
+          description:
+            'An operation call finished (succeeded or failed), e.g. fs.write, workspaces.integrate. Observed only while a trigger watches it. `input` and `output` are null for a confidential operation (someone’s unsent text).',
           config: OperationConfig,
           eventData: Schema.Struct({ operation: Schema.String, outcome: Schema.Literals(['succeeded', 'failed']), input: Schema.Json, output: Schema.Json }),
           describe: config => ({ summary: `${config.operation} ${config.outcome ?? 'any'}`, operations: [config.operation] }),
@@ -1232,8 +1233,9 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                       outcome: event._tag === 'Succeeded' ? 'succeeded' : 'failed',
                       at,
                       correlationId: invocation.correlationId,
-                      input: Template.bounded(asJson(event.input), 2_000),
-                      output: Template.bounded(asJson(event._tag === 'Succeeded' ? event.output : event.error), 8_000),
+                      // An event reaches whoever armed the trigger, an agent too: a confidential call says only how it ended.
+                      input: operation.confidential === true ? null : Template.bounded(asJson(event.input), 2_000),
+                      output: operation.confidential === true ? null : Template.bounded(asJson(event._tag === 'Succeeded' ? event.output : event.error), 8_000),
                     }
                     yield* PubSub.publish(operationEvents, observed)
                   })

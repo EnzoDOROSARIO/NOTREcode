@@ -58,10 +58,16 @@ export interface OperationDef<I, O, E, K extends Kind> {
   readonly ownerOnly?: boolean
   /**
    * For a person: this call can change what a person is asked before something runs (an approval mode, a project's trust,
-   * a standing approval, which profile applies). The value is the one step a refused caller passes on to them. The core
-   * `personOnlyGuard` reads it, so the rule holds whichever plugin implements the operation.
+   * a standing approval, which profile applies), or it carries what a person has not said to anyone yet (their unsent
+   * words). The value is the one step a refused caller passes on to them. The core `personOnlyGuard` reads it, so the
+   * rule holds whichever plugin implements the operation.
    */
   readonly personOnly?: string
+  /**
+   * What this call carries is for its caller alone (unsent words): a plugin that observes calls and hands them on (a
+   * trigger's event) tells that it ran and how it ended, never its input, output or error.
+   */
+  readonly confidential?: boolean
   /**
    * The client audiences a server serves this operation to when `server.expose` names their group: `default` (any
    * client token, `@default`), `ui` (a full interactive client, `@ui`), `admin` (changes which code runs or reveals the

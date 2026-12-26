@@ -153,11 +153,16 @@
     {
       "id": "kept-draft",
       "title": "Your unsent text follows you to your other devices",
-      "summary": "While nobody else is on a thread, what you typed in its composer and did not send is kept on the server a second after you stop, so another browser or phone opens the thread with the same words, and a send clears them everywhere. Two devices edited apart are joined, no typed word dropped. Nobody else can read it: `notre drafts kept <thread>` shows your own. Attached pictures stay on the device that holds them.",
-      "surfaces": ["web", "cli", "agent"],
+      "summary": "While nobody else is on a thread, what you typed in its composer and did not send is kept on the server a second after you stop, so another browser or phone opens the thread with the same words, and a send clears them everywhere. Two devices edited apart are joined, no typed word dropped. It is stored on the server, nobody else and no agent can read it, and it is deleted with its thread: `notre drafts kept <thread>` shows your own. Attached pictures stay on the device that holds them.",
+      "surfaces": ["web", "cli"],
       "operations": ["drafts.kept", "drafts.keep", "drafts.keptWatch"],
       "settings": ["drafts.composer"],
       "evidence": {
+        "web": {
+          "scenes": [],
+          "screenshots": ["plugins/drafts/artifacts/kept-draft-desktop-02-joined.webp", "plugins/drafts/artifacts/kept-draft-phone-01-opened.webp"],
+          "recordings": []
+        },
         "cli": {
           "scenes": [],
           "screenshots": [],
@@ -174,6 +179,16 @@
           "kind": "unit",
           "file": "plugins/drafts/test/kept-draft.test.ts",
           "test": "a stored message empties the draft it carried, and leaves other words alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/kept-draft-private.test.ts",
+          "test": "an agent acting for the owner is refused on kept, keep and keptWatch"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/kept-draft-private.test.ts",
+          "test": "its words are in no span, no log line and no error"
         },
         {
           "kind": "unit",

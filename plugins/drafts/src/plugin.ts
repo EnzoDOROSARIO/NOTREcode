@@ -1,11 +1,13 @@
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Clock, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -38,6 +40,7 @@ import {
 import { type DraftCoauthor, draftCoauthorsKind } from './coauthors.ts'
 import { defaultsOf, DraftsOptions, type DraftsOptions as DraftsOptionsType } from './settings.ts'
 import { DraftDocuments } from './document.ts'
+import { decodeAsked, purgeWithDrafts, settle } from './kept-purge.ts'
 import { type KeptOwner, keptOwnerOf, type KeptStore, makeKeptStore } from './kept-store.ts'
 import { type DraftBounds, type DraftStore, makeStore, migrations } from './store.ts'
 import { composerBinder } from './ui-metadata.ts'
@@ -98,6 +101,15 @@ const wordsSent = (operationId: string, input: unknown): { readonly thread: stri
   if (sent === undefined) return undefined
   return { thread: sent.thread, text: sent.parts.flatMap(part => (part._tag === 'Text' && part.text !== undefined ? [part.text] : [])).join('\n') }
 }
+
+/** What the kept draft reads of a `threads.adopt` output, whose contract lives above this plugin. */
+const decodeAdopted = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }))
+
+/** Why an agent is not offered a person's unsent words; the operations refuse it as well (`personOnly`). */
+const notForAgents = [
+  { channel: 'mcp', reason: 'unsent words are for the person who typed them, not for an agent' },
+  { channel: 'tools', reason: 'unsent words are for the person who typed them, not for an agent' },
+] as const
 
 /** A kept draft changed: whose, on which thread and at which count, never its words. */
 const KeptNotice = Schema.Struct({ participant: Schema.String, installation: Schema.String, thread: Schema.String, seq: Schema.Number })
@@ -254,6 +266,7 @@ const exposures = exposeTools({
       operation: draftsKept.id,
       title: 'Show your unsent text in a thread',
       cli: { positional: ['thread'], capabilities: [] },
+      omit: notForAgents,
       render: { _tag: 'Text', lines: [{ status: 'change {seq}[[ · empty: {emptied}]]' }, '{text}'] },
     },
     {
@@ -261,6 +274,7 @@ const exposures = exposeTools({
       operation: draftsKeep.id,
       title: 'Keep your unsent text in a thread',
       cli: { positional: ['thread'], capabilities: [] },
+      omit: notForAgents,
       render: { _tag: 'Text', lines: [{ status: 'kept: {kept|yes:yes}{kept|no:no, it changed since} · change {draft.seq}' }, '{draft.text}'] },
     },
     {
@@ -452,6 +466,12 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
       const kept = makeKeptStore(sql)
       const bus = yield* busFor(sql)
       const pluginScope = yield* Effect.scope
+      // A server's work, not a one-shot command's: the deletions a stopped process never settled.
+      const lifetime = yield* HostLifetime
+      const unsettled = lifetime.submitOnly !== true && lifetime.recoverRuns !== false ? yield* kept.unsettled : []
+      const handle = yield* KernelHandle
+      if (unsettled.length > 0)
+        yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(settle(kept, { threads: unsettled, gone: [] }), Kernel, kernel)))
       const writes = yield* Semaphore.make(1)
       const serialized = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(effect)
       const announce = (notice: { readonly draft: string; readonly seq: number; readonly removed: boolean }) => bus.publish(draftsTopic, notice)
@@ -804,6 +824,36 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                     if (cleared !== undefined) yield* announceKept(owner, cleared)
                   }).pipe(Effect.ignore)
                 : Effect.void,
+          }),
+        }),
+        // A thread deleted for good takes everyone's kept draft with it, before the purge answers (`kept-purge.ts`).
+        contributeEach({
+          select: operation => operation.id === 'threads.purge',
+          build: () => ({
+            phase: 'around',
+            name: 'drafts-kept-purge',
+            // SAFETY: `threads.purge` is a mutation, so the kernel hands its around an effect; `Next` covers both kinds.
+            wrap: next => input =>
+              purgeWithDrafts(
+                kept,
+                Option.match(decodeAsked(input), { onNone: () => [], onSome: asked => asked.threads }),
+                next(input) as Effect.Effect<unknown, unknown, Kernel>,
+              ),
+          }),
+        }),
+        contributeEach({
+          select: operation => operation.id === 'threads.adopt',
+          build: () => ({
+            phase: 'finalize',
+            name: 'drafts-kept-revive',
+            map: output =>
+              Effect.gen(function* () {
+                const adopted = decodeAdopted(output)
+                if (Option.isSome(adopted)) yield* kept.revive(adopted.value.id)
+              }).pipe(
+                Effect.catch(error => Effect.logWarning(`drafts: unsent text is not kept on a thread moved back here (${error.message})`)),
+                Effect.as(output),
+              ),
           }),
         }),
         whenLoaded(exposures),

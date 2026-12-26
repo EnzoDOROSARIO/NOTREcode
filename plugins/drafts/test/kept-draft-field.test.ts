@@ -3,7 +3,7 @@ import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { type Duration, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { Disconnected } from '@notrecode/transport/client'
-import { draftsKeep, type KeptDraft } from '../src/contracts.ts'
+import { DraftThreadGone, draftsKeep, type KeptDraft } from '../src/contracts.ts'
 import { bindWhenShared } from '../src/ui/composer-presence.ts'
 import { emptyOnceShared, followKeptDraft } from '../src/ui/kept-draft.ts'
 import type { SharedComposerClient } from '../src/ui/shared-composer.ts'
@@ -20,6 +20,8 @@ const makeServer = Effect.fn('kept draft server')(function* (first: KeptDraft = 
   const writes = yield* Ref.make<ReadonlyArray<Keep>>([])
   /** The next writes land and their answers are lost. */
   const isAnswerLost = yield* Ref.make(false)
+  /** The thread was deleted for good: every write is refused. */
+  const isGone = yield* Ref.make(false)
   const feed = yield* Queue.unbounded<KeptDraft>()
   yield* Queue.offer(feed, first)
   /** A lost connection takes the feed with it, so only a write sent again learns what became of the first. */
@@ -55,6 +57,7 @@ const makeServer = Effect.fn('kept draft server')(function* (first: KeptDraft = 
       }
       const write = yield* decodeKeep(input).pipe(Effect.orDie)
       yield* Ref.update(writes, all => [...all, write])
+      if (yield* Ref.get(isGone)) return yield* new DraftThreadGone({ thread, hint: 'the thread was deleted for good' })
       if (current.write !== write.write) {
         if (current.seq !== write.base) return { kept: false, draft: current }
         yield* change({
@@ -72,11 +75,22 @@ const makeServer = Effect.fn('kept draft server')(function* (first: KeptDraft = 
     })
   const client: Pick<SharedComposerClient, 'invoke' | 'stream'> = {
     invoke: (operation, input) =>
-      answer(operation.id, input).pipe(Effect.flatMap(value => Schema.decodeUnknownEffect(operation.output)(value).pipe(Effect.orDie))),
+      answer(operation.id, input).pipe(
+        // The page gets the operation's own error, as the transport decodes it.
+        Effect.catchTag('DraftThreadGone', gone =>
+          operation.error === undefined
+            ? Effect.die(gone)
+            : Schema.decodeUnknownEffect(operation.error)({ _tag: gone._tag, thread: gone.thread, hint: gone.hint }).pipe(
+                Effect.orDie,
+                Effect.flatMap(Effect.fail),
+              ),
+        ),
+        Effect.flatMap(value => Schema.decodeUnknownEffect(operation.output)(value).pipe(Effect.orDie)),
+      ),
     stream: operation => Stream.fromQueue(feed).pipe(Stream.mapEffect(value => Schema.decodeUnknownEffect(operation.output)(value).pipe(Effect.orDie))),
   }
 
-  return { client, draft, writes, isAnswerLost, change }
+  return { client, draft, writes, isAnswerLost, isGone, change }
 })
 
 /** Everything already started runs until it waits: the test clock itself waits only for what it wakes. */
@@ -224,6 +238,24 @@ describe('the composer field and the draft kept for its person', () => {
       yield* passes('3 seconds')
 
       assert.strictEqual((yield* Ref.get(server.draft)).emptied, 'deleted')
+      yield* Fiber.interrupt(page.fiber)
+    }),
+  )
+
+  // Planted fault: retried like a lost connection, the words go out again every half minute for as long as the page is open.
+  it.effect('a thread deleted for good is told no more words, and the field keeps them', () =>
+    Effect.gen(function* () {
+      const server = yield* makeServer()
+      const field = makeField()
+      const page = yield* follow(server, field)
+      yield* Ref.set(server.isGone, true)
+      yield* type(field, 'too late')
+      yield* passes('30 seconds')
+      yield* type(field, 'too late, still')
+      yield* passes('2 minutes')
+
+      assert.lengthOf(yield* Ref.get(server.writes), 1)
+      assert.strictEqual(field.value, 'too late, still')
       yield* Fiber.interrupt(page.fiber)
     }),
   )

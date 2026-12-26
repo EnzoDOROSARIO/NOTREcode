@@ -40,23 +40,23 @@ default agent's allowlist.
 
 ### Sources
 
-| Type        | Config                                                                                                                | Event key (dedup)                     |
-| ----------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `timer`     | exactly one of `after` (`30m`), `at` (ISO / epoch ms), `every` (`1h`)                                                 | `timer:<due>`                         |
-| `cron`      | `expression`, `tz?` (Effect `Cron`; only the latest missed occurrence fires)                                          | `timer:<due>`                         |
-| `run`       | `runIds?` + `all?` (one batched "all done" event), `kind?`, `threadId?`, `states?` (default terminal)                 | `run:<id>:<state>`, `runs:all:<ids>`  |
-| `thread`    | `threadId`, `authors?` (default `human`, `mail`), `match?`, `mention?`                                                | `message:<id>`                        |
-| `process`   | `name`, `on: exit \| output`, `match?` (`processes.follow`)                                                           | `process:<name>:<startedAt>:<status>` |
-| `operation` | `operation`, `outcome?` — any operation call finished (tapped only while watched)                                     | `op:<id>:<correlation>:<at>`          |
-| `tests`     | `outcome?` (`passed`/`failed`/`any`) — `tests.run` finished                                                           | `tests:<correlation>:<at>`            |
-| `event`     | `sources?` (`mcp:*`, `mcp:github`), `types?` — `events.watch`                                                         | `event:<source>:<at>:<seq>`           |
-| `webhook`   | `preset: github \| linear \| generic`, `secret: secret:ALIAS`, `events?`, `toleranceSeconds?`                         | `delivery:<id>`                       |
-| `poll`      | `command` or `operation` (+`input`), `every`, `select?` (JSON path), `fireOnStart?`                                   | `poll:<fingerprint>`                  |
-| `script`    | `command` (long-running; each stdout line is an event, JSON lines keep `key`/`summary`)                               | `script:<key>` or none                |
-| `github.pr` | `repo`, `number`, `every?`, `events?` (merged, closed, reopened, review, checks, comment, push), `gh?`                | `pr:<repo>#<n>:<event>:<detail>`      |
-| `plugin`    | `on` (`Reloaded`/`Kept`/`Reverted`, at least one), `plugin?` (one plugin id)                                          | `plugin:<seq>`                        |
-| `vcs.ref`   | `ref` (a jj revset naming one revision, or a git ref), `tool?` (`jj` default, `git`), `cwd?`, `every?`, `executable?` | `vcs:<ref>:<commit>`                  |
-| `guard`     | `guardId`, `to?` (`met`/`unmet`), `every?` (`1m`), `stable?` (2..10 agreeing reads, default 2)                        | `guard:<id>:r<revision>:<at>`         |
+| Type        | Config                                                                                                                             | Event key (dedup)                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `timer`     | exactly one of `after` (`30m`), `at` (ISO / epoch ms), `every` (`1h`)                                                              | `timer:<due>`                         |
+| `cron`      | `expression`, `tz?` (Effect `Cron`; only the latest missed occurrence fires)                                                       | `timer:<due>`                         |
+| `run`       | `runIds?` + `all?` (one batched "all done" event), `kind?`, `threadId?`, `states?` (default terminal)                              | `run:<id>:<state>`, `runs:all:<ids>`  |
+| `thread`    | `threadId`, `authors?` (default `human`, `mail`), `match?`, `mention?`                                                             | `message:<id>`                        |
+| `process`   | `name`, `on: exit \| output`, `match?` (`processes.follow`)                                                                        | `process:<name>:<startedAt>:<status>` |
+| `operation` | `operation`, `outcome?` — any operation call finished (tapped only while watched); no `input` or `output` for a `confidential` one | `op:<id>:<correlation>:<at>`          |
+| `tests`     | `outcome?` (`passed`/`failed`/`any`) — `tests.run` finished                                                                        | `tests:<correlation>:<at>`            |
+| `event`     | `sources?` (`mcp:*`, `mcp:github`), `types?` — `events.watch`                                                                      | `event:<source>:<at>:<seq>`           |
+| `webhook`   | `preset: github \| linear \| generic`, `secret: secret:ALIAS`, `events?`, `toleranceSeconds?`                                      | `delivery:<id>`                       |
+| `poll`      | `command` or `operation` (+`input`), `every`, `select?` (JSON path), `fireOnStart?`                                                | `poll:<fingerprint>`                  |
+| `script`    | `command` (long-running; each stdout line is an event, JSON lines keep `key`/`summary`)                                            | `script:<key>` or none                |
+| `github.pr` | `repo`, `number`, `every?`, `events?` (merged, closed, reopened, review, checks, comment, push), `gh?`                             | `pr:<repo>#<n>:<event>:<detail>`      |
+| `plugin`    | `on` (`Reloaded`/`Kept`/`Reverted`, at least one), `plugin?` (one plugin id)                                                       | `plugin:<seq>`                        |
+| `vcs.ref`   | `ref` (a jj revset naming one revision, or a git ref), `tool?` (`jj` default, `git`), `cwd?`, `every?`, `executable?`              | `vcs:<ref>:<commit>`                  |
+| `guard`     | `guardId`, `to?` (`met`/`unmet`), `every?` (`1m`), `stable?` (2..10 agreeing reads, default 2)                                     | `guard:<id>:r<revision>:<at>`         |
 
 `github.pr` names its events in `events?`. A `checks` event is keyed by the head it settled for
 (`pr:acme/app#12:checks:b2:passing`), so a push whose checks finish before the next poll fires it even when the result
