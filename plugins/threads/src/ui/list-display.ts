@@ -20,6 +20,8 @@ export const DisplayOption = Schema.Literals([
   'projectIcon',
   'projectName',
   'filterRow',
+  'largeIcon',
+  'quietHead',
 ])
 export type DisplayOption = typeof DisplayOption.Type
 
@@ -39,6 +41,8 @@ const displayDefaults: ListDisplay = {
   projectIcon: false,
   projectName: false,
   filterRow: true,
+  largeIcon: false,
+  quietHead: false,
 }
 
 /**
@@ -57,22 +61,26 @@ export const DisplayChoice = Schema.Struct({
   projectIcon: Schema.optionalKey(Schema.Boolean),
   projectName: Schema.optionalKey(Schema.Boolean),
   filterRow: Schema.optionalKey(Schema.Boolean),
+  largeIcon: Schema.optionalKey(Schema.Boolean),
+  quietHead: Schema.optionalKey(Schema.Boolean),
 })
 export type DisplayChoice = typeof DisplayChoice.Type
 
-/** One switch: the installation's default, else the device's choice, else today's list. */
+/** One switch: what this device chose, else the installation's default, else today's list. */
 export const resolveListDisplay = (installation: DisplayChoice, chosen: DisplayChoice): ListDisplay => ({
   dense: chosen.dense ?? installation.dense ?? displayDefaults.dense,
-  modelLogos: chosen.modelLogos ?? displayDefaults.modelLogos,
-  modelNames: chosen.modelNames ?? displayDefaults.modelNames,
-  expandSubagents: chosen.expandSubagents ?? displayDefaults.expandSubagents,
-  runningSubagentsOnly: chosen.runningSubagentsOnly ?? displayDefaults.runningSubagentsOnly,
+  modelLogos: chosen.modelLogos ?? installation.modelLogos ?? displayDefaults.modelLogos,
+  modelNames: chosen.modelNames ?? installation.modelNames ?? displayDefaults.modelNames,
+  expandSubagents: chosen.expandSubagents ?? installation.expandSubagents ?? displayDefaults.expandSubagents,
+  runningSubagentsOnly: chosen.runningSubagentsOnly ?? installation.runningSubagentsOnly ?? displayDefaults.runningSubagentsOnly,
   creators: chosen.creators ?? installation.creators ?? displayDefaults.creators,
-  presence: chosen.presence ?? displayDefaults.presence,
-  hereNow: chosen.hereNow ?? displayDefaults.hereNow,
+  presence: chosen.presence ?? installation.presence ?? displayDefaults.presence,
+  hereNow: chosen.hereNow ?? installation.hereNow ?? displayDefaults.hereNow,
   projectIcon: chosen.projectIcon ?? installation.projectIcon ?? displayDefaults.projectIcon,
   projectName: chosen.projectName ?? installation.projectName ?? displayDefaults.projectName,
-  filterRow: chosen.filterRow ?? displayDefaults.filterRow,
+  filterRow: chosen.filterRow ?? installation.filterRow ?? displayDefaults.filterRow,
+  largeIcon: chosen.largeIcon ?? installation.largeIcon ?? displayDefaults.largeIcon,
+  quietHead: chosen.quietHead ?? installation.quietHead ?? displayDefaults.quietHead,
 })
 
 /**

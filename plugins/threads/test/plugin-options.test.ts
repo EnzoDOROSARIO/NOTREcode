@@ -91,7 +91,15 @@ describe('threads’ listDisplay option', () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({ listDisplay: { projectName: true } }), {
       listDisplay: { projectName: true },
     })
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(ThreadsConfig)({
+        listDisplay: { filterRow: false, modelLogos: false, largeIcon: true, quietHead: true },
+      }),
+      { listDisplay: { filterRow: false, modelLogos: false, largeIcon: true, quietHead: true } },
+    )
     const document = JSON.stringify(Schema.toJsonSchemaDocument(ThreadsConfig))
     assert.include(document, 'The defaults of the thread list’s Display menu')
+    assert.include(document, 'Does nothing while Compact rows is on')
+    assert.include(document, 'On a phone, draw a quiet head')
   })
 })

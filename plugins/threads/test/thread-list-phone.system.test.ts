@@ -108,7 +108,7 @@ describe('web: the zen Threads header and New page on a phone', () => {
           const label = yield* pickerLabel(page)
           assert.isNotNull(label)
           if (label !== null) {
-            assert.strictEqual(label.text, 'All threads')
+            assert.strictEqual(label.text, 'Threads')
             assert.isFalse(label.cut, `the picker's name reads whole: ${label.scrollWidth} > ${label.clientWidth}`)
             assert.isAtLeast(label.left, -0.5)
             assert.isAtMost(label.right, label.viewport + 0.5)
@@ -160,15 +160,15 @@ describe('web: the zen Threads header and New page on a phone', () => {
             assert.isAbove(ring.label.length, 0)
           }
 
-          // A long project name is the one thing the picker cuts, with an ellipsis.
+          // The title names the project the list is narrowed to; a long name is the one thing it cuts, with an ellipsis.
           yield* Effect.promise(() => page.locator('#thread-filters').click())
           yield* seeVisible(page, '[data-list-option="view:project"]', 10_000)
           yield* Effect.promise(() => page.locator('[data-list-option="view:project"]').click())
           yield* seeVisible(page, `[data-project-option="${long}"]`, 10_000)
           yield* Effect.promise(() => page.locator(`[data-project-option="${long}"]`).click())
-          yield* Effect.promise(() =>
-            page.waitForFunction(name => document.querySelector('#thread-filters span')?.textContent === name, longName, { timeout: 10_000 }),
-          )
+          // The phone shows the filters as a bottom sheet that stays open for more choices; Done puts it away.
+          yield* Effect.promise(() => page.locator('[data-sheet-done="Filter"]').click())
+          yield* Effect.promise(() => page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
           const longLabel = yield* pickerLabel(page)
           assert.isNotNull(longLabel)
           if (longLabel !== null) {
@@ -179,9 +179,6 @@ describe('web: the zen Threads header and New page on a phone', () => {
             assert.isAtMost(longLabel.right, longLabel.viewport + 0.5)
           }
           assert.deepStrictEqual(yield* headerProblems(page), [])
-          // The phone shows the filters as a bottom sheet; Done puts it away before the bar is pressed.
-          yield* Effect.promise(() => page.locator('[data-sheet-done="Filter"]').click())
-          yield* Effect.promise(() => page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
           yield* session.paths.shoot(page, 'thread-list-phone/phone-threads-long-project.png')
 
           // The New page under zen: no landing, no toolbar items, and the start bar wraps its chips whole.

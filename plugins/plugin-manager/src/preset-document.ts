@@ -60,7 +60,7 @@ const zen: ReadonlyArray<PackPlugin> = [
       projectTiles: true,
       phoneLanding: false,
       phoneHeader: 'project',
-      listDisplay: { dense: false, creators: false, projectIcon: true },
+      listDisplay: { dense: false, creators: false, projectIcon: true, largeIcon: true, quietHead: true, filterRow: false, modelLogos: false },
     },
   },
   { id: 'projects' },

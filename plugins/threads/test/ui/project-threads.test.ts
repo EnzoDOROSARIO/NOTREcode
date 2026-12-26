@@ -171,6 +171,29 @@ describe('the project page’s Threads tab', () => {
       list.expect(Locator.attr('id', 'project-thread-archived')).toExist()
     }).pipe(Effect.scoped),
   )
+
+  it.effect('scene: with the quiet head its title says all threads, not the project again, and no Add project button is drawn', () =>
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const before = window.innerWidth
+          window.innerWidth = 390
+          return before
+        }),
+        before => Effect.sync(() => (window.innerWidth = before)),
+      )
+      const list = yield* HtmlScene.make(ProjectThreadsNoDeps, {})
+      list.resolve(ReadPinnedProject, ThreadListMessage.PinnedProject({ project }))
+      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('mine', project)], next: null, append: false, empty: [] }))
+      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      list.mounted(RowPrefetch)
+      list.subscription('list-display', ThreadListMessage.LoadedListDisplay({ display: { quietHead: true } }))
+      list.expect(Locator.attr('id', 'project-thread-filters')).toHaveText('All threads')
+      list.expect(Locator.attr('id', 'project-add-project-trigger')).toBeAbsent()
+      list.expect(Locator.attr('data-list-option', 'list:add-project')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
 })
 
 describe('the pinned Threads island', () => {
