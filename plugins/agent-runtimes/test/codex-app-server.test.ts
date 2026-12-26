@@ -680,7 +680,9 @@ describe('codex app-server: a runtime that names the protocol', () => {
             const messages = yield* messagesOf(threadId)
             // Codex reads the effort of its launch on a resume only when the resume names a model.
             assert.match(textOf(messages), /thread:thr_1 threads:0 resumes:1 [^]* model:gpt-5-codex pid:\d+ config:[^]*model_reasoning_effort="high"/)
-            const markers = messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === sessionMarkerKind ? [part.data] : [])))
+            const markers = messages.flatMap(message =>
+              message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === sessionMarkerKind ? [part.data] : [])),
+            )
             // The marker keeps the model the session was opened with, and that is the one Codex is given when a turn names none.
             assert.deepInclude(markers.at(-1), { sessionId: 'thr_1', model: 'gpt-5' })
             yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'third question' }] })
