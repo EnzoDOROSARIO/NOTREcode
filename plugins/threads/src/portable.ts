@@ -1329,8 +1329,7 @@ export const makePortableThreadsPlugin = (
             Stream.unwrap(
               Effect.gen(function* () {
                 // `''` is the threads without a folder, as `threads.list` reads it.
-                const watched = (thread: Thread) =>
-                  thread.temporary !== true && (input.project === undefined || (thread.project ?? '') === input.project)
+                const watched = (thread: Thread) => thread.temporary !== true && (input.project === undefined || (thread.project ?? '') === input.project)
                 const eventOf = (change: ThreadChange): ThreadsEvent | undefined => {
                   const cursor = changes.cursorOf(change.revision)
                   if (!watched(change.thread))
