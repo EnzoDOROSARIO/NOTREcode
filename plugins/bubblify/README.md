@@ -48,6 +48,15 @@ sheet does not list them either. The project chip over the shown panel (`shell.p
 opens the More sheet, whose first row is the bubbles, as Slack's phone app puts its workspaces behind the workspace avatar
 and Discord's its servers in its drawer. A view opens from the bottom bar or the More sheet's list as everywhere else.
 
+The `phoneChip` option (default on) hides that chip where another place already chooses projects on a phone: zen mode
+turns it off, because its bottom bar has Projects.
+
+## Projects dragged from another plugin
+
+Bubbles take any project dragged under `@notrecode/web-plugin/project-drag`, the one contract for dragging projects, and
+offer the same act without a drag as `page.bubblify.add`. Bubblify names no plugin that drags projects and none names
+Bubblify: a new view that uses the contract works with the bubbles without a change here.
+
 ## Juggling (VP9, VP10)
 
 Focusing a tab moves the bubble to that tab's project (a thread tab's through `threads.get`, read once per thread; a

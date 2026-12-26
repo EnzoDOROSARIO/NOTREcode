@@ -4,7 +4,7 @@ Status: `DECIDED` (owner, 2026-12-25/26, after the mockup rounds); the rows mark
 
 One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects and Search, a project page that gathers everything about a project, and reviews decided where the change is read. Zen is a **configuration**, never a fork: the built-in preset `zen` switches plugins on and sets their options, leaving it puts the earlier values back, and no plugin asks "is this zen?".
 
-**Resume here:** wave 1 below. Each chunk's full plan (files, failing tests, traps) was written by a planner per area; the summary here is what the code has to end up doing.
+**Resume here:** Z, the proof on a running instance. Everything above it is built on one local line, not landed. Each chunk's full plan (files, failing tests, traps) was written by a planner per area; the summary here is what the code has to end up doing.
 
 ## Decisions
 
@@ -20,7 +20,7 @@ One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects a
 | ZM8 | Phone bar | `PREFERRED` (_lead_) | `web.phoneBar` holds 2 to 5 places, each a built-in (`new`, `search`, `inbox`, `more`) or a panel kind. An unknown kind is left out; fewer than two left draws today's bar. |
 | ZM9 | Waiting count | `PREFERRED` (_lead_) | Threads carries the Inbox's count; Inbox itself is a Search tile. |
 | ZM10 | One word | `PREFERRED` (_lead_) | "Zen mode" is the preset. Today's one-panel mode is renamed **Focus panel**. |
-| ZM11 | Leaving | `PREFERRED` (_lead_) | `presets.leave` shows what goes back and changes nothing without `confirm`. A value zen set and the person edited meanwhile goes back too; the preview lists it. Reviews already waiting keep waiting. |
+| ZM11 | Leaving | `PREFERRED` (_lead_) | `presets.leave` shows what goes back and changes nothing without `confirm`. A value zen set and the person edited meanwhile goes back too; the preview lists it. A setting zen never touched stays as the person left it. Reviews already waiting keep waiting. |
 | ZM12 | Zen is per installation | `PREFERRED` (_lead_) | Every device on that server is in zen. |
 | ZM13 | No queue of reviews | `DECIDED` (owner, 2026-12-18) | Threads and the project Overview show what waits. |
 | ZM14 | Who may read pull requests | `PREFERRED` (_lead_) | `projects.summary` and `vcs.pullRequest.*` are `@admin`, like the thread's own pull request reads. The owner's sessions reach them; a paired `@default` token does not. |
@@ -32,21 +32,21 @@ One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects a
 
 | Chunk | What | State |
 | ----- | ---- | ----- |
-| A1, A2 | `web.phoneBar`, `web.searchOpensIn`; the bar follows it | wave 1 |
-| S0 | slots `project.tabs`, `pull-request.sections`, `review.card.actions`; slot titles | wave 1 |
-| B1, B2 | the project drag contract; Bubblify on it | wave 1 |
-| B3 | `projects.detectedImage` | wave 1 |
-| C2 | pull request list, detail, search and last fetch for a repository | wave 1 |
-| D1 | reviews know their project | wave 1 |
-| E1, E4 | "Needs you first", New page settings, slot `threads.list-toolbar` | wave 1 |
-| E2 | `accounts.next` | wave 1 |
-| A3 | Focus panel rename | wave 2 |
-| A4 | presets on every channel, `presets.leave`, Leave zen mode | wave 2 |
-| B4, B5, B6 | picture sheet; thread list and picker on the drag contract; phone chip option | wave 2 |
-| C3, C4, C5, C6, C7 | the projects plugin, its page and its tabs | wave 2 |
-| D3, D4, D5, D6, D9 | See diff, Open in preview, phone viewer bar, decide from the viewer | wave 2 |
-| D7, D8 | sent annotations | wave 2 |
-| E3, E5, E6, E7, E8 | handoff to an account, quota ring, limit card, machines, New page heading | wave 2 |
-| A5, A6 | Search screen, tiles | wave 3 |
-| B7 | large recent-project tiles in the New page's project picker | wave 3 |
+| A1, A2 | `web.phoneBar`, `web.searchOpensIn`; the bar follows it | built |
+| S0 | slots `project.tabs`, `pull-request.sections`, `review.card.actions`; slot titles | built |
+| B1, B2 | the project drag contract; Bubblify on it | built |
+| B3 | `projects.detectedImage` | built |
+| C2 | pull request list, detail, search and last fetch for a repository | built |
+| D1 | reviews know their project | built |
+| E1, E4 | "Needs you first", New page settings, slot `threads.list-toolbar` | built |
+| E2 | `accounts.next` | built |
+| A3 | Focus panel rename | built |
+| A4 | presets on every channel, `presets.leave`, Leave zen mode | built |
+| B4, B5, B6 | picture sheet; thread list and picker on the drag contract; phone chip option | built |
+| C3, C4, C5, C6, C7 | the projects plugin, its page and its tabs | built |
+| D3, D4, D5, D6, D9 | See diff, Open in preview, phone viewer bar, decide from the viewer | built |
+| D7, D8 | sent annotations | built |
+| E3, E5, E6, E7, E8 | handoff to an account, quota ring, limit card, machines, New page heading | built |
+| A5, A6 | Search screen, tiles | built |
+| B7 | large recent-project tiles in the New page's project picker | built |
 | Z | the `zen` preset, end-to-end proof, screenshots, visual council | last |
