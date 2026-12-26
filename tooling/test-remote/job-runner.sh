@@ -17,7 +17,7 @@
 # A job counts in the host's `workers N` (host-limits of the test queue) with --workers, else the --maxWorkers in its command, else
 # a full place. It starts with what is left of the limit, from one worker up, and waits while nothing is left. After 5 minutes of
 # that (FJ_KEEP_AFTER) the next free worker is kept for it.
-# On a host that is closed after a restart (`boot ID` in host-limits, README.md) every job waits until somebody opens it.
+# On a host that is closed (`boot`, `hours` and `free-disk` in host-limits, README.md) every job waits until it opens.
 set -uo pipefail
 export PATH=$HOME/.nix-profile/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:$PATH
 S=$HOME/fleet/scratch; J=$S/fj; mkdir -p "$J"
@@ -79,9 +79,9 @@ claim() { local limit left keeper
     if [ -z "$keeper" ] || [ ! -e "$queue/other-workers/$keeper" ] || ! kill -0 "$keeper" 2>/dev/null; then echo $$ > "$J/keeper"; echo 1 > "$mark"; fi
   fi
   exec 6>&-; [ "$workers" -ge 1 ] || { sleep 1; return 1; }; }
-closed() { closed_since "$queue" "${FJ_BOOT:-}"; }
+closed() { closed_by "$queue" "${FJ_BOOT:-}"; }
 tell_closed() { local since; since=$(closed) || return 0
-  say "this host is closed since its restart at $since: its jobs wait until somebody opens it (README.md, Closed after a restart)"; }
+  say "this host is closed ($since): its jobs wait until it opens (README.md, A closed host)"; }
 # may_start, for a job that waits: one that a closed host, a gate or the memory holds back keeps no worker from the queue meanwhile.
 free_to_start() { ! closed >/dev/null && may_start "$1" || { rm -f "$mark"; return 1; }; }
 # The disk may have filled while this job waited.

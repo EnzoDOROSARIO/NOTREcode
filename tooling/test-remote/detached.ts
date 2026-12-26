@@ -46,7 +46,7 @@ export interface HostStatus {
   readonly gated: boolean
   /** Seconds this host's part of the request has waited, while a gate keeps the host. */
   readonly behindGate: number
-  /** When the machine restarted, while nobody has opened its queue since: nothing starts there. */
+  /** Why nothing starts there now, in words: a restart nobody has opened it after, its hours, or a disk that is short. */
   readonly closed: string | undefined
   /** Under its free-disk floor: a run would wait there until somebody makes room. */
   readonly diskFull: boolean
@@ -341,7 +341,7 @@ export interface PartReport {
   readonly repeated: string
   /** Seconds it has waited on a host that a landing gate holds now; `undefined` when none keeps it. */
   readonly behindGate: number | undefined
-  /** When its host restarted, while nobody has opened the queue there since; `undefined` on an open host. */
+  /** Why its host is closed, in words; `undefined` on an open one. */
   readonly closed: string | undefined
   /** Its memory limit beside a gate ended it, and its repeat waits there for a moment without one: the seconds until it gives up. */
   readonly endsIn: number | undefined

@@ -279,8 +279,8 @@ within_limit() { # WORKERS; prints how many of them may start
   [[ $left -gt 0 ]] || left=0
   if [[ $left -lt $1 ]]; then echo "$left"; else echo "$1"; fi
 }
-# Closed since a restart (disk.sh)? Prints when that was.
-closed() { [[ -e $root/host-limits ]] && closed_since "$root" "$boot_file"; }
+# Closed by a restart, its hours or a short disk (disk.sh)? Prints which.
+closed() { [[ -e $root/host-limits ]] && closed_by "$root" "$boot_file"; }
 # Whole workers this host has room for now: measured idle CPU less the young runs and jobs, and spare memory.
 room() { local room_is spare_is; measure_room "${1:-unit}"; echo "$room_is"; } # [PROJECT]
 # The same for the process that serves the queue, without a subshell: answers in `room_is`, and the memory it read in `spare_is`.
@@ -1035,7 +1035,7 @@ case $verb in
     walked=$(walk -v 'done')
     read -r count size < <(packs); echo "repo.git: $size MB in $count packs; $(disk_mb) MB of disk free$(gate_runs && echo '; a landing gate runs here')"
     echo "machine: load$(uptime | sed 's/.*average[s]*://'), $(cores) cores, $(free_mb) MB of memory free, room for $(room) workers"
-    since=$(closed) && echo "closed: this machine restarted at $since and nobody has opened its queue since, so nothing starts here"
+    since=$(closed) && echo "closed ($since): nothing starts here"
     disk_short
     # Not a pipe: with no ended run `ids` answers 1, and the client takes that for a host that did not answer.
     summaries < <(ids running; ids waiting; ids 'done' | tail -n 10);;

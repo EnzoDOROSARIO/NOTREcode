@@ -538,7 +538,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           )
         if (part.closed !== undefined)
           yield* Console.error(
-            `[${part.workerId}] this run waits: the machine restarted at ${part.closed}, and its queue stays closed until somebody opens it (tooling/test-remote/README.md, "closed after a restart"). ${
+            `[${part.workerId}] this run waits: the queue there is closed (${part.closed}), and nothing starts until it opens (tooling/test-remote/README.md, "A closed host"). ${
               pauses.kept.length > 1 ? '`wait` sends the run to an open host that has room for it.' : 'It stays: that is the only host it may use.'
             }`,
           )
@@ -878,7 +878,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       for (const host of withDisk)
         if (host.closed !== undefined)
           yield* Console.error(
-            `[remote] the queue of ${host.workerId} is closed since the machine restarted at ${host.closed}: ${open.length > 0 ? 'it gets no part of this run' : 'this run waits there until somebody opens it'}`,
+            `[remote] the queue of ${host.workerId} is closed (${host.closed}): ${open.length > 0 ? 'it gets no part of this run' : 'this run waits there until it opens'}`,
           )
       for (const workerId of full)
         yield* Console.error(`[remote] ${workerId} takes nothing new: its disk is nearly full. \`node --run test:remote -- ls\` says who holds the space`)
@@ -975,7 +975,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           if (released !== 'released') return undefined
           yield* Console.error(
             here.closed !== undefined
-              ? `[remote] the queue of ${part.workerId} is closed since the machine restarted at ${here.closed}: this run goes to ${freer.workerId}`
+              ? `[remote] the queue of ${part.workerId} is closed (${here.closed}): this run goes to ${freer.workerId}`
               : here.behindGate >= behindGateSeconds
                 ? `[remote] a landing gate has kept this run waiting on ${part.workerId} for ${String(Math.round(here.behindGate / 60))} minutes: it goes to ${freer.workerId}`
                 : `[remote] ${part.workerId} is still busy: this run goes to ${freer.workerId}`,

@@ -114,14 +114,21 @@ Two reads answer what an agent otherwise opens an ssh session for:
   A job of the job runner counts with the number in its folder's file `workers`, and anything else with a file in `other-workers`
   named by its pid; without a number it is a full place, the cores divided by three (two on a Mac). `taken_workers` in `disk.sh` counts
   all of it, and whoever starts work holds `workers.lock` meanwhile. A left-over system file of main-check counts as one worker there.
-- **Closed after a restart**, on a host that may have gone down for a reason: a line `boot ID` in the same `host-limits` names the start of
-  the machine it was opened for. After a restart the ids differ and nothing starts there, however the machine came back, until somebody opens it:
-  `f=~/.cache/notrecode/test-remote/detached/host-limits; { grep -v '^boot ' $f; echo "boot $(cat /proc/sys/kernel/random/boot_id)"; } >$f.next; mv $f.next $f`
-  (the same command asks for this rule the first time). What waits then starts within a second. Until then `ls`, `submit` and `wait` say since when it
-  is closed, `waits.tsv` gives the reason `closed`, new runs go to an open host, and one that waits moves
+- **A closed host** starts nothing: no run and no job of the job runner. Three kinds of lines in the same `host-limits` close it, each by itself,
+  and what already runs goes on to its end:
+  - `boot ID`, on a host that may have gone down for a reason, names the start of the machine it was opened for. After a restart the ids differ,
+    however the machine came back, until somebody opens it:
+    `f=~/.cache/notrecode/test-remote/detached/host-limits; { grep -v '^boot ' $f; echo "boot $(cat /proc/sys/kernel/random/boot_id)"; } >$f.next; mv $f.next $f`
+    (the same command asks for this rule the first time).
+  - `hours 08:00 20:00` opens it between those times only, by its own clock; `hours 22:00 06:00` goes past midnight.
+  - `free-disk 20480 /mnt/c` closes it while the disk of that path has fewer MB free, for a disk the lanes are not on (theirs has its own floor):
+    under WSL the Linux disk is a file that grows on the Windows one. It opens again by itself.
+
+  A line of these that nobody can read, or a disk that does not answer within 5 s, closes the host as well. What waits starts within seconds of the opening.
+  Until then `ls`, `submit` and `wait` say why it is closed, `waits.tsv` gives the reason `closed`, new runs go to an open host, and one that waits moves
   when its `wait` is asked and an open host starts it at once, without the time it waited here, so it passes nobody there; a landing run moves
-  to any open host. The rest stays. A host without the line is never closed. The jobs of the
-  job runner wait the same way.
+  to any open host. The rest stays. A host without such a line is never closed. The hours of `notre fleet hours` are something else: with those a sender
+  leaves the host out altogether, also while it is open.
 - **A host that stops answering keeps what it was given**, because it may have started it. New runs leave it out. `run` asks it
   again every 5 s, and moves its part only when the host says that the part still waits. The same files sent again are not started
   elsewhere either, unless you say `--fresh`.

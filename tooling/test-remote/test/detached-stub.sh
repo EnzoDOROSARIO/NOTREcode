@@ -495,14 +495,35 @@ opened_for first; remote unit t/one.test.ts >/dev/null; rc=$?; drained a
 check "a host opened for this start of the machine runs what it is sent" '[ $rc = 0 ]'
 echo second >"$T/boot"; id=$(remote submit unit t/two.test.ts); sent=$(cat "$T/err"); remote wait "$id" 2 >/dev/null; rc=$?; said=$(cat "$T/err")
 check "after a restart nothing starts there, and the queue notes why" '[ $rc = 75 ] && [ "$(state "$id")" = waiting ] && [ "$(tail -1 "$T/a/d/waits.tsv" | cut -f2)" = closed ]'
-at='restarted at 20[0-9-]* [0-9][0-9]:[0-9][0-9]'
-check "the sender, a wait and the list of runs say that it is closed, and since when" 'echo "$sent" | grep -q "a is closed since the machine $at: this run waits there" && echo "$said" | grep -q "this run waits: the machine $at" && remote ls | grep -q "closed: this machine $at"'
+at='closed (it restarted at 20[0-9-]* [0-9][0-9]:[0-9][0-9], and nobody has opened it since)'
+check "the sender, a wait and the list of runs say that it is closed, and since when" 'echo "$sent" | grep -q "queue of a is $at: this run waits there" && echo "$said" | grep -q "this run waits: the queue there is $at" && remote ls | grep -q "$at: nothing starts here"'
 opened_for second; remote wait "$id" 20 >/dev/null; rc=$?; drained a
 check "written the new id, the host starts what waited" '[ $rc = 0 ]'
 echo third >"$T/boot"; id=$(remote submit unit t/three.test.ts); hosts a=a,b=b; remote wait "$id" 20 >/dev/null; rc=$?
-check "a run that waits on a closed host goes to an open one with room, and its time on the closed one gives it no place before others" '[ $rc = 0 ] && [ -e "$T/b/d/runs/$id/pid" ] && grep -q "of a is closed since the machine $at: this run goes to b" "$T/err" && [ "$(cat "$T/b/d/runs/$id/order")" = "$(awk '"'"'$1 == "submitted" { print $2; exit }'"'"' "$T/b/d/runs/$id/events")" ]'
+check "a run that waits on a closed host goes to an open one with room, and its time on the closed one gives it no place before others" '[ $rc = 0 ] && [ -e "$T/b/d/runs/$id/pid" ] && grep -q "of a is $at: this run goes to b" "$T/err" && [ "$(cat "$T/b/d/runs/$id/order")" = "$(awk '"'"'$1 == "submitted" { print $2; exit }'"'"' "$T/b/d/runs/$id/events")" ]'
 echo '// again' >t/one.test.ts; remote unit t/one.test.ts t/two.test.ts >/dev/null; rc=$?
-check "and a new one gets no part there" '[ $rc = 0 ] && [ -z "$(grep -lx waiting "$T"/a/d/runs/*/state)" ] && grep -q "a is closed since the machine $at: it gets no part" "$T/err"'
+check "and a new one gets no part there" '[ $rc = 0 ] && [ -z "$(grep -lx waiting "$T"/a/d/runs/*/state)" ] && grep -q "of a is $at: it gets no part" "$T/err"'
+fi
+if want opening; then
+# Whether the lines `hours` and `free-disk` of `host-limits` close a host, asked of the function itself with a clock and a disk of our own.
+mkdir -p "$T/a/d"; limits=$T/a/d/host-limits
+mkdir "$T/df"; printf '#!/bin/sh\n[ -e "$2" ] || exit 1\necho head; echo "x x x 500 x"\n' >"$T/df/df"; chmod +x "$T/df/df"
+closes() { PATH=$T/df:$PATH bash -c '. "$1"; clock=$3; date() { echo "$clock"; }; closed_by "$2"' _ "$HERE/tooling/test-remote/disk.sh" "$T/a/d" "${1:-12:00}"; }
+at() { local time; for time in "$@"; do closes "$time" >/dev/null && printf 'shut ' || printf 'open '; done; }
+echo 'hours 08:00 20:00' >"$limits"
+check "a host with hours is open from the first minute to before the last, and says its hours when closed" '[ "$(at 07:59 08:00 19:59 20:00)" = "shut open open shut " ] && [ "$(closes 20:00)" = "its hours are 08:00 to 20:00" ]'
+echo 'hours 22:00 06:00' >"$limits"
+check "hours may go past midnight" '[ "$(at 21:59 22:00 00:00 05:59 06:00)" = "shut open open open shut " ]'
+printf 'hours 8 20' >"$limits"
+check "hours nobody can read close it, and the reason shows the line" '[ "$(closes)" = "its line \"hours 8 20\" is not of the form \"hours 08:00 20:00\"" ]'
+disk_line() { printf 'workers 2\nfree-disk %s\n' "$1" >"$limits"; closes; }
+check "a named disk under its limit closes it, one with enough room does not" '[ "$(disk_line "501 $T")" = "$T has 500 MB free of the 501 MB it must keep" ] && ! disk_line "500 $T"'
+check "a disk or a limit nobody can read closes it" 'disk_line "1 $T/none" | grep -q "cannot be read" && disk_line "many $T" | grep -q "is not of the form"'
+hosts a=a; disk_real() { printf 'workers 2\nfree-disk %s %s\n' "$1" "$T" >"$limits"; }
+disk_real 99999999999; id=$(remote submit unit t/one.test.ts); sent=$(cat "$T/err"); remote wait "$id" 2 >/dev/null; rc=$?; said=$(cat "$T/err"); was=$(state "$id")
+check "a run sent to a host whose disk is short waits there, and the sender and a wait say why" '[ $rc = 75 ] && [ "$was" = waiting ] && echo "$sent" | grep -q "queue of a is closed ($T has [0-9]* MB free" && echo "$said" | grep -q "closed ($T has [0-9]* MB free"'
+disk_real 1; remote wait "$id" 20 >/dev/null; rc=$?; drained a
+check "with room on the disk again it starts by itself" '[ $rc = 0 ]'
 fi
 if want modules; then
 # Each run is told where Vitest keeps what it compiled; the fake one writes a file there. The other parts have an empty lockfile.
