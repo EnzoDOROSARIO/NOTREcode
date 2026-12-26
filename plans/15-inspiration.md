@@ -710,3 +710,16 @@ to hold up the server. Measured on m1 (load 72, one process per engine) with pat
 | `@adguard/re2-wasm` 1.3.0             | `REJECT` | Same guarantee, but 893 kB of WebAssembly, 11 to 17 ms to load and 0.42 ms per pattern.                                                   |
 | `re2` (native)                        | `REJECT` | Needs a native build on every host, and cannot run in a worker or the page.                                                               |
 | A check that refuses slow patterns    | `REJECT` | It has to guess: the one `fs.grep` uses counts every repeat or group. With a linear engine only what the engine does not know is refused. |
+
+## Fabric by Steve Krouse (2026-12-27)
+
+Read as published source, stevekrouse.com version 623 and fabric.stevekrouse.com version 29, every file checked against its
+SHA-256. No licence was found: ideas only, no code. Work lines: [fabric](work/fabric.md).
+
+| #   | Idea                                                                          | Tag         | Why                                                                                                                                                         |
+| --- | ----------------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FB1 | Plugins loaded at runtime on Workers, each in a facet with its own database   | `CANDIDATE` | [The proof](../poc/worker-plugin-host/README.md) loads seven of our plugins unchanged in local workerd. Waits for the orchestrator's reading of its numbers |
+| FB2 | Check a new version on a copy of the real data before it replaces the old one | `DEFERRED`  | Works in the proof, but needs `facets.clone`, which Cloudflare's facets page does not name                                                                  |
+| FB3 | Read another app's versions, source and shared data over `/_fabric`           | `ADAPT`     | As a plugin that only reads, off by default; what it downloads is never run                                                                                 |
+| FB4 | Send a change or a question to someone else's app                             | `DEFERRED`  | Sends to an outside service: the owner decides                                                                                                              |
+| FB5 | Answer `/_fabric` ourselves                                                   | `DEFERRED`  | Makes something public: the owner decides, after FB3                                                                                                        |

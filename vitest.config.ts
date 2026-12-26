@@ -186,6 +186,7 @@ export default defineConfig({
             'plugins/*/test/**/*.system.test.ts',
             'apps/*/test/**/*.system.test.ts',
             'deploy/test/**/*.system.test.ts',
+            'poc/*/test/**/*.system.test.ts',
             'docs/test/**/*.system.test.ts',
             'tooling/*/test/**/*.system.test.ts',
             'verification/test/**/*.system.test.ts',
