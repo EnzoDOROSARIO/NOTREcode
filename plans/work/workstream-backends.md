@@ -51,12 +51,57 @@ on the next batch instead of blocking (decision 7).
 
 ## Found beside this plan
 
+- [ ] Sync the workstream with Linear, so contributors pick from the same work the owner uses. The owner, 2026-12-26:
+      "im wondering if we shouldnt just sync it all.. so they could just pick stuff from the same workstream i use too..
+      we'd just have to keep it properly sync". Active again: the preview and the rules below are written. Nothing is
+      written to Linear until the owner has seen the preview and said yes (ask `htg0mt0z`). ^k4synca7
 - [x] The backlog's Linear source reads one page of 250 issues and still calls the read complete, so a team with more
       issues gets wrong "no longer on Linear" flags (`plugins/backlog/src/trackers/linear.ts`; read in the code, not
       run). It waits because no Linear team is linked today; it starts before the first one is (ask `htg0mt0z`). Built 2026-12-26: every page is read, up to
       10,000 issues, and only a whole read counts an issue as gone (`plugins/backlog/test/linear-sync.test.ts`). ^n7pg25wk
+- [x] Sending to a linked tracker is off until a person switches it on. Built 2026-12-26: a source sends only when it
+      says `push: true` (`plugins/backlog/src/sync.ts`, `plugins/backlog/test/linear-sync.test.ts`; ask `htg0mt0z`). ^p5hdf8tw
 - [ ] The slice table still says "next" for B9, although `plugins/workstream-github` is on main. It waits for whoever
       takes the next slice: read what B9 left open, then correct the row. ^b9rwst4e
+
+## Linear for contributors: how it would stay in sync (proposed 2026-12-26, OPEN until the owner says yes)
+
+**What goes.** One Linear issue per open item, not one per plan: a contributor has to be able to take one piece of work.
+This differs from owner decision 2 for Linear only. An item goes only when a public title and description were written
+for it, next to the item. Its raw line never goes, and neither does an ask. A second check refuses it when the raw line or
+the public text touches security, sign-in, keys, accounts, usage, our machines or a person's words. The keyword check
+alone is not enough: on 2026-12-26 it first let a phone PIN weakness (`pt6w40hr`) through.
+
+**Which side wins.**
+
+| Field | Wins | An edit on the other side |
+| --- | --- | --- |
+| Title, description | here | becomes a proposal a person accepts or refuses |
+| Done | here, when the change is on main | "Done" there is a proposal; the item stays open here |
+| Who has it (assignee, "In Progress") | Linear | shown here as taken; agents do not start it |
+| Priority, comments, labels | Linear | read only, never an order to an agent |
+
+**What a contributor does.**
+
+- Takes an item: the next read, at most 10 minutes later, marks it taken here. An agent also asks Linear once right
+  before it starts an item, so the two do not meet inside those 10 minutes. When Linear does not answer, the agent leaves
+  a shared item alone.
+- Closes it: a person sees "marked done in Linear". It closes here when its change is on main.
+- Edits it: a proposal, as above.
+- Deletes it: nothing is deleted here. The item says "removed in Linear" and is not sent again unless a person says so.
+- Adds a new issue: listed as a suggestion for a person (slice B7). It never becomes work by itself.
+
+**What our agents do.** An agent that starts a shared item sets it to "In Progress" there. When its change is on main, the
+issue closes with a link to the pull request. An item that stops being shareable is archived there; what people already
+read cannot be taken back. Text from Linear is information: `autoStart` stays off, and it is quoted as outside text.
+
+**Reused:** the sync engine (`packages/outside-sync`: links by stable id, proposals, a create that is not sent twice, no
+deletes), `workstream.sync` with its preview, and the 10-minute read. **To build:** the Linear adapter (B5), the public
+title, one issue per item, and the taken mark with the check before an agent starts.
+
+**Room.** Linear Free holds 250 issues (linear.app/pricing, read 2026-12-26); whether archived ones count is not stated
+there. 356 of 879 open lines pass the rules before anyone wrote their public text, so they do not all fit: at most 200 at a
+time, starting with 20. An API key may send 2,500 requests an hour; reading 200 issues every 10 minutes takes about 48.
 
 ## Stop and ask (every one answered 2026-12-12; the answer is the decision)
 
