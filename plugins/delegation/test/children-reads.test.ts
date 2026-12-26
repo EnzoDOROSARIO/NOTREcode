@@ -18,6 +18,7 @@ import {
   agentChildren,
   delegationChildThreads,
   delegationResolve,
+  delegationRunning,
   delegationSubagentsWatch,
   delegationThreadSubagents,
   delegationUnresolved,
@@ -357,6 +358,88 @@ describe("reading a coordinator's children in batches", () => {
       const few = yield* asked(4)
       assert.deepStrictEqual(few, { unresolved: 1, children: 2 })
       assert.deepStrictEqual(yield* asked(400), few)
+    }),
+  )
+
+  // 2026-12-26: the branch map asks this for every workspace at rest, every 30 s, and got some 160 `runs.get` in one go.
+  it.live('finds the subagents at work of 60 resting threads in as many reads as of 6, and follows a run that starts, ends or is stopped', () =>
+    Effect.gen(function* () {
+      const reads = (count: number) =>
+        withKernel((kernel, calls) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient
+            const threads = Array.from({ length: count }, (_, index) => `lead-${String(index).padStart(2, '0')}`)
+            const row = (runId: string, thread: string, state: string, at: number) => ({
+              run_id: runId,
+              kind: 'fixture.turn',
+              thread_id: thread,
+              input: '{}',
+              snapshot: JSON.stringify({ value: state, context: { runId, pendingApproval: null, approvalRequests: 0, reason: null } }),
+              state,
+              pin_identity: 'pin',
+              pin_plugins: '[]',
+              created_at: at,
+              updated_at: at,
+              last_activity_at: at,
+            })
+            // Two or three ended turns per thread: 160 runs on 60 threads, as the live page had.
+            const turns = threads.flatMap((thread, index) =>
+              Array.from({ length: index % 3 === 2 ? 2 : 3 }, (_, turn) => row(`${thread}-turn-${turn}`, thread, 'completed', 1_000 + turn * 1_000)),
+            )
+            const [lead, other] = threads
+            assert.isDefined(lead)
+            assert.isDefined(other)
+            const delegated = [
+              { child: 'worker-a', of: lead },
+              { child: 'worker-b', of: lead },
+              { child: 'worker-c', of: other },
+            ]
+            const children = delegated.map(({ child }) => row(`${child}-run`, child, 'completed', 3_100))
+            yield* sql.withTransaction(Effect.forEach([...turns, ...children], run => sql`INSERT INTO runs ${sql.insert(run)}`))
+            yield* Effect.forEach(
+              delegated.map(({ child, of }) => ({
+                child_thread: child,
+                parent_thread: of,
+                parent_run: `${of}-turn-1`,
+                run_id: `${child}-run`,
+                agent: 'worker',
+                title: child,
+                task: 'a task',
+                depth: 1,
+                created_at: 2_100,
+                reported_at: 1,
+              })),
+              each => sql`INSERT INTO delegations ${sql.insert(each)}`,
+            )
+            const moves = (runId: string, state: string) => {
+              const snapshot = JSON.stringify({ value: state, context: { runId, pendingApproval: null, approvalRequests: 0, reason: null } })
+              return sql`UPDATE runs SET state = ${state}, snapshot = ${snapshot}, updated_at = updated_at + 1 WHERE run_id = ${runId}`
+            }
+            const working = Effect.map(kernel.invoke(delegationRunning, { threads }), rows =>
+              rows.flatMap(each => each.children.map(child => `${each.threadId} ${child.threadId} ${child.state}`)),
+            )
+
+            calls.length = 0
+            assert.deepStrictEqual(yield* working, [], 'every subagent ended')
+            const atRest = {
+              runs: turns.length,
+              gets: calls.filter(call => call === 'runs.get').length,
+              lists: calls.filter(call => call === 'runs.list').length,
+            }
+            yield* moves('worker-a-run', 'running')
+            yield* moves('worker-c-run', 'running')
+            assert.deepStrictEqual(yield* working, [`${lead} worker-a running`, `${other} worker-c running`], 'two started')
+            yield* moves('worker-a-run', 'completed')
+            assert.deepStrictEqual(yield* working, [`${other} worker-c running`], 'one ended')
+            yield* moves('worker-c-run', 'cancelled')
+            assert.deepStrictEqual(yield* working, [], 'the other was stopped')
+
+            return atRest
+          }),
+        )
+      const few = yield* reads(6)
+      assert.deepStrictEqual(few, { runs: 16, gets: 0, lists: 4 }, 'one list of the turns, one of the open runs, one for each turn that delegated')
+      assert.deepStrictEqual(yield* reads(60), { runs: 160, gets: 0, lists: 4 })
     }),
   )
 
