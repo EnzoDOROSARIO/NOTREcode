@@ -124,7 +124,7 @@ describe('the thread automations dock item', () => {
         Locator.all(s.root, Locator.attr('data-reminder')).map(node => node.attrs?.['data-reminder']),
         ['w1', 'w2', 'w3'],
       )
-      s.expect(Locator.attr('data-reminder', 'w2')).toHaveText('Weekday triagein 2hfired 3×Run nowCancel')
+      s.expect(Locator.attr('data-reminder', 'w2')).toHaveText('Weekday triagein 2hfired 3×Run now')
       s.expect(Locator.attr('data-reminder', 'w2')).toHaveAttribute('class', stackBanner.row)
       s.expect(Locator.attr('data-reminder-when', 'w3')).toHaveText('PR astahmer/notrecode#12')
       // Run now fires it once and keeps it armed; Cancel disarms it; both read the list again.
@@ -152,7 +152,7 @@ describe('the thread automations dock item', () => {
         2,
       )
       s.expect(Locator.attr('data-reminder', 'w1')).toBeAbsent()
-      // + Remind offers three delays; a pick arms `wake.me` and reads the list again.
+      // Remind offers three delays; a pick arms `wake.me` and reads the list again.
       s.click(Locator.attr('data-reminders-action', 'remind')).click(Locator.attr('data-remind-after', '2h'))
       s.expectHas(SetReminder.make({ threadId: 't1', after: '2h' })).resolve(
         SetReminder,
@@ -188,17 +188,21 @@ describe('the thread automations dock item', () => {
         s.click(line)
         s.expect(line).toHaveText('Automations')
         s.expect(allOn).toHaveText('Turn on all')
-        s.expect(Locator.attr('data-reminder-off', 'w1')).toHaveText('Check the deployoff · after 30 minutesTurn onDismiss')
+        s.expect(Locator.attr('data-reminder-off', 'w1')).toHaveText('Check the deployoff · after 30 minutesTurn on')
         s.click(Locator.attr('aria-label', 'Turn on: Check the deploy'))
         s.expectHas(TurnRemindersOn.make({ ids: ['w1'] })).resolve(TurnRemindersOn, ThreadRemindersMessage.Acted())
         answered(s, 't1', { reminders: [{ ...off('w1', 'Check the deploy'), nextAt: 1_800_000, nextText: 'in 30m' }], off: [off('w2', 'Weekday triage')] }, 1)
-        // One left, open: its own row turns it on, and the line repeats nothing.
-        s.expect(line).toHaveText('Automations')
+        // One left, open: its own row turns it on, and the line counts both.
+        s.expect(line).toHaveText('Automations1 on · 1 off')
+        // Run now would stand where Turn on was just pressed, so a second click would fire it: it comes once the line was folded.
+        const runNow = Locator.attr('aria-label', 'Run now: Check the deploy')
+        s.expect(runNow).toBeAbsent()
         s.expect(allOn).toBeAbsent()
         s.click(line)
         s.expect(line).toHaveText(/^Automations1 on · 1 off/u)
         s.expect(allOn).toHaveText('Turn on')
         s.click(line)
+        s.expect(runNow).toExist()
         s.click(Locator.attr('aria-label', 'Dismiss: Weekday triage'))
         s.expectHas(CancelReminder.make({ id: 'w2' })).resolve(CancelReminder, ThreadRemindersMessage.Acted())
         answered(s, 't1', { reminders: [] }, 2)

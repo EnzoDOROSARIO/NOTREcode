@@ -110,8 +110,13 @@ describe('web: the wakes of an archived thread', () => {
               page.locator(`${line} [data-reminders-action="toggle"]`).evaluate(fold => fold.scrollWidth <= fold.clientWidth),
             )
             assert.isTrue(uncut, 'the opened line has room for its words beside its two buttons')
+            const ends = yield* Effect.promise(() =>
+              page.locator(`${line} button:text("Turn on")`).evaluateAll(buttons => buttons.map(button => Math.round(button.getBoundingClientRect().right))),
+            )
+            assert.strictEqual(ends.length, 3, 'one on the line and one in each row')
+            assert.strictEqual(new Set(ends).size, 1, `every Turn on ends on one edge: ${ends.join(', ')}`)
             const drawn = yield* Effect.promise(() => page.locator(all).evaluate(button => button.getBoundingClientRect().height))
-            assert.isAtMost(drawn, 30, 'the one bordered button is no taller than on the other banners')
+            assert.isAtMost(drawn, 30, 'the button is no taller than on the other banners')
             // It is drawn 30 px high and takes a finger 21 px above and below its middle, as a row's word does.
             if (viewport.touch === true)
               for (const selector of [all, one]) {
@@ -129,8 +134,20 @@ describe('web: the wakes of an archived thread', () => {
               }
             yield* paths.shoot(page, `archived-wakes/${viewport.name}-05-unfolded.png`)
 
+            const rows = Effect.promise(() =>
+              page
+                .locator(`${line} :is([data-reminder], [data-reminder-off])`)
+                .evaluateAll(all => all.map(row => row.getAttribute('data-reminder') ?? row.getAttribute('data-reminder-off'))),
+            )
+            const before = yield* rows
             yield* Effect.promise(() => page.locator(one).first().click())
             yield* seeVisible(page, `${line} [data-reminder]`)
+            assert.deepStrictEqual(yield* rows, before, 'a row turned on stays where it was')
+            yield* seeText(page, line, '1 on · 1 off')
+            assert.isTrue(
+              yield* Effect.promise(() => page.locator(`${line} [data-reminders-action="toggle"]`).evaluate(fold => fold.scrollWidth <= fold.clientWidth)),
+              'the counts fit beside the +',
+            )
             assert.strictEqual(yield* enabled, 1, 'one is on again, the other still off')
             yield* seeText(page, `${panel} [data-part="line-counts"]:not(:has-text("off"))`, '1 automation')
             yield* paths.shoot(page, `archived-wakes/${viewport.name}-06-one-on.png`)

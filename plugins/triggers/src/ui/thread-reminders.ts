@@ -4,6 +4,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -27,8 +28,8 @@ import { triggersDisable, triggersEnable, triggersFire, triggersList, triggersWa
  * fires next; a press unfolds every row with its actions.
  *
  * Archiving a thread turns its automations off. They stay listed here: while the thread is archived the line says so,
- * and once it is restored each has Turn on (`triggers.enable`) and Dismiss, with one button for all of them on the line: the
- * only one with a border, because the rows' actions are quiet words like Run now and Cancel.
+ * and once it is restored each has Turn on (`triggers.enable`) and Dismiss, with one button for all of them on the line. Every
+ * Turn on is the banners' grey button, and what ends a line (+, Cancel, Dismiss) is a quiet icon in one column.
  * None comes back by itself, because a timer that passed meanwhile would fire at once.
  */
 
@@ -104,11 +105,21 @@ const Model = Schema.Struct({
   asked: Schema.Int,
   picking: Schema.Boolean,
   open: Schema.Boolean,
+  /** Turned on here since the line was last folded: no Run now yet, because it would stand where Turn on was just pressed. */
+  turned: Schema.Array(Schema.String),
 })
 
 /** The automations in the order they fire, those with no upcoming fire last: the folded line's next one leads. */
 const bySoonest = (reminders: ReadonlyArray<typeof Reminder.Type>) =>
   reminders.toSorted((left, right) => (left.nextAt ?? Number.MAX_SAFE_INTEGER) - (right.nextAt ?? Number.MAX_SAFE_INTEGER))
+
+/** What the opened line lists. While some are off or just turned on, all share one order by name, so Turn on moves no row. */
+const listed = (on: ReadonlyArray<typeof Reminder.Type>, off: ReadonlyArray<typeof Reminder.Type>, settled: boolean) =>
+  off.length === 0 && settled
+    ? bySoonest(on).map(reminder => ({ reminder, on: true }))
+    : [...on.map(reminder => ({ reminder, on: true })), ...off.map(reminder => ({ reminder, on: false }))].toSorted(
+        (left, right) => left.reminder.title.localeCompare(right.reminder.title) || left.reminder.id.localeCompare(right.reminder.id),
+      )
 
 /** The automation that fires soonest; one with no upcoming fire only when none has one. */
 const nextOf = (reminders: ReadonlyArray<typeof Reminder.Type>) =>
@@ -253,8 +264,10 @@ export class SetReminder extends Command.Service<SetReminder>()('thread-reminder
 }
 
 const styles = {
-  /** A row's inset is 4 px wider than the line's: without this its last action ends left of + Remind. */
+  /** A row's inset is 4 px wider than the line's: without this its last icon ends left of the line's. */
   rows: css.class({ marginInlineEnd: '-4px' }),
+  /** What ends a line: its button, then its icon, the same distance apart on the line and in the rows. */
+  ends: css.class({ display: 'flex', flex: 'none', alignItems: 'center', alignSelf: 'center', gap: 0.5 }),
   picks: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, paddingInline: 1.5 }),
   /** What is off and when it ran: side by side, and on a phone under each other, so two buttons do not cut the name away. */
   offered: css.class({
@@ -266,6 +279,9 @@ const styles = {
     columnGap: 1,
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingBlock: 0.5 },
   }),
+  /** What is off reads quieter than what is on: a grey name and a faded clock. */
+  offTitle: css.class({ minWidth: 0, flex: 1, color: 'fg-muted' }),
+  offIcon: css.class({ display: 'inline-flex', flex: 'none', opacity: 0.5 }),
 }
 
 const picks = [
@@ -278,9 +294,19 @@ const Def = Html.component({ name: 'ThreadReminders', model: Model, message: Thr
 
 export const ThreadRemindersNoDeps = Def.make({
   init: $ =>
-    $.set({ threadId: '', panel: '', reminders: [], off: [], archived: false, error: '', trouble: 'none', asked: 0, picking: false, open: false }).run(
-      StartThreadReminders.make(),
-    ),
+    $.set({
+      threadId: '',
+      panel: '',
+      reminders: [],
+      off: [],
+      archived: false,
+      error: '',
+      trouble: 'none',
+      asked: 0,
+      picking: false,
+      open: false,
+      turned: [],
+    }).run(StartThreadReminders.make()),
   update: {
     Started: ($, { threadId, panel }) =>
       threadId === '' ? $.evolve({ threadId }) : $.evolve({ threadId, panel, open: StripFold.mount('automations', [{ panel, thread: threadId }]) }),
@@ -292,11 +318,11 @@ export const ThreadRemindersNoDeps = Def.make({
     Asked: $ => $,
     Cancelled: ($, { id }) => $.run(CancelReminder.make({ id })),
     RanNow: ($, { id }) => $.run(CancelReminder.make({ id, now: true })),
-    TurnedOn: ($, { ids }) => $.run(TurnRemindersOn.make({ ids })),
+    TurnedOn: ($, { ids }) => $.evolve({ turned: [...$.model.turned, ...ids] }).run(TurnRemindersOn.make({ ids })),
     ToggledRemind: $ => $.evolve({ picking: !$.model.picking }),
     ToggledOpen: $ => {
       StripFold.press('automations', [{ panel: $.model.panel, thread: $.model.threadId }], !$.model.open)
-      return $.evolve({ open: !$.model.open })
+      return $.evolve({ open: !$.model.open, turned: [] })
     },
     PickedRemind: ($, { after }) =>
       $.model.threadId === '' ? $.evolve({ picking: false }) : $.evolve({ picking: false }).run(SetReminder.make({ threadId: $.model.threadId, after })),
@@ -311,15 +337,29 @@ export const ThreadRemindersNoDeps = Def.make({
       readonly label: string
       readonly message: ThreadRemindersMessage
       readonly attrs: Readonly<Record<string, string>>
-      /** `line`: the bordered button of the whole line. `row`: the dark one of a row's words. */
-      readonly main?: 'line' | 'row'
+      /** The grey button; without it, a quiet word. */
+      readonly main?: true
     }) =>
       h.button
         .attr('type', 'button')
-        .class(options.main === 'line' ? stackBanner.button : classes(options.main === 'row' ? stackBanner.mainAction : stackBanner.action, phoneTargets))
+        .class(options.main === true ? stackBanner.button : classes(stackBanner.action, phoneTargets))
         .attrs(options.attrs)
         .on('click', options.message)
         .children(options.label)
+    /** The icon that ends a line; its name is its tip and what a screen reader says. */
+    const icon = (options: {
+      readonly mask: 'plus' | 'close'
+      readonly name: string
+      readonly label: string
+      readonly message: ThreadRemindersMessage
+      readonly attrs: Readonly<Record<string, string>>
+    }) =>
+      h.button
+        .attr('type', 'button')
+        .class(buttonClasses.iconSm)
+        .attrs({ ...options.attrs, 'aria-label': options.label, 'data-tip': options.name })
+        .on('click', options.message)
+        .children(h.span.class(iconMasks[options.mask]).attr('aria-hidden', 'true'))
     const reminderRow = (reminder: typeof Reminder.Type) =>
       h.div
         .key(reminder.id)
@@ -333,16 +373,21 @@ export const ThreadRemindersNoDeps = Def.make({
             .attr('data-reminder-when', reminder.id)
             .children(reminder.nextText ?? reminder.summary),
           reminder.fires !== 0 && h.span.class(stackBanner.meta).children(`fired ${reminder.fires}×`),
-          button({
-            label: 'Run now',
-            message: ThreadRemindersMessage.RanNow({ id: reminder.id }),
-            attrs: { 'data-reminder-action': 'run', 'aria-label': `Run now: ${reminder.title}` },
-          }),
-          button({
-            label: 'Cancel',
-            message: ThreadRemindersMessage.Cancelled({ id: reminder.id }),
-            attrs: { 'data-reminder-action': 'cancel', 'aria-label': `Cancel: ${reminder.title}` },
-          }),
+          h.div.class(styles.ends).children(
+            !model.turned.includes(reminder.id) &&
+              button({
+                label: 'Run now',
+                message: ThreadRemindersMessage.RanNow({ id: reminder.id }),
+                attrs: { 'data-reminder-action': 'run', 'aria-label': `Run now: ${reminder.title}` },
+              }),
+            icon({
+              mask: 'close',
+              name: 'Cancel',
+              label: `Cancel: ${reminder.title}`,
+              message: ThreadRemindersMessage.Cancelled({ id: reminder.id }),
+              attrs: { 'data-reminder-action': 'cancel' },
+            }),
+          ),
         )
     const offRow = (reminder: typeof Reminder.Type) =>
       h.div
@@ -350,26 +395,29 @@ export const ThreadRemindersNoDeps = Def.make({
         .class(stackBanner.row)
         .attr('data-reminder-off', reminder.id)
         .children(
-          h.span.class(iconMasks.clock).attr('aria-hidden', 'true'),
+          h.span.class(styles.offIcon).children(h.span.class(iconMasks.clock).attr('aria-hidden', 'true')),
           h.span
             .class(styles.offered)
             .children(
-              h.span.class(classes(stackBanner.title, stackText)).attrs(stackReadable(reminder.title)).children(reminder.title),
+              h.span.class(classes(styles.offTitle, stackText)).attrs(stackReadable(reminder.title)).children(reminder.title),
               h.span.class(stackBanner.meta).children(`off · ${reminder.summary}`),
             ),
           !model.archived &&
-            button({
-              label: 'Turn on',
-              main: 'row',
-              message: ThreadRemindersMessage.TurnedOn({ ids: [reminder.id] }),
-              attrs: { 'data-reminder-action': 'on', 'aria-label': `Turn on: ${reminder.title}` },
-            }),
-          !model.archived &&
-            button({
-              label: 'Dismiss',
-              message: ThreadRemindersMessage.Cancelled({ id: reminder.id }),
-              attrs: { 'data-reminder-action': 'dismiss', 'aria-label': `Dismiss: ${reminder.title}` },
-            }),
+            h.div.class(styles.ends).children(
+              button({
+                label: 'Turn on',
+                main: true,
+                message: ThreadRemindersMessage.TurnedOn({ ids: [reminder.id] }),
+                attrs: { 'data-reminder-action': 'on', 'aria-label': `Turn on: ${reminder.title}` },
+              }),
+              icon({
+                mask: 'close',
+                name: 'Dismiss',
+                label: `Dismiss: ${reminder.title}`,
+                message: ThreadRemindersMessage.Cancelled({ id: reminder.id }),
+                attrs: { 'data-reminder-action': 'dismiss' },
+              }),
+            ),
         )
     const next = nextOf(model.reminders)
     const count = `${model.off.length} off`
@@ -397,10 +445,7 @@ export const ThreadRemindersNoDeps = Def.make({
                     h.span.class(stackIcons.chevron).attr('data-part', 'reminders-chevron').attr('data-banner-chevron', '').attr('aria-hidden', 'true'),
                   ),
                 h.span.class(stackRow.word).attr('data-banner-title', '').children('Automations'),
-                // Open, the rows say what is on and off, and a phone's line has two buttons to fit.
-                model.reminders.length !== 0 &&
-                  (!model.open || model.off.length === 0) &&
-                  h.span.class(stackBanner.count).attr('data-part', 'reminders-count').children(counted),
+                model.reminders.length !== 0 && h.span.class(stackBanner.count).attr('data-part', 'reminders-count').children(counted),
                 !model.open &&
                   next !== undefined &&
                   h.span.class(classes(stackBanner.title, stackText)).attr('data-part', 'reminders-next').children(next.title),
@@ -413,21 +458,26 @@ export const ThreadRemindersNoDeps = Def.make({
                     .attr('data-part', 'reminders-off')
                     .children(`${count} ${model.archived ? 'while archived' : 'since archived'}`),
               ),
-            // Open, a single one has its own Turn on right below.
-            model.off.length > (model.open ? 1 : 0) &&
-              !model.archived &&
-              button({
-                label: model.off.length === 1 ? 'Turn on' : 'Turn on all',
-                main: 'line',
-                message: ThreadRemindersMessage.TurnedOn({ ids: model.off.map(reminder => reminder.id) }),
-                attrs: { 'data-reminders-action': 'all-on', 'aria-label': `Turn on what archiving this thread turned off: ${model.off.length}` },
-              }),
-            model.open &&
-              button({
-                label: '+ Remind',
-                message: ThreadRemindersMessage.ToggledRemind(),
-                attrs: { 'data-reminders-action': 'remind', 'aria-expanded': model.picking ? 'true' : 'false' },
-              }),
+            (model.open || (model.off.length > 0 && !model.archived)) &&
+              h.div.class(styles.ends).children(
+                // Open, a single one has its own Turn on right below.
+                model.off.length > (model.open ? 1 : 0) &&
+                  !model.archived &&
+                  button({
+                    label: model.off.length === 1 ? 'Turn on' : 'Turn on all',
+                    main: true,
+                    message: ThreadRemindersMessage.TurnedOn({ ids: model.off.map(reminder => reminder.id) }),
+                    attrs: { 'data-reminders-action': 'all-on', 'aria-label': `Turn on what archiving this thread turned off: ${model.off.length}` },
+                  }),
+                model.open &&
+                  icon({
+                    mask: 'plus',
+                    name: 'Remind',
+                    label: 'Remind',
+                    message: ThreadRemindersMessage.ToggledRemind(),
+                    attrs: { 'data-reminders-action': 'remind', 'aria-expanded': model.picking ? 'true' : 'false' },
+                  }),
+              ),
           ),
         model.open &&
           model.picking &&
@@ -438,7 +488,10 @@ export const ThreadRemindersNoDeps = Def.make({
                 button({ label, message: ThreadRemindersMessage.PickedRemind({ after }), attrs: { 'data-remind-after': after } }),
               ),
             ),
-        model.open && h.div.class(classes(stackBanner.rows, styles.rows)).children(...bySoonest(model.reminders).map(reminderRow), ...model.off.map(offRow)),
+        model.open &&
+          h.div
+            .class(classes(stackBanner.rows, styles.rows))
+            .children(...listed(model.reminders, model.off, model.turned.length === 0).map(row => (row.on ? reminderRow(row.reminder) : offRow(row.reminder)))),
         model.trouble !== 'none' &&
           h.div.class(stackBanner.row).children(staleLine(h, { what: 'Automations', state: model.trouble, onRetry: ThreadRemindersMessage.AskedAgain() })),
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
