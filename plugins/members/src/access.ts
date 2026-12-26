@@ -1,6 +1,6 @@
 import { contribute, contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
 import { OperationDenied } from '@notrecode/kernel/errors'
-import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { callerRootedAtOwner, CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { isStreamingOperation } from '@notrecode/kernel/operation-kind'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -26,10 +26,11 @@ import {
   threadsWatch,
 } from '@notrecode/threads/contracts'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
+import { type PlacementFacts, threadsCountsChanges, threadsFacts, threadsPlacementFacts, threadsReadable } from '@notrecode/threads/facts'
 import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
 import { workspaceChangeIds } from '@notrecode/tools-core/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
-import { Clock, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
+import { Array, Clock, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
 
 /** The fields of a `participants.resolve` answer the approval reason reads: a person's display name. */
 const decodeProfiles = Schema.decodeUnknownOption(Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) }))
@@ -371,7 +372,7 @@ export const makeAccess = (options: AccessOptions) => {
   /** Of the threads above one an agent made, nearest first: those it works for, up to and with the first a person made. A deleted one ends the way up. */
   const threadsServed = (above: ReadonlyArray<string>) =>
     Effect.gen(function* () {
-      const served: Array<Pick<ThreadFacts, 'id' | 'createdBy'>> = []
+      const served: globalThis.Array<Pick<ThreadFacts, 'id' | 'createdBy'>> = []
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each thread read decides whether the next one is
       for (const id of above) {
         const thread = yield* storedThread(id)
@@ -800,7 +801,7 @@ export const makeAccess = (options: AccessOptions) => {
         setting: { readonly grants: ReadonlyArray<{ readonly participant: string; readonly rights: ReadonlyArray<Right> }> },
         id: string,
       ) => setting.grants.some(grant => grant.rights.includes('read') && Policy.grantHolds(snapshot, grant.participant, id))
-      const readable: Array<string> = []
+      const readable: globalThis.Array<string> = []
       // One thread after the other, in the snapshot's order: once every id is found, the threads left are not read.
       yield* Effect.forEach(
         snapshot.threads,
@@ -1054,9 +1055,11 @@ export const makeAccess = (options: AccessOptions) => {
       project: options_.facts.project,
     }).allowed
 
+  /** What a listed thread says of itself. A row that does not say what it was forked from (a search hit) is looked up. */
+  type ReadableRow = Pick<Thread, 'id' | 'project' | 'createdBy'> & Partial<Pick<Thread, 'forkedFrom'>>
+
   const readableThread = (options_: {
-    /** A row that does not say what it was forked from (a search hit) is looked up. */
-    readonly thread: Pick<Thread, 'id' | 'project' | 'createdBy'> & Partial<Pick<Thread, 'forkedFrom'>>
+    readonly thread: ReadableRow
     readonly snapshot: Snapshot
     readonly invocation: Invocation
     readonly operation: string
@@ -1070,6 +1073,65 @@ export const makeAccess = (options: AccessOptions) => {
 
           return readableFacts({ facts, snapshot: options_.snapshot, invocation: options_.invocation, operation: options_.operation })
         })
+
+  /** Of these threads, the ones the caller reads; none when it cannot be decided. */
+  const readableThreads = <Row extends ReadableRow>(threads: ReadonlyArray<Row>) =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      const snapshot = yield* current
+
+      return yield* Effect.filter(threads, thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id }))
+    }).pipe(Effect.orElseSucceed((): globalThis.Array<Row> => []))
+
+  /**
+   * A server job that acts for nobody (a sweep, a clean-up): this process started it, no credential did, and no person's
+   * rights apply. A job that acts for somebody names them in `onBehalfOf` and reads what they read.
+   */
+  const actsForNobody = (invocation: Invocation) =>
+    (invocation.participant.kind === 'automation' || invocation.participant.kind === 'service') && invocation.participant.onBehalfOf === undefined
+      ? callerRootedAtOwner
+      : Effect.succeed(false)
+
+  /** Of these thread ids, the ones the caller reads, decided as `readableThreads` decides a row; none when it cannot be decided. */
+  const readableIds = (threads: ReadonlyArray<string>): Effect.Effect<ReadonlySet<string>, never, Kernel> =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      const snapshot = yield* current
+      if (exempt(snapshot, invocation) || (yield* actsForNobody(invocation))) return new Set(threads)
+      const guest = Policy.isGuest(subjectOf(invocation))
+      const wanted = [...new Set(threads.map(localThreadOf))]
+      const kept = wanted.flatMap(thread => state.threads.get(thread) ?? [])
+      const unknown = wanted.filter(thread => !state.threads.has(thread))
+      const read = yield* Effect.forEach(Array.chunksOf(unknown, 100), chunk => invoke(threadsMany, { threads: chunk }).pipe(asLookup))
+      // Decided on what each thread was made from as well, which a link can change since its row was kept.
+      const learned = yield* Effect.forEach([...kept, ...read.flatMap(found => found.threads)], factsOfThread)
+      const facts = new Map(learned.map(each => [each.id, each]))
+
+      return new Set(
+        threads.filter(named => {
+          const thread = localThreadOf(named)
+          const known = facts.get(thread)
+          // A thread another installation holds is decided there, and its rows come from there.
+          if (known === undefined) return named !== thread && !guest
+
+          return readableFacts({ facts: known, snapshot, invocation, operation: threadsGet.id })
+        }),
+      )
+    }).pipe(Effect.orElseSucceed(() => new Set<string>()))
+
+  type ParentFacts = Pick<PlacementFacts, 'parent' | 'parentElsewhere'>
+
+  /** The rows of the threads the caller reads. A row names its parent only to a reader of the parent. */
+  const readableRows = <Row extends ParentFacts & Pick<PlacementFacts, 'thread'>>(rows: ReadonlyArray<Row>) =>
+    Effect.map(readableIds(rows.flatMap(row => (row.parent === null ? [row.thread] : [row.thread, row.parent]))), readable =>
+      rows.flatMap((row): ReadonlyArray<Omit<Row, keyof ParentFacts> & ParentFacts> => {
+        if (!readable.has(row.thread)) return []
+        if (row.parent === null || readable.has(row.parent)) return [row]
+        const { parent: _parent, parentElsewhere: _elsewhere, ...rest } = row
+
+        return [{ ...rest, parent: null }]
+      }),
+    )
 
   /**
    * Whether the caller may read one space, decided on the scope the row names: a thread space by its thread (private,
@@ -1408,9 +1470,7 @@ export const makeAccess = (options: AccessOptions) => {
         map: output =>
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
-            const snapshot = yield* current
-
-            const threads = yield* Effect.filter(output.threads, thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id }))
+            const threads = yield* readableThreads(output.threads)
             // A page's rows are followed by a watch that sends no snapshot of them (`limit: 0`): what it takes back starts here.
             if (filteredCaller(invocation)) {
               const sent = resumes.sentTo(subjectOf(invocation))
@@ -1418,36 +1478,52 @@ export const makeAccess = (options: AccessOptions) => {
             }
 
             return { ...output, threads }
-          }).pipe(Effect.orElseSucceed(() => ({ ...output, threads: [] }))),
+          }),
       }),
     ),
     whenLoaded(
       contribute(threadsTitles).finalize({
         name: 'filter-threads-titles',
         band: 'policy',
-        map: output =>
-          Effect.gen(function* () {
-            const invocation = yield* CurrentInvocation
-            const snapshot = yield* current
-
-            return { threads: yield* Effect.filter(output.threads, thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })) }
-          }).pipe(Effect.orElseSucceed(() => ({ threads: [] }))),
+        map: output => Effect.map(readableThreads(output.threads), threads => ({ threads })),
       }),
     ),
     whenLoaded(
       contribute(threadsMany).finalize({
         name: 'filter-threads-many',
         band: 'policy',
-        map: output =>
-          Effect.gen(function* () {
-            const invocation = yield* CurrentInvocation
-            const snapshot = yield* current
-
-            return {
-              ...output,
-              threads: yield* Effect.filter(output.threads, thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })),
-            }
-          }).pipe(Effect.orElseSucceed(() => ({ ...output, threads: [] }))),
+        map: output => Effect.map(readableThreads(output.threads), threads => ({ ...output, threads })),
+      }),
+    ),
+    whenLoaded(
+      contribute(threadsFacts).finalize({
+        name: 'filter-threads-facts',
+        band: 'policy',
+        map: output => Effect.map(readableRows(output.facts), facts => ({ facts })),
+      }),
+    ),
+    whenLoaded(
+      contribute(threadsPlacementFacts).finalize({
+        name: 'filter-threads-placement-facts',
+        band: 'policy',
+        map: output => Effect.map(readableRows(output.facts), facts => ({ facts })),
+      }),
+    ),
+    whenLoaded(
+      contribute(threadsReadable).finalize({
+        name: 'filter-threads-readable',
+        band: 'policy',
+        map: output => Effect.map(readableIds(output.threads), readable => ({ threads: output.threads.filter(thread => readable.has(thread)) })),
+      }),
+    ),
+    // A right given or taken changes what the caller's counts count, so `threads.countsWatch` counts again.
+    whenLoaded(
+      contribute(threadsCountsChanges).around({
+        name: 'members-changes',
+        wrap: next => input =>
+          Stream.merge(next(input), Stream.unwrap(state.bus.subscribe(changesTopic)).pipe(Stream.mapEffect(() => Effect.as(invalidate, {}))), {
+            haltStrategy: 'left',
+          }),
       }),
     ),
     whenLoaded(

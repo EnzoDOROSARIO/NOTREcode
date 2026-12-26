@@ -29,7 +29,7 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
-import { type PlacementFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
+import { type PlacementFacts, threadsPlacementFacts, threadsReadable } from '@notrecode/threads/facts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Cache, Cause, Clock, Duration, Effect, Option, RcMap, Result, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient, type Statement } from 'effect/sql'
@@ -526,15 +526,23 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           Effect.mapError(storage('read delegations')),
         )
 
-      /** How many children each of these threads delegated to, in one grouped read. */
+      /** How many children the caller may read each of these threads delegated to, in one read. */
       const childCounts = (parents: ReadonlyArray<string>) =>
-        parents.length === 0
-          ? Effect.succeed(new Map<string, number>())
-          : sql<{ readonly parent_thread: string; readonly count: number }>`
-              SELECT parent_thread, COUNT(*) AS count FROM delegations WHERE ${sql.in('parent_thread', parents)} GROUP BY parent_thread`.pipe(
-              Effect.mapError(storage('read delegations')),
-              Effect.map(rows => new Map(rows.map(row => [row.parent_thread, row.count] as const))),
-            )
+        Effect.gen(function* () {
+          const counts = new Map<string, number>()
+          if (parents.length === 0) return counts
+          const rows = yield* sql<{ readonly parent_thread: string; readonly child_thread: string }>`
+            SELECT parent_thread, child_thread FROM delegations WHERE ${sql.in('parent_thread', parents)}`.pipe(Effect.mapError(storage('read delegations')))
+          if (rows.length === 0) return counts
+          const kernel = yield* Kernel
+          const { threads } = yield* kernel
+            .invoke(threadsReadable, { threads: [...new Set(rows.map(row => row.child_thread))] })
+            .pipe(Effect.mapError(storage('read which subagents the caller may read')))
+          const readable = new Set(threads)
+          for (const row of rows) if (readable.has(row.child_thread)) counts.set(row.parent_thread, (counts.get(row.parent_thread) ?? 0) + 1)
+
+          return counts
+        })
 
       /** The newest `limit` threads this thread delegated to, oldest first, as `agent.children` orders them. */
       const childThreads = (input: typeof delegationChildThreads.input.Type) =>

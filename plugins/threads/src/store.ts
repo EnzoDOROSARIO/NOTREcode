@@ -1068,28 +1068,44 @@ const makeOwnStore = (options: StoreOptions) => {
         Effect.mapError(storageFailure),
       ),
 
-    /** How many unarchived threads were made from `thread` (`threads.link`): the row's chevron count when no plugin knows more. */
-    childCountOf: (thread: string, unlisted?: ReadonlyArray<string>) =>
-      sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM thread_links l JOIN threads t ON t.id = l.thread_id
-        WHERE l.parent_thread = ${thread} AND t.archived_at IS NULL AND ${listedT(unlisted)}`.pipe(
-        Effect.map(rows => rows[0]?.count ?? 0),
+    /** The unarchived threads made from each of `threads` (`threads.link`): how many a row's chevron counts when no plugin knows more. */
+    childrenOf: (input: { readonly threads: ReadonlyArray<string>; readonly unlisted?: ReadonlyArray<string> | undefined }) =>
+      sql<{ readonly thread: string; readonly parent: string }>`SELECT t.id AS thread, l.parent_thread AS parent
+        FROM thread_links l JOIN threads t ON t.id = l.thread_id
+        WHERE ${sql.in('l.parent_thread', input.threads)} AND t.archived_at IS NULL AND ${listedT(input.unlisted)}`.pipe(Effect.mapError(storageFailure)),
+
+    /** The ids `counts` counts, archived ones included. */
+    countedIds: (input: {
+      readonly project: string | null
+      readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+      readonly unlisted?: ReadonlyArray<string> | undefined
+    }) =>
+      sql<{ readonly id: string }>`SELECT t.id AS id FROM threads t
+        WHERE (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
+          AND ${startedByOfT(input.startedBy)} AND ${listedT(input.unlisted)}`.pipe(
+        Effect.map(rows => rows.map(row => row.id)),
         Effect.mapError(storageFailure),
       ),
 
     /**
      * The thread list's counts for `participant`, over every thread (or `project`'s). Done counts the threads marked done
      * and the settled ones (no write at or after `settledBefore`); pinned wins over both. `answered` is the unread ones
-     * that are not `moving` (still working or waiting).
+     * that are not `moving` (still working or waiting). `hidden` are the ones the participant may not read: counted nowhere.
      */
     counts: (input: {
       readonly participant: string
       readonly project: string | null
       readonly settledBefore: number
       readonly moving: ReadonlyArray<string>
+      readonly hidden: ReadonlyArray<string>
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
       readonly unlisted?: ReadonlyArray<string> | undefined
     }) => {
-      const creators = sql.and([startedByOfT(input.startedBy), ...unlistedClause(input.unlisted, 't.id')])
+      const creators = sql.and([
+        startedByOfT(input.startedBy),
+        ...unlistedClause(input.unlisted, 't.id'),
+        ...(input.hidden.length === 0 ? [] : [sql`t.id NOT IN (SELECT value FROM json_each(${JSON.stringify(input.hidden)}))`]),
+      ])
       const unread = sql`SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
             WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
               AND t.newest_seq > s.seq

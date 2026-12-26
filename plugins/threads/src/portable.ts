@@ -100,6 +100,7 @@ import {
   threadsMark,
   threadsMarkAllRead,
   threadsPlacementFacts,
+  threadsReadable,
 } from './facts-contracts.ts'
 import { ThreadSections } from './thread-sections.ts'
 import { type CountsChange, CountsMoves } from './counts-moves.ts'
@@ -172,6 +173,13 @@ const sectionCounts = Effect.fn('threads count sections')(function* (input: {
     elsewhere: [],
     moving: read.facts.flatMap(each => (each.state === 'working' || each.state === 'waiting' ? [each.thread] : [])),
   }
+})
+
+/** Of these threads, the ones the caller may read: a count of the others would say how many they are. */
+const readable = Effect.fn('threads readable')(function* (threads: ReadonlyArray<string>) {
+  if (threads.length === 0) return threads
+
+  return (yield* (yield* Kernel).invoke(threadsReadable, { threads })).threads
 })
 
 /**
@@ -464,6 +472,7 @@ export const makePortableThreadsPlugin = (
       threadsCountsWatch,
       threadsCountsChanges,
       threadsPlacementFacts,
+      threadsReadable,
       threadsAtWork,
       ...projectOperations,
     ],
@@ -918,6 +927,8 @@ export const makePortableThreadsPlugin = (
               const me = invocation.participant.id
               const now = yield* Clock.currentTimeMillis
               const unlisted = yield* unlistedKinds
+              const children = yield* store.childrenOf({ threads: input.threads, unlisted })
+              const counted = new Set(yield* readable(children.map(({ thread }) => thread)))
               const facts = yield* Effect.forEach(input.threads, thread =>
                 Effect.gen(function* () {
                   const seen = yield* store.seenOf({ thread, participant: me })
@@ -933,7 +944,7 @@ export const makePortableThreadsPlugin = (
                     ...emptyFacts(thread),
                     parent: placement.parent,
                     ...(placement.parentElsewhere ? { parentElsewhere: true as const } : {}),
-                    subagents: yield* store.childCountOf(thread, unlisted),
+                    subagents: children.filter(child => child.parent === thread && counted.has(child.thread)).length,
                     empty: newest === undefined,
                     unread: seen.seq > 0 && unseen.some(message => message.author.id !== me),
                     pinned: marks.pinned,
@@ -962,13 +973,15 @@ export const makePortableThreadsPlugin = (
                 open: input.open ?? [],
                 startedBy: storedStartedBy(input.startedBy),
               })
+              const scope = { project: input.project ?? null, startedBy: storedStartedBy(input.startedBy), unlisted: yield* unlistedKinds }
+              const stored = yield* store.countedIds(scope)
+              const read = new Set(yield* readable(stored))
               const counts = yield* store.counts({
+                ...scope,
                 participant: invocation.participant.id,
-                project: input.project ?? null,
                 settledBefore: now - settleMillis,
                 moving,
-                startedBy: storedStartedBy(input.startedBy),
-                unlisted: yield* unlistedKinds,
+                hidden: stored.filter(thread => !read.has(thread)),
               })
 
               return {
@@ -1070,6 +1083,7 @@ export const makePortableThreadsPlugin = (
               return { facts: rows }
             }),
         }),
+        contribute(threadsReadable).impl({ name: 'all', strength: 'default', run: Effect.succeed }),
         contribute(threadsAtWork).impl({
           name: 'facts',
           strength: 'default',

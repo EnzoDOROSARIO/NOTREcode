@@ -272,6 +272,17 @@ export const threadsPlacementFacts = defineOperation({
   error: ReadError,
 })
 
+/** The threads among `threads` the caller may read: a count over the stored threads leaves the others out. */
+export const threadsReadable = defineOperation({
+  id: 'threads.readable',
+  kind: 'query',
+  description:
+    'Internal to the counts of threads: of these thread ids, the ones the caller may read, in the same order. The threads plugin answers all of them; a plugin that decides who reads a thread takes the others out in a finalize. Not exposed.',
+  input: Schema.Struct({ threads: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ threads: Schema.Array(Schema.String) }),
+  error: ReadError,
+})
+
 export const threadsAtWork = defineOperation({
   id: 'threads.atWork',
   kind: 'query',

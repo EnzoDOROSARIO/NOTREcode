@@ -4,7 +4,15 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsList, runsStatusLines, runsWatchLifecycle, type RunSummary } from '@notrecode/runs/contracts'
 import { messagesList, StartedBy, type StartedByCreator, threadsGet, threadsList } from '@notrecode/threads/contracts'
-import { type PlacementFacts, type ThreadFacts, threadsCounts, threadsCountsChanges, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
+import {
+  type PlacementFacts,
+  type ThreadFacts,
+  threadsCounts,
+  threadsCountsChanges,
+  threadsFacts,
+  threadsPlacementFacts,
+  threadsReadable,
+} from '@notrecode/threads/facts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
 import { Array, Effect, Stream } from 'effect'
 import { turnRunKind } from './contracts.ts'
@@ -340,12 +348,13 @@ interface CountScope {
   readonly startedBy?: ReadonlyArray<StartedByCreator> | undefined
 }
 
-/** Of these threads, the ones in `scope`'s project and started by its creators, as `threads.list` keeps them. */
+/** Of these threads, the ones the caller may read in `scope`'s project and started by its creators, as `threads.list` keeps them. */
 const inScope = Effect.fn('threads count in scope')(function* (threads: ReadonlyArray<string>, scope: CountScope) {
-  if (scope.project === undefined && scope.startedBy === undefined) return threads
   const kernel = yield* Kernel
+  const { threads: read } = yield* kernel.invoke(threadsReadable, { threads })
+  if (scope.project === undefined && scope.startedBy === undefined) return read
   const inside = yield* Effect.forEach(
-    threads,
+    read,
     thread =>
       kernel.invoke(threadsGet, { thread }).pipe(
         Effect.map(found => (scope.project === undefined || found.project === scope.project) && StartedBy.keeps(found.createdBy, scope.startedBy)),
@@ -354,7 +363,7 @@ const inScope = Effect.fn('threads count in scope')(function* (threads: Readonly
     { concurrency: 8 },
   )
 
-  return threads.filter((_, index) => inside[index] === true)
+  return read.filter((_, index) => inside[index] === true)
 })
 
 /**
