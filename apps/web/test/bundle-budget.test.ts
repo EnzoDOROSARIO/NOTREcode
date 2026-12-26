@@ -148,6 +148,13 @@ describe('web bundle budget', () => {
           measured.chunks.some(chunk => chunk.isDynamicEntry && chunk.fileName.includes('/settings-dialog-')),
           'the Settings dialog frame must be a dynamic entry of its own',
         )
+        // The run's own question draws its files with the composer's tray (`answer-files.ts`): imported there, the tray was in
+        // the page's boot chunk, about 7 kB before compression.
+        assert.deepStrictEqual(
+          initialModules.filter(id => id.endsWith('/plugins/threads/src/ui/composer-tray-component.ts')),
+          [],
+          'the attachment tray loads with its own chunk: draw it through pagePart, never a static import',
+        )
         // Rich markdown is lazy from the thread view; Pele is lazy again, only after a closed fence mounts.
         const peleModule = /\/node_modules\/pele\//u
         assert.deepStrictEqual(
