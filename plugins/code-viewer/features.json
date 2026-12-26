@@ -237,7 +237,13 @@
         }
       },
       "operations": [],
-      "proof": [{ "kind": "unit", "file": "plugins/code-viewer/test/viewer.effect.test.ts", "test": "a narrow panel is unified and its tree is a drawer" }]
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/viewer.effect.test.ts",
+          "test": "a narrow panel is unified, has no layout switch, opens the first changed file and keeps its tree in a drawer"
+        }
+      ]
     }
   ]
 }

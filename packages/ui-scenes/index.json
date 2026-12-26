@@ -9950,6 +9950,120 @@
             }
           }
         ]
+      },
+      {
+        "id": "code-viewer-phone-diff",
+        "label": "A modified file’s unified diff on a phone: deleted lines are red",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "vcs.resolveSource",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "vcs": "jj",
+                "source": {
+                  "_tag": "ChangeSet",
+                  "thread": "th_viewer"
+                },
+                "base": {
+                  "changeId": "kqmzvtpw",
+                  "commitId": "a1b2c3d4e5f6",
+                  "label": "main",
+                  "author": "Ada <ada@example.com>"
+                },
+                "head": {
+                  "changeId": "ozrwlnyu",
+                  "commitId": "f6e5d4c3b2a1",
+                  "label": "@",
+                  "author": "Ada <ada@example.com>"
+                },
+                "files": [
+                  {
+                    "path": "src/server.ts",
+                    "status": "modified",
+                    "additions": 6,
+                    "deletions": 2,
+                    "oldPath": null,
+                    "binary": false
+                  },
+                  {
+                    "path": "src/routes/health.ts",
+                    "status": "added",
+                    "additions": 14,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false
+                  },
+                  {
+                    "path": "src/legacy.ts",
+                    "status": "deleted",
+                    "additions": 0,
+                    "deletions": 31,
+                    "oldPath": null,
+                    "binary": false
+                  },
+                  {
+                    "path": "README.md",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false
+                  }
+                ],
+                "truncated": false,
+                "origin": "local",
+                "trusted": true,
+                "pullRequest": null
+              }
+            }
+          },
+          {
+            "operation": "vcs.file",
+            "input": {
+              "root": "/Users/me/dev/notrecode",
+              "revision": "a1b2c3d4e5f6",
+              "path": "src/server.ts"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "vcs": "jj",
+                "changeId": "a1b2c3d4e5f6",
+                "commitId": "a1b2c3d4e5f6",
+                "path": "src/server.ts",
+                "text": "import { serve } from './http.ts'\n\nexport const start = (port: number) => {\n  const server = serve({ port })\n  return server\n}\n",
+                "binary": false,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "vcs.file",
+            "input": {
+              "root": "/Users/me/dev/notrecode",
+              "revision": "f6e5d4c3b2a1",
+              "path": "src/server.ts"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "vcs": "jj",
+                "changeId": "f6e5d4c3b2a1",
+                "commitId": "f6e5d4c3b2a1",
+                "path": "src/server.ts",
+                "text": "import { serve } from './http.ts'\nimport { health } from './routes/health.ts'\n\nexport const start = (port: number) => {\n  const server = serve({ port, routes: [health] })\n  server.on('ready', () => console.info('listening', port))\n  return server\n}\n",
+                "binary": false,
+                "truncated": false
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -23429,6 +23543,281 @@
     ]
   },
   {
+    "plugin": "pr-steward",
+    "file": "plugins/pr-steward/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "pr-steward-empty",
+        "label": "Nobody watches this pull request: the command that starts a steward",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "vcs.pullRequest.overview",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/work/billing",
+                "readAt": 1796490000000,
+                "slug": "example/billing",
+                "rows": []
+              }
+            }
+          },
+          {
+            "operation": "prSteward.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-steward-loading",
+        "label": "The steward is still being read",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "pr-steward-error",
+        "label": "The steward could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "vcs.pullRequest.overview",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/work/billing",
+                "readAt": 1796490000000,
+                "slug": "example/billing",
+                "rows": []
+              }
+            }
+          },
+          {
+            "operation": "prSteward.list",
+            "reply": {
+              "ok": false,
+              "error": "StewardStorageFailed: the steward store is not open"
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-steward-populated",
+        "label": "A watched pull request: a failing check, and what the steward did",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "vcs.pullRequest.overview",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/work/billing",
+                "readAt": 1796490000000,
+                "slug": "example/billing",
+                "rows": []
+              }
+            }
+          },
+          {
+            "operation": "prSteward.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "example/billing#12",
+                  "config": {
+                    "repo": "example/billing",
+                    "number": 12,
+                    "threadId": "t1"
+                  },
+                  "phase": "watching",
+                  "pr": {
+                    "state": "OPEN",
+                    "title": "Round totals once, on the invoice",
+                    "url": "https://github.com/example/billing/pull/12",
+                    "review": null,
+                    "mergeState": "BLOCKED",
+                    "head": "c0ffee12",
+                    "checks": "failing",
+                    "failingChecks": ["unit tests"],
+                    "feedback": 0
+                  },
+                  "summary": "PR example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
+                  "triggerIds": ["pr-steward-example-billing-12"],
+                  "lastCheckedAt": 1796489880000,
+                  "actions": [
+                    {
+                      "at": 1796489880000,
+                      "kind": "woke-agent",
+                      "detail": "checks failing: unit tests"
+                    },
+                    {
+                      "at": 1796487600000,
+                      "kind": "updated-branch",
+                      "detail": "updated the branch from its base"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "operation": "prSteward.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "example/billing#12",
+                "config": {
+                  "repo": "example/billing",
+                  "number": 12,
+                  "threadId": "t1"
+                },
+                "phase": "watching",
+                "pr": {
+                  "state": "OPEN",
+                  "title": "Round totals once, on the invoice",
+                  "url": "https://github.com/example/billing/pull/12",
+                  "review": null,
+                  "mergeState": "BLOCKED",
+                  "head": "c0ffee12",
+                  "checks": "failing",
+                  "failingChecks": ["unit tests"],
+                  "feedback": 0
+                },
+                "summary": "PR example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
+                "triggerIds": ["pr-steward-example-billing-12"],
+                "lastCheckedAt": 1796489880000,
+                "actions": [
+                  {
+                    "at": 1796489880000,
+                    "kind": "woke-agent",
+                    "detail": "checks failing: unit tests"
+                  },
+                  {
+                    "at": 1796487600000,
+                    "kind": "updated-branch",
+                    "detail": "updated the branch from its base"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-steward-phone",
+        "label": "The same steward on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "vcs.pullRequest.overview",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/work/billing",
+                "readAt": 1796490000000,
+                "slug": "example/billing",
+                "rows": []
+              }
+            }
+          },
+          {
+            "operation": "prSteward.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "example/billing#12",
+                  "config": {
+                    "repo": "example/billing",
+                    "number": 12,
+                    "threadId": "t1"
+                  },
+                  "phase": "watching",
+                  "pr": {
+                    "state": "OPEN",
+                    "title": "Round totals once, on the invoice",
+                    "url": "https://github.com/example/billing/pull/12",
+                    "review": null,
+                    "mergeState": "BLOCKED",
+                    "head": "c0ffee12",
+                    "checks": "failing",
+                    "failingChecks": ["unit tests"],
+                    "feedback": 0
+                  },
+                  "summary": "PR example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
+                  "triggerIds": ["pr-steward-example-billing-12"],
+                  "lastCheckedAt": 1796489880000,
+                  "actions": [
+                    {
+                      "at": 1796489880000,
+                      "kind": "woke-agent",
+                      "detail": "checks failing: unit tests"
+                    },
+                    {
+                      "at": 1796487600000,
+                      "kind": "updated-branch",
+                      "detail": "updated the branch from its base"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "operation": "prSteward.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "example/billing#12",
+                "config": {
+                  "repo": "example/billing",
+                  "number": 12,
+                  "threadId": "t1"
+                },
+                "phase": "watching",
+                "pr": {
+                  "state": "OPEN",
+                  "title": "Round totals once, on the invoice",
+                  "url": "https://github.com/example/billing/pull/12",
+                  "review": null,
+                  "mergeState": "BLOCKED",
+                  "head": "c0ffee12",
+                  "checks": "failing",
+                  "failingChecks": ["unit tests"],
+                  "feedback": 0
+                },
+                "summary": "PR example/billing#12 \"Round totals once, on the invoice\": OPEN · checks failing (unit tests) · 0 feedback · watching",
+                "triggerIds": ["pr-steward-example-billing-12"],
+                "lastCheckedAt": 1796489880000,
+                "actions": [
+                  {
+                    "at": 1796489880000,
+                    "kind": "woke-agent",
+                    "detail": "checks failing: unit tests"
+                  },
+                  {
+                    "at": 1796487600000,
+                    "kind": "updated-branch",
+                    "detail": "updated the branch from its base"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "presence",
     "file": "plugins/presence/ui/scenes.ts",
     "scenes": [
@@ -24768,6 +25157,603 @@
                   "terminal": false
                 }
               ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "projects",
+    "file": "plugins/projects/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "projects-empty",
+        "label": "No project yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "projects.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "projects-loading",
+        "label": "The projects are still being read",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "projects-error",
+        "label": "The projects could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "projects.list",
+            "reply": {
+              "ok": false,
+              "error": "ThreadsStorageFailure: the thread store is not open"
+            }
+          }
+        ]
+      },
+      {
+        "id": "projects-populated",
+        "label": "A change to review, a failing pull request and a quiet folder outside any repository",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "projects.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "path": "/work/billing",
+                    "name": "billing",
+                    "addedAt": 1796310000000,
+                    "lastUsedAt": 1796489760000,
+                    "threads": 3,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
+                  },
+                  {
+                    "path": "/work/web-shop",
+                    "name": "web-shop",
+                    "addedAt": 1796310000000,
+                    "lastUsedAt": 1796487900000,
+                    "threads": 2,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
+                  },
+                  {
+                    "path": "/work/notes",
+                    "name": "notes",
+                    "addedAt": 1796310000000,
+                    "lastUsedAt": 1796436000000,
+                    "threads": 1,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "projects.summary",
+            "input": {
+              "part": "threads",
+              "projects": ["/work/billing", "/work/web-shop", "/work/notes"]
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "part": "threads",
+                "rows": [
+                  {
+                    "project": "/work/billing",
+                    "value": {
+                      "_tag": "Threads",
+                      "working": 1,
+                      "waiting": 1,
+                      "failed": 0,
+                      "waitingIds": ["t1"],
+                      "items": [
+                        {
+                          "id": "t1",
+                          "title": "Round the totals",
+                          "state": "waiting"
+                        },
+                        {
+                          "id": "t2",
+                          "title": "Export invoices as CSV",
+                          "state": "working"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "project": "/work/web-shop",
+                    "value": {
+                      "_tag": "Threads",
+                      "working": 0,
+                      "waiting": 0,
+                      "failed": 0,
+                      "waitingIds": [],
+                      "items": []
+                    }
+                  },
+                  {
+                    "project": "/work/notes",
+                    "value": {
+                      "_tag": "Threads",
+                      "working": 0,
+                      "waiting": 0,
+                      "failed": 0,
+                      "waitingIds": [],
+                      "items": []
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "projects.summary",
+            "input": {
+              "part": "reviews",
+              "projects": ["/work/billing", "/work/web-shop", "/work/notes"]
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "part": "reviews",
+                "rows": [
+                  {
+                    "project": "/work/billing",
+                    "value": {
+                      "_tag": "Reviews",
+                      "waiting": 1,
+                      "newest": {
+                        "reviewId": "r1",
+                        "threadId": "t1",
+                        "title": "Round the totals",
+                        "files": 1,
+                        "commits": []
+                      },
+                      "capped": false,
+                      "threadIds": ["t1"]
+                    }
+                  },
+                  {
+                    "project": "/work/web-shop",
+                    "value": {
+                      "_tag": "Reviews",
+                      "waiting": 0,
+                      "newest": null,
+                      "capped": false,
+                      "threadIds": []
+                    }
+                  },
+                  {
+                    "project": "/work/notes",
+                    "value": {
+                      "_tag": "Reviews",
+                      "waiting": 0,
+                      "newest": null,
+                      "capped": false,
+                      "threadIds": []
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "projects.summary",
+            "input": {
+              "part": "pullRequests",
+              "projects": ["/work/billing", "/work/web-shop", "/work/notes"]
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "part": "pullRequests",
+                "rows": [
+                  {
+                    "project": "/work/billing",
+                    "value": {
+                      "_tag": "PullRequests",
+                      "open": 0,
+                      "failing": 0,
+                      "newest": [],
+                      "capped": false
+                    }
+                  },
+                  {
+                    "project": "/work/web-shop",
+                    "value": {
+                      "_tag": "PullRequests",
+                      "open": 1,
+                      "failing": 1,
+                      "newest": [
+                        {
+                          "number": 12,
+                          "title": "Round totals once, on the invoice",
+                          "url": "https://github.com/example/web-shop/pull/12",
+                          "state": "open",
+                          "draft": false,
+                          "author": "example",
+                          "head": "round-totals",
+                          "base": "main",
+                          "headCommit": null,
+                          "mergeCommit": null,
+                          "additions": 48,
+                          "deletions": 12,
+                          "checks": "failing",
+                          "failingChecks": ["unit tests"],
+                          "reviewDecision": null,
+                          "updatedAt": 1796488800000,
+                          "mergedAt": null
+                        }
+                      ],
+                      "capped": false
+                    }
+                  },
+                  {
+                    "project": "/work/notes",
+                    "value": {
+                      "_tag": "Unknown",
+                      "reason": "notRepository",
+                      "message": "/work/notes is not in a repository",
+                      "hint": "Run `git init` in it to follow its history."
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "projects.summary",
+            "input": {
+              "part": "history",
+              "projects": ["/work/billing", "/work/web-shop", "/work/notes"]
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "part": "history",
+                "rows": [
+                  {
+                    "project": "/work/billing",
+                    "value": {
+                      "_tag": "History",
+                      "last": {
+                        "commitId": "c0ffee12",
+                        "shortId": "c0ffee12",
+                        "description": "fix: round each total once",
+                        "at": 1796489280000,
+                        "author": "Demo",
+                        "bookmarks": []
+                      },
+                      "fetchedAt": 1796489700000
+                    }
+                  },
+                  {
+                    "project": "/work/web-shop",
+                    "value": {
+                      "_tag": "History",
+                      "last": {
+                        "commitId": "c0ffee12",
+                        "shortId": "c0ffee12",
+                        "description": "feat: keep the basket between visits",
+                        "at": 1796484300000,
+                        "author": "Demo",
+                        "bookmarks": []
+                      },
+                      "fetchedAt": 1796489700000
+                    }
+                  },
+                  {
+                    "project": "/work/notes",
+                    "value": {
+                      "_tag": "Unknown",
+                      "reason": "notRepository",
+                      "message": "/work/notes is not in a repository",
+                      "hint": "Run `git init` in it to follow its history."
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "projects-phone",
+        "label": "The same projects on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "projects.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "path": "/work/billing",
+                    "name": "billing",
+                    "addedAt": 1796310000000,
+                    "lastUsedAt": 1796489760000,
+                    "threads": 3,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
+                  },
+                  {
+                    "path": "/work/web-shop",
+                    "name": "web-shop",
+                    "addedAt": 1796310000000,
+                    "lastUsedAt": 1796487900000,
+                    "threads": 2,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
+                  },
+                  {
+                    "path": "/work/notes",
+                    "name": "notes",
+                    "addedAt": 1796310000000,
+                    "lastUsedAt": 1796436000000,
+                    "threads": 1,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "projects.summary",
+            "input": {
+              "part": "threads",
+              "projects": ["/work/billing", "/work/web-shop", "/work/notes"]
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "part": "threads",
+                "rows": [
+                  {
+                    "project": "/work/billing",
+                    "value": {
+                      "_tag": "Threads",
+                      "working": 1,
+                      "waiting": 1,
+                      "failed": 0,
+                      "waitingIds": ["t1"],
+                      "items": [
+                        {
+                          "id": "t1",
+                          "title": "Round the totals",
+                          "state": "waiting"
+                        },
+                        {
+                          "id": "t2",
+                          "title": "Export invoices as CSV",
+                          "state": "working"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "project": "/work/web-shop",
+                    "value": {
+                      "_tag": "Threads",
+                      "working": 0,
+                      "waiting": 0,
+                      "failed": 0,
+                      "waitingIds": [],
+                      "items": []
+                    }
+                  },
+                  {
+                    "project": "/work/notes",
+                    "value": {
+                      "_tag": "Threads",
+                      "working": 0,
+                      "waiting": 0,
+                      "failed": 0,
+                      "waitingIds": [],
+                      "items": []
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "projects.summary",
+            "input": {
+              "part": "reviews",
+              "projects": ["/work/billing", "/work/web-shop", "/work/notes"]
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "part": "reviews",
+                "rows": [
+                  {
+                    "project": "/work/billing",
+                    "value": {
+                      "_tag": "Reviews",
+                      "waiting": 1,
+                      "newest": {
+                        "reviewId": "r1",
+                        "threadId": "t1",
+                        "title": "Round the totals",
+                        "files": 1,
+                        "commits": []
+                      },
+                      "capped": false,
+                      "threadIds": ["t1"]
+                    }
+                  },
+                  {
+                    "project": "/work/web-shop",
+                    "value": {
+                      "_tag": "Reviews",
+                      "waiting": 0,
+                      "newest": null,
+                      "capped": false,
+                      "threadIds": []
+                    }
+                  },
+                  {
+                    "project": "/work/notes",
+                    "value": {
+                      "_tag": "Reviews",
+                      "waiting": 0,
+                      "newest": null,
+                      "capped": false,
+                      "threadIds": []
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "projects.summary",
+            "input": {
+              "part": "pullRequests",
+              "projects": ["/work/billing", "/work/web-shop", "/work/notes"]
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "part": "pullRequests",
+                "rows": [
+                  {
+                    "project": "/work/billing",
+                    "value": {
+                      "_tag": "PullRequests",
+                      "open": 0,
+                      "failing": 0,
+                      "newest": [],
+                      "capped": false
+                    }
+                  },
+                  {
+                    "project": "/work/web-shop",
+                    "value": {
+                      "_tag": "PullRequests",
+                      "open": 1,
+                      "failing": 1,
+                      "newest": [
+                        {
+                          "number": 12,
+                          "title": "Round totals once, on the invoice",
+                          "url": "https://github.com/example/web-shop/pull/12",
+                          "state": "open",
+                          "draft": false,
+                          "author": "example",
+                          "head": "round-totals",
+                          "base": "main",
+                          "headCommit": null,
+                          "mergeCommit": null,
+                          "additions": 48,
+                          "deletions": 12,
+                          "checks": "failing",
+                          "failingChecks": ["unit tests"],
+                          "reviewDecision": null,
+                          "updatedAt": 1796488800000,
+                          "mergedAt": null
+                        }
+                      ],
+                      "capped": false
+                    }
+                  },
+                  {
+                    "project": "/work/notes",
+                    "value": {
+                      "_tag": "Unknown",
+                      "reason": "notRepository",
+                      "message": "/work/notes is not in a repository",
+                      "hint": "Run `git init` in it to follow its history."
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "projects.summary",
+            "input": {
+              "part": "history",
+              "projects": ["/work/billing", "/work/web-shop", "/work/notes"]
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "part": "history",
+                "rows": [
+                  {
+                    "project": "/work/billing",
+                    "value": {
+                      "_tag": "History",
+                      "last": {
+                        "commitId": "c0ffee12",
+                        "shortId": "c0ffee12",
+                        "description": "fix: round each total once",
+                        "at": 1796489280000,
+                        "author": "Demo",
+                        "bookmarks": []
+                      },
+                      "fetchedAt": 1796489700000
+                    }
+                  },
+                  {
+                    "project": "/work/web-shop",
+                    "value": {
+                      "_tag": "History",
+                      "last": {
+                        "commitId": "c0ffee12",
+                        "shortId": "c0ffee12",
+                        "description": "feat: keep the basket between visits",
+                        "at": 1796484300000,
+                        "author": "Demo",
+                        "bookmarks": []
+                      },
+                      "fetchedAt": 1796489700000
+                    }
+                  },
+                  {
+                    "project": "/work/notes",
+                    "value": {
+                      "_tag": "Unknown",
+                      "reason": "notRepository",
+                      "message": "/work/notes is not in a repository",
+                      "hint": "Run `git init` in it to follow its history."
+                    }
+                  }
+                ]
+              }
             }
           }
         ]
@@ -34109,6 +35095,9 @@
                 "attention": 0,
                 "settleAfter": 86400000,
                 "waitingAfter": 120000,
+                "activeSubagents": [],
+                "runningThreads": [],
+                "subagents": [],
                 "sections": {
                   "needs-you": 0,
                   "pinned": 0,
@@ -34118,9 +35107,7 @@
                   "idle": 0,
                   "done": 0
                 },
-                "activeSubagents": [],
-                "runningThreads": [],
-                "subagents": []
+                "needsYou": 0
               }
             }
           },
@@ -34408,6 +35395,9 @@
                 "attention": 1,
                 "settleAfter": 86400000,
                 "waitingAfter": 120000,
+                "activeSubagents": [],
+                "runningThreads": [],
+                "subagents": [],
                 "sections": {
                   "needs-you": 1,
                   "pinned": 0,
@@ -34417,9 +35407,7 @@
                   "idle": 3,
                   "done": 0
                 },
-                "activeSubagents": [],
-                "runningThreads": [],
-                "subagents": []
+                "needsYou": 1
               }
             }
           },
@@ -34706,6 +35694,9 @@
                 "attention": 1,
                 "settleAfter": 86400000,
                 "waitingAfter": 120000,
+                "activeSubagents": [],
+                "runningThreads": [],
+                "subagents": [],
                 "sections": {
                   "needs-you": 1,
                   "pinned": 0,
@@ -34715,9 +35706,7 @@
                   "idle": 3,
                   "done": 0
                 },
-                "activeSubagents": [],
-                "runningThreads": [],
-                "subagents": []
+                "needsYou": 1
               }
             }
           },
@@ -37213,6 +38202,26 @@
                     ]
                   },
                   {
+                    "id": "status-glyph",
+                    "title": "Status glyph",
+                    "group": "Display",
+                    "source": "import { crossGlyph, diamondGlyph, dotGlyph, tickGlyph } from '@notrecode/web-plugin/status-glyph'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-glyph"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "shapes",
+                        "label": "Every shape",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "step-trail",
                     "title": "Step trail",
                     "group": "Display",
@@ -37325,6 +38334,26 @@
                       {
                         "id": "between-tries",
                         "label": "Between two tries",
+                        "states": ["error"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "refusal",
+                    "title": "Refusal",
+                    "group": "Feedback",
+                    "source": "import { Refusal } from '@notrecode/web-plugin/refusal'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/refusal"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "command",
+                        "label": "A hint with a command to copy",
                         "states": ["error"],
                         "code": ""
                       }
@@ -38321,6 +39350,18 @@
                       {
                         "name": "danger-ink",
                         "variable": "--notre-color-danger-ink",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "attention",
+                        "variable": "--notre-color-attention",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "attention-fg",
+                        "variable": "--notre-color-attention-fg",
                         "value": "",
                         "paints": []
                       },
@@ -39353,6 +40394,12 @@
                       {
                         "name": "$red-700",
                         "variable": "--notre-color-red-700",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$red-500",
+                        "variable": "--notre-color-red-500",
                         "value": "",
                         "paints": []
                       },
@@ -40476,6 +41523,26 @@
                     ]
                   },
                   {
+                    "id": "status-glyph",
+                    "title": "Status glyph",
+                    "group": "Display",
+                    "source": "import { crossGlyph, diamondGlyph, dotGlyph, tickGlyph } from '@notrecode/web-plugin/status-glyph'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-glyph"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "shapes",
+                        "label": "Every shape",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "step-trail",
                     "title": "Step trail",
                     "group": "Display",
@@ -40588,6 +41655,26 @@
                       {
                         "id": "between-tries",
                         "label": "Between two tries",
+                        "states": ["error"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "refusal",
+                    "title": "Refusal",
+                    "group": "Feedback",
+                    "source": "import { Refusal } from '@notrecode/web-plugin/refusal'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/refusal"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "command",
+                        "label": "A hint with a command to copy",
                         "states": ["error"],
                         "code": ""
                       }
@@ -41584,6 +42671,18 @@
                       {
                         "name": "danger-ink",
                         "variable": "--notre-color-danger-ink",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "attention",
+                        "variable": "--notre-color-attention",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "attention-fg",
+                        "variable": "--notre-color-attention-fg",
                         "value": "",
                         "paints": []
                       },
@@ -42616,6 +43715,12 @@
                       {
                         "name": "$red-700",
                         "variable": "--notre-color-red-700",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$red-500",
+                        "variable": "--notre-color-red-500",
                         "value": "",
                         "paints": []
                       },
@@ -43716,6 +44821,26 @@
                     ]
                   },
                   {
+                    "id": "status-glyph",
+                    "title": "Status glyph",
+                    "group": "Display",
+                    "source": "import { crossGlyph, diamondGlyph, dotGlyph, tickGlyph } from '@notrecode/web-plugin/status-glyph'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-glyph"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "shapes",
+                        "label": "Every shape",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "step-trail",
                     "title": "Step trail",
                     "group": "Display",
@@ -43828,6 +44953,26 @@
                       {
                         "id": "between-tries",
                         "label": "Between two tries",
+                        "states": ["error"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "refusal",
+                    "title": "Refusal",
+                    "group": "Feedback",
+                    "source": "import { Refusal } from '@notrecode/web-plugin/refusal'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/refusal"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "command",
+                        "label": "A hint with a command to copy",
                         "states": ["error"],
                         "code": ""
                       }
@@ -45336,6 +46481,50 @@
                             "theme": "contrast",
                             "light": "#a11d1d",
                             "dark": "#ff9b9b"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "attention",
+                        "variable": "--notre-color-attention",
+                        "value": "#d63a36",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#d63a36",
+                            "dark": "#d63a36"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#d63a36",
+                            "dark": "#d63a36"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#d63a36",
+                            "dark": "#d63a36"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "attention-fg",
+                        "variable": "--notre-color-attention-fg",
+                        "value": "#ffffff",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#ffffff",
+                            "dark": "#ffffff"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#ffffff",
+                            "dark": "#ffffff"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#ffffff",
+                            "dark": "#ffffff"
                           }
                         ]
                       },
@@ -47060,6 +48249,12 @@
                         "paints": []
                       },
                       {
+                        "name": "$red-500",
+                        "variable": "--notre-color-red-500",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
                         "name": "$red-400",
                         "variable": "--notre-color-red-400",
                         "value": "",
@@ -48156,6 +49351,26 @@
                     ]
                   },
                   {
+                    "id": "status-glyph",
+                    "title": "Status glyph",
+                    "group": "Display",
+                    "source": "import { crossGlyph, diamondGlyph, dotGlyph, tickGlyph } from '@notrecode/web-plugin/status-glyph'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-glyph"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "shapes",
+                        "label": "Every shape",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "step-trail",
                     "title": "Step trail",
                     "group": "Display",
@@ -48268,6 +49483,26 @@
                       {
                         "id": "between-tries",
                         "label": "Between two tries",
+                        "states": ["error"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "refusal",
+                    "title": "Refusal",
+                    "group": "Feedback",
+                    "source": "import { Refusal } from '@notrecode/web-plugin/refusal'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/refusal"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "command",
+                        "label": "A hint with a command to copy",
                         "states": ["error"],
                         "code": ""
                       }
@@ -49304,6 +50539,18 @@
                         "paints": []
                       },
                       {
+                        "name": "attention",
+                        "variable": "--notre-color-attention",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "attention-fg",
+                        "variable": "--notre-color-attention-fg",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
                         "name": "info",
                         "variable": "--notre-color-info",
                         "value": "",
@@ -50332,6 +51579,12 @@
                       {
                         "name": "$red-700",
                         "variable": "--notre-color-red-700",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$red-500",
+                        "variable": "--notre-color-red-500",
                         "value": "",
                         "paints": []
                       },
@@ -63420,6 +64673,1752 @@
                 ],
                 "truncated": false,
                 "readAt": 1766000000000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-project-pull-requests-populated",
+        "label": "A project’s open and merged pull requests",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "vcs.pullRequest.overview",
+            "input": {
+              "root": "/dev/potager",
+              "state": "open"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "readAt": 1796489940000,
+                "slug": "example/potager",
+                "rows": [
+                  {
+                    "url": "https://github.com/example/potager/pull/42",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 22,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 42,
+                    "title": "Count tax once in the cart",
+                    "state": "open",
+                    "head": "cart-tax",
+                    "headCommit": "commit-42",
+                    "updatedAt": 1796489760000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/41",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 31,
+                    "deletions": 31,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 41,
+                    "title": "Seed calendar in French",
+                    "state": "open",
+                    "head": "calendar-fr",
+                    "headCommit": "commit-41",
+                    "updatedAt": 1796486400000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/39",
+                    "draft": false,
+                    "author": "Codex 1",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 8,
+                    "deletions": 8,
+                    "checks": "failing",
+                    "failingChecks": ["Build"],
+                    "reviewDecision": null,
+                    "mergedAt": null,
+                    "number": 39,
+                    "title": "Update the payment library",
+                    "state": "open",
+                    "head": "payment-lib",
+                    "headCommit": "commit-39",
+                    "updatedAt": 1796317200000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "vcs.pullRequest.overview",
+            "input": {
+              "root": "/dev/potager",
+              "state": "closed"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "readAt": 1796489940000,
+                "slug": "example/potager",
+                "rows": [
+                  {
+                    "url": "https://github.com/example/potager/pull/38",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-38",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "APPROVED",
+                    "mergedAt": 1796403600000,
+                    "number": 38,
+                    "title": "Resize product photos on upload",
+                    "state": "merged",
+                    "head": "photos",
+                    "headCommit": "head-38",
+                    "updatedAt": 1796403600000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/36",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-36",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "APPROVED",
+                    "mergedAt": 1796317200000,
+                    "number": 36,
+                    "title": "Show stock on the product page",
+                    "state": "merged",
+                    "head": "stock",
+                    "headCommit": "head-36",
+                    "updatedAt": 1796317200000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "vcs.pullRequest.overview",
+            "input": {
+              "root": "/dev/potager",
+              "state": "all"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "readAt": 1796489940000,
+                "slug": "example/potager",
+                "rows": [
+                  {
+                    "url": "https://github.com/example/potager/pull/42",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 22,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 42,
+                    "title": "Count tax once in the cart",
+                    "state": "open",
+                    "head": "cart-tax",
+                    "headCommit": "commit-42",
+                    "updatedAt": 1796489760000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/41",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 31,
+                    "deletions": 31,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 41,
+                    "title": "Seed calendar in French",
+                    "state": "open",
+                    "head": "calendar-fr",
+                    "headCommit": "commit-41",
+                    "updatedAt": 1796486400000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/39",
+                    "draft": false,
+                    "author": "Codex 1",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 8,
+                    "deletions": 8,
+                    "checks": "failing",
+                    "failingChecks": ["Build"],
+                    "reviewDecision": null,
+                    "mergedAt": null,
+                    "number": 39,
+                    "title": "Update the payment library",
+                    "state": "open",
+                    "head": "payment-lib",
+                    "headCommit": "commit-39",
+                    "updatedAt": 1796317200000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/38",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-38",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "APPROVED",
+                    "mergedAt": 1796403600000,
+                    "number": 38,
+                    "title": "Resize product photos on upload",
+                    "state": "merged",
+                    "head": "photos",
+                    "headCommit": "head-38",
+                    "updatedAt": 1796403600000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/36",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-36",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "APPROVED",
+                    "mergedAt": 1796317200000,
+                    "number": 36,
+                    "title": "Show stock on the product page",
+                    "state": "merged",
+                    "head": "stock",
+                    "headCommit": "head-36",
+                    "updatedAt": 1796317200000
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-project-pull-requests-phone",
+        "label": "A project’s pull requests on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "vcs.pullRequest.overview",
+            "input": {
+              "root": "/dev/potager",
+              "state": "open"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "readAt": 1796489940000,
+                "slug": "example/potager",
+                "rows": [
+                  {
+                    "url": "https://github.com/example/potager/pull/42",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 22,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 42,
+                    "title": "Count tax once in the cart",
+                    "state": "open",
+                    "head": "cart-tax",
+                    "headCommit": "commit-42",
+                    "updatedAt": 1796489760000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/41",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 31,
+                    "deletions": 31,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 41,
+                    "title": "Seed calendar in French",
+                    "state": "open",
+                    "head": "calendar-fr",
+                    "headCommit": "commit-41",
+                    "updatedAt": 1796486400000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/39",
+                    "draft": false,
+                    "author": "Codex 1",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 8,
+                    "deletions": 8,
+                    "checks": "failing",
+                    "failingChecks": ["Build"],
+                    "reviewDecision": null,
+                    "mergedAt": null,
+                    "number": 39,
+                    "title": "Update the payment library",
+                    "state": "open",
+                    "head": "payment-lib",
+                    "headCommit": "commit-39",
+                    "updatedAt": 1796317200000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "vcs.pullRequest.overview",
+            "input": {
+              "root": "/dev/potager",
+              "state": "closed"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "readAt": 1796489940000,
+                "slug": "example/potager",
+                "rows": [
+                  {
+                    "url": "https://github.com/example/potager/pull/38",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-38",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "APPROVED",
+                    "mergedAt": 1796403600000,
+                    "number": 38,
+                    "title": "Resize product photos on upload",
+                    "state": "merged",
+                    "head": "photos",
+                    "headCommit": "head-38",
+                    "updatedAt": 1796403600000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/36",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-36",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "APPROVED",
+                    "mergedAt": 1796317200000,
+                    "number": 36,
+                    "title": "Show stock on the product page",
+                    "state": "merged",
+                    "head": "stock",
+                    "headCommit": "head-36",
+                    "updatedAt": 1796317200000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "vcs.pullRequest.overview",
+            "input": {
+              "root": "/dev/potager",
+              "state": "all"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "readAt": 1796489940000,
+                "slug": "example/potager",
+                "rows": [
+                  {
+                    "url": "https://github.com/example/potager/pull/42",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 22,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 42,
+                    "title": "Count tax once in the cart",
+                    "state": "open",
+                    "head": "cart-tax",
+                    "headCommit": "commit-42",
+                    "updatedAt": 1796489760000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/41",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 31,
+                    "deletions": 31,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 41,
+                    "title": "Seed calendar in French",
+                    "state": "open",
+                    "head": "calendar-fr",
+                    "headCommit": "commit-41",
+                    "updatedAt": 1796486400000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/39",
+                    "draft": false,
+                    "author": "Codex 1",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 8,
+                    "deletions": 8,
+                    "checks": "failing",
+                    "failingChecks": ["Build"],
+                    "reviewDecision": null,
+                    "mergedAt": null,
+                    "number": 39,
+                    "title": "Update the payment library",
+                    "state": "open",
+                    "head": "payment-lib",
+                    "headCommit": "commit-39",
+                    "updatedAt": 1796317200000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/38",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-38",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "APPROVED",
+                    "mergedAt": 1796403600000,
+                    "number": 38,
+                    "title": "Resize product photos on upload",
+                    "state": "merged",
+                    "head": "photos",
+                    "headCommit": "head-38",
+                    "updatedAt": 1796403600000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/36",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-36",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "APPROVED",
+                    "mergedAt": 1796317200000,
+                    "number": 36,
+                    "title": "Show stock on the product page",
+                    "state": "merged",
+                    "head": "stock",
+                    "headCommit": "head-36",
+                    "updatedAt": 1796317200000
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-pull-request-populated",
+        "label": "One pull request with its checks and files",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "vcs.pullRequest.get",
+            "input": {
+              "root": "/dev/potager",
+              "number": 42
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "row": {
+                  "url": "https://github.com/example/potager/pull/42",
+                  "draft": false,
+                  "author": "Claude Work",
+                  "base": "main",
+                  "mergeCommit": null,
+                  "additions": 22,
+                  "deletions": 4,
+                  "checks": "passing",
+                  "failingChecks": [],
+                  "reviewDecision": "REVIEW_REQUIRED",
+                  "mergedAt": null,
+                  "number": 42,
+                  "title": "Count tax once in the cart",
+                  "state": "open",
+                  "head": "cart-tax",
+                  "headCommit": "commit-42",
+                  "updatedAt": 1796489760000
+                },
+                "body": "Each line already had its tax and the total added it again. Tax now has its own line.",
+                "files": [
+                  {
+                    "path": "src/cart/cart-total.ts",
+                    "status": "modified",
+                    "additions": 3,
+                    "deletions": 2
+                  },
+                  {
+                    "path": "src/cart/cart-summary.ts",
+                    "status": "modified",
+                    "additions": 5,
+                    "deletions": 2
+                  },
+                  {
+                    "path": "test/cart-total.test.ts",
+                    "status": "added",
+                    "additions": 14,
+                    "deletions": 0
+                  }
+                ],
+                "filesCapped": false,
+                "checks": [
+                  {
+                    "name": "Unit tests",
+                    "state": "passing",
+                    "startedAt": 1796489959000,
+                    "completedAt": 1796490000000,
+                    "url": null
+                  },
+                  {
+                    "name": "Type check",
+                    "state": "passing",
+                    "startedAt": 1796489982000,
+                    "completedAt": 1796490000000,
+                    "url": null
+                  },
+                  {
+                    "name": "Build",
+                    "state": "passing",
+                    "startedAt": 1796489948000,
+                    "completedAt": 1796490000000,
+                    "url": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-pull-request-phone",
+        "label": "One pull request on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "vcs.pullRequest.get",
+            "input": {
+              "root": "/dev/potager",
+              "number": 42
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "row": {
+                  "url": "https://github.com/example/potager/pull/42",
+                  "draft": false,
+                  "author": "Claude Work",
+                  "base": "main",
+                  "mergeCommit": null,
+                  "additions": 22,
+                  "deletions": 4,
+                  "checks": "passing",
+                  "failingChecks": [],
+                  "reviewDecision": "REVIEW_REQUIRED",
+                  "mergedAt": null,
+                  "number": 42,
+                  "title": "Count tax once in the cart",
+                  "state": "open",
+                  "head": "cart-tax",
+                  "headCommit": "commit-42",
+                  "updatedAt": 1796489760000
+                },
+                "body": "Each line already had its tax and the total added it again. Tax now has its own line.",
+                "files": [
+                  {
+                    "path": "src/cart/cart-total.ts",
+                    "status": "modified",
+                    "additions": 3,
+                    "deletions": 2
+                  },
+                  {
+                    "path": "src/cart/cart-summary.ts",
+                    "status": "modified",
+                    "additions": 5,
+                    "deletions": 2
+                  },
+                  {
+                    "path": "test/cart-total.test.ts",
+                    "status": "added",
+                    "additions": 14,
+                    "deletions": 0
+                  }
+                ],
+                "filesCapped": false,
+                "checks": [
+                  {
+                    "name": "Unit tests",
+                    "state": "passing",
+                    "startedAt": 1796489959000,
+                    "completedAt": 1796490000000,
+                    "url": null
+                  },
+                  {
+                    "name": "Type check",
+                    "state": "passing",
+                    "startedAt": 1796489982000,
+                    "completedAt": 1796490000000,
+                    "url": null
+                  },
+                  {
+                    "name": "Build",
+                    "state": "passing",
+                    "startedAt": 1796489948000,
+                    "completedAt": 1796490000000,
+                    "url": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-history-populated",
+        "label": "A project’s history with its fetch age and pull request chips",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "vcs.log",
+            "input": {
+              "root": "/dev/potager",
+              "hideEmpty": true,
+              "hideLanded": true,
+              "limit": 200
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "vcs": "jj",
+                "revset": "",
+                "revisions": [
+                  {
+                    "changeId": "qzkmovnw",
+                    "shortId": "qzkm",
+                    "uniquePrefix": "qz",
+                    "commitId": "commit-42",
+                    "description": "Count tax once in the cart",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796489760000,
+                    "parents": ["commit-41"],
+                    "bookmarks": [
+                      {
+                        "name": "cart-tax",
+                        "remote": null
+                      }
+                    ],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 1,
+                      "laneCount": 1,
+                      "incoming": [],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 1,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "tnlqrwpm",
+                    "shortId": "tnlq",
+                    "uniquePrefix": "tn",
+                    "commitId": "commit-41",
+                    "description": "Seed calendar in French",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796486400000,
+                    "parents": ["commit-38"],
+                    "bookmarks": [
+                      {
+                        "name": "calendar-fr",
+                        "remote": null
+                      }
+                    ],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 1,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 1,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 1,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "mkysuxnv",
+                    "shortId": "mkys",
+                    "uniquePrefix": "mk",
+                    "commitId": "commit-38",
+                    "description": "Resize product photos on upload",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796403600000,
+                    "parents": ["commit-39"],
+                    "bookmarks": [
+                      {
+                        "name": "main",
+                        "remote": null
+                      }
+                    ],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "hxovndqr",
+                    "shortId": "hxov",
+                    "uniquePrefix": "hx",
+                    "commitId": "commit-39",
+                    "description": "Update the payment library",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796317200000,
+                    "parents": ["commit-36"],
+                    "bookmarks": [
+                      {
+                        "name": "payment-lib",
+                        "remote": null
+                      }
+                    ],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "pvzoqkmt",
+                    "shortId": "pvzo",
+                    "uniquePrefix": "pv",
+                    "commitId": "commit-36",
+                    "description": "Show stock on the product page",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796317200000,
+                    "parents": ["commit-35"],
+                    "bookmarks": [],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "lywmntqr",
+                    "shortId": "lywm",
+                    "uniquePrefix": "ly",
+                    "commitId": "commit-35",
+                    "description": "Move prices to cents",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796230800000,
+                    "parents": ["commit-33"],
+                    "bookmarks": [],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "sorkxumv",
+                    "shortId": "sork",
+                    "uniquePrefix": "so",
+                    "commitId": "commit-33",
+                    "description": "Checkout works offline",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796058000000,
+                    "parents": ["commit-30"],
+                    "bookmarks": [],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "ukmqvznt",
+                    "shortId": "ukmq",
+                    "uniquePrefix": "uk",
+                    "commitId": "commit-30",
+                    "description": "First version of the shop",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1795280400000,
+                    "parents": [],
+                    "bookmarks": [],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": []
+                    }
+                  }
+                ],
+                "truncated": false,
+                "landedHidden": 0,
+                "landmarks": [
+                  {
+                    "id": "current",
+                    "label": "Current",
+                    "changeId": "qzkmovnw"
+                  },
+                  {
+                    "id": "trunk-remote",
+                    "label": "main@origin",
+                    "changeId": null
+                  },
+                  {
+                    "id": "trunk",
+                    "label": "main",
+                    "changeId": "mkysuxnv"
+                  },
+                  {
+                    "id": "default",
+                    "label": "Default",
+                    "changeId": "qzkmovnw"
+                  }
+                ],
+                "checkout": {
+                  "kind": "root",
+                  "name": "potager",
+                  "repository": "/dev/potager"
+                }
+              }
+            }
+          },
+          {
+            "operation": "vcs.lastFetch",
+            "input": {
+              "root": "/dev/potager"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "vcs": "jj",
+                "at": 1796489880000,
+                "source": "jj-op-log"
+              }
+            }
+          },
+          {
+            "operation": "vcs.pullRequest.overview",
+            "input": {
+              "root": "/dev/potager",
+              "state": "all",
+              "maxAge": 60000
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "readAt": 1796489940000,
+                "slug": "example/potager",
+                "rows": [
+                  {
+                    "url": "https://github.com/example/potager/pull/42",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 42,
+                    "title": "Count tax once in the cart",
+                    "state": "open",
+                    "head": "cart-tax",
+                    "headCommit": "commit-42",
+                    "updatedAt": 1796489760000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/41",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 41,
+                    "title": "Seed calendar in French",
+                    "state": "open",
+                    "head": "calendar-fr",
+                    "headCommit": "commit-41",
+                    "updatedAt": 1796486400000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/38",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-38",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": 1796403600000,
+                    "number": 38,
+                    "title": "Resize product photos on upload",
+                    "state": "merged",
+                    "head": "main",
+                    "headCommit": "commit-38",
+                    "updatedAt": 1796403600000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/39",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 39,
+                    "title": "Update the payment library",
+                    "state": "open",
+                    "head": "payment-lib",
+                    "headCommit": "commit-39",
+                    "updatedAt": 1796317200000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/36",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-36",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": 1796317200000,
+                    "number": 36,
+                    "title": "Show stock on the product page",
+                    "state": "merged",
+                    "head": "topic",
+                    "headCommit": "commit-36",
+                    "updatedAt": 1796317200000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/35",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-35",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": 1796230800000,
+                    "number": 35,
+                    "title": "Move prices to cents",
+                    "state": "merged",
+                    "head": "topic",
+                    "headCommit": "commit-35",
+                    "updatedAt": 1796230800000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/33",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-33",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": 1796058000000,
+                    "number": 33,
+                    "title": "Checkout works offline",
+                    "state": "merged",
+                    "head": "topic",
+                    "headCommit": "commit-33",
+                    "updatedAt": 1796058000000
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-history-phone",
+        "label": "A project’s history on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "vcs.log",
+            "input": {
+              "root": "/dev/potager",
+              "hideEmpty": true,
+              "hideLanded": true,
+              "limit": 200
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "vcs": "jj",
+                "revset": "",
+                "revisions": [
+                  {
+                    "changeId": "qzkmovnw",
+                    "shortId": "qzkm",
+                    "uniquePrefix": "qz",
+                    "commitId": "commit-42",
+                    "description": "Count tax once in the cart",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796489760000,
+                    "parents": ["commit-41"],
+                    "bookmarks": [
+                      {
+                        "name": "cart-tax",
+                        "remote": null
+                      }
+                    ],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 1,
+                      "laneCount": 1,
+                      "incoming": [],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 1,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "tnlqrwpm",
+                    "shortId": "tnlq",
+                    "uniquePrefix": "tn",
+                    "commitId": "commit-41",
+                    "description": "Seed calendar in French",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796486400000,
+                    "parents": ["commit-38"],
+                    "bookmarks": [
+                      {
+                        "name": "calendar-fr",
+                        "remote": null
+                      }
+                    ],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 1,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 1,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 1,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "mkysuxnv",
+                    "shortId": "mkys",
+                    "uniquePrefix": "mk",
+                    "commitId": "commit-38",
+                    "description": "Resize product photos on upload",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796403600000,
+                    "parents": ["commit-39"],
+                    "bookmarks": [
+                      {
+                        "name": "main",
+                        "remote": null
+                      }
+                    ],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "hxovndqr",
+                    "shortId": "hxov",
+                    "uniquePrefix": "hx",
+                    "commitId": "commit-39",
+                    "description": "Update the payment library",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796317200000,
+                    "parents": ["commit-36"],
+                    "bookmarks": [
+                      {
+                        "name": "payment-lib",
+                        "remote": null
+                      }
+                    ],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "pvzoqkmt",
+                    "shortId": "pvzo",
+                    "uniquePrefix": "pv",
+                    "commitId": "commit-36",
+                    "description": "Show stock on the product page",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796317200000,
+                    "parents": ["commit-35"],
+                    "bookmarks": [],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "lywmntqr",
+                    "shortId": "lywm",
+                    "uniquePrefix": "ly",
+                    "commitId": "commit-35",
+                    "description": "Move prices to cents",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796230800000,
+                    "parents": ["commit-33"],
+                    "bookmarks": [],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "sorkxumv",
+                    "shortId": "sork",
+                    "uniquePrefix": "so",
+                    "commitId": "commit-33",
+                    "description": "Checkout works offline",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1796058000000,
+                    "parents": ["commit-30"],
+                    "bookmarks": [],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "changeId": "ukmqvznt",
+                    "shortId": "ukmq",
+                    "uniquePrefix": "uk",
+                    "commitId": "commit-30",
+                    "description": "First version of the shop",
+                    "empty": false,
+                    "author": "Claude Work",
+                    "timestamp": 1795280400000,
+                    "parents": [],
+                    "bookmarks": [],
+                    "tags": [],
+                    "workspaces": [],
+                    "workingCopy": false,
+                    "conflict": false,
+                    "immutable": false,
+                    "graph": {
+                      "lane": 0,
+                      "color": 0,
+                      "laneCount": 1,
+                      "incoming": [
+                        {
+                          "from": 0,
+                          "to": 0,
+                          "color": 0,
+                          "terminal": false
+                        }
+                      ],
+                      "passing": [],
+                      "outgoing": []
+                    }
+                  }
+                ],
+                "truncated": false,
+                "landedHidden": 0,
+                "landmarks": [
+                  {
+                    "id": "current",
+                    "label": "Current",
+                    "changeId": "qzkmovnw"
+                  },
+                  {
+                    "id": "trunk-remote",
+                    "label": "main@origin",
+                    "changeId": null
+                  },
+                  {
+                    "id": "trunk",
+                    "label": "main",
+                    "changeId": "mkysuxnv"
+                  },
+                  {
+                    "id": "default",
+                    "label": "Default",
+                    "changeId": "qzkmovnw"
+                  }
+                ],
+                "checkout": {
+                  "kind": "root",
+                  "name": "potager",
+                  "repository": "/dev/potager"
+                }
+              }
+            }
+          },
+          {
+            "operation": "vcs.lastFetch",
+            "input": {
+              "root": "/dev/potager"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "vcs": "jj",
+                "at": 1796489880000,
+                "source": "jj-op-log"
+              }
+            }
+          },
+          {
+            "operation": "vcs.pullRequest.overview",
+            "input": {
+              "root": "/dev/potager",
+              "state": "all",
+              "maxAge": 60000
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/dev/potager",
+                "readAt": 1796489940000,
+                "slug": "example/potager",
+                "rows": [
+                  {
+                    "url": "https://github.com/example/potager/pull/42",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 42,
+                    "title": "Count tax once in the cart",
+                    "state": "open",
+                    "head": "cart-tax",
+                    "headCommit": "commit-42",
+                    "updatedAt": 1796489760000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/41",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 41,
+                    "title": "Seed calendar in French",
+                    "state": "open",
+                    "head": "calendar-fr",
+                    "headCommit": "commit-41",
+                    "updatedAt": 1796486400000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/38",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-38",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": 1796403600000,
+                    "number": 38,
+                    "title": "Resize product photos on upload",
+                    "state": "merged",
+                    "head": "main",
+                    "headCommit": "commit-38",
+                    "updatedAt": 1796403600000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/39",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": null,
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": null,
+                    "number": 39,
+                    "title": "Update the payment library",
+                    "state": "open",
+                    "head": "payment-lib",
+                    "headCommit": "commit-39",
+                    "updatedAt": 1796317200000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/36",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-36",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": 1796317200000,
+                    "number": 36,
+                    "title": "Show stock on the product page",
+                    "state": "merged",
+                    "head": "topic",
+                    "headCommit": "commit-36",
+                    "updatedAt": 1796317200000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/35",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-35",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": 1796230800000,
+                    "number": 35,
+                    "title": "Move prices to cents",
+                    "state": "merged",
+                    "head": "topic",
+                    "headCommit": "commit-35",
+                    "updatedAt": 1796230800000
+                  },
+                  {
+                    "url": "https://github.com/example/potager/pull/33",
+                    "draft": false,
+                    "author": "Claude Work",
+                    "base": "main",
+                    "mergeCommit": "commit-33",
+                    "additions": 12,
+                    "deletions": 4,
+                    "checks": "passing",
+                    "failingChecks": [],
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "mergedAt": 1796058000000,
+                    "number": 33,
+                    "title": "Checkout works offline",
+                    "state": "merged",
+                    "head": "topic",
+                    "headCommit": "commit-33",
+                    "updatedAt": 1796058000000
+                  }
+                ]
               }
             }
           }

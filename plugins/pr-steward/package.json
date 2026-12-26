@@ -22,5 +22,8 @@
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
   }
 }

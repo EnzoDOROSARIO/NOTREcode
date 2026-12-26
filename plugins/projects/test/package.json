@@ -12,6 +12,7 @@
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:",

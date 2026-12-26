@@ -23,6 +23,9 @@
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
+  },
   "notrecode": {
     "id": "projects"
   }

@@ -51,6 +51,13 @@
       "summary": "The Projects list sorted by what needs you first with each project's four lines painted as they arrive, a calm line, short Unknown facts with notices above the list, and failing pull requests; a project page with a roving tablist from the project.tabs slot, project actions and an Overview tab whose pull request rows open repository-pull-request, whose loading sections read separately, and whose URL follows browser Back and Forward while each part follows its own change signals.",
       "surfaces": ["web"],
       "operations": ["projects.summary"],
+      "evidence": {
+        "web": {
+          "scenes": ["projects-populated", "projects-phone", "projects-empty", "projects-loading", "projects-error"],
+          "screenshots": ["apps/web/artifacts/scene-projects-populated-1280-dark.webp", "apps/web/artifacts/scene-projects-phone-390-dark.webp"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -86,6 +93,11 @@
           "kind": "unit",
           "file": "plugins/projects/test/ui/projects.test.ts",
           "test": "a runs.watch event reads threads again and never calls the pull requests part again"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/projects/artifacts/project-page-desktop.png",
+          "phone": "plugins/projects/artifacts/project-page-phone.png"
         }
       ]
     }

@@ -11,6 +11,7 @@
     "@notrecode/models": "workspace:*",
     "@notrecode/pr-steward": "workspace:*",
     "@notrecode/runtime": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "happy-dom": "catalog:"
   }
 }
