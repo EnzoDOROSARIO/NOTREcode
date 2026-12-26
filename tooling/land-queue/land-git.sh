@@ -1260,7 +1260,7 @@ conflict_peers() {
   fork=$(git merge-base origin/main "origin/$b")
   for f in "$@"; do
     who=""
-    for m in "${MEMBERS[@]}"; do git diff --name-only "origin/main...origin/$m" -- "$f" | grep -q . && who="$who${who:+,}$m"; done
+    for m in ${MEMBERS[@]+"${MEMBERS[@]}"}; do git diff --name-only "origin/main...origin/$m" -- "$f" | grep -q . && who="$who${who:+,}$m"; done
     [ -n "$who" ] || who="main $(git log -1 --format=%h "$fork..origin/main" -- "$f")"
     printf '%s (with %s) ' "$f" "$who"
   done
@@ -1272,7 +1272,7 @@ conflict_peers() {
 # file two of them touched conflicted, and the line was thrown out and gated a second time.
 stacked_on() {
   local m n near=origin/main least=""
-  for m in "${MEMBERS[@]}"; do
+  for m in ${MEMBERS[@]+"${MEMBERS[@]}"}; do
     git merge-base --is-ancestor "origin/$1" "origin/$m" && { echo "origin/$1"; return; }
     git merge-base --is-ancestor "origin/$m" "origin/$1" || continue
     n=$(git rev-list --count "origin/$m..origin/$1")
@@ -1322,6 +1322,7 @@ stack_base() {
 }
 
 stage() { # stage <branch>... → sets MEMBERS (and WANTED, each one's commits), TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
+  MEMBERS=()
   cd "$R" && git fetch -q origin
   ensure_worktree "$W" origin/main 'gate worktree' || { host_failure "the gate worktree $W is not a usable git checkout" "$@"; return 0; }
   cd "$W" && git rebase --abort >/dev/null 2>&1; stack_base; git checkout -q -f -B _lander "$MAINREF" && clean_checkout
@@ -1789,7 +1790,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # the other steps); a file over LAND_SYSTEM_MAX_FILE or past the wall goes to the deferred run after the push
   # (deferred_system_files) and is named in the gate note. Today's whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s
   # on two workers, timed out.)
-  SYSTEM_REACHED=$(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
+  # Parenthesised pattern: bash 3.2 takes a bare `)` inside `$()` as its end.
+  SYSTEM_REACHED=$(for t in $TESTS; do case $t in (*.system.test.ts) echo "$t" ;; esac; done)
   # And the system files that import a changed module without having changed (system-reach.ts): the unit selection never
   # names one. No answer adds none, as before; $G/system.reach.log says why, and names each change more lead to through others.
   SYSTEM_REACHED="$SYSTEM_REACHED $(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts reached --base "$BASE" --note "$G/system.reach-note" 2>"$G/system.reach.log")"
