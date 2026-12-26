@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { messagesList } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 import { SceneIndex } from '@notrecode/ui-scenes/discovery'
+import { agentOnlyReads } from '../src/only-reads-contracts.ts'
 import { QuestionAnswers } from '../src/question-answers.ts'
 import { Question } from '../src/question-contracts.ts'
 import { turnsSummary, turnsTiming } from '../src/turn-summary-contracts.ts'
@@ -12,6 +13,7 @@ describe('the agent loop timeline scenes', () => {
   it('declares the entry states plus a phone viewport, each named for the plugin', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/agent-loop/ui/scenes.ts', scenes }]), [
       'agent-loop-answers-record-populated',
+      'agent-loop-only-reads-pending',
       'agent-loop-question-card-answered',
       'agent-loop-question-card-error',
       'agent-loop-question-card-loading',
@@ -26,6 +28,7 @@ describe('the agent loop timeline scenes', () => {
     )
     const decoders = new Map(
       Object.entries({
+        'agent.onlyReads': Schema.decodeUnknownSync(agentOnlyReads.output),
         'messages.list': Schema.decodeUnknownSync(messagesList.output),
         'questions.batch': Schema.decodeUnknownSync(Schema.Array(Question)),
         'turns.summary': Schema.decodeUnknownSync(turnsSummary.output),

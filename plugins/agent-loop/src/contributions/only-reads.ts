@@ -51,7 +51,7 @@ export const onlyReadsDomain: ContributionDomain = {
             yield* Effect.filter(threads, other => reaches(threadId, other), { concurrency: 8 }).pipe(Effect.mapError(dependencyFailure('threads.ancestry'))),
           )
           const writers = everywhere.filter(each => held.has(each.threadId)).toSorted((a, b) => a.startedAt - b.startedAt)
-          // As the caller: a thread they may not read keeps its title to itself, and is still counted.
+          // As the caller: an agent in a thread they may not read is counted, without the thread's title or its label.
           const titles = new Map(
             writers.length === 0
               ? []
@@ -62,7 +62,16 @@ export const onlyReadsDomain: ContributionDomain = {
           )
           const state = hold.state === 'unknown' ? ('unknown' as const) : writers.length === 0 ? ('on' as const) : ('pending' as const)
 
-          return { threadId, state, by: hold.by, writers: writers.map(each => ({ ...each, title: titles.get(each.threadId) ?? null })) }
+          return {
+            threadId,
+            state,
+            by: hold.by,
+            writers: writers.map(each => {
+              const title = titles.get(each.threadId) ?? null
+
+              return { ...each, title, label: title === null ? null : each.label }
+            }),
+          }
         }),
       }),
     ]),

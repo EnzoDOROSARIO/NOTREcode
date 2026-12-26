@@ -62,6 +62,7 @@ export const defaultOperationRights = {
   'agents.ofThread': 'read',
   'agent.events': 'read',
   'agent.children': 'read',
+  'agent.onlyReads': 'read',
   'delegation.childThreads': 'read',
   'runs.get': 'read',
   'runs.list': 'read',

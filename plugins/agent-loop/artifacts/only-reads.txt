@@ -1,0 +1,7 @@
+$ notre only-reads <thread>
+only reads: off
+$ notre config set approvals.onlyReads true --thread <thread>
+approvals.onlyReads = true  [thread: <tmp>/home/data/config/threads/<thread>.json]
+Applies to this thread from its next call.
+$ notre only-reads <thread>
+only reads: on

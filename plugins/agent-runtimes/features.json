@@ -270,7 +270,7 @@
       "id": "only-reads-running",
       "title": "A turn that started before its thread only reads is listed until it ended",
       "summary": "A Claude Code or Codex turn keeps the rights its CLI started with. Its journal says whether it started held to reading, so `agent.onlyReads` lists a turn that did not, and a command it left running as long as its session reports it.",
-      "surfaces": ["web", "cli", "agent"],
+      "surfaces": ["agent"],
       "operations": [],
       "proof": [
         {

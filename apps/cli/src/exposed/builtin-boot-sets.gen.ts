@@ -152,6 +152,7 @@ export const builtinContributors: Contributors = {
   "agent.external.session.carry": null,
   "agent.interrupt": ["mcp","members","self-improve"],
   "agent.mode": ["mcp","members","self-improve"],
+  "agent.onlyReads": ["members"],
   "agent.plan.approve": ["mcp","members","self-improve"],
   "agent.prompt": ["mcp","members","self-improve"],
   "agent.queue.add": ["annotations","mcp","members","self-improve"],

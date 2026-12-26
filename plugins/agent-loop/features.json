@@ -585,6 +585,14 @@
       "title": "A thread that only reads says who can still change files",
       "summary": "Setting a thread to only read refuses the next change of every agent there, but a Claude Code or Codex turn that already runs keeps the rights it started with. Until those ended, the thread and each thread below it say \"Only reads: pending\" with how many agents, which and since when, and a person can stop them with one press; then \"Only reads: on\". An agent that did not stop is named, with Try again. Commands an agent left running are listed as long as its session reports them. Agents and the CLI read the same list (`notre only-reads <thread>`) and stop nothing.",
       "surfaces": ["web", "cli", "agent"],
+      "evidence": {
+        "web": {
+          "scenes": ["agent-loop-only-reads-pending"],
+          "screenshots": ["plugins/agent-loop/artifacts/only-reads/pending-desktop.webp", "plugins/agent-loop/artifacts/only-reads/pending-phone.webp"],
+          "recordings": []
+        },
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/agent-loop/artifacts/only-reads.txt"] }
+      },
       "operations": ["agent.onlyReads"],
       "settings": ["approvals.onlyReads"],
       "proof": [
@@ -595,6 +603,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/agent-loop/test/only-reads-access.test.ts",
+          "test": "needs the right to read the thread, and counts an agent in a thread the caller may not read without its title or label"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/agent-loop/test/only-reads-dock.effect.test.ts",
           "test": "counts and names who can still change files, stops them all with one press, then says on"
         },
@@ -602,6 +615,11 @@
           "kind": "system",
           "file": "plugins/agent-loop/test/only-reads-dock.system.test.ts",
           "test": "pending with the subagent that still writes, one press stops it, then on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/only-reads-cli.test.ts",
+          "test": "says a thread may change files, then that it only reads"
         },
         {
           "kind": "screenshot",

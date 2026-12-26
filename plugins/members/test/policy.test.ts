@@ -42,6 +42,13 @@ describe('policy', () => {
     assert.isFalse(Policy.decide(request).allowed)
     assert.isTrue(Policy.decide({ ...request, thread: { id: 't2', project: 'web', createdBy: 'ana' } }).allowed)
   })
+  it('needs read on the thread to ask which agents there can still change files', () => {
+    const request = { ...base, operation: 'agent.onlyReads', right: defaultOperationRights['agent.onlyReads'] }
+    assert.strictEqual(request.right, 'read')
+    assert.isTrue(Policy.decide(request).allowed, 'a viewer of the organization')
+    assert.isFalse(Policy.decide({ ...request, subject: 'cleo' }).allowed, 'a member of another organization')
+  })
+
   it('a project role overrides the organization role in that project only', () => {
     assert.isFalse(Policy.decide(base).allowed, 'viewer in the organization')
     assert.isTrue(Policy.decide({ ...base, thread: { id: 't2', project: 'web', createdBy: 'ana' } }).allowed, 'member in project web')

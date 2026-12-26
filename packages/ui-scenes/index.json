@@ -568,6 +568,36 @@
             }
           }
         ]
+      },
+      {
+        "id": "agent-loop-only-reads-pending",
+        "label": "A thread that only reads, with a subagent that can still change files",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "agent.onlyReads",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "t-1",
+                "state": "pending",
+                "by": "t-1",
+                "writers": [
+                  {
+                    "runId": "r-2",
+                    "threadId": "t-2",
+                    "agent": "claude-code",
+                    "kind": "turn",
+                    "startedAt": 1796489760000,
+                    "label": null,
+                    "title": "Try the new form"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -47396,7 +47426,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "usage.thread",
+            "operation": "usage.watchThread",
             "reply": {
               "ok": true,
               "output": {
@@ -47442,7 +47472,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "usage.thread",
+            "operation": "usage.watchThread",
             "reply": {
               "ok": false,
               "error": "UsageStoreError: database is locked"
@@ -47464,7 +47494,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "usage.thread",
+            "operation": "usage.watchThread",
             "reply": {
               "ok": true,
               "output": {
@@ -47503,7 +47533,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "usage.thread",
+            "operation": "usage.watchThread",
             "reply": {
               "ok": true,
               "output": {
@@ -47542,7 +47572,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "usage.thread",
+            "operation": "usage.watchThread",
             "reply": {
               "ok": true,
               "output": {
@@ -47581,7 +47611,7 @@
         "viewport": "phone",
         "fixtures": [
           {
-            "operation": "usage.thread",
+            "operation": "usage.watchThread",
             "reply": {
               "ok": true,
               "output": {

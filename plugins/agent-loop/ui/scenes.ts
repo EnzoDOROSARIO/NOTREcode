@@ -1,4 +1,5 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
+import type { OnlyReadsReport } from '../src/only-reads-contracts.ts'
 import { type GivenAnswer, QuestionAnswers } from '../src/question-answers.ts'
 import type { Question } from '../src/question-contracts.ts'
 import type { ToolTiming, TurnSummary } from '../src/turn-summary-contracts.ts'
@@ -7,7 +8,8 @@ import type { ToolTiming, TurnSummary } from '../src/turn-summary-contracts.ts'
  * The agent loop's timeline islands: the question card under a `questions.ask` row (`src/ui/question-card.ts`) still
  * reading, refused, waiting with choice previews and a proposed reply, and answered; the line under a finished turn
  * (`src/ui/turn-footer.ts`) and the timing beside a tool row (`src/ui/tool-meta.ts`), on a desktop and on a phone; and
- * the message of answers sent together, which the record (`src/ui/answers-record.ts`) draws.
+ * the message of answers sent together, which the record (`src/ui/answers-record.ts`) draws; and the notice of a thread
+ * that only reads while a subagent of it can still change files (`src/ui/only-reads.ts`).
  */
 
 const at = 1_796_490_000_000
@@ -95,6 +97,14 @@ const answers = {
   },
 }
 
+/** The thread was set to only read while a subagent, in a thread below it, was in the middle of a turn that may write. */
+const stillWriting: OnlyReadsReport = {
+  threadId: 't-1',
+  state: 'pending',
+  by: 't-1',
+  writers: [{ runId: 'r-2', threadId: 't-2', agent: 'claude-code', kind: 'turn', startedAt: at - 240_000, label: null, title: 'Try the new form' }],
+}
+
 export default defineScenes({
   plugin: 'agent-loop',
   scenes: [
@@ -133,6 +143,13 @@ export default defineScenes({
       state: 'populated',
       viewport: 'desktop',
       fixtures: [answers],
+    },
+    {
+      id: 'agent-loop-only-reads-pending',
+      label: 'A thread that only reads, with a subagent that can still change files',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'agent.onlyReads', reply: { ok: true, output: stillWriting } }],
     },
   ],
 })

@@ -39,6 +39,9 @@ export const OnlyReadsReport = Schema.Struct({
   writers: Schema.Array(
     Schema.Struct({
       ...AgentWriter.fields,
+      label: Schema.NullOr(Schema.String).annotate({
+        description: 'What a background row waits for; null for a turn, and when you may not read the thread.',
+      }),
       title: Schema.NullOr(Schema.String).annotate({ description: 'The thread’s title; null when you may not read it.' }),
     }),
   ),
@@ -51,7 +54,7 @@ export const agentOnlyReads = defineOperation({
   exposure: ['default'],
   description:
     'Whether a thread only reads (`approvals.onlyReads`), and which agents, in it or in the threads it started, began earlier and can still change files. A command an agent left running is listed only while its Claude Code session reports it; others may still write unseen. Stops nothing: only a person stops them, on the page. Read-only.',
-  input: Schema.Struct({ threadId: Schema.String }),
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id to ask about.' }) }),
   output: OnlyReadsReport,
   error: AgentLoopFailure,
 })
