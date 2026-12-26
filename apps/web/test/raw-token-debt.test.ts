@@ -724,6 +724,8 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader.phone', property: 'paddingTop', value: '0', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader.phone', property: 'paddingBottom', value: '0', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.menuEntry.phone', property: 'fontSize', value: '15px', count: 1 },
+  // The quiet thread head's page title is 20 px, between the 18 px and 22 px type steps.
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.quietTitle', property: 'fontSize', value: '20px', count: 1 },
   // A subagent's tree elbow turns into its row with a 6 px corner.
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.elbow.&::before', property: 'borderBottomLeftRadius', value: '6px', count: 1 },
   // The filters sheet on a phone clears the home indicator, which no token spells.

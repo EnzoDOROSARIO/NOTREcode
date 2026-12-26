@@ -68,8 +68,19 @@ describe('the phone Search page measures', () => {
     assert.isTrue(hasEntry(styles, '& > span', { width: '22px', height: '22px' }), 'the glyph inside it is 22 px')
     assert.isTrue(holds({ WebkitLineClamp: '2', WebkitBoxOrient: 'vertical' }), 'the label stops at two lines')
     assert.isTrue(holds({ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', rowGap: 3 }), 'four tiles a row, 24 px apart')
-    assert.isTrue(holds({ flexDirection: 'column', gap: 3, paddingInline: 2 }), 'the tile column stands 16 px from the edge')
+    assert.isTrue(
+      holds({ flexDirection: 'column', gap: 3, paddingTop: 3, paddingInline: 2 }),
+      'the tile column stands 16 px from the edge and every section title has the row gap above it',
+    )
     assert.isTrue(holds({ minHeight: '44px', justifyContent: 'space-between', paddingInline: 2 }), 'the folded Open row is 44 px on that edge')
+    assert.isTrue(
+      objectsIn(styles).some(style => style['minHeight'] === '72px' && style['gap'] === 1),
+      'a one-line tile is 48 icon + 8 gap + 16 line: 72 px high, so two rows stand 96 px apart',
+    )
+    assert.isTrue(
+      objectsIn(styles).some(style => style['minHeight'] === '72px' && style['minWidth'] === '44px'),
+      'the tile stays at least 44 px wide on a phone',
+    )
   })
 
   it('keeps the field and the typed rows on that edge, with a 24 px fade over the field', async () => {
@@ -92,12 +103,31 @@ describe('the phone Search page measures', () => {
       'the scrollable category chips keep the same 16 px edge',
     )
   })
+
+  it('fades the last row of tiles over 16 px into the ground above the search field', async () => {
+    const styles = await stylesOf('../src/web/shell/search-screen.ts')
+    assert.isTrue(
+      objectsIn(styles).some(style => {
+        const mask = style['maskImage']
+        return style['paddingBottom'] === 2 && typeof mask === 'string' && mask.includes('linear-gradient(to bottom, black calc(100% - 16px), transparent)')
+      }),
+      'the tile scroll clears its last row by 16 px and fades the edge over the same 16 px',
+    )
+  })
 })
 
 describe('the phone bar and the attention pill measures', () => {
   it('paints the attention count in amber with dark digits', async () => {
     const styles = await stylesOf('../../../packages/web-plugin/src/count-badge.ts')
     assert.isTrue(hasEntry(styles, '&[data-tone="attention"]', { backgroundColor: 'warning', color: 'bg' }), 'attention is amber with the page ink')
+  })
+
+  it('places the count badge 3 px right and 2 px up, still inside the bar height', async () => {
+    const styles = await stylesOf('../src/web/shell/phone-nav.ts')
+    assert.isTrue(
+      objectsIn(styles).some(style => style['position'] === 'absolute' && style['top'] === '-8px' && style['left'] === '15px'),
+      'the badge sits 15 px from the icon left and 8 px above its top edge',
+    )
   })
 
   it('steps a configured app bar aside under a panel that brings its own bottom bar, and back when it closes', async () => {

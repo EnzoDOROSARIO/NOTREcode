@@ -171,12 +171,17 @@ const reviewArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
         ...(newest === null
           ? []
           : [
-              h.div.class(styles.reviewTitle).children(newest.title === '' ? 'Review' : newest.title),
               h.div
-                .class(styles.reviewMeta)
-                .attr('data-projects-review-meta', '')
+                .class(styles.reviewHeading)
+                .attr('data-projects-review-heading', '')
                 .children(
-                  `${newest.files} ${newest.files === 1 ? 'file' : 'files'}${checksFor(model, newest.commits) === '' ? '' : `, ${checksFor(model, newest.commits)}`}`,
+                  h.div.class(styles.reviewTitle).children(newest.title === '' ? 'Review' : newest.title),
+                  h.div
+                    .class(styles.reviewMeta)
+                    .attr('data-projects-review-meta', '')
+                    .children(
+                      `${newest.files} ${newest.files === 1 ? 'file' : 'files'}${checksFor(model, newest.commits) === '' ? '' : `, ${checksFor(model, newest.commits)}`}`,
+                    ),
                 ),
               ...(canOpen
                 ? [
@@ -300,7 +305,7 @@ const pullRequestsArea = (h: Html.H<OverviewMsg>, model: OverviewModel) => {
         .children(
           header,
           value.reason === 'noRemote'
-            ? h.p.class(styles.emptyLine).attr('data-projects-no-remote', '').children('No remote yet: pull requests appear once this project has one.')
+            ? h.p.class(styles.emptyLine).attr('data-projects-no-remote', '').children('No remote yet, so no pull requests')
             : unknownBlock(h, 'pullRequests', value),
         ),
     ]

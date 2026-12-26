@@ -37,11 +37,11 @@ const layout: Layout = Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 
   to: { _tag: 'Dock', side: 'left', index: 0 },
 })
 
-const host = (options: { readonly look?: RailLook } = {}) => {
+const host = (options: { readonly look?: RailLook; readonly layout?: Layout } = {}) => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
   const part = makeLayoutPart({ registry, defaultDocument: emptyDocument })
-  const initial: LayoutModel = { ...part.layoutInit().model, restored: true, phone: true, layout }
+  const initial: LayoutModel = { ...part.layoutInit().model, restored: true, phone: true, layout: options.layout ?? layout }
   return Html.component({ name: 'RailTilesHost', model: LayoutModel, message: LayoutMessage }).make({
     init: () => initial,
     update: ($, message) => {
@@ -121,6 +121,18 @@ describe('rail tiles', () => {
         .toBeAbsent()
     }),
   )
+
+  it.effect('the fold names what is open in pages', () => {
+    const opened = Layouts.openPanel(Layouts.openPanel(layout, { kind: 'counter', params: {}, to: { _tag: 'Dock', side: 'right', index: 0 } }), {
+      kind: 'usage',
+      params: {},
+      to: { _tag: 'Dock', side: 'right', index: 1 },
+    })
+    return Effect.gen(function* () {
+      const s = yield* HtmlScene.make(host({ layout: opened }), {})
+      s.expect(Locator.inside(Locator.attr('data-wb-open-fold'), Locator.tag('summary'))).toHaveText('3 open pages')
+    })
+  })
 
   it.effect('a right click or the context-menu key opens the view’s sheet with its name, description, Pin, Open and Settings when it has settings', () =>
     Effect.gen(function* () {

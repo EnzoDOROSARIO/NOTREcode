@@ -16,7 +16,7 @@ const styles = {
     display: 'inline-block',
     width: '9px',
     height: '9px',
-    borderWidth: '1.5px',
+    borderWidth: '2px',
     borderStyle: 'solid',
     borderColor: 'warning',
     borderRadius: 'xs',

@@ -227,7 +227,9 @@ const styles = {
     overflowY: 'auto',
     overflowX: 'hidden',
     overscrollBehavior: 'contain',
-    paddingBottom: 1.5,
+    paddingBottom: 2,
+    // The last row fades over 16 px into the ground above the search field instead of being cut.
+    maskImage: 'linear-gradient(to bottom, black calc(100% - 16px), transparent)',
   }),
   loading: css.class({ margin: 0, padding: 2, color: 'fg-muted', fontSize: 'sm' }),
 }

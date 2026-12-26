@@ -164,7 +164,7 @@ export const styles = {
   rowBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '1 1 auto', minWidth: 0 }),
   rowTitle: css.class({
     fontSize: 'field',
-    fontWeight: 'medium',
+    fontWeight: 'semibold',
     lineHeight: 'snug',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
@@ -219,6 +219,9 @@ export const styles = {
     paddingInline: 2,
     flex: 'none',
     minWidth: 0,
+    // The tab text starts on the page's 16 px edge, its underline hugs the text, and 20 px part two names.
+    '&[role="tablist"]': { gap: 2.5 },
+    '& > button[role="tab"]': { paddingInline: 0 },
   }),
   pageBody: css.class({ flex: '1 1 auto', minHeight: 0, minWidth: 0, overflowY: 'auto' }),
   overview: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
@@ -233,6 +236,8 @@ export const styles = {
   }),
   reviewLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, color: 'warning-ink', fontSize: 'sm' }),
   reviewTitle: css.class({ fontSize: 'base', fontWeight: 'medium', lineHeight: 'snug', overflowWrap: 'anywhere' }),
+  // No gap between the title and its meta line: their baselines sit 18 px apart.
+  reviewHeading: css.class({ display: 'flex', flexDirection: 'column', gap: 0, minWidth: 0 }),
   reviewMeta: css.class({ fontSize: 'sm', color: 'fg-muted', overflowWrap: 'anywhere' }),
   reviewActions: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginTop: 1.25, flexWrap: 'wrap', phone: { '& > button': { flex: 1 } } }),
   section: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, marginTop: 0.5 }),

@@ -216,7 +216,8 @@ const styles = {
   // A checklist row's mark, drawn while it is checked (VS Code's menu check, at the row's end as macOS' View menu).
   check: css.class({ flex: 'none', width: '16px', color: 'fg-muted', textAlign: 'center', '[aria-checked="true"] > &': { '&::before': { content: '"✓"' } } }),
   // The tiles are a page of their own (the phone's Search screen): one 16 px edge, four tiles a row, 24 px between rows.
-  tileSet: css.class({ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, paddingInline: 2 }),
+  // The top gap is the row gap, so every section title has the same 24 px above it.
+  tileSet: css.class({ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, paddingInline: 2, paddingTop: 3 }),
   tileHeading: css.class({ margin: 0, paddingBottom: 1, color: 'fg', fontWeight: 'semibold', $raw: { fontSize: '15px' } }),
   tileGrid: css.class({ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', rowGap: 3, columnGap: 0.5, minWidth: 0 }),
   tile: css.class({
@@ -224,9 +225,9 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    gap: 0.5,
+    gap: 1,
     minWidth: 0,
-    minHeight: '76px',
+    minHeight: '72px',
     padding: 0,
     borderWidth: 0,
     borderRadius: 'sm',
@@ -239,8 +240,8 @@ const styles = {
     touchAction: 'manipulation',
     _hover: { backgroundColor: 'bg-hover' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-    touch: { minHeight: '88px', minWidth: '44px' },
-    phone: { minHeight: '88px', minWidth: '44px' },
+    touch: { minHeight: '72px', minWidth: '44px' },
+    phone: { minHeight: '72px', minWidth: '44px' },
   }),
   tileIcon: css.class({
     display: 'inline-flex',
@@ -1188,7 +1189,7 @@ const phoneMore = <M, R>(
             h.summary
               .class(styles.openRow)
               .children(
-                `${String(open.length)} open`,
+                `${String(open.length)} open ${open.length === 1 ? 'page' : 'pages'}`,
                 h.span.class(inputs.classes.chevron, styles.chevron).attr('data-wb-chevron', '').attr('aria-hidden', 'true'),
               ),
             h.div

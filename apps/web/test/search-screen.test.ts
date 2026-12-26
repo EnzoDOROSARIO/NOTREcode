@@ -424,7 +424,7 @@ describe('the phone Search screen', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('the Open section is one folded “N open” row that unfolds today’s rows in place, folded on the next visit', () =>
+  it.effect('the Open section is one folded “N open pages” row that unfolds today’s rows in place, folded on the next visit', () =>
     Effect.gen(function* () {
       const page = yield* boot()
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'vcs', params: {} }) }))
@@ -437,7 +437,7 @@ describe('the phone Search screen', () => {
       const fold = foldOf()
       const rows = [...(fold?.querySelectorAll('[role="menu"][aria-label="Open"] [data-wb-tab-list-item]') ?? [])]
       assert.isAbove(rows.length, 1)
-      assert.strictEqual(fold?.querySelector('summary')?.textContent, `${rows.length} open`)
+      assert.strictEqual(fold?.querySelector('summary')?.textContent, `${rows.length} open pages`)
       assert.isFalse(fold?.open, 'folded by default')
       fold?.querySelector('summary')?.click()
       yield* until(page.element, () => foldOf()?.open === true)
