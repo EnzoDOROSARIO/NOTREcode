@@ -1,8 +1,10 @@
 import { assert, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeText } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
+import { fill, liveTimeout, openSession, platform, press, seeText } from '@notrecode/web-plugin/testing'
+
+/** `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/thread-room/`. */
+const artifacts = `${import.meta.dirname}/../artifacts`
 
 const turnsOf = (count: number) =>
   Array.from({ length: count }, (_, i) => ({ text: [`Answer ${String(i)}. ${'Review the measurements for the next release. '.repeat(i < 18 ? 9 : 1)}`] }))
@@ -62,23 +64,15 @@ it.layer(platform, { excludeTestServices: true })(it => {
     'however many turns a thread has, its messages and composer stay in the window beside an open sidebar',
     () =>
       Effect.gen(function* () {
-        const { open, paths } = yield* openSession(JSON.stringify(turnsOf(60)))
+        const { open, paths } = yield* openSession(JSON.stringify(turnsOf(60)), { artifacts })
         const page = yield* open({ name: 'desktop', width: 1280, height: 720 })
         yield* send(page, 0, 18)
         const dock = page.locator('[data-wb-dock="left"]')
-        const splitter = page.locator('[data-wb-dock-splitter="left"]')
-        // The owner's sidebar: 527 px.
-        yield* Effect.promise(async () => {
-          const box = await splitter.boundingBox()
-          if (box === null) throw new Error('The sidebar splitter is missing')
-          const x = box.x + box.width / 2
-          const delta = 527 - Number(await splitter.getAttribute('aria-valuenow'))
-          await page.mouse.move(x, 300)
-          await page.mouse.down()
-          await page.mouse.move(x + delta, 300, { steps: 5 })
-          await page.mouse.up()
-          await page.waitForFunction(() => Number(document.querySelector('[data-wb-dock-splitter="left"]')?.getAttribute('aria-valuenow')) >= 520)
-        })
+        // The owner's sidebar: 527 px, 528 by the splitter's keys. A drag this fast can end before the layout listens for it.
+        const splitter = '[data-wb-dock-splitter="left"]'
+        const sidebarWidth = Effect.promise(async () => Number(await page.locator(splitter).getAttribute('aria-valuenow')))
+        for (let step = 0; step < 20 && (yield* sidebarWidth) < 520; step += 1) yield* press(page, splitter, 'ArrowRight')
+        assert.isAtLeast(yield* sidebarWidth, 520, 'the sidebar has the owner’s width')
         const failures: string[] = []
         const check = Effect.fn('check a layout')(function* (name: string, size: { readonly width: number; readonly height: number }) {
           yield* Effect.promise(() => page.setViewportSize(size))
@@ -120,7 +114,7 @@ it.layer(platform, { excludeTestServices: true })(it => {
     'a phone keeps its 44 px rail beside the messages, and the composer in the window',
     () =>
       Effect.gen(function* () {
-        const { open, paths } = yield* openSession(JSON.stringify(turnsOf(18)))
+        const { open, paths } = yield* openSession(JSON.stringify(turnsOf(18)), { artifacts })
         const page = yield* open({ name: 'phone', width: 390, height: 844, touch: true })
         yield* send(page, 0, 18)
         for (const height of [600, 844]) {
