@@ -1,3 +1,11 @@
+---
+work: plan
+id: r4agg4zz
+workstream: rcjhw814
+short: Guards
+audience: internal
+---
+
 # Deterministic guards: standing orders the code keeps, not the model
 
 Status: `CANDIDATE`, 2026-12-21. Plan only, nothing built. Owner ask, 2026-12-21: "we need more deterministic checks
@@ -358,7 +366,7 @@ The line for a run slot (orchestrator, 2026-12-23, `DECIDED`):
 
 - [x] A turn driven by another process on the same home (a terminal, the daemon) stands in the same line for a run slot. Drop this item if the plan "terminal joins the live server" (`j4t7kx2m`) lands and no other process drives turns — done 2026-12-24: main holds `8897a1d2fb59` and `9735e318a610` ^s7tq2wxn
 - [x] The thread list says the same as the slot line: Running's header ("2 · 3 in line · 1 on build-box") and a folded parent ("1 running · 2 in line · 1 waiting") read `threads.counts`; a compact row in line says "5 ahead" where its age stands, so its title is cut before its place (asks ae43hp24, cb1z5n51) — done 2026-12-24 ^w4nq8rtc
-- [ ] A thread that only waits leaves Running, in the list and in its counts, and says what it waits for. With it: a parent whose own turn ended, with no wake, and whose subagents all stand in line stands with them, not under Earlier; today Running's header counts those subagents while their parent is elsewhere (review of ^w4nq8rtc, 2026-12-24) ^h6vk2mzt
+- [ ] A thread that only waits leaves Running, in the list and in its counts, and says what it waits for. With it: a parent whose own turn ended, with no wake, and whose subagents all stand in line stands with them, not under Earlier; today Running's header counts those subagents while their parent is elsewhere (review of `^w4nq8rtc`, 2026-12-24) ^h6vk2mzt
 - [ ] No pattern a person or an agent writes can hold up the server. The first line is done (2026-12-26): triggers, guards, plan steps and the `mcp` tool search match with `re2js`, in time that grows with the text only (`packages/kernel/src/pattern.ts`). Left: the readers named below, each on the same helper. Not urgent: it starts when the orchestrator gives the next slot (orchestrator, 2026-12-24) ^r3gxsw7k
   - Left: a trigger source's `match`, `policies` rules, agent presets, external hook matchers, eval scorers, federation redaction, and a slot's `when` in the page.
   - Rule for each: a guard, a policy or a tool rule whose pattern is refused or cannot run never lets the call through; it refuses or asks a person, with the reason. One planted test per kind.
@@ -399,4 +407,5 @@ ending without text. Of the 51 waiting subagents 40 had a trigger, a command or 
 - [ ] A subagent that ends its turn with an armed wake is reported to its parent as waiting, not as finished; and count how many wait with nothing recorded that would wake them. Found under yg47yzaz; starts with hb7stp4r, which records the same facts ^hb4wkq2n
 - [ ] Say in Settings › Decide that Jev, an outside service, receives each subagent's task and last answer when `delegation.handbackAdvice` is set to `decide`. Less urgent since hc3rvn7t: by default nothing is sent. Found under yg47yzaz ^hb9jevp3
 - [x] Restart a completed subagent once when its turn ended on a tool call without an answer and nothing can wake it; no text is read. Asked for by the orchestrator (mail cba6d260) under yg47yzaz. Built as the value `stopped` of `delegation.handbackAdvice` and made the default on the owner's answer (question da40708b, 2026-12-26); landed the same day (`209ae34e88c`) ^hc3rvn7t
-- [ ] Low priority, no recorded case since 24 December: a background command that runs past the watch limit (`claudeBackgroundPinMs`, 4 hours) ends its watch silently, its subagent counts as finished, the command is then stopped and nobody is told; read from the code, not tried. Possible repair: tell the agent once at the limit. An earlier version of this row said 30 minutes, which was the limit until `965842e0000f` raised it on 24 December, and counted 2 commands as stopped by a restart; the one after that change had already been stopped about 27 minutes before its restart. Found under yg47yzaz ^hd5pnw2k
+- [ ] Low priority, no recorded case since 24 December: a background command that runs past the watch limit (`claudeBackgroundPinMs`, 4 hours) ends its watch silently, its subagent counts as finished, the command is then stopped and nobody is told; read from the code, not tried. ^hd5pnw2k
+      Possible repair: tell the agent once at the limit. An earlier version of this row said 30 minutes, which was the limit until `965842e0000f` raised it on 24 December, and counted 2 commands as stopped by a restart; the one after that change had already been stopped about 27 minutes before its restart. Found under yg47yzaz

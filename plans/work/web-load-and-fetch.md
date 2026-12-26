@@ -1,3 +1,11 @@
+---
+work: plan
+id: w5jxhapa
+workstream: rcjhw814
+short: Loading
+audience: internal
+---
+
 # Web page: load only what is needed, fetch less
 
 > Status (2026-12-04): **Slices L1, L2, L3 and L4 implemented, one revision each.** Owner ask r15-brief item 5: most things

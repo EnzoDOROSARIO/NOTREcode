@@ -1,3 +1,11 @@
+---
+work: plan
+id: s53f6t6f
+workstream: rcjhw814
+short: Callers
+audience: internal
+---
+
 # A command that proves nothing is not the owner
 
 Status: `PREFERRED` 2026-12-25, ready and not started. The orchestrator (thread:ae2be877-ed41-4a45-a3a9-e7aab9a6eb46) chose this first
@@ -74,9 +82,9 @@ it off. The first run on the fleet gives the real list.
 
 ## Order
 
-- [ ] 1. The rule and the red tests for a command in its own process, with the setting and the test helper (from 76kk9r3v) ^npxvc2d4 state:open owner:agent #internal
-- [ ] 2. The same on the server: HTTP, socket and MCP (from 76kk9r3v) ^npxvs3e5 state:open owner:agent #internal
-- [ ] 3. The run token of `keep/l-agent-cli-identity-3`, without its change to how the chat draws mail, which gets its own line. It conflicted with main in 12 files on 24 December (from 76kk9r3v) ^npxvt4f6 state:open owner:agent #internal
+- [ ] 1. The rule and the red tests for a command in its own process, with the setting and the test helper (from 76kk9r3v) ^npxvc2d4 #internal
+- [ ] 2. The same on the server: HTTP, socket and MCP (from 76kk9r3v) ^npxvs3e5 #internal
+- [ ] 3. The run token of `keep/l-agent-cli-identity-3`, without its change to how the chat draws mail, which gets its own line. It conflicted with main in 12 files on 24 December (from 76kk9r3v) ^npxvt4f6 #internal
 
 - [ ] Decide who may send a drop to a chat channel or to another installation. It stays as it is and waits for the owner's word (orchestrator, mail 5e2602de) ^drpsndwh
 
