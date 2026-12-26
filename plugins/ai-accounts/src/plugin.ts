@@ -97,6 +97,7 @@ import { Logins } from './detect.ts'
 import { drivers } from './drivers.ts'
 import { accountQuotaSource } from './quota-source.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
+import { spendingIsForAPerson } from './spending-guard.ts'
 import { strictAccount, strictQuota } from './strict-quota.ts'
 import { rankBy } from './strategies.ts'
 import { makeProvision } from './provision.ts'
@@ -1424,6 +1425,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           name: 'sqlite',
           run: () => Effect.map(workingNow(store, agents), byAccount => [...byAccount].map(([account, served]) => ({ account, threads: [...served] }))),
         }),
+        contribute(accountsAdd).admit({ name: 'spending-person-only', guard: input => spendingIsForAPerson(input.id, input) }),
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
         contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),
         contribute(accountsAdopt).impl({
@@ -1453,6 +1455,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),
         contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.enable(input) }),
         contribute(accountsDisable).impl({ name: 'sqlite', run: input => accounts.setEnabled(false)(input.account) }),
+        contribute(accountsUpdate).admit({ name: 'spending-person-only', guard: input => spendingIsForAPerson(input.account, input) }),
         contribute(accountsUpdate).impl({ name: 'sqlite', run: input => accounts.update(input) }),
         contribute(accountsMove).impl({ name: 'sqlite', run: input => accounts.move(input) }),
         contribute(accountsRecovery).impl({ name: 'sqlite', run: input => accounts.recovery(input) }),

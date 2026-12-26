@@ -423,6 +423,8 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     notre accounts update mistral-api --spend-credit
     ```
 
+    Only the owner, in person, switches this or extra usage (`--allow-extra-usage`) on.
+
     Off, that key pays for neither `mistral/*` models nor a Vibe turn. `mistral/*` models are API-only: no subscription
     pays for them.
 
