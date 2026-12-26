@@ -26,7 +26,7 @@ import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer
 import { QuestionAnswer } from './question-answer.ts'
 import { AnswerOverlay } from './answer-overlay.ts'
 import { questionChanges } from './question-changes.ts'
-import { VisualReview } from './visual-review.ts'
+import { reviewProps, VisualReview } from './visual-review.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -969,14 +969,14 @@ export const QuestionsNoDeps = QuestionsDef.make({
       const next = rows.find(each => each.review !== undefined && each.id !== row.id && each.source === 'question' && each.status === 'open')
       return VisualReview(h, {
         key: `visual-review:${row.id}`,
-        props: {
+        props: reviewProps({
           id: questionIdOf(row.id),
           title: QuestionLine.of(row.text),
           ...askedWhere(row),
-          changes: row.review.changes,
+          review: row.review,
           open: row.status === 'open',
           next: next?.id ?? '',
-        },
+        }),
         onEmit: {
           Closed: () => QuestionsMessage.Reviewing({ id: '' }),
           Changed: () => QuestionsMessage.ReviewChanged(),

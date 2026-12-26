@@ -1,5 +1,6 @@
 import { fileInput } from '@notrecode/threads/web/answer-files'
-import { Subscription } from '@effect/ui'
+import { Component, Subscription } from '@effect/ui'
+import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { Checkbox, CheckboxEvents, RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
@@ -8,19 +9,32 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { composerEditorTag, PluginComposer } from '@notrecode/web-plugin/composer'
 import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect } from 'effect'
-import type { Question } from '../src/question-contracts.ts'
+import type { Question, ReviewChange } from '../src/question-contracts.ts'
 import { askToolView, askUserQuestionView, questionTimelineCard } from '../src/ui-metadata.ts'
 import { QuestionCall } from '../src/ui/question-call.ts'
 import { QuestionAnswer } from '../src/ui/question-answer.ts'
-import questionCardIsland, { AnswerQuestion, AnswerQuestions, QuestionCard, QuestionCardMessage, QuestionCardNoDeps } from '../src/ui/question-card.ts'
+import questionCardIsland, {
+  AnswerQuestion,
+  AnswerQuestions,
+  FocusMessageBox,
+  nextReview,
+  QuestionCard,
+  QuestionCardMessage,
+  QuestionCardNoDeps,
+  reviewUrl,
+} from '../src/ui/question-card.ts'
+import { VisualReview, VisualReviewEvents } from '../src/ui/visual-review.ts'
 
 /**
  * The card under a `questions.ask` tool row (`timeline.card:questions.ask`): it reads its question by call id and answers
- * it with the composer the Questions panel draws (`QuestionAnswer.form`), so the timeline and the panel answer alike.
+ * it with the composer the Questions panel draws (`QuestionAnswer.form`), so the timeline and the panel answer alike. A
+ * visual review it draws itself, over the whole page, and closing it comes back to the card and its thread.
  */
 
-/** The card's own live read, as a scene feeds it. */
-const reading = Subscription.keyOf('questions', [])
+/** The card's own live read, as a scene feeds it: the count of reviews that asked for it again starts at none. */
+const reading = Subscription.keyOf('questions', [0])
+/** The address bar under the card: Back closes the review it opened, and the card hears it here. */
+const reviewUrlChanges = Subscription.keyOf('reviewUrl', [])
 
 const question = (over: Partial<Question> = {}): Question => ({
   id: 'q-1',
@@ -739,19 +753,96 @@ describe('a question rendered rich, recommended and gathered', () => {
 })
 
 describe('a visual review on the question card', () => {
-  const review = question({ id: 'q-9', question: 'Is the new header good?', options: [{ label: 'Good' }], review: { pictures: [], changes: [] } })
-  const look = { kind: 'questions.questions', params: { thread: 't-1', item: 'q:q-9', review: 'q:q-9' } }
+  const change: ReviewChange = { title: 'The header', note: '', after: 'after-9', before: 'before-9', mark: null, replaced: null }
+  const review = question({ id: 'q-9', question: 'Is the new header good?', review: { pictures: ['after-9', 'before-9'], changes: [change] } })
+  const later = question({ id: 'q-10', question: 'And the footer?', review: { pictures: [], changes: [] } })
+  const elsewhere = question({ id: 'q-11', question: 'Another thread’s screen', threadId: 't-2', review: { pictures: [], changes: [] } })
 
-  it.effect('scene: is one line whose "Look" opens it in the Questions panel, never a form', () =>
+  it.effect('scene: is one line whose "Look" draws the review over the thread itself, and opens no panel', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
-      s.subscription(reading, QuestionCardMessage.Read({ questions: [review] }))
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review], thread: 't-1' }))
         .expect(Locator.attr('data-question-review', 'q-9'))
         .toHaveText(/^Visual review Is the new header good\?Look$/u)
         .expect(Locator.attr('data-question-answer'))
         .toBeAbsent()
         .click(Locator.attr('data-question-look', 'q-9'))
-        .emitted(IslandEvents.OpenPanel(look))
+        // The window the Questions panel draws, opened from the question the card already holds.
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Changed())
+        .expect(Locator.attr('data-question-look', 'q-9'))
+        .toExist()
+      assert.deepStrictEqual(s.current.emitted, [], 'Look opens no panel')
+      assert.deepStrictEqual(s.pending, [], 'and needs no round trip to open it')
+    }),
+  )
+
+  it.effect('scene: closing the review puts the person back on its Look, in the thread it was opened from', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review], thread: 't-1' }))
+        .click(Locator.attr('data-question-look', 'q-9'))
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Closed())
+        // A review that closed halfway: the question still waits, so its card and its Look are there to come back to.
+        .expectHas(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-question', 'waiting'))
+        .toHaveText(/Look$/u)
+        .expectNone()
+      assert.deepStrictEqual(s.current.emitted, [], 'closing opens no panel either')
+    }),
+  )
+
+  it.effect('scene: finishing the review leaves the person on the thread, on the message box the card leaves behind', () =>
+    Effect.gen(function* () {
+      const answeredReview = question({ ...review, status: 'answered', answer: { selected: ['Good'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } })
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review], thread: 't-1' }))
+        .click(Locator.attr('data-question-look', 'q-9'))
+        // Sent: the card's own read comes back with the question answered, and its Look line goes with it.
+        .subscription(reading, QuestionCardMessage.Read({ questions: [answeredReview], thread: 't-1' }))
+        .expect(Locator.attr('data-question-look'))
+        .toBeAbsent()
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Closed())
+        .expectHas(FocusMessageBox.make({}))
+        .resolve(FocusMessageBox, Component.noop)
+        .expectNone()
+    }),
+  )
+
+  it.effect('scene: the next review waiting in this thread opens in the same window, and Back closes it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review, later], thread: 't-1' }))
+        .click(Locator.attr('data-question-look', 'q-9'))
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Next({ id: 'q-10' }))
+        .childEmit(VisualReview, 'visual-review:q-10', VisualReviewEvents.Closed())
+        .expectHas(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectNone()
+    }),
+  )
+
+  it.effect('scene: Back on the thread closes the review it opened, and gives the focus back to its card', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review], thread: 't-1' }))
+        .click(Locator.attr('data-question-look', 'q-9'))
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Changed())
+        // The address no longer names the review: the review closes, the card stays.
+        .subscription(reviewUrlChanges, QuestionCardMessage.ReviewUrl({ review: '' }))
+        .expectHas(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectNone()
+    }),
+  )
+
+  it.effect('the last screen offers the next review of this thread, never one of another thread', () =>
+    Effect.sync(() => {
+      assert.strictEqual(nextReview([review, later, elsewhere], review), 'q-10')
+      assert.strictEqual(nextReview([review, elsewhere], review), '', "another thread's review is not opened from here")
+      assert.strictEqual(nextReview([review, { ...later, status: 'answered' }], review), '', 'only one that still waits')
+      // The review open is one per page, under the card's own name: Back and a reload read it back.
+      assert.strictEqual(reviewUrl.nameOf({ instance: '', name: 'review' }), 'p.agent-loop.review')
     }),
   )
 

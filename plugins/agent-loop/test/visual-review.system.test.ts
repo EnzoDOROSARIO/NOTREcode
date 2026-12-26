@@ -4,10 +4,10 @@ import { openSession, openStatus, platform, servedSession, type seeText, type se
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 
 /**
- * A visual review on the real dev app and on the built one: three changes, opened from the thread, looked at and answered
- * one at a time over the whole window. Before and after switch in one place, what differs is outlined, zoom goes to the
- * pressed place, a reload and a second window lose nothing, and only Send tells the agent. At 1280 and 390 px;
- * `NOTRECODE_SCREENSHOTS=1` writes `artifacts/visual-review/{desktop,phone}-*.png`.
+ * A visual review on the real dev app and on the built one: three changes, opened from the thread's own card, looked at
+ * and answered one at a time over the whole window, and closed back onto that thread. Before and after switch in one
+ * place, what differs is outlined, zoom goes to the pressed place, a reload and a second window lose nothing, and only
+ * Send tells the agent. At 1280 and 390 px; `NOTRECODE_SCREENSHOTS=1` writes `artifacts/visual-review/{desktop,phone}-*.png`.
  */
 
 type Page = Parameters<typeof seeText>[0]
@@ -127,6 +127,22 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   yield* openStatus(page, '', look)
   yield* Effect.promise(() => page.locator(look).first().click())
   yield* Effect.promise(() => page.locator(review).waitFor({ state: 'attached', timeout: 20_000 }))
+  yield* shoot('00-look')
+  // Over the thread it was opened from, not in a panel: the card draws it, and the whole window is its room wherever the
+  // card sits (the docked stack above the composer here).
+  assert.strictEqual(yield* Effect.promise(() => page.locator('[data-questions-panel]').count()), 0, 'Look opens no panel')
+  assert.strictEqual(
+    yield* Effect.sync(() => new URL(page.url()).searchParams.get('p.agent-loop.review')),
+    asked.questionId,
+    'the address names the review a reload or Back comes back to',
+  )
+  const covers = yield* Effect.promise(() =>
+    page.locator('[data-review-viewport]').evaluate(box => {
+      const at = box.getBoundingClientRect()
+      return at.left <= 0 && at.top <= 0 && at.right >= innerWidth - 1 && at.bottom >= innerHeight - 1
+    }),
+  )
+  assert.isTrue(covers, 'the review covers the window, though its card sits in a column')
   yield* says(page, '[data-review-title]', 'An offline machine says since when')
   yield* sees(page, 'after')
   yield* Effect.promise(() => page.locator('[data-review-area]').first().waitFor({ state: 'visible', timeout: 10_000 }))
@@ -207,11 +223,15 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   yield* press(page, '[data-review-done]')
   yield* says(page, '[data-review-title]', 'The tighter list on a wide window')
 
-  // Half way, the page is reloaded: the same review is open, with both answers.
+  // Half way, the page is reloaded: it comes back on the thread, every answer is kept, and Look opens the review again.
   const stored = Effect.map(call('questions.get', { id: asked.questionId }, Marked), question =>
     question.review.changes.map(change => change.mark?.words ?? null),
   )
   yield* Effect.promise(() => page.reload())
+  yield* Effect.promise(() => page.locator(review).waitFor({ state: 'detached', timeout: 15_000 }))
+  yield* openStatus(page, '', look)
+  yield* Effect.promise(() => page.locator(look).first().click())
+  // It opens where the answers left it: the one change still without one.
   yield* says(page, '[data-review-title]', 'The tighter list on a wide window')
   // Words the reload caught on their way are saved by the page that opens; it drops its own copy once the server has them.
   yield* Effect.promise(() =>
@@ -254,9 +274,34 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   yield* press(page, '[data-review-answer="good"]')
   if (viewport === phone) yield* says(page, '[data-review-answered]', '3 answered')
   yield* shoot('06-ready')
-  yield* press(page, '[data-review-send]')
+  // The other window's answer may reach the server after this one last read the question: the review refuses that send
+  // rather than write over it, shows the saved answers, and the same press sends them.
+  yield* Effect.promise(async () => {
+    const sent = page.locator('[data-review-sent]')
+    const refused = page.locator('[data-review-notice]', { hasText: 'Not sent' })
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await page.locator('[data-review-send]').click({ timeout: 10_000 }).catch(() => undefined)
+      const first = await Promise.race([
+        sent.waitFor({ state: 'visible', timeout: 10_000 }).then(() => 'sent' as const, () => 'again' as const),
+        refused.waitFor({ state: 'visible', timeout: 10_000 }).then(() => 'refused' as const, () => 'again' as const),
+      ])
+      if (first === 'sent') return
+      // The window reads the question again before the next press: the refusal clears with that read.
+      if (first === 'refused') await refused.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+    }
+    throw new Error('the review was refused every time')
+  })
   yield* says(page, '[data-review-sent]', 'Review sent')
   yield* shoot('07-sent')
+
+  // Done: the last screen goes back to the thread, and the focus lands where the person writes next — the card's Look is
+  // gone now that everything is answered.
+  yield* Effect.promise(() => page.getByRole('button', { name: 'Close', exact: true }).click())
+  yield* Effect.promise(() => page.locator(review).waitFor({ state: 'detached', timeout: 15_000 }))
+  yield* shoot('10-thread')
+  assert.strictEqual(yield* Effect.promise(() => page.locator('[data-questions-panel]').count()), 0, 'the thread is what is left')
+  assert.strictEqual(yield* Effect.sync(() => new URL(page.url()).searchParams.get('p.agent-loop.review')), null, 'the address no longer names it')
+  yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id === 'message-draft', undefined, { timeout: 15_000 }))
 
   const answered = yield* call('questions.get', { id: asked.questionId }, Answered)
   const words = '2. Rows are closer together on a phone: Keep a little more room'
@@ -308,13 +353,19 @@ const walk = Effect.fn('visual review walk')(function* (options: {
     },
     Asked,
   )
-  // The sent one offers the next that waits; a reload stays on it instead of going back to the one the panel was opened on.
-  yield* press(page, '[data-review-next]')
+  // The next one waiting in the same thread opens in the same window: its own Look, on the same card.
+  const manyLook = `[data-question-look="${many.questionId}"]`
+  yield* openStatus(page, '', manyLook)
+  yield* Effect.promise(() => page.locator(manyLook).first().click())
   yield* Effect.promise(() => page.locator(`[data-visual-review="${many.questionId}"]`).waitFor({ state: 'attached', timeout: 15_000 }))
   yield* says(page, '[data-review-title]', 'Machines, wide window')
-  // The panel's place is kept a moment after the press; a reload before that opens the review it left.
-  yield* Effect.promise(() => page.locator('[data-wb-root][data-wb-saved="true"]').waitFor({ state: 'attached', timeout: 15_000 }))
+  // A reload comes back on the thread, not on a window nobody opened: the answers are the review's own, as given.
   yield* Effect.promise(() => page.reload())
+  yield* Effect.promise(() => page.locator(`[data-visual-review="${many.questionId}"]`).waitFor({ state: 'detached', timeout: 15_000 }))
+  yield* openStatus(page, '', manyLook)
+  yield* Effect.promise(() => page.locator(manyLook).first().waitFor({ state: 'visible', timeout: 15_000 }))
+  yield* Effect.promise(() => page.locator(manyLook).first().click())
+  yield* says(page, '[data-review-title]', 'Machines, wide window')
   for (const [index, verdict] of (['good', 'good', 'change', 'good', 'good'] as const).entries()) {
     yield* says(page, '[data-review-title]', `${subjects[Math.floor(index / 2)] ?? ''}, ${index % 2 === 0 ? 'wide window' : 'phone'}`)
     yield* press(page, `[data-review-answer="${verdict}"]`)
@@ -328,6 +379,19 @@ const walk = Effect.fn('visual review walk')(function* (options: {
     yield* says(page, '[data-review-item="13"]', 'Not answered')
     yield* shoot('09-many-list')
   }
+  // Left halfway: Close comes back to the thread too, on the Look of the review that still waits, where it was left.
+  const place = yield* Effect.promise(() => page.locator('[data-part="thread-scroll"]').first().evaluate(node => node.scrollTop))
+  yield* press(page, '[aria-label="Close, and go on later"]')
+  yield* Effect.promise(() => page.locator(`[data-visual-review="${many.questionId}"]`).waitFor({ state: 'detached', timeout: 15_000 }))
+  yield* Effect.promise(() => page.waitForFunction(id => document.activeElement?.getAttribute('data-question-look') === id, many.questionId, { timeout: 15_000 }))
+  yield* Effect.promise(() =>
+    page.waitForFunction(
+      top => Math.abs((document.querySelector<HTMLElement>('[data-part="thread-scroll"]')?.scrollTop ?? -1) - top) < 1,
+      place,
+      { timeout: 15_000 },
+    ),
+  )
+  yield* shoot('11-halfway')
 })
 
 describe('web: a visual review', () => {
