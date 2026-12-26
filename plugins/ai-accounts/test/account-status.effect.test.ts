@@ -148,13 +148,13 @@ describe('the status bar account chips', () => {
       const s = yield* opened()
       s.mounted(ResizeCards({}), { width: 620, height: 480 })
         .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true, size: { width: 620, height: 480 } } }))
-        .resolve(SavePrefs, AccountStatusMessage.Refreshed())
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
         .resolve(LoadAccounts, loaded([chip(), claude, mine]))
         .expect(Locator.attr('data-part', 'account-cards'))
         .toHaveAttribute('style', /width:\s?min\(620px.*height:\s?min\(480px/)
         .keydown(Locator.attr('data-part', 'account-cards-grip'), 'ArrowRight')
         .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true, size: { width: 636, height: 480 } } }))
-        .resolve(SavePrefs, AccountStatusMessage.Refreshed())
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
         .resolve(LoadAccounts, loaded([chip(), claude, mine]))
     }),
   )
@@ -448,7 +448,7 @@ describe('the status bar account chips', () => {
         .click(Locator.text('1 hidden by you'))
         .click(Locator.attr('data-account-show', 'codex-default'))
         .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true } }))
-        .resolve(SavePrefs, AccountStatusMessage.Refreshed())
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
         .resolve(LoadAccounts, loaded([chip(), claude, mine]))
         .expect(Locator.attr('data-account-card', 'codex-default'))
         .toExist()
@@ -472,13 +472,47 @@ describe('the status bar account chips', () => {
       s.resolve(RefreshAccounts, loaded([chip()]))
       assert.isFalse(s.model.prefs.shortNames)
       pick('pin').expectHas(SavePrefs.make({ prefs: { order: [], pinned: ['codex-default'], hidden: [], shortNames: false } }))
-      s.resolve(SavePrefs, AccountStatusMessage.Refreshed())
-      s.resolve(SavePrefs, AccountStatusMessage.Refreshed())
+      s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+      s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
       s.resolve(LoadAccounts, loaded([chip()]))
       s.resolve(LoadAccounts, loaded([chip()]))
       assert.deepStrictEqual(s.model.prefs, { order: [], pinned: ['codex-default'], hidden: [], shortNames: false })
     }),
   )
+
+  it.effect('story: a read between two saves answers with the first one, and the second choice stays', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountStatusNoDeps, {})
+      s.resolve(LoadAccounts, loaded([chip()]))
+      s.resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+      s.resolve(RefreshAccounts, loaded([chip()]))
+      const pick = (value: string) => {
+        s.send(AccountStatusMessage.OpenedChipMenu({ account: 'codex-default' }))
+        s.send(AccountStatusMessage.PickedChipAction({ value }))
+        return s.send(AccountStatusMessage.SettledChipMenu({ open: false }))
+      }
+      const first = { order: [], pinned: ['codex-default'], hidden: [], shortNames: true }
+      const both = { ...first, shortNames: false }
+      pick('pin').keepPending(SavePrefs)
+      pick('short-names')
+        .expectHas(SavePrefs.make({ prefs: both }))
+        .keepPending(SavePrefs)
+      // The first write is stored and the chips read again while the second one still waits its turn.
+      s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+      const edits = s.model.prefsEdits
+      s.resolve(LoadAccounts, AccountStatusMessage.Loaded({ chips: [chip()], now, dueAt: null, thread: '', prefs: first, edits }))
+      assert.deepStrictEqual(s.model.prefs, both)
+      s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+      // Nothing waits any more: what the server stores is what the bar shows.
+      const stored = { ...both, hidden: ['codex-work'] }
+      s.resolve(LoadAccounts, AccountStatusMessage.Loaded({ chips: [chip()], now, dueAt: null, thread: '', prefs: stored, edits: s.model.prefsEdits }))
+      assert.deepStrictEqual(s.model.prefs, stored)
+    }),
+  )
+
+  it('the chip preferences are written one after the other, so the last choice is the one kept', () => {
+    assert.strictEqual(SavePrefs.mode, 'queue')
+  })
 
   it.effect('scene: 20 accounts stay on one line: the chips that do not fit fold into "+N", whose popover lists them', () =>
     Effect.gen(function* () {

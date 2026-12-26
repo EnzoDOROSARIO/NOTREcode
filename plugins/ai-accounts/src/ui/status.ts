@@ -117,7 +117,7 @@ const defaultOff: OffMode = 'hide'
 
 const Message = UiSchema.TaggedEnum({
   /**
-   * `edits`: the count of the page's own preference changes when the read started (`Model.prefsEdits`). `dueAt`: the
+   * `edits`: the count of the page's own preference changes and finished writes when the read started (`Model.prefsEdits`). `dueAt`: the
    * earliest `readDueAt` of the accounts, null when none would be read.
    */
   Loaded: {
@@ -132,6 +132,8 @@ const Message = UiSchema.TaggedEnum({
   },
   Failed: {},
   Refreshed: {},
+  /** One write of the chip preferences ended, kept or refused: the chips read back what is stored. */
+  SavedPrefs: {},
   /** A run started or ended for a thread an account serves (`accounts.watch` `working`): only the counts move. */
   LoadedWorking: { working: Schema.Array(Schema.Struct({ account: Schema.String, count: Schema.Number })) },
   /** A minute passed, or the person came back: the readings are refreshed once one is due, else only the clock moves. */
@@ -339,16 +341,23 @@ const prefsValue = (prefs: Prefs) => {
   return prefs.size === undefined ? value : { ...value, size: { width: prefs.size.width, height: prefs.size.height } }
 }
 
-/** Writes the chip preferences (`config.set`, the owner's page), then the chips read them back. */
-export class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/SavePrefs', { args: { prefs: Prefs }, success: Message }) {
+/**
+ * Writes the chip preferences (`config.set`, the owner's page), then the chips read them back. One write at a time, in
+ * the order they were made: each holds every preference, so an earlier one that arrives last would undo the later ones.
+ */
+export class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/SavePrefs', {
+  args: { prefs: Prefs },
+  success: Message,
+  mode: 'queue',
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
       return ({ prefs }) =>
         client.invokeById('config.set', { key: prefsKey, value: prefsValue(prefs) }).pipe(
-          Effect.as(Message.Refreshed()),
-          Effect.orElseSucceed(() => Message.Refreshed()),
+          Effect.as(Message.SavedPrefs()),
+          Effect.orElseSucceed(() => Message.SavedPrefs()),
         )
     }),
   )
@@ -1007,8 +1016,10 @@ const Model = Schema.Struct({
   menuOpen: Schema.Boolean,
   /** Preferences picked in the menu, applied when it has closed (Hide takes away the chip the menu is anchored to). */
   pending: Schema.NullOr(Prefs),
-  /** The page's own preference changes so far: a read that started before the last one keeps the page's preferences. */
+  /** The page's own preference changes and their finished writes so far: a read that started before the last one keeps the page's preferences. */
   prefsEdits: Schema.Number,
+  /** The preference writes not answered yet: until the last one is, a read may answer with what it replaces. */
+  prefsSaving: Schema.Number,
   /** The add-account dialog is open. */
   adding: Schema.Boolean,
   /** The cards' provider filter: `all` or an account kind. */
@@ -1200,6 +1211,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       menuOpen: false,
       pending: null,
       prefsEdits: 0,
+      prefsSaving: 0,
       adding: false,
       provider: 'all',
       refreshing: false,
@@ -1213,14 +1225,14 @@ export const AccountStatusNoDeps = StatusDef.make({
       barId: '',
     }).run(LoadAccounts.make({ edits: 0 }), LoadRules.make(), RefreshAccounts.make({ edits: 0 })),
   update: {
-    // A read that started before the page's last change answers with the preferences that change replaced.
+    // A read that started before the page's last change was stored answers with the preferences that change replaced.
     Loaded: ($, { chips, now, dueAt, thread, prefs, edits, bar, off }) =>
       $.evolve({
         chips,
         now,
         dueAt,
         thread,
-        prefs: edits === $.model.prefsEdits ? prefs : $.model.prefs,
+        prefs: edits === $.model.prefsEdits && $.model.prefsSaving === 0 ? prefs : $.model.prefs,
         bar: bar ?? defaultBar,
         off: off ?? defaultOff,
         refreshing: false,
@@ -1232,12 +1244,12 @@ export const AccountStatusNoDeps = StatusDef.make({
     FoundBar: ($, { id }) => $.evolve({ barId: id }),
     Resized: ($, { width, height }) => {
       const prefs = { ...$.model.prefs, size: clampSize({ width, height }) }
-      return $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs }))
+      return $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving + 1 }).run(SavePrefs.make({ prefs }))
     },
     NudgedSize: ($, { dw, dh }) => {
       const from = $.model.prefs.size ?? defaultSize
       const prefs = { ...$.model.prefs, size: clampSize({ width: from.width + dw, height: from.height + dh }) }
-      return $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs }))
+      return $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving + 1 }).run(SavePrefs.make({ prefs }))
     },
     LoadedRules: ($, { rules }) => $.evolve({ rules }),
     OpenedChipMenu: ($, { account }) => $.evolve({ menuFor: account, menuOpen: true, open: false, tip: '' }),
@@ -1258,13 +1270,21 @@ export const AccountStatusNoDeps = StatusDef.make({
     SettledChipMenu: ($, { open }) =>
       open || $.model.pending === null
         ? $.evolve({})
-        : $.evolve({ prefs: $.model.pending, pending: null, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs: $.model.pending })),
+        : $.evolve({ prefs: $.model.pending, pending: null, prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving + 1 }).run(
+            SavePrefs.make({ prefs: $.model.pending }),
+          ),
     Failed: $ => $.evolve({ chips: [], open: false, refreshing: false, overflowOpen: false, listing: listingAfter($.model) }).run(...readAgain($.model)),
     // A change while a read runs waits for its answer, then reads once: live, the list took 15 to 40 s to answer while a
     // quota reading moved every few seconds, so each restart cancelled the read before it answered (owner 2026-12-19:
     // 24 of 27 accounts.list cancelled in 5 min, each one still read in full by the server).
     Refreshed: $ =>
       $.model.listing === 'idle' ? $.evolve({ listing: 'reading' }).run(LoadAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ listing: 'again' }),
+    SavedPrefs: $ => {
+      const stored = { prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving - 1 }
+      return $.model.listing === 'idle'
+        ? $.evolve({ ...stored, listing: 'reading' }).run(LoadAccounts.make({ edits: stored.prefsEdits }))
+        : $.evolve({ ...stored, listing: 'again' })
+    },
     Ticked: ($, { now }) =>
       $.model.dueAt !== null && now >= $.model.dueAt ? $.evolve({ now }).run(RefreshAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ now }),
     LoadedWorking: ($, { working }) =>
@@ -1289,7 +1309,7 @@ export const AccountStatusNoDeps = StatusDef.make({
     ToggledHiddenList: $ => $.evolve({ hiddenOpen: !$.model.hiddenOpen }),
     ShowedHidden: ($, { account }) => {
       const prefs = { ...$.model.prefs, hidden: $.model.prefs.hidden.filter(id => id !== account) }
-      return $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs }))
+      return $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving + 1 }).run(SavePrefs.make({ prefs }))
     },
     PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
   },

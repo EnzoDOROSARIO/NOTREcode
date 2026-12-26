@@ -96,7 +96,11 @@ describe('web: the account chips in the status bar', () => {
             {
               artifacts,
               env: {
-                ...(yield* onFixtureClis({ 'codex-team': { loggedIn: true, secondary: 100, resetsAtSeconds: Math.floor(inTwoDays / 1000) } })),
+                // Both are signed in: an account the stand-ins do not name reads signed out, and no turn may lease it.
+                ...(yield* onFixtureClis({
+                  'claude-mine': { loggedIn: true },
+                  'codex-team': { loggedIn: true, secondary: 100, resetsAtSeconds: Math.floor(inTwoDays / 1000) },
+                })),
                 NOTRECODE_WEB_PLUGINS: heldTool,
                 NOTRECODE_G2_GATE: gate,
                 NOTRECODE_G2_GATE_TIMEOUT_MS: '600000',
@@ -106,7 +110,7 @@ describe('web: the account chips in the status bar', () => {
           // The held turn ends before the dev server goes.
           yield* Effect.addFinalizer(() => fs.writeFileString(gate, 'released').pipe(Effect.ignore))
           yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['g2.hold', 'demo.write'] }] })
-          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-mine', kind: 'claude', displayName: 'Claude Mine' })])
+          yield* invoke('accounts.add', { id: 'claude-mine', kind: 'claude', displayName: 'Claude Mine' })
           // A share of the weekly window from now on, and the whole session window for the next two windows; set before
           // the first reading so the card still reads "Updated just now".
           const quotaRule = (id: string, metric: string, quotaWindow: string, limit: string, extra: ReadonlyArray<string>) =>
@@ -144,7 +148,7 @@ describe('web: the account chips in the status bar', () => {
           ])
           // A second account whose plan window is spent: its card is tinted and says so. Codex names no window on its turns,
           // so the reading is the one its app server gives, and the running server asks: it has the stand-ins on its PATH.
-          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })])
+          yield* invoke('accounts.add', { id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })
           assert.deepInclude(yield* invoke('accounts.quota', { account: 'codex-team' }), { state: 'known', exhausted: true })
           // A dated reserve on Claude Mine: the card reads the rule as one sentence beside its Budgets link.
           yield* notreCli(home, [
@@ -269,7 +273,7 @@ describe('web: the account chips in the status bar', () => {
           const toggle = (account: string) => Effect.promise(() => page.locator(`[data-account-enable="${account}"]`).click())
           yield* toggle('codex-team')
           yield* Effect.promise(() => page.locator('[data-account-chip="codex-team"]').waitFor({ state: 'detached', timeout: 10_000 }))
-          const stored = yield* notreCli(home, ['ops', 'run', 'accounts.list', JSON.stringify({ kind: 'codex' })])
+          const stored = JSON.stringify(yield* invoke('accounts.list', { kind: 'codex' }))
           assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the switch wrote accounts.disable')
           yield* Effect.promise(() =>
             page.locator('[data-account-card="codex-team"][data-disabled] [data-account-enable][aria-checked="false"]').waitFor({ timeout: 5_000 }),
@@ -305,8 +309,8 @@ describe('web: the account chips in the status bar', () => {
           yield* chipMenu('codex-team')
           yield* paths.shoot(page, 'account-status/account-chip-menu-desktop.png')
           yield* pick('use')
-          const routed = yield* notreCli(home, ['ops', 'run', 'accounts.thread', JSON.stringify({ thread })])
-          assert.include(routed.replace(/\s+/gu, ''), '"account":"codex-team","pinned":true')
+          const routed = JSON.stringify(yield* invoke('accounts.thread', { thread }))
+          assert.include(routed, '"account":"codex-team","pinned":true')
           yield* chipMenu('codex-team')
           yield* seeText(page, '#account-chip-menu', 'Stop using it for this thread')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
@@ -340,8 +344,8 @@ describe('web: the account chips in the status bar', () => {
           yield* pick('show-hidden')
           yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
           // The preferences are the installation's setting, so a reload (or another page) draws the same bar.
-          const prefs = yield* chipsSaved(home, '"shortNames":false')
-          assert.include(prefs.replace(/\s+/gu, ''), '"shortNames":false')
+          const prefs = yield* chipsSaved(home, '"hidden":[],"shortNames":false')
+          assert.include(prefs.replace(/\s+/gu, ''), '"order":["codex-team","claude-mine"],"pinned":[],"hidden":[],"shortNames":false')
           yield* Effect.promise(() => page.reload())
           assert.deepStrictEqual(
             yield* Effect.promise(() =>
