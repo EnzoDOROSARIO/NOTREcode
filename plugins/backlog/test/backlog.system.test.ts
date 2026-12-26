@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
+import { Effect, FileSystem, Path } from 'effect'
 import {
   click,
   fill,
@@ -104,7 +104,16 @@ describe('web: backlog board', () => {
       'the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script, {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          // Two folders on this machine, known projects once `projects.add` names them: the one-thread sheet asks which
+          // of them a pick of both runs in.
+          const folders = path.join(yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backlog-projects-' })), 'folders')
+          const web = path.join(folders, 'acme-web')
+          const api = path.join(folders, 'acme-api')
+          yield* fs.makeDirectory(web, { recursive: true })
+          yield* fs.makeDirectory(api, { recursive: true })
+          const { paths, open, pageErrors, invoke } = yield* openSession(script, {
             // Start agent opens on Use for new threads, which it reads from the saved settings: the dev server's own scripted
             // default is not one, and with nothing saved Start waits for a pick.
             env: { NOTRECODE_WEB_OWNER: '1' },
@@ -421,8 +430,8 @@ describe('web: backlog board', () => {
             assert.deepStrictEqual(yield* Effect.promise(cardsIn), [beforeTodo, beforeDoing, beforeDone])
             // Owner asks 00098 and 00055 as pictures: the composer's project chip, the bar with the items picked, both
             // Start sheets on one pick, and the sheet that asks for the project when the picks disagree.
-            const mine = `Chip item (${viewport.name})`
-            const other = `Second pick (${viewport.name})`
+            const mine = `Fix the login form (${viewport.name})`
+            const other = `Export the board as CSV (${viewport.name})`
             for (const name of [mine, other]) {
               yield* addItem(page, name)
               yield* seeCard(page, cardIn('todo', name))
@@ -437,6 +446,11 @@ describe('web: backlog board', () => {
             yield* seeVisible(page, '#backlog-picks[aria-label="2 picked"]')
             yield* checkTarget('#backlog-start-picked')
             yield* checkTarget('#backlog-start-picked-one')
+            // The line above the board is the previous step's delete report: pressing Delete again clears it, and Cancel
+            // leaves both picked items alone, so the pictures carry no leftover line.
+            yield* Effect.promise(() => page.locator('#backlog-delete').click())
+            yield* seeText(page, '#page-dialog', 'Delete 2 items permanently?')
+            yield* Effect.promise(() => page.locator('#page-dialog-cancel').click())
             yield* shoot('07-picks')
             // One thread for each item: the sheet says how many threads start and never asks a project.
             yield* Effect.promise(() => page.locator('#backlog-start-picked').click())
@@ -445,10 +459,10 @@ describe('web: backlog board', () => {
             yield* shoot('08-start-sheet-each')
             yield* Effect.promise(() => page.locator('#backlog-start-cancel-picked').click())
             yield* Effect.promise(() => page.locator('#backlog-start-route-picked').waitFor({ state: 'detached', timeout: 5_000 }))
-            // One thread for all of them, on the one project the picks share: no question either.
+            // One thread for all of them names the project it runs in: these items have none, so it says the page's folder.
             yield* Effect.promise(() => page.locator('#backlog-start-picked-one').click())
             yield* seeAttached(page, '#backlog-start-route-picked')
-            yield* Effect.promise(() => page.locator('#backlog-start-project-picked').waitFor({ state: 'detached', timeout: 0 }))
+            yield* seeText(page, '#backlog-start-project-picked', 'Runs in the folder this page is in.')
             yield* shoot('09-start-sheet-one')
             yield* Effect.promise(() => page.locator('#backlog-start-cancel-picked').click())
             yield* Effect.promise(() => page.locator('#backlog-start-route-picked').waitFor({ state: 'detached', timeout: 5_000 }))
@@ -456,7 +470,7 @@ describe('web: backlog board', () => {
             // no folder yet, so the chip shows its own empty state and its picker open on the picks a person can make.
             const chip = '#backlog-capture [data-project-chip]'
             yield* Effect.promise(() => page.locator('#backlog-new').click())
-            yield* fill(page, '#backlog-dump', `Chip on (${viewport.name})`)
+            yield* fill(page, '#backlog-dump', `Draft the release notes (${viewport.name})`)
             // The desktop composer opens the chip's picker beside it; the phone keeps the chip itself in the dock.
             if (!phone(viewport)) {
               yield* Effect.promise(() => page.locator(chip).click())
@@ -466,6 +480,64 @@ describe('web: backlog board', () => {
             yield* checkTarget(chip)
             yield* pressKey(page, 'Escape')
             yield* pressKey(page, 'Escape')
+            // The one thread for items of different projects (reviewer of ask00055): the sheet shows its project picker,
+            // and the answer stays in it. One item captured in each of two projects on this machine.
+            // Escape closes what is open, and the bar's x clears the pick it still holds, so the sheet below starts on
+            // exactly the two items it asks about.
+            yield* pressKey(page, 'Escape')
+            yield* pressKey(page, 'Escape')
+            yield* Effect.promise(async () => {
+              const close = page.locator('#backlog-picks-close')
+              if (await close.isVisible()) await close.click()
+            })
+            // One item in each project, captured once: the phone shows the same board, so its picks are these two.
+            if (!phone(viewport)) {
+              yield* invoke('projects.add', { path: web })
+              yield* invoke('projects.add', { path: api })
+            }
+            // A project row's value is `pick:<path>` (the picker's own prefix), whether it lists a folder or opens one.
+            const folderRow = (popup: string, folder: string) => page.locator(`${popup} [data-folder-option="pick:${folder}"]`)
+            const chooseFolder = (trigger: string, folder: string) =>
+              Effect.gen(function* () {
+                const row = folderRow('#backlog-dump-project-popup', folder)
+                yield* Effect.promise(async () => {
+                  if (!(await row.isVisible())) await page.locator(trigger).click()
+                  await row.click()
+                })
+              })
+            const captured = (folder: string, name: string) =>
+              Effect.gen(function* () {
+                yield* Effect.promise(() => page.locator('#backlog-new').click())
+                yield* fill(page, '#backlog-dump', name)
+                yield* chooseFolder(chip, folder)
+                yield* press(page, '#backlog-dump', 'Enter')
+                yield* seeCard(page, cardIn('todo', name))
+                // The composer closes on its item, so the keys that pick a card reach the board and not the draft.
+                yield* pressKey(page, 'Escape')
+              })
+            const inWeb = 'Draft the pricing page'
+            const inApi = 'Rotate the API keys'
+            if (!phone(viewport)) {
+              yield* captured(web, inWeb)
+              yield* captured(api, inApi)
+            }
+            // x toggles the focused card, so the two are picked whatever order the column draws them in.
+            yield* pick(cardIn('todo', inWeb), false)
+            yield* pick(cardIn('todo', inApi), false)
+            yield* seeVisible(page, '#backlog-picks')
+            yield* Effect.promise(() => page.locator('#backlog-start-picked-one').click())
+            yield* seeText(page, '#backlog-start-project-picked', 'These items are in different projects: pick the project the one thread runs in.')
+            yield* shoot('11-start-sheet-project-asked')
+            // The answer is kept in the picker, so the person reads the project back and can change it.
+            const asked = folderRow('#backlog-start-project-chip-picked-popup', web)
+            yield* Effect.promise(async () => {
+              if (!(await asked.isVisible())) await page.locator('#backlog-start-project-chip-picked').click()
+              await asked.click()
+            })
+            yield* seeText(page, '#backlog-start-project-picked', `Runs in ${web}.`)
+            yield* shoot('12-start-sheet-project-answered')
+            yield* Effect.promise(() => page.locator('#backlog-start-cancel-picked').click())
+            yield* Effect.promise(() => page.locator('#backlog-start-route-picked').waitFor({ state: 'detached', timeout: 5_000 }))
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

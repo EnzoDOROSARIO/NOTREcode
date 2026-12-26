@@ -75,20 +75,20 @@ const hostsOf = (item: Item) => item.links.flatMap(link => (link.type === 'host'
  */
 const runningOn = (items: ReadonlyArray<Item>, host: string, board: BoardShape, now: number) => {
   // A slot is one attempt, and one attempt may be several items: the items of one thread share its slot, and a start
-  // still preparing before its thread exists claimed its whole group under one clock reading, so the members of that
-  // group share their claim's `at` and hold one slot between them.
+  // still preparing before its thread exists claimed its whole group under one claim id, so the members of that group
+  // hold one slot between them. A claim written before that id existed groups by its clock reading, as it did before.
   const held = items.flatMap(item => {
     if (board.isClosed(item)) return []
     const hosts = hostsOf(item)
     if (hosts.length === 0 ? host !== 'local' : !hosts.includes(host)) return []
     const thread = item.links.find(link => link.type === 'thread' && link.relation === 'attempt')
-    if (thread !== undefined) return board.categoryOf(item.status) === 'doing' ? [{ item, slot: `thread:${thread.target}` }] : []
+    if (thread !== undefined) return board.categoryOf(item.status) === 'doing' ? [{ item, group: `thread:${thread.target}` }] : []
     const started = item.links.some(link => (link.type === 'thread' || link.type === 'run') && link.relation === 'attempt')
-    if (!started && hosts.length > 0 && item.claim !== null && item.claim.until > now) return [{ item, slot: `start:${item.claim.at}` }]
+    if (!started && hosts.length > 0 && item.claim !== null && item.claim.until > now) return [{ item, group: `start:${item.claim.id ?? item.claim.at}` }]
     return []
   })
-  const onePerSlot = new Map(held.map(each => [each.slot, each.item]))
-  return [...onePerSlot.values()]
+  const onePerGroup = new Map(held.map(each => [each.group, each.item]))
+  return [...onePerGroup.values()]
 }
 
 /** The item with `host` as the only host its attempt holds a slot on: a start reserves one worker, never two. */
@@ -945,13 +945,15 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     item.links.filter(link => link.relation === 'attempt' && (link.type === 'thread' || link.type === 'run')).map(link => `${link.type} ${link.target}`)
 
   /**
-   * The claim a `backlog.start` takes. Unlike `backlog.claim`, which renews the holder's own lease, a start never takes
-   * an item that is already claimed: a live claim means one attempt owns it — an earlier start still in flight — so the
-   * repeat is refused before a thread, workspace or turn exists instead of running the item twice.
+   * The claim a `backlog.start` takes, under the id of that one start: its items share the id, so the host it reserves
+   * counts them as the one attempt they are, while two starts in the same millisecond stay apart. Unlike `backlog.claim`,
+   * which renews the holder's own lease, a start never takes an item that is already claimed: a live claim means one
+   * attempt owns it — an earlier start still in flight — so the repeat is refused before a thread, workspace or turn
+   * exists instead of running the item twice.
    */
-  const claimForStart = (item: Item, holder: Principal, now: number) => {
+  const claimForStart = (item: Item, holder: Principal, at: number, until: number, id: string) => {
     const current = item.claim
-    if (current === null || current.until <= now) return Effect.succeed({ ...item, claim: { holder, at: now, until: now + leaseMillis } } satisfies Item)
+    if (current === null || current.until <= at) return Effect.succeed({ ...item, claim: { id, holder, at, until } } satisfies Item)
     const attempts = attemptsNamed(item)
     return Effect.fail(
       new ClaimConflict({
@@ -977,7 +979,10 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
           hint: `b:${item.id} is claimed by ${current.holder.id}; do not retry, pick other work (backlog.list ready: true) or ask them to release it`,
         })
 
-      return { ...item, claim: { holder, at: now, until: now + (minutes === undefined ? leaseMillis : minutes * minute) } } satisfies Item
+      return {
+        ...item,
+        claim: { id: WallClock.randomId(), holder, at: now, until: now + (minutes === undefined ? leaseMillis : minutes * minute) },
+      } satisfies Item
     })
 
   const claim = (input: { readonly id: string; readonly holder?: Principal; readonly leaseMinutes?: number }) =>
@@ -1179,6 +1184,17 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       const cap = (settings.slots ?? {})[host]
       // Every item this one thread starts: the one it names, then `alsoIds`. The claim below takes them all or none.
       const group = yield* startGroup(input)
+      // One thread runs in one project: its items have to agree on it, and one that disagrees is a question for the
+      // person, never a guess. `backlog.startSelection` mode `one` is this start (`alsoIds`), so the rule lives here and
+      // both meet it.
+      if (input.project === undefined && group.length > 1) {
+        const projects = new Set(group.map(item => item.project ?? ''))
+        if (projects.size > 1)
+          return yield* new ItemInvalid({
+            message: `the items of one thread are in ${projects.size} projects: ${[...projects].map(project => (project === '' ? 'no project' : project)).join(', ')}`,
+            hint: 'name the project the one thread runs in (`project`), or start one thread for each item (`mode: each`)',
+          })
+      }
       // The readiness advice asks about an item the rules already call ready, before the claim (a claimed item is not
       // ready anymore) and outside the write lock, since it spends model tokens. A refusal to start is decided below.
       const advice = yield* Effect.gen(function* () {
@@ -1195,9 +1211,11 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       // none: a refusal on the last item never leaves the earlier ones held until their lease ends.
       const claimedItems = yield* serialized(
         Effect.gen(function* () {
-          // One clock reading for the whole group: its members share their claim's `at`, which is how a start still
-          // preparing counts as the single slot it holds (`runningOn`).
+          // One clock reading and one claim id for the whole group: its members are the one attempt a still preparing
+          // start counts as (`runningOn`), and two starts in the same millisecond stay two attempts.
           const now = yield* Clock.currentTimeMillis
+          const claimId = WallClock.randomId()
+          const until = now + leaseMillis
           const items = yield* Effect.forEach(group, item => load(item.id))
           yield* Effect.forEach(items, item =>
             Effect.gen(function* () {
@@ -1235,7 +1253,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
           // The slot is held from here on, not once the items are doing: a start that is still creating its thread and
           // workspace already runs on that host, and each commit reserves it in the same write that takes the claim.
           // Every claim is taken before any is written, so a conflict on the last item is found while nothing is held.
-          const claims = yield* Effect.forEach(items, item => claimForStart(item, holder, now))
+          const claims = yield* Effect.forEach(items, item => claimForStart(item, holder, now, until, claimId))
           const taken: Array<Item> = []
           return yield* Effect.forEach(claims, item =>
             commit(reserving(item, host, now), { actor, kind: 'claimed', text: `claimed by ${holder.id} to start work` }).pipe(
@@ -1354,7 +1372,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
   const releaseOne = (held: Item, note: string) =>
     Effect.gen(function* () {
       const latest = yield* load(held.id)
-      const own = latest.claim !== null && latest.claim.at === held.claim?.at && latest.claim.holder.id === held.claim?.holder.id
+      const own = latest.claim !== null && latest.claim.id === held.claim?.id && latest.claim.holder.id === held.claim?.holder.id
       if (!own) return yield* commit({ ...latest, attention: 'blocked', attentionNote: note }, { actor: backlogService, kind: 'attention', text: note })
       return yield* commit(
         { ...latest, claim: null, attention: 'blocked', attentionNote: note },
@@ -1411,14 +1429,8 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
 
         return { mode, threads, started, failed } satisfies StartSelection
       }
-      // One thread for all: the items have to agree on the project it runs in, and one that disagrees is a question for
-      // the person, never a guess.
-      const projects = new Set(items.map(item => item.project ?? ''))
-      if (input.project === undefined && projects.size > 1)
-        return yield* new ItemInvalid({
-          message: `the picked items are in ${projects.size} projects: ${[...projects].map(project => (project === '' ? 'no project' : project)).join(', ')}`,
-          hint: 'name the project the one thread runs in (`project`), or start one thread for each item (`mode: each`)',
-        })
+      // One thread for all: `backlog.start` refuses items of different projects unless it is told the one the thread
+      // runs in, so the answer is the same whether a person picked the items or a caller named them.
       const [first, ...rest] = items
       if (first === undefined) return yield* new ItemInvalid({ message: 'nothing is picked', hint: 'pick the items to start' })
       const one = yield* kernel.invoke(backlogStart, { ...choices, id: first.id, alsoIds: rest.map(item => item.id) })

@@ -73,7 +73,7 @@ describe('what a backlog item’s Start agent runs on', () => {
   // Owner ask ask00055: picked items in different projects get a thread in the project the person names, never one guessed.
   it.effect('the one thread for items of different projects waits for the project, and passes the pick on', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 2, mode: 'one', asksProject: true, project: '' })
+      const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 2, mode: 'one', disagree: true, project: '' })
       s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
         .expect(Locator.attr('id', 'backlog-start-project-picked'))
         .toHaveText('These items are in different projects: pick the project the one thread runs in.')
@@ -82,6 +82,38 @@ describe('what a backlog item’s Start agent runs on', () => {
         .toBeDisabled()
         .childEmit(ProjectPicker, 'start-project', ProjectPickerEvents.Chose({ project: '/work/app' }))
         .emitted(StartRouteEvents.ProjectChose({ project: '/work/app' }))
+    }),
+  )
+
+  // The reviewer's find: the picker went away as soon as it was answered, so the person neither saw nor could change the
+  // project the one thread runs in.
+  it.effect('the one thread keeps its project picker once answered, showing the project and taking another', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 2, mode: 'one', disagree: true, project: '/work/app' })
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
+        .expect(Locator.attr('id', 'backlog-start-confirm-picked'))
+        .toBeDisabled(false)
+        // The picker is still there with the answer, so the choice reads back and another one replaces it.
+        .childEmit(ProjectPicker, 'start-project', ProjectPickerEvents.Chose({ project: '/work/lib' }))
+        .emitted(StartRouteEvents.ProjectChose({ project: '/work/lib' }))
+    }),
+  )
+
+  // The one-thread sheet names the project its thread runs in, whether the person named it or the items already agree.
+  it.effect('the one thread for items in one project names that project', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 2, mode: 'one', disagree: false, project: '/work/app' })
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
+        .expect(Locator.attr('id', 'backlog-start-project-picked'))
+        .toHaveText('Runs in /work/app.')
+        .expect(Locator.attr('id', 'backlog-start-confirm-picked'))
+        .toBeDisabled(false)
+      // Items in no project start in the folder the page is in, as one item's own start does.
+      const loose = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 1, mode: 'one', disagree: false, project: '' })
+      loose
+        .resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
+        .expect(Locator.attr('id', 'backlog-start-project-picked'))
+        .toHaveText('Runs in the folder this page is in.')
     }),
   )
 

@@ -1110,6 +1110,29 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
     })
   })
 
+  // The reviewer's find: the sheet passed the picks' shared project as a project the person named, so the one thread
+  // demanded a JJ workspace in a folder that is not a repository, where starting one of the items alone runs in place.
+  it.effect('the one thread for picks that share a project names no project of its own', () => {
+    const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: 'high' as const }
+    const first = item({ id: 'a1', title: 'First', status: 'todo', project: '/work/app' })
+    const second = item({ id: 'b2', title: 'Second', status: 'todo', project: '/work/app' })
+    return Effect.gen(function* () {
+      const s = yield* boardScene
+      s.subscription('board:0', loaded({ columns: [todo], items: [first, second] }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .keydown(board, 'j')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .keydown(cardAt('a1'), 'x')
+        .keydown(cardAt('a1'), 'j', { shift: true })
+        .resolve(HtmlCommand.Focus, { found: true })
+        // One thread for all of them, and nobody named a project: each item already names it, so the start names none.
+        .click(Locator.attr('id', 'backlog-start-picked-one'))
+        .childEmit(StartRoute, 'start-route-picked', StartRouteEvents.Chose({ route }))
+        .expectExact(StartPicked.make({ ids: ['a1', 'b2'], mode: 'one', project: '', route }))
+        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: ['a1', 'b2'], failed: [], report: 'Started 1 thread for 2 items.' }))
+    })
+  })
+
   // The sheet is a reading of the picks, and no pick closes it: Start then starts nothing, never the caret's item.
   it.effect('with the last pick gone the sheet is closed, so Start starts nothing', () =>
     Effect.sync(() => {

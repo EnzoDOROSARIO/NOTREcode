@@ -946,6 +946,8 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
+    // A phone's bar is two 44 px rows above this one: the sheet floats over the cards, never inside the bar's frame.
+    phone: { bottom: '112px' },
   }),
   card: css.class({
     display: 'flex',
@@ -1315,11 +1317,16 @@ const styles = {
     boxShadow: 'popover',
     fontSize: 'sm',
     whiteSpace: 'nowrap',
-    // A phone bar wraps onto a second row instead of scrolling sideways: the two Start buttons and Delete stay whole, and
-    // the property buttons follow below them, where the 390 px picture found them cut at the edge.
-    phone: { flexWrap: 'wrap', justifyContent: 'center', rowGap: 0.5, overflowX: 'visible' },
+    // A phone bar is the panel's width and keeps its actions on the first row (the two Start buttons and Delete stay
+    // whole); the property buttons follow on their own row, which scrolls sideways. Shrink-wrapped to its content it took
+    // three rows over the cards, and the sheet that floats above it covered it.
+    phone: { width: 'calc(100% - 24px)', flexWrap: 'wrap', justifyContent: 'center', rowGap: 0.5, overflowX: 'visible' },
   }),
   bulkLabel: css.class({ paddingInline: 0.5, color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  /** The bar's property buttons: one row of chips beside the actions, its own scrolling row on a phone. */
+  bulkProps: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, phone: { order: 9, flex: '1 0 100%', overflowX: 'auto', paddingTop: 0.5 } }),
+  /** The bar's clear button, first in that scrolling row on a phone: a thing to press, never one to scroll to. */
+  bulkClose: css.class({ phone: { order: -1 } }),
   bulkField: css.class(field, { width: '12rem' }),
   /** A view with nothing to draw: one line and one action (DESIGN.md "Empty / loading / error"). */
   empty: css.class({
@@ -1601,7 +1608,6 @@ const BacklogModel = Schema.Struct({
   /** The picks bar's Start asks what runs for the whole pick: one thread for each item, or one for all of them. */
   startPicked: Schema.Boolean,
   startMode: Schema.Literals(['each', 'one']),
-  /** The project the one thread for all the picks runs in; '' while none is picked, asked when the picks disagree. */
   /** The project the sheet shows: the one the picks share, or the one the person named for this set. */
   startProject: Schema.String,
   /** The person named the project for the picks as they are: it stays when the picks change, until the sheet reopens. */
@@ -1719,10 +1725,10 @@ const sharedProject = (board: PickedSheetInput) => {
 
 /**
  * Where the picks' Start sheet stands, read from the picks themselves so it never goes stale while it is open: the items
- * it starts, its mode, the project the one thread for all of them runs in, and whether the picks disagree so it asks for
- * one. A project the person named for this set is theirs and stays; otherwise the sheet follows the picks, which is how a
- * third item of another project turns "one thread in A" into a question instead of starting B in A. No pick means no
- * sheet: there is nothing to start.
+ * it starts, its mode, the project the one thread for all of them runs in, whether the picks disagree so the sheet shows
+ * the picker, and whether the start names that project. A project the person named for this set is theirs and stays;
+ * otherwise the sheet follows the picks, which is how a third item of another project turns "one thread in A" into a
+ * question instead of starting B in A. No pick means no sheet: there is nothing to start.
  *
  * It reads those fields alone, so a case can prove it without a board: `null` is the closed sheet, and Start on a closed
  * sheet starts nothing rather than the caret's item.
@@ -1735,7 +1741,13 @@ export const pickedSheet = (model: PickedSheetInput) => {
     picked: model.picked,
     mode: model.startMode,
     project,
-    asksProject: model.startMode === 'one' && pickedProjects(model).length > 1 && project === '',
+    // Only the project the person chose for this set is the start's to name: the one the picks share is already each
+    // item's own project, and naming it again makes it a project the caller demands a workspace in, so a pick of items
+    // in a folder that is no JJ repository would fail where starting one of them alone runs in place.
+    namesProject: model.startMode === 'one' && model.startProjectPicked,
+    // One thread for items in different projects: the sheet shows its project picker and, until one is named, starts
+    // nothing.
+    disagree: model.startMode === 'one' && pickedProjects(model).length > 1,
   }
 }
 
@@ -2830,22 +2842,23 @@ const pickBar = ({ h, model }: Board) => {
       h.span.class(styles.bulkLabel).children(menu === null ? `${model.picked.length} picked` : `${menuTitles[menu]} · ${count}`),
       ...(menu === null
         ? [
-            // Start with two choices (owner ask `ask00055`): one thread for each item, the default, or one thread for all
-            // of them. Either opens the same sheet, which asks what runs and says how many threads start.
+            // Start with two choices (owner ask `ask00055`): a thread for each item, the default, or one thread for all
+            // of them. The labels say which, so the two buttons are not told apart by their order: either opens the same
+            // sheet, which asks what runs and says how many threads start.
             Button(h, {
               props: { type: 'button', disabled: model.busy || model.picked.length === 0 },
               onPress: BacklogMessage.StartPickedOpened({ mode: 'each' }),
             })
               .attr('id', 'backlog-start-picked')
               .class(buttonClasses.primarySm)
-              .children('Start'),
+              .children('Start each'),
             Button(h, {
               props: { type: 'button', disabled: model.busy || model.picked.length === 0 },
               onPress: BacklogMessage.StartPickedOpened({ mode: 'one' }),
             })
               .attr('id', 'backlog-start-picked-one')
               .class(buttonClasses.secondarySm)
-              .children('One thread'),
+              .children('Start as one'),
             h.button
               .attr('type', 'button')
               .attr('id', 'backlog-delete')
@@ -2854,20 +2867,25 @@ const pickBar = ({ h, model }: Board) => {
               .children('Delete'),
           ]
         : []),
-      ...menuBody(),
-      h.button
-        .attr('type', 'button')
-        .attr('id', 'backlog-picks-close')
-        .class(styles.iconButton)
-        .attr('aria-label', menu === null ? 'Clear the pick' : 'Cancel')
-        .on('click', () => (menu === null ? BacklogMessage.ClearedPicks() : BacklogMessage.MenuClosed()))
-        .children(h.span.class(iconMasks.close).children()),
+      // The clear button rides with the property chips: last on the bar's one row on a wide screen, and at the end of
+      // their own scrolling row on a phone, where a third row of its own was a block over the cards.
+      h.span.class(styles.bulkProps).children(
+        ...menuBody(),
+        h.button
+          .attr('type', 'button')
+          .attr('id', 'backlog-picks-close')
+          .class(classes(styles.iconButton, styles.bulkClose))
+          .attr('aria-label', menu === null ? 'Clear the pick' : 'Cancel')
+          .on('click', () => (menu === null ? BacklogMessage.ClearedPicks() : BacklogMessage.MenuClosed()))
+          .children(h.span.class(iconMasks.close).children()),
+      ),
     )
 }
 
 /**
  * The Start sheet of the picks: the panel a single item opens, with one agent and route for the whole pick, floating over
- * the bar. The one thread for all of them asks its project when the picked items disagree, and Start waits for one.
+ * the bar. The one thread for all of them names its project, and asks for one with its picker when the picked items
+ * disagree, so the choice reads back and can change until it starts.
  */
 const pickedStartSheet = ({ h, model }: Board) => {
   const sheet = pickedSheet(model)
@@ -2882,7 +2900,7 @@ const pickedStartSheet = ({ h, model }: Board) => {
           item: 'picked',
           picked: sheet.picked.length,
           mode: sheet.mode,
-          asksProject: sheet.asksProject,
+          disagree: sheet.disagree,
           project: sheet.project,
         },
         onEmit: {
@@ -3705,7 +3723,9 @@ export const BacklogNoDeps = BacklogDef.make({
       const sheet = pickedSheet($.model)
       return sheet === null || $.model.busy
         ? $
-        : $.evolve({ busy: true, startPicked: false }).run(StartPicked.make({ ids: sheet.picked, mode: sheet.mode, project: sheet.project, route }))
+        : $.evolve({ busy: true, startPicked: false }).run(
+            StartPicked.make({ ids: sheet.picked, mode: sheet.mode, project: sheet.namesProject ? sheet.project : '', route }),
+          )
     },
     PickedStarted: ($, { failed, report }) =>
       $.evolve({

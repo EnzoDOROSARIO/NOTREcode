@@ -161,15 +161,16 @@ const styles = {
 
 /**
  * What a start names before anything runs: the item it starts, and, for a Start from the board's bar, how many items it
- * picked, which mode, the project the one thread runs in, and whether the items disagree so the project has to be asked.
+ * picked, which mode, the project the one thread runs in, and whether the picked items disagree, so the sheet shows its
+ * project picker.
  */
 const StartRouteProps = Schema.Struct({
   item: Schema.String,
   /** How many items the Start came from: absent for a single item's own Start agent. */
   picked: Schema.optionalKey(Schema.Number),
   mode: Schema.optionalKey(PickedMode),
-  /** The picked items are in different projects: the sheet asks which one the one thread runs in. */
-  asksProject: Schema.optionalKey(Schema.Boolean),
+  /** The picked items are in different projects: the sheet shows the picker, and Start waits until one is named. */
+  disagree: Schema.optionalKey(Schema.Boolean),
   project: Schema.optionalKey(Schema.String),
 })
 
@@ -178,6 +179,9 @@ const threadsLine = (count: number, mode: 'each' | 'one') =>
   mode === 'one'
     ? `Starts one thread for ${count} ${count === 1 ? 'item' : 'items'}.`
     : `Starts ${count} ${count === 1 ? 'thread' : 'threads'}, one for each item.`
+
+/** The project the one thread for several items runs in, in the person's words: a named one, or the page's folder. */
+const projectLine = (project: string) => (project === '' ? 'Runs in the folder this page is in.' : `Runs in ${project}.`)
 
 const StartRouteDef = Html.component({
   name: 'BacklogStartRoute',
@@ -206,7 +210,10 @@ export const StartRouteNoDeps = StartRouteDef.make({
   view: (h, model) => {
     const picked = h.props.picked
     const mode = h.props.mode ?? 'each'
-    const asksProject = h.props.asksProject === true && (h.props.project ?? '') === ''
+    const project = h.props.project ?? ''
+    const disagree = h.props.disagree === true && mode === 'one'
+    // No thread starts in a project nobody named: the picker is there and Start waits for it.
+    const asksProject = disagree && project === ''
     const id = (part: string) => `backlog-start-${part}-${h.props.item}`
     const anchor = id('route')
     // The picker starts on the prefill, so it waits for it; its picks reach this panel, never the focused thread.
@@ -247,10 +254,22 @@ export const StartRouteNoDeps = StartRouteDef.make({
                 .class(styles.line)
                 .attr('role', 'status')
                 .children(h.span.key('project-asked').children('These items are in different projects: pick the project the one thread runs in.')),
+            ]
+          : picked !== undefined && mode === 'one'
+            ? [
+                h.p
+                  .attr('id', id('project'))
+                  .class(styles.line)
+                  .children(h.span.key('project-named').children(projectLine(project))),
+              ]
+            : []),
+        // The picker stays while the picks disagree, also once answered: the person reads the project back and changes it.
+        ...(disagree
+          ? [
               h.span.key('project-picker').children(
                 ProjectPicker(h, {
                   key: 'start-project',
-                  props: { id: id('project-chip'), mode: 'choose', project: h.props.project ?? '', threadId: '' },
+                  props: { id: id('project-chip'), mode: 'choose', project, threadId: '' },
                   onEmit: event => (event._tag === 'Chose' ? StartRouteMessage.ProjectPicked({ project: event.project }) : undefined),
                 }),
               ),

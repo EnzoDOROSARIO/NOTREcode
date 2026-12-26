@@ -4,7 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesList, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { projectsAdd } from '@notrecode/threads/projects'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { backlogClaim, backlogCreate, backlogGet, backlogStartSelection, backlogUpdate, type Item } from '../src/contracts.ts'
+import { backlogClaim, backlogCreate, backlogGet, backlogStart, backlogStartSelection, backlogUpdate, type Item } from '../src/contracts.ts'
 import { as, scratch, scriptedRoute, session } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices | Path.Path>) =>
@@ -200,7 +200,11 @@ describe('backlog.startSelection starts a pick', () => {
           after.forEach((each, index) => {
             assert.isNull(each.item.claim, 'an item before the taken one keeps no claim')
             assert.strictEqual(each.item.attention, 'none', 'and is not marked blocked')
-            assert.notInclude(each.item.links.map(link => link.type), 'host', 'and holds no slot')
+            assert.notInclude(
+              each.item.links.map(link => link.type),
+              'host',
+              'and holds no slot',
+            )
             assert.strictEqual(each.item.status, 'todo', 'and did not move')
             assert.lengthOf(each.activity, before[index]?.activity.length ?? 0, 'and gained no history line')
           })
@@ -291,6 +295,16 @@ describe('backlog.startSelection starts a pick', () => {
           }
           const mixed = yield* Effect.flip(kernel.invoke(backlogStartSelection, { ids: [here.id, loose.id], mode: 'one', route: scriptedRoute }))
           assert.strictEqual(mixed._tag, 'ItemInvalid', 'an item with no project disagrees too')
+          // The rule is `backlog.start`'s: the selection is one start with the others as `alsoIds`, so a start called
+          // straight with items of two projects meets the same refusal instead of running them all in the first one's.
+          const straight = yield* Effect.flip(kernel.invoke(backlogStart, { id: here.id, alsoIds: [there.id], route: scriptedRoute }))
+          assert.strictEqual(straight._tag, 'ItemInvalid', 'a start of several items of different projects is refused too')
+          if (straight._tag === 'ItemInvalid') {
+            assert.include(straight.message, dirs.root, 'and names the projects it would have to choose between')
+            assert.include(straight.message, dirs.workspace)
+            assert.include(straight.hint, 'project', 'with what to name instead')
+          }
+          assert.isNull((yield* kernel.invoke(backlogGet, { id: here.id })).item.claim, 'and claimed nothing')
 
           const named = yield* kernel.invoke(backlogStartSelection, { ids: [here.id, there.id], mode: 'one', project: dirs.root, route: scriptedRoute })
           assert.lengthOf(named.threads, 1, 'the project the caller names makes it one thread')

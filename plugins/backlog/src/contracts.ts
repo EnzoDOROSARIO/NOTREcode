@@ -66,8 +66,13 @@ export const Link = Schema.Struct({
 })
 export type Link = typeof Link.Type
 
-/** A lease: the holder owns the item until `until`; nobody else can claim or start it before then. */
-const Claim = Schema.Struct({ holder: Principal, at: Count, until: Count })
+/**
+ * A lease: the holder owns the item until `until`; nobody else can claim or start it before then. `id` names the one
+ * claim that took it, so two claims taken in the same millisecond stay apart: a start of several items writes its own id
+ * on each, and the host it reserved counts them as the one attempt they are. A claim written before the field existed
+ * has none.
+ */
+const Claim = Schema.Struct({ id: Schema.optionalKey(Schema.NonEmptyString), holder: Principal, at: Count, until: Count })
 
 /** The tracker issue an item mirrors. `state` and `version` are what the last sync saw, so a change on either side is detectable. */
 export const ExternalRef = Schema.Struct({
@@ -618,7 +623,7 @@ export const backlogStart = defineOperation({
   id: 'backlog.start',
   kind: 'mutation',
   exposure: ['default'],
-  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`. A start that is not an agent's own names what runs (\`agent\`, \`model\`, \`route\` or \`execution\`): one naming none is refused, never run on a default. The attempt's project is \`project\` when given, else the item's own, else the caller's project scope. A thread that starts several items (\`alsoIds\`) carries the sum of the budgets they name, and holds one slot, not one per item.`,
+  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`. A start that is not an agent's own names what runs (\`agent\`, \`model\`, \`route\` or \`execution\`): one naming none is refused, never run on a default. The attempt's project is \`project\` when given, else the item's own, else the caller's project scope. A thread that starts several items (\`alsoIds\`) carries the sum of the budgets they name, and holds one slot, not one per item; their projects have to agree, or \`project\` names the one that thread runs in.`,
   input: Schema.Struct({
     id: Schema.String,
     /**
