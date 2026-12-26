@@ -16,6 +16,9 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/thread-titles": "workspace:*",
     "@notrecode/threads": "workspace:*",
-    "effect": "catalog:"
+    "@notrecode/ui-scenes": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

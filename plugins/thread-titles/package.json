@@ -8,15 +8,20 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
-    "./prompt": "./src/prompt.ts"
+    "./prompt": "./src/prompt.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/title-model": "./src/ui/title-model.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/ai-accounts": "workspace:*",
+    "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

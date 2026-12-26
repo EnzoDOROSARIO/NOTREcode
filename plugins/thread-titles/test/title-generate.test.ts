@@ -6,6 +6,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { defineOperation } from '@notrecode/kernel/operation'
 import type { ModelRequest } from '@notrecode/models/contracts'
+import { scriptedModels } from '@notrecode/models'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { threadsCounts } from '@notrecode/threads/facts'
 import {
@@ -13,6 +14,7 @@ import {
   messagesSend,
   threadsArchive,
   threadsCreate,
+  threadsCreateTemporary,
   threadsGet,
   threadsList,
   threadsRename,
@@ -46,9 +48,9 @@ const promptText = (prompt: Prompt.Prompt) =>
   prompt.content.flatMap(message => (message.role === 'user' ? message.content.flatMap(part => (part.type === 'text' ? [part.text] : [])) : [])).join('\n')
 
 const conversationOf = (prompt: string): string => {
+  const TitlePrompt = Schema.Struct({ currentTitle: Schema.String, conversation: Schema.String })
   const json = prompt.slice(prompt.indexOf('{'))
-  // SAFETY: the prompt holds the JSON regenerateTitlePrompt built, whose shape is `{ currentTitle, conversation }`.
-  return (JSON.parse(json) as { readonly conversation: string }).conversation
+  return Schema.decodeUnknownSync(Schema.fromJsonString(TitlePrompt))(json).conversation
 }
 
 describe('threads.generateTitle on an API route', () => {
@@ -100,6 +102,29 @@ describe('threads.generateTitle on an API route', () => {
             const after = yield* kernel.invoke(threadsGet, { thread: thread.id })
             assert.strictEqual(after.updatedAt, before.updatedAt)
             assert.strictEqual(after.title, before.title)
+          }),
+      })
+    }),
+  )
+
+  it.effect('keeps a long current title word for word when the model answers it unchanged', () =>
+    Effect.gen(function* () {
+      const titles = ['a'.repeat(80), 'b'.repeat(150)]
+      yield* titleKernel({
+        config: { model: route() },
+        turns: titles.map(title => ({ text: [`Title: “${title}”`] })),
+        use: kernel =>
+          Effect.gen(function* () {
+            for (const title of titles) {
+              const thread = yield* createThread(kernel, title)
+              yield* send(kernel, thread.id, 'fix the login page')
+              const generated = yield* generate(kernel, thread.id)
+              assert.deepStrictEqual(
+                { title: generated.title, previousTitle: generated.previousTitle, outcome: generated.outcome },
+                { title, previousTitle: title, outcome: 'unchanged' },
+              )
+              assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id })).title, title)
+            }
           }),
       })
     }),
@@ -197,6 +222,23 @@ describe('threads.generateTitle on a CLI subscription route', () => {
     }),
   )
 
+  it.effect('reports the cost the CLI turn recorded', () =>
+    Effect.gen(function* () {
+      const cli = fakeCli({ onRun: () => Effect.succeed({ reply: 'Priced title' }), costMicros: 420 })
+      yield* titleKernel({
+        config: { model: route('claude-code/haiku', 'claude-default', null) },
+        cli,
+        use: kernel =>
+          Effect.gen(function* () {
+            const thread = yield* createThread(kernel)
+            yield* send(kernel, thread.id, 'fix the login page')
+            const suggestion = yield* kernel.invoke(threadsSuggestTitle, { thread: thread.id, source: 'current-thread' }).pipe(withInvocation(alice))
+            assert.strictEqual(suggestion.costMicros, 420)
+          }),
+      })
+    }),
+  )
+
   it.effect('a failed CLI turn keeps the title and carries its reason, and its temporary thread is gone', () =>
     Effect.gen(function* () {
       const temporary: Array<string> = []
@@ -249,6 +291,7 @@ describe('threads.generateTitle on a CLI subscription route', () => {
             yield* Deferred.await(started)
             const second = yield* generate(kernel, thread.id).pipe(Effect.flip)
             assert.strictEqual(second._tag, 'ThreadTitleAlreadyRunning')
+            assert.strictEqual(second.message, 'a title is already being generated for this thread')
             assert.strictEqual(cli.calls.length, 1)
             yield* Deferred.succeed(release, undefined)
             const answer = yield* Fiber.join(first)
@@ -287,6 +330,7 @@ describe('threads.generateTitle on a CLI subscription route', () => {
             const failed = yield* Fiber.join(running).pipe(Effect.flip)
             assert.strictEqual(failed._tag, 'ThreadTitleRenamedMeanwhile')
             assert.instanceOf(failed, ThreadTitleRenamedMeanwhile)
+            assert.notInclude(failed.message, thread.id)
             const after = yield* kernel.invoke(threadsGet, { thread: thread.id })
             assert.strictEqual(after.title, 'A person’s title')
             assert.strictEqual(after.updatedAt, renamed.updatedAt)
@@ -383,7 +427,7 @@ describe('threads.generateTitle on a CLI subscription route', () => {
 })
 
 describe('threads.generateTitle errors and model choice', () => {
-  it.effect('with no model chosen it says so and names Settings › Generated titles, calling no model', () =>
+  it.effect('with no model chosen it says so and names Settings › Plugins › Generated titles, calling no model', () =>
     Effect.gen(function* () {
       const prompts: Array<Prompt.Prompt> = []
       yield* titleKernel({
@@ -396,7 +440,8 @@ describe('threads.generateTitle errors and model choice', () => {
             const refused = yield* generate(kernel, thread.id).pipe(Effect.flip)
             assert.strictEqual(refused._tag, 'ThreadTitleModelNotChosen')
             assert.instanceOf(refused, ThreadTitleModelNotChosen)
-            assert.include(refused.hint, 'Settings › Generated titles')
+            assert.strictEqual(refused.message, 'No title model is chosen.')
+            assert.strictEqual(refused.hint, 'Choose one in Settings › Plugins › Generated titles.')
             assert.strictEqual(prompts.length, 0)
           }),
       })
@@ -418,6 +463,82 @@ describe('threads.generateTitle errors and model choice', () => {
             assert.isNotNull(archived.archivedAt)
             const refused = yield* generate(kernel, thread.id).pipe(Effect.flip)
             assert.strictEqual(refused._tag, 'ThreadArchived')
+            assert.strictEqual(prompts.length, 0)
+          }),
+      })
+    }),
+  )
+
+  it.effect('makes room for thinking in OpenAI and OpenRouter only when no output limit is set', () =>
+    Effect.gen(function* () {
+      const cases = [
+        { model: 'openai/titler', effort: 'high' as const, expected: 24_576 + 200 },
+        { model: 'openrouter/titler', effort: 'high' as const, expected: 24_576 + 200 },
+        { model: 'openai/titler', effort: 'high' as const, limit: 500, expected: 500 },
+        { model: 'scripted/titler', effort: 'high' as const, expected: 200 },
+      ]
+      for (const each of cases) {
+        const requests: Array<ModelRequest> = []
+        const provider = each.model.split('/')[0] ?? ''
+        const plugin = scriptedModels({
+          provider,
+          models: ['titler'],
+          turns: [
+            request => {
+              requests.push(request)
+              return { text: ['Generated title'] }
+            },
+          ],
+        })
+        const extra = provider === 'scripted' ? [] : [plugin]
+        yield* titleKernel({
+          config: {
+            model: route(each.model, null, each.effort),
+            ...(each.limit === undefined ? {} : { maxOutputTokens: each.limit }),
+          },
+          ...(provider === 'scripted'
+            ? {
+                turns: [
+                  request => {
+                    requests.push(request)
+                    return { text: ['Generated title'] }
+                  },
+                ],
+              }
+            : {}),
+          plugins: extra,
+          use: kernel =>
+            Effect.gen(function* () {
+              const thread = yield* createThread(kernel, 'Title for output room')
+              yield* send(kernel, thread.id, 'fix the login page')
+              yield* generate(kernel, thread.id)
+              assert.strictEqual(requests[0]?.maxOutputTokens, each.expected, `${each.model} ${each.effort} ${String(each.limit)}`)
+            }),
+        })
+      }
+    }),
+  )
+
+  it.effect('a thread with only a picture asks for a message and calls no model', () =>
+    Effect.gen(function* () {
+      const prompts: Array<Prompt.Prompt> = []
+      yield* titleKernel({
+        config: { model: route() },
+        turns: [{ text: ['Must not answer'] }],
+        onPrompt: prompt => prompts.push(prompt),
+        use: kernel =>
+          Effect.gen(function* () {
+            const thread = yield* createThread(kernel)
+            yield* kernel
+              .invoke(messagesSend, {
+                thread: thread.id,
+                parts: [{ _tag: 'AttachmentRef', uri: 'artifact:only-a-picture', mediaType: 'image/png' }],
+              })
+              .pipe(withInvocation(alice))
+            const failed = yield* generate(kernel, thread.id).pipe(Effect.flip)
+            assert.strictEqual(failed._tag, 'ThreadTitleUnavailable')
+            assert.include(failed.message, 'has no messages to name it from')
+            assert.notInclude(failed.message, thread.id)
             assert.strictEqual(prompts.length, 0)
           }),
       })
@@ -650,7 +771,7 @@ describe('title route corrections', () => {
             assert.strictEqual(failed._tag, 'ThreadTitleUnavailable')
             assert.include(failed.message, 'account limit reached')
             assert.include(failed.message, new Date(resetAt).toISOString())
-            assert.include(failed.hint, 'Settings › Generated titles')
+            assert.include(failed.hint, 'Settings › Plugins › Generated titles')
             assert.strictEqual(cli.calls.length, 1)
             const detail = cli.runDetails.get(cli.calls[0]?.runId ?? '')
             assert.strictEqual(detail?.state, 'cancelled', 'the parked run ends cancelled, never waiting')
@@ -688,7 +809,7 @@ describe('title route corrections', () => {
             const failed = yield* generate(kernel, thread.id).pipe(Effect.flip)
             assert.strictEqual(failed._tag, 'ThreadTitleUnavailable')
             assert.include(failed.message, 'signed in again')
-            assert.include(failed.hint, 'Settings › Generated titles')
+            assert.include(failed.hint, 'Settings › Plugins › Generated titles')
           }),
       })
     }),
@@ -696,7 +817,7 @@ describe('title route corrections', () => {
 })
 
 describe('automatic titles and idle default', () => {
-  it.effect('default configuration makes no model call and no brief; automatic: false does not title either', () =>
+  it.effect('default configuration makes no model call and no brief; automatic asked does not title either', () =>
     Effect.gen(function* () {
       const prompts: Array<Prompt.Prompt> = []
       const cli = fakeCli({})
@@ -717,7 +838,7 @@ describe('automatic titles and idle default', () => {
       })
       const promptsFalse: Array<Prompt.Prompt> = []
       yield* titleKernel({
-        config: { model: route(), automatic: false },
+        config: { model: route(), automatic: 'asked' },
         turns: [{ text: ['Must not be called'] }],
         onPrompt: prompt => promptsFalse.push(prompt),
         use: kernel =>
@@ -790,7 +911,7 @@ describe('automatic titles and idle default', () => {
         ]),
       })
       yield* titleKernel({
-        config: { model: route(), automatic: false },
+        config: { model: route(), automatic: 'asked' },
         plugins: [override],
         use: kernel =>
           Effect.gen(function* () {
@@ -813,7 +934,7 @@ describe('automatic titles and idle default', () => {
         cli,
         use: kernel =>
           Effect.gen(function* () {
-            const temp = yield* kernel.invoke(threadsCreate, { title: 'Temporary', temporary: true }).pipe(withInvocation(alice))
+            const temp = yield* kernel.invoke(threadsCreateTemporary, { title: 'Temporary' }).pipe(withInvocation(alice))
             assert.strictEqual(temp.temporary, true)
             yield* send(kernel, temp.id, 'an answer in a temporary thread', agentInvocation)
             for (let i = 0; i < 5; i++) yield* Effect.yieldNow
@@ -876,7 +997,7 @@ describe('the title context', () => {
           ]),
         })
         yield* titleKernel({
-          config: { model: route(), automatic: false },
+          config: { model: route(), automatic: 'asked' },
           turns: [{ text: ['The flux capacitor fix'] }],
           onPrompt: prompt => prompts.push(prompt),
           plugins: [counting],
