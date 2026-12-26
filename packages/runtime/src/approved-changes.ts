@@ -1,4 +1,5 @@
-import { CurrentApproval, type ApprovalIssuerShape } from '@notrecode/kernel/approval'
+import { CurrentApproval, type ApprovalIssuerShape, withApproval } from '@notrecode/kernel/approval'
+import { Codecs } from '@notrecode/kernel/codecs'
 import { ProposedChange } from '@notrecode/kernel/errors'
 import { CallerGrant, callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -135,6 +136,18 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
       return row
     })
   const run = (step: ChangeStep) => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded(step.operationId, step.input))
+  /**
+   * Runs the kept write under the yes the change itself was made with: a guard that asks before any write lets this one
+   * pass, with this input, and still asks for every other. A guard that refuses, or that asks about a change of its own, wins.
+   */
+  const runUnder = (step: ChangeStep, by: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const { input: schema } = yield* kernel.operation(step.operationId)
+      const input = yield* Schema.decodeUnknownEffect(Codecs.json(schema))(step.input)
+
+      return yield* withApproval(issuer.issue({ operationId: step.operationId, input, by, person: true }))(run(step))
+    })
   /** What a query answers now, as text; a query that fails answers its error, which is a state too (a deleted preset). */
   const stateOf = ({ read, only }: ChangeUndo) =>
     run(read).pipe(
@@ -197,7 +210,7 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
       )
       if (taken.length === 0) return yield* refused(id, row.state === 'takenBack' ? 'this change was taken back' : 'this change was already made once')
 
-      return row
+      return { row, by }
     })
 
   /**
@@ -226,7 +239,7 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
 
   const save: ApprovedChangesShape['save'] = id =>
     Effect.gen(function* () {
-      const row = yield* take(id)
+      const { row, by } = yield* take(id)
       const { setting } = row
       if (setting === null) return yield* refused(id, 'this change is not a setting')
       yield* made(
@@ -236,14 +249,14 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
           const now = decodeValue(yield* run(setting.read))
           if (Option.isNone(now) || !Equal.equals(now.value.value, setting.before))
             return yield* refused(id, `${setting.key} changed after the person was asked`)
-          yield* ApprovedSetting.allowing(setting)(run(setting.write)).pipe(
+          yield* ApprovedSetting.allowing(setting)(runUnder(setting.write, by)).pipe(
             Effect.mapError(error => refused(id, `${setting.key} could not be saved: ${said(decodeSaid(error))}`)),
           )
         }),
       )
     })
 
-  const once: ApprovedChangesShape['once'] = (id, change) => Effect.flatMap(take(id), row => made(id, row, change))
+  const once: ApprovedChangesShape['once'] = (id, change) => Effect.flatMap(take(id), ({ row }) => made(id, row, change))
 
   const list = Effect.map(
     stored(

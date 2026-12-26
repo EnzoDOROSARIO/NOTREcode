@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type ApprovalGrant, makeApprovalIssuer, withApproval } from '@notrecode/kernel/approval'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -53,6 +53,12 @@ const diskFull = new ConfigStoreFailure({ location: 'lamp', message: 'the disk i
 
 const agentCalls = withInvocation(agent('agent:default', { onBehalfOf: human('local').participant, scope: { thread: 'thread-1' }, correlationId: 'agent' }))
 const personCalls = withInvocation(human('local'))
+/** The same agent, calling through the gateway, where every write asks first. */
+const gatewayCalls = withInvocation({
+  participant: { id: 'mcp:codex', kind: 'mcp', onBehalfOf: human('local').participant },
+  scope: { thread: 'thread-1' },
+  correlationId: 'gateway',
+})
 
 const blue: ChangeRequest = {
   operationId: 'lamp.set',
@@ -99,6 +105,12 @@ const lamp = (name: string, use: (lamp: Lamp) => Effect.Effect<void, unknown, Sc
             version: '1',
             operations: [lampRead, lampWrite, lampHalf],
             setup: Effect.succeed([
+              // The gateway's guard: a program that calls through it asks before every write.
+              contribute(lampWrite).admit({
+                name: 'caller-writes',
+                match: { participant: 'mcp' },
+                guard: () => Effect.succeed(Verdict.ask('programs ask first')),
+              }),
               contribute(lampRead).impl({ name: 'read', run: () => Effect.map(color, value => ({ value })) }),
               contribute(lampWrite).impl({
                 name: 'write',
@@ -215,6 +227,25 @@ describe('a change a person said yes to', () => {
       yield* saves({ changes, kernel, id, grant: yes() })
       assert.include((yield* withApproval(yes())(write)).message, 'cannot change lamp.color')
       assert.strictEqual(yield* color, 'blue')
+    }),
+  )
+
+  lamp('is made for a program whose every write asks first, and that yes opens no other write', ({ changes, kernel, color, asked }) =>
+    Effect.gen(function* () {
+      const save = (id: string) => gatewayCalls(Effect.provideService(changes.save(id), Kernel, kernel))
+      const direct = (value: string) => Effect.map(Effect.flip(gatewayCalls(kernel.invoke(lampWrite, { color: value }))), error => error._tag)
+      const { id, yes } = yield* asked()
+      assert.strictEqual(yield* direct('blue'), 'ApprovalRequired')
+      assert.strictEqual(yield* withApproval(yes())(direct('blue')), 'ApprovalRequired', 'the yes is for the change, not for the write itself')
+      assert.include((yield* Effect.flip(save(id))).message, 'no yes covers')
+      assert.include((yield* Effect.flip(withApproval(yes(false))(save(id)))).message, "only a person's yes")
+      assert.strictEqual(yield* color, 'red')
+
+      yield* withApproval(yes())(save(id))
+      assert.strictEqual(yield* color, 'blue')
+      assert.include((yield* Effect.flip(withApproval(yes())(save(id)))).message, 'already made once')
+      assert.strictEqual(yield* withApproval(yes())(direct('blue')), 'ApprovalRequired')
+      assert.strictEqual(yield* direct('green'), 'ApprovalRequired')
     }),
   )
 
