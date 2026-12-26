@@ -1,0 +1,40 @@
+{
+  "plugin": "cloud-sessions",
+  "features": [
+    {
+      "id": "cloud-preview",
+      "title": "What a cloud session would do, before it starts",
+      "summary": "cloud.preview reads a folder through git and says, for Codex cloud and Claude Code cloud: the commit a session would work on, what is only on this machine, what would leave it (files and branches by name, key-like names flagged), whether Claude Code would upload the history of all branches, and what each official CLI can do. It starts nothing and asks no provider anything; what it cannot read is unknown. Not tried against the real services.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["cloud.preview"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/cloud-sessions/test/providers.test.ts",
+          "test": "a repository with no remote: yes, and it says the history of all branches goes"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/cloud-sessions/test/preview.system.test.ts",
+          "test": "counts what is only here, names files and never prints their content or the remote’s token"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/cloud-sessions/test/preview-cli.system.test.ts",
+          "test": "says what a start would do and asks each CLI for its version only"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/cloud-sessions/artifacts/cloud-preview.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/cloud-sessions/artifacts/cloud-preview.txt"]
+        }
+      }
+    }
+  ]
+}

@@ -47,7 +47,8 @@
     },
     "extends": [
       "./secret-files",
-      "./spawn-guard"
+      "./spawn-guard",
+      "./workspace"
     ]
   }
 }

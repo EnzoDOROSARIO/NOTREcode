@@ -377,6 +377,7 @@
     "checks.list",
     "checks.runs",
     "chrome.watch",
+    "cloud.preview",
     "code.definition",
     "code.hover",
     "code.outline",

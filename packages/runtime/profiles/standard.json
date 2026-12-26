@@ -308,6 +308,9 @@
         "tweet-context": {
           "source": "notrecode:standard"
         },
+        "cloud-sessions": {
+          "source": "notrecode:standard"
+        },
         "compositions": {
           "source": "notrecode:standard"
         },

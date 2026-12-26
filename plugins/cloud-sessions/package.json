@@ -1,0 +1,34 @@
+{
+  "name": "@notrecode/cloud-sessions",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@notrecode/ai-accounts": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "cloud-sessions",
+    "name": "Cloud sessions",
+    "description": "cloud.preview: what starting a Codex cloud or Claude Code cloud session from a folder would do, and what would leave this machine. It starts and uploads nothing.",
+    "capabilities": {
+      "operations": [
+        "cloud.*"
+      ],
+      "permissions": [
+        "process",
+        "fs"
+      ]
+    }
+  }
+}

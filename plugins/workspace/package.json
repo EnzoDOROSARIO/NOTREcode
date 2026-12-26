@@ -61,7 +61,8 @@
   "notrecode": {
     "id": "workspace",
     "extends": [
-      "./bookmark-removal"
+      "./bookmark-removal",
+      "./git"
     ],
     "cli": [
       {

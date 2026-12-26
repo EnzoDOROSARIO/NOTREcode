@@ -109,6 +109,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"multiplayer","enabled":false,"conditional":false,"people":true,"operations":["multiplayer.*"]},
   {"id":"drop","enabled":false,"conditional":false,"people":false,"operations":["drop.*"]},
   {"id":"tweet-context","enabled":false,"conditional":false,"people":false,"operations":["tweets.*","animations.*"]},
+  {"id":"cloud-sessions","enabled":false,"conditional":false,"people":false,"operations":["cloud.*"]},
   {"id":"compositions","enabled":true,"conditional":false,"people":false,"operations":["operations.configure","operations.options","compositions.*"]},
   {"id":"external-hooks","enabled":false,"conditional":true,"people":false,"operations":["hooks.*"]},
   {"id":"dsh-compat","enabled":false,"conditional":false,"people":false,"operations":["dsh.*"]},

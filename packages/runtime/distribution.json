@@ -36,6 +36,7 @@
     "@notrecode/cli-chat",
     "@notrecode/cli-headless",
     "@notrecode/cli-repl",
+    "@notrecode/cloud-sessions",
     "@notrecode/code-intel",
     "@notrecode/code-viewer",
     "@notrecode/codemode",
