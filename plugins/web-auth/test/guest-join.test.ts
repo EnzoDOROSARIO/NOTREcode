@@ -8,7 +8,9 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
+import { makeMembersPlugin } from '@notrecode/members'
 import { threadsPlugin } from '../../threads/src/plugin.ts'
+import { threadsCreate } from '../../threads/src/contracts.ts'
 import { deviceOf } from '../src/device.ts'
 import {
   webGuestCode,
@@ -49,25 +51,29 @@ const scenario = (title: string, body: (kernel: KernelShape, sql: SqlClient.SqlC
       const filename = yield* databaseFile
       yield* TestClock.setTime(start)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernelWithBus([threadsPlugin, webAuthPlugin()])
+        const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), webAuthPlugin()])
         yield* body(kernel, yield* SqlClient.SqlClient)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+/** A named person's link on a thread of `root`'s; deciding on it reads who may share that thread. */
 const namedLink = (kernel: KernelShape, approval = true) =>
-  kernel
-    .invoke(webGuestLogin, {
+  Effect.gen(function* () {
+    const thread = yield* kernel.invoke(threadsCreate, { title: 'Shared' })
+    const link = yield* kernel.invoke(webGuestLogin, {
       prefix,
       ceiling: '@guest',
       maxUses: 1,
       ttlSeconds: 3_600,
-      thread: 'th_shared',
+      thread: thread.id,
       origin: 'http://localhost:3000',
       approval,
       sharer: 'Sam',
     })
-    .pipe(withInvocation(root))
+
+    return { link: link.link, thread: thread.id }
+  }).pipe(withInvocation(root))
 
 const redeem = (kernel: KernelShape, code: string, address = '203.0.113.9', userAgent = iphone) => kernel.invoke(webRedeem, { code, address, userAgent })
 
@@ -91,7 +97,7 @@ describe('a named link waits for its sharer', () => {
       const waiting = yield* waitingOf(kernel, codeOf(link.link))
       assert.match(waiting.matchCode, /^[a-z]+-[a-z]+$/u, 'two words the sharer compares')
       assert.strictEqual(waiting.sharer, 'Sam')
-      assert.strictEqual(waiting.thread, 'th_shared')
+      assert.strictEqual(waiting.thread, link.thread)
       assert.strictEqual(waiting.expiresAt, start + 10 * 60 * 1000, 'ten minutes to decide')
 
       const second = yield* Effect.flip(redeem(kernel, codeOf(link.link), '198.51.100.7', 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36'))
@@ -122,7 +128,7 @@ describe('a named link waits for its sharer', () => {
       const approved = yield* poll(kernel, waiting.requestId)
       if (approved._tag !== 'Approved') throw new Error(`expected Approved, got ${approved._tag}`)
       assert.deepStrictEqual(approved.participant, { id: `${prefix}:1`, kind: 'human' })
-      assert.strictEqual(approved.thread, 'th_shared')
+      assert.strictEqual(approved.thread, link.thread)
       const ceilings = yield* sql<{ readonly ceiling: string | null }>`SELECT ceiling FROM web_sessions`
       assert.deepStrictEqual(
         ceilings.map(row => row.ceiling),
@@ -176,7 +182,7 @@ describe('a named link waits for its sharer', () => {
       const link = yield* namedLink(kernel, false)
       const signedIn = yield* redeem(kernel, codeOf(link.link))
       assert.strictEqual(signedIn.participant.id, `${prefix}:1`)
-      assert.strictEqual(signedIn.thread, 'th_shared')
+      assert.strictEqual(signedIn.thread, link.thread)
     }),
   )
 })
@@ -186,7 +192,7 @@ describe('the in-person code', () => {
 
   scenario('six characters, typed loosely, sign in once with no separate approval; stored only as a hash', (kernel, sql) =>
     Effect.gen(function* () {
-      yield* namedLink(kernel)
+      const link = yield* namedLink(kernel)
       const minted = yield* kernel.invoke(webGuestCode, { prefix }).pipe(withInvocation(root))
       assert.match(minted.code, alphabet)
       assert.strictEqual(minted.expiresAt, start + 15 * 60 * 1000, 'fifteen minutes')
@@ -196,7 +202,7 @@ describe('the in-person code', () => {
       const typed = `${minted.code.slice(0, 3).toLowerCase()}-${minted.code.slice(3)}`
       const signedIn = yield* redeem(kernel, typed)
       assert.strictEqual(signedIn.participant.id, `${prefix}:1`)
-      assert.strictEqual(signedIn.thread, 'th_shared', '/join opens the thread')
+      assert.strictEqual(signedIn.thread, link.thread, '/join opens the thread')
 
       assert.strictEqual((yield* Effect.flip(redeem(kernel, minted.code, '198.51.100.7')))._tag, 'WebFailure', 'single use')
       assert.isTrue(

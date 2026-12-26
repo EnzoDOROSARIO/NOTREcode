@@ -602,12 +602,12 @@ export const webGuestRequests = defineOperation({
   error: WebFailure,
 })
 
-/** The sharer's decision on one waiting browser. The invites plugin calls it after checking the manage right. */
+/** The sharer's decision on one waiting browser. It checks that the caller may share the thread; the invites plugin calls it. */
 export const webGuestDecide = defineOperation({
   id: 'web.guestDecide',
   kind: 'mutation',
   description:
-    'Approve or deny one browser waiting on a named invitation link, by its id or match code: only a pending, unexpired join changes. The invites plugin calls it after checking the caller manages the thread. Runs only when the user asked.',
+    "Approve or deny one browser waiting on a named invitation link, by its id or match code: only a pending, unexpired join changes. It answers only a caller who may share the invitation's thread; the invites plugin calls it. Runs only when the user asked.",
   input: Schema.Struct({ prefix: GuestPrefix, id: Bounded(100), decision: Schema.Literals(['approve', 'deny']) }),
   output: Schema.Struct({ request: GuestJoin, decision: Schema.Literals(['approve', 'deny']) }),
   error: WebFailure,
@@ -621,7 +621,7 @@ export const webGuestCode = defineOperation({
   id: 'web.guestCode',
   kind: 'mutation',
   description:
-    "Mint a six-character in-person code for one invitation's unused link: single use, fifteen minutes, stored only as a hash, replacing any earlier code. The invites plugin calls it. Runs only when the user asked.",
+    "Mint a six-character in-person code for one invitation's unused link: single use, fifteen minutes, stored only as a hash, replacing any earlier code. It answers only a caller who may share the invitation's thread; the invites plugin calls it. Runs only when the user asked.",
   input: Schema.Struct({ prefix: GuestPrefix }),
   output: Schema.Struct({ code: Schema.String, expiresAt: Millis }),
   error: WebFailure,

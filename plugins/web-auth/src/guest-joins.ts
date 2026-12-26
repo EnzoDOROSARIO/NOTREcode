@@ -153,21 +153,29 @@ export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
           Effect.mapError(storageFailure),
         )
 
+  /** The pending, unexpired join an id or match code names on one prefix (the newest), with the thread its link opens. */
+  const waiting = (input: { readonly prefix: string; readonly idOrCode: string; readonly at: number }) => {
+    const trimmed = input.idOrCode.trim()
+
+    return sql`SELECT ${columns} FROM web_guest_joins
+      WHERE prefix = ${input.prefix} AND status = 'pending' AND expires_at > ${input.at}
+        AND (id = ${trimmed.toUpperCase()} OR match_code = ${trimmed.toLowerCase()})
+      ORDER BY created_at DESC LIMIT 1`.pipe(
+      Effect.flatMap(getJoins),
+      Effect.map(rows => (rows[0] === undefined ? null : { id: rows[0].id, thread: rows[0].thread })),
+      Effect.mapError(storageFailure),
+    )
+  }
+
   /**
-   * One decision, as one conditional UPDATE on a pending, unexpired join of that prefix, matched by id or match code: a
+   * One decision, as one conditional UPDATE on a pending, unexpired join of that prefix, by its id: a
    * decided or expired join changes no row however many sharers click.
    */
-  const decide = (input: { readonly prefix: string; readonly idOrCode: string; readonly decision: 'approve' | 'deny'; readonly at: number }) =>
+  const decide = (input: { readonly prefix: string; readonly id: string; readonly decision: 'approve' | 'deny'; readonly at: number }) =>
     Effect.gen(function* () {
-      const trimmed = input.idOrCode.trim()
       const status = input.decision === 'approve' ? 'approved' : 'denied'
       const rows = yield* sql`UPDATE web_guest_joins SET status = ${status}, decided_at = ${input.at}
-        WHERE rowid = (
-          SELECT rowid FROM web_guest_joins
-          WHERE prefix = ${input.prefix} AND status = 'pending' AND expires_at > ${input.at}
-            AND (id = ${trimmed.toUpperCase()} OR match_code = ${trimmed.toLowerCase()})
-          ORDER BY created_at DESC LIMIT 1
-        )
+        WHERE prefix = ${input.prefix} AND id = ${input.id} AND status = 'pending' AND expires_at > ${input.at}
         RETURNING ${columns}`
       const decoded = yield* getJoins(rows)
       const row = decoded[0]
@@ -199,5 +207,5 @@ export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
       SELECT rowid FROM web_guest_joins WHERE expires_at <= ${at - 24 * 60 * 60 * 1000} LIMIT 500
     )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
-  return { insert, byHash, pending, decide, claim, revoke, prune }
+  return { insert, byHash, pending, waiting, decide, claim, revoke, prune }
 }

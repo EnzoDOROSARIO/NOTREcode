@@ -471,6 +471,14 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
       Effect.mapError(storageFailure),
     )
 
+  /** The threads one invitation's live links open: one in practice, and null for a link that names none. */
+  const threadsOfLive = (input: { readonly prefix: string; readonly at: number }) =>
+    sql<{ readonly thread: string | null }>`SELECT DISTINCT thread FROM web_logins
+      WHERE participant_prefix = ${input.prefix} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}`.pipe(
+      Effect.map(rows => rows.map(row => row.thread)),
+      Effect.mapError(storageFailure),
+    )
+
   /**
    * The in-person code of one invitation's live link: replaces any earlier code, and only on a link that can still sign
    * someone in. Answers whether a link took it.
@@ -1053,6 +1061,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
     insertLogin,
     consumeLogin,
     usedApprovalLogin,
+    threadsOfLive,
     setShortCode,
     consumeShort,
     pruneLogins,

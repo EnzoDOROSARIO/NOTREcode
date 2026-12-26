@@ -64,6 +64,7 @@ import { makePasskeys } from './passkey.ts'
 import { makePhonePins } from './phone-pin.ts'
 import { deviceOf } from './device.ts'
 import { makeGuestJoinStore } from './guest-joins.ts'
+import { callerMayShare } from './thread-sharer.ts'
 import { type Consumed, makeWebStore, migrationLedger, migrations } from './store.ts'
 import {
   accessRequestsPanel,
@@ -501,12 +502,12 @@ const exposures = exposeTools({
     {
       _tag: 'Internal',
       operation: webGuestDecide.id,
-      reason: 'invite plumbing: invites.approve and invites.deny decide after checking the manage right; in-process only',
+      reason: 'invite plumbing: invites.approve and invites.deny call it, and it checks the right to share the thread itself; in-process only',
     },
     {
       _tag: 'Internal',
       operation: webGuestCode.id,
-      reason: 'invite plumbing: invites.code mints the in-person code after checking the manage right; in-process only',
+      reason: 'invite plumbing: invites.code calls it, and it checks the right to share the thread itself; in-process only',
     },
     {
       _tag: 'Internal',
@@ -1117,12 +1118,15 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const decideGuest = (input: { readonly prefix: string; readonly id: string; readonly decision: 'approve' | 'deny' }) =>
         Effect.gen(function* () {
           const at = yield* now
-          const decided = yield* joins.decide({ prefix: input.prefix, idOrCode: input.id, decision: input.decision, at })
-          if (decided === null)
-            return yield* failure(
-              `no browser is waiting with ${input.id}`,
-              'It may have been decided already, or expired after ten minutes: ask the guest to open their link again, or show them a code.',
-            )
+          const notWaiting = failure(
+            `no browser is waiting with ${input.id}`,
+            'It may have been decided already, or expired after ten minutes: ask the guest to open their link again, or show them a code.',
+          )
+          // One answer for an unknown code and for a thread the caller may not share, so a code is never probed.
+          const waiting = yield* joins.waiting({ prefix: input.prefix, idOrCode: input.id, at })
+          if (waiting === null || waiting.thread === null || !(yield* callerMayShare(waiting.thread))) return yield* notWaiting
+          const decided = yield* joins.decide({ prefix: input.prefix, id: waiting.id, decision: input.decision, at })
+          if (decided === null) return yield* notWaiting
 
           return { request: decided, decision: input.decision }
         }).pipe(Effect.withSpan('web guest decide'))
@@ -1130,6 +1134,13 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const mintGuestCode = (input: { readonly prefix: string }) =>
         Effect.gen(function* () {
           const at = yield* now
+          const threads = yield* store.threadsOfLive({ prefix: input.prefix, at })
+          const mayShare = yield* Effect.forEach(threads, thread => (thread === null ? Effect.succeed(false) : callerMayShare(thread)))
+          if (mayShare.includes(false))
+            return yield* failure(
+              'only someone who may share this thread gets a code for its invitation',
+              'Ask whoever shared the thread to show the code (`notre invites code`).',
+            )
           const code = [...(yield* random.randomBytes(codeLength))].map(byte => accessAlphabet[byte % accessAlphabet.length] ?? '0').join('')
           const expiresAt = at + codeTtlMillis
           const taken = yield* store.setShortCode({ prefix: input.prefix, shortHash: yield* hash(code), shortExpiresAt: expiresAt, at })

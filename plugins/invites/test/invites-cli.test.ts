@@ -1,9 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, type Scope } from 'effect'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
+import { webAuthPlugin } from '@notrecode/web-auth'
+import { Effect, Path, type Scope } from 'effect'
 import { runCliIn } from '@notrecode/cli-testing'
 import { recordOutput } from '@notrecode/cli-testing/recording'
 import { scratch } from '@notrecode/cli-testing/scratch'
+import { open } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -95,6 +99,36 @@ describe('invites in the CLI', () => {
         })
       }),
     // Six in-process CLI boots of the full profile, each opening the scratch home's SQLite file: measured ~1.2 s per run.
+    60_000,
+  )
+
+  live(
+    'the owner lets a waiting browser in, and shows an in-person code, from the terminal',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const ok = (args: ReadonlyArray<string>) => Effect.tap(run(args), result => Effect.sync(() => assert.isTrue(result.success, result.output)))
+        yield* ok(['config', 'set', 'web-auth.publicUrl', 'https://mates.tail1234.ts.net:7340'])
+        yield* ok(['plugins', 'enable', 'members'])
+        yield* ok(['plugins', 'enable', 'invites'])
+        const thread = (yield* ok(['threads', 'new', 'Pairing'])).stdout.split('\n')[0] ?? ''
+        const invite = (name: string) => ok(['invites', 'create', thread, '--role', 'member', '--target', 'person', '--name', name])
+
+        // Bea's browser opens the link on the same installation: the sign-in route's own operation, on the same database.
+        const link = /https:\/\/\S+#login=[A-Za-z0-9_-]{43}/u.exec((yield* invite('Bea')).stdout)?.[0] ?? ''
+        const waiting = yield* Effect.gen(function* () {
+          return yield* Effect.flip(open(yield* makeKernelWithBus([webAuthPlugin()]), link))
+        }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: path.join(dirs.home, 'data', 'notrecode.sqlite') })))
+        if (waiting._tag !== 'GuestWaiting') throw new Error(`expected GuestWaiting, got ${waiting._tag}`)
+        assert.include((yield* ok(['invites', 'approve', waiting.matchCode])).output, waiting.matchCode)
+        assert.isFalse((yield* run(['invites', 'approve', waiting.matchCode])).success, 'one decision per browser')
+
+        const inviteId = /inv_[a-z2-7]{16}/u.exec((yield* invite('Cy')).stdout)?.[0] ?? ''
+        assert.match((yield* ok(['invites', 'code', inviteId])).output, /[0-9ABCDEFGHJKMNPQRSTVWXYZ]{3}[ -]?[0-9ABCDEFGHJKMNPQRSTVWXYZ]{3}/u)
+      }),
+    // Nine in-process CLI boots of the full profile, as above.
     60_000,
   )
 })
