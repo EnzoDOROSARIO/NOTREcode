@@ -1,6 +1,8 @@
-import { agentInterrupt, agentRun, deliveryUncertain } from '@notrecode/agent-loop/contracts'
+import { AgentLoopFailure, agentInterrupt, agentRun, agentsGet, deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { agentTurnEnding, agentTurnRoom, QueueFailure } from '@notrecode/agent-loop/queue'
+import { ThreadSettings } from '@notrecode/agent-loop/thread-settings'
 import { agentExternalRoom } from '@notrecode/agent-runtime-contracts/accounts'
+import { accountsOfProfile } from '@notrecode/agent-runtime-contracts/profile-accounts'
 import { Host } from '@notrecode/host'
 import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -192,28 +194,61 @@ const workerOf = Effect.fnUntraced(function* (sources: RuntimeSources, runId: st
   return (yield* (yield* Host).isGroupAlive(kept.value.childPid)) ? ('running' as const) : ('gone' as const)
 })
 
+/** A saved agent as a turn carries it: its profile, and the model that turn names for it. */
+type TurnAgent = { readonly profile: string; readonly model?: string }
+
+/** The saved agent's profile, for its accounts; one deleted since it was read counts as no saved agent. */
+const profileFor = Effect.fnUntraced(function* (id: string) {
+  return yield* (yield* Kernel).invoke(agentsGet, { id }).pipe(
+    Effect.asSome,
+    Effect.catchTag('AgentNotFound', () => Effect.succeedNone),
+    Effect.catch(() =>
+      Effect.fail(
+        new AgentLoopFailure({
+          message: `the agent profile ${id} could not be read, so the accounts it runs on are not known`,
+          hint: "Pick the agent again in the composer's agent select (`notre agents list` names them).",
+        }),
+      ),
+    ),
+  )
+})
+
 /**
- * Until when a turn sent by hand now would wait: it runs on the model and the account the thread asks for at that moment,
- * not on those of the turn that waits. Null while no account plugin answers for this agent.
+ * Until when a turn started now would wait: it runs on the model and the account the thread asks for at that moment, not
+ * on those of the turn that waits. A turn that carries a saved agent runs on that agent's model and accounts wherever the
+ * thread's route names none, the precedence `plugin.ts` gives a turn. Null while no account plugin answers for this agent.
  */
-export const roomFor = Effect.fnUntraced(function* (definition: RuntimeSources['definition'], threadId: string) {
+export const roomFor = Effect.fnUntraced(function* (
+  definition: RuntimeSources['definition'],
+  threadId: string,
+  saved: Option.Option<TurnAgent> = Option.none(),
+) {
   const kernel = yield* Kernel
   if (Option.isNone(yield* Effect.option(kernel.operation(agentExternalRoom.id)))) return { waitsUntil: null }
   const agent = definition.id
-  const { ambientModel, kept } = yield* threadRoute({ threadId, agent })
-  const asked = kept?.model ?? ambientModel
+  const profile = Option.isNone(saved) ? undefined : Option.getOrUndefined(yield* profileFor(saved.value.profile))
+  const savedModel = profile === undefined || Option.isNone(saved) ? undefined : saved.value.model
+  const { ambientModel, storedRoute, kept } = yield* threadRoute({ threadId, agent })
+  const route = savedModel === undefined || savedModel === storedRoute?.model ? kept : undefined
+  const asked = route?.model ?? savedModel ?? ambientModel
   const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(agent, asked))
   const session = requested === undefined && definition.resume !== false ? yield* ExternalThreadHistory.latestSession({ threadId, read: [], agent }) : null
-  const account = kept?.account ?? null
+  const turn = { agent, threadId, model: requested ?? session?.model ?? definition.model ?? null }
+  const waitOf = (account?: string) =>
+    Effect.map(kernel.invoke(agentExternalRoom, account === undefined ? turn : { ...turn, requiredAccount: account }), room => room.waitsUntil)
 
-  const room = yield* kernel.invoke(agentExternalRoom, {
-    agent,
-    threadId,
-    model: requested ?? session?.model ?? definition.model ?? null,
-    ...(account === null ? {} : { requiredAccount: account }),
-  })
+  const ofProfile = accountsOfProfile(profile, agent, savedModel)
+  const only = route?.account ?? ofProfile.account
+  if (only !== undefined) return { waitsUntil: yield* waitOf(only) }
+  if (ofProfile.accounts === undefined || ofProfile.accounts.rest === 'any') return { waitsUntil: yield* waitOf() }
 
-  return { waitsUntil: room.waitsUntil }
+  const answers = yield* Effect.forEach(ofProfile.accounts.ids, waitOf, { concurrency: 'unbounded' })
+  const waits = answers.filter(wait => wait !== null)
+  if (waits.length === 0) return { waitsUntil: null }
+  // Null is "has room" as well as "cannot be used": every account asked at once tells an unusable one from real room.
+  if (waits.length < answers.length && (yield* waitOf()) === null) return { waitsUntil: null }
+
+  return { waitsUntil: Math.min(...waits) }
 })
 
 /** The runs of this runtime, as the plugin that owns them sees them: retried, cancelled, recovered, interrupted. */
@@ -254,8 +289,11 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution | Each
         Effect.gen(function* () {
           const detail = yield* (yield* Kernel).invoke(runsGet, { runId: input.runId })
           const turn = detail.kind === sources.kind ? sources.decodeTurnInput(detail.input) : Option.none()
+          if (Option.isNone(turn)) return yield* next(input)
+          const { threadId } = turn.value
 
-          return Option.isNone(turn) ? yield* next(input) : yield* roomFor(sources.definition, turn.value.threadId)
+          // Send now starts its turn as the saved agent the thread has then.
+          return yield* roomFor(sources.definition, threadId, yield* ThreadSettings.savedAgentFor(threadId, sources.definition.id))
         }).pipe(
           Effect.mapError(error =>
             error._tag === 'QueueFailure'

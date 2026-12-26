@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents, agentRun, isAgentProgress } from '@notrecode/agent-loop'
-import { agentQueueAdd, agentQueueList, agentQueueSend } from '@notrecode/agent-loop/queue'
+import { agentQueueAdd, agentQueueList, agentQueueSend, agentTurnRoom } from '@notrecode/agent-loop/queue'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
@@ -9,6 +9,7 @@ import {
   type ExternalAccountLease,
   ExternalAccountUnavailable,
 } from '@notrecode/agent-runtime-contracts/accounts'
+import { configSet } from '@notrecode/config/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -16,7 +17,7 @@ import { runsCancel, runsGet, runsList, runsWatch } from '@notrecode/runs'
 import { RunStates } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Fiber, Option, Ref, Schedule, type Scope, Stream } from 'effect'
-import { messagesOf, scratch, session, textOf } from './harness.ts'
+import { messagesOf, scratch, session, textOf, type SessionOptions } from './harness.ts'
 
 const timeout = 25_000
 
@@ -76,6 +77,71 @@ const spentAccounts = (input: {
       }),
       contribute(agentExternalAccountFailed).impl({ name: 'refused', run: () => Effect.succeed({ retry: true }) }),
     ]),
+  })
+
+/** A saved agent's room: each account is spent until its time in `spent`, or has room when absent. */
+const roomAccounts = (input: {
+  readonly asked: Ref.Ref<ReadonlyArray<typeof agentExternalRoom.input.Type>>
+  readonly spent: Ref.Ref<Readonly<Record<string, number | null>>>
+  readonly unrestricted: number | null
+}) =>
+  definePlugin({
+    id: 'fixture-room-accounts',
+    version: '1.0.0',
+    operations: [agentExternalAccount, agentExternalAccountFailed, agentExternalRoom],
+    setup: Effect.succeed([
+      contribute(agentExternalAccount).impl({
+        name: 'room-lease',
+        run: request =>
+          Effect.succeed({ account: request.requiredAccount ?? request.accounts?.ids[0] ?? 'ambient', environment: {} } satisfies ExternalAccountLease),
+      }),
+      contribute(agentExternalAccountFailed).impl({ name: 'room-refused', run: () => Effect.succeed({ retry: true }) }),
+      contribute(agentExternalRoom).impl({
+        name: 'room',
+        run: request =>
+          Effect.gen(function* () {
+            yield* Ref.update(input.asked, all => [...all, request])
+            const spent = yield* Ref.get(input.spent)
+
+            const waitsUntil = request.requiredAccount === undefined ? input.unrestricted : (spent[request.requiredAccount] ?? null)
+
+            return { waitsUntil, proven: false }
+          }),
+      }),
+    ]),
+  })
+
+const roomBoot = (
+  options: {
+    readonly agents?: NonNullable<SessionOptions['agentLoop']>['agents']
+    readonly spent: Readonly<Record<string, number | null>>
+    readonly unrestricted?: number | null
+  },
+  use: (fixture: {
+    readonly threadId: string
+    readonly asked: Ref.Ref<ReadonlyArray<typeof agentExternalRoom.input.Type>>
+    readonly spent: Ref.Ref<Readonly<Record<string, number | null>>>
+  }) => Effect.Effect<void, unknown, Kernel>,
+) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const asked = yield* Ref.make<ReadonlyArray<typeof agentExternalRoom.input.Type>>([])
+    const spent = yield* Ref.make(options.spent)
+    yield* session(
+      {
+        ...dirs,
+        mode: 'vibe',
+        config: true,
+        ...(options.agents === undefined ? {} : { agentLoop: { agents: options.agents } }),
+        plugins: [roomAccounts({ asked, spent, unrestricted: options.unrestricted ?? null })],
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'room for Send now' })
+        yield* post(thread.id, 'first')
+        yield* use({ threadId: thread.id, asked, spent })
+      }),
+    )
   })
 
 const post = (threadId: string, text: string) =>
@@ -353,6 +419,101 @@ describe.concurrent('a turn every account refused for quota resumes after the re
           turns.map(run => run.runId),
           [first.runId, next.runId],
         )
+      }),
+    ),
+  )
+})
+
+describe.concurrent('what Send now waits for, with a saved agent', () => {
+  const resetAt = 1_900_000_000_000
+
+  live('asks about the saved agent one account', () =>
+    roomBoot(
+      {
+        agents: [{ id: 'vibe-one', harness: 'vibe', model: 'vibe/thinker', account: 'only' }],
+        spent: { only: resetAt },
+      },
+      fixture =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'vibe-one', scope: 'thread', thread: fixture.threadId })
+          const turn = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'vibe-one', wait: true })
+          assert.strictEqual(turn.state, 'completed')
+          const room = yield* kernel.invoke(agentTurnRoom, { runId: turn.runId })
+          assert.strictEqual(room.waitsUntil, resetAt)
+          assert.deepStrictEqual(yield* Ref.get(fixture.asked), [{ agent: 'vibe', threadId: fixture.threadId, model: 'thinker', requiredAccount: 'only' }])
+        }),
+    ),
+  )
+
+  live('asks each account of the saved agent set: one with room answers null, both spent answer the earliest', () =>
+    roomBoot(
+      {
+        agents: [{ id: 'vibe-set', harness: 'vibe', model: 'vibe/thinker', account: { ids: ['set-one', 'set-two'], rest: 'stop' } }],
+        spent: { 'set-one': resetAt },
+      },
+      fixture =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'vibe-set', scope: 'thread', thread: fixture.threadId })
+          const turn = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'vibe-set', wait: true })
+          assert.strictEqual(turn.state, 'completed')
+          const roomy = yield* kernel.invoke(agentTurnRoom, { runId: turn.runId })
+          assert.isNull(roomy.waitsUntil, 'one account of the set has room')
+          assert.deepStrictEqual(
+            (yield* Ref.get(fixture.asked)).map(call => call.requiredAccount),
+            ['set-one', 'set-two', undefined],
+          )
+          yield* Ref.set(fixture.asked, [])
+          yield* Ref.set(fixture.spent, { 'set-one': resetAt, 'set-two': resetAt + 5_000 })
+          const waiting = yield* kernel.invoke(agentTurnRoom, { runId: turn.runId })
+          assert.strictEqual(waiting.waitsUntil, resetAt, 'both spent: the earliest reset')
+          assert.deepStrictEqual(
+            (yield* Ref.get(fixture.asked)).map(call => call.requiredAccount),
+            ['set-one', 'set-two'],
+          )
+        }),
+    ),
+  )
+
+  live('answers the spent account time when the other set account is unusable and the unrestricted question names a time', () =>
+    roomBoot(
+      {
+        agents: [{ id: 'vibe-unusable', harness: 'vibe', model: 'vibe/thinker', account: { ids: ['unusable', 'spent'], rest: 'stop' } }],
+        spent: { spent: resetAt },
+        unrestricted: resetAt,
+      },
+      fixture =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'vibe-unusable', scope: 'thread', thread: fixture.threadId })
+          const turn = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'vibe-unusable', wait: true })
+          assert.strictEqual(turn.state, 'completed')
+          const room = yield* kernel.invoke(agentTurnRoom, { runId: turn.runId })
+          assert.strictEqual(room.waitsUntil, resetAt, 'the spent account time, since nothing anywhere has room')
+          assert.deepStrictEqual(
+            (yield* Ref.get(fixture.asked)).map(call => call.requiredAccount),
+            ['unusable', 'spent', undefined],
+          )
+        }),
+    ),
+  )
+
+  live('without a saved agent asks the thread route model and account, as before', () =>
+    roomBoot({ spent: { 'thread-one': resetAt } }, fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* kernel.invoke(configSet, {
+          key: 'agent-loop.modelRoute',
+          value: { model: 'vibe/thinker', account: 'thread-one', effort: null, pickedBy: 'person' },
+          scope: 'thread',
+          thread: fixture.threadId,
+        })
+        const turn = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'vibe', wait: true })
+        assert.strictEqual(turn.state, 'completed')
+        const room = yield* kernel.invoke(agentTurnRoom, { runId: turn.runId })
+        assert.strictEqual(room.waitsUntil, resetAt)
+        assert.deepStrictEqual(yield* Ref.get(fixture.asked), [{ agent: 'vibe', threadId: fixture.threadId, model: 'thinker', requiredAccount: 'thread-one' }])
       }),
     ),
   )
