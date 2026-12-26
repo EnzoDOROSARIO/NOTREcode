@@ -1,12 +1,14 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
-import { Html, HtmlFiles, HtmlSubscription } from '@effect/ui/html'
+import { Html, HtmlSubscription } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Menu } from '@notrecode/web-plugin/menu'
+import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { projectDragData, projectDragSource, projectDropTarget, projectTargetAttribute, readProjectDrop } from '@notrecode/web-plugin/project-drag'
+import { ProjectImageSheet } from '@notrecode/threads/project-image'
 import { ProjectPicker } from '@notrecode/threads/project-picker'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneIndexOf, viewToneOf } from '@notrecode/web-plugin/view-tint'
@@ -49,9 +51,9 @@ import { KnownProject, ScopeParts } from './parts.ts'
  *
  * A project with a picture (VP17, Discord's server icons) draws it in place of the initials, the same size and shape, the
  * pill and the ring unchanged; a picture that fails to load falls back to the initials. Every project bubble's menu offers
- * Change image… (the page's own file picker, the file read here into a `data:` URL) and, while a person set one, Remove
- * image: both are `page.bubblify.image` (`projects.setImage`), drawn at once. A picture the server found in the
- * folder is not removed from the menu: detection is the threads plugin's `detectProjectImages` setting.
+ * Change image… (the threads plugin's shared picture sheet, T11) and, while a person set one, Remove image, both through
+ * `page.threads.projectImage`; with `projects.setImage` not served, neither row shows. A picture the server found in the
+ * folder is not removed here: detection is the threads plugin's `detectProjectImages` setting.
  */
 
 const decodeThread = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, project: Schema.NullOr(Schema.String) }))
@@ -94,14 +96,12 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   ClosedMenu: {},
   /** Remove from bubbles, on the bubble whose menu is open: the layout drops the project; the project and its threads stay. */
   RemovedFromBubbles: { path: Schema.String },
-  /** Change image…, on the bubble whose menu is open: the file picker opens for that project. */
+  /** Change image…, on the bubble whose menu is open: the shared picture sheet opens for that project. */
   ChoseImage: { path: Schema.String },
-  /** The file picker answered (`files` empty: cancelled). */
-  PickedImageFiles: { files: Schema.Array(Schema.instanceOf(File)) },
-  /** The picked file, read as the `data:` URL `projects.setImage` takes. */
-  ImageRead: { path: Schema.String, image: Schema.String },
-  /** The picked file is not a picture a project keeps: why, in words the bubble's tip shows. */
-  ImageRefused: { path: Schema.String, message: Schema.String },
+  /** The picture sheet picked `image` for `path` (`null` clears a set picture): kept through `page.threads.projectImage`. */
+  ImageChosen: { path: Schema.String, image: Schema.NullOr(Schema.String) },
+  /** The picture sheet closed without a pick. */
+  ImageSheetClosed: {},
   /** Remove image, on the bubble whose menu is open: back to the initials (or the picture found in the folder). */
   RemovedImage: { path: Schema.String },
   /** A project's picture failed to load: its bubble draws the initials. */
@@ -114,14 +114,6 @@ const changeImageValue = 'bubblify:change-image'
 const removeImageValue = 'bubblify:remove-image'
 const moveEarlierValue = 'bubblify:move-earlier'
 const moveLaterValue = 'bubblify:move-later'
-
-/** The pictures a person picks: what `projects.setImage` keeps (it checks the bytes again, and an SVG's content). */
-const imageAccept = 'image/png,image/jpeg,image/webp,image/svg+xml'
-const maxImageBytes = 256 * 1024
-const imageWords = 'Pick a PNG, JPEG, WebP or SVG image of at most 256 KB.'
-
-/** The page's own file picker for a bubble's picture, one per placement. */
-const imageInputId = (placement: string) => `project-image-input-${placement}`
 
 /**
  * The view a bubble press on the rail brings forward (owner, 2026-12-22): the threads plugin's list, which serves
@@ -166,11 +158,6 @@ export class ResolveThread extends Command.Service<ResolveThread>()('bubblify/Re
   )
 }
 
-/** Opens the page's file picker: a menu entry cannot be the file input itself, since the menu closes as it is picked. */
-export const OpenImagePicker = Command.make('bubblify/OpenImagePicker', { args: { id: Schema.String } }, ({ id }) =>
-  Effect.sync(() => document.getElementById(id)?.click()).pipe(Effect.as(Component.noop)),
-)
-
 /**
  * Puts the focus back on the bubble Alt with an arrow moved: a browser drops the focus of a node the renderer moves, and
  * the next Alt+arrow then reached the page (the shell's next-thread key) instead of moving the bubble again. It waits a
@@ -191,24 +178,6 @@ export const FocusBubble = Command.make('bubblify/FocusBubble', { args: { placem
     Effect.as(Component.noop),
   ),
 )
-
-/** The picked file as a `data:` URL, when its type and size are ones `projects.setImage` keeps. */
-export class ReadImage extends Command.Service<ReadImage>()('bubblify/ReadImage', {
-  args: { path: Schema.String, file: Schema.instanceOf(File) },
-  success: ProjectBubblesMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.succeed(({ path, file }: { readonly path: string; readonly file: File }) =>
-      !imageAccept.split(',').includes(file.type) || file.size > maxImageBytes
-        ? Effect.succeed(ProjectBubblesMessage.ImageRefused({ path, message: imageWords }))
-        : HtmlFiles.readAsDataUrl(file).pipe(
-            Effect.map(image => ProjectBubblesMessage.ImageRead({ path, image })),
-            Effect.orElseSucceed(() => ProjectBubblesMessage.ImageRefused({ path, message: 'The image could not be read: pick it again.' })),
-          ),
-    ),
-  )
-}
 
 /**
  * Writes the page's scoped project (`null` removes it: scope off; `''` is All) and, beside it, the active tab's project
@@ -247,10 +216,8 @@ const ProjectBubblesModel = Schema.Struct({
   menuFor: Schema.String,
   /** Where the pointer opened the menu (client px); `null` from the keyboard, which anchors it on the bubble. */
   menuPoint: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
-  /** The project the file picker is open for; `''` none. */
+  /** The project the picture sheet is open for; `''` none. */
   imageFor: Schema.String,
-  /** Why the last picked picture was not used, on that project's bubble; `''` none. */
-  imageProblem: Schema.Struct({ path: Schema.String, message: Schema.String }),
   /** The projects whose picture failed to load: they draw their initials. */
   broken: Schema.Array(Schema.String),
 })
@@ -339,16 +306,6 @@ const styles = {
   }),
   // A project's picture fills its plate, cropped to it, with the plate's own corners (VP17).
   image: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'md', pointerEvents: 'none' }),
-  // The page's file picker: kept in the tree for the menu to open, never shown or reached by Tab.
-  fileInput: css.class({ display: 'none' }),
-  visuallyHidden: css.class({
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  }),
   // The rail's bubble is 30 px; a thumb's in the drawer 44 px, the touch target itself. Each its own size, never both.
   railBubble: css.class({ width: '30px', height: '30px' }),
   rowBubble: css.class({ width: '44px', height: '44px' }),
@@ -416,17 +373,21 @@ const reorder = (step: Step, moved: string, onto: string, after: boolean): Step 
     .emit(IslandEvents.RunCommand({ command: 'bubblify.move', input: before === undefined ? { path: moved } : { path: moved, before } }))
 }
 
-/** The project `path` draws `image` now (`null`: its initials), kept through `page.bubblify.image`. */
-const withImage = (step: Step, path: string, image: string | null): Step =>
-  step
+/**
+ * The project `path` draws `image` now (`null`: its initials, until the projects are read again for a logo in the
+ * folder), kept through `page.threads.projectImage`.
+ */
+const withImage = (step: Step, path: string, image: string | null): Step => {
+  const next = step
     .evolve({
       projects: step.model.projects.map(project =>
         project.path === path ? { ...project, image, imageSource: image === null ? null : ('set' as const) } : project,
       ),
       broken: step.model.broken.filter(each => each !== path),
-      imageProblem: { path: '', message: '' },
     })
-    .emit(IslandEvents.RunCommand({ command: 'bubblify.image', input: { path, image } }))
+    .emit(IslandEvents.RunCommand({ command: 'threads.projectImage', input: { path, image } }))
+  return image === null ? next.run(LoadProjects.make()) : next
+}
 
 /** A project drop or `page.bubblify.add`: the paths it names, less the projects `projects.list` does not know. */
 const knownPaths = (known: ReadonlyArray<KnownProject>, paths: ReadonlyArray<string>) => {
@@ -517,7 +478,6 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       menuFor: '',
       menuPoint: null,
       imageFor: '',
-      imageProblem: { path: '', message: '' },
       broken: [],
     }
     const started = $.set(model).run(LoadProjects.make(), written(model))
@@ -602,16 +562,9 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       const all = next.evolve({ scoped: '' })
       return all.run(written(all.model))
     },
-    ChoseImage: ($, { path }) =>
-      $.evolve({ menuFor: '', menuPoint: null, imageFor: path }).run(OpenImagePicker.make({ id: imageInputId($.model.compact === false ? 'row' : 'rail') })),
-    PickedImageFiles: ($, { files }) => {
-      const file = files[0]
-      const path = $.model.imageFor
-      const next = $.evolve({ imageFor: '' })
-      return file === undefined || path === '' ? next : next.run(ReadImage.make({ path, file }))
-    },
-    ImageRead: ($, { path, image }) => withImage($, path, image),
-    ImageRefused: ($, { path, message }) => $.evolve({ imageProblem: { path, message } }),
+    ChoseImage: ($, { path }) => $.evolve({ menuFor: '', menuPoint: null, imageFor: path }),
+    ImageChosen: ($, { path, image }) => withImage($.evolve({ imageFor: '' }), path, image),
+    ImageSheetClosed: $ => $.evolve({ imageFor: '' }),
     RemovedImage: ($, { path }) => withImage($.evolve({ menuFor: '', menuPoint: null }), path, null),
     BrokeImage: ($, { path }) => ($.model.broken.includes(path) ? $.evolve({}) : $.evolve({ broken: [...$.model.broken, path] })),
   },
@@ -665,10 +618,12 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
     const shown = shownProjects(model)
     const menuAt = shown.findIndex(project => project.path === model.menuFor)
     const menuProject = shown[menuAt]
+    // The picture sheet needs the threads plugin's `projects.setImage`: with threads off, no picture row is offered.
+    const canPicture = pageOperations.serves(['projects.setImage'])
     // The open menu's entries: the picture's, then the bubbles'.
     const entries = [
-      ...(menuProject === undefined ? [] : [{ value: changeImageValue, label: 'Change image…' }]),
-      ...(menuProject?.imageSource === 'set' ? [{ value: removeImageValue, label: 'Remove image' }] : []),
+      ...(canPicture && menuProject !== undefined ? [{ value: changeImageValue, label: 'Change image…' }] : []),
+      ...(canPicture && menuProject?.imageSource === 'set' ? [{ value: removeImageValue, label: 'Remove image' }] : []),
       ...(menuAt <= 0 ? [] : [{ value: moveEarlierValue, label: compact ? 'Move up' : 'Move left' }]),
       ...(menuAt === -1 || menuAt >= shown.length - 1 ? [] : [{ value: moveLaterValue, label: compact ? 'Move down' : 'Move right' }]),
       ...(menuProject === undefined ? [] : [{ value: removeValue, label: 'Remove from bubbles' }]),
@@ -678,7 +633,6 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       const tone = viewToneOf(project.path)
       const path = project.path
       const image = project.image ?? null
-      const problem = model.imageProblem.path === path ? model.imageProblem.message : ''
       // Its picture in place of the initials (VP17), until it fails to load.
       const face =
         image !== null && !model.broken.includes(path)
@@ -715,7 +669,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
         .attr('data-ring', String(ring === project.path))
         .attr('aria-pressed', String(lit))
         .attr('aria-label', ring === project.path ? `${project.name}, the active tab's project` : project.name)
-        .attr('data-tip', problem === '' ? `${project.name} · ${project.path}` : `${project.name} · ${problem}`)
+        .attr('data-tip', `${project.name} · ${project.path}`)
         .attr('data-tip-side', compact ? 'right' : 'bottom')
         .class(
           classes(
@@ -737,25 +691,6 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
           .on('contextmenu', ({ x, y }) => ProjectBubblesMessage.OpenedMenu({ path, x, y }), { preventDefault: true })
       )
     })
-    // The page's file picker for Change image…: hidden, opened by the entry, read here into a `data:` URL.
-    const imageInput = h.input
-      .key('project-image-input')
-      .attr('id', imageInputId(placement))
-      .attr('type', 'file')
-      .attr('accept', imageAccept)
-      .attr('tabindex', '-1')
-      .attr('aria-hidden', 'true')
-      .class(styles.fileInput)
-      .value('')
-      .on('change', ({ files }) => ProjectBubblesMessage.PickedImageFiles({ files: [...files] }))
-    const imageProblem = model.imageProblem.message
-    // What went wrong with the picked picture, read aloud and readable as state; the bubble's tip shows it too.
-    const problemStatus = h.span
-      .key('project-image-problem')
-      .attr('role', 'status')
-      .attr('data-project-image-problem', imageProblem === '' ? undefined : model.imageProblem.path)
-      .class(styles.visuallyHidden)
-      .children(imageProblem)
     // The threads plugin's Add project picker, told to leave out the bubbles shown and to add to them instead.
     const add = h.span
       .key('project-add')
@@ -779,6 +714,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
           onEmit: event => (event._tag === 'Added' ? ProjectBubblesMessage.AddedProject({ path: event.path }) : undefined),
         }),
       )
+    const sheetProject = shown.find(project => project.path === model.imageFor)
     const menuOpen = menuAt !== -1
     return Menu(h, {
       key: `project-menu-${placement}`,
@@ -822,8 +758,25 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
             all,
             ...bubbles,
             add,
-            imageInput,
-            problemStatus,
+            ...(canPicture && sheetProject !== undefined
+              ? [
+                  ProjectImageSheet(h, {
+                    key: 'project-image-sheet',
+                    props: {
+                      id: `project-image-${placement}`,
+                      path: sheetProject.path,
+                      name: sheetProject.name,
+                      image: sheetProject.image ?? null,
+                      imageSource: sheetProject.imageSource ?? null,
+                      open: true,
+                    },
+                    onEmit: event =>
+                      event._tag === 'Chosen'
+                        ? ProjectBubblesMessage.ImageChosen({ path: event.path, image: event.image })
+                        : ProjectBubblesMessage.ImageSheetClosed(),
+                  }),
+                ]
+              : []),
             menu.positioner(h.div.key('project-menu').class(headerChip.positioner)).children(
               menu
                 .popup(h.div.class(headerChip.popup))
@@ -845,6 +798,6 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
 })
 
 /** The bubbles on Effect UI: their reads go through the page's connection. */
-export const ProjectBubbles = ProjectBubblesNoDeps.pipe(Component.provide([LoadProjects.layer, ResolveThread.layer, ReadImage.layer]))
+export const ProjectBubbles = ProjectBubblesNoDeps.pipe(Component.provide([LoadProjects.layer, ResolveThread.layer]))
 
 export default { component: ProjectBubbles, events: IslandEvents } satisfies IslandModule
