@@ -2,6 +2,7 @@ import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { pullRequestAlias, PullRequestRefused, type PullRequestSummary } from './pull-request-contracts.ts'
+import type { PullRequestRow, PullRequestSearchHit } from './repository-pull-request-contracts.ts'
 
 /**
  * One merge request as GitLab REST v4 records it. `iid` is the per-project number a URL shows, and `opened` is v4's name
@@ -35,6 +36,90 @@ const refused = (message: string, hint: string) => new PullRequestRefused({ mess
 /** A bounded, single-line slice of a response body: enough to say why, never a wholesale payload. */
 const detail = (body: string) => body.replace(/\s+/gu, ' ').trim().slice(0, 200)
 
+const GitLabMergeRequestRow = Schema.Struct({
+  iid: Schema.Int.check(Schema.isGreaterThan(0)),
+  title: Schema.String,
+  web_url: Schema.String,
+  state: Schema.Literals(['opened', 'closed', 'merged', 'locked']),
+  source_branch: Schema.String,
+  target_branch: Schema.String,
+  sha: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  draft: Schema.optionalKey(Schema.Boolean),
+  author: Schema.optionalKey(Schema.NullOr(Schema.Struct({ username: Schema.String }))),
+  updated_at: Schema.String,
+  merged_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+type GitLabMergeRequestRow = typeof GitLabMergeRequestRow.Type
+const decodeMergeRequestRows = Schema.decodeUnknownEffect(Schema.Array(GitLabMergeRequestRow))
+
+const GitLabChange = Schema.Struct({
+  old_path: Schema.String,
+  new_path: Schema.String,
+  new_file: Schema.Boolean,
+  deleted_file: Schema.Boolean,
+  renamed_file: Schema.Boolean,
+})
+const GitLabMergeRequestChanges = Schema.Struct({
+  ...GitLabMergeRequestRow.fields,
+  description: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  changes: Schema.Array(GitLabChange),
+})
+type GitLabMergeRequestChanges = typeof GitLabMergeRequestChanges.Type
+const decodeMergeRequestChanges = Schema.decodeUnknownEffect(GitLabMergeRequestChanges)
+
+const rowState = (state: GitLabMergeRequestRow['state']): PullRequestRow['state'] => (state === 'opened' ? 'open' : state === 'merged' ? 'merged' : 'closed')
+
+const timeOf = Effect.fn('gitlab merge request time')(function* (value: string) {
+  const ms = Date.parse(value)
+  if (Number.isNaN(ms))
+    return yield* Effect.fail(refused('GitLab answered a merge request with an unreadable time.', 'Retry once; if it keeps happening the GitLab API changed.'))
+
+  return ms
+})
+
+const rowOf = Effect.fn('gitlab merge request row')(function* (mergeRequest: GitLabMergeRequestRow) {
+  const updatedAt = yield* timeOf(mergeRequest.updated_at)
+  const mergedAt = mergeRequest.merged_at === undefined || mergeRequest.merged_at === null ? null : yield* timeOf(mergeRequest.merged_at)
+
+  return {
+    number: mergeRequest.iid,
+    title: mergeRequest.title,
+    url: mergeRequest.web_url,
+    state: rowState(mergeRequest.state),
+    draft: mergeRequest.draft ?? false,
+    author: mergeRequest.author?.username ?? null,
+    head: mergeRequest.source_branch,
+    base: mergeRequest.target_branch,
+    headCommit: mergeRequest.sha ?? null,
+    mergeCommit: null,
+    additions: null,
+    deletions: null,
+    checks: 'unknown' as const,
+    failingChecks: [],
+    reviewDecision: null,
+    updatedAt,
+    mergedAt,
+  } satisfies PullRequestRow
+})
+
+const hitOf = (row: PullRequestRow): PullRequestSearchHit => ({
+  number: row.number,
+  title: row.title,
+  state: row.state,
+  author: row.author,
+  url: row.url,
+  updatedAt: row.updatedAt,
+})
+
+const stateQuery = (state: 'open' | 'closed' | 'all' | undefined) => (state === 'open' ? 'opened' : state === undefined || state === 'all' ? 'all' : 'closed')
+
+const changeStatus = (change: GitLabMergeRequestChanges['changes'][number]) => {
+  if (change.new_file) return 'added'
+  if (change.deleted_file) return 'deleted'
+  if (change.renamed_file) return 'renamed'
+  return 'modified'
+}
+
 export interface GitLabForgeOptions {
   /** The project path from the workspace own `origin`, subgroups included: `group/subgroup/project`. */
   readonly project: string
@@ -57,7 +142,7 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
   const projectPath = `/projects/${encodeURIComponent(options.project)}/merge_requests`
   const host = apiBase.replace(/^[a-z][a-z0-9+.-]*:\/\//iu, '').split('/')[0] ?? apiBase
 
-  const request = (input: { readonly method: 'GET' | 'POST'; readonly query?: string; readonly body?: string }) =>
+  const request = (input: { readonly method: 'GET' | 'POST'; readonly query?: string; readonly body?: string; readonly path?: string }) =>
     Effect.gen(function* () {
       const secrets = yield* Effect.serviceOption(Secrets)
       if (Option.isNone(secrets))
@@ -78,7 +163,7 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
             ),
           ),
         )
-      const url = `${apiBase}${projectPath}${input.query ?? ''}`
+      const url = `${apiBase}${input.path ?? projectPath}${input.query ?? ''}`
       const call = (input.method === 'GET' ? HttpClientRequest.get(url) : HttpClientRequest.post(url)).pipe(
         HttpClientRequest.setHeader('private-token', Redacted.value(token)),
         HttpClientRequest.setHeader('accept', 'application/json'),
@@ -143,6 +228,59 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
         )
 
         return convert(row)
+      }),
+    pullRequestRows: (input: { readonly state?: 'open' | 'closed' | 'all' | undefined }) =>
+      Effect.gen(function* () {
+        const json = yield* request({
+          method: 'GET',
+          query: `?state=${stateQuery(input.state)}&per_page=50&order_by=updated_at`,
+        })
+        const rows = yield* decodeMergeRequestRows(json).pipe(
+          Effect.mapError(() =>
+            refused('GitLab answered a merge request this operation does not recognize.', 'Retry once; if it keeps happening the GitLab API changed.'),
+          ),
+        )
+        const mapped = yield* Effect.forEach(rows, row => rowOf(row))
+
+        return mapped.slice(0, 50)
+      }),
+    pullRequestDetail: (input: { readonly number: number }) =>
+      Effect.gen(function* () {
+        const json = yield* request({ method: 'GET', path: `${projectPath}/${input.number}/changes` })
+        const detail = yield* decodeMergeRequestChanges(json).pipe(
+          Effect.mapError(() =>
+            refused('GitLab answered a merge request this operation does not recognize.', 'Retry once; if it keeps happening the GitLab API changed.'),
+          ),
+        )
+        const row = yield* rowOf(detail)
+
+        return {
+          row,
+          body: detail.description ?? '',
+          files: detail.changes.slice(0, 100).map(change => ({
+            path: change.new_path,
+            status: changeStatus(change),
+            additions: null,
+            deletions: null,
+          })),
+          filesCapped: detail.changes.length > 100,
+          checks: [],
+        }
+      }),
+    searchPullRequests: (input: { readonly query: string; readonly state: 'open' | 'closed' | 'all'; readonly limit: number }) =>
+      Effect.gen(function* () {
+        const json = yield* request({
+          method: 'GET',
+          query: `?search=${encodeURIComponent(input.query)}&state=${stateQuery(input.state)}&per_page=${input.limit}&order_by=updated_at`,
+        })
+        const rows = yield* decodeMergeRequestRows(json).pipe(
+          Effect.mapError(() =>
+            refused('GitLab answered a merge request this operation does not recognize.', 'Retry once; if it keeps happening the GitLab API changed.'),
+          ),
+        )
+        const mapped = yield* Effect.forEach(rows, row => rowOf(row))
+
+        return mapped.slice(0, input.limit).map(hitOf)
       }),
   }
 }

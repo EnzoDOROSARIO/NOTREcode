@@ -55,6 +55,7 @@ import {
 const LandingCompletion = Schema.Struct({ id: Schema.String, status: Schema.String })
 const decodeLandingCompletion = Schema.decodeUnknownOption(LandingCompletion)
 
+import { repositoryPullRequestContributions } from './repository-pull-requests.ts'
 import { vcsHistoryContributions } from './vcs-history.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
 
@@ -269,6 +270,15 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
           setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
           landedVerdicts,
           pullRequests,
+        }),
+        ...repositoryPullRequestContributions({
+          jj,
+          git,
+          fs,
+          path,
+          secret: pullRequests?.secret,
+          http: pullRequests?.http,
+          apiBase: pullRequests?.apiBase,
         }),
         // The landing board: every project's workspaces, what each needs to land, and a project's Land all.
         ...landingContributions({ store, jj, git, fs, announceAutoLanding }),

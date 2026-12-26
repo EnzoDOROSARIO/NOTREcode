@@ -27,6 +27,8 @@
     "./ui/revision-chip": "./src/ui/revision-chip.ts",
     "./clone-contracts": "./src/clone-contracts.ts",
     "./vcs-source-contracts": "./src/vcs-source-contracts.ts",
+    "./repository-pull-request-contracts": "./src/repository-pull-request-contracts.ts",
+    "./repository-pull-requests": "./src/repository-pull-requests.ts",
     "./clone-dialog": "./src/ui/clone-dialog.ts"
   },
   "dependencies": {
