@@ -65,3 +65,9 @@ No core is worth shipping as a native binary: the TypeScript ones now cost milli
 ## Limits
 
 The corpus is every script under `apps/*/src`, `packages/*/src` and `plugins/*/src`, more than one web build transforms. The TypeScript cores read one character per byte, so their strings are the compact kind; a file with other characters is slower in a real build.
+
+## Test selection imports
+
+Run `node poc/native-cores/outline.ts` from the repository root. It reads the scripts once, then times Oxc and a simple TypeScript scan in both orders. The scan handles common named imports and falls back to Oxc. Outside the timed section, the script compares serialized bindings, sources in insertion order and the computed-import flag. It prints milliseconds and fails with the paths that differ.
+
+On 2026-12-26 the original experiment on m1 (fleet run `14b1d324b6a3213c`) matched all 9,833 scripts. Oxc took 1,750 and 2,590 ms. The shortcut took 1,255 and 1,244 ms. Keep Oxc for selection. A line inside a comment or template can look like an import, so a future mismatch can be a limitation of the experiment.
