@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { AgentLoopSettings } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
+import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 import { builtin } from '@notrecode/runtime'
 import { Effect, FileSystem, Path } from 'effect'
 import {
@@ -15,8 +16,11 @@ import {
   pluginsDisable,
   pluginsInfo,
   pluginsInstall,
+  operations,
+  presetsActive,
   presetsApply,
   presetsInstallPreview,
+  presetsLeave,
   presetsList,
   presetsPreview,
 } from '../src/contracts.ts'
@@ -365,5 +369,160 @@ describe('presets', () => {
       }).pipe(Effect.provide(NodeServices.layer)),
     // One runtime boot, an install and two previews.
     20_000,
+  )
+})
+
+/** A preset of a person's own, written under `<home>/presets.json`: switches only. */
+const userPreset = (options: { readonly id: string; readonly plugins: Readonly<Record<string, boolean>> }) => ({
+  presets: [{ id: options.id, sentence: 'A test recipe.', plugins: options.plugins }],
+})
+
+describe('presets exposure, active and leave', () => {
+  it('serves every preset write and recipe read to @admin only, presets.active to @ui, so a @default caller is refused', () => {
+    const expand = (expose: ReadonlyArray<string>) => exposureOf({ expose, operations })
+    const admin = expand(['@admin'])
+    const plain = expand(['@default'])
+    const ui = expand(['@ui'])
+    const guest = new Set(expand(['@guest']))
+    for (const operation of ['presets.list', 'presets.preview', 'presets.apply', 'presets.leave']) {
+      assert.include(admin, operation, `@admin serves ${operation}`)
+      assert.notInclude(plain, operation, `${operation} is not a @default caller's`)
+      assert.notInclude(ui, operation, `${operation} is not a @ui read`)
+      assert.isFalse(guest.has(operation), `${operation} is never a guest's`)
+    }
+    assert.include(ui, 'presets.active', '@ui reads which presets are on')
+    for (const expose of [['@default'], ['@admin'], ['@guest']])
+      assert.notInclude(expand(expose), 'presets.active', `presets.active is @ui, not ${expose.join('+')}`)
+  })
+
+  it.live(
+    'presets.active names the presets that are on; presets.leave previews without writing, and puts back a switch only if it was off before',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'presets.json'),
+          JSON.stringify(userPreset({ id: 'on-and-off', plugins: { tracing: true, reviews: true } })),
+        )
+        yield* session({
+          home: dirs.home,
+          profile,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            assert.deepStrictEqual(yield* kernel.invoke(presetsActive, {}), [], 'nothing is on at the start')
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'reviews' })).status, 'enabled', 'reviews starts on')
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'tracing' })).status, 'disabled', 'tracing starts off')
+            // A preset of a person's own switches one plugin on from off (tracing) and names one already on (reviews).
+            yield* kernel.invoke(presetsApply, { name: 'on-and-off', confirm: true })
+            assert.deepStrictEqual(yield* kernel.invoke(presetsActive, {}), ['on-and-off'])
+            assert.deepStrictEqual(yield* kernel.invoke(presetsActive, { name: 'zen' }), [], 'a name asks about that one alone')
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'tracing' })).status, 'enabled')
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'reviews' })).status, 'enabled')
+
+            const preview = yield* kernel.invoke(presetsLeave, { name: 'on-and-off' })
+            assert.strictEqual(preview.pack, 'on-and-off')
+            assert.deepStrictEqual(preview.files, [], 'a preview writes no file')
+            assert.isNull(preview.generation, 'a preview builds no generation')
+            assert.strictEqual(
+              preview.items.find(item => item.kind === 'plugin' && item.id === 'tracing')?.outcome,
+              'restored',
+              'a plugin the preset switched on from off goes back off',
+            )
+            assert.strictEqual(
+              preview.items.find(item => item.kind === 'plugin' && item.id === 'reviews')?.outcome,
+              'restored',
+              'the recorded switch value goes back (a plugin that was already on stays on)',
+            )
+            // Nothing was written: the switch the preview says goes back is still on, and the record is still there.
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'tracing' })).status, 'enabled')
+            assert.isTrue(yield* fs.exists(path.join(dirs.home, 'packs', 'installed', 'on-and-off.json')))
+            assert.deepStrictEqual(yield* kernel.invoke(presetsActive, {}), ['on-and-off'])
+
+            const left = yield* kernel.invoke(presetsLeave, { name: 'on-and-off', confirm: true })
+            assert.strictEqual(left.pack, 'on-and-off')
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'tracing' })).status, 'disabled', 'it was off before the preset, so it is off again')
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'reviews' })).status, 'enabled', 'it was on before, so it stays on')
+            assert.isFalse(yield* fs.exists(path.join(dirs.home, 'packs', 'installed', 'on-and-off.json')), 'the installation record is gone')
+            assert.deepStrictEqual(yield* kernel.invoke(presetsActive, {}), [])
+            const missing = yield* Effect.flip(kernel.invoke(presetsLeave, { name: 'on-and-off' }))
+            assert.include(missing.message, 'no installation of a pack named on-and-off is recorded')
+            assert.include(missing.hint, 'notre packs list')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // One runtime boot, an apply, a preview, a leave and a refused preview.
+    30_000,
+  )
+
+  it.live(
+    'a value the person changed while the preset was on goes back with restored, and the preview lists it before the confirmation',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        yield* session({
+          home: dirs.home,
+          profile,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const configOf = (id: string) => Effect.map(kernel.invoke(pluginsInfo, { id }), info => info.settings.installation.config)
+            const before = yield* configOf('reviews')
+            yield* kernel.invoke(presetsApply, { name: 'review-first', confirm: true })
+            assert.deepStrictEqual(yield* configOf('reviews'), { mode: 'human' })
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'project-checks' })).status, 'enabled')
+
+            // Changed while the preset is on: on a key the preset set, leaving puts the earlier value back.
+            yield* kernel.invoke(pluginsConfigure, { id: 'reviews', config: { mode: 'off' } })
+            assert.deepStrictEqual(yield* configOf('reviews'), { mode: 'off' })
+
+            const preview = yield* kernel.invoke(presetsLeave, { name: 'review-first' })
+            assert.strictEqual(
+              preview.items.find(item => item.kind === 'plugin' && item.id === 'reviews')?.outcome,
+              'restored',
+              'the changed value is listed as going back',
+            )
+            assert.strictEqual(
+              preview.items.find(item => item.kind === 'plugin' && item.id === 'project-checks')?.outcome,
+              'restored',
+              'the plugin the preset switched on from off goes back off',
+            )
+            assert.deepStrictEqual(yield* configOf('reviews'), { mode: 'off' }, 'a preview writes nothing')
+            assert.isTrue(yield* fs.exists(path.join(dirs.home, 'packs', 'installed', 'review-first.json')))
+
+            yield* kernel.invoke(presetsLeave, { name: 'review-first', confirm: true })
+            assert.deepStrictEqual(yield* configOf('reviews'), before, 'the value from before the preset is back')
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'project-checks' })).status, 'disabled')
+            assert.deepStrictEqual(yield* kernel.invoke(presetsActive, {}), [])
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // One runtime boot, an apply, a config edit, a preview and a leave.
+    30_000,
+  )
+
+  it.live(
+    'presets.leave and presets.active sit beside notre presets catalog on the CLI',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const tools = (yield* kernel.invoke(toolsList, {})).tools
+            const pathOf = (operation: string) => tools.find(each => each.operation === operation)?.cli?.path
+            assert.deepStrictEqual(pathOf('presets.list'), ['presets', 'catalog'])
+            assert.deepStrictEqual(pathOf('presets.leave'), ['presets', 'leave'])
+            assert.deepStrictEqual(pathOf('presets.active'), ['presets', 'active'])
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // One runtime boot.
+    15_000,
   )
 })

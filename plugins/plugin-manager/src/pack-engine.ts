@@ -1036,7 +1036,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       else yield* call(triggersEnable, { id })
     })
 
-  const revertPrompt = (item: RecordItem) =>
+  const revertPrompt = (item: RecordItem, dryRun = false) =>
     Effect.gen(function* () {
       const applied = decodePromptApplied(item.applied)
       if (Option.isNone(applied)) return { outcome: 'kept' as const, reason: 'the record does not say which prompt was saved' }
@@ -1044,13 +1044,16 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (current === undefined) return { outcome: 'kept' as const, reason: 'already removed' }
       if (current.revision !== applied.value.revision)
         return { outcome: 'kept' as const, reason: 'edited since the pack saved it; remove it by hand (notre prompts) if it should go' }
-      yield* call(promptsRemove, { id: applied.value.id, expectedRevision: current.revision, confirm: true })
+      if (!dryRun) yield* call(promptsRemove, { id: applied.value.id, expectedRevision: current.revision, confirm: true })
 
       return { outcome: 'removed' as const, reason: null }
     })
 
-  /** Puts back one content item (skill, MCP server, trigger, prompt, files). Plugins and agents revert in the config transaction. */
-  const revertContent = (item: RecordItem) =>
+  /**
+   * Puts back one content item (skill, MCP server, trigger, prompt, files). Plugins and agents revert in the config
+   * transaction. `dryRun` reads what the undo would answer and writes nothing (a preview).
+   */
+  const revertContent = (item: RecordItem, dryRun = false) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const view = yield* deps.collect
@@ -1063,13 +1066,13 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       switch (item.kind) {
         case 'files': {
           const applied = decodeFilesApplied(item.applied)
-          if (Option.isSome(applied)) yield* fs.remove(applied.value.path, { recursive: true, force: true })
+          if (!dryRun && Option.isSome(applied)) yield* fs.remove(applied.value.path, { recursive: true, force: true })
           return { outcome: 'removed' as const, reason: null }
         }
         case 'skill': {
           const previous = decodeSkillPrevious(item.previous)
           if (Option.isNone(previous)) {
-            yield* Effect.ignore(call(skillsRemove, { name: item.id, confirm: true }))
+            if (!dryRun) yield* Effect.ignore(call(skillsRemove, { name: item.id, confirm: true }))
             return { outcome: 'removed' as const, reason: null }
           }
           const restore: SkillAddFields = { name: item.id, files: previous.value.files, replace: true }
@@ -1077,33 +1080,33 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           const restored = yield* Schema.decodeUnknownEffect(skillsAdd.input)(restore).pipe(
             Effect.mapError(error => failed(`the previous skill ${item.id} cannot be restored: ${error.message}`, 'Restore it by hand.')),
           )
-          yield* call(skillsAdd, restored)
+          if (!dryRun) yield* call(skillsAdd, restored)
           return { outcome: 'restored' as const, reason: null }
         }
         case 'mcp': {
           if (item.previous === null) {
-            yield* call(mcpServersRemove, { name: item.id, confirm: true })
+            if (!dryRun) yield* call(mcpServersRemove, { name: item.id, confirm: true })
             return { outcome: 'removed' as const, reason: null }
           }
           const server = yield* Schema.decodeUnknownEffect(mcpServersAdd.input)({ server: item.previous, replace: true }).pipe(
             Effect.mapError(error => failed(`the previous MCP server ${item.id} cannot be restored: ${error.message}`, 'Add it again with notre mcp add.')),
           )
-          yield* call(mcpServersAdd, server)
+          if (!dryRun) yield* call(mcpServersAdd, server)
           return { outcome: 'restored' as const, reason: null }
         }
         case 'trigger': {
           if (item.previous === null) {
-            yield* call(triggersRemove, { id: item.id, confirm: true })
+            if (!dryRun) yield* call(triggersRemove, { id: item.id, confirm: true })
             return { outcome: 'removed' as const, reason: null }
           }
           const previous = yield* Schema.decodeUnknownEffect(triggersCreate.input)(item.previous).pipe(
             Effect.mapError(error => failed(`the previous trigger ${item.id} cannot be restored: ${error.message}`, 'Recreate it with notre triggers create.')),
           )
-          yield* applyTrigger(item.id, previous, true)
+          if (!dryRun) yield* applyTrigger(item.id, previous, true)
           return { outcome: 'restored' as const, reason: null }
         }
         case 'prompt':
-          return yield* revertPrompt(item)
+          return yield* revertPrompt(item, dryRun)
         case 'plugin':
         case 'agent':
           return { outcome: 'kept' as const, reason: 'reverted with the configuration' }
@@ -1129,7 +1132,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
   const revertConfig = (
     items: ReadonlyArray<RecordItem>,
     scope: ConfigScope,
-    options: { readonly strategy: Strategy; readonly choices: ReadonlyArray<PresetChoice> },
+    options: { readonly strategy: Strategy; readonly choices: ReadonlyArray<PresetChoice>; readonly dryRun?: boolean },
   ) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -1235,6 +1238,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         })
       }
       if (edits.length === 0 && uninstall.length === 0) return { files: [], generation: null, outcomes, reasons }
+      // A preview answers the same outcomes the write would, and writes nothing.
+      if (options.dryRun === true) return { files: [], generation: null, outcomes, reasons }
       const lock: Lockfile = yield* Store.readLock(deps.lockFile)
       const extra = uninstall.length === 0 ? [] : [{ file: deps.lockFile, previous: yield* Store.snapshot(deps.lockFile) }]
       if (uninstall.length > 0)
@@ -1258,16 +1263,19 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     items: ReadonlyArray<RecordItem>,
     scope: ConfigScope,
     options: { readonly strategy: Strategy; readonly choices: ReadonlyArray<PresetChoice> } = { strategy: 'restored', choices: [] },
+    dryRun = false,
   ) =>
     Effect.gen(function* () {
       const reverted: Array<RevertedItem> = []
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- undo runs newest first: a later item may depend on an earlier one (a trigger on an MCP tool)
       for (const item of [...items].reverse().filter(each => each.kind !== 'plugin' && each.kind !== 'agent')) {
-        const outcome = yield* revertContent(item).pipe(Effect.catch(error => Effect.succeed({ outcome: 'kept' as const, reason: describeError(error) })))
+        const outcome = yield* revertContent(item, dryRun).pipe(
+          Effect.catch(error => Effect.succeed({ outcome: 'kept' as const, reason: describeError(error) })),
+        )
         reverted.push({ kind: item.kind, id: item.id, outcome: outcome.outcome, reason: outcome.reason })
       }
       const config = items.filter(each => each.kind === 'plugin' || each.kind === 'agent')
-      const result = yield* revertConfig(config, scope, options)
+      const result = yield* revertConfig(config, scope, dryRun ? { ...options, dryRun: true } : options)
 
       for (const item of config)
         reverted.push({
@@ -1533,6 +1541,28 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       return { pack: input.name, items: result.reverted, files: [...result.files, Store.describeChange(file, 'deleted')], generation: result.generation }
     }).pipe(Effect.withSpan('pack remove'))
 
+  /**
+   * What `remove` would answer, item by item, and nothing written: the record stays, the plugins and configs stay as
+   * they are now. The same `revertAll` runs with its writes skipped, so the preview cannot promise an outcome the undo
+   * would not take.
+   */
+  const previewRemove = (input: {
+    readonly name: string
+    readonly restore?: Strategy | undefined
+    readonly choices?: ReadonlyArray<PresetChoice> | undefined
+  }) =>
+    Effect.gen(function* () {
+      const record = yield* readRecord(input.name)
+      if (Option.isNone(record))
+        return yield* failed(
+          `no installation of a pack named ${input.name} is recorded`,
+          '`notre packs list` shows installed packs (with an installation date); packs installed before records existed are undone by hand.',
+        )
+      const result = yield* revertAll(record.value.items, record.value.scope, { strategy: input.restore ?? 'restored', choices: input.choices ?? [] }, true)
+
+      return { pack: input.name, items: result.reverted }
+    })
+
   const update = (input: Selection & { readonly name: string; readonly grant?: ReadonlyArray<string> | undefined; readonly expect?: string | undefined }) =>
     Effect.gen(function* () {
       const record = yield* readRecord(input.name)
@@ -1684,6 +1714,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     packsPreview: preview,
     packsInstall: install,
     packsRemove: remove,
+    packsRemovePreview: previewRemove,
     packsUpdate: update,
     packsExport: exportPack,
     /** The plugins this installation has, with the lock entry a restart reinstalls (a preset names no source). */

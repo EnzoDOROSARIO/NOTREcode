@@ -1255,6 +1255,7 @@ export type PresetSummary = typeof PresetSummary.Type
 export const presetsList = defineOperation({
   id: 'presets.list',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The named presets (essentials, daily, team) and the built-in packs they apply: one sentence each, their version, the plugins they switch and whether each one is applied. Changes nothing.',
   input: Schema.Struct({}),
@@ -1278,6 +1279,7 @@ export type PresetPlan = typeof PresetPlan.Type
 export const presetsPreview = defineOperation({
   id: 'presets.preview',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'What applying a preset would add, change, leave unchanged or skip, item by item; the unchanged switches are listed too, so the exact set is the answer. `token` is the one previews.apply and previews.install take. Changes nothing: no plugin is disabled and no switch is removed.',
   input: Schema.Struct({ name: Schema.String, ...Scope }),
@@ -1288,6 +1290,7 @@ export const presetsPreview = defineOperation({
 export const presetsApply = defineOperation({
   id: 'presets.apply',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Apply a named preset (a pack: plugins, switches and config in one reload) after previewing it with presets.preview: `choices` answers who applies a write it would need to undo (`patched`: edit the live config in place, so the preset's other values survive; `restored`: remove the preset installation and restore the values it changed, whatever changed since). Default `patched`; a preset never disables a plugin. Refuses when what it previewed changed since (`token`): preview again. Idempotent: an unchanged preset applies nothing. Requires confirm: true. Runs only when the user asked.",
   input: Schema.Struct({
@@ -1299,6 +1302,44 @@ export const presetsApply = defineOperation({
     confirm: Schema.Literal(true),
   }),
   output: PackApplyResult,
+  error: PluginManagerError,
+})
+
+/** What leaving a preset answers: the preview (no confirm) or the undo `packs.remove` wrote. */
+export const PresetLeaveResult = Schema.Struct({
+  pack: Schema.String,
+  /** Every item going back, with its outcome under the strategy the call used. */
+  items: Schema.Array(RevertedItem),
+  /** Files written; empty for a preview. */
+  files: Schema.Array(FileChange),
+  /** The reload a write built; null for a preview or when nothing changed. */
+  generation: Schema.NullOr(GenerationChange),
+})
+export type PresetLeaveResult = typeof PresetLeaveResult.Type
+
+export const presetsActive = defineOperation({
+  id: 'presets.active',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'The names of the presets that are on: every preset whose switches and config this installation holds now, built-in and declared ones alike. `name` asks about that one alone. Changes nothing.',
+  input: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(Schema.String),
+  error: PluginManagerError,
+})
+
+export const presetsLeave = defineOperation({
+  id: 'presets.leave',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    "Leave a preset by putting back what it changed: without `confirm` it answers the preview (every item, with what leaving does to it) and writes nothing; with `confirm: true` it removes the preset's installation record and undoes it as `packs.remove` does. `restore` defaults to `restored`: a plugin the preset switched on from off goes back off and every value it set goes back to what was there before, including one changed since; `patched` keeps later edits to other keys and leaves a plugin the preset switched on. Runs only when the user asked.",
+  input: Schema.Struct({
+    name: Schema.String,
+    restore: Schema.optionalKey(Schema.Literals(['patched', 'restored'])),
+    confirm: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  output: PresetLeaveResult,
   error: PluginManagerError,
 })
 
@@ -1867,6 +1908,8 @@ export const operations = [
   presetsList,
   presetsPreview,
   presetsApply,
+  presetsLeave,
+  presetsActive,
   presetsInstallPreview,
   presetsInstall,
   onboardingStatus,

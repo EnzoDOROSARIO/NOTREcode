@@ -4,6 +4,8 @@ import * as Digest from 'effect/crypto/Digest'
 import type {
   AnyPack,
   ConfigScope,
+  FileChange,
+  GenerationChange,
   LockEntry,
   PackApplyResult,
   PackPlan,
@@ -11,9 +13,11 @@ import type {
   PlanItem,
   PresetChoice,
   PresetInstall,
+  PresetLeaveResult,
   PresetPlan,
   PresetSource,
   PresetSummary,
+  RevertedItem,
 } from './contracts.ts'
 import { PresetDocument, Presets, presetOfUser, type Preset } from './preset-document.ts'
 import { Store } from './store.ts'
@@ -30,7 +34,22 @@ export interface PresetDeps<E, R> {
     readonly name: string
     readonly restore: 'patched' | 'restored'
     readonly choices?: ReadonlyArray<PresetChoice> | undefined
-  }) => Effect.Effect<unknown, E, R>
+  }) => Effect.Effect<
+    {
+      readonly pack: string
+      readonly items: ReadonlyArray<RevertedItem>
+      readonly files: ReadonlyArray<FileChange>
+      readonly generation: GenerationChange | null
+    },
+    E,
+    R
+  >
+  /** What leaving would do, read without writing a file or a record. */
+  readonly previewRemove: (input: {
+    readonly name: string
+    readonly restore: 'patched' | 'restored'
+    readonly choices?: ReadonlyArray<PresetChoice> | undefined
+  }) => Effect.Effect<{ readonly pack: string; readonly items: ReadonlyArray<RevertedItem> }, E, R>
   /** The plugins this installation has, with the lock entry a restart reinstalls (a built-in has none). */
   readonly installed: () => Effect.Effect<ReadonlyArray<{ readonly id: string; readonly lock: LockEntry | undefined }>, E, R>
   /** `applied`: the pack engine's own answer for this pack name (a record, or every plugin enabled with its config). */
@@ -267,5 +286,25 @@ export const makePresets = <E, R>(deps: PresetDeps<E, R>) => {
       }),
     )
 
-  return { list, preview, apply, installPreview, install }
+  /** The presets that are on: what the page checks for whether to draw its leave control. */
+  const active = (input: { readonly name?: string | undefined }) =>
+    Effect.map(list, listed => listed.filter(preset => preset.applied && (input.name === undefined || preset.name === input.name)).map(preset => preset.name))
+
+  /**
+   * Leaving is `packs.remove <name>` with `restored` by default: without `confirm` the same read answers the preview and
+   * writes nothing (golden rule 17), with `confirm: true` the removal writes and returns the files and generation.
+   */
+  const leave = (input: { readonly name: string; readonly restore?: 'patched' | 'restored' | undefined; readonly confirm?: true | undefined }) =>
+    Effect.gen(function* () {
+      const restore = input.restore ?? 'restored'
+      if (input.confirm !== true) {
+        const previewed = yield* deps.previewRemove({ name: input.name, restore })
+        return { pack: previewed.pack, items: previewed.items, files: [], generation: null } satisfies PresetLeaveResult
+      }
+      const left = yield* deps.remove({ name: input.name, restore })
+
+      return { pack: left.pack, items: left.items, files: left.files, generation: left.generation } satisfies PresetLeaveResult
+    })
+
+  return { list, preview, apply, leave, active, installPreview, install }
 }
