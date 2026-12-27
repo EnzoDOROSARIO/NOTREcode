@@ -122,6 +122,8 @@ describe('the visual review window', () => {
         .resolve(SaveMark, saved(0, 'a', 'good', '', 13))
         .click(good)
         .resolve(SaveMark, saved(1, 'b', 'good', '', 14))
+        // The last answer leaves the focus on Send review: the press that follows is on that button.
+        .resolve(HtmlCommand.Focus, { found: true })
         .click(send)
         .expectHas(SendReview.make({ id: 'q-1', threadId: 't-1', callId: null, seen: [13, 14, 12], selected: 'Good', custom: null }))
         .resolve(SendReview, VisualReviewMessage.Sent())
@@ -265,6 +267,76 @@ describe('the visual review window', () => {
         .click(Locator.attr('data-review-retry'))
         .expect(Locator.attr('data-review-stage'))
         .toHaveText('Reading the pictures…')
+    }),
+  )
+
+  it.effect('the answer that fills the last change leaves the focus on Send review, where Enter and Space press it', () =>
+    Effect.gen(function* () {
+      const mark = { verdict: 'good' as const, words: '', by: 'me', at: 10 }
+      const s = yield* opened({
+        changes: [change('a', { mark: { ...mark, ...pictures('a') } }), change('b', { mark: { ...mark, ...pictures('b') } }), change('c')],
+      })
+      s.click(Locator.attr('data-review-item', '2'))
+        .click(good)
+        .expectHas(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(SaveMark, saved(2, 'c', 'good', '', 11))
+        .expect(progress)
+        .toHaveText('3 of 3 answered')
+        // A button, and its own key hint: from here Enter and Space are the button's, not a shortcut of the window.
+        .expect(send)
+        .toHaveAttribute('type', 'button')
+        .expect(Locator.attr('data-review-enter'))
+        .toHaveText('↵')
+    }),
+  )
+
+  it.effect('an answer that leaves a change open moves no focus: Enter and Space do what they did before', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      // Send review is there, and says nothing about Enter: with a change still open it would do nothing new.
+      s.expect(Locator.attr('data-review-enter'))
+        .toBeAbsent()
+        .expect(send)
+        .toExist()
+        .click(good)
+        .expectHas(SaveMark.make({ id: 'q-1', change: 0, verdict: 'good', words: '', seen: null, ...pictures('a') }))
+        .resolve(SaveMark, saved(0, 'a', 'good', '', 10))
+        .expectNone()
+        .expect(Locator.attr('data-review-enter'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('"Change this" on the last change keeps the caret in its words, and Done moves it to Send review', () =>
+    Effect.gen(function* () {
+      const mark = { verdict: 'good' as const, words: '', by: 'me', at: 10 }
+      const s = yield* opened({
+        changes: [change('a', { mark: { ...mark, ...pictures('a') } }), change('b', { mark: { ...mark, ...pictures('b') } }), change('c')],
+      })
+      s.click(Locator.attr('data-review-item', '2'))
+        .click(wrong)
+        .expectHas(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(SaveMark, saved(2, 'c', 'change', '', 11))
+        .click(Locator.attr('data-review-done'))
+        .expectHas(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(progress)
+        .toHaveText('3 of 3 answered')
+    }),
+  )
+
+  it.effect('a review opened with every change answered starts on Send review, not on the pictures', () =>
+    Effect.gen(function* () {
+      const mark = { verdict: 'good' as const, words: '', by: 'me', at: 1 }
+      const marked = ['a', 'b', 'c'].map(name => change(name, { mark: { ...mark, ...pictures(name) } }))
+      const s = yield* HtmlScene.make(VisualReviewNoDeps, { ...props, changes: marked })
+      s.expectMount(Stage({ view: `${key('a')} reading fit`, spot: null, centre: false }))
+        .expect(send)
+        .toHaveAttribute('autofocus', '')
+        .expect(progress)
+        .toHaveText('3 of 3 answered')
     }),
   )
 

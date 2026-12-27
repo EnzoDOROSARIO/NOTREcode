@@ -137,6 +137,8 @@ export const VisualReviewMessage = UiSchema.TaggedEnum({
   DroppedMine: {},
   /** Closing although the last answer cannot be saved. */
   Left: {},
+  /** A key still held on Send review: its repeat presses nothing, and sends nothing. */
+  Held: {},
   Send: {},
   Sent: {},
   SendFailed: { message: Schema.String },
@@ -444,6 +446,17 @@ const readThumbnails = ([ids]: readonly [string]) =>
 const Words = Html.ref('VisualReviewWords', 'textarea')
 const focusWords = HtmlCommand.focus(Words, () => VisualReviewMessage.Focused())
 
+/** "Send review": the answer that fills the last change leaves the focus here, so Enter or Space sends it. */
+const SendButton = Html.ref('VisualReviewSend', 'button')
+const focusSend = HtmlCommand.focus(SendButton, () => VisualReviewMessage.Focused())
+
+/**
+ * Enter or Space on "Send review" as the person holds it: the repeat of the key that answered the last change, or of a
+ * mark key, presses nothing. A first press is left to the button, which the browser presses on its own.
+ */
+const sendKeyDown = (key: { readonly key: string; readonly repeat: boolean }) =>
+  key.repeat && (key.key === 'Enter' || key.key === ' ') ? VisualReviewMessage.Held() : undefined
+
 /**
  * The pictures' own scroll: a press on one asks for real size around that place, and each change opens at `spot` (its
  * first difference) when that is out of sight, or at the top.
@@ -544,6 +557,12 @@ const styles = {
     phone: { display: 'none' },
     touch: { display: 'none' },
   }),
+  /**
+   * "Send review": its ring is there to be seen, so it paints on focus however the focus got there — the preset's ring
+   * (`outlineColor: 'focus'`, 2 px, a 2 px gap) belongs to `:focus-visible`, which a browser withholds after a mouse press,
+   * and the last answer that puts the focus here may well be one.
+   */
+  send: css.class({ _focus: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' } }),
   /** A tool that is on has a ticked box; only the chosen view is filled, so the two never look the same. */
   tick: css.class({
     flex: 'none',
@@ -962,16 +981,23 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
         // Words typed for this change stay with the page: "Change this" brings them back.
         const words = change === undefined ? $.model.words : { ...$.model.words, [index]: wordsAt(index) }
         const wanted = wanting(index, 'good', '')
-        return settle({ ...at(nextMissing({ stored: $.model.stored, wanted }, changes, index)), wanted, words })
+        const answers = { stored: $.model.stored, wanted }
+        const step = settle({ ...at(nextMissing(answers, changes, index)), wanted, words })
+        // Nothing waits any more: the person's next press is the review's, so the focus goes on it.
+        return missingOf(answers, changes).length === 0 ? step.run(focusSend) : step
       },
       Focused: () => $,
+      Held: () => $,
       Typed: ({ text }) => {
         const index = $.model.index
         const patch = { words: { ...$.model.words, [index]: text }, wanted: wanting(index, 'change', text) }
         keepUnsaved($.props.id, $.model, { ...$.model, ...patch })
         return $.evolve(patch).run(SaveSoon.make())
       },
-      Done: () => settle(at(nextMissing($.model, changes, $.model.index))),
+      Done: () => {
+        const step = settle(at(nextMissing($.model, changes, $.model.index)))
+        return missingOf($.model, changes).length === 0 ? step.run(focusSend) : step
+      },
       SaveNow: () => settle({}),
       Saved: ({ index, mark }) => {
         const held = $.model.wanted[index]
@@ -1399,8 +1425,28 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
     return Dialog(h, {
       props: { open: true, id: `visual-review-${h.props.id}` },
       onEmit: { RequestedOpen: () => undefined, RequestedClose: () => VisualReviewMessage.Closed(), Settled: () => undefined },
-      view: (dialog: AlertDialogParts) =>
-        h.div.attr('data-visual-review', h.props.id).children(
+      view: (dialog: AlertDialogParts) => {
+        // "Send review": a button of its own, so Enter and Space press it once the last change is answered, and a key
+        // still held presses nothing. Opened with everything answered, it is where the focus starts.
+        const sendButton = () => {
+          const button = h.button
+            .attr('type', 'button')
+            .class(classes(answered === changes.length ? buttonClasses.accent : buttonClasses.secondary, styles.send))
+            .attr('data-review-send', '')
+            .ref(SendButton)
+            .on('click', VisualReviewMessage.Send())
+            .on('keydown', sendKeyDown, { preventDefault: true })
+            .children(
+              model.sending ? 'Sending…' : 'Send review',
+              // The hint says what the focus is for, so it comes with the focus: only once no change waits.
+              answered === changes.length && h.span.class(styles.key).attr('aria-hidden', 'true').attr('data-review-enter', '').children('↵'),
+              h.span.class(srOnly).children(`, ${String(answered)} of ${String(changes.length)} answered`),
+            )
+
+          return answered === changes.length ? dialog.initialFocus(button) : button
+        }
+
+        return h.div.attr('data-visual-review', h.props.id).children(
           dialog.portal(h.dialog)?.children(
             dialog.viewport(h.div.class(styles.viewport).attr('data-review-viewport', '')).children(
               dialog.popup(h.div.class(styles.popup)).children(
@@ -1422,14 +1468,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
                         ),
                         icon(iconMasks.chevronDown),
                       ),
-                  open &&
-                    !model.sent &&
-                    press(answered === changes.length ? 'accent' : 'secondary', VisualReviewMessage.Send())
-                      .attr('data-review-send', '')
-                      .children(
-                        model.sending ? 'Sending…' : 'Send review',
-                        h.span.class(srOnly).children(`, ${String(answered)} of ${String(changes.length)} answered`),
-                      ),
+                  open && !model.sent && sendButton(),
                 ),
                 model.sent
                   ? sentView()
@@ -1448,20 +1487,20 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
                               .children(...changes.map(itemView)),
                           ),
                         change !== undefined &&
-                          h.div
-                            .class(styles.change)
-                            .children(
-                              aboutView(change),
-                              dialog.initialFocus(stageView(change)),
-                              messageView(),
-                              wordsView(model.index, standing(model, change, model.index)?.verdict, standing(model, change, model.index)?.words ?? ''),
-                              toolsView(model.index, standing(model, change, model.index)?.verdict),
-                            ),
+                          h.div.class(styles.change).children(
+                            aboutView(change),
+                            // Every change answered: the focus starts on Send review instead (the button above).
+                            answered === changes.length ? stageView(change) : dialog.initialFocus(stageView(change)),
+                            messageView(),
+                            wordsView(model.index, standing(model, change, model.index)?.verdict, standing(model, change, model.index)?.words ?? ''),
+                            toolsView(model.index, standing(model, change, model.index)?.verdict),
+                          ),
                       ),
               ),
             ),
           ),
-        ),
+        )
+      },
     })
   },
 })

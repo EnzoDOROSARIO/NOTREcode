@@ -244,6 +244,9 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   yield* sees(page, 'after')
   if (viewport === desktop) yield* sees(page, 'before')
   yield* shoot('04-next')
+  // A change still waits, so Send review says nothing about Enter: that press would do nothing new yet.
+  assert.strictEqual(yield* Effect.promise(() => page.locator('[data-review-enter]').count()), 0, 'no key hint while a change is still unanswered')
+  if (viewport === desktop) yield* shoot('04-send-waiting')
   yield* press(page, '[data-review-answer="change"]')
   yield* Effect.promise(() => page.locator('[data-review-words]').waitFor({ state: 'visible', timeout: 10_000 }))
   yield* Effect.promise(() => page.locator('[data-review-words]:focus').waitFor({ state: 'visible', timeout: 10_000 }))
@@ -325,19 +328,49 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   // What the page says about the thread's questions: the same check the pictures further down are held to, read before
   // the answer is sent, so a check that reads nothing at all fails here instead of passing by finding nothing.
   assert.isTrue(yield* waiting(), 'the thread says a question waits, before it is answered')
-  yield* press(page, '[data-review-answer="good"]')
+  // The last answer by keyboard on a desktop, by a press where a phone and the built app click: the ring that follows must
+  // be there either way (a mouse press leaves `:focus-visible` unmatched, which is why the button paints on `:focus`).
+  if (viewport === desktop) yield* Effect.promise(() => page.keyboard.press('g'))
+  else yield* press(page, '[data-review-answer="good"]')
   if (viewport === phone) yield* says(page, '[data-review-answered]', '3 answered')
   yield* shoot('06-ready')
+  // Every change answered: the focus is on Send review itself (its ring is in the picture above), with its Enter hint on
+  // a desktop. A phone has no keyboard, so no hint there.
+  yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.getAttribute('data-review-send') !== null, undefined, { timeout: 15_000 }))
+  // The ring is drawn with a gap before it, whether the answer came from the keyboard or the mouse.
+  const ring = yield* Effect.promise(() =>
+    page.evaluate(() => {
+      const send = document.querySelector('[data-review-send]')
+      const style = send === null ? null : getComputedStyle(send)
+      return style === null ? null : { width: style.outlineWidth, line: style.outlineStyle, offset: style.outlineOffset }
+    }),
+  )
+  assert.strictEqual(ring?.line, 'solid', 'Send review draws the focus ring')
+  assert.notStrictEqual(ring?.width, '0px', 'the ring has a width')
+  assert.strictEqual(ring?.offset, '2px', 'a gap, then the ring')
+  if (viewport === desktop) yield* says(page, '[data-review-enter]', '↵')
+  else assert.isFalse(yield* Effect.promise(() => page.locator('[data-review-enter]').isVisible()), 'a phone draws no key hint: it has no Enter')
+  // A key still held sends nothing: the repeat of a key the button already took is not a second press.
+  yield* Effect.promise(() =>
+    page.evaluate(() => {
+      document.querySelector('[data-review-send]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }))
+    }),
+  )
+  assert.strictEqual(yield* Effect.promise(() => page.locator('[data-review-sent]').count()), 0, 'a held key sends nothing')
   // The other window's answer may reach the server after this one last read the question: the review refuses that send
   // rather than write over it, shows the saved answers, and the same press sends them.
   yield* Effect.promise(async () => {
     const sent = page.locator('[data-review-sent]')
     const refused = page.locator('[data-review-notice]', { hasText: 'Not sent' })
     for (let attempt = 0; attempt < 8; attempt += 1) {
-      await page
-        .locator('[data-review-send]')
-        .click({ timeout: 10_000 })
-        .catch(() => undefined)
+      // The key the person has on that button: Enter on a desktop, Space where the shell draws a phone; a refusal is
+      // pressed again.
+      if (attempt === 0) await page.keyboard.press(viewport === desktop ? 'Enter' : ' ')
+      else
+        await page
+          .locator('[data-review-send]')
+          .click({ timeout: 10_000 })
+          .catch(() => undefined)
       const first = await Promise.race([
         sent.waitFor({ state: 'visible', timeout: 10_000 }).then(
           () => 'sent' as const,
