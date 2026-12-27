@@ -59,10 +59,26 @@ on the next batch instead of blocking (decision 7).
 
 ## Found beside this plan
 
+- [ ] The first deploy may need Alchemy's state store set up or updated, and `alchemy plan` says so: a person runs
+      `pnpm exec alchemy state bootstrap --backend cloudflare --profile <profile>` once and answers yes. Read in the
+      installed source: it re-uploads the store's Worker with the same object class, creates the auth token and the
+      encryption key only when they are absent, rewrites no row and takes no lock, and it cannot be undone or exported
+      from the CLI. It waits for that person and starts by re-running `node --run plan`. ^wst9bd2r
+- [ ] Export the list and restore it once, before real work goes in (ask `0mt5rd42`): the whole list read out, written
+      back into an empty workspace, and the rows compared. It waits for whoever takes the export. ^x3vqwk2m
 - [ ] Share picked work with contributors, through a small service of our own ^k4synca7
       They pick from the same work the owner uses (ask `ehmyszb2`; the first ask was `htg0mt0z`). Linear is rejected, see
-      below. The owner chose the service on 2026-12-26. Built and tested locally 2026-12-27, not deployed:
-      `apps/work-service` is the Worker, tested in workerd with invented items. It waits for the owner's yes to go online.
+      below. The owner chose the service on 2026-12-26. Built and tested locally, not deployed:
+      `apps/work-service` is the Worker, tested in workerd with invented items. Its host name, its workspace name and
+      its setup code are read from the deploy configuration, so no deployment's values are written here.
+      Prepared: `apps/work-service/alchemy.run.ts` (the Worker, the object, a per-address throttle and a 50 ms
+      CPU cap in front of it, the DNS check, no workers.dev address), the plan and deploy scripts, and README › Deploy
+      with the cost of a flood and the way back. What it holds has ceilings and proofs: five claims an item,
+      a hundred people, a hundred open invitations, five computers a person, 2000 items and 8000 characters of text, each
+      refusal said in words a person can act on, and seven proofs as tests in `apps/work-service/test` and
+      `packages/work-service-contract/test`. The first page that shows this list draws its text as a text node, with a
+      test, before anyone reads it there. It waits for the deploy's own steps (^wst9bd2r), an outside read of the Worker
+      and the go that runs it.
 - [x] The backlog's Linear source reads one page of 250 issues and still calls the read complete, so a team with more
       issues gets wrong "no longer on Linear" flags (`plugins/backlog/src/trackers/linear.ts`; read in the code, not
       run). It waits because no Linear team is linked today; it starts before the first one is (ask `htg0mt0z`). Built 2026-12-26: every page is read, up to
@@ -91,8 +107,10 @@ on the next batch instead of blocking (decision 7).
 - [ ] The summary a person approves, and Continue from the last pushed commit (ask `ehmyszb2`). It starts after
       ^c7wd3hsn. ^v5kn8tqe
 - [ ] The service knows several people on one task, whether their threads run, takeovers and the exact commit handed in,
-      with the check before landing (ask `ehmyszb2`). Built and tested locally only; it waits for ^k4synca7, and
-      going online waits for the owner's yes. ^g2zr6mxa
+      with the check before landing (ask `ehmyszb2`). Not built: no commit of this repository carries it, and every
+      `apps/work-service` commit is the one-holder slice (checked 2026-12-27, `jj log` over all revisions), so the
+      earlier "built and tested locally only" was wrong. It waits for ^k4synca7. It goes online after the outside read
+      and the first deploy. ^g2zr6mxa
 
 ## Work shared with contributors (DECIDED 2026-12-26: a service of our own)
 
@@ -101,8 +119,11 @@ of the open items could be shared. The owner asked for a small backend of our ow
 page, that others can host too (ask `ehmyszb2`). Sources, costs and what was looked at:
 [research/shared-work-service-2026-12-26.md](../../research/shared-work-service-2026-12-26.md).
 
-**A service of our own (DECIDED, owner, 2026-12-26).** It runs in a separate free Cloudflare account, which stops at its
-daily limit and is never billed. Going online needs a further yes from the owner. Each fact has one owner, so nothing is merged.
+**A service of our own (DECIDED, owner, 2026-12-26).** It runs on a Cloudflare account of whoever deploys it, on one
+host name they set in the deploy configuration, so no account and no host name is written in this file. A flood is
+answered by a per-address throttle of 60 requests a minute at the Worker, one /64 of IPv6 for a caller who has a block,
+a 50 ms CPU cap there, and a request without a valid token writing nothing. Each fact has one owner, so nothing is
+merged.
 
 | Fact | Where it lives | How the other side changes it |
 | --- | --- | --- |
@@ -176,8 +197,9 @@ takeovers, states, hand-ins. `members`, `invites` and `team` stay as they are; `
 **REJECTED.** A separate reader for shared tasks, one branch per person as a rule, and "nobody prompts in another person's
 thread by default" (all from the first proposal).
 
-**To confirm once something is online (unknown today).** Cloudflare's own processor count against the free plan's 10 ms
-per request, and whether an object's 30 seconds of processor time hold on the free plan.
+**To confirm once something is online (unknown today).** Cloudflare's own processor count per request (the measured
+5.0 ms for a request the Worker answers alone was our own Linux count), whether the per-address throttle holds an
+unwanted flood in practice, and that the custom domain leaves the zone's wildcard and every other name alone.
 
 ## Stop and ask (every one answered 2026-12-12; the answer is the decision)
 

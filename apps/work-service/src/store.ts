@@ -13,6 +13,16 @@ const takenFor = 7 * day
 const handedInFor = 14 * day
 const invitationFor = 7 * day
 
+/**
+ * What one workspace may hold, so no one table grows without a ceiling: the newest claims of an item (a late write names
+ * an old number and is refused by not being the current one), the people, the invitations open at once, and the
+ * computers one person may keep (the oldest goes when a new one comes).
+ */
+const kept = { claims: 5, members: 100, invitations: 100, tokens: 5 }
+
+/** The one refusal the rules answer themselves: a ceiling, which the object turns into a 409 that says what to do. */
+export type Full = { readonly _tag: 'Full'; readonly what: 'members' | 'invitations' }
+
 const schema = [
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, position INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL)',
@@ -76,6 +86,7 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string) => {
   const setMeta = (key: string, value: string) =>
     sql.exec('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value)
   const meta = (key: string) => values('SELECT value FROM meta WHERE key = ?', key)[0]?.value
+  const counted = (query: string, ...values_: ReadonlyArray<string | number>) => counts(query, ...values_)[0]?.count ?? 0
   if (meta('epoch') === undefined) setMeta('epoch', freshEpoch())
   const epoch = () => meta('epoch') ?? ''
   const version = () => Number(meta('version') ?? '0')
@@ -220,6 +231,7 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string) => {
         command.operation,
         claim.endsAt,
       )
+      sql.exec('DELETE FROM claims WHERE item = ? AND number <= ?', command.item, claim.number - kept.claims)
       changed()
       return { _tag: 'Granted', epoch: epoch(), claim }
     },
@@ -254,11 +266,17 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string) => {
     },
 
     /** An active person's name gives one more token, for another computer. */
-    invite: (member: Member, command: Command<'Invite'>, fresh: { readonly secret: string; readonly hash: string }, now: number): WorkResults['Invite'] => {
+    invite: (
+      member: Member,
+      command: Command<'Invite'>,
+      fresh: { readonly secret: string; readonly hash: string },
+      now: number,
+    ): WorkResults['Invite'] | Full => {
       const known = members('SELECT id, name, role FROM members WHERE name = ? AND active = 1', command.name)[0]
       if (known !== undefined && known.role !== command.role) return refused('other-role')
       const endsAt = now + invitationFor
       sql.exec('DELETE FROM invitations WHERE ends_at <= ?', now)
+      if (counted('SELECT COUNT(*) AS count FROM invitations') >= kept.invitations) return { _tag: 'Full', what: 'invitations' } as const
       sql.exec(
         'INSERT INTO invitations (hash, name, role, invited_by, ends_at) VALUES (?, ?, ?, ?, ?)',
         fresh.hash,
@@ -275,19 +293,30 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string) => {
       invitation: { readonly hash: string; readonly setup: string | undefined },
       fresh: { readonly secret: string; readonly hash: string; readonly member: string },
       now: number,
-    ): WorkResults['Join'] | undefined => {
+    ): WorkResults['Join'] | Full | undefined => {
       const nobody = members('SELECT id, name, role FROM members LIMIT 1').length === 0
       const found =
         nobody && invitation.hash === invitation.setup
           ? { name: 'maintainer', role: 'maintainer' as const, ends_at: now + 1 }
           : invitations('SELECT name, role, ends_at FROM invitations WHERE hash = ?', invitation.hash)[0]
       if (found === undefined || found.ends_at <= now) return undefined
-      sql.exec('DELETE FROM invitations WHERE hash = ?', invitation.hash)
       const known = members('SELECT id, name, role FROM members WHERE name = ? AND active = 1', found.name)[0]
       // Two open invitations of one name may differ in role: the first one used decides.
       if (known !== undefined && known.role !== found.role) return undefined
+      // Refused before anything is written, so a full workspace does not burn the invitation it cannot take.
+      if (known === undefined && counted('SELECT COUNT(*) AS count FROM members WHERE active = 1') >= kept.members)
+        return { _tag: 'Full', what: 'members' } as const
+      sql.exec('DELETE FROM invitations WHERE hash = ?', invitation.hash)
       if (known === undefined) sql.exec('INSERT INTO members (id, name, role, active) VALUES (?, ?, ?, 1)', fresh.member, found.name, found.role)
-      sql.exec('INSERT INTO tokens (hash, member) VALUES (?, ?)', fresh.hash, known?.id ?? fresh.member)
+      const member = known?.id ?? fresh.member
+      sql.exec('INSERT INTO tokens (hash, member) VALUES (?, ?)', fresh.hash, member)
+      // The oldest computer of that person goes, so the count never grows past its ceiling.
+      sql.exec(
+        'DELETE FROM tokens WHERE member = ? AND rowid NOT IN (SELECT rowid FROM tokens WHERE member = ? ORDER BY rowid DESC LIMIT ?)',
+        member,
+        member,
+        kept.tokens,
+      )
       return { _tag: 'Joined', token: fresh.secret, name: found.name, role: found.role }
     },
 

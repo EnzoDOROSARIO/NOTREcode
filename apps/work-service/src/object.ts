@@ -18,6 +18,11 @@ const decodeCommand = Schema.decodeUnknownOption(Schema.fromJsonString(WorkComma
 
 const problem = (status: number, message: string, hint: string) => Response.json({ message, hint }, { status })
 const signIn = () => problem(401, 'The work service does not know this token.', 'Ask the maintainer for an invitation and join again.')
+/** A ceiling: the one answer that says what to do rather than that the caller is unknown. */
+const full = (what: 'members' | 'invitations') =>
+  what === 'members'
+    ? problem(409, 'This workspace holds as many people as it may.', 'Ask the maintainer to remove someone who left, then join again.')
+    : problem(409, 'This workspace holds as many open invitations as it may.', 'Use one of the invitations already sent, or wait 7 days for them to end.')
 const forMaintainers = new Set<WorkCommand['_tag']>(['Publish', 'PublishDone', 'Invite', 'Remove'])
 
 /** A contributor's commands are ids and numbers; only a maintainer sends the list. */
@@ -86,7 +91,9 @@ export class WorkServiceObject {
       const setup = this.env.SETUP_CODE === undefined || this.env.SETUP_CODE === '' ? undefined : await Secrets.hashOf(this.env.SETUP_CODE)
       const fresh = { ...(await Secrets.fresh('work-token')), member: Secrets.freshId() }
       const joined = this.storage.transactionSync(() => this.store.join({ hash: invitation, setup }, fresh, this.now()))
-      return joined === undefined ? problem(401, 'This invitation was used or has ended.', 'Ask the maintainer for a new one.') : Response.json(joined)
+      if (joined === undefined) return problem(401, 'This invitation was used or has ended.', 'Ask the maintainer for a new one.')
+
+      return joined._tag === 'Full' ? full(joined.what) : Response.json(joined)
     }
     const invitation = command._tag === 'Invite' ? await Secrets.fresh('work-invitation') : { secret: '', hash: '' }
 
@@ -96,7 +103,9 @@ export class WorkServiceObject {
       if (member === undefined) return signIn()
       if (forMaintainers.has(command._tag) && member.role !== 'maintainer')
         return problem(403, 'Only a maintainer can do this.', 'Ask the maintainer of this list.')
-      return Response.json(this.run(command, member, invitation))
+      const answered = this.run(command, member, invitation)
+
+      return answered._tag === 'Full' ? full(answered.what) : Response.json(answered)
     })
   }
 
