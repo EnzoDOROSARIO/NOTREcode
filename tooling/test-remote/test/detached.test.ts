@@ -147,6 +147,20 @@ describe('a run that still waits', () => {
     assert.strictEqual(from([status('here', 0, waits(90, 90)), status('later', 0, waits(30, 30)), status('now', 2)]), 'now')
   })
 
+  it('does not shuttle a run between long queues as their estimates trade places', () => {
+    let host = 'a'
+    let moves = 0
+    for (const [a, b] of [[1740, 1735], [1735, 1740], [1740, 1735], [1735, 1740]] as const) {
+      const next = freerHost({ from: host, files: one, hosts: [status('a', 0, waits(a, a)), status('b', 0, waits(b, b))] })
+      if (next === undefined) continue
+      host = next.workerId
+      moves++
+    }
+    assert.strictEqual(moves, 0)
+    assert.strictEqual(from([status('here', 0, waits(1740, 1740)), status('there', 0, waits(1600, 1600))]), 'there')
+    assert.strictEqual(from([status('here', 0, waits(5, 5)), status('now', 1)]), 'now')
+  })
+
   it('stays when the gain is under a few seconds, or when no other host answers', () => {
     assert.isUndefined(from([status('here', 0, waits(4, 4)), status('now', 2)]))
     assert.isUndefined(from([status('here', 0, waits(90, 90))]))
