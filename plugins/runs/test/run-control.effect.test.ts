@@ -308,6 +308,37 @@ describe('the run control card draws the run the thread panel publishes', () => 
     }),
   )
 
+  // The block under the title holds the call's lines whole and scrolls, so the title keeps to two lines there; a card with
+  // no such block keeps its title whole, since nothing else reads them. The copy a capped card scrolls is a Tab stop of
+  // its own, since a browser gives a scroller none and Safari never does.
+  it.effect('a card whose block reads the command keeps its title to two lines, and its copy takes a Tab stop either way', () =>
+    Effect.gen(function* () {
+      const withBlock = yield* opened('rc-cut', {
+        ...parked,
+        pendingApproval: {
+          key: 'approval-1',
+          reason: 'shell.run runs: echo hi',
+          request: { tool: 'shell.run', agent: 'builder', cwd: '/work/app', digest: 'd-1' },
+        },
+        call: { tool: 'Shell run', summary: 'command echo hi', operation: 'shell.run', input: { command: 'echo hi' } },
+      })
+      withBlock.expect(Locator.attr('id', 'approval-preview')).toHaveText('$echo hi')
+      withBlock.expect(Locator.attr('id', 'approval-title')).toHaveAttribute('data-cut', 'title')
+      withBlock.expect(Locator.attr('data-part', 'approval-body')).toHaveAttribute('tabindex', '0')
+      withBlock.expect(Locator.attr('data-part', 'approval-body')).toHaveAttribute('aria-label', 'What this asks to do')
+
+      // No block draws the call's lines: the title is the only place they read, so it stays whole; the copy still scrolls.
+      const alone = yield* opened('rc-uncut', {
+        ...parked,
+        call: null,
+        pendingApproval: { key: 'plan.p1.ship', reason: 'plans.step wants to run', request: { tool: 'plans.step', agent: null, cwd: null, digest: 'd-1' } },
+      })
+      alone.expect(Locator.attr('id', 'approval-preview')).toBeAbsent()
+      alone.expect(Locator.attr('id', 'approval-title')).toHaveAttribute('data-cut', false)
+      alone.expect(Locator.attr('data-part', 'approval-body')).toHaveAttribute('tabindex', '0')
+    }),
+  )
+
   it.effect('a reason that does not repeat the title is shown whole, dashes included', () =>
     Effect.gen(function* () {
       const reason = 'The work before this approval was cut off and may be half done.\nRun the smoke test — $ smoke · in /srv — then approve.'
@@ -656,6 +687,9 @@ describe('a wait whose tool declares its answers draws them instead of the appro
       s.expect(Locator.attr('id', 'approval-title')).toHaveText('Which style should the docs use?')
       s.expect(Locator.attr('id', 'approval')).toHaveAttribute('data-waiting-on', 'answer')
       s.expect(Locator.attr('id', 'approval')).toHaveAttribute('class', askCard.card)
+      // A question's card gives way at no edge, so nothing of it is out of a keyboard's reach: no Tab stop of its own.
+      s.expect(Locator.attr('data-part', 'approval-body')).toHaveAttribute('tabindex', false)
+      s.expect(Locator.attr('data-part', 'approval-body')).toHaveAttribute('aria-label', false)
       s.expect(Locator.attr('id', 'approval-asking')).toBeAbsent()
       s.expect(Locator.attr('id', 'approval-where')).toBeAbsent()
       s.expect(Locator.attr('id', 'approval-choices')).toHaveText('1Concise · recommendedshort pages2Detailed')

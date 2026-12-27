@@ -17,7 +17,6 @@
     "apps/web/test/clipboard-image.system.test.ts": 1,
     "apps/web/test/composer-chip-phone-effort.system.test.ts": 1,
     "apps/web/test/composer-cursors.system.test.ts": 1,
-    "apps/web/test/composer-dock-approval.system.test.ts": 1,
     "apps/web/test/composer-keyboard.system.test.ts": 1,
     "apps/web/test/composer-long-chip.system.test.ts": 1,
     "apps/web/test/composer-order.system.test.ts": 1,

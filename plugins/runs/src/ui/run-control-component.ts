@@ -212,9 +212,16 @@ const styles = {
   runControl: css.class({ marginTop: 1.5, marginBottom: 1.5, _empty: { display: 'none' }, phone: { marginBottom: 2 } }),
   // Claude Code's and DSH's approval: one quiet card, the action first, then what changes, then the answers. No tone
   // stripe: the timeline row above already says it waits, and the risk phrase carries the one warning colour.
+  // A decision card keeps its answers in sight (DESIGN.md, "A sheet holds the scroll"; Vercel's and GitHub's dialogs put
+  // a scrolling body over a fixed footer, and our own clean-up dialog does the same): the copy takes two fifths of the
+  // window, the answers the row under it. A card that fits is shorter than the cap and reads as before.
   approval: css.class({
+    boxSizing: 'border-box',
     display: 'grid',
+    gridTemplateRows: 'minmax(0, 1fr) auto auto',
     gap: 1,
+    maxHeight: '40dvh',
+    overflow: 'hidden',
     paddingBlock: 1.5,
     paddingInline: 1.75,
     borderWidth: '1px',
@@ -223,8 +230,48 @@ const styles = {
     borderRadius: 'md',
     backgroundColor: 'bg-raised',
   }),
+  /**
+   * What a card says, which scrolls inside it: the row above the answers is the only part that gives way. A Tab stop of
+   * its own, since a browser does not make a scroller one (Safari never does): a keyboard reaches what the card cannot
+   * show, and the card's ⌘/Ctrl+Enter still answers from there. The ring is drawn inside, where the card's own edge does
+   * not cut it.
+   */
+  approvalBody: css.class({
+    minHeight: 0,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    $raw: { containerType: 'scroll-state' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+  }),
+  /** The card's copy at the spacing it had as the card's own children: the body is not a second box, only its scroller. */
+  approvalCopy: css.class({ display: 'grid', gap: 1, minWidth: 0 }),
+  // A cut card says so with a fade in its own tone, never a frame: it lies over the words the card cannot show, and it
+  // leaves at the end, where nothing is cut anymore (a browser that cannot ask a box whether it can still scroll draws
+  // none at all, so no fade is ever painted over a card that shows everything).
+  approvalCut: css.class({
+    position: 'sticky',
+    bottom: '0px',
+    zIndex: 1,
+    height: '0px',
+    pointerEvents: 'none',
+    visibility: 'hidden',
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      insetInline: 0,
+      bottom: '0px',
+      height: '20px',
+      $raw: { backgroundImage: 'linear-gradient(to top, var(--notre-color-bg-raised), transparent)' },
+    },
+    '@supports (container-type: scroll-state)': { visibility: 'visible' },
+    '@container not scroll-state(scrollable: bottom)': { visibility: 'hidden' },
+  }),
   head: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),
   title: css.class({ flex: '1 1 auto', minWidth: 0, margin: 0, fontWeight: 'medium', overflowWrap: 'anywhere' }),
+  // The block under the title reads the call whole (the command, the arguments, the patch) and scrolls with the rest, so
+  // the title keeps to two lines there: with the card capped, a long command in the title alone filled all of a phone's
+  // visible part and hid the block. A card with no such block keeps its title whole.
+  titleCut: css.class({ display: '-webkit-box', overflow: 'hidden', $raw: { WebkitLineClamp: '2', WebkitBoxOrient: 'vertical' } }),
   // The target keeps the title's line: a mono run of the file or command, wrapping anywhere on a phone.
   target: css.class({ fontFamily: 'mono', fontSize: 'sm', fontWeight: 'normal', overflowWrap: 'anywhere' }),
   risk: css.class({ flex: 'none', color: 'warning-ink', fontSize: 'xs', fontWeight: 'medium', whiteSpace: 'nowrap' }),
@@ -884,6 +931,11 @@ export const RunControl = RunControlDef.make({
           ),
       ]
     }
+    /**
+     * The block under the title holds the call's own lines, whole and scrollable. It repeats the title's first line, so the
+     * title keeps to two lines there; where no block draws them, the title is the only place they read and stays whole.
+     */
+    const showsLines = change === undefined && declared === null && hasArgs && facts.mayDecide && reading.lines.length > 0
     const previewOf = () => {
       if (change !== undefined) return changeOf(change)
       if (!hasArgs || declared !== null) return []
@@ -1125,28 +1177,44 @@ export const RunControl = RunControlDef.make({
           .on('keydown', event => (event.key === 'Enter' && (event.meta || event.ctrl) && facts.mayDecide ? primaryAnswer : undefined))
           .attr('data-waiting-on', facts.asksQuestion ? 'answer' : undefined)
           .children(
-            ...(facts.asksQuestion && !asks && agent !== null && agent !== ''
-              ? [
-                  h.p
-                    .attr('id', id('approval-asking'))
-                    .class(styles.asking)
-                    .children(providerIcon(h, { agent, provider: '', model: '' }).attr('data-part', 'asker-mark'), h.span.children(`${agent} asked you`)),
-                ]
-              : []),
-            h.div.class(asks ? askCard.head : styles.head).children(
-              asks && h.span.class(askCard.mark).attr('aria-hidden', 'true'),
-              h.p
-                .attr('id', id('approval-title'))
-                .class(asks ? askCard.question : styles.title)
-                .children(...title()),
-              ...(reading.risk === null || !facts.mayDecide || declared !== null || change !== undefined
-                ? []
-                : [h.span.attr('id', id('approval-risk')).class(styles.risk).children(reading.risk)]),
-            ),
-            ...where,
-            ...previewOf(),
-            ...(why === '' ? [] : [h.p.attr('id', id('approval-reason')).class(styles.reason).children(why)]),
-            ...questionForm,
+            // What the call is and does scrolls here, so a long command never pushes the answers past the card's edge.
+            // A Tab stop of its own, but only on a capped card: a question's card gives way at no edge, so nothing of it
+            // can be out of a keyboard's reach and it takes no stop (Vercel's dialogs, DESIGN K5).
+            h.div
+              .attr('data-part', 'approval-body')
+              .class(styles.approvalBody)
+              .attr('tabindex', asks ? undefined : '0')
+              .attr('role', asks ? undefined : 'group')
+              .attr('aria-label', asks ? undefined : 'What this asks to do')
+              .children(
+                h.div.class(styles.approvalCopy).children(
+                  ...(facts.asksQuestion && !asks && agent !== null && agent !== ''
+                    ? [
+                        h.p
+                          .attr('id', id('approval-asking'))
+                          .class(styles.asking)
+                          .children(providerIcon(h, { agent, provider: '', model: '' }).attr('data-part', 'asker-mark'), h.span.children(`${agent} asked you`)),
+                      ]
+                    : []),
+                  h.div.class(asks ? askCard.head : styles.head).children(
+                    asks && h.span.class(askCard.mark).attr('aria-hidden', 'true'),
+                    h.p
+                      .attr('id', id('approval-title'))
+                      .attr('data-cut', showsLines ? 'title' : undefined)
+                      .class(classes(asks ? askCard.question : styles.title, showsLines && styles.titleCut))
+                      .children(...title()),
+                    ...(reading.risk === null || !facts.mayDecide || declared !== null || change !== undefined
+                      ? []
+                      : [h.span.attr('id', id('approval-risk')).class(styles.risk).children(reading.risk)]),
+                  ),
+                  ...where,
+                  ...previewOf(),
+                  ...(why === '' ? [] : [h.p.attr('id', id('approval-reason')).class(styles.reason).children(why)]),
+                  ...questionForm,
+                ),
+                // Sits at the end of the copy, so it marks the cut at the card's foot and never grows it.
+                h.div.key('cut').attr('data-part', 'approval-cut').attr('aria-hidden', 'true').class(styles.approvalCut),
+              ),
             ...(!facts.mayDecide
               ? [
                   h.p
