@@ -162,6 +162,10 @@ const styles = {
     flexDirection: 'column',
     // Over a page's own sticky parts (a list's search, a composer), under the corner button's fan.
     zIndex: 10,
+    // Over an open thread the folding bar draws 24 px above its own row (`phone-nav.ts`, `data-phone-bar-over`): the
+    // screen ends where the open bar starts, and takes the room back while the bar is folded or aside for the keyboard.
+    'body:has(#phone-nav[data-phone-bar-over]:not([data-hidden])):not(:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus)) &':
+      { bottom: '24px' },
   }),
   frame: css.class({
     flex: 1,

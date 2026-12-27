@@ -595,6 +595,20 @@ const searchScreenCoversThePage = (page: Page) =>
     assert.deepStrictEqual(seen.marked, ['phone-nav-search'], 'the bar marks Search alone')
   })
 
+/**
+ * Over an open thread a bar that folds keeps a 32 px row and draws its open 56 px over the page. Red-first: Search ended
+ * at the row, so it covered the top 24 px of the bar's places.
+ */
+const searchScreenClearsTheFoldingBar = (page: Page) =>
+  Effect.gen(function* () {
+    yield* seeVisible(page, '#phone-nav[data-phone-bar-over]:not([data-hidden])', 10_000)
+    yield* clickOn(page, '#phone-nav-search')
+    yield* seeVisible(page, '#search-screen', 20_000)
+    const screen = yield* boxOf(page, '#search-screen')
+    const place = yield* boxOf(page, '#phone-nav-search')
+    assert.isAtMost(screen.y + screen.height, place.y, 'Search ends above the places of the open bar')
+  })
+
 describe('web: the boxes of menus checked in process', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -770,6 +784,11 @@ describe('web: the boxes of menus checked in process', () => {
           yield* Effect.promise(() => small.goto(answered))
           yield* seeText(small, '#messages', 'First answer.')
           yield* searchScreenCoversThePage(small)
+          yield* invoke('config.set', { key: 'web.phoneBar', value: { places: ['threads', 'new', 'search'], hides: 'scroll' } })
+          yield* Effect.promise(() => small.goto(answered))
+          yield* seeText(small, '#messages', 'First answer.')
+          yield* searchScreenClearsTheFoldingBar(small)
+          yield* invoke('config.unset', { key: 'web.phoneBar' })
           yield* invoke('config.set', { key: 'web.searchOpensIn', value: 'palette' })
           yield* Effect.promise(() => small.goto(answered))
           yield* seeText(small, '#messages', 'First answer.')
