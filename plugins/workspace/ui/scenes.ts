@@ -332,6 +332,7 @@ const historyRevisions: ReadonlyArray<VcsRevision> = historySeeds.flatMap((seed,
 const historyLog = {
   root: scRoot,
   vcs: 'jj',
+  workspaceRemoved: null,
   revset: '',
   revisions: historyRevisions,
   truncated: false,

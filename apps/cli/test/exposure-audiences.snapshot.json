@@ -852,7 +852,7 @@
     "vcs.fetch",
     "vcs.new",
     "vcs.pullRequest.get",
-    "vcs.pullRequest.list",
+    "vcs.pullRequest.overview",
     "vcs.pullRequest.search",
     "vcs.push",
     "vcs.rebase",
