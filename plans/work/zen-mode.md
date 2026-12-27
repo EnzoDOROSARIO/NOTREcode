@@ -33,6 +33,7 @@ One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects a
 | ZM21 | Zen's bar and the shell's bar | `PREFERRED` (_lead_, 2026-12-27) | The shell's own phone bar (`shell.phone-bar`, places plugins declare) is the default. `web.phoneBar` replaces it while at least two of its places can open here; with fewer, the default bar draws. Both share the item, More and the rule for a place whose plugin is not here yet. |
 | ZM22 | Two reads of pull requests | `PREFERRED` (_lead_, 2026-12-27) | `vcs.pullRequest.list` stays what the owner's page reads through the signed-in `gh`. `vcs.pullRequest.overview` reads with the configured token, answers for GitHub and GitLab and adds the checks, the review decision and the lines a project's tab draws; agents may call it. |
 | ZM23 | A thread's phone head | `DECIDED` (owner, 2026-12-27) | The way back is first, at the far left. The row under the head keeps Sent at its right end and draws no blue dot. |
+| ZM24 | Where zen is switched | `DECIDED` (owner, 2026-12-27: "on cache le bouton zen mode dans les settings uniquement") | Settings › General › Zen mode is the only place on the page that turns zen on or off. The thread list and Search no longer offer it. `presets.apply` and `presets.leave` stay on the CLI and for agents. |
 
 The council (Opus and Flash; no Astra account here) read ZM8 to ZM12 and ZM14 to ZM17 on 2026-12-26 and kept the rows it is not named in.
 
@@ -49,7 +50,7 @@ The council (Opus and Flash; no Astra account here) read ZM8 to ZM12 and ZM14 to
 | E1, E4 | "Needs you first", New page settings, slot `threads.list-toolbar` | built |
 | E2 | `accounts.next` | built |
 | A3 | Focus panel rename | built |
-| A4 | presets on every channel, `presets.leave`, Leave zen mode | built |
+| A4 | presets on every channel, `presets.leave`, the zen mode switch | built |
 | B4, B5, B6 | picture sheet; thread list and picker on the drag contract | built |
 | C3, C4, C5, C6, C7 | the projects plugin, its page and its tabs | built |
 | D3, D4, D5, D6, D9 | See diff, Open in preview, phone viewer bar, decide from the viewer | built |

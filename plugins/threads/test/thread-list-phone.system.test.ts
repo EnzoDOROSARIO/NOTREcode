@@ -72,7 +72,7 @@ const pickerLabel = (page: Page) =>
 describe('web: the zen Threads header and New page on a phone', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the header fits 390 px with the ring and Leave zen mode, and the New page wraps its chips',
+      'the header fits 390 px with the ring, and the New page wraps its chips',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -100,7 +100,6 @@ describe('web: the zen Threads header and New page on a phone', () => {
           yield* openThreads(page, phone)
           yield* seeVisible(page, '#thread-list-toolbar', 20_000)
           yield* seeVisible(page, '#thread-list [data-thread]', 20_000)
-          yield* seeVisible(page, '#leave-zen', 20_000)
           yield* seeVisible(page, '[data-quota-ring]', 20_000)
           yield* session.paths.shoot(page, 'thread-list-phone/phone-threads-header.png')
 
@@ -134,32 +133,6 @@ describe('web: the zen Threads header and New page on a phone', () => {
             assert.isAtLeast(label.left, -0.5)
             assert.isAtMost(label.right, label.viewport + 0.5)
             assert.notStrictEqual(label.overflow, 'clip')
-          }
-
-          const leave = yield* Effect.promise(() =>
-            page.evaluate(() => {
-              const button = document.querySelector('#leave-zen')
-              if (!(button instanceof HTMLElement)) return null
-              const icon = button.querySelector('[data-part="leave-zen-icon"]')
-              const box = button.getBoundingClientRect()
-              return {
-                width: box.width,
-                height: box.height,
-                label: button.getAttribute('aria-label'),
-                tip: button.getAttribute('data-tip'),
-                iconDisplay: icon instanceof HTMLElement ? getComputedStyle(icon).display : '',
-                iconWidth: icon instanceof HTMLElement ? icon.getBoundingClientRect().width : 0,
-              }
-            }),
-          )
-          assert.isNotNull(leave)
-          if (leave !== null) {
-            assert.isAtLeast(leave.width, 44)
-            assert.isAtLeast(leave.height, 44)
-            assert.strictEqual(leave.label, 'Leave zen mode')
-            assert.strictEqual(leave.tip, 'Leave zen mode')
-            assert.notStrictEqual(leave.iconDisplay, 'none', 'the minimize icon is drawn')
-            assert.isAbove(leave.iconWidth, 0)
           }
 
           const ring = yield* Effect.promise(() =>
@@ -214,7 +187,6 @@ describe('web: the zen Threads header and New page on a phone', () => {
             'the zen New page draws no landing list',
           )
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-thread-empty="true"] [data-quota-ring]').count()), 0)
-          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-thread-empty="true"] #leave-zen').count()), 0)
 
           const startProblems = yield* Effect.promise(() =>
             page.evaluate(() => {
@@ -334,18 +306,17 @@ describe('web: the zen Threads header and New page on a phone', () => {
           // The desktop list is a narrow column too: a control past its edge is out of reach.
           const wide = yield* session.open(desktop)
           yield* seeVisible(wide, '#thread-filters', 20_000)
-          yield* seeVisible(wide, '#leave-zen', 20_000)
           yield* seeVisible(wide, 'button[data-quota-ring]', 20_000)
           const cut = yield* Effect.promise(() =>
             wide.evaluate(() => {
               const list = document.querySelector('#thread-list')?.getBoundingClientRect()
-              return ['#leave-zen', 'button[data-quota-ring]'].filter(name => {
+              return ['button[data-quota-ring]'].filter(name => {
                 const box = document.querySelector(name)?.getBoundingClientRect()
                 return list === undefined || box === undefined || box.width < 24 || box.left < list.left - 0.5 || box.right > list.right + 0.5
               })
             }),
           )
-          assert.deepStrictEqual(cut, [], 'each control is whole inside the desktop list')
+          assert.deepStrictEqual(cut, [], 'the ring is whole inside the desktop list')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
       240_000,

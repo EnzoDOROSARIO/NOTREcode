@@ -644,9 +644,9 @@ describe('presets exposure, active and leave', () => {
   )
 })
 
-describe('leave zen mode contribution', () => {
+describe('zen mode contribution', () => {
   it.live(
-    'the plugin contributes the leave control to threads.list-toolbar and the two palette commands',
+    'zen is switched in Settings alone: no toolbar item and no palette command names it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -656,13 +656,11 @@ describe('leave zen mode contribution', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const entries = yield* kernel.invoke(uiContributions, {})
-            const item = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'plugin-manager.leave-zen')
-            assert.isDefined(item, 'the leave control is a contributed slot item')
-            assert.strictEqual(item?._tag === 'SlotItem' ? item.slot : '', 'threads.list-toolbar')
-            for (const id of ['page.pluginmanager.zen', 'page.pluginmanager.leavezen']) {
-              const command = entries.find(entry => entry._tag === 'PageCommand' && entry.id === id)
-              assert.isDefined(command, `${id} is a page command`)
-            }
+            const zen = entries.filter(entry => 'title' in entry && /zen/i.test(entry.title))
+            assert.deepStrictEqual(
+              zen.map(entry => entry._tag),
+              ['SettingsSection'],
+            )
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),

@@ -22728,6 +22728,36 @@
         ]
       },
       {
+        "id": "plugin-manager-zen-mode-off",
+        "label": "Settings › Zen mode while it is off, with Turn on zen mode",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "presets.active",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-zen-mode-on-phone",
+        "label": "Settings › Zen mode while it is on, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "presets.active",
+            "reply": {
+              "ok": true,
+              "output": ["zen"]
+            }
+          }
+        ]
+      },
+      {
         "id": "plugin-manager-sharing-settings-populated",
         "label": "Settings › Sharing on a solo home, with Turn on sharing",
         "state": "populated",

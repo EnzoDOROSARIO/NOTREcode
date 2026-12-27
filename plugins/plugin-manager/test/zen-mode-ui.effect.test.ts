@@ -9,13 +9,13 @@ import { Command } from '@effect/ui'
 import { Effect, Fiber, Schedule, Schema, Stream } from 'effect'
 import type { PresetLeaveResult, RevertedItem } from '../src/contracts.ts'
 import { Presets } from '../src/preset-document.ts'
-import { leaveZenCommand, leaveZenItem, zenModeCommand } from '../src/ui-metadata.ts'
-import { AskLeave, ExplainFailure, LeaveZen, LeaveZenMessage, leaveWords, leaveZenComponent, PreviewLeave, readActive } from '../src/ui/leave-zen.ts'
+import { zenModeSettingsSection } from '../src/ui-metadata.ts'
+import { AskLeave, LeaveZen, leaveWords, PreviewLeave, readActive, TurnOnZen, ZenModeMessage, zenModeComponent } from '../src/ui/zen-mode.ts'
 
 /**
- * The Leave zen mode control (`threads.list-toolbar`): drawn only while the zen preset is on, its press previews what goes
- * back in presets.leave before asking in the page dialog, and only the dialog's confirm writes. A failure says why and
- * the next step in the dialog.
+ * Settings › General › Zen mode: the one switch on the page. Turn on applies the preset; Turn off previews what goes back
+ * in presets.leave before asking in the page dialog, and only the dialog's confirm writes. A failure says why and the
+ * next step under the button.
  */
 
 const restored = (id: string): RevertedItem => ({ kind: 'plugin', id, outcome: 'restored', reason: null })
@@ -73,77 +73,92 @@ const call = <A>(effect: Effect.Effect<A, never, Command.FrameworkService>) => {
   return effect as Effect.Effect<A>
 }
 
-const button = HtmlLocator.role('button', { name: 'Leave zen mode' })
+const turnOn = HtmlLocator.role('button', { name: 'Turn on zen mode' })
+const turnOff = HtmlLocator.role('button', { name: 'Turn off zen mode' })
+const alert = Locator.attr('role', 'alert')
 
-describe('Leave zen mode', () => {
-  it.effect('draws nothing while zen is off and the button when presets.active names zen', () =>
+describe('Settings › Zen mode', () => {
+  it.effect('claims neither on nor off before the server answers, then offers the one way that applies', () =>
     Effect.gen(function* () {
-      const off = yield* HtmlScene.make(leaveZenComponent, {})
-      off.subscription('active', LeaveZenMessage.Loaded({ active: false }))
-      off.expect(button).toBeAbsent().expect(Locator.attr('data-leave-zen', 'none')).toExist()
-
-      const on = yield* HtmlScene.make(leaveZenComponent, {})
-      on.subscription('active', LeaveZenMessage.Loaded({ active: true }))
-      on.expect(button).toExist().expect(button).toHaveText('')
-      on.expect(button).toHaveAttribute('aria-label', 'Leave zen mode')
-      on.expect(button).toHaveAttribute('data-tip', 'Leave zen mode')
-      const icon = Locator.inside(button, Locator.attr('data-part', 'leave-zen-icon'))
-      on.expect(icon).toExist()
-      on.expect(icon).toHaveAttribute('aria-hidden', 'true')
+      const s = yield* HtmlScene.make(zenModeComponent, {})
+      s.expect(Locator.attr('data-zen-mode', 'unknown')).toExist().expect(turnOn).toBeAbsent().expect(turnOff).toBeAbsent()
+      s.subscription('active', ZenModeMessage.Loaded({ active: false }))
+      s.expect(turnOn).toExist().expect(turnOff).toBeAbsent()
+      s.subscription('active', ZenModeMessage.Loaded({ active: true }))
+      s.expect(turnOff).toExist().expect(turnOn).toBeAbsent()
     }),
   )
 
-  it.effect('the press previews first, Cancel writes nothing, and only the dialog confirmation leaves', () =>
+  it.effect('one press turns zen on, and a refusal says why and keeps the button', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(leaveZenComponent, {})
-      s.subscription('active', LeaveZenMessage.Loaded({ active: true }))
-        .click(button)
-        .expectExact(PreviewLeave.make())
-        .resolve(PreviewLeave, LeaveZenMessage.Previewed({ result: preview }))
-        .expectExact(AskLeave.make({ items }))
-        .resolve(AskLeave, LeaveZenMessage.Declined())
-        .expect(button)
+      const s = yield* HtmlScene.make(zenModeComponent, {})
+      s.subscription('active', ZenModeMessage.Loaded({ active: false }))
+        .click(turnOn)
+        .expectExact(TurnOnZen.make())
+        .resolve(TurnOnZen, ZenModeMessage.Failed({ message: 'the file cannot be written' }))
+        .expect(alert)
+        .toHaveText('the file cannot be written')
+        .click(turnOn)
+        .expectExact(TurnOnZen.make())
+        .resolve(TurnOnZen, ZenModeMessage.Loaded({ active: true }))
+        .expect(alert)
+        .toBeAbsent()
+        .expect(turnOff)
         .toExist()
-        .click(button)
-        .expectExact(PreviewLeave.make())
-        .resolve(PreviewLeave, LeaveZenMessage.Previewed({ result: preview }))
-        .expectExact(AskLeave.make({ items }))
-        .resolve(AskLeave, LeaveZenMessage.LeaveConfirmed())
-        .expectExact(LeaveZen.make())
-        .resolve(LeaveZen, LeaveZenMessage.Left({ result: left }))
-        .expect(button)
-        .toBeAbsent()
     }),
   )
 
-  it.effect('a second yes to put changes back leaves with restore restored; the first yes with nothing edited does not', () =>
+  it.effect('Turn off previews first, Cancel writes nothing, and only the dialog confirmation leaves', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(leaveZenComponent, {})
-      s.subscription('active', LeaveZenMessage.Loaded({ active: true }))
-        .click(button)
+      const s = yield* HtmlScene.make(zenModeComponent, {})
+      s.subscription('active', ZenModeMessage.Loaded({ active: true }))
+        .click(turnOff)
         .expectExact(PreviewLeave.make())
-        .resolve(PreviewLeave, LeaveZenMessage.Previewed({ result: changedPreview }))
-        .expectExact(AskLeave.make({ items: changedPreview.items }))
-        .resolve(AskLeave, LeaveZenMessage.LeaveRestored())
-        .expectExact(LeaveZen.make({ restore: 'restored' }))
-        .resolve(LeaveZen, LeaveZenMessage.Left({ result: left }))
-        .expect(button)
-        .toBeAbsent()
+        .resolve(PreviewLeave, ZenModeMessage.Previewed({ result: preview }))
+        .expectExact(AskLeave.make({ items }))
+        .resolve(AskLeave, ZenModeMessage.Declined())
+        .expect(turnOff)
+        .toExist()
+        .click(turnOff)
+        .expectExact(PreviewLeave.make())
+        .resolve(PreviewLeave, ZenModeMessage.Previewed({ result: preview }))
+        .expectExact(AskLeave.make({ items }))
+        .resolve(AskLeave, ZenModeMessage.LeaveConfirmed())
+        .expectExact(LeaveZen.make())
+        .resolve(LeaveZen, ZenModeMessage.Loaded({ active: false }))
+        .expect(turnOn)
+        .toExist()
     }),
   )
 
-  it.effect('a failed leave hands the reason and its next step to the dialog, and keeps it visible', () =>
+  it.effect('a second yes to put changes back leaves with restore restored', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(zenModeComponent, {})
+      s.subscription('active', ZenModeMessage.Loaded({ active: true }))
+        .click(turnOff)
+        .expectExact(PreviewLeave.make())
+        .resolve(PreviewLeave, ZenModeMessage.Previewed({ result: changedPreview }))
+        .expectExact(AskLeave.make({ items: changedPreview.items }))
+        .resolve(AskLeave, ZenModeMessage.LeaveRestored())
+        .expectExact(LeaveZen.make({ restore: 'restored' }))
+        .resolve(LeaveZen, ZenModeMessage.Loaded({ active: false }))
+        .expect(turnOn)
+        .toExist()
+    }),
+  )
+
+  it.effect('a failed preview says why and its next step under the button', () =>
     Effect.gen(function* () {
       const message = 'the record cannot be read — run notre presets catalog'
-      const s = yield* HtmlScene.make(leaveZenComponent, {})
-      s.subscription('active', LeaveZenMessage.Loaded({ active: true }))
-        .click(button)
+      const s = yield* HtmlScene.make(zenModeComponent, {})
+      s.subscription('active', ZenModeMessage.Loaded({ active: true }))
+        .click(turnOff)
         .expectExact(PreviewLeave.make())
-        .resolve(PreviewLeave, LeaveZenMessage.Failed({ message }))
-        .expectExact(ExplainFailure.make({ message }))
-        .expect(Locator.attr('role', 'alert'))
+        .resolve(PreviewLeave, ZenModeMessage.Failed({ message }))
+        .expect(alert)
         .toHaveText(message)
-        .resolve(ExplainFailure, LeaveZenMessage.Acknowledged())
+        .expect(turnOff)
+        .toExist()
     }),
   )
 
@@ -152,28 +167,31 @@ describe('Leave zen mode', () => {
       const { client, calls } = recording({ 'presets.leave': preview })
       const previewRun = yield* PreviewLeave.pipe(Effect.provide(PreviewLeave.layer), Effect.provideService(KernelClient, client))
       const answer = yield* call(previewRun({}))
-      assert.deepStrictEqual(answer, LeaveZenMessage.Previewed({ result: preview }))
+      assert.deepStrictEqual(answer, ZenModeMessage.Previewed({ result: preview }))
       assert.deepStrictEqual(calls, [{ operation: 'presets.leave', input: { name: 'zen' } }], 'the preview never carries confirm')
 
       const plainClient = recording({ 'presets.leave': left })
       const plainRun = yield* LeaveZen.pipe(Effect.provide(LeaveZen.layer), Effect.provideService(KernelClient, plainClient.client))
       const plainAnswer = yield* call(plainRun({}))
-      assert.deepStrictEqual(plainAnswer, LeaveZenMessage.Left({ result: left }))
+      assert.deepStrictEqual(plainAnswer, ZenModeMessage.Loaded({ active: false }))
       assert.deepStrictEqual(plainClient.calls, [{ operation: 'presets.leave', input: { name: 'zen', confirm: true } }])
 
       const restoredClient = recording({ 'presets.leave': left })
       const restoredRun = yield* LeaveZen.pipe(Effect.provide(LeaveZen.layer), Effect.provideService(KernelClient, restoredClient.client))
       const restoredAnswer = yield* call(restoredRun({ restore: 'restored' }))
-      assert.deepStrictEqual(restoredAnswer, LeaveZenMessage.Left({ result: left }))
+      assert.deepStrictEqual(restoredAnswer, ZenModeMessage.Loaded({ active: false }))
       assert.deepStrictEqual(restoredClient.calls, [{ operation: 'presets.leave', input: { name: 'zen', confirm: true, restore: 'restored' } }])
     }),
   )
 
-  it.effect('asks presets.active about zen alone, and a refused read hides the control', () =>
+  it.effect('asks presets.active about zen alone, and a refused read says so instead of guessing', () =>
     Effect.gen(function* () {
       const { client, calls } = recording({})
       const answer = yield* readActive.pipe(Effect.provideService(KernelClient, client))
-      assert.deepStrictEqual(answer, LeaveZenMessage.Loaded({ active: false }))
+      assert.deepStrictEqual(
+        answer,
+        ZenModeMessage.Failed({ message: 'Whether zen mode is on could not be read (the record cannot be read — run notre presets catalog).' }),
+      )
       assert.deepStrictEqual(calls, [{ operation: 'presets.active', input: { name: 'zen' } }])
     }),
   )
@@ -183,7 +201,7 @@ describe('Leave zen mode', () => {
       const { client } = recording({})
       const run = yield* LeaveZen.pipe(Effect.provide(LeaveZen.layer), Effect.provideService(KernelClient, client))
       const answer = yield* call(run({}))
-      assert.deepStrictEqual(answer, LeaveZenMessage.Failed({ message: 'the record cannot be read — run notre presets catalog' }))
+      assert.deepStrictEqual(answer, ZenModeMessage.Failed({ message: 'the record cannot be read — run notre presets catalog' }))
     }),
   )
 
@@ -192,14 +210,14 @@ describe('Leave zen mode', () => {
       const ask = yield* AskLeave.pipe(Effect.provide(AskLeave.layer), Effect.provide(PageDialog.layer))
       const fiber = yield* Effect.forkChild(call(ask({ items })), { startImmediately: true })
       const pending = yield* pendingDialog
-      assert.strictEqual(pending.request.title, 'Leave zen mode?')
+      assert.strictEqual(pending.request.title, 'Turn off zen mode?')
       assert.strictEqual(
         pending.request.body,
-        'This changes every device that uses this server. To turn zen mode back on, open Search and type “zen”.\n\nBack to how it was before zen mode:\n• web\n• reviews',
+        'This changes every device that uses this server. You can turn zen mode back on here, in Settings.\n\nBack to how it was before zen mode:\n• web\n• reviews',
       )
-      assert.deepInclude(pending.request.choices, { id: 'confirm', label: 'Leave', tone: 'primary' })
+      assert.deepInclude(pending.request.choices, { id: 'confirm', label: 'Turn off', tone: 'primary' })
       yield* pageDialogs.answer({ id: pending.id, choice: 'confirm', by: 'human' })
-      assert.deepStrictEqual(yield* Fiber.join(fiber), LeaveZenMessage.LeaveConfirmed())
+      assert.deepStrictEqual(yield* Fiber.join(fiber), ZenModeMessage.LeaveConfirmed())
       assert.isUndefined(pageDialogs.pending(), 'no second question when nothing was edited')
     }).pipe(Effect.ensuring(pageDialogs.close())),
   )
@@ -209,7 +227,7 @@ describe('Leave zen mode', () => {
       const ask = yield* AskLeave.pipe(Effect.provide(AskLeave.layer), Effect.provide(PageDialog.layer))
       const fiber = yield* Effect.forkChild(call(ask({ items: changedPreview.items })), { startImmediately: true })
       const first = yield* pendingDialog
-      assert.strictEqual(first.request.title, 'Leave zen mode?')
+      assert.strictEqual(first.request.title, 'Turn off zen mode?')
       assert.isTrue(first.request.body?.startsWith('This changes every device that uses this server.'))
       assert.include(first.request.body ?? '', 'Back to how it was before zen mode:\n• web\n• threads')
       assert.include(first.request.body ?? '', 'You changed these since, they stay:\n• threads — listSort, listDisplay')
@@ -218,14 +236,14 @@ describe('Leave zen mode', () => {
       assert.strictEqual(second.request.title, 'Put your changes back too?')
       assert.include(second.request.body ?? '', '• threads — listSort, listDisplay')
       assert.include(second.request.body ?? '', 'Cancel keeps them')
-      assert.include(second.request.body ?? '', 'still leaves zen')
+      assert.include(second.request.body ?? '', 'still turns zen mode off')
       assert.deepInclude(second.request.choices, { id: 'confirm', label: 'Put them back', tone: 'primary' })
       yield* pageDialogs.answer({ id: second.id, choice: 'confirm', by: 'human' })
-      assert.deepStrictEqual(yield* Fiber.join(fiber), LeaveZenMessage.LeaveRestored())
+      assert.deepStrictEqual(yield* Fiber.join(fiber), ZenModeMessage.LeaveRestored())
     }).pipe(Effect.ensuring(pageDialogs.close())),
   )
 
-  it.effect('the second question no keeps the edits and still leaves', () =>
+  it.effect('the second question no keeps the edits and still turns zen off', () =>
     Effect.gen(function* () {
       const ask = yield* AskLeave.pipe(Effect.provide(AskLeave.layer), Effect.provide(PageDialog.layer))
       const fiber = yield* Effect.forkChild(call(ask({ items: changedPreview.items })), { startImmediately: true })
@@ -234,7 +252,7 @@ describe('Leave zen mode', () => {
       const second = yield* pendingDialog
       assert.strictEqual(second.request.title, 'Put your changes back too?')
       yield* pageDialogs.answer({ id: second.id, choice: 'cancel', by: 'human' })
-      assert.deepStrictEqual(yield* Fiber.join(fiber), LeaveZenMessage.LeaveConfirmed())
+      assert.deepStrictEqual(yield* Fiber.join(fiber), ZenModeMessage.LeaveConfirmed())
     }).pipe(Effect.ensuring(pageDialogs.close())),
   )
 
@@ -248,36 +266,13 @@ describe('Leave zen mode', () => {
     assert.strictEqual(leaveWords([]), 'Nothing else changes.')
   })
 
-  it.effect('the failure dialog shows why and the next step', () =>
-    Effect.gen(function* () {
-      const message = 'the record cannot be read — run notre presets catalog'
-      const explain = yield* ExplainFailure.pipe(Effect.provide(ExplainFailure.layer), Effect.provide(PageDialog.layer))
-      const fiber = yield* Effect.forkChild(call(explain({ message })), { startImmediately: true })
-      const pending = yield* pendingDialog
-      assert.strictEqual(pending.request.title, 'Leave zen mode failed')
-      assert.strictEqual(pending.request.body, message)
-      assert.deepInclude(pending.request.choices, { id: 'confirm', label: 'Close', tone: 'primary' })
-      yield* pageDialogs.answer({ id: pending.id, choice: 'confirm', by: 'human' })
-      assert.deepStrictEqual(yield* Fiber.join(fiber), LeaveZenMessage.Acknowledged())
-    }).pipe(Effect.ensuring(pageDialogs.close())),
-  )
-
-  it('the slot item fills threads.list-toolbar and the palette rows run the same preset operations', () => {
-    assert.deepInclude(leaveZenItem, {
-      _tag: 'SlotItem',
+  it('is a section of Settings, and says it changes every device', () => {
+    assert.deepInclude(zenModeSettingsSection, {
+      _tag: 'SettingsSection',
       plugin: 'plugin-manager',
-      slot: 'threads.list-toolbar',
-      id: 'plugin-manager.leave-zen',
-      source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/leave-zen' },
+      category: 'general',
+      source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/zen-mode' },
     })
-    assert.deepStrictEqual(zenModeCommand.run, { _tag: 'Operation', operation: 'presets.apply', input: { name: 'zen', confirm: true } })
-    assert.deepStrictEqual(leaveZenCommand.run, { _tag: 'Operation', operation: 'presets.leave', input: { name: 'zen', confirm: true } })
-    assert.strictEqual(zenModeCommand.title, 'Zen mode')
-    assert.strictEqual(zenModeCommand.palette?.[0]?.label, 'Zen mode on all your devices')
-    assert.strictEqual(zenModeCommand.palette?.[0]?.keywords, 'zen preset simple minimal quiet focus bar phone search')
-    assert.include(zenModeCommand.description, 'every device that uses this server')
     assert.include(Presets.byName('zen')?.description ?? '', 'every device that uses this server')
-    assert.notProperty(leaveZenCommand, 'palette', 'a row listed while zen is off would leave nothing')
-    assert.deepInclude(leaveZenCommand.rows, { operation: 'presets.active', input: { name: 'zen' }, label: ['Leave zen mode'] })
   })
 })

@@ -94,6 +94,24 @@ export const sharingSettingsSection = {
 } satisfies UiContribution
 
 /**
+ * Settings › General › Zen mode: the one place on the page that turns zen on and off (plans/work/zen-mode.md ZM24).
+ * Ranked after Plugins (1), whose section draws this plugin's settings form.
+ */
+export const zenModeSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'plugin-manager',
+  id: 'zen-mode',
+  title: 'Zen mode',
+  group: 'harness',
+  category: 'general',
+  rank: 3,
+  icon: 'moon',
+  keywords: 'zen preset simple minimal quiet focus bar phone search leave exit turn off',
+  description: 'A calmer page, with four places in the phone’s bottom bar.',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/zen-mode' },
+} satisfies UiContribution
+
+/**
  * The What's new panel (Discover G): the change notes of the plugins this installation runs, read through
  * `plugins.whatsNew`, marked read through `plugins.whatsNewAck`. It is a second kind rather than a tab of the packs panel:
  * a person opens it to read news, not to install anything, and it keeps its own presentation state (rule 7).
@@ -257,59 +275,6 @@ export const joinTeamCommand = {
   authority: 'human',
   run: { _tag: 'OpenPanel', kind: 'join-team' },
   palette: [{ label: 'Join with a code', icon: 'users', keywords: 'join team code invite link teammate', input: {} }],
-} satisfies UiContribution
-
-/**
- * Leave zen mode in the Threads list toolbar (`threads.list-toolbar`): drawn only while `presets.active` names `zen`,
- * previews what going back restores in the page dialog, and writes only on its confirm. A phone's compact landing draws
- * the same slot, so the way out is in the toolbar on both widths.
- */
-export const leaveZenItem = {
-  _tag: 'SlotItem',
-  plugin: 'plugin-manager',
-  slot: 'threads.list-toolbar',
-  id: 'plugin-manager.leave-zen',
-  title: 'Leave zen mode',
-  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/leave-zen' },
-} satisfies UiContribution
-
-/**
- * Zen mode from the palette: applies the `zen` preset through `presets.apply` (the same operation `notre presets
- * apply zen` runs); leaving it from the palette is the row below.
- */
-export const zenModeCommand = {
-  _tag: 'PageCommand',
-  plugin: 'plugin-manager',
-  id: 'page.pluginmanager.zen',
-  title: 'Zen mode',
-  description:
-    'Apply the zen preset: the phone bar of Threads, New, Projects and Search, Search as a full screen, and the quieter defaults it sets. It changes every device that uses this server. Run only when the user asked.',
-  input: PageCommands.input(Schema.Struct({})),
-  authority: 'human',
-  run: { _tag: 'Operation', operation: 'presets.apply', input: { name: 'zen', confirm: true } },
-  palette: [{ label: 'Zen mode on all your devices', icon: 'moon', keywords: 'zen preset simple minimal quiet focus bar phone search', input: {} }],
-} satisfies UiContribution
-
-/**
- * Leave zen mode from the palette: the same `presets.leave` the toolbar control runs. Its row is read from
- * `presets.active`, so it is listed only while zen is on; picking the row is the confirmation, as for turning zen on.
- */
-export const leaveZenCommand = {
-  _tag: 'PageCommand',
-  plugin: 'plugin-manager',
-  id: 'page.pluginmanager.leavezen',
-  title: 'Leave zen mode',
-  description: 'Leave the zen preset: put back the values it set and switch off the plugins it turned on from off. Run only when the user asked.',
-  input: PageCommands.input(Schema.Struct({})),
-  authority: 'human',
-  run: { _tag: 'Operation', operation: 'presets.leave', input: { name: 'zen', confirm: true } },
-  rows: {
-    operation: 'presets.active',
-    input: { name: 'zen' },
-    keywords: 'leave zen mode exit restore preset stop',
-    label: ['Leave zen mode'],
-    runWith: {},
-  },
 } satisfies UiContribution
 
 /**
