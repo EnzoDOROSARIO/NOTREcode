@@ -1644,31 +1644,38 @@ export const PaletteNoDeps = PaletteDef.make({
                 ...(selectable && actionMessage !== undefined
                   ? [h.button.attr('type', 'button').attr('id', 'palette-actions').class(styles.action).on('click', actionMessage).children('Actions')]
                   : []),
-                // The sheet's own Escape: one level back to the list, as the header's chevron is.
-                ...(onObject
+                // The sheet's own Escape: one level back to the list, as the header's chevron is. A row's actions take
+                // it too, since a command's page and a thread's page are the same page with different words.
+                ...(onObject || onRowActions
                   ? [
                       h.button
                         .attr('type', 'button')
                         .attr('id', 'palette-sheet-back')
                         .class(styles.action)
-                        .on('click', PaletteMessage.ObjectBack())
+                        .on('click', onObject ? PaletteMessage.ObjectBack() : PaletteMessage.RowActionsBack())
                         .children('Back'),
                     ]
                   : []),
               ]
             : [
                 ...(selectable
-                  ? [h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Enter'), onObject ? 'Run' : capture === undefined ? 'Open' : 'Add')]
+                  ? [
+                      h.span
+                        .class(styles.hint)
+                        // Enter runs an action on a page of actions, whether the page holds a thread's or a command's.
+                        .children(h.kbd.class(styles.key).children('Enter'), onObject || onRowActions ? 'Run' : capture === undefined ? 'Open' : 'Add'),
+                    ]
                   : []),
                 h.span.class(styles.footerGap),
-                ...(!selectable || onObject || !hasActions
+                // Nothing on a page of actions opens a page of actions: its own key would do nothing there.
+                ...(!selectable || onObject || onRowActions || !hasActions
                   ? []
                   : [
                       h.span
                         .class(styles.hint)
                         .children(h.span.children('Actions'), h.kbd.class(styles.key).children(keyLabel('Mod', apple)), h.kbd.class(styles.key).children('K')),
                     ]),
-                h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Esc'), onObject ? 'Back' : 'Close'),
+                h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Esc'), onObject || onRowActions ? 'Back' : 'Close'),
               ]),
         )
 

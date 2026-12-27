@@ -120,6 +120,10 @@ describe('a palette result’s actions', () => {
           // The kind's curated actions, each read as its verb, the one that takes the thread away last.
           assert.deepStrictEqual(yield* optionLabels(page), ['Fork', 'Rename', 'Export', 'Set project', 'Diff', 'Archive'])
           assert.isTrue((yield* optionKeys(page)).every(key => key.startsWith('object:threads.')))
+          // Its footer says what its two keys do: Enter runs the action under the highlight, Escape goes back.
+          const pageFooter = yield* footerText(page)
+          assert.include(pageFooter, 'EnterRun')
+          assert.include(pageFooter, 'EscBack')
           yield* paths.shoot(page, 'palette-actions/desktop-light-01-actions.png')
 
           // The arrows move in it.
@@ -151,6 +155,8 @@ describe('a palette result’s actions', () => {
           assert.deepStrictEqual(yield* optionKeys(page), ['row-action:quickactions.add'])
           // The page holds one row's actions, so its field asks for them and not for the whole palette's list.
           assert.strictEqual(yield* placeholderOf(page), 'Search actions…')
+          // A command's page ends as a thread's does, in the same words: Enter runs its one action, Escape goes back.
+          assert.strictEqual(yield* footerText(page), pageFooter, 'a command row’s page keeps a thread page’s footer')
           yield* paths.shoot(page, 'palette-actions/desktop-light-03-one-action.png')
           yield* press(page, 'Escape')
           yield* wait(page, '#palette-row-actions-head', 'detached')
@@ -203,6 +209,19 @@ describe('a palette result’s actions', () => {
           yield* paths.shoot(small, 'palette-actions/phone-light-01-footer-actions.png')
           yield* Effect.promise(() => small.locator('#palette-sheet-back').click())
           yield* wait(small, '#palette-object', 'detached')
+
+          // A command row's page on the sheet ends as a thread's does: the same Cancel and Back, and Back returns to the
+          // results with the query still there.
+          yield* Effect.promise(() => small.locator('#palette-input').fill('new thread'))
+          yield* wait(small, '[data-value="action:thread.new"]')
+          yield* Effect.promise(() => small.locator('#palette-actions').click())
+          yield* wait(small, '#palette-row-actions-head')
+          yield* wait(small, '#palette-sheet-back')
+          yield* Effect.promise(() => small.locator('#palette-sheet-back').click())
+          yield* wait(small, '#palette-row-actions-head', 'detached')
+          assert.strictEqual(yield* fieldValue(small), 'new thread')
+          yield* Effect.promise(() => small.locator('#palette-input').fill(''))
+          yield* wait(small, '#palette-list [role="option"]')
 
           // Resting on the second row does, and the lift does not also run it: the sheet still shows that row's actions.
           yield* Effect.promise(() => second.dispatchEvent('pointerdown', hold))
