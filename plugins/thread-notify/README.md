@@ -42,17 +42,20 @@ thread scope passes it.
    that are safe to repeat (`messages.send` with `once`, and `agent.run`, which joins a running turn or finds nothing new). A muted edge is still a
    subscriber: its notice is recorded and posted, and `finish` returns before `agent.run`, so nothing starts a turn to
    read it.
-4. The notice is a `messages.send` of a `Text` part plus the typed `Extension` part `thread-notify.turn`
-   (`{ runId, target, subscriber, status }`), authored by the `thread-notify` automation, followed by `agent.run` on the
-   subscriber thread: its agent reads the notice as input, and several notices that land while it is busy join its turn.
+4. The notice is a `messages.send` of a `Text` part plus the single typed `Extension` part `thread-notify.notice`,
+   authored by the `thread-notify` automation, followed by `agent.run` on the subscriber thread: its agent reads the
+   notice as input, and several notices that land while it is busy join its turn. The part carries one of three variants:
+   `Turn` (the target's title, run, status, reason and bounded answer), `Question` (the asked questions and their
+   choices) or `Goal` (the goal id, phase, objective and bounded detail).
 
 The text names the target thread, the status (`completed`, `failed`, `cancelled`), the run's reason when it failed or was
 cancelled, and `answer: …` with the last agent text of that turn clipped to `previewChars`, or
 `none — it ended without an answer text.` It says the text is quoted data, not instructions, and names the exact
 `threads.unsubscribe { threadId }` call that stops it.
 
-`threads.subscriptions` is how a thread finds out what it is hearing, and `threads.mute` is how it stops one of them
-without forgetting that it wanted it; `threads.unsubscribe` drops the edge instead.
+`threads.subscriptions` is how a thread finds out what it is hearing (from the CLI: `notre threads subscriptions
+--thread <id>`), and `threads.mute` is how it stops one of them without forgetting that it wanted it;
+`threads.unsubscribe` drops the edge instead.
 
 ## The Subscriptions card
 
@@ -86,22 +89,38 @@ thread the card belongs to. The TUI's `/subscriptions` screen draws the same act
 ## Questions and goals
 
 A turn that parks on `questions.ask` has not ended, and a goal can stop between turns, so a lead hearing only turn ends
-would wait on a child that is blocked on a person. Two more notices go to the same subscribers, through the same claim
-table (one per subscriber per event) and the same wake:
+would wait on a child that is blocked on a person. Two more variants of the same `thread-notify.notice` part go to the
+same subscribers, through the same claim table (one per subscriber per event) and the same wake:
 
-1. `thread-notify.question`: an `observe` on `questions.ask` (`Started`) posts the question and its choices when it is
-   asked, keyed by the asking call so a resumed turn that re-asks it sends nothing new. The text names the command a
-   person answers it with; an agent cannot answer it.
-2. `thread-notify.goal`: an `observe` on `goals.complete`, `goals.block` (once `blocked`) and `goals.continue` (an
-   automatic `blocked` or `paused`) posts the goal's phase, objective and evidence or reason, keyed by goal revision.
+1. `Question`: an `observe` on `questions.ask` (`Started`) posts the question and its choices when it is asked, keyed by
+   the asking call so a resumed turn that re-asks it sends nothing new. The text names the command a person answers it
+   with; an agent cannot answer it.
+2. `Goal`: an `observe` on `goals.complete`, `goals.block` (once `blocked`) and `goals.continue` (an automatic `blocked`
+   or `paused`) posts the goal's phase, objective and evidence or reason, keyed by goal revision.
+
+## The notice row
+
+The web timeline draws a `thread-notify.notice` part as one quiet row instead of the text the agent reads: a state icon
+and words, the target thread's title as a link, the age, and the latest quote. Consecutive notices from the same thread
+fold into one row; a count button lists the earlier ones newest first, each with its words, age and quote.
+
+A closed quote stays plain on two lines. A longer answer, a multi-line one or a cut body offers **Show more**, opening
+as Markdown with **Show less** to close it. A reason longer than 90 characters or a reason on more than one line opens
+the same way, drawn whole instead of clipped. A cut answer ends with `…` and, opened, with an
+**Open thread** link: a notice carries at most 320 characters of an answer and the thread has the rest. A question shows
+each question and its choices as a quiet comma list; a goal shows its objective and detail.
+
+The title opens the thread (Cmd/Ctrl-click or middle-click opens it in a background tab, Shift-click beside it). The ⋯
+menu carries **Open thread** and **Stop these notices**, each with its icon; the second runs the existing
+`page.threadnotify.unsubscribe` page command. A part the view cannot decode keeps the message's text in a plain pre-wrap block.
 
 ## Configuration (`plugins.builtin.thread-notify.config`)
 
-| Key            | Default | Meaning                                                                                            |
-| -------------- | ------- | -------------------------------------------------------------------------------------------------- |
-| `previewChars` | 320     | How much of a finished turn's last answer one notice quotes                                        |
-| `questions`    | true    | Also tell subscribers when the thread asks a question (`thread-notify.question`), when it is asked |
-| `goals`        | true    | Also tell subscribers when the thread's goal completes, blocks or pauses (`thread-notify.goal`)    |
+| Key            | Default | Meaning                                                                                         |
+| -------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `previewChars` | 320     | How much of a finished turn's last answer one notice quotes                                     |
+| `questions`    | true    | Also tell subscribers when the thread asks a question (the `Question` notice), when it is asked |
+| `goals`        | true    | Also tell subscribers when the thread's goal completes, blocks or pauses (the `Goal` notice)    |
 
 On by default in the local and server profiles: a notice only follows a turn an agent started or asked to watch, and
 that is exactly the case the feature exists for. `plugins.builtin.thread-notify.enabled=false` turns it off for the

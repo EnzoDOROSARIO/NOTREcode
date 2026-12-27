@@ -710,6 +710,24 @@ const drawn = {
         })
       }),
   },
+  'thread-notify': {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const [module, scenes] = yield* Effect.all([
+          loading(() => import('@notrecode/thread-notify/ui/thread-notice')),
+          loading(() => import('@notrecode/thread-notify/scenes')),
+        ])
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: scenes.noticeSceneProps(scene),
+          element,
+          // The row reads its first part from the slot's params and its growing `parts` from the prop, as the timeline hands them over.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, scenes.noticeSceneParams(scene))),
+          onEvent: () => {},
+        })
+      }),
+  },
   processes: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {

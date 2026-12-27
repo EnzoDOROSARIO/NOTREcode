@@ -77,6 +77,50 @@
           "test": "a child goal that completes or blocks tells its creator"
         }
       ]
+    },
+    {
+      "id": "thread-notice-row",
+      "title": "A notice from another thread reads as one row",
+      "summary": "A thread-notify.notice part draws as one quiet row in the web timeline instead of the text the agent reads: a state icon and words, the target thread's title as a link, the age and the latest quote, with consecutive notices from one thread folded into one row and a count that lists the earlier ones. A long quote opens as Markdown, a cut answer ends with `…` and, opened, with an Open thread link, the menu opens the thread or stops the notices, and data it cannot decode keeps the message text. The subscription itself is still managed through threads.unsubscribe.",
+      "surfaces": ["web"],
+      "operations": ["threads.unsubscribe"],
+      "evidence": {
+        "web": {
+          "scenes": ["thread-notify-populated", "thread-notify-phone"],
+          "screenshots": [
+            "plugins/thread-notify/artifacts/thread-notice/desktop-closed.webp",
+            "plugins/thread-notify/artifacts/thread-notice/phone-closed.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/thread-notice.effect.test.ts",
+          "test": "a finished turn names the thread, its state and age, opens the thread, and shows just now for now"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/thread-notice.effect.test.ts",
+          "test": "three notices from one thread fold into one row with a count, listing the earlier ones newest first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/thread-notice.effect.test.ts",
+          "test": "Stop these notices emits the page unsubscribe command for the target and subscriber"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/thread-notify/test/thread-notice.system.test.ts",
+          "test": "a real notice from another thread draws one folded row, opens its answer, keeps its layout at both widths, and stops the notices from its menu"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/thread-notify/artifacts/thread-notice/desktop-closed.webp",
+          "phone": "plugins/thread-notify/artifacts/thread-notice/phone-closed.webp"
+        }
+      ]
     }
   ]
 }

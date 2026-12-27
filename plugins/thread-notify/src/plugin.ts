@@ -26,9 +26,10 @@ import {
   threadsSubscriptions,
   threadsUnsubscribe,
 } from './contracts.ts'
+import { NoticeData, threadNoticeExtension, type ThreadNotice } from './notice-data.ts'
 import { makeWatchStore, type Notice, type WatchRecord } from './store.ts'
-import { subscriptionsCard, subscriptionsCommand, subscriptionsMenuItem, unsubscribeCommand } from './ui-metadata.ts'
-import { defaultPreviewChars, notifyGoalExtension, notifyQuestionExtension, type NotifyTurnData, notifyTurnExtension, WatchModel } from './watch-model.ts'
+import { subscriptionsCard, subscriptionsCommand, subscriptionsMenuItem, threadNoticeItem, unsubscribeCommand } from './ui-metadata.ts'
+import { defaultPreviewChars, WatchModel } from './watch-model.ts'
 
 export interface ThreadNotifyOptions {
   /** How much of the turn's last answer a notice quotes, in characters. Default 320. */
@@ -131,7 +132,7 @@ const wakerInvocation = (notice: Notice): Invocation => {
  */
 const subscriptionsUi = contributeUi({
   plugin: 'thread-notify',
-  entries: [subscriptionsCard, subscriptionsCommand, unsubscribeCommand, subscriptionsMenuItem],
+  entries: [subscriptionsCard, subscriptionsCommand, unsubscribeCommand, subscriptionsMenuItem, threadNoticeItem],
 })
 
 /**
@@ -140,7 +141,7 @@ const subscriptionsUi = contributeUi({
  * their creator passing `notifyCreator: false`, because `delegation.report` already wakes the coordinator with results.
  *
  * Delivery is the typed context-injection path, not `notify.publish`: the subscriber is an agent turn, so the notice is
- * a thread message (a `Text` part plus the typed `Extension` part `thread-notify.turn`) that the agent loop reads as
+ * a thread message (a `Text` part plus the typed `Extension` part `thread-notify.notice`) that the agent loop reads as
  * input, followed by `agent.run` on that thread. `notify.publish` reaches a person's inbox and would never wake it.
  */
 export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
@@ -242,7 +243,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           if (scope !== undefined && requested !== undefined && requested !== scope)
             return yield* new ThreadWatchRefused({
               message: `thread ${scope} may not read or mute the subscriptions of thread ${requested}`,
-              hint: 'A thread reads and mutes only its own subscriptions; a person changes another thread’s with `notre threads subscriptions --thread-id <id>`.',
+              hint: 'A thread reads and mutes only its own subscriptions; a person changes another thread’s with `notre threads subscriptions --thread <id>`.',
             })
           const thread = scope ?? requested
           if (thread === undefined)
@@ -491,7 +492,17 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           if (target === null || target.temporary === true) return
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
           for (const { subscriber, muted, actsFor } of notice.wakes.filter(wake => wake.events.includes('turn'))) {
-            const data: NotifyTurnData = { runId, target: notice.target, subscriber, status: notice.run.state }
+            const reason = notice.run.reason === null || notice.run.reason.trim().length === 0 ? null : WatchModel.clip(notice.run.reason, 200)
+            const data: ThreadNotice = {
+              _tag: 'Turn',
+              target: notice.target,
+              subscriber,
+              title: notice.title,
+              runId,
+              status: notice.run.state,
+              reason,
+              answer: notice.answer === undefined ? null : NoticeData.bodyOf(notice.answer, previewChars),
+            }
             yield* deliver(kernel, {
               key: runId,
               target: notice.target,
@@ -506,7 +517,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
                 answer: notice.answer,
                 previewChars,
               }),
-              kind: notifyTurnExtension,
+              kind: threadNoticeExtension,
               data,
             }).pipe(Effect.catchCause(cause => Effect.logWarning(`the turn-end notice for thread ${subscriber} failed: ${Cause.pretty(cause)}`)))
           }
@@ -518,9 +529,8 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         readonly event: 'question' | 'goal'
         readonly key: string
         readonly target: string
-        readonly kind: string
         readonly text: (title: string) => string
-        readonly data: Record<string, string>
+        readonly data: (about: { readonly target: string; readonly subscriber: string; readonly title: string }) => ThreadNotice
       }) =>
         Effect.gen(function* () {
           const kernel = yield* handle.ready
@@ -530,18 +540,19 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           if (targetThread === null || targetThread.archivedAt !== null || targetThread.temporary === true) return
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
           for (const { subscriber, muted, actsFor } of wakes) {
+            const about = { target: input.target, subscriber, title: targetThread.title }
             yield* deliver(kernel, {
               key: input.key,
               target: input.target,
               subscriber,
               wake: !muted,
               ...(actsFor === undefined ? {} : { actsFor }),
-              text: input.text(targetThread.title),
-              kind: input.kind,
-              data: { ...input.data, target: input.target, subscriber },
+              text: input.text(about.title),
+              kind: threadNoticeExtension,
+              data: input.data(about),
             })
           }
-        }).pipe(Effect.catchCause(cause => Effect.logWarning(`the ${input.kind} notice for thread ${input.target} failed: ${Cause.pretty(cause)}`)))
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`the ${input.event} notice for thread ${input.target} failed: ${Cause.pretty(cause)}`)))
 
       /**
        * A question parks the asking turn until a person answers: tell the subscribers when it is asked, not when the turn
@@ -564,7 +575,6 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
                 event: 'question',
                 key: `question:${invocation.correlationId}:${target}:${question}`.slice(0, 400),
                 target,
-                kind: notifyQuestionExtension,
                 text: title =>
                   WatchModel.questionTextOf({
                     title,
@@ -572,7 +582,13 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
                     question,
                     choices: asked.flatMap(each => (each.options ?? []).map(option => option.label)),
                   }),
-                data: { question: question.slice(0, 400) },
+                data: about => ({
+                  _tag: 'Question',
+                  target: about.target,
+                  subscriber: about.subscriber,
+                  title: about.title,
+                  questions: WatchModel.questionsOf(asked),
+                }),
               })
             })
           },
@@ -580,24 +596,34 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
       )
 
       /** A goal that stopped working (complete, blocked, paused), told once per goal revision. */
-      const goalStopped = (goal: Goal) =>
-        goal.phase === 'active'
+      const goalStopped = (goal: Goal) => {
+        const detail = goal.phase === 'complete' ? goal.evidence : (goal.reason?.message ?? null)
+        return goal.phase === 'active'
           ? Effect.void
           : reportEvent({
               event: 'goal',
               key: `goal:${goal.id}:${goal.revision}`,
               target: goal.threadId,
-              kind: notifyGoalExtension,
               text: title =>
                 WatchModel.goalTextOf({
                   title,
                   target: goal.threadId,
                   objective: goal.objective,
                   phase: goal.phase,
-                  detail: goal.phase === 'complete' ? goal.evidence : (goal.reason?.message ?? null),
+                  detail,
                 }),
-              data: { goalId: goal.id, phase: goal.phase },
+              data: about => ({
+                _tag: 'Goal',
+                target: about.target,
+                subscriber: about.subscriber,
+                title: about.title,
+                goalId: goal.id,
+                phase: goal.phase,
+                objective: WatchModel.clip(goal.objective, 200),
+                detail: detail === null || detail.trim().length === 0 ? null : NoticeData.bodyOf(detail, 400),
+              }),
             })
+      }
 
       const goalNotices = [
         whenLoaded(

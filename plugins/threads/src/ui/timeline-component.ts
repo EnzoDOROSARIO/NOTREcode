@@ -3915,22 +3915,25 @@ export const Timeline = TimelineDef.make({
         Tool: item => toolView(item),
         Calls: item => callsView(item, options?.sole === true),
         Part: item => {
+          const first = item.parts?.[0]
           const drawn = slotItems(h, {
             slot: `timeline.part:${item.kind}`,
             params: {
               threadId: facts.threadId,
-              messageId: item.messageId,
-              at: String(item.at),
-              data: JSON.stringify(item.data),
-              text: item.text,
-              ...(item.parts === undefined
-                ? {}
-                : {
+              messageId: first === undefined ? item.messageId : first.messageId,
+              at: String(first === undefined ? item.at : first.at),
+              data: JSON.stringify(first === undefined ? item.data : first.data),
+              text: first === undefined ? item.text : first.text,
+            },
+            ...(item.parts === undefined
+              ? {}
+              : {
+                  live: {
                     parts: JSON.stringify(
                       item.parts.map(part => ({ messageId: part.messageId, at: part.at, data: JSON.stringify(part.data), text: part.text })),
                     ),
-                  }),
-            },
+                  },
+                }),
             key: item.key,
             onEmit: openedPanel,
           })

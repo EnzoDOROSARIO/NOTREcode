@@ -1,13 +1,14 @@
 ---
 work: plan
 id: k7m3xq9t
-short: Notice row
+workstream: rcjhw814
+short: Noticerow
 audience: internal
 ---
 # A notice from another thread reads like one
 
-- [ ] A person sees one quiet row for a notice from another thread (state, the thread's title as a link, what happened, age), opens the quoted answer as formatted text and stops the notices from the row's menu; several in a row from one thread fold into one with a count (ask gq557mcs). Waits for its executor: thread 46d049c0 does the writing, from the first brief on ^n4w8rc2p state:open owner:agent
-- [ ] Agent mail in a thread is drawn from its text: the timeline finds the sender and the body by parsing the message, so the mail's data should travel as typed parts too. Waits for ^n4w8rc2p, whose payload is the pattern to copy ^h6t2bv5d state:open owner:agent
+- [x] A person sees one quiet row for a notice from another thread (state, the thread's title as a link, what happened, age), opens the quoted answer as formatted text and stops the notices from the row's menu; several in a row from one thread fold into one with a count (ask gq557mcs). Built 2026-12-27, not landed: the owner looks at the pictures first. Proof: `plugins/thread-notify/test/thread-notice.system.test.ts` (fleet run ea112a14e6113229) and `notice-data.test.ts`, which pins the agent's whole text ^n4w8rc2p state:built owner:agent
+- [ ] Agent mail in a thread is drawn from its text: the timeline finds the sender and the body by parsing the message, so the mail's data should travel as typed parts too. Waits for ^n4w8rc2p to land, whose payload is the pattern to copy ^h6t2bv5d state:open owner:agent
 
 ## Cause
 
@@ -30,8 +31,8 @@ to the text written for the agent.
 
 | Slice | What | State |
 | --- | --- | --- |
-| 1 | Typed payload, storage and exact-text test | Brief written, not started |
-| 2 | The row, its slot and scene tests | Brief written, not started |
-| 3 | Feature entry, README, pictures at 1280 and 390, before and after | Brief written, not started |
+| 1 | Typed payload, storage and exact-text test | Built |
+| 2 | The row, its slot and scene tests | Built |
+| 3 | Feature entry, README, pictures at 1280 and 390, before and after | Built |
 
-**Resume here:** thread 46d049c0 starts slice 1 with an `executor`, then 2, then 3, one at a time.
+**Resume here:** the three slices are one revision by thread 46d049c0. The orchestrator looks at it, then the owner; after their yes it goes to the landing queue.

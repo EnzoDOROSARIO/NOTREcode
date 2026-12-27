@@ -1225,6 +1225,9 @@ importers:
       '@notrecode/themes':
         specifier: workspace:*
         version: link:../../plugins/themes
+      '@notrecode/thread-notify':
+        specifier: workspace:*
+        version: link:../../plugins/thread-notify
       '@notrecode/thread-titles':
         specifier: workspace:*
         version: link:../../plugins/thread-titles
@@ -10938,12 +10941,18 @@ importers:
 
   plugins/thread-notify:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@notrecode/goals':
         specifier: workspace:*
         version: link:../goals
@@ -10962,9 +10971,19 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1))(effect@4.2.1)
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
 
   plugins/thread-notify/test:
     devDependencies:
@@ -11007,6 +11026,12 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../../packages/ui-scenes
+      '@notrecode/web-testing':
+        specifier: workspace:*
+        version: link:../../../packages/web-testing
       effect:
         specifier: 'catalog:'
         version: 4.2.1

@@ -599,6 +599,12 @@
       "verdict": "keep",
       "concerns": ["the ask a person answers by fingerprint", "setting a machine up over ssh and the installer it prints"],
       "reason": "The ask owns the signed request, the one-use number and the waiting a second request meets, and it answers in the words the helper and the window both read. Preparing a machine writes exactly the files, names and version that ask expects, and removal undoes the same names, so a split would copy that one contract into two packages that must change together."
+    },
+    {
+      "plugin": "plugins/thread-notify",
+      "verdict": "keep",
+      "concerns": ["thread notices"],
+      "reason": "One record, the subscription: the watcher that writes a notice, the typed data it carries, and the card and row that draw it share one lifecycle, and the row is about a quarter of the source with no second implementation."
     }
   ]
 }

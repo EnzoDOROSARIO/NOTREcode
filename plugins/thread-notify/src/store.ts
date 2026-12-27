@@ -32,7 +32,7 @@ const Notice = Schema.Struct({
   wake: Schema.Boolean,
   /** Whoever recorded the watch: the turn it wakes acts for them. */
   actsFor: Schema.optionalKey(ParticipantSchema),
-  data: Schema.Record(Schema.String, Schema.String),
+  data: Schema.Record(Schema.String, Schema.Json),
 })
 export type Notice = typeof Notice.Type
 const NoticeJson = Schema.fromJsonString(Notice)

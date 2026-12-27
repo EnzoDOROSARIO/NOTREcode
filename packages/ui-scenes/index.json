@@ -5046,6 +5046,7 @@
                       "kind": "agent"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [
@@ -5086,6 +5087,7 @@
                     "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "blocked",
                     "attentionNote": "the run failed: the fixture does not match its output",
                     "links": [
@@ -5119,6 +5121,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "review",
                     "attentionNote": null,
                     "links": [],
@@ -5145,6 +5148,7 @@
                     "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "tracker",
                     "attentionNote": "linear closed NOTRE-142",
                     "links": [],
@@ -5178,6 +5182,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5204,6 +5209,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": "k3f9",
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5230,6 +5236,7 @@
                     "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5256,6 +5263,7 @@
                     "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5282,6 +5290,7 @@
                     "tags": ["question"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5308,6 +5317,7 @@
                     "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5337,6 +5347,7 @@
                       "kind": "human"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5363,6 +5374,7 @@
                     "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5392,6 +5404,7 @@
                       "kind": "human"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5421,6 +5434,7 @@
                       "kind": "agent"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5447,6 +5461,7 @@
                     "tags": ["board"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5503,6 +5518,7 @@
                     "kind": "agent"
                   },
                   "parent": null,
+                  "project": null,
                   "attention": "none",
                   "attentionNote": null,
                   "links": [
@@ -5557,7 +5573,31 @@
                       "kind": "human"
                     },
                     "kind": "created",
-                    "text": "created it"
+                    "text": "created in todo",
+                    "changes": []
+                  },
+                  {
+                    "id": "a5",
+                    "item": "k3f9",
+                    "at": 1765982000000,
+                    "actor": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "kind": "updated",
+                    "text": "updated title, body",
+                    "changes": [
+                      {
+                        "field": "title",
+                        "before": "Scene viewer",
+                        "after": "Open a scene by its URL in the viewer"
+                      },
+                      {
+                        "field": "body",
+                        "before": "A deep link names one scene.\nA capture loads it.\nA docs page loads it.\nA person loads it.\nOne line per reader.",
+                        "after": "A deep link names one scene, so a capture, a docs page and a person load the same page."
+                      }
+                    ]
                   },
                   {
                     "id": "a2",
@@ -5568,7 +5608,8 @@
                       "kind": "agent"
                     },
                     "kind": "claimed",
-                    "text": "claimed it for an hour"
+                    "text": "claimed it for an hour",
+                    "changes": []
                   },
                   {
                     "id": "a3",
@@ -5579,7 +5620,14 @@
                       "kind": "agent"
                     },
                     "kind": "moved",
-                    "text": "moved it todo → doing"
+                    "text": "todo → doing",
+                    "changes": [
+                      {
+                        "field": "status",
+                        "before": "todo",
+                        "after": "doing"
+                      }
+                    ]
                   }
                 ],
                 "receipts": [],
@@ -5588,7 +5636,65 @@
                   "tokens": 48210,
                   "costMicros": 182000
                 },
-                "children": ["c1h8", "c2h9"]
+                "children": ["c1h8", "c2h9"],
+                "tracker": null
+              }
+            }
+          },
+          {
+            "operation": "backlog.restore",
+            "reply": {
+              "ok": true,
+              "output": {
+                "applied": true,
+                "field": "title",
+                "from": "Open a scene by its URL in the viewer",
+                "to": "Scene viewer",
+                "item": {
+                  "id": "k3f9",
+                  "title": "Open a scene by its URL in the viewer",
+                  "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
+                  "status": "doing",
+                  "priority": "high",
+                  "tags": ["sandbox"],
+                  "assignee": {
+                    "id": "explorer",
+                    "kind": "agent"
+                  },
+                  "parent": null,
+                  "project": null,
+                  "attention": "none",
+                  "attentionNote": null,
+                  "links": [
+                    {
+                      "type": "thread",
+                      "target": "t1",
+                      "relation": "attempt",
+                      "at": 1765992800000
+                    }
+                  ],
+                  "claim": {
+                    "holder": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "at": 1765992800000,
+                    "until": 1766003600000
+                  },
+                  "external": null,
+                  "budgetMicros": null,
+                  "estimate": 5,
+                  "dueOn": "2025-12-20",
+                  "rank": 0,
+                  "revision": 3,
+                  "createdBy": {
+                    "id": "local",
+                    "kind": "human"
+                  },
+                  "createdAt": 1765978400000,
+                  "updatedAt": 1765996400000
+                },
+                "pushes": null
               }
             }
           }
@@ -5645,6 +5751,7 @@
                       "kind": "agent"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [
@@ -5685,6 +5792,7 @@
                     "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "blocked",
                     "attentionNote": "the run failed: the fixture does not match its output",
                     "links": [
@@ -5718,6 +5826,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "review",
                     "attentionNote": null,
                     "links": [],
@@ -5744,6 +5853,7 @@
                     "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "tracker",
                     "attentionNote": "linear closed NOTRE-142",
                     "links": [],
@@ -5777,6 +5887,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5803,6 +5914,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": "k3f9",
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5829,6 +5941,7 @@
                     "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5855,6 +5968,7 @@
                     "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5881,6 +5995,7 @@
                     "tags": ["question"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5907,6 +6022,7 @@
                     "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5936,6 +6052,7 @@
                       "kind": "human"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5962,6 +6079,7 @@
                     "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5991,6 +6109,7 @@
                       "kind": "human"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6020,6 +6139,7 @@
                       "kind": "agent"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6046,6 +6166,7 @@
                     "tags": ["board"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6138,6 +6259,7 @@
                       "kind": "agent"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [
@@ -6178,6 +6300,7 @@
                     "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "blocked",
                     "attentionNote": "the run failed: the fixture does not match its output",
                     "links": [
@@ -6211,6 +6334,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "review",
                     "attentionNote": null,
                     "links": [],
@@ -6237,6 +6361,7 @@
                     "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "tracker",
                     "attentionNote": "linear closed NOTRE-142",
                     "links": [],
@@ -6270,6 +6395,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6296,6 +6422,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": "k3f9",
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6322,6 +6449,7 @@
                     "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6348,6 +6476,7 @@
                     "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6374,6 +6503,7 @@
                     "tags": ["question"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6400,6 +6530,7 @@
                     "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6429,6 +6560,7 @@
                       "kind": "human"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6455,6 +6587,7 @@
                     "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6484,6 +6617,7 @@
                       "kind": "human"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6513,6 +6647,7 @@
                       "kind": "agent"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6539,6 +6674,7 @@
                     "tags": ["board"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6979,6 +7115,7 @@
                       "kind": "agent"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [
@@ -7019,6 +7156,7 @@
                     "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "blocked",
                     "attentionNote": "the run failed: the fixture does not match its output",
                     "links": [
@@ -7052,6 +7190,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "review",
                     "attentionNote": null,
                     "links": [],
@@ -7078,6 +7217,7 @@
                     "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "tracker",
                     "attentionNote": "linear closed NOTRE-142",
                     "links": [],
@@ -7111,6 +7251,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7137,6 +7278,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": "k3f9",
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7163,6 +7305,7 @@
                     "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7189,6 +7332,7 @@
                     "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7215,6 +7359,7 @@
                     "tags": ["question"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7241,6 +7386,7 @@
                     "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7270,6 +7416,7 @@
                       "kind": "human"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7296,6 +7443,7 @@
                     "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7325,6 +7473,7 @@
                       "kind": "human"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7354,6 +7503,7 @@
                       "kind": "agent"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7380,6 +7530,7 @@
                     "tags": ["board"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7436,6 +7587,7 @@
                     "kind": "agent"
                   },
                   "parent": null,
+                  "project": null,
                   "attention": "none",
                   "attentionNote": null,
                   "links": [
@@ -7490,7 +7642,31 @@
                       "kind": "human"
                     },
                     "kind": "created",
-                    "text": "created it"
+                    "text": "created in todo",
+                    "changes": []
+                  },
+                  {
+                    "id": "a5",
+                    "item": "k3f9",
+                    "at": 1765982000000,
+                    "actor": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "kind": "updated",
+                    "text": "updated title, body",
+                    "changes": [
+                      {
+                        "field": "title",
+                        "before": "Scene viewer",
+                        "after": "Open a scene by its URL in the viewer"
+                      },
+                      {
+                        "field": "body",
+                        "before": "A deep link names one scene.\nA capture loads it.\nA docs page loads it.\nA person loads it.\nOne line per reader.",
+                        "after": "A deep link names one scene, so a capture, a docs page and a person load the same page."
+                      }
+                    ]
                   },
                   {
                     "id": "a2",
@@ -7501,7 +7677,8 @@
                       "kind": "agent"
                     },
                     "kind": "claimed",
-                    "text": "claimed it for an hour"
+                    "text": "claimed it for an hour",
+                    "changes": []
                   },
                   {
                     "id": "a3",
@@ -7512,7 +7689,14 @@
                       "kind": "agent"
                     },
                     "kind": "moved",
-                    "text": "moved it todo → doing"
+                    "text": "todo → doing",
+                    "changes": [
+                      {
+                        "field": "status",
+                        "before": "todo",
+                        "after": "doing"
+                      }
+                    ]
                   }
                 ],
                 "receipts": [],
@@ -7521,7 +7705,65 @@
                   "tokens": 48210,
                   "costMicros": 182000
                 },
-                "children": ["c1h8", "c2h9"]
+                "children": ["c1h8", "c2h9"],
+                "tracker": null
+              }
+            }
+          },
+          {
+            "operation": "backlog.restore",
+            "reply": {
+              "ok": true,
+              "output": {
+                "applied": true,
+                "field": "title",
+                "from": "Open a scene by its URL in the viewer",
+                "to": "Scene viewer",
+                "item": {
+                  "id": "k3f9",
+                  "title": "Open a scene by its URL in the viewer",
+                  "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
+                  "status": "doing",
+                  "priority": "high",
+                  "tags": ["sandbox"],
+                  "assignee": {
+                    "id": "explorer",
+                    "kind": "agent"
+                  },
+                  "parent": null,
+                  "project": null,
+                  "attention": "none",
+                  "attentionNote": null,
+                  "links": [
+                    {
+                      "type": "thread",
+                      "target": "t1",
+                      "relation": "attempt",
+                      "at": 1765992800000
+                    }
+                  ],
+                  "claim": {
+                    "holder": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "at": 1765992800000,
+                    "until": 1766003600000
+                  },
+                  "external": null,
+                  "budgetMicros": null,
+                  "estimate": 5,
+                  "dueOn": "2025-12-20",
+                  "rank": 0,
+                  "revision": 3,
+                  "createdBy": {
+                    "id": "local",
+                    "kind": "human"
+                  },
+                  "createdAt": 1765978400000,
+                  "updatedAt": 1765996400000
+                },
+                "pushes": null
               }
             }
           }
@@ -7578,6 +7820,7 @@
                       "kind": "agent"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [
@@ -7618,6 +7861,7 @@
                     "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "blocked",
                     "attentionNote": "the run failed: the fixture does not match its output",
                     "links": [
@@ -7651,6 +7895,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "review",
                     "attentionNote": null,
                     "links": [],
@@ -7677,6 +7922,7 @@
                     "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "tracker",
                     "attentionNote": "linear closed NOTRE-142",
                     "links": [],
@@ -7710,6 +7956,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7736,6 +7983,7 @@
                     "tags": [],
                     "assignee": null,
                     "parent": "k3f9",
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7762,6 +8010,7 @@
                     "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7788,6 +8037,7 @@
                     "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7814,6 +8064,7 @@
                     "tags": ["question"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7840,6 +8091,7 @@
                     "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7869,6 +8121,7 @@
                       "kind": "human"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7895,6 +8148,7 @@
                     "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7924,6 +8178,7 @@
                       "kind": "human"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7953,6 +8208,7 @@
                       "kind": "agent"
                     },
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7979,6 +8235,7 @@
                     "tags": ["board"],
                     "assignee": null,
                     "parent": null,
+                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -8032,6 +8289,7 @@
                   "tags": ["sync"],
                   "assignee": null,
                   "parent": null,
+                  "project": null,
                   "attention": "tracker",
                   "attentionNote": "linear closed NOTRE-142",
                   "links": [],
@@ -8063,11 +8321,30 @@
                     "item": "z2q6",
                     "at": 1765989200000,
                     "actor": {
-                      "id": "local",
-                      "kind": "human"
+                      "id": "tracker:linear",
+                      "kind": "service"
                     },
                     "kind": "created",
-                    "text": "created it"
+                    "text": "imported NOTRE-142 from linear",
+                    "changes": []
+                  },
+                  {
+                    "id": "a6",
+                    "item": "z2q6",
+                    "at": 1765992800000,
+                    "actor": {
+                      "id": "tracker:linear",
+                      "kind": "service"
+                    },
+                    "kind": "synced",
+                    "text": "text; state closed",
+                    "changes": [
+                      {
+                        "field": "title",
+                        "before": "Mirror the closed tracker issue",
+                        "after": "Mirror the tracker issue that closed"
+                      }
+                    ]
                   }
                 ],
                 "receipts": [],
@@ -8076,7 +8353,1121 @@
                   "tokens": 0,
                   "costMicros": 0
                 },
-                "children": []
+                "children": [],
+                "tracker": {
+                  "id": "linear",
+                  "kind": "linear",
+                  "push": false
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "backlog-history",
+        "label": "An item with twelve versions: the list on the left, the picked version on the right, and what a restore sends to Linear",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "backlog.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "columns": [
+                  {
+                    "id": "backlog",
+                    "name": "Inbox",
+                    "category": "backlog"
+                  },
+                  {
+                    "id": "todo",
+                    "name": "Todo",
+                    "category": "todo"
+                  },
+                  {
+                    "id": "doing",
+                    "name": "In progress",
+                    "category": "doing"
+                  },
+                  {
+                    "id": "review",
+                    "name": "Review",
+                    "category": "review"
+                  },
+                  {
+                    "id": "done",
+                    "name": "Done",
+                    "category": "done"
+                  }
+                ],
+                "items": [
+                  {
+                    "id": "t4m2",
+                    "title": "Save trail maps offline",
+                    "body": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nKeep saved maps until the walker removes them.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online.",
+                    "status": "done",
+                    "priority": "medium",
+                    "tags": ["maps"],
+                    "assignee": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "project": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": {
+                      "source": "linear",
+                      "key": "TRAIL-42",
+                      "url": "https://linear.app/trail/issue/TRAIL-42",
+                      "state": "closed",
+                      "version": "12",
+                      "syncedAt": 1765996400000
+                    },
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": "2025-12-22",
+                    "rank": 0,
+                    "revision": 12,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "f8n1",
+                    "title": "Share a trail with a friend",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "medium",
+                    "tags": ["maps"],
+                    "assignee": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "project": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "backlog.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "item": {
+                  "id": "t4m2",
+                  "title": "Save trail maps offline",
+                  "body": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nKeep saved maps until the walker removes them.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online.",
+                  "status": "done",
+                  "priority": "medium",
+                  "tags": ["maps"],
+                  "assignee": {
+                    "id": "rae",
+                    "kind": "human"
+                  },
+                  "parent": null,
+                  "project": null,
+                  "attention": "none",
+                  "attentionNote": null,
+                  "links": [],
+                  "claim": null,
+                  "external": {
+                    "source": "linear",
+                    "key": "TRAIL-42",
+                    "url": "https://linear.app/trail/issue/TRAIL-42",
+                    "state": "closed",
+                    "version": "12",
+                    "syncedAt": 1765996400000
+                  },
+                  "budgetMicros": null,
+                  "estimate": null,
+                  "dueOn": "2025-12-22",
+                  "rank": 0,
+                  "revision": 12,
+                  "createdBy": {
+                    "id": "local",
+                    "kind": "human"
+                  },
+                  "createdAt": 1765978400000,
+                  "updatedAt": 1765996400000
+                },
+                "comments": [],
+                "activity": [
+                  {
+                    "id": "v1",
+                    "item": "t4m2",
+                    "at": 1765820000000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "created",
+                    "text": "created in backlog",
+                    "changes": []
+                  },
+                  {
+                    "id": "v2",
+                    "item": "t4m2",
+                    "at": 1765825400000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "status",
+                        "before": "backlog",
+                        "after": "todo"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v3",
+                    "item": "t4m2",
+                    "at": 1765831880000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "body",
+                        "before": "Keep a trail map on the device.",
+                        "after": "Keep a trail map on the device.\n\nShow its size before the download."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v4",
+                    "item": "t4m2",
+                    "at": 1765840880000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "priority",
+                        "before": "none",
+                        "after": "medium"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v5",
+                    "item": "t4m2",
+                    "at": 1765892720000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "title",
+                        "before": "Offline maps",
+                        "after": "Save trail maps offline"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v6",
+                    "item": "t4m2",
+                    "at": 1765901000000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "assignee",
+                        "before": null,
+                        "after": "human:rae"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v7",
+                    "item": "t4m2",
+                    "at": 1765912520000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "tags",
+                        "before": null,
+                        "after": "maps"
+                      },
+                      {
+                        "field": "estimate",
+                        "before": null,
+                        "after": "3"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v8",
+                    "item": "t4m2",
+                    "at": 1765917560000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "status",
+                        "before": "todo",
+                        "after": "doing"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v9",
+                    "item": "t4m2",
+                    "at": 1765966160000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "dueOn",
+                        "before": null,
+                        "after": "2025-12-22"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v10",
+                    "item": "t4m2",
+                    "at": 1765970840000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "status",
+                        "before": "doing",
+                        "after": "review"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v11",
+                    "item": "t4m2",
+                    "at": 1765976960000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "body",
+                        "before": null,
+                        "after": null,
+                        "long": {
+                          "before": 459,
+                          "after": 473
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v12",
+                    "item": "t4m2",
+                    "at": 1765982000000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "status",
+                        "before": "review",
+                        "after": "done"
+                      }
+                    ]
+                  }
+                ],
+                "receipts": [],
+                "spent": {
+                  "calls": 0,
+                  "tokens": 0,
+                  "costMicros": 0
+                },
+                "children": [],
+                "tracker": {
+                  "id": "linear",
+                  "kind": "linear",
+                  "push": true
+                }
+              }
+            }
+          },
+          {
+            "operation": "backlog.version",
+            "reply": {
+              "ok": true,
+              "output": {
+                "field": "body",
+                "before": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nRemove saved maps after 30 days.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online.",
+                "after": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nKeep saved maps until the walker removes them.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online."
+              }
+            }
+          },
+          {
+            "operation": "backlog.restore",
+            "reply": {
+              "ok": true,
+              "output": {
+                "applied": true,
+                "field": "status",
+                "from": "done",
+                "to": "review",
+                "item": {
+                  "id": "t4m2",
+                  "title": "Save trail maps offline",
+                  "body": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nKeep saved maps until the walker removes them.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online.",
+                  "status": "done",
+                  "priority": "medium",
+                  "tags": ["maps"],
+                  "assignee": {
+                    "id": "rae",
+                    "kind": "human"
+                  },
+                  "parent": null,
+                  "project": null,
+                  "attention": "none",
+                  "attentionNote": null,
+                  "links": [],
+                  "claim": null,
+                  "external": {
+                    "source": "linear",
+                    "key": "TRAIL-42",
+                    "url": "https://linear.app/trail/issue/TRAIL-42",
+                    "state": "closed",
+                    "version": "12",
+                    "syncedAt": 1765996400000
+                  },
+                  "budgetMicros": null,
+                  "estimate": null,
+                  "dueOn": "2025-12-22",
+                  "rank": 0,
+                  "revision": 12,
+                  "createdBy": {
+                    "id": "local",
+                    "kind": "human"
+                  },
+                  "createdAt": 1765978400000,
+                  "updatedAt": 1765996400000
+                },
+                "pushes": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "backlog-history-inline",
+        "label": "The same twelve versions with the `historyLayout` setting on inline: a version opens under its row",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "backlog.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "columns": [
+                  {
+                    "id": "backlog",
+                    "name": "Inbox",
+                    "category": "backlog"
+                  },
+                  {
+                    "id": "todo",
+                    "name": "Todo",
+                    "category": "todo"
+                  },
+                  {
+                    "id": "doing",
+                    "name": "In progress",
+                    "category": "doing"
+                  },
+                  {
+                    "id": "review",
+                    "name": "Review",
+                    "category": "review"
+                  },
+                  {
+                    "id": "done",
+                    "name": "Done",
+                    "category": "done"
+                  }
+                ],
+                "items": [
+                  {
+                    "id": "t4m2",
+                    "title": "Save trail maps offline",
+                    "body": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nKeep saved maps until the walker removes them.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online.",
+                    "status": "done",
+                    "priority": "medium",
+                    "tags": ["maps"],
+                    "assignee": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "project": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": {
+                      "source": "linear",
+                      "key": "TRAIL-42",
+                      "url": "https://linear.app/trail/issue/TRAIL-42",
+                      "state": "closed",
+                      "version": "12",
+                      "syncedAt": 1765996400000
+                    },
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": "2025-12-22",
+                    "rank": 0,
+                    "revision": 12,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "f8n1",
+                    "title": "Share a trail with a friend",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "medium",
+                    "tags": ["maps"],
+                    "assignee": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "project": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "backlog.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "item": {
+                  "id": "t4m2",
+                  "title": "Save trail maps offline",
+                  "body": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nKeep saved maps until the walker removes them.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online.",
+                  "status": "done",
+                  "priority": "medium",
+                  "tags": ["maps"],
+                  "assignee": {
+                    "id": "rae",
+                    "kind": "human"
+                  },
+                  "parent": null,
+                  "project": null,
+                  "attention": "none",
+                  "attentionNote": null,
+                  "links": [],
+                  "claim": null,
+                  "external": {
+                    "source": "linear",
+                    "key": "TRAIL-42",
+                    "url": "https://linear.app/trail/issue/TRAIL-42",
+                    "state": "closed",
+                    "version": "12",
+                    "syncedAt": 1765996400000
+                  },
+                  "budgetMicros": null,
+                  "estimate": null,
+                  "dueOn": "2025-12-22",
+                  "rank": 0,
+                  "revision": 12,
+                  "createdBy": {
+                    "id": "local",
+                    "kind": "human"
+                  },
+                  "createdAt": 1765978400000,
+                  "updatedAt": 1765996400000
+                },
+                "comments": [],
+                "activity": [
+                  {
+                    "id": "v1",
+                    "item": "t4m2",
+                    "at": 1765820000000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "created",
+                    "text": "created in backlog",
+                    "changes": []
+                  },
+                  {
+                    "id": "v2",
+                    "item": "t4m2",
+                    "at": 1765825400000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "status",
+                        "before": "backlog",
+                        "after": "todo"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v3",
+                    "item": "t4m2",
+                    "at": 1765831880000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "body",
+                        "before": "Keep a trail map on the device.",
+                        "after": "Keep a trail map on the device.\n\nShow its size before the download."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v4",
+                    "item": "t4m2",
+                    "at": 1765840880000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "priority",
+                        "before": "none",
+                        "after": "medium"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v5",
+                    "item": "t4m2",
+                    "at": 1765892720000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "title",
+                        "before": "Offline maps",
+                        "after": "Save trail maps offline"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v6",
+                    "item": "t4m2",
+                    "at": 1765901000000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "assignee",
+                        "before": null,
+                        "after": "human:rae"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v7",
+                    "item": "t4m2",
+                    "at": 1765912520000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "tags",
+                        "before": null,
+                        "after": "maps"
+                      },
+                      {
+                        "field": "estimate",
+                        "before": null,
+                        "after": "3"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v8",
+                    "item": "t4m2",
+                    "at": 1765917560000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "status",
+                        "before": "todo",
+                        "after": "doing"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v9",
+                    "item": "t4m2",
+                    "at": 1765966160000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "dueOn",
+                        "before": null,
+                        "after": "2025-12-22"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v10",
+                    "item": "t4m2",
+                    "at": 1765970840000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "status",
+                        "before": "doing",
+                        "after": "review"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v11",
+                    "item": "t4m2",
+                    "at": 1765976960000,
+                    "actor": {
+                      "id": "agent:kit",
+                      "kind": "agent"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "body",
+                        "before": null,
+                        "after": null,
+                        "long": {
+                          "before": 459,
+                          "after": 473
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "v12",
+                    "item": "t4m2",
+                    "at": 1765982000000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "updated",
+                    "text": "updated",
+                    "changes": [
+                      {
+                        "field": "status",
+                        "before": "review",
+                        "after": "done"
+                      }
+                    ]
+                  }
+                ],
+                "receipts": [],
+                "spent": {
+                  "calls": 0,
+                  "tokens": 0,
+                  "costMicros": 0
+                },
+                "children": [],
+                "tracker": {
+                  "id": "linear",
+                  "kind": "linear",
+                  "push": true
+                }
+              }
+            }
+          },
+          {
+            "operation": "backlog.version",
+            "reply": {
+              "ok": true,
+              "output": {
+                "field": "body",
+                "before": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nRemove saved maps after 30 days.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online.",
+                "after": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nKeep saved maps until the walker removes them.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online."
+              }
+            }
+          },
+          {
+            "operation": "backlog.restore",
+            "reply": {
+              "ok": true,
+              "output": {
+                "applied": true,
+                "field": "status",
+                "from": "done",
+                "to": "review",
+                "item": {
+                  "id": "t4m2",
+                  "title": "Save trail maps offline",
+                  "body": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nKeep saved maps until the walker removes them.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online.",
+                  "status": "done",
+                  "priority": "medium",
+                  "tags": ["maps"],
+                  "assignee": {
+                    "id": "rae",
+                    "kind": "human"
+                  },
+                  "parent": null,
+                  "project": null,
+                  "attention": "none",
+                  "attentionNote": null,
+                  "links": [],
+                  "claim": null,
+                  "external": {
+                    "source": "linear",
+                    "key": "TRAIL-42",
+                    "url": "https://linear.app/trail/issue/TRAIL-42",
+                    "state": "closed",
+                    "version": "12",
+                    "syncedAt": 1765996400000
+                  },
+                  "budgetMicros": null,
+                  "estimate": null,
+                  "dueOn": "2025-12-22",
+                  "rank": 0,
+                  "revision": 12,
+                  "createdBy": {
+                    "id": "local",
+                    "kind": "human"
+                  },
+                  "createdAt": 1765978400000,
+                  "updatedAt": 1765996400000
+                },
+                "pushes": null
+              }
+            }
+          },
+          {
+            "operation": "config.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "settings": [
+                  {
+                    "key": "backlog.historyLayout",
+                    "plugin": "backlog",
+                    "value": "inline",
+                    "source": "installation",
+                    "default": "reader",
+                    "hasDefault": true,
+                    "modified": true,
+                    "layers": [
+                      {
+                        "source": "installation",
+                        "active": true,
+                        "value": "inline",
+                        "location": "/Users/me/.notrecode/config.json"
+                      }
+                    ],
+                    "apply": "live",
+                    "scopes": ["installation", "project"],
+                    "secret": false,
+                    "description": "How an item’s page shows its earlier versions.",
+                    "note": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "backlog-history-one",
+        "label": "An item with one version: who created it, and nothing to open",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "backlog.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "columns": [
+                  {
+                    "id": "backlog",
+                    "name": "Inbox",
+                    "category": "backlog"
+                  },
+                  {
+                    "id": "todo",
+                    "name": "Todo",
+                    "category": "todo"
+                  },
+                  {
+                    "id": "doing",
+                    "name": "In progress",
+                    "category": "doing"
+                  },
+                  {
+                    "id": "review",
+                    "name": "Review",
+                    "category": "review"
+                  },
+                  {
+                    "id": "done",
+                    "name": "Done",
+                    "category": "done"
+                  }
+                ],
+                "items": [
+                  {
+                    "id": "t4m2",
+                    "title": "Save trail maps offline",
+                    "body": "When someone saves a trail map, keep a copy on this device so they can open it without a signal.\n\n### Before leaving\n\nShow the download size and the name of the trail. Let the walker cancel while the map is downloading.\n\nKeep saved maps until the walker removes them.\n\n### On the trail\n\nOpen the saved map at the last zoom level. Show the date of the last update below the trail name.\n\nIf the route changes, offer to download the new map the next time the device is online.",
+                    "status": "done",
+                    "priority": "medium",
+                    "tags": ["maps"],
+                    "assignee": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "project": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": {
+                      "source": "linear",
+                      "key": "TRAIL-42",
+                      "url": "https://linear.app/trail/issue/TRAIL-42",
+                      "state": "closed",
+                      "version": "12",
+                      "syncedAt": 1765996400000
+                    },
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": "2025-12-22",
+                    "rank": 0,
+                    "revision": 12,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "f8n1",
+                    "title": "Share a trail with a friend",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "medium",
+                    "tags": ["maps"],
+                    "assignee": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "project": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "backlog.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "item": {
+                  "id": "f8n1",
+                  "title": "Share a trail with a friend",
+                  "body": "",
+                  "status": "todo",
+                  "priority": "medium",
+                  "tags": ["maps"],
+                  "assignee": {
+                    "id": "rae",
+                    "kind": "human"
+                  },
+                  "parent": null,
+                  "project": null,
+                  "attention": "none",
+                  "attentionNote": null,
+                  "links": [],
+                  "claim": null,
+                  "external": null,
+                  "budgetMicros": null,
+                  "estimate": null,
+                  "dueOn": null,
+                  "rank": 0,
+                  "revision": 1,
+                  "createdBy": {
+                    "id": "local",
+                    "kind": "human"
+                  },
+                  "createdAt": 1765978400000,
+                  "updatedAt": 1765996400000
+                },
+                "comments": [],
+                "activity": [
+                  {
+                    "id": "w1",
+                    "item": "f8n1",
+                    "at": 1765982000000,
+                    "actor": {
+                      "id": "rae",
+                      "kind": "human"
+                    },
+                    "kind": "created",
+                    "text": "created in todo",
+                    "changes": []
+                  }
+                ],
+                "receipts": [],
+                "spent": {
+                  "calls": 0,
+                  "tokens": 0,
+                  "costMicros": 0
+                },
+                "children": [],
+                "tracker": null
               }
             }
           }
@@ -37861,6 +39252,48 @@
     ]
   },
   {
+    "plugin": "thread-notify",
+    "file": "plugins/thread-notify/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "thread-notify-populated",
+        "label": "A finished thread with three notices folded into one row, and a failed thread with its reason",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "thread-notify-phone",
+        "label": "The same notices and failed row at 390 px",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": []
+      },
+      {
+        "id": "thread-notify-empty",
+        "label": "A thread that ended without an answer",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "thread-notify-error",
+        "label": "A failed thread with its reason, and a stored notice that cannot be decoded and keeps its message text",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "thread-notify-loading",
+        "label": "Before its notice is read the row draws nothing",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [],
+        "drawsNothing": "before its notice is read the row draws nothing"
+      }
+    ]
+  },
+  {
     "plugin": "thread-titles",
     "file": "plugins/thread-titles/ui/scenes.ts",
     "scenes": [
@@ -41312,6 +42745,98 @@
                     ]
                   },
                   {
+                    "id": "dot-matrix",
+                    "title": "Dot Matrix",
+                    "group": "Display",
+                    "source": "import { DotMatrix } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "together",
+                        "label": "Build report",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dot-plot",
+                    "title": "Dot Plot",
+                    "group": "Display",
+                    "source": "import { DotPlot } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dot-strip",
+                    "title": "Dot Strip",
+                    "group": "Display",
+                    "source": "import { DotStrip } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "group-heading",
+                    "title": "Group heading",
+                    "group": "Display",
+                    "source": "import { groupHeading, groupHeadingToggle } from '@notrecode/web-plugin/group-heading'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/group-heading"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "open",
+                        "label": "Open, with its count",
+                        "states": ["open"],
+                        "code": ""
+                      },
+                      {
+                        "id": "folded",
+                        "label": "Folded, and the folded one holding a failure",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "icons",
                     "title": "Icons",
                     "group": "Display",
@@ -41840,6 +43365,38 @@
                     ]
                   },
                   {
+                    "id": "fallback-list",
+                    "title": "Model list with fallbacks",
+                    "group": "Forms",
+                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/fallback-list"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "closed",
+                        "label": "The models in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "ordered",
+                        "label": "Rows a person puts in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "open",
+                        "label": "One row open",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -42208,6 +43765,26 @@
                     ]
                   },
                   {
+                    "id": "row-drag",
+                    "title": "Row drag",
+                    "group": "Layout",
+                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/row-drag"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "handle",
+                        "label": "A row with the grip",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "parts",
                     "title": "View primitives",
                     "group": "Layout",
@@ -42512,6 +44089,26 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
+                        "states": ["default", "open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "thread-picker",
+                    "title": "Thread picker",
+                    "group": "Overlays",
+                    "source": "import { ThreadPicker } from '@notrecode/web-plugin/thread-picker'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/thread-picker"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "button",
+                        "label": "Press to open, Escape to close",
                         "states": ["default", "open"],
                         "code": ""
                       }
@@ -44665,6 +46262,98 @@
                     ]
                   },
                   {
+                    "id": "dot-matrix",
+                    "title": "Dot Matrix",
+                    "group": "Display",
+                    "source": "import { DotMatrix } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "together",
+                        "label": "Build report",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dot-plot",
+                    "title": "Dot Plot",
+                    "group": "Display",
+                    "source": "import { DotPlot } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dot-strip",
+                    "title": "Dot Strip",
+                    "group": "Display",
+                    "source": "import { DotStrip } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "group-heading",
+                    "title": "Group heading",
+                    "group": "Display",
+                    "source": "import { groupHeading, groupHeadingToggle } from '@notrecode/web-plugin/group-heading'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/group-heading"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "open",
+                        "label": "Open, with its count",
+                        "states": ["open"],
+                        "code": ""
+                      },
+                      {
+                        "id": "folded",
+                        "label": "Folded, and the folded one holding a failure",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "icons",
                     "title": "Icons",
                     "group": "Display",
@@ -45193,6 +46882,38 @@
                     ]
                   },
                   {
+                    "id": "fallback-list",
+                    "title": "Model list with fallbacks",
+                    "group": "Forms",
+                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/fallback-list"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "closed",
+                        "label": "The models in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "ordered",
+                        "label": "Rows a person puts in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "open",
+                        "label": "One row open",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -45561,6 +47282,26 @@
                     ]
                   },
                   {
+                    "id": "row-drag",
+                    "title": "Row drag",
+                    "group": "Layout",
+                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/row-drag"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "handle",
+                        "label": "A row with the grip",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "parts",
                     "title": "View primitives",
                     "group": "Layout",
@@ -45865,6 +47606,26 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
+                        "states": ["default", "open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "thread-picker",
+                    "title": "Thread picker",
+                    "group": "Overlays",
+                    "source": "import { ThreadPicker } from '@notrecode/web-plugin/thread-picker'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/thread-picker"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "button",
+                        "label": "Press to open, Escape to close",
                         "states": ["default", "open"],
                         "code": ""
                       }
@@ -47995,6 +49756,98 @@
                     ]
                   },
                   {
+                    "id": "dot-matrix",
+                    "title": "Dot Matrix",
+                    "group": "Display",
+                    "source": "import { DotMatrix } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "together",
+                        "label": "Build report",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dot-plot",
+                    "title": "Dot Plot",
+                    "group": "Display",
+                    "source": "import { DotPlot } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dot-strip",
+                    "title": "Dot Strip",
+                    "group": "Display",
+                    "source": "import { DotStrip } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "group-heading",
+                    "title": "Group heading",
+                    "group": "Display",
+                    "source": "import { groupHeading, groupHeadingToggle } from '@notrecode/web-plugin/group-heading'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/group-heading"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "open",
+                        "label": "Open, with its count",
+                        "states": ["open"],
+                        "code": ""
+                      },
+                      {
+                        "id": "folded",
+                        "label": "Folded, and the folded one holding a failure",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "icons",
                     "title": "Icons",
                     "group": "Display",
@@ -48523,6 +50376,38 @@
                     ]
                   },
                   {
+                    "id": "fallback-list",
+                    "title": "Model list with fallbacks",
+                    "group": "Forms",
+                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/fallback-list"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "closed",
+                        "label": "The models in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "ordered",
+                        "label": "Rows a person puts in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "open",
+                        "label": "One row open",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -48891,6 +50776,26 @@
                     ]
                   },
                   {
+                    "id": "row-drag",
+                    "title": "Row drag",
+                    "group": "Layout",
+                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/row-drag"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "handle",
+                        "label": "A row with the grip",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "parts",
                     "title": "View primitives",
                     "group": "Layout",
@@ -49195,6 +51100,26 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
+                        "states": ["default", "open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "thread-picker",
+                    "title": "Thread picker",
+                    "group": "Overlays",
+                    "source": "import { ThreadPicker } from '@notrecode/web-plugin/thread-picker'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/thread-picker"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "button",
+                        "label": "Press to open, Escape to close",
                         "states": ["default", "open"],
                         "code": ""
                       }
@@ -52589,6 +54514,98 @@
                     ]
                   },
                   {
+                    "id": "dot-matrix",
+                    "title": "Dot Matrix",
+                    "group": "Display",
+                    "source": "import { DotMatrix } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "together",
+                        "label": "Build report",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dot-plot",
+                    "title": "Dot Plot",
+                    "group": "Display",
+                    "source": "import { DotPlot } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dot-strip",
+                    "title": "Dot Strip",
+                    "group": "Display",
+                    "source": "import { DotStrip } from '@notrecode/web-plugin/charts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/charts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "default",
+                        "label": "Example",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "group-heading",
+                    "title": "Group heading",
+                    "group": "Display",
+                    "source": "import { groupHeading, groupHeadingToggle } from '@notrecode/web-plugin/group-heading'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/group-heading"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "open",
+                        "label": "Open, with its count",
+                        "states": ["open"],
+                        "code": ""
+                      },
+                      {
+                        "id": "folded",
+                        "label": "Folded, and the folded one holding a failure",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "icons",
                     "title": "Icons",
                     "group": "Display",
@@ -53117,6 +55134,38 @@
                     ]
                   },
                   {
+                    "id": "fallback-list",
+                    "title": "Model list with fallbacks",
+                    "group": "Forms",
+                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/fallback-list"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "closed",
+                        "label": "The models in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "ordered",
+                        "label": "Rows a person puts in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "open",
+                        "label": "One row open",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -53521,6 +55570,26 @@
                     ]
                   },
                   {
+                    "id": "row-drag",
+                    "title": "Row drag",
+                    "group": "Layout",
+                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/row-drag"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "handle",
+                        "label": "A row with the grip",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "parts",
                     "title": "View primitives",
                     "group": "Layout",
@@ -53825,6 +55894,26 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
+                        "states": ["default", "open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "thread-picker",
+                    "title": "Thread picker",
+                    "group": "Overlays",
+                    "source": "import { ThreadPicker } from '@notrecode/web-plugin/thread-picker'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/thread-picker"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "button",
+                        "label": "Press to open, Escape to close",
                         "states": ["default", "open"],
                         "code": ""
                       }
@@ -67543,6 +69632,7 @@
                       "clean": 1
                     },
                     "autoLand": false,
+                    "spare": null,
                     "rows": [
                       {
                         "thread": "ask1",
@@ -67629,6 +69719,7 @@
                       "clean": 0
                     },
                     "autoLand": false,
+                    "spare": null,
                     "rows": [
                       {
                         "thread": "rdy3",
@@ -67698,6 +69789,7 @@
                       "clean": 1
                     },
                     "autoLand": false,
+                    "spare": null,
                     "rows": [
                       {
                         "thread": "ask1",
@@ -67784,6 +69876,660 @@
                       "clean": 0
                     },
                     "autoLand": false,
+                    "spare": null,
+                    "rows": [
+                      {
+                        "thread": "rdy3",
+                        "title": "Port the Usage page",
+                        "workspace": "thread-rdy3",
+                        "path": "/home/dev/notrecode-threads/thread-rdy3",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "wrk1",
+                        "title": "Bundle size report",
+                        "workspace": "thread-wrk1",
+                        "path": "/home/dev/notrecode-threads/thread-wrk1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "blocked",
+                        "reason": "The agent is still working",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "unk1",
+                        "title": "Import the old themes",
+                        "workspace": "thread-unk1",
+                        "path": "/home/dev/notrecode-threads/thread-unk1",
+                        "base": "main",
+                        "pending": null,
+                        "behind": null,
+                        "state": "blocked",
+                        "reason": "Its revisions could not be read, so what it holds is unknown. Run `notre workspaces status` in the thread to see why",
+                        "changedAt": null
+                      }
+                    ]
+                  }
+                ],
+                "activity": "known"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-spare-all",
+        "label": "A project keeps both spare workspaces, and the page says nothing about them",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "workspaces.landing",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "project": "/home/dev/notrecode",
+                    "name": "notrecode",
+                    "counts": {
+                      "needsYou": 1,
+                      "ready": 2,
+                      "blocked": 1,
+                      "stale": 1,
+                      "clean": 1
+                    },
+                    "autoLand": false,
+                    "spare": {
+                      "size": 2,
+                      "ready": 2,
+                      "held": null
+                    },
+                    "rows": [
+                      {
+                        "thread": "ask1",
+                        "title": "Rename the queue panel",
+                        "workspace": "thread-ask1",
+                        "path": "/home/dev/notrecode-threads/thread-ask1",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "needs-you",
+                        "reason": "Waiting for your answer",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy1",
+                        "title": "Add the landing board to Workspaces",
+                        "workspace": "thread-rdy1",
+                        "path": "/home/dev/notrecode-threads/thread-rdy1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 3,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy2",
+                        "title": "Fix the login redirect after sign-in",
+                        "workspace": "thread-rdy2",
+                        "path": "/home/dev/notrecode-threads/thread-rdy2",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "cfl1",
+                        "title": "Split the settings search",
+                        "workspace": "thread-cfl1",
+                        "path": "/home/dev/notrecode-threads/thread-cfl1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 6,
+                        "state": "blocked",
+                        "reason": "1 conflicted revision against main",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "old1",
+                        "title": "Theme tokens audit",
+                        "workspace": "thread-old1",
+                        "path": "/home/dev/notrecode-threads/thread-old1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 40,
+                        "state": "stale",
+                        "reason": "No change in 9 days; main moved 40 ahead",
+                        "changedAt": 1765222400000
+                      },
+                      {
+                        "thread": "cln1",
+                        "title": "Settings search experiment",
+                        "workspace": "thread-cln1",
+                        "path": "/home/dev/notrecode-threads/thread-cln1",
+                        "base": "main",
+                        "pending": 0,
+                        "behind": 0,
+                        "state": "clean",
+                        "reason": "",
+                        "changedAt": null
+                      }
+                    ]
+                  },
+                  {
+                    "project": "/home/dev/dshfiles",
+                    "name": "dshfiles",
+                    "counts": {
+                      "needsYou": 0,
+                      "ready": 1,
+                      "blocked": 2,
+                      "stale": 0,
+                      "clean": 0
+                    },
+                    "autoLand": false,
+                    "spare": null,
+                    "rows": [
+                      {
+                        "thread": "rdy3",
+                        "title": "Port the Usage page",
+                        "workspace": "thread-rdy3",
+                        "path": "/home/dev/notrecode-threads/thread-rdy3",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "wrk1",
+                        "title": "Bundle size report",
+                        "workspace": "thread-wrk1",
+                        "path": "/home/dev/notrecode-threads/thread-wrk1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "blocked",
+                        "reason": "The agent is still working",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "unk1",
+                        "title": "Import the old themes",
+                        "workspace": "thread-unk1",
+                        "path": "/home/dev/notrecode-threads/thread-unk1",
+                        "base": "main",
+                        "pending": null,
+                        "behind": null,
+                        "state": "blocked",
+                        "reason": "Its revisions could not be read, so what it holds is unknown. Run `notre workspaces status` in the thread to see why",
+                        "changedAt": null
+                      }
+                    ]
+                  }
+                ],
+                "activity": "known"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-spare-held",
+        "label": "Too little disk space for more spare workspaces, in two words",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "workspaces.landing",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "project": "/home/dev/notrecode",
+                    "name": "notrecode",
+                    "counts": {
+                      "needsYou": 1,
+                      "ready": 2,
+                      "blocked": 1,
+                      "stale": 1,
+                      "clean": 1
+                    },
+                    "autoLand": false,
+                    "spare": {
+                      "size": 2,
+                      "ready": 1,
+                      "held": {
+                        "reason": "disk",
+                        "text": "Less than 8 GB free: free some space, or a new thread makes its own workspace the usual way."
+                      }
+                    },
+                    "rows": [
+                      {
+                        "thread": "ask1",
+                        "title": "Rename the queue panel",
+                        "workspace": "thread-ask1",
+                        "path": "/home/dev/notrecode-threads/thread-ask1",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "needs-you",
+                        "reason": "Waiting for your answer",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy1",
+                        "title": "Add the landing board to Workspaces",
+                        "workspace": "thread-rdy1",
+                        "path": "/home/dev/notrecode-threads/thread-rdy1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 3,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy2",
+                        "title": "Fix the login redirect after sign-in",
+                        "workspace": "thread-rdy2",
+                        "path": "/home/dev/notrecode-threads/thread-rdy2",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "cfl1",
+                        "title": "Split the settings search",
+                        "workspace": "thread-cfl1",
+                        "path": "/home/dev/notrecode-threads/thread-cfl1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 6,
+                        "state": "blocked",
+                        "reason": "1 conflicted revision against main",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "old1",
+                        "title": "Theme tokens audit",
+                        "workspace": "thread-old1",
+                        "path": "/home/dev/notrecode-threads/thread-old1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 40,
+                        "state": "stale",
+                        "reason": "No change in 9 days; main moved 40 ahead",
+                        "changedAt": 1765222400000
+                      },
+                      {
+                        "thread": "cln1",
+                        "title": "Settings search experiment",
+                        "workspace": "thread-cln1",
+                        "path": "/home/dev/notrecode-threads/thread-cln1",
+                        "base": "main",
+                        "pending": 0,
+                        "behind": 0,
+                        "state": "clean",
+                        "reason": "",
+                        "changedAt": null
+                      }
+                    ]
+                  },
+                  {
+                    "project": "/home/dev/dshfiles",
+                    "name": "dshfiles",
+                    "counts": {
+                      "needsYou": 0,
+                      "ready": 1,
+                      "blocked": 2,
+                      "stale": 0,
+                      "clean": 0
+                    },
+                    "autoLand": false,
+                    "spare": null,
+                    "rows": [
+                      {
+                        "thread": "rdy3",
+                        "title": "Port the Usage page",
+                        "workspace": "thread-rdy3",
+                        "path": "/home/dev/notrecode-threads/thread-rdy3",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "wrk1",
+                        "title": "Bundle size report",
+                        "workspace": "thread-wrk1",
+                        "path": "/home/dev/notrecode-threads/thread-wrk1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "blocked",
+                        "reason": "The agent is still working",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "unk1",
+                        "title": "Import the old themes",
+                        "workspace": "thread-unk1",
+                        "path": "/home/dev/notrecode-threads/thread-unk1",
+                        "base": "main",
+                        "pending": null,
+                        "behind": null,
+                        "state": "blocked",
+                        "reason": "Its revisions could not be read, so what it holds is unknown. Run `notre workspaces status` in the thread to see why",
+                        "changedAt": null
+                      }
+                    ]
+                  }
+                ],
+                "activity": "known"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-spare-phone",
+        "label": "The same reason on a phone, under the project name",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "workspaces.landing",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "project": "/home/dev/notrecode",
+                    "name": "notrecode",
+                    "counts": {
+                      "needsYou": 1,
+                      "ready": 2,
+                      "blocked": 1,
+                      "stale": 1,
+                      "clean": 1
+                    },
+                    "autoLand": false,
+                    "spare": {
+                      "size": 2,
+                      "ready": 1,
+                      "held": {
+                        "reason": "disk",
+                        "text": "Less than 8 GB free: free some space, or a new thread makes its own workspace the usual way."
+                      }
+                    },
+                    "rows": [
+                      {
+                        "thread": "ask1",
+                        "title": "Rename the queue panel",
+                        "workspace": "thread-ask1",
+                        "path": "/home/dev/notrecode-threads/thread-ask1",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "needs-you",
+                        "reason": "Waiting for your answer",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy1",
+                        "title": "Add the landing board to Workspaces",
+                        "workspace": "thread-rdy1",
+                        "path": "/home/dev/notrecode-threads/thread-rdy1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 3,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy2",
+                        "title": "Fix the login redirect after sign-in",
+                        "workspace": "thread-rdy2",
+                        "path": "/home/dev/notrecode-threads/thread-rdy2",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "cfl1",
+                        "title": "Split the settings search",
+                        "workspace": "thread-cfl1",
+                        "path": "/home/dev/notrecode-threads/thread-cfl1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 6,
+                        "state": "blocked",
+                        "reason": "1 conflicted revision against main",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "old1",
+                        "title": "Theme tokens audit",
+                        "workspace": "thread-old1",
+                        "path": "/home/dev/notrecode-threads/thread-old1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 40,
+                        "state": "stale",
+                        "reason": "No change in 9 days; main moved 40 ahead",
+                        "changedAt": 1765222400000
+                      },
+                      {
+                        "thread": "cln1",
+                        "title": "Settings search experiment",
+                        "workspace": "thread-cln1",
+                        "path": "/home/dev/notrecode-threads/thread-cln1",
+                        "base": "main",
+                        "pending": 0,
+                        "behind": 0,
+                        "state": "clean",
+                        "reason": "",
+                        "changedAt": null
+                      }
+                    ]
+                  },
+                  {
+                    "project": "/home/dev/dshfiles",
+                    "name": "dshfiles",
+                    "counts": {
+                      "needsYou": 0,
+                      "ready": 1,
+                      "blocked": 2,
+                      "stale": 0,
+                      "clean": 0
+                    },
+                    "autoLand": false,
+                    "spare": null,
+                    "rows": [
+                      {
+                        "thread": "rdy3",
+                        "title": "Port the Usage page",
+                        "workspace": "thread-rdy3",
+                        "path": "/home/dev/notrecode-threads/thread-rdy3",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "wrk1",
+                        "title": "Bundle size report",
+                        "workspace": "thread-wrk1",
+                        "path": "/home/dev/notrecode-threads/thread-wrk1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 0,
+                        "state": "blocked",
+                        "reason": "The agent is still working",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "unk1",
+                        "title": "Import the old themes",
+                        "workspace": "thread-unk1",
+                        "path": "/home/dev/notrecode-threads/thread-unk1",
+                        "base": "main",
+                        "pending": null,
+                        "behind": null,
+                        "state": "blocked",
+                        "reason": "Its revisions could not be read, so what it holds is unknown. Run `notre workspaces status` in the thread to see why",
+                        "changedAt": null
+                      }
+                    ]
+                  }
+                ],
+                "activity": "known"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-spare-phone-long",
+        "label": "A project name too long for a phone, cut above its counts",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "workspaces.landing",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "project": "/home/dev/a-quite-long-project-directory-name-for-a-phone-that-definitely-exceeds-the-width-of-the-phone",
+                    "name": "a-quite-long-project-directory-name-for-a-phone-that-definitely-exceeds-the-width-of-the-phone",
+                    "counts": {
+                      "needsYou": 1,
+                      "ready": 2,
+                      "blocked": 1,
+                      "stale": 1,
+                      "clean": 1
+                    },
+                    "autoLand": false,
+                    "spare": {
+                      "size": 2,
+                      "ready": 1,
+                      "held": {
+                        "reason": "disk",
+                        "text": "Less than 8 GB free: free some space, or a new thread makes its own workspace the usual way."
+                      }
+                    },
+                    "rows": [
+                      {
+                        "thread": "ask1",
+                        "title": "Rename the queue panel",
+                        "workspace": "thread-ask1",
+                        "path": "/home/dev/notrecode-threads/thread-ask1",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "needs-you",
+                        "reason": "Waiting for your answer",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy1",
+                        "title": "Add the landing board to Workspaces",
+                        "workspace": "thread-rdy1",
+                        "path": "/home/dev/notrecode-threads/thread-rdy1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 3,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "rdy2",
+                        "title": "Fix the login redirect after sign-in",
+                        "workspace": "thread-rdy2",
+                        "path": "/home/dev/notrecode-threads/thread-rdy2",
+                        "base": "main",
+                        "pending": 1,
+                        "behind": 0,
+                        "state": "ready",
+                        "reason": "",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "cfl1",
+                        "title": "Split the settings search",
+                        "workspace": "thread-cfl1",
+                        "path": "/home/dev/notrecode-threads/thread-cfl1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 6,
+                        "state": "blocked",
+                        "reason": "1 conflicted revision against main",
+                        "changedAt": 1765996400000
+                      },
+                      {
+                        "thread": "old1",
+                        "title": "Theme tokens audit",
+                        "workspace": "thread-old1",
+                        "path": "/home/dev/notrecode-threads/thread-old1",
+                        "base": "main",
+                        "pending": 2,
+                        "behind": 40,
+                        "state": "stale",
+                        "reason": "No change in 9 days; main moved 40 ahead",
+                        "changedAt": 1765222400000
+                      },
+                      {
+                        "thread": "cln1",
+                        "title": "Settings search experiment",
+                        "workspace": "thread-cln1",
+                        "path": "/home/dev/notrecode-threads/thread-cln1",
+                        "base": "main",
+                        "pending": 0,
+                        "behind": 0,
+                        "state": "clean",
+                        "reason": "",
+                        "changedAt": null
+                      }
+                    ]
+                  },
+                  {
+                    "project": "/home/dev/dshfiles",
+                    "name": "dshfiles",
+                    "counts": {
+                      "needsYou": 0,
+                      "ready": 1,
+                      "blocked": 2,
+                      "stale": 0,
+                      "clean": 0
+                    },
+                    "autoLand": false,
+                    "spare": null,
                     "rows": [
                       {
                         "thread": "rdy3",
@@ -68885,6 +71631,7 @@
               "output": {
                 "root": "/dev/potager",
                 "vcs": "jj",
+                "workspaceRemoved": null,
                 "revset": "",
                 "revisions": [
                   {
@@ -69425,6 +72172,7 @@
               "output": {
                 "root": "/dev/potager",
                 "vcs": "jj",
+                "workspaceRemoved": null,
                 "revset": "",
                 "revisions": [
                   {
