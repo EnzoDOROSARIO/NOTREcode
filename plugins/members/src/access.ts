@@ -144,6 +144,7 @@ const lookedUpWrites = [
   'prSteward.stop',
   'prSteward.merge',
   'delegation.resolve',
+  'agent.timeLimit',
   'models.route.set',
   'threads.mute',
   'threads.subscribe',

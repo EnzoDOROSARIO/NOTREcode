@@ -8,12 +8,13 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
 
 ## Operations
 
-| Id                   | Kind     | What                                                                                                                                                                                                                                                                                                                                     |
-| -------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent.delegate`     | mutation | `{ threadId?, tasks: [{ task, title?, agent?, model?, account? }] (1–8), workspace?: shared \| isolated, wake?: all \| each }` → `{ children: [{ threadId, runId, agent, title, depth }], triggerId, note }`. Returns at once. A child runs as `account`, else as the accounts its agent names, on that agent's harness.                 |
-| `agent.children`     | query    | `{ threadId?, limit?, live? }` → each child: `current` (working, waiting, finished, failed), `waitingOn`, `lastStepAt`, `unreadMail`, run state, `reported`, latest result (its last agent message), depth, trigger. `live: true`: only those working or waiting, the longest without a step first.                                      |
-| `delegation.report`  | mutation | Internal (the trigger's action): `{ parentThreadId, runIds }` posts one `Subagent results` message (text per child + `Extension delegation.results`), disables the trigger once every child reported, runs the coordinator.                                                                                                              |
-| `delegation.settled` | stream   | `{ threadId, after }` → `Delegated { children }` when the thread has subagents, then one `Woken { runId }` per coordinator turn their reports wake (pulled one at a time), ending once the tree is quiet (no run working, every ended child reported or 30 s overdue). `notre -p` follows it so a headless turn waits for its subagents. |
+| Id                   | Kind     | What                                                                                                                                                                                                                                                                                                                                        |
+| -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.delegate`     | mutation | `{ threadId?, tasks: [{ task, title?, agent?, model?, account?, timeLimitMinutes? }] (1–8), workspace?: shared \| isolated, wake?: all \| each }` → `{ children: [{ threadId, runId, agent, title, depth }], triggerId, note }`. Returns at once. A child runs as `account`, else as the accounts its agent names, on that agent's harness. |
+| `agent.children`     | query    | `{ threadId?, limit?, live? }` → each child: `current` (working, waiting, finished, failed), `waitingOn`, `lastStepAt`, `unreadMail`, run state, `reported`, latest result (its last agent message), depth, trigger. `live: true`: only those working or waiting, the longest without a step first.                                         |
+| `agent.timeLimit`    | mutation | `{ childThreadId, minutes \| null }` → `{ childThreadId, endsAt }`. Sets, changes or takes away the time limit of one subagent that still works or waits; the minutes count from now. A person or a coordinator above it only.                                                                                                              |
+| `delegation.report`  | mutation | Internal (the trigger's action): `{ parentThreadId, runIds }` posts one `Subagent results` message (text per child + `Extension delegation.results`), disables the trigger once every child reported, runs the coordinator.                                                                                                                 |
+| `delegation.settled` | stream   | `{ threadId, after }` → `Delegated { children }` when the thread has subagents, then one `Woken { runId }` per coordinator turn their reports wake (pulled one at a time), ending once the tree is quiet (no run working, every ended child reported or 30 s overdue). `notre -p` follows it so a headless turn waits for its subagents.    |
 
 `agent.delegate` and `agent.children` are exposed tools and in the default agent's allowlist (agent-loop
 `optionalDefaultTools`); a configured agent lists them in `tools`.
@@ -48,6 +49,22 @@ count that cannot be read refuses the call and says so: read as "nothing works" 
 so neither passes a limit the other was about to fill.
 The numbers come from [the delegation-limits evals](../../verification/evals/delegation-limits/README.md); the
 `coordinator` preset (agent-presets) is the role that delegates instead of editing.
+
+## A time limit on one subagent (off by default)
+
+Most subagents end in minutes and some may take days, so there is no global limit: `timeLimitMinutes` on a task, or
+`agent.timeLimit` later, limits that one subagent. The first message names the end in UTC; a change is posted to its
+thread and starts no turn.
+
+1. All time counts: waiting in line, for a person, for a quota or for a server that was down. The server looks every 30
+   seconds, and one whose time passed while no server ran is stopped at the next look.
+2. At the limit its turn stops, gently first and with force 30 seconds later, with every subagent and background command
+   below it. Their wakes are turned off, never deleted.
+3. Its thread and its workspace stay. The coordinator reads "stopped at its time limit of 2h" in place of "cancelled",
+   with the last message, once; in a batch it comes with the batch.
+4. Nothing starts it again by itself. A message to it lets it go on, without a limit unless you set one.
+5. One that ended before its limit is left alone, and its limit is gone once it was reported. Ended means nothing of it runs, waits for a wake or works in the
+   background: a turn that ended with only an open question counts as ended.
 
 ## The batch is staggered on the previous child's response (`stagger`, on by default)
 

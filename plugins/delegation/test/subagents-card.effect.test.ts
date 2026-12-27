@@ -124,6 +124,24 @@ describe('the Subagents card body', () => {
     }),
   )
 
+  // Owner 2026-12-23: "an optional time limit could be set at creation time or later on".
+  it.effect('a subagent with a time limit says what is left of it, one past it says it is stopping, and one without says nothing', () =>
+    Effect.gen(function* () {
+      const now = 10_000
+      const limited = row('limited', { timeLimitAt: now + 42 * 60_000 - 1000 })
+      const passed = row('passed', { timeLimitAt: now - 1_000 })
+      const settled = row('settled', { state: 'finished', mark: 'passed', finishedAt: 9_000, timeLimitAt: now + 60_000 })
+      const s = yield* loaded('limits', [limited, passed, row('free'), settled], 1, now)
+      const limit = (id: string) => Locator.inside(Locator.attr('data-subagent', id), Locator.attr('data-part', 'subagent-limit'))
+      s.expect(limit('limited')).toHaveText('42m left')
+      s.expect(limit('passed')).toHaveText('stopping')
+      s.expect(limit('free')).toHaveCount(0)
+      s.childEmit(cardTabsChild.component, 'subagents-tabs', cardTabsChild.selected('all'))
+      s.expect(Locator.attr('data-subagent', 'settled')).toHaveCount(1)
+      s.expect(limit('settled')).toHaveCount(0)
+    }),
+  )
+
   // Owner 2026-12-17: expanded, the card said only "25 subagents finished". It lists them, running first then the recent
   // settled ones, capped as the thread list caps a row's subagents (8, then 20 more per Show more), each one openable.
   it.effect('lists the running then the settled subagents, eight at first, Show more for the rest, each openable', () =>

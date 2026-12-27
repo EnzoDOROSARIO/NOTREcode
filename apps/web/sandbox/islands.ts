@@ -618,7 +618,10 @@ const drawn = {
   // The Goal card is a `ContextCard`: the shell's context column draws it.
   goals: { draw: (draw: SceneDraw) => drawContextColumn(draw) },
   // The Background commands card too, unfolded as after a press on its heading: its rows and their Stop are what it shows.
-  delegation: { draw: (draw: SceneDraw) => drawContextColumn(draw, { 'delegation.background-jobs': { open: true, attention: null } }) },
+  delegation: {
+    draw: (draw: SceneDraw) =>
+      drawContextColumn(draw, { 'delegation.background-jobs': { open: true, attention: null }, 'delegation.subagents': { open: true, attention: null } }),
+  },
   projects: {
     draw: ({ element, client, state }: SceneDraw) =>
       Effect.gen(function* () {

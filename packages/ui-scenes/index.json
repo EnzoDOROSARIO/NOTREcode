@@ -11098,6 +11098,103 @@
     "file": "plugins/delegation/ui/scenes.ts",
     "scenes": [
       {
+        "id": "delegation-time-limit",
+        "label": "One subagent with 45 minutes left",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "delegation.subagents",
+                  "plugin": "delegation",
+                  "title": "Subagents",
+                  "icon": "users",
+                  "needs": null,
+                  "summary": "1 running",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [],
+                  "rows": [
+                    {
+                      "label": "Read the import logs",
+                      "detail": "default · Worker · Read the log",
+                      "value": null,
+                      "state": "running",
+                      "since": 1796489940000,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": {
+                        "command": "page.panel.open",
+                        "input": {
+                          "kind": "thread",
+                          "params": {
+                            "threadId": "child"
+                          }
+                        }
+                      },
+                      "links": []
+                    }
+                  ],
+                  "actions": [],
+                  "island": null,
+                  "strip": "never"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "delegation.threadSubagents",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rows": [
+                  {
+                    "source": "notrecode",
+                    "id": "import",
+                    "name": "Read the import logs",
+                    "task": "Find the failed import",
+                    "state": "running",
+                    "result": null,
+                    "detail": null,
+                    "current": "Read the log",
+                    "steps": [],
+                    "model": "scripted/default",
+                    "account": "Worker",
+                    "startedAt": 1796489940000,
+                    "stateSince": 1796489940000,
+                    "finishedAt": null,
+                    "timeLimitAt": 1796492700000,
+                    "threadId": "child",
+                    "callId": null,
+                    "retryBlockedBy": null,
+                    "parent": null,
+                    "depth": 0,
+                    "turnRunId": "turn-1",
+                    "openKind": "thread",
+                    "openThreadId": "child",
+                    "mark": "running",
+                    "modelName": "default",
+                    "since": 1796489940000
+                  }
+                ],
+                "count": 1,
+                "running": 1,
+                "waiting": 0,
+                "finished": 0,
+                "runningText": "1 running",
+                "finishedText": ""
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "delegation-background-commands-empty",
         "label": "A thread that left nothing running: the column draws no Background commands card",
         "state": "empty",

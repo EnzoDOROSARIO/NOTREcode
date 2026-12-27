@@ -100,6 +100,7 @@ const steering = ({ id, goal, plan, run, question }: On): ReadonlyArray<Call> =>
     },
   ],
   ['delegation.resolve', { childThreadId: id, note: 'done' }],
+  ['agent.timeLimit', { childThreadId: id, minutes: 60 }],
   ['threads.mute', { thread: id, target: id, muted: true }],
   ['agent.threadRoute', { threadId: id }],
   ['models.route.set', { target: { _tag: 'Thread', thread: id }, route: null }],

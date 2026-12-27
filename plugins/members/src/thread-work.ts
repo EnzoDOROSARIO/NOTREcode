@@ -93,6 +93,7 @@ export const makeThreadWork = (options: ThreadGuardsOptions): ReadonlyArray<Each
     ...['check', 'stop'].map(verb => found(`prSteward.${verb}`, 'steer', stewards)),
     found('prSteward.merge', 'approve', stewards),
     ...['threads.subscribe', 'threads.unsubscribe'].map(subscribing),
+    guarded('agent.timeLimit', Child, ({ childThreadId }, who) => judge(who, childThreadId, { operation: 'agent.timeLimit', right: 'steer' })),
     guarded('delegation.resolve', Child, ({ childThreadId }, who) => judge(who, childThreadId, { operation: 'delegation.resolve', right: 'steer' })),
     guarded('models.route.set', Routed, ({ target }, who) =>
       target._tag === 'Thread' && target.thread !== undefined

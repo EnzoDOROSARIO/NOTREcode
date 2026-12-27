@@ -175,6 +175,7 @@ export const builtinContributors: Contributors = {
   "agent.steer.deliver": ["mcp","members","self-improve"],
   "agent.stopBackgroundCommand": ["mcp","members","self-improve"],
   "agent.threadRoute": ["mcp","members","self-improve"],
+  "agent.timeLimit": ["mcp","members","self-improve"],
   "agent.turn.admits": ["members"],
   "agentPresets.create": ["mcp","members","self-improve"],
   "agentPresets.disable": ["mcp","members","self-improve"],

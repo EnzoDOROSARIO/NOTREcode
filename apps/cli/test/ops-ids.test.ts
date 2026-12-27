@@ -63,6 +63,7 @@ agent.steer
 agent.steer.deliver
 agent.stopBackgroundCommand
 agent.threadRoute
+agent.timeLimit
 agent.tools
 agents.enable
 agents.events
