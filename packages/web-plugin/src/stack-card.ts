@@ -45,7 +45,8 @@ const listedFoldTouch = {
 /** A line with a fold is pressed anywhere (`row-fold.ts`), and says so. */
 const pressed = {
   '&:has(> button[aria-expanded])': { cursor: 'pointer' },
-  '&:has(> button[aria-expanded]) > span': { cursor: 'pointer' },
+  // The fold leads its line. `:has(…) > span` here made each node put in a thread restyle the whole page.
+  '& > button[aria-expanded] ~ span': { cursor: 'pointer' },
   hoverable: { '&:has(> button[aria-expanded]):hover': { backgroundColor: 'bg-hover' } },
 } as const
 

@@ -68,6 +68,7 @@
     "./run-handover": "./src/run-handover.ts",
     "./run-recorder": "./src/run-recorder.ts",
     "./schema-fields": "./src/schema-fields.ts",
+    "./search-pin": "./src/search-pin.ts",
     "./secret-backends": "./src/secret-backends.ts",
     "./secret-reference": "./src/secret-reference.ts",
     "./secrets": "./src/secrets.ts",

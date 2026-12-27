@@ -5,6 +5,8 @@ import { PendingDialog } from '@notrecode/ui-control/dialog'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
+export { LayoutMessage, LayoutModel }
+import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { HotUpdate } from '@notrecode/runtime-contracts/serve-restart'
 import { Schema } from 'effect'
@@ -29,6 +31,7 @@ import { ThemeMessage, ThemeModel } from './theme-part.ts'
 import { ThreadPanelMessage, ThreadPanelModel } from '@notrecode/threads/web/thread-panel-part'
 import { ThreadAct } from './thread-tab-act.ts'
 import { QuickAction } from './quick-actions.ts'
+import { PhoneBar } from './phone-places.ts'
 
 /**
  * The Effect UI shell root's Model (`plans/30-effect-ui.md` §6): the same composed Model as `main.ts`'s Foldkit
@@ -220,6 +223,12 @@ export const ShellModel = Schema.Struct({
    * this device picked last, whether the fan is open, and the bubble it hovers (`-1`: none).
    */
   quickActions: Schema.Struct({ bound: Schema.Array(QuickAction), last: QuickAction, open: Schema.Boolean, hovered: Schema.Number }),
+  /** `web.searchPins`, followed live: the results pinned to the top of Search, in order. */
+  searchPins: Schema.Array(SearchPin),
+  /** `web.phoneBar`, followed live: the phone bottom bar's places, `None` while unset (today's bar). */
+  phoneBar: Schema.Option(PhoneBar),
+  /** `web.search`, followed live: where Search opens on a phone (the palette sheet, or the full screen). */
+  search: Schema.Literals(['palette', 'screen']),
   /** The replace sheet `page.quickactions.add` opened with four actions bound; `null` while closed. */
   quickActionReplace: Schema.NullOr(QuickActionReplace),
   settingsTab: Schema.String,
@@ -454,6 +463,12 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ClosedSidebar: {},
   /** `web.quickActions`, followed live: the actions the phone corner button holds. */
   ReceivedQuickActions: { bound: Schema.Array(QuickAction) },
+  /** `web.searchPins`, followed live, or put back after a refused write. */
+  ReceivedSearchPins: { pins: Schema.Array(SearchPin) },
+  /** A search result's Pin or Unpin (`page.palette.pin`): shown at once, then saved. */
+  PinnedSearchResult: { pin: SearchPin, pinned: Schema.Boolean },
+  /** `web.phoneBar` and `web.search`, followed live: the phone bar's places (`None` while unset) and where Search opens on a phone. */
+  ReceivedPhoneBar: { phoneBar: Schema.Option(PhoneBar), search: Schema.Literals(['palette', 'screen']) },
   /** The phone corner button's fan opened from a press-and-hold or from the keyboard. */
   OpenedQuickActions: { from: Schema.Literals(['press', 'key']) },
   /** The fan's hovered bubble, `-1` for none. */

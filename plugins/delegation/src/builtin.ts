@@ -2,6 +2,12 @@ import { Schema } from 'effect'
 import { HandbackAdvice } from './handback-advice.ts'
 
 const DelegationConfig = Schema.Struct({
+  /** Draw the turn footer's subagent list and the results notice among the messages. Off: Status and the Subagents card keep every child. */
+  inMessages: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Draw a turn’s subagent list under it and the subagent results notice among the messages. Off: neither is drawn among the messages, while Status and the Subagents context card keep every child, failed ones included. Stored messages do not change. Default true.',
+    default: true,
+  }),
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
   maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))).annotate({
     description: "How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2.",

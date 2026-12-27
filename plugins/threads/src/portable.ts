@@ -3,6 +3,8 @@ import {
   draftThreadFallback,
   messagesPaletteScope,
   phoneLandingThreads,
+  projectImage,
+  projectThreads,
   projectsMentionSource,
   searchMessagesFallback,
   setupProjectPicker,
@@ -97,6 +99,8 @@ import {
   threadsCountsChanges,
   threadsCountsWatch,
   threadsFacts,
+  threadsFactsChanges,
+  threadsFactsNotify,
   threadsMark,
   threadsMarkAllRead,
   threadsPersonWaits,
@@ -166,15 +170,17 @@ const sectionCounts = Effect.fn('threads count sections')(function* (input: {
     ...(input.startedBy === undefined ? {} : { startedBy: input.startedBy }),
   })
   yield* Effect.annotateCurrentSpan({ threads: read.facts.length })
+  const sections = ThreadSections.count({
+    facts: read.facts,
+    open: input.open,
+    byProject: input.project !== undefined,
+    now: input.now,
+    waitingAfter: input.waitingAfter,
+  })
 
   return {
-    sections: ThreadSections.count({
-      facts: read.facts,
-      open: input.open,
-      byProject: input.project !== undefined,
-      now: input.now,
-      waitingAfter: input.waitingAfter,
-    }),
+    sections,
+    needsYou: ThreadSections.needsYouOf(sections),
     activeSubagents: ThreadSections.activeSubagents(read.facts),
     runningThreads: ThreadSections.runningThreads(read.facts),
     subagents: ThreadSections.subagentCounts(read.facts),
@@ -253,6 +259,8 @@ export interface ThreadsOptions {
   readonly detectProjectImages?: boolean
   /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
   readonly housekeeping?: ThreadsHousekeepingOptions
+  /** Show the phone's landing list above the new-thread composer (`threads.phoneLanding`). Default true. */
+  readonly phoneLanding?: boolean
   /** How long after a server answers it builds a missing search index and checks it for entries it misses. Default 1 minute. */
   readonly searchCheckAfter?: Duration.Input
   /** How the turns of long threads are worked out beside the reads. The defaults leave the server to everybody else. */
@@ -421,6 +429,8 @@ const messagesTopic = EventTopic.make({ name: 'threads.messages', schema: Messag
 const purgesTopic = EventTopic.make({ name: 'threads.purges', schema: Schema.Struct({ thread: Schema.String }) })
 /** The participant whose marks or places moved: only their own counts change. */
 const marksTopic = EventTopic.make({ name: 'threads.marks', schema: Schema.String })
+/** A thread whose derived facts moved for a reason outside its own rows (a review opened or was decided). */
+const factsTopic = EventTopic.make({ name: 'threads.facts', schema: Schema.String })
 
 /** `threads.countsWatch` counts once a burst of changes is quiet, and at the latest 2 s after its first change: on a busy server changes never pause. */
 const countsSettle = { quiet: '250 millis', atMost: '2 seconds' } as const
@@ -483,6 +493,8 @@ export const makePortableThreadsPlugin = (
       threadsCountsWatch,
       threadsCountsChanges,
       threadsPersonWaits,
+      threadsFactsNotify,
+      threadsFactsChanges,
       threadsPlacementFacts,
       threadsReadable,
       threadsAtWork,
@@ -704,8 +716,11 @@ export const makePortableThreadsPlugin = (
           entries: [
             threadListPanel,
             threadRowKind,
-            phoneLandingThreads,
+            projectThreads,
+            // The phone's landing hides where another place is calmer without it (`threads.phoneLanding: false`, zen).
+            ...(options.phoneLanding === false ? [] : [phoneLandingThreads]),
             setupProjectPicker,
+            projectImage,
             threadBreadcrumb,
             threadsPaletteScope,
             messagesPaletteScope,
@@ -985,6 +1000,23 @@ export const makePortableThreadsPlugin = (
 
               return { facts }
             }),
+        }),
+        contribute(threadsFactsNotify).impl({
+          name: 'live',
+          strength: 'default',
+          run: input => Effect.as(live.bus.publish(factsTopic, input.thread), {}),
+        }),
+        contribute(threadsFactsChanges).impl({
+          name: 'live',
+          strength: 'default',
+          run: () =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const deliveries = yield* live.bus.subscribe(factsTopic)
+
+                return deliveries.pipe(Stream.map(delivery => ({ threadId: delivery._tag === 'Lagged' ? '' : delivery.value })))
+              }),
+            ),
         }),
         contribute(threadsList).prepare({ name: 'started-by-me', map: resolveStartedByMe }),
         contribute(threadsSearch).prepare({ name: 'started-by-me', map: resolveStartedByMe }),

@@ -34,6 +34,7 @@
     "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
     "./header-measures": "./src/ui/header-measures.ts",
     "./ui/thread-list": "./src/ui/thread-list.ts",
+    "./ui/project-threads": "./src/ui/project-threads.ts",
     "./thread-row": "./src/ui/thread-list-helpers.ts",
     "./ui/thread-list-landing": "./src/ui/thread-list-landing.ts",
     "./ui/setup-project": "./src/ui/setup-project.ts",
@@ -52,6 +53,7 @@
     "./list-url": "./src/ui/list-url.ts",
     "./thread-list-helpers": "./src/ui/thread-list-helpers.ts",
     "./project-picker": "./src/ui/project-picker.ts",
+    "./project-image": "./src/ui/project-image.ts",
     "./web/answer-files": "./src/ui/answer-files.ts",
     "./web/attachments": "./src/ui/attachments.ts",
     "./web/attachment-limit": "./src/ui/attachment-limit.ts",
@@ -112,7 +114,8 @@
     "./web/message-list-component": "./src/ui/message-list-component.ts",
     "./web/turn-rail-component": "./src/ui/turn-rail-component.ts",
     "./web/turn-scope": "./src/ui/turn-scope.ts",
-    "./cli/digest": "./src/cli/digest.ts"
+    "./cli/digest": "./src/cli/digest.ts",
+    "./project-mark": "./src/ui/project-mark.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -150,6 +153,7 @@
       "./follow-contracts",
       "./history-hint",
       "./model-changes",
+      "./project-image",
       "./project-picker",
       "./latest-messages",
       "./message-pages",
@@ -170,7 +174,8 @@
       "./web/scrubber",
       "./web/thread-view-part",
       "./web/timeline-component",
-      "./web/timeline-facts"
+      "./web/timeline-facts",
+      "./project-mark"
     ],
     "cli": [
       {

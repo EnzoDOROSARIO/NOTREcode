@@ -136,10 +136,16 @@ const styles = {
     minHeight: 'var(--notre-composer-height, 44px)',
     maxHeight: 'var(--notre-composer-ceiling, max(var(--notre-composer-height, 0px), calc(7lh + 16px)))',
     phone: { maxHeight: '30dvh', minHeight: '36px', paddingTop: 1 },
-    // Zen's idle composer is one row, whatever height the field was dragged to.
-    '[data-wb-zen] [data-part="composer-card"]:not(:focus-within):not(:has([data-holds-draft])) &': { minHeight: '44px' },
+    // A phone's New page keeps two lines for the first message, so the card is about 116 px high.
+    '[data-new-page-choosers] &': { minHeight: 'calc(2lh + 16px)' },
+    // Both quiet settings say the one line in place of the mention hints; the other states keep theirs.
+    ':is([data-phone-header="project"], [data-new-page-choosers]) &': {
+      '&[data-quiet-placeholder][data-empty="true"]::before': { content: 'attr(data-quiet-placeholder)' },
+    },
+    // Focus panel's idle composer is one row, whatever height the field was dragged to.
+    '[data-wb-focus] [data-part="composer-card"]:not(:focus-within):not(:has([data-holds-draft])) &': { minHeight: '44px' },
     // Its line sits in the middle of that row on a phone too, and stays there when the field opens.
-    '[data-wb-zen] &': { paddingTop: 1.5 },
+    '[data-wb-focus] &': { paddingTop: 1.5 },
     overflowY: 'auto',
     paddingTop: 1.5,
     paddingBottom: 0.5,
@@ -484,6 +490,8 @@ export const Composer = ComposerDef.make({
     // The card's choices step back while the field holds words; the field, where the eyes are, says why.
     const typedNote = held !== '' && typing ? held : typing && question !== null && question.options > 0 ? 'Your typed reply will be sent instead' : ''
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
+    const quietPlaceholder =
+      facts.preparing === 0 && as === '' && !facts.subagentWorking && !facts.busy ? (facts.threadId === '' ? 'Describe it in your words' : 'Reply') : undefined
     return h.div.children(
       ...(as === ''
         ? []
@@ -538,7 +546,7 @@ export const Composer = ComposerDef.make({
         .key('composer')
         .attr('id', id('composer'))
         .attr('data-part', 'composer')
-        // Words or files not sent yet: zen mode's one-row composer opens for them (`thread-panel-part.ts`).
+        // Words or files not sent yet: Focus panel's one-row composer opens for them (`thread-panel-part.ts`).
         .attr('data-holds-draft', model.draft !== '' || facts.pending.length > 0 ? '' : undefined)
         .class(styles.field)
         .on('submit', ComposerMessage.SubmittedForm())
@@ -552,6 +560,7 @@ export const Composer = ComposerDef.make({
             .attr('aria-label', 'Message')
             .attr('aria-busy', facts.preparing > 0 ? 'true' : 'false')
             .attr('placeholder', placeholderOf(facts, as))
+            .attr('data-quiet-placeholder', quietPlaceholder)
             .attr('data-send-all-hint', sendAllHintOf(facts, as))
             .imageTokens(facts.pending.flatMap(file => (file.imageRef === undefined ? [] : [file.imageRef])))
             .sentDrafts(model.gone)

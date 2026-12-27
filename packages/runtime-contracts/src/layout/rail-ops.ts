@@ -2,7 +2,7 @@ import { Match } from 'effect'
 import { Layouts } from './ops.ts'
 import type { RailEdit } from './rail-edit.ts'
 import { Rail, type RailEntry } from './rail.ts'
-import type { DockSide, Layout, RailFolder } from './schema.ts'
+import type { DockSide, Layout, Panel, RailFolder } from './schema.ts'
 
 const sides: ReadonlyArray<DockSide> = ['left', 'right']
 
@@ -163,10 +163,24 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
 /** The HTML drag data type of a host's foot launcher, so either rail section takes it (`LayoutViewInputs.railTop`). */
 const launcherDrag = 'application/x-notrecode-rail-launcher'
 
+/** The view of `kind` at the top of the left rail, if one is there: hidden views and views in its foot are not. */
+const pinnedPanel = (layout: Layout, kind: string): Panel | undefined => {
+  const left = Layouts.docksOf(layout).left
+  const hidden = Rail.hiddenOf(left)
+  const foot = Rail.footOf(left)
+  for (const entry of entries(layout, { side: 'left', hidden: 'skip' })) {
+    const ids = entry._tag === 'Panel' ? [entry.panel] : entry.folder.panels.filter(id => !hidden.includes(id) && !foot.includes(id))
+    const found = ids.map(id => layout.panels[id]).find(panel => panel?.kind === kind)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
 /** The rail edits and what a rail draws: pure, each returns a valid layout, the same object for a no-op. */
 export class Rails {
   static readonly launcherDrag = launcherDrag
   static readonly entries = entries
   static readonly sideOf = sideOf
+  static readonly pinnedPanel = pinnedPanel
   static readonly apply = apply
 }

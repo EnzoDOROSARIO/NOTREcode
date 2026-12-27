@@ -563,6 +563,12 @@
       "verdict": "keep",
       "concerns": ["side chats"],
       "reason": "One thread beside another: where the fork ends, its rules and its name on the server, and the bar and first line the page draws over the threads plugin's own view. Two older panels (web and TUI) are about a quarter of the source, and leave when answers are added to the thread from the new view."
+    },
+    {
+      "plugin": "plugins/projects",
+      "verdict": "keep",
+      "concerns": ["project summary read", "Projects panel and overview"],
+      "reason": "One bounded read joins the four sources each project's list and overview show; the panel and its Overview tab only lay out that answer and take their other tabs from other plugins' slots, so there is no second lifecycle waiting behind the line threshold."
     }
   ]
 }

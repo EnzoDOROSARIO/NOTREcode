@@ -965,6 +965,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "vcs pull-request overview": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "vcs show": {
       "spawns": 4,
       "bytes": 5116
@@ -1010,6 +1014,34 @@
       "bytes": 4393
     },
     "workspaces status": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "annotations sent": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "presets active": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "projects detected-image": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "vcs last-fetch": {
+      "spawns": 2,
+      "bytes": 28524
+    },
+    "vcs pull-request list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "vcs pull-request overview": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "vcs pull-request search": {
       "spawns": 0,
       "bytes": 0
     }
@@ -1224,7 +1256,9 @@
     "skills diff": "the fixture cannot answer name, commit",
     "agent-runtimes shell-hook": "cannot tell: shell.guard is not in the shipped exposure snapshot",
     "headless": "cannot tell: agent.run, agent.events, runs.watch, delegation.settled is not in the shipped exposure snapshot",
-    "landing entry": "the fixture cannot answer n"
+    "landing entry": "the fixture cannot answer n",
+    "projects summary": "the fixture cannot answer part, projects",
+    "vcs pull-request get": "the fixture cannot answer number"
   },
   "tolerant": {
     "installation updates": {

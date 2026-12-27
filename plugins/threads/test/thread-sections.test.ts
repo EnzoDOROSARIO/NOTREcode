@@ -93,6 +93,7 @@ describe('a turn that stopped moving leaves Active', () => {
     assert.strictEqual(sectionOf(facts({ state: 'working', settled: true, done: true })), 'done')
     assert.strictEqual(sectionOf(facts({ state: 'working', pinned: true })), 'pinned')
     assert.strictEqual(sectionOf(facts({ state: 'waiting', waitingOn: 'question', settled: true })), 'needs-you')
+    assert.strictEqual(sectionOf(facts({ state: 'waiting', waitingOn: 'review', settled: true })), 'needs-you')
   })
 
   it('counts a stalled turn under Failed and names no stalled subagent under Active', () => {

@@ -3,18 +3,16 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { vcsGraphPlugin } from '@notrecode/workspace'
-import { PullRequestProviderMissing, vcsPullRequestList, vcsPullRequestRefs } from '@notrecode/workspace/vcs-source-contracts'
+import { vcsPullRequestList, vcsPullRequestRefs } from '@notrecode/workspace/vcs-source-contracts'
 import { workstreamPlugin } from '@notrecode/workstream'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { workstreamGithubPlugin } from '../src/index.ts'
-import { pullRequestRefKind } from '../src/pull-request-refs.ts'
 
 /**
  * Slice 5 of the code viewer (plans/work/code-viewer.md): `vcs.pullRequest.refs` against real git and jj. A bare
@@ -38,28 +36,13 @@ const decodeCalls = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct
 
 const githubUrl = 'https://github.com/acme/widget.git'
 
-/**
- * Until the vcs builder registers `vcs.pullRequest.refs` (and the leftovers seams load beside it), this plugin defines
- * whichever of them the kernel lacks, with the shared `default` that refuses, so the GitHub impl is what answers.
- */
-const basePlugin = (registered: ReadonlySet<string>) =>
-  definePlugin({
-    id: 'pull-request-base',
-    version: '1.0.0',
-    operations: [...(registered.has(vcsPullRequestRefs.id) ? [] : [vcsPullRequestRefs]), leftoversScan, leftoversReap, toolsExposed],
-    setup: Effect.succeed([
-      ...(registered.has(vcsPullRequestRefs.id)
-        ? []
-        : [
-            contribute(vcsPullRequestRefs).impl({
-              name: 'default',
-              strength: 'default',
-              run: () => Effect.fail(new PullRequestProviderMissing({ message: 'no forge plugin', hint: 'enable one' })),
-            }),
-          ]),
-      contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
-    ]),
-  })
+/** The exposure seam the plugins add their tools through. */
+const basePlugin = definePlugin({
+  id: 'pull-request-base',
+  version: '1.0.0',
+  operations: [toolsExposed],
+  setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+})
 
 const executable = (name: string) =>
   Effect.gen(function* () {
@@ -177,9 +160,8 @@ const scene = Effect.gen(function* () {
   const jj = yield* executable('jj')
   const git = yield* executable('git')
   const graph = vcsGraphPlugin({ command: jj, git: { command: git }, environment })
-  const registered = new Set((graph.operations ?? []).map(operation => operation.id))
   const kernel = yield* makeKernel([
-    basePlugin(registered),
+    basePlugin,
     graph,
     runsPlugin(),
     workstreamPlugin(),
@@ -242,29 +224,13 @@ describe('vcs.pullRequest.refs on GitHub', () => {
     ),
   )
 
-  it.effect("lists a closed pull request's refs as a leftover and deletes them on reap", () =>
-    scenario(({ kernel, gitClone, head, base, writeGh }) =>
+  it.effect('leaves a remote that is not on GitHub to the workspace plugin', () =>
+    scenario(({ kernel, gitClone }) =>
       Effect.gen(function* () {
-        yield* kernel.invoke(vcsPullRequestRefs, { root: gitClone, number: 7 })
-        const open = yield* kernel.invoke(leftoversScan, { kind: pullRequestRefKind, olderThanDays: 7, project: null })
-        assert.deepStrictEqual(open, [], 'an open pull request read today is no leftover')
-
-        yield* writeGh({ 7: pullJson(7, head, base, 'CLOSED') })
-        yield* kernel.invoke(vcsPullRequestRefs, { root: gitClone, number: 7 })
-        const closed = yield* kernel.invoke(leftoversScan, { kind: pullRequestRefKind, olderThanDays: 7, project: null })
-        assert.deepStrictEqual(
-          closed.map(row => [row.kind, row.removable]),
-          [[pullRequestRefKind, true]],
-        )
-
-        const outcomes = yield* kernel.invoke(leftoversReap, { kind: pullRequestRefKind, ids: closed.map(row => row.id), olderThanDays: 7, project: null })
-        assert.deepStrictEqual(
-          outcomes.map(outcome => outcome.removed),
-          [true],
-        )
-        assert.isFalse(yield* hasRef(gitClone, 'refs/pr/7/head'), 'the head ref is gone')
-        assert.isFalse(yield* hasRef(gitClone, 'refs/pr/7/base'), 'the base ref is gone')
-        assert.deepStrictEqual(yield* kernel.invoke(leftoversScan, { kind: pullRequestRefKind, olderThanDays: 7, project: null }), [], 'the ledger forgot it')
+        yield* run('git', ['remote', 'set-url', 'origin', 'https://gitlab.com/acme/widget.git'], gitClone)
+        const refused = yield* kernel.invoke(vcsPullRequestRefs, { root: gitClone, number: 7 }).pipe(Effect.flip)
+        assert.strictEqual(refused._tag, 'PullRequestProviderMissing')
+        if (refused._tag === 'PullRequestProviderMissing') assert.include(refused.hint, 'workspace.pullRequests.gitlab.secret')
       }),
     ),
   )

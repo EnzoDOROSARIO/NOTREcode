@@ -205,6 +205,8 @@ describe('the thread row hover card lines', () => {
     assert.deepStrictEqual([failed?.value, failed?.tone], ['Failed · 2s · just now', 'failed'])
     const waiting = state(fact({ state: 'waiting', waitingOn: 'question', startedAt: now - 2_000 }))
     assert.deepStrictEqual([waiting?.value, waiting?.tone], ['Waiting for you · question · 2s', 'waiting'])
+    const review = state(fact({ state: 'waiting', waitingOn: 'review', startedAt: now - 2_000 }))
+    assert.deepStrictEqual([review?.value, review?.tone], ['Ready for your review · 2s', 'waiting'])
     // A turn every account refused for quota names the block and when it runs again (#41), never a tool it waits on.
     const resumesAt = now + 3_600_000
     const inLine = state(fact({ state: 'waiting', inLine: true, activity: 'Waiting to start, 5 ahead', startedAt: now - 2_000 }))

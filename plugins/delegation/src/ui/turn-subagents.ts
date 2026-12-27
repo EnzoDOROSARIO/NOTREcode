@@ -82,6 +82,8 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
   RowToggled: { key: Schema.String },
   /** The header pressed: the list folds to it, or opens. */
   Toggled: {},
+  /** A press on the band's button in the jump row asked this row open (`StripFold.ask`). */
+  Opened: {},
   /** An opened running row's Stop subagent: asked first in the page dialog, stopping a child is a person's decision. */
   PressedStop: { id: Schema.String },
   ConfirmedStop: { id: Schema.String },
@@ -1355,6 +1357,7 @@ export const TurnSubagentsNoDeps = Def.make({
       StripFold.press('subagents', placesOf($.model), !folded)
       return $.evolve({ folded })
     },
+    Opened: $ => ($.model.folded ? $.evolve({ folded: false }) : $),
     RowToggled: ($, { key }) => {
       const open = $.model.open.includes(key) ? $.model.open.filter(each => each !== key) : [...$.model.open, key]
       StripFold.keepRows('subagents', placesOf($.model), open)
@@ -1408,6 +1411,14 @@ export const TurnSubagentsNoDeps = Def.make({
     Subscription.make('rows', [model.asked] as const, () => liveRows),
     // Only the row above the composer tells a trouble; an instance that knows it is a footer stops listening.
     model.threadId === '' || model.docked ? Subscription.make('trouble', troubles) : false,
+    model.docked && model.threadId !== ''
+      ? Subscription.make('asked', [model.panel, model.threadId] as const, () =>
+          StripFold.asked('subagents').pipe(
+            Stream.filter(place => place.panel === model.panel && place.thread === model.threadId),
+            Stream.map(() => TurnSubagentsMessage.Opened()),
+          ),
+        )
+      : false,
     isRunning(model.rows) ? Subscription.make('tick', ticks) : false,
   ],
   view: (h, model) => {

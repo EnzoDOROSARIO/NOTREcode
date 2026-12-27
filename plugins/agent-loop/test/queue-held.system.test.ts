@@ -271,7 +271,13 @@ describe('web: the queue says why it waits after a failed turn', () => {
             // The page's language, not the one of the machine that runs the test: a French one writes 23:40.
             const clock = tonight.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
             yield* Effect.promise(() => page.reload())
+            yield* seeVisible(page, '#run-wait', 30_000)
+            const waitDetails = page.locator('#run-wait details[data-part="run-details"]')
+            assert.strictEqual(yield* Effect.promise(() => waitDetails.count()), 1, 'the wait folds its words under Details')
+            yield* seeVisible(page, '#run-wait-line')
+            yield* Effect.promise(() => waitDetails.locator('summary').click())
             yield* seeText(page, '#run-wait', 'It runs on its own at that reset.')
+            yield* Effect.promise(() => waitDetails.locator('summary').click())
             yield* seeGone(page, '#run-failure')
             yield* openStatus(page, '', '[data-part="queue-header"]')
             yield* seeText(page, '[data-part="queue-state"]', 'On hold')

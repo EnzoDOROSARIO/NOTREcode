@@ -57,10 +57,10 @@ const mark = '/* @__PURE__ */ '
 const helpKeys = new Set(['description', 'title', 'examples'])
 
 /**
- * The modules that declare the page's own commands. No server holds their fields' help text: a page tool (WebMCP) reads it
+ * The modules that declare the page's own commands, and the contract one of them takes its fields from (`page.palette.pin`). No server holds their fields' help text: a page tool (WebMCP) reads it
  * from here (`test/shown-texts.test.ts` compares every command's).
  */
-const pageTexts = /\/(?:apps\/web\/src\/web|plugins\/docklayout\/src)\//u
+const pageTexts = /\/(?:(?:apps\/web\/src\/web|plugins\/docklayout\/src)\/|packages\/runtime-contracts\/src\/search-pin\.ts)/u
 
 /** The first two names of a call chain: `Schema.String.pipe(…)` and `Schema.TaggedError()(…)` start with a builder. */
 const startsWithBuilder = (callee: Expression, imported: ReadonlyMap<string, string>): boolean => {

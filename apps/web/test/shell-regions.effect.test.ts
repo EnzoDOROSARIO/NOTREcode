@@ -9,7 +9,7 @@ import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
 import { projectApps, projectBubbles, projectChip } from '@notrecode/bubblify/ui-metadata'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
-import { layoutProjectsAttribute, layoutProjectScopeAttribute } from '@notrecode/web-plugin/page-focus'
+import { layoutProjectsAttribute, layoutProjectScopeAttribute, phoneNavAttribute } from '@notrecode/web-plugin/page-focus'
 import { Effect, Schema } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
@@ -422,6 +422,21 @@ describe('the shell’s regions as slots', () => {
       yield* until(on.element, () => on.element.querySelector('[data-project-apps]') === null)
       assert.include(railKinds(), threadListPanel.id, 'scope off brings Threads back to the rail')
     }).pipe(Effect.scoped),
+  )
+
+  // The blur behind a phone's open menu keys on this attribute, so it must say what the bar does.
+  it.effect('says on the page itself whether the phone bottom bar shows', () =>
+    Effect.gen(function* () {
+      const root = document.documentElement
+      const page = yield* bootShell({ registry: shellRegistry() })
+      yield* appeared(page.element, '#thread-title')
+      assert.isFalse(root.hasAttribute(phoneNavAttribute), 'a desktop has no bottom bar')
+      const resize = (phone: boolean) => page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone }) }))
+      resize(true)
+      yield* until(root, () => root.hasAttribute(phoneNavAttribute) && page.element.querySelector('#phone-nav') !== null)
+      resize(false)
+      yield* until(root, () => !root.hasAttribute(phoneNavAttribute) && page.element.querySelector('#phone-nav') === null)
+    }),
   )
 
   // VP11, VP20: the phone's More sheet leads with the bubbles' row, then its own rows; the part is the bubblify plugin's,

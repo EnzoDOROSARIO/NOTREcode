@@ -12,6 +12,7 @@ import { triggersFire, triggersGet } from '@notrecode/triggers/contracts'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stream } from 'effect'
 import { decide, prStewardCheck, prStewardList, prStewardMerge, prStewardPlugin, prStewardStatus, prStewardStop, prStewardWatch } from '../src/index.ts'
+import { summarize } from '../src/decide.ts'
 import type { PrView } from '../src/gh.ts'
 
 const NoConfig = Schema.Struct({})
@@ -113,6 +114,13 @@ describe('pr-steward decisions', () => {
     const quiet = decide({ previous: null, view: basePr, config: { ...steward, wakeOnChecks: false } })
     assert.deepStrictEqual(quiet.plan, { _tag: 'Act', wake: null, updateBranch: false })
     assert.deepStrictEqual(decide({ previous: first.seen, view: { ...basePr, state: 'MERGED' }, config: steward }).plan, { _tag: 'Stop', phase: 'merged' })
+  })
+
+  it('says nothing about a review GitHub has no decision for: `gh` prints an empty one', () => {
+    const steward = { ...config, threadId: 't1' }
+    const { seen } = decide({ previous: null, view: { ...basePr, reviewDecision: '' }, config: steward })
+    assert.strictEqual(seen?.pr.review, null)
+    assert.notInclude(summarize(steward, 'watching', seen?.pr ?? null), 'review')
   })
 })
 

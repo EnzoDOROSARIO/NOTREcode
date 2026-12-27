@@ -95,6 +95,12 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'View',
+    operation: 'accounts.next',
+    reason: 'page-only: the quota ring and quota panel read which account the next turn would use; accounts.list names every account on every channel',
+  },
+
   { _tag: 'Tool', operation: 'accounts.enable' },
 
   { _tag: 'Tool', operation: 'accounts.disable' },

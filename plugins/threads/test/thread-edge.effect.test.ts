@@ -39,6 +39,8 @@ const scene = (threadId: string, views: ReadonlyArray<ThreadBandView>, props: Pa
     open: false,
     bottomId: 'bottom',
     urgentId: 'urgent',
+    bandId: 'band',
+    edgeBands: [],
     controls: 'status',
     messages: null,
     back: null,
@@ -172,6 +174,65 @@ describe("the composer's edge", () => {
     }),
   )
 
+  it.effect('a listed live band stands as a static button at the newest message and away, with its icon, number, word and strip', () =>
+    Effect.gen(function* () {
+      const chip = (running: number): ThreadBandView => ({
+        id: 'delegation.subagents',
+        title: 'Subagents',
+        state: 'live',
+        text: `${String(running)} ${running === 1 ? 'subagent' : 'subagents'} running`,
+        edge: { icon: 'users', text: `${String(running)} ${running === 1 ? 'subagent' : 'subagents'}`, strip: 'subagents' },
+      })
+      const atNewest = yield* scene('e-chip-new', [chip(3)], { away: false, edgeBands: ['delegation.subagents'] })
+      atNewest.expect(edge).toHaveAttribute('data-chip', '')
+      const button = Locator.attr('data-part', 'thread-band')
+      atNewest.expect(button).toHaveAttribute('aria-label', '3 subagents running, open Status')
+      atNewest.expect(shown(button, 'long')).toHaveText('3 subagents')
+      atNewest.expect(shown(button, 'short')).toHaveText('subagents')
+      atNewest.expect(Locator.inside(button, Locator.attr('data-part', 'band-count'))).toHaveText('3')
+      atNewest.click(button).emitted(ThreadEdgeEvents.PressedBand({ opener: 'band-delegation.subagents', strip: 'subagents' }))
+      atNewest.props(current => ({ ...current, away: true }))
+      atNewest.expect(button).toExist()
+
+      const one = yield* scene('e-chip-one', [chip(1)], { edgeBands: ['delegation.subagents'] })
+      one.expect(shown(Locator.attr('data-part', 'thread-band'), 'long')).toHaveText('1 subagent')
+      one.expect(shown(Locator.attr('data-part', 'thread-band'), 'short')).toHaveText('subagent')
+      one.expect(Locator.attr('data-part', 'thread-band')).toHaveAttribute('aria-label', '1 subagent running, open Status')
+    }),
+  )
+
+  it.effect('no band button when the band is unlisted, when none runs, or when only waiting', () =>
+    Effect.gen(function* () {
+      const chip = (running: number): ThreadBandView => ({
+        id: 'delegation.subagents',
+        title: 'Subagents',
+        state: 'live',
+        text: `${String(running)} running`,
+        ...(running > 0 ? { edge: { icon: 'users', text: `${String(running)} subagents`, strip: 'subagents' } } : {}),
+      })
+      const unlisted = yield* scene('e-chip-unlisted', [chip(3)], { edgeBands: [] })
+      unlisted.expect(Locator.attr('data-part', 'thread-band')).toBeAbsent()
+      const waiting = yield* scene('e-chip-waiting', [chip(0)], { edgeBands: ['delegation.subagents'] })
+      waiting.expect(Locator.attr('data-part', 'thread-band')).toBeAbsent()
+    }),
+  )
+
+  it.effect('when what needs the person is up on a phone it takes the band button’s place and the chip yields', () =>
+    Effect.gen(function* () {
+      const subagents: ThreadBandView = {
+        id: 'delegation.subagents',
+        title: 'Subagents',
+        state: 'live',
+        text: '3 subagents running',
+        edge: { icon: 'users', text: '3 subagents', strip: 'subagents' },
+      }
+      const s = yield* scene('e-chip-urgent', [failed, subagents], { edgeBands: ['delegation.subagents'] })
+      s.expect(edge).toHaveAttribute('data-urgent', '')
+      s.expect(Locator.attr('id', 'urgent')).toExist()
+      s.expect(Locator.attr('data-part', 'thread-band')).toExist()
+    }),
+  )
+
   it.effect('each is announced once: that messages are new without the count, and what needs the person', () =>
     Effect.gen(function* () {
       const s = yield* scene('e-said', [failed], { fresh: 2 })
@@ -183,7 +244,7 @@ describe("the composer's edge", () => {
     }),
   )
 
-  it.effect('at the newest message there is no way back to draw, and what failed stays for zen mode only', () =>
+  it.effect('at the newest message there is no way back to draw, and what failed stays for Focus panel only', () =>
     Effect.gen(function* () {
       const s = yield* scene('e-newest', [failed], { away: false })
 

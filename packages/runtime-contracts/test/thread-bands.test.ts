@@ -80,6 +80,26 @@ describe('ThreadBand', () => {
   })
 })
 
+const edgeBand = {
+  _tag: 'ThreadBand',
+  plugin: 'demo',
+  id: 'subagents',
+  title: 'Subagents',
+  query: { operation: 'demo.subagents', input: { threadId: '{threadId}' } },
+  live: [{ when: { field: 'running' }, text: ['{running|plural:subagent|subagents} running'] }],
+  edge: { icon: 'users', when: { field: 'running' }, text: ['{running|plural:subagent|subagents}'], strip: 'subagents' },
+} as const satisfies ThreadBand
+
+describe('ThreadBand edge', () => {
+  it('stands as a jump-row button only while its when holds, with its icon, short words and strip', () => {
+    const edge = (running: number, waiting: number) => ThreadBands.view(edgeBand, { running, waiting })?.edge
+    assert.deepStrictEqual(edge(1, 2), { icon: 'users', text: '1 subagent', strip: 'subagents' })
+    assert.deepStrictEqual(edge(3, 0), { icon: 'users', text: '3 subagents', strip: 'subagents' })
+    assert.isUndefined(edge(0, 2), 'waiting alone keeps the live band off the jump row')
+    assert.isUndefined(edge(0, 0))
+  })
+})
+
 describe('ThreadBands.pick', () => {
   const views = [
     fact('quiet', '1 goal paused'),
@@ -105,6 +125,29 @@ describe('ThreadBands.pick', () => {
   it('says that a fact it had no room for needs the person', () => {
     assert.strictEqual(ThreadBands.pick(views, 1).more, '1 needs you')
     assert.isNull(ThreadBands.pick(views, 3).more)
+  })
+
+  it('leaves out a band that already stands as its own button in the jump row', () => {
+    const standing: ThreadBandView = {
+      id: 'delegation.subagents',
+      title: 'Subagents',
+      state: 'live',
+      text: '3 subagents running',
+      edge: { icon: 'users', text: '3 subagents', strip: 'subagents' },
+    }
+    const line = ThreadBands.pick([standing, ...views], 3, ['delegation.subagents'])
+    assert.notInclude(
+      line.facts.map(each => each.id),
+      'delegation.subagents',
+    )
+    assert.notInclude(
+      line.counts.map(each => each.id),
+      'delegation.subagents',
+    )
+    assert.include(
+      ThreadBands.pick([standing, ...views], 3).facts.map(each => each.id),
+      'delegation.subagents',
+    )
   })
 })
 

@@ -36,6 +36,7 @@ const open = {
     'packs.install',
     'packs.remove',
     'presets.apply',
+    'presets.leave',
     'presets.install',
     'agents.save',
   ],

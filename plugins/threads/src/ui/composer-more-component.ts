@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@notrecode/web-plugin/menu'
 import type { ComposerCommand } from '@notrecode/runtime-contracts/ui'
@@ -48,6 +48,10 @@ const MoreMessage = UiSchema.TaggedEnum({
     status: Schema.Boolean,
     approve: Schema.Boolean,
     mode: Schema.NullOr(Schema.String),
+    /** The works chooser's words while it is out of sight (`hidden` on a phone's New page), else `null`. */
+    where: Schema.NullOr(Schema.String),
+    /** The folded agent chip's words while it is out of the row (the default profile under a quiet phone setting), else `null`. */
+    agent: Schema.NullOr(Schema.String),
   },
   ToggledUsage: { meter: Schema.Boolean },
   ToggledQuota: { quota: Schema.Boolean },
@@ -65,6 +69,10 @@ const usageEntry = 'page:usage'
 const quotaEntry = 'page:quota'
 /** The context gauge beside Send, folded into this menu when the composer is narrow. */
 const contextEntry = 'page:context'
+/** The works chooser, out of the row while "In the folder" is the default on a phone's New page (`threads.newPageHeading`). */
+const whereEntry = 'page:where'
+/** The agent chip, out of the row while the thread runs the default profile under a quiet phone setting. */
+const agentEntry = 'page:agent'
 /** The Status button, folded into this menu on a phone while a tool runs: its clock takes the room. */
 const statusEntry = 'page:status'
 /** Plan mode's Approve, folded into this menu on a phone while Stop, Steer and Queue take the room. */
@@ -82,29 +90,43 @@ const panelOf = (menuId: string): HTMLElement | null => {
   return menu?.closest<HTMLElement>('[data-thread-panel]') ?? menu?.closest<HTMLElement>('[data-part="composer-card"]') ?? null
 }
 
+const hidden = (element: HTMLElement | null | undefined): element is HTMLElement =>
+  element !== null && element !== undefined && (element.hasAttribute('hidden') || !element.checkVisibility({ visibilityProperty: true }))
+
+/** What a panel folded into its ⋯ menu, read from its own DOM: the hidden controls and the chip in place of its picker. */
+const foldedOf = (panel: HTMLElement | null) => {
+  const chip = panel?.querySelector<HTMLElement>('[data-project-chip]')
+  const toggle = panel?.querySelector<HTMLElement>('[data-meter-toggle]')
+  const quotaButton = panel?.querySelector<HTMLElement>('[data-quota-toggle]')
+  const contextButton = panel?.querySelector<HTMLElement>('[data-context-meter]')
+  const whereChip = panel?.querySelector<HTMLElement>('[data-start-where]')
+  const agentChip = panel?.querySelector<HTMLElement>('[data-thread-tools]')
+  const meter =
+    toggle === null || toggle === undefined || toggle.checkVisibility({ visibilityProperty: true }) ? null : toggle.querySelector('input')?.checked === true
+  const folder =
+    chip === null || chip === undefined || chip.checkVisibility({ visibilityProperty: true })
+      ? null
+      : { name: chip.textContent.trim(), choosable: chip.tagName === 'BUTTON' }
+  const where = hidden(whereChip) && whereChip.tagName === 'BUTTON' ? whereChip.textContent.trim() : null
+  const quota = hidden(quotaButton) ? quotaButton?.getAttribute('aria-pressed') === 'true' : null
+  const context = hidden(contextButton) ? (contextButton?.getAttribute('data-percent') ?? '') : null
+  const status = hidden(panel?.querySelector<HTMLElement>('[data-status-button]'))
+  const approve = hidden(panel?.querySelector<HTMLElement>('[data-plan-approve]'))
+  const agent = hidden(agentChip) ? agentChip.querySelector<HTMLElement>('[data-part="tools-label"]')?.textContent?.trim() || 'Agent' : null
+  const modeChip = panel?.querySelector<HTMLElement>('[data-approval-mode-chip]')
+  const mode = hidden(modeChip) ? (modeChip.getAttribute('data-approval-mode-chip') ?? '') : null
+  return { folder, meter, quota, context, status, approve, mode, where, agent }
+}
+
 const ReadFolder = Command.make('composer-more/ReadFolded', { args: { menuId: Schema.String } }, ({ menuId }) =>
+  Effect.sync(() => MoreMessage.Folded(foldedOf(panelOf(menuId)))),
+)
+
+/** Read as the menu mounts, so a new thread whose only entry is a folded control still draws its ⋯. */
+const FoldedOnMount = Mount.make('ComposerMoreFolded', { args: { menuId: Schema.String } }, (element: Element, { menuId }) =>
   Effect.sync(() => {
-    // The new-thread page seats its chip in the start bar under the card, an open thread in the card: the panel holds one.
-    const panel = panelOf(menuId)
-    const chip = panel?.querySelector<HTMLElement>('[data-project-chip]')
-    const toggle = panel?.querySelector<HTMLElement>('[data-meter-toggle]')
-    const quotaButton = panel?.querySelector<HTMLElement>('[data-quota-toggle]')
-    const contextButton = panel?.querySelector<HTMLElement>('[data-context-meter]')
-    const meter =
-      toggle === null || toggle === undefined || toggle.checkVisibility({ visibilityProperty: true }) ? null : toggle.querySelector('input')?.checked === true
-    const hidden = (element: HTMLElement | null | undefined) =>
-      element !== null && element !== undefined && !element.checkVisibility({ visibilityProperty: true })
-    const folder =
-      chip === null || chip === undefined || chip.checkVisibility({ visibilityProperty: true })
-        ? null
-        : { name: chip.textContent.trim(), choosable: chip.tagName === 'BUTTON' }
-    const quota = hidden(quotaButton) ? quotaButton?.getAttribute('aria-pressed') === 'true' : null
-    const context = hidden(contextButton) ? (contextButton?.getAttribute('data-percent') ?? '') : null
-    const status = hidden(panel?.querySelector<HTMLElement>('[data-status-button]'))
-    const approve = hidden(panel?.querySelector<HTMLElement>('[data-plan-approve]'))
-    const modeChip = panel?.querySelector<HTMLElement>('[data-approval-mode-chip]')
-    const mode = hidden(modeChip) ? (modeChip?.getAttribute('data-approval-mode-chip') ?? '') : null
-    return MoreMessage.Folded({ folder, meter, quota, context, status, approve, mode })
+    const panel = element.closest<HTMLElement>('[data-thread-panel]') ?? panelOf(menuId)
+    return MoreMessage.Folded(foldedOf(panel))
   }),
 )
 
@@ -153,6 +175,22 @@ const ApprovePlan = Command.make('composer-more/ApprovePlan', { args: { menuId: 
 /** The folded chip's entry: its picker opens where the chip sits, as a press on the chip would. */
 const OpenFolder = Command.make('composer-more/OpenFolder', { args: { pickerId: Schema.String } }, ({ pickerId }) =>
   Effect.sync(() => (folderPicker.open(pickerId), MoreMessage.Ran({ error: '' }))),
+)
+
+/** The folded agent chip: the same press its unseen trigger takes, so its menu opens above the card. */
+const OpenAgent = Command.make('composer-more/OpenAgent', { args: { menuId: Schema.String } }, ({ menuId }) =>
+  Effect.sync(() => {
+    panelOf(menuId)?.querySelector<HTMLButtonElement>('[data-thread-tools]')?.click()
+    return MoreMessage.Ran({ error: '' })
+  }),
+)
+
+/** The folded works chooser: opens the same sheet as a press on the chip does. */
+const OpenWhere = Command.make('composer-more/OpenWhere', { args: { menuId: Schema.String } }, ({ menuId }) =>
+  Effect.sync(() => {
+    panelOf(menuId)?.querySelector<HTMLButtonElement>('button[data-start-where]')?.click()
+    return MoreMessage.Ran({ error: '' })
+  }),
 )
 
 const entryOf = (command: ComposerCommand): Entry => ({
@@ -265,6 +303,12 @@ const MoreDef = Html.component({
     approve: Schema.Boolean,
     /** `null` when the row draws the approval mode chip, or has none; else the mode it names. */
     mode: Schema.NullOr(Schema.String),
+    /** The works chooser's words while it is out of sight, else `null`. */
+    where: Schema.NullOr(Schema.String),
+    /** The folded agent chip's words while it is out of the row, else `null`. */
+    agent: Schema.NullOr(Schema.String),
+    /** Whether the folded controls were read once; until then a new thread's ⋯ stays in sight. */
+    read: Schema.Boolean,
   }),
   message: MoreMessage,
 })
@@ -287,6 +331,9 @@ const ComposerMoreNoDeps = MoreDef.make({
       status: false,
       approve: false,
       mode: null,
+      where: null,
+      agent: null,
+      read: false,
     }).run(LoadEntries.make()),
   update: {
     Toggled: ($, { open }) =>
@@ -296,21 +343,15 @@ const ComposerMoreNoDeps = MoreDef.make({
             .run(ReadFolder.make({ menuId: $.props.id }))
         : $.evolve({ open }),
     Loaded: ($, { entries }) => $.evolve({ entries, loaded: true }),
-    Folded: ($, folded) =>
-      $.evolve({
-        folder: folded.folder,
-        meter: folded.meter,
-        quota: folded.quota,
-        context: folded.context,
-        status: folded.status,
-        approve: folded.approve,
-        mode: folded.mode,
-      }),
+    Folded: ($, { folder, meter, quota, context, status, approve, mode, where, agent }) =>
+      $.evolve({ folder, meter, quota, context, status, approve, mode, where, agent, read: true }),
     ToggledUsage: ($, { meter }) => $.evolve({ meter }),
     ToggledQuota: ($, { quota }) => $.evolve({ quota }),
     Picked: ($, { value }) => {
       const closed = $.evolve({ open: false })
       if (value === folderEntry) return $.model.folder?.choosable === true ? closed.run(OpenFolder.make({ pickerId: $.props.folderId })) : closed
+      if (value === whereEntry) return closed.run(OpenWhere.make({ menuId: $.props.id }))
+      if (value === agentEntry) return closed.run(OpenAgent.make({ menuId: $.props.id }))
       if (value === usageEntry) return closed.run(ToggleUsage.make({ menuId: $.props.id }))
       if (value === quotaEntry) return closed.run(ToggleQuota.make({ menuId: $.props.id }))
       if (value === contextEntry) return closed.run(OpenContext.make({ menuId: $.props.id }))
@@ -362,10 +403,13 @@ const ComposerMoreNoDeps = MoreDef.make({
               disabled: false,
             },
           ]
+    const where = model.where === null ? [] : [{ value: whereEntry, label: `Works: ${model.where}`, icon: 'folder', disabled: false }]
     const pageEntries = [
       ...(model.approve ? [{ value: approveEntry, label: 'Approve the plan and build it', icon: 'check', disabled: false }] : []),
       ...(model.status ? [{ value: statusEntry, label: 'Status', icon: 'activity', disabled: false }] : []),
       ...(model.mode === null ? [] : [{ value: modeEntry, label: `Approval mode: ${model.mode}`, icon: 'shield', disabled: false }]),
+      ...where,
+      ...(model.agent === null ? [] : [{ value: agentEntry, label: model.agent, icon: 'bot', disabled: false }]),
       ...folder,
       ...quota,
       ...context,
@@ -378,9 +422,10 @@ const ComposerMoreNoDeps = MoreDef.make({
     ]
     const iconOf = (name: string) => (isMask(name) ? iconMasks[name] : iconMasks.dots)
     // A new thread whose menu holds nothing (no plugin entry, its folder chip in sight) draws no ⋯: an empty menu was a
-    // dead tap on a phone (owner, 2026-12-16).
-    if (h.props.threadId === '' && model.loaded && items.length === 0 && !model.open) return h.span.children()
-    return Menu(h, {
+    // dead tap on a phone (owner, 2026-12-16). The folded controls are read on mount, so a control out of sight still
+    // gives the menu its entry.
+    const hiddenForNow = h.props.threadId === '' && model.loaded && model.read && items.length === 0 && !model.open
+    const menu = Menu(h, {
       key: 'composer-more',
       props: { open: model.open, id: `${h.props.id}-menu`, items, side: 'top', align: 'end' },
       onEmit: {
@@ -424,6 +469,7 @@ const ComposerMoreNoDeps = MoreDef.make({
           ),
         ),
     })
+    return h.span.onMount(FoldedOnMount({ menuId: h.props.id }).pipe(Mount.map(message => message))).children(!hiddenForNow && menu)
   },
 })
 

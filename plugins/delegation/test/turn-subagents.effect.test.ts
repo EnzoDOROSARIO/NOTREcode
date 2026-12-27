@@ -681,6 +681,20 @@ describe('the subagents under a turn', () => {
     }),
   )
 
+  it.effect('a press on the band’s button asks the row open; the person’s own later fold stays', () =>
+    Effect.gen(function* () {
+      const { s } = yield* docked({ threadId: 'asked', rows: [child('a')] })
+      s.expect(head).toHaveAttribute('aria-expanded', 'false')
+      assert.include([...s.subscriptions], Subscription.keyOf('asked', ['p1', 'asked'] as const))
+      s.subscription(Subscription.keyOf('asked', ['p1', 'asked'] as const), TurnSubagentsMessage.Opened())
+      s.expect(head).toHaveAttribute('aria-expanded', 'true')
+      s.click(head)
+      s.expect(head).toHaveAttribute('aria-expanded', 'false')
+      const reload = yield* docked({ threadId: 'asked', rows: [child('a')] })
+      reload.s.expect(head).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
+
   // The thread's one line folds the open bands only once no row is left (`StatusPlace.empty`): its own words end sooner.
   it.effect('the row stays with its heading while all it lists has finished, though the line says nothing of them', () =>
     Effect.gen(function* () {

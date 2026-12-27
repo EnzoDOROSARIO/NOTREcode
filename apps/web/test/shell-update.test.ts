@@ -6,7 +6,7 @@ import { afterEach, assert, describe, it, vi } from '@effect/vitest'
 import { browserStore, LayoutStore } from '@notrecode/docklayout'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
-import { Effect, Layer, Stream } from 'effect'
+import { Effect, Layer, Option, Stream } from 'effect'
 import type { SceneReply } from '@notrecode/web-testing/scenes/contracts'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../src/web/kernel-client.ts'
@@ -1138,4 +1138,24 @@ describe('a thread panel retargeted by the address follows it in one update', ()
       shell.update(landed, ShellMessage.WroteDraft({ text: '' }))
     }).pipe(Effect.scoped),
   )
+})
+
+describe('web.phoneBar and web.search in the shell model', () => {
+  it('start unset (today’s bar, the palette) and ReceivedPhoneBar stores both values', () => {
+    const initial = shell.init('').model
+    assert.isTrue(Option.isNone(initial.phoneBar))
+    assert.strictEqual(initial.search, 'palette')
+    const phoneBar = {
+      places: ['threads', 'new', 'projects', 'search'],
+      badges: { threads: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch' } },
+      current: { threads: ['thread'] },
+      hides: 'scroll',
+    } as const
+    const updated = shell.update(initial, ShellMessage.ReceivedPhoneBar({ phoneBar: Option.some(phoneBar), search: 'screen' })).model
+    assert.deepStrictEqual(updated.phoneBar, Option.some(phoneBar))
+    assert.strictEqual(updated.search, 'screen')
+    const reset = shell.update(updated, ShellMessage.ReceivedPhoneBar({ phoneBar: Option.none(), search: 'palette' })).model
+    assert.isTrue(Option.isNone(reset.phoneBar))
+    assert.strictEqual(reset.search, 'palette')
+  })
 })

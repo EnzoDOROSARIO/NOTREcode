@@ -2,6 +2,7 @@ import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { Thread } from '../src/contracts.ts'
 import type { ThreadCounts, ThreadFacts } from '../src/facts-contracts.ts'
 import type { KnownProject } from '../src/projects-contracts.ts'
+import { ThreadSections } from '../src/thread-sections.ts'
 
 /**
  * The thread list's scenes (`plugins/threads/src/ui/thread-list.ts`): no thread yet, the first read in flight, a read that
@@ -63,26 +64,31 @@ const project = (name: string, threads: number): KnownProject => ({
   imageSource: null,
 })
 
-const counts = (extra: Partial<ThreadCounts> = {}): ThreadCounts => ({
-  all: 0,
-  archived: 0,
-  pinned: 0,
-  done: 0,
-  unread: 0,
-  answered: 0,
-  working: 0,
-  inLine: 0,
-  waiting: 0,
-  elsewhere: [],
-  attention: 0,
-  settleAfter: 24 * 60 * minute,
-  waitingAfter: 2 * 60_000,
-  sections: { 'needs-you': 0, pinned: 0, active: 0, waiting: 0, failed: 0, idle: 0, done: 0 },
-  activeSubagents: [],
-  runningThreads: [],
-  subagents: [],
-  ...extra,
-})
+const counts = (extra: Partial<ThreadCounts> = {}): ThreadCounts => {
+  const sections = { 'needs-you': 0, pinned: 0, active: 0, waiting: 0, failed: 0, idle: 0, done: 0, ...extra.sections }
+
+  return {
+    all: 0,
+    archived: 0,
+    pinned: 0,
+    done: 0,
+    unread: 0,
+    answered: 0,
+    working: 0,
+    inLine: 0,
+    waiting: 0,
+    elsewhere: [],
+    attention: 0,
+    settleAfter: 24 * 60 * minute,
+    waitingAfter: 2 * 60_000,
+    activeSubagents: [],
+    runningThreads: [],
+    subagents: [],
+    ...extra,
+    sections,
+    needsYou: extra.needsYou ?? ThreadSections.needsYouOf(sections),
+  }
+}
 
 /** What the list reads on its own: the page of threads, their facts, the counts and the projects behind the picker. */
 const answers = (input: {

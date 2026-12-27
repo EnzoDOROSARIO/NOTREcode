@@ -90,6 +90,8 @@ const styles = {
   description: css.class({ fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
   note: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted' }),
   error: css.class({ margin: 0, fontSize: 'xs', color: 'danger-ink' }),
+  /** Under a phone's project header Share is quiet at rest: no border, no fill, still its 44 px target. */
+  share: css.class({ '[data-phone-header="project"] &': { borderColor: 'transparent' } }),
 }
 
 const Model = Schema.Struct({
@@ -145,7 +147,7 @@ export const shareEntryComponent = Html.component({ name: 'ShareEntry', model: M
             element: h.button
               .attr('type', 'button')
               .attr('id', triggerId)
-              .class(headerChip.outlined)
+              .class(classes(headerChip.outlined, styles.share))
               .attr('data-share-entry', 'open')
               .attr('aria-label', 'Share')
               .attr('data-tip', 'Private: only you use this installation')

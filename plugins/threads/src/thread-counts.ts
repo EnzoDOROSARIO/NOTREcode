@@ -16,6 +16,15 @@ const merge = (own: Counts, holders: ReadonlyArray<Holder>): Counts => {
   if (holders.length === 0) return own
   const others = holders.map(holder => holder.counts)
   const sum = (of: (counts: Counts) => number) => others.reduce((total, counts) => total + of(counts), of(own))
+  const sections = {
+    'needs-you': sum(counts => counts.sections['needs-you']),
+    pinned: sum(counts => counts.sections.pinned),
+    active: sum(counts => counts.sections.active),
+    waiting: sum(counts => counts.sections.waiting),
+    failed: sum(counts => counts.sections.failed),
+    idle: sum(counts => counts.sections.idle),
+    done: sum(counts => counts.sections.done),
+  }
 
   return {
     // The settle delay stays this server's: the list places the rows it holds with it.
@@ -26,20 +35,13 @@ const merge = (own: Counts, holders: ReadonlyArray<Holder>): Counts => {
     done: sum(counts => counts.done),
     unread: sum(counts => counts.unread),
     answered: sum(counts => counts.answered),
+    needsYou: ThreadSections.needsYouOf(sections),
     elsewhere: [
       ...own.elsewhere,
       ...holders.flatMap(({ name, counts: { working, inLine, waiting } }) => (working + inLine + waiting === 0 ? [] : [{ name, working, inLine, waiting }])),
     ],
     attention: sum(counts => counts.attention),
-    sections: {
-      'needs-you': sum(counts => counts.sections['needs-you']),
-      pinned: sum(counts => counts.sections.pinned),
-      active: sum(counts => counts.sections.active),
-      waiting: sum(counts => counts.sections.waiting),
-      failed: sum(counts => counts.sections.failed),
-      idle: sum(counts => counts.sections.idle),
-      done: sum(counts => counts.sections.done),
-    },
+    sections,
     activeSubagents: [...own.activeSubagents, ...others.flatMap(counts => counts.activeSubagents)].slice(0, maxActiveSubagents),
     runningThreads: [...own.runningThreads, ...others.flatMap(counts => counts.runningThreads)].slice(0, maxActiveSubagents),
     subagents: [...own.subagents, ...others.flatMap(counts => counts.subagents)],
@@ -67,6 +69,7 @@ const ofShared = (input: {
       : [{ ...fact, empty: false, settled: ThreadSections.settledNow({ facts: fact, updatedAt, now: input.now, settleAfter: input.settleAfter }) }]
   })
   const unread = facts.filter(fact => fact.unread)
+  const sections = ThreadSections.count({ facts, open: input.open, byProject: false, now: input.now, waitingAfter: input.waitingAfter })
 
   return {
     all: live.size,
@@ -75,12 +78,13 @@ const ofShared = (input: {
     done: facts.filter(fact => !fact.pinned && (fact.done || fact.settled)).length,
     unread: unread.length,
     answered: unread.filter(fact => fact.state !== 'working' && fact.state !== 'waiting').length,
+    needsYou: ThreadSections.needsYouOf(sections),
     ...ThreadSections.workOf(facts),
     elsewhere: [],
     attention: 0,
     settleAfter: input.settleAfter,
     waitingAfter: input.waitingAfter,
-    sections: ThreadSections.count({ facts, open: input.open, byProject: false, now: input.now, waitingAfter: input.waitingAfter }),
+    sections,
     activeSubagents: [],
     runningThreads: ThreadSections.runningThreads(facts),
     subagents: [],

@@ -21,6 +21,7 @@ import { iconsKit } from './icons.kit.ts'
 import type { KitEntry } from './kit.ts'
 import { markdownKit } from './markdown.kit.ts'
 import { noticeKit } from './notice.kit.ts'
+import { refusalKit } from './refusal.kit.ts'
 import { panelKit } from './panel.kit.ts'
 import { providerIconKit } from './provider-icon.kit.ts'
 import { qrKit } from './qr.kit.ts'
@@ -30,6 +31,7 @@ import { selectFieldKit } from './select-field.kit.ts'
 import { stackCardKit } from './stack-card.kit.ts'
 import { statusChipKit } from './status-chip.kit.ts'
 import { statusDotKit } from './status-dot.kit.ts'
+import { statusGlyphKit } from './status-glyph.kit.ts'
 import { switchKit } from './switch.kit.ts'
 import { tabStripKit } from './tab-strip.kit.ts'
 import { identityKit } from './identity.kit.ts'
@@ -63,7 +65,9 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   ...dotKits,
   meterBarKit,
   statusDotKit,
+  statusGlyphKit,
   noticeKit,
+  refusalKit,
   columnHandleKit,
   iconsKit,
   providerIconKit,

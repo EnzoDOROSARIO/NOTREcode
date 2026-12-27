@@ -73,7 +73,7 @@ import type { Jj } from './jj.ts'
 import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
 import { WorkspaceRecipes, type RecipeDefinition, type RecipeRefusal } from './recipe.ts'
 import { runSetupCommands } from './provision.ts'
-import { branchOf, makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
+import { branchOf, type ForgeSettings, makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 import type { VcsBackend } from './vcs-backend.ts'
@@ -131,12 +131,11 @@ export interface WorkspaceDependencies {
   readonly setupTimeoutMs: number
   /** The landed-copy answers this installation keeps; without them they last as long as the plugin. */
   readonly landedVerdicts?: LandedVerdicts | undefined
-  /** `thread.pullRequest.*`: absent keeps publishing off; a `secret:ALIAS` and the transport publish through. */
+  /** `thread.pullRequest.*`: absent keeps publishing off; each forge's own `secret:ALIAS` and the transport publish through. */
   readonly pullRequests?:
     | {
-        readonly secret: string | undefined
+        readonly forges: ForgeSettings
         readonly http: HttpClient.HttpClient
-        readonly apiBase: string | undefined
       }
     | undefined
 }
@@ -2019,6 +2018,6 @@ export const workspaceContributions = ({
     ),
     // Always registered, so an installation that never configured a token still gets a refusal naming the command that
     // turns publishing on instead of a missing implementation.
-    ...pullRequestContributions({ load, requireDirectory, jj, git, secret: pullRequests?.secret, http: pullRequests?.http, apiBase: pullRequests?.apiBase }),
+    ...pullRequestContributions({ load, requireDirectory, jj, git, forges: pullRequests?.forges ?? {}, http: pullRequests?.http }),
   ]
 }

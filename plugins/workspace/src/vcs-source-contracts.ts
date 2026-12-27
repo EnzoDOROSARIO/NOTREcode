@@ -45,7 +45,11 @@ const Locator = { root: Root, thread: Thread }
  * to another channel: it names revisions, never a working-copy state.
  */
 export const CodeSource = Schema.Union([
-  /** A thread's change set: its workspace from the fork point with its base bookmark to the working copy. */
+  /**
+   * A thread's change set: its workspace from the fork point with its base bookmark to the working copy. In a git
+   * folder the working copy is a commit of the working tree on top of HEAD when it differs from HEAD, so uncommitted
+   * and untracked files are listed.
+   */
   Schema.TaggedStruct('ChangeSet', {
     thread: Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'The thread whose workspace changes are read.' }),
     root: Root,
@@ -180,7 +184,7 @@ export const vcsResolveSource = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "Resolves what to read — a thread's changes, one revision, a range `from`..`to`, a pull request or one file at a revision — to a pinned `base` and `head` (change and commit ids) and the files changed between them, each with its status, old path and line counts. The base of a thread's changes, a range and a pull request is the fork point, so changes landed on the base since never show. A `File` source has no base. `trusted` is false for a pull request from a fork until a person trusts its head (`vcs.source.trust`): no language server runs on it. A pull request is fetched first into `refs/pr/<number>/…` (`vcs.pullRequest.refs`); otherwise read-only.",
+    "Resolves what to read — a thread's changes, one revision, a range `from`..`to`, a pull request or one file at a revision — to a pinned `base` and `head` (change and commit ids) and the files changed between them, each with its status, old path and line counts. The base of a thread's changes, a range and a pull request is the fork point, so changes landed on the base since never show. A thread's changes reach the working copy: on git, uncommitted and untracked files are committed in a temporary index on top of HEAD and labeled `@`, while a clean tree keeps HEAD. A `File` source has no base. `trusted` is false for a pull request from a fork until a person trusts its head (`vcs.source.trust`): no language server runs on it. A pull request is fetched first into `refs/pr/<number>/…` (`vcs.pullRequest.refs`); otherwise read-only.",
   input: Schema.Struct({
     source: CodeSource,
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
@@ -286,15 +290,16 @@ export const vcsSourceTrust = defineOperation({
 })
 
 /**
- * The forge seam a `PullRequest` source reads through. The workspace plugin's default implementation fails with
- * `PullRequestProviderMissing` and a hint naming the plugin to enable; the GitHub plugin replaces it.
+ * The forge seam a `PullRequest` source reads through. The workspace plugin reads GitHub and GitLab with the token
+ * reference of `workspace.pullRequests` and fails with `PullRequestProviderMissing` without one; the GitHub plugin
+ * answers GitHub remotes through the `gh` CLI instead.
  */
 export const vcsPullRequestRefs = defineOperation({
   id: 'vcs.pullRequest.refs',
   kind: 'mutation',
   exposure: ['ui'],
   idempotent: true,
-  description: `Fetches a pull request's head and base into \`refs/pr/<number>/head\` and \`refs/pr/<number>/base\` (git; on jj the backing git store) and answers their commit ids, their merge base and the pull request's title, author, state and whether it comes from a fork. The refs are owned by the forge plugin and swept when the pull request closes or the owner is gone. Writes only the \`refs/pr/*\` namespace notrecode owns: branches, bookmarks and the working copy are untouched. Runs only when a pull request is opened as a source.`,
+  description: `Fetches a pull request's head and base into \`refs/pr/<number>/head\` and \`refs/pr/<number>/base\` (git; on jj the backing git store) and answers their commit ids, their merge base and the pull request's title, author, state and whether it comes from a fork. The refs are listed as leftovers and swept when the pull request closes or the owner is gone. Writes only the \`refs/pr/*\` namespace notrecode owns: branches, bookmarks and the working copy are untouched. Runs only when a pull request is opened as a source.`,
   input: Schema.Struct({ ...Locator, number: PullRequestNumber, remote: Schema.optionalKey(RemoteName) }),
   output: Schema.Struct({ root: Schema.String, vcs: VcsKind, pullRequest: PullRequestRefs }),
   error: Schema.Union([VcsRepositoryNotFound, ...PullRequestError.members, JjCommandFailed, GitCommandFailed]),

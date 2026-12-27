@@ -46,6 +46,8 @@ export const subagentsBand = {
     { when: { field: 'running' }, text: ['{running|plural:subagent|subagents} running'] },
     { when: { field: 'waiting' }, text: ['{waiting|plural:subagent|subagents} waiting'] },
   ],
+  // Only the ones that work stand in the jump row: a waiting child is live too, never its own button.
+  edge: { icon: 'users', when: { field: 'running' }, text: ['{running|plural:subagent|subagents}'], strip: 'subagents' },
 } satisfies UiContribution
 
 /**

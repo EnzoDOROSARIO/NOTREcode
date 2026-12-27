@@ -20,6 +20,7 @@ import { ShellRead } from './shell/shell-read.ts'
 import { type OpenSideChat, SideChatKey, sideChatPlugin, sideChatWidth } from './shell/side-chat-state.ts'
 import { ThreadMark } from './shell/thread-tab-act.ts'
 import { ThemeMessage } from './shell/theme-part.ts'
+import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { QuickAction, canonicalQuickAction, isCommandQuickAction, isQuickActionId, quickActionAddPlan } from './shell/quick-actions.ts'
 import { QuickActionBinding } from './views/quick-action-binding.ts'
 import { RunControlMessage } from '@notrecode/runs/web/run-control-part'
@@ -2663,14 +2664,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
-    name: 'zen.toggle',
-    affects: ['layout.zen'],
+    name: 'panel.focus',
+    affects: ['layout.focus'],
     webmcpLocal: true,
-    title: 'Zen mode',
+    title: 'Focus panel',
     description: 'Shows the focused thread alone, without sidebars or other panels; run it again (or Escape) to restore the layout as it was.',
     input: noInput,
-    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: 'zen' }) })],
-    palette: () => [{ label: 'Zen mode', icon: 'expand', keywords: 'zen focus distraction free fullscreen', input: empty, onQuery: true }],
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: 'focus' }) })],
+    palette: () => [{ label: 'Focus panel', icon: 'expand', keywords: 'zen focus distraction free fullscreen', input: empty, onQuery: true }],
   }),
   // Named layouts (owner round 33 #19), as VS Code's and JetBrains' layout commands are palette rows.
   {
@@ -3034,7 +3035,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Move or split a tab's group",
     description:
-      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `zen`, `toLeft` / `toRight` (into a sidebar, as the tab menu's Add to left sidebar / Add to right sidebar do), `toMain`, `openCopy` (Open another in a tab: a second instance of the tab's view, with its own state and the same params, among the main area's tabs; a thread, one tab per thread, is only shown), `close` (closes the whole group).",
+      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `focus`, `toLeft` / `toRight` (into a sidebar, as the tab menu's Add to left sidebar / Add to right sidebar do), `toMain`, `openCopy` (Open another in a tab: a second instance of the tab's view, with its own state and the same params, among the main area's tabs; a thread, one tab per thread, is only shown), `close` (closes the whole group).",
     input: Schema.Struct({ ...tabInput.fields, action: GroupAction }),
     run: call =>
       onTab(call, call.input.panel, tab => {
@@ -3225,6 +3226,26 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         keywords: `show rail strip sidebar hidden ${view.title}`,
         input: { panel: view.panel, hidden: false },
       })),
+  }),
+  action({
+    name: 'rail.pin',
+    affects: ['layout.docks', 'layout.panels'],
+    paletteless: 'Pin to the top / Unpin lives in a view tile’s sheet, where a hold or a right click opens it',
+    webmcpLocal: true,
+    title: 'Pin a view to the top of the rail',
+    description:
+      "Pins a view (`kind`, e.g. `usage` or `settings`) to the top of the left rail (`pinned: true`) or unpins it (`false`; left out, it flips), as Pin to the top / Unpin in a view tile's sheet does. Pinning moves an open view there or opens one there; unpinning hides it from the rail without closing it. The pinned state is the rail's own (`layout.docks.left`). Run only when the user asked.",
+    input: Schema.Struct({
+      kind: Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'A panel kind id (`page.state` lists the kinds).' }),
+      pinned: Schema.optionalKey(Schema.Boolean),
+    }),
+    run: call => {
+      const { kind } = call.input
+      if (registry.kind(kind) === undefined) return `No view ${kind}: page.state lists the kinds.`
+      const pinned = Rails.pinnedPanel(call.model.panels.layout, kind)
+      const wanted = call.input.pinned ?? pinned === undefined
+      return [call.m.GotPanelsMessage({ message: LayoutMessage.PinnedView({ kind, pinned: wanted }) })]
+    },
   }),
   action({
     name: 'sidebar.collapse',
@@ -3540,6 +3561,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Opens the command palette (⌘K), with `query` typed into it when given.',
     input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
     run: call => [call.m.OpenedPalette({ from: '' }), ...(call.input.query === undefined ? [] : [call.m.PaletteTyped({ value: call.input.query })])],
+  }),
+  action({
+    name: 'palette.pin',
+    affects: ['kernel', WebPaths.overlays],
+    paletteless: 'it needs a result: each result has its own pin button, and its actions page offers Pin to the top',
+    webmcpLocal: true,
+    title: 'Pin a search result to the top',
+    description:
+      'Pins one result to the top of Search (`web.searchPins`), or takes it out with `pinned: false`. `key` names the result: `action:<command>` for a command (`action:backlog.compose` is New backlog item, its `command` `{ id: "page.backlog.compose", input: {} }`), `tool:<operation>` for an operation, `scope:<scope>:<id>` for a thread or another object. Run only when the user asked.',
+    input: Schema.Struct({
+      ...SearchPin.fields,
+      pinned: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Whether the result is pinned; default true.' }),
+    }),
+    run: call => {
+      const { pinned, ...pin } = call.input
+      return [call.m.PinnedSearchResult({ pin, pinned: pinned ?? true })]
+    },
   }),
   action({
     name: 'palette.forobject',

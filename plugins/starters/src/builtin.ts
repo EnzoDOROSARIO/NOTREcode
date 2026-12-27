@@ -9,7 +9,7 @@ const StartersConfig = Schema.Struct({
   screens: Schema.optionalKey(StarterScreens).annotate({
     title: 'Where they show',
     description:
-      '`phone` (default): above the message box of a new thread on a phone, read by your own page only. `everywhere`: on a wide page and in the terminal too, and `starters.list` becomes a tool for agents, MCP and the command line (`starters`).',
+      '`phone` (default): above the message box of a new thread on a phone, read by your own page only. `everywhere`: on a wide page and in the terminal too, and `starters.list` becomes a tool for agents, MCP and the command line (`starters`). `none`: no starter task is drawn on any screen; the read stays.',
   }),
 })
 type StartersConfig = typeof StartersConfig.Type
@@ -17,7 +17,8 @@ type StartersConfig = typeof StartersConfig.Type
 /**
  * Three starter tasks for an empty thread (VISION §2.14), from its project: the README, package scripts, test files and
  * open TODOs. On by default for a phone's new thread, where typing costs most: the read is bounded, and costs no token,
- * model or process. A wide page and the terminal draw none until `screens` says `everywhere`.
+ * model or process. A wide page and the terminal draw none until `screens` says `everywhere`; `none` draws none on any
+ * screen.
  */
 export const startersBuiltin = {
   id: 'starters',

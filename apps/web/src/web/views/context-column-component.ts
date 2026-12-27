@@ -1192,7 +1192,7 @@ const styles = {
     backgroundColor: 'transparent',
     overflow: 'visible',
     // The layer paints its own interactive scrim beneath the sheet, so suppress the phone's blurred popover backdrop.
-    '&:is(:root:has(#phone-nav) *)[popover]:popover-open::backdrop': { backgroundColor: 'transparent', backdropFilter: 'none' },
+    '&:is(:root[data-phone-nav] *)[popover]:popover-open::backdrop': { backgroundColor: 'transparent', backdropFilter: 'none' },
   }),
   scrim: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'backdrop' }),
   sheet: css.class({

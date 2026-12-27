@@ -1,7 +1,9 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagesEvent, TurnSummary } from '@notrecode/threads/contracts'
-import { Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { earlyDrops } from '@notrecode/threads/web/attachments'
 import { openThread, Recording, SteerAnswer, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { timelinePage, windowItems } from '@notrecode/threads/timeline'
@@ -27,6 +29,45 @@ const send = (model: ThreadViewModel, message: ThreadViewMessage) => ThreadViewP
 const received = (event: MessagesEvent) => Schema.decodeUnknownSync(ThreadViewMessage)({ _tag: 'ReceivedMessages', event })
 
 describe('thread view preferences', () => {
+  it.effect('reads `web.threadMarks` when the shell names pageSettings after this module loaded', () => {
+    const none: KernelClient['Service'] = {
+      participant: { id: 'local', kind: 'human' },
+      invoke: operation => Effect.die(`no ${operation.id} in this test`),
+      invokeById: operation => Effect.die(`no ${operation} in this test`),
+      stream: operation => Stream.die(`no ${operation.id} in this test`),
+      generations: Stream.empty,
+      status: Stream.empty,
+      nextAttempt: Stream.empty,
+      retryNow: Effect.void,
+      protocol: Effect.succeed(2),
+      backlog: Effect.succeed({ streams: 0, queued: 0 }),
+    }
+    return Effect.gen(function* () {
+      const previous = pageSettings.of()
+      pageSettings.provide({
+        follow: keys => Stream.succeed(keys.map(key => (key === 'web.threadMarks' ? 'list' : undefined))),
+        thread: () => Effect.succeed(undefined),
+        threadSets: () => Effect.succeed(false),
+        setThread: () => Effect.void,
+        unsetThread: () => Effect.void,
+        setInstallation: () => Effect.void,
+      })
+      try {
+        const model = openThread(ThreadViewPart.init().model, 't1', 'Fix login', undefined)
+        const subscription = ThreadViewPart.subscriptions(model, message => message, 'p').find(each => each.name === 'p/preferences')
+        assert.ok(subscription !== undefined, 'the preferences subscription is listed')
+        const messages = yield* Stream.runCollect(subscription.stream).pipe(Effect.provideService(KernelClient, KernelClient.of(none)))
+        const preferences = [...messages].flatMap(each => (each._tag === 'ReceivedPreferences' ? [each] : []))
+        assert.deepStrictEqual(
+          preferences.map(each => each.threadMarks),
+          ['list'],
+        )
+      } finally {
+        pageSettings.provide(previous)
+      }
+    })
+  })
+
   it('follows `web.fontSize` within 13–18 px and keeps 14 for anything else', () => {
     const sized = (fontSize: Schema.Json | undefined) => ThreadViewPart.preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize }).fontSize
     assert.deepStrictEqual([13, 16, 18].map(sized), [13, 16, 18])
@@ -40,6 +81,23 @@ describe('thread view preferences', () => {
     const chosen = (afterSend: Schema.Json | undefined) =>
       ThreadViewPart.preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize: undefined, afterSend }).afterSend
     assert.deepStrictEqual(['stay', 'go', undefined, 'other'].map(chosen), ['stay', 'go', 'go', 'go'])
+  })
+
+  it('keeps the settings it read when another thread opens: their stream says nothing again', () => {
+    const settings = ThreadViewPart.preferencesOf({
+      toolCalls: 'open',
+      busyEnter: 'steer',
+      fontSize: 17,
+      forceStopAfter: 30,
+      afterSend: 'stay',
+      threadMarks: 'list',
+    })
+    const read = send(threadViewInitial('t1', 'Fix login'), settings).model
+    const { foldsOpen, busyEnter, fontSize, forceStopAfterMillis, afterSend, threadMarks } = openThread(read, 't2', 'Add an index', undefined)
+    assert.deepStrictEqual(
+      { foldsOpen, busyEnter, fontSize, forceStopAfterMillis, afterSend, threadMarks },
+      { foldsOpen: true, busyEnter: 'steer', fontSize: 17, forceStopAfterMillis: 30_000, afterSend: 'stay', threadMarks: 'list' },
+    )
   })
 })
 
@@ -858,7 +916,8 @@ describe('thread view turns', () => {
     ).model
     const reveals = (step: ReturnType<typeof arrives>) => step.commands.filter(command => command.name === 'RevealMessage').map(argsOf)
     const near = send(open, { _tag: 'OpenedTurn', messageId: message(9).id, seq: 9 })
-    assert.deepInclude(reveals(near)[0], { messageId: message(9).id, wash: true })
+    assert.deepInclude(reveals(near)[0], { messageId: message(9).id, wash: false, glide: false }, 'put there: no mark and no glide')
+    assert.strictEqual(near.model.jumpedTo, message(9).id, 'in the change that draws it')
 
     const far = send(open, { _tag: 'OpenedTurn', messageId: message(3).id, seq: 3 })
     assert.deepStrictEqual(
@@ -874,7 +933,7 @@ describe('thread view turns', () => {
       messages: [message(1), message(2), message(3), message(4)],
       next: 5,
     })
-    assert.deepInclude(reveals(landed)[0], { messageId: message(3).id, wash: true })
+    assert.deepInclude(reveals(landed)[0], { messageId: message(3).id, wash: false, glide: false })
   })
 })
 
@@ -1458,8 +1517,11 @@ describe('the bounded first page', () => {
     const model = openedOnPage(41)
     const here = { ...model, messages: model.messages.map(item => (item.seq === 130 ? silent(130) : item)) }
     const near = send(here, { _tag: 'OpenedTurn', messageId: 'm130', seq: 130 })
-    assert.deepStrictEqual(argsOf(near.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: true, glide: true })
-    assert.strictEqual(near.model.jumpedTo, '', 'a row already on the page is scrolled to')
+    assert.deepStrictEqual(argsOf(near.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: false, glide: false })
+    assert.strictEqual(near.model.jumpedTo, 'm129', 'the view is put at it')
+    const linked = send(here, { _tag: 'RevealedMessage', messageId: 'm130', root: 'thread-scroll' })
+    assert.deepStrictEqual(argsOf(linked.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: true, glide: true })
+    assert.strictEqual(linked.model.jumpedTo, '', 'a link to a row already on the page scrolls to it and marks it')
   })
 
   it('an earlier page asked in another thread never touches the tab it was left for', () => {
@@ -2017,6 +2079,16 @@ describe('the new-thread page connects a computer in the background', () => {
     const missing = send(paired.model, ThreadViewMessage.CheckedFolder({ host: 'box', project: '/srv/app', reachable: false })).model
     assert.deepStrictEqual({ project: missing.project, folderMissing: missing.folderMissing }, { project: '', folderMissing: '/srv/app' })
     assert.strictEqual(send(missing, ThreadViewMessage.ChoseFolder({ project: '/home/me/app' })).model.folderMissing, '')
+  })
+
+  it("Pair it opens the form with that machine's name; what was typed for the same machine stays, another machine starts clean", () => {
+    const pair = (from: ReturnType<typeof threadViewInitial>, name: string) =>
+      send(from, ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '', name })).model
+    const typed = { ...threadViewInitial('', ''), machineDraft: draft }
+    assert.deepStrictEqual(pair(threadViewInitial('', ''), 'emi-wsl').machineDraft, { address: '', code: '', name: 'emi-wsl' })
+    assert.deepStrictEqual(pair(typed, 'box').machineDraft, draft)
+    assert.deepStrictEqual(pair(typed, 'emi-wsl').machineDraft, { address: '', code: '', name: 'emi-wsl' })
+    assert.deepStrictEqual(pair(typed, '').machineDraft, draft, 'a plain Add machine keeps the draft')
   })
 
   it('Back returns to the Runs on menu with the draft kept', () => {

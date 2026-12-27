@@ -224,6 +224,17 @@ describe('the starter tasks of a project', () => {
     ),
   )
 
+  it.live('draws no row on any screen when screens is none, and keeps the read', () =>
+    session(
+      Effect.gen(function* () {
+        const fixture = yield* project
+        const kernel = yield* makeKernel([startersPlugin({ project: Effect.succeed(fixture.root), screens: 'none' })])
+        assert.lengthOf((yield* kernel.invoke(startersList, {})).tasks, 3, 'the operation stays')
+        assert.deepStrictEqual((yield* kernel.operation('starters.list')).exposure, ['ui'], 'it stays the owner page read')
+      }),
+    ),
+  )
+
   it.live('answers three tasks for the installation project, and nothing without one', () =>
     session(
       Effect.gen(function* () {

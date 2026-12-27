@@ -298,9 +298,10 @@ export const notrecodePreset = define.preset(
       ':focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
       // A phone's open menu or picker (a top-layer popover) blurs and dims the app behind it, as iOS's menus do: the page is
       // out of reach while it is open, and a tap on it lands outside the menu, which closes it (owner, 2026-12-16). Only a
-      // phone draws the bottom bar (`#phone-nav`), so the rule keys on it: globals take no media condition. A tooltip is a
-      // popover too, and leaves the page as it is.
-      ':root:has(#phone-nav) :popover-open:not([role="tooltip"])::backdrop': {
+      // phone draws the bottom bar, so the rule keys on the attribute the shell writes while it does (`data-phone-nav`):
+      // globals take no media condition, and `:root:has(#phone-nav)` made each node put anywhere restyle the whole page. A
+      // tooltip is a popover too, and leaves the page as it is.
+      ':root[data-phone-nav] :popover-open:not([role="tooltip"])::backdrop': {
         backgroundColor: 'backdrop',
         backdropFilter: 'blur(6px)',
         WebkitBackdropFilter: 'blur(6px)',

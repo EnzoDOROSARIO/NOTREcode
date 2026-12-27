@@ -63,6 +63,50 @@ export const pullRequestsPhonePlace = {
 } satisfies UiContribution
 
 /**
+ * One pull request of a repository, opened from the pull requests tab or a link: its branches, author, description,
+ * checks and files, and the sections other plugins add under it (`pull-request.sections`). Its `root` and `number`
+ * params are the repository's absolute path and the pull request number, as strings the shell carries.
+ */
+export const repositoryPullRequestPanel = {
+  _tag: 'PanelKind',
+  plugin: 'workspace',
+  id: 'repository-pull-request',
+  title: 'Pull request',
+  description: 'One pull request of a repository: its branches, author, description, checks and changed files.',
+  keywords: 'pull request pr merge checks files review github gitlab',
+  category: 'code',
+  icon: 'pullRequest',
+  multiple: true,
+  params: ['root', 'number'],
+  needs: ['root', 'number'],
+  source: { _tag: 'Island', module: '@notrecode/workspace/ui/repository-pull-request' },
+} satisfies UiContribution
+
+/** The project page's Pull requests tab: the project's repository pull requests, by state. */
+export const pullRequestsTab = {
+  _tag: 'SlotItem',
+  plugin: 'workspace',
+  slot: 'project.tabs',
+  id: 'workspace.pull-requests',
+  title: 'Pull requests',
+  after: ['projects.overview', 'threads.project'],
+  requires: ['vcs.pullRequest.overview'],
+  source: { _tag: 'Island', module: '@notrecode/workspace/ui/repository-pull-requests' },
+} satisfies UiContribution
+
+/** The project page's History tab: the repository's VCS graph, with its last fetch age and pull request chips. */
+export const historyTab = {
+  _tag: 'SlotItem',
+  plugin: 'workspace',
+  slot: 'project.tabs',
+  id: 'workspace.history',
+  title: 'History',
+  after: ['workspace.pull-requests'],
+  requires: ['vcs.log'],
+  source: { _tag: 'Island', module: '@notrecode/workspace/ui/vcs-history' },
+} satisfies UiContribution
+
+/**
  * The header's Land (owner round 38): "↑ 2 to land" while the thread's workspace has revisions above its base, nothing
  * otherwise. One home per fact (round 44): the context column's Changes card has Land, so the bar keeps this one compact
  * chip only where that card is not on screen (the column folded, a narrow pane, a phone), never more than a click away.

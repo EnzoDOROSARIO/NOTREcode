@@ -86,6 +86,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: ['project'],
     what: "Over the thread list's search: a head for the list's project (`''` for every project); one drawn for a project replaces the picker.",
   },
+  {
+    name: 'threads.list-toolbar',
+    params: ['project'],
+    what: "Inline at the end of the thread list's toolbar row: a small status (the quota ring), for the list's project (`''` for every project); on a phone's compact landing the only thing in the toolbar.",
+  },
   { name: 'threads.list-foot', params: ['project'], what: "Under the thread list's rows, for the list's project (`''` for every project)." },
   { name: 'statusbar.items', params: ['threadId'], what: "The status row's chips (accounts, keep-awake, portals); the row wraps." },
   { name: 'palette.actions', params: [], what: "The palette's plugin actions." },
@@ -159,9 +164,29 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'thread.context', params: ['threadId'], what: "The context column beside a thread's conversation: the cards plugins declare (ContextCard)." },
   { name: 'thread.row.badges', params: ['threadId', 'inPanel', 'selected'], what: "Beside a thread row's title in the thread list (inline)." },
   {
+    name: 'project.tabs',
+    params: ['project'],
+    what: "A project page's tabs: each item is a tab (its `title` is the label) and the project page draws the selected item's body; `project` is the project's absolute path.",
+  },
+  {
+    name: 'pull-request.sections',
+    params: ['root', 'number'],
+    what: 'Under a pull request in its detail panel: `root` is the repository root and `number` the pull request number.',
+  },
+  {
     name: 'thread.row.children',
     params: ['threadId', 'working'],
     what: 'Under a thread row in the thread list: what its running turn started (its subagents).',
+  },
+  {
+    name: 'review.card.actions',
+    params: ['threadId', 'runId', 'reviewId', 'project', 'status'],
+    what: "A review card's header actions, before Reject and Accept: `project` is the review's project (`''` when null) and `status` its status.",
+  },
+  {
+    name: 'viewer.review',
+    params: ['threadId', 'source'],
+    what: "A review waiting for a decision, in the viewer's review sheet: `threadId` is the thread whose review is decided and `source` the viewer's source text.",
   },
   { name: 'timeline.card:<tool>', params: ['threadId', 'callId', 'input', 'output', 'isError'], what: 'Under every timeline row of that tool.' },
   {

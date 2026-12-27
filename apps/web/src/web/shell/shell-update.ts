@@ -52,6 +52,8 @@ import {
   isCommandQuickAction,
 } from './quick-actions.ts'
 import { SaveQuickActions } from './quick-actions-store.ts'
+import { SaveSearchPins } from './search-pins-store.ts'
+import { SearchPins } from '../views/search-pins.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from '@notrecode/web-plugin/rail-offers'
 import { SettingsSectionsMessage, SettingsSectionsPart } from '@notrecode/web-plugin/settings-sections-part'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
@@ -225,6 +227,7 @@ export const shellCommands = Layer.mergeAll(
   SideChatPart.layer,
   StatusItems.save.layer,
   SaveQuickActions.layer,
+  SaveSearchPins.layer,
   layoutCommands,
   RetryConnection.layer,
   ReadInstallationRoute.layer,
@@ -1370,6 +1373,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const quickActions = { ...model.quickActions, bound, last, ...(bound.length < 2 ? { open: false, hovered: -1 } : {}) }
         return step({ ...model, quickActions })
       },
+      ReceivedSearchPins: (message): ShellStep => step({ ...model, searchPins: message.pins }),
+      PinnedSearchResult: (message): ShellStep => {
+        const before = model.searchPins
+        const pins = SearchPins.with(before, message.pin, message.pinned)
+        return step({ ...model, searchPins: pins }, [SaveSearchPins.make({ pins, before })])
+      },
+      ReceivedPhoneBar: (message): ShellStep => step({ ...model, phoneBar: message.phoneBar, search: message.search }),
       OpenedQuickActions: (message): ShellStep => {
         if (model.quickActions.bound.length < 2) return step(model)
         const quickActions = { ...model.quickActions, open: true, hovered: -1 }
@@ -1745,7 +1755,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       // A thread opened in the same command is shown first, so what follows the open (its found message) reaches that tab.
       PressedCommand: (message): ShellStep => {
         const shown = shownNow(step(model))
-        const ran = runCommand({ ...shown.model, sidebarOpen: false }, message.command)
+        // A phone bar press while the Search screen is open goes there and puts the screen away first.
+        const base = model.palette.open
+          ? { ...shown.model, palette: paletteInitial, paletteFocus: '', sidebarOpen: false }
+          : { ...shown.model, sidebarOpen: false }
+        const ran = runCommand(base, message.command)
         return step(ran.model, [...shown.commands, ...ran.commands])
       },
       GotThreadsMessage: (message): ShellStep => {
@@ -1833,7 +1847,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         // browser kept its copy, so that arrangement is what the page draws, and the one save this page issued before the
         // answer is dropped with the copy (`DrawnLayout.keep`), so screen and store say the same thing. Only what makes
         // `Restored` keep what this page drew is dropped (`revision`, and `saved` with it so the next change is saved): the
-        // live part stays, so the phone or wide layout, zen, a measured size and an open menu survive the answer.
+        // live part stays, so the phone or wide layout, focus, a measured size and an open menu survive the answer.
         if (message.message._tag !== 'Restored') return afterRestore(model, message)
         // New pressed on the default arrangement, before anything was known, is not a wish to replace the stored layout.
         const onlyNew = !model.panels.restored && model.earlyNewThread === model.panels.revision
@@ -2062,6 +2076,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       webmcpMenuOpen: false,
       sidebarOpen: false,
       quickActions: { bound: defaultQuickActions, last: rememberedOf(defaultQuickActions, readRememberedQuickAction()), open: false, hovered: -1 },
+      searchPins: [],
+      phoneBar: Option.none(),
+      search: 'palette',
       quickActionReplace: null,
       settingsTab: state.settings === '' ? 'general' : state.settings,
       palette: paletteInitial,
