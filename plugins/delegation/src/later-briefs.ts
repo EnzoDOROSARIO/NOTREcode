@@ -58,9 +58,12 @@ const decodeMails = Schema.decodeUnknownOption(
   ),
 )
 
+/** An agent's own kind, or `mcp`: a CLI agent (Claude Code, Codex) calls through the MCP server, on behalf of its person. */
+const agentKinds: ReadonlySet<string> = new Set(['agent', 'mcp'])
+
 /** An agent, or a mail it sent. A person who writes to the child, and a plain automation, are nobody's coordinator. */
-const actsForAgent = (participant: Participant) =>
-  participant.kind === 'agent' || (participant.kind === 'automation' && participant.onBehalfOf?.kind === 'agent')
+const actsForAgent = ({ kind, onBehalfOf }: Participant) =>
+  agentKinds.has(kind) || (kind === 'automation' && onBehalfOf !== undefined && agentKinds.has(onBehalfOf.kind))
 
 /** `agents.send` as each runtime names it: `agents_send`, `mcp__notrecode__agents_send`. */
 const sendsMail = (tool: string) => /(^|_)agents[._]send$/.test(tool)

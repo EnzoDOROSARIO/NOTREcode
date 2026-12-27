@@ -2574,6 +2574,22 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         })
 
       /**
+       * Whether this child's turn ended and its report trigger went off without ever firing: the trigger of a batch ends
+       * itself once no run of it can move, which a run whose record is gone never lets it count as finished. No report
+       * comes by itself then, and a child kept busy by other turns is never idle long enough for the sweep below.
+       */
+      const lostItsReport = Effect.fnUntraced(function* (row: Facts) {
+        if (row.trigger_id === null) return false
+        const kernel = yield* Kernel
+        const trigger = yield* Effect.option(kernel.invoke(triggersGet, { id: row.trigger_id }))
+        if (Option.isNone(trigger) || trigger.value.enabled || trigger.value.fires > 0) return false
+        const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
+        if (Option.isNone(run) || !RunStates.isTerminal(run.value.state)) return false
+
+        return (yield* kernel.invoke(threadsGet, { thread: row.child_thread })).archivedAt === null
+      })
+
+      /**
        * A child no run works for and nothing is due to wake (a turn parked on an event nobody sends, a report trigger that
        * never fired) for `stalledMinutes`: a settled child is reported as usual, any other is reported once as stalled and
        * its coordinator woken, so a coordinator never sleeps on a child that will not report (2026-12-17).
@@ -2599,6 +2615,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           listed.filter(entry => entry !== undefined).toSorted((a, b) => Number(a.runs.length > 0) - Number(b.runs.length > 0)),
           ({ row, runs }) =>
             Effect.gen(function* () {
+              if (yield* lostItsReport(row)) {
+                yield* report({ parentThreadId: row.parent_thread, runIds: [row.run_id] })
+                return
+              }
               const due = runs.some(
                 run =>
                   run.state === 'queued' ||

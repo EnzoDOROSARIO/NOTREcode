@@ -16,6 +16,7 @@ import { builtin, local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun, wakeMe } from '@notrecode/triggers'
+import { triggersDisable, triggersList } from '@notrecode/triggers/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { agentMailPlugin, agentsSend } from '../../agent-mail/src/index.ts'
 import { agentChildren, delegationReport } from '../src/contracts.ts'
@@ -69,7 +70,7 @@ const makeHold = (fruit: string) =>
 
 const holdPlugin = (hold: Hold) =>
   definePlugin({
-    id: 'fixture-hold',
+    id: `fixture-hold-${hold.fruit}`,
     version: '1.0.0',
     setup: Effect.succeed([
       contribute(modelsInvoke).around({
@@ -99,7 +100,10 @@ const reportsPlugin = (settled: Settled) =>
 
 const NoConfig = Schema.Struct({})
 
-const session = <A, E>(options: { readonly home: string; readonly settled: Settled; readonly hold?: Hold }, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
+const session = <A, E>(
+  options: { readonly home: string; readonly settled: Settled; readonly holds?: ReadonlyArray<Hold>; readonly stalledMinutes?: number },
+  use: Effect.Effect<A, E, Kernel | Scope.Scope>,
+) => {
   const extra = [
     builtin({
       id: 'models',
@@ -139,10 +143,10 @@ const session = <A, E>(options: { readonly home: string; readonly settled: Settl
     builtins: distribution => withConfigBuiltin([...booted.entries(distribution), ...extra]),
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
-      delegationPlugin({}),
+      delegationPlugin(options.stalledMinutes === undefined ? {} : { stalledMinutes: options.stalledMinutes }),
       agentMailPlugin({}),
       reportsPlugin(options.settled),
-      ...(options.hold === undefined ? [] : [holdPlugin(options.hold)]),
+      ...(options.holds ?? []).map(holdPlugin),
     ],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
@@ -181,6 +185,14 @@ const ended = (runId: string) =>
 /** Acts as the coordinator's agent, in its thread. */
 const asCoordinator = (family: Family) => withInvocation(agent('agent:coordinator', { scope: { thread: family.parent }, correlationId: 'coordinator-turn' }))
 
+/** Acts as a coordinator that is a CLI agent: its calls arrive through the MCP server, on behalf of its person. */
+const asClaudeCode = (family: Family) =>
+  withInvocation({
+    participant: { id: 'mcp:claude-code', kind: 'mcp', onBehalfOf: { id: 'owner', kind: 'human' } },
+    scope: { thread: family.parent },
+    correlationId: 'claude-code-call',
+  })
+
 const turnsOf = (threadId: string) =>
   Effect.flatMap(Kernel, kernel => Effect.map(kernel.invoke(runsList, { threadId, kind: turnRunKind }), runs => runs.map(run => run.runId)))
 
@@ -198,9 +210,9 @@ const delegated = (settled: Settled, task = 'Look after the fruit') =>
   })
 
 /** Mails the child as its coordinator and answers the turn that started. */
-const brief = (family: Family, body: string) =>
+const brief = (family: Family, body: string, signed = asCoordinator(family)) =>
   Effect.gen(function* () {
-    const sent = yield* (yield* Kernel).invoke(agentsSend, { to: `thread:${family.child}`, body }).pipe(asCoordinator(family))
+    const sent = yield* (yield* Kernel).invoke(agentsSend, { to: `thread:${family.child}`, body }).pipe(signed)
     assert.isNotNull(sent.runId, 'the brief started a turn')
 
     return sent.runId ?? ''
@@ -245,6 +257,64 @@ describe('a brief sent to a child that already reported', () => {
             assert.lengthOf(yield* turnsOf(family.child), 3, 'no report started a turn in the child')
           }),
         ),
+      ),
+    patience,
+  )
+
+  it.live(
+    'reports the same to a coordinator whose calls come through the MCP server',
+    () =>
+      inScratch((settled, home) =>
+        session(
+          { home, settled },
+          Effect.gen(function* () {
+            const family = yield* delegated(settled)
+            const pears = yield* brief(family, 'Count the pears', asClaudeCode(family))
+            yield* reported(settled, pears)
+            const steered = yield* (yield* Kernel).invoke(agentSteer, { runId: pears, text: 'Count the plums' }).pipe(asClaudeCode(family))
+            yield* reported(settled, steered.runId)
+            assert.deepStrictEqual(yield* fruitReported(family), ['apples', 'pears', 'plums'])
+          }),
+        ),
+      ),
+    patience,
+  )
+
+  it.live(
+    'reports a busy child whose report trigger went off without firing',
+    () =>
+      inScratch((settled, home) =>
+        Effect.gen(function* () {
+          const apples = yield* makeHold('apples')
+          const figs = yield* makeHold('figs')
+          yield* session(
+            { home, settled, holds: [apples, figs], stalledMinutes: 0.005 },
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const parent = yield* kernel.invoke(threadsCreate, { title: 'fruit' })
+              yield* kernel.invoke(messagesSend, { thread: parent.id, parts: [{ _tag: 'Text', text: 'Look after the fruit' }] })
+              yield* kernel.invoke(agentRun, { threadId: parent.id, agent: 'coordinator', wait: true })
+              yield* Deferred.await(apples.reached)
+              const [child] = yield* kernel.invoke(agentChildren, { threadId: parent.id })
+              assert.isDefined(child)
+              const armed = (yield* kernel.invoke(triggersList, {})).filter(trigger => trigger.name.startsWith('subagents of'))
+              assert.lengthOf(armed, 1)
+              yield* Effect.forEach(armed, trigger => kernel.invoke(triggersDisable, { id: trigger.id }))
+              // A person's next message keeps the child busy from the moment its first turn ends.
+              yield* kernel.invoke(agentQueueAdd, { threadId: child.threadId, text: 'Count the figs' })
+              yield* Deferred.succeed(apples.release, undefined)
+              yield* Deferred.await(figs.reached)
+              const told = yield* kernel.stream(messagesWatch, { thread: parent.id }).pipe(
+                Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+                Stream.filter(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'delegation.results')),
+                Stream.runHead,
+                Effect.timeoutOption('10 seconds'),
+              )
+              yield* Deferred.succeed(figs.release, undefined)
+              assert.isTrue(Option.isSome(Option.flatten(told)), 'the coordinator heard of the child while it was busy with another turn')
+            }),
+          )
+        }),
       ),
     patience,
   )
@@ -297,7 +367,7 @@ describe('a brief sent to a child that already reported', () => {
         Effect.gen(function* () {
           const hold = yield* makeHold('grapes')
           yield* session(
-            { home, settled, hold },
+            { home, settled, holds: [hold] },
             Effect.gen(function* () {
               const kernel = yield* Kernel
               const family = yield* delegated(settled, 'Look after the fruit within an hour')
@@ -322,7 +392,7 @@ describe('a brief sent to a child that already reported', () => {
         Effect.gen(function* () {
           const hold = yield* makeHold('grapes')
           yield* session(
-            { home, settled, hold },
+            { home, settled, holds: [hold] },
             Effect.gen(function* () {
               const kernel = yield* Kernel
               const family = yield* delegated(settled)
@@ -376,7 +446,7 @@ describe('a brief sent to a child that already reported', () => {
         Effect.gen(function* () {
           const hold = yield* makeHold('figs')
           yield* session(
-            { home, settled, hold },
+            { home, settled, holds: [hold] },
             Effect.gen(function* () {
               const kernel = yield* Kernel
               const family = yield* delegated(settled)
@@ -406,7 +476,7 @@ describe('a brief sent to a child that already reported', () => {
         Effect.gen(function* () {
           const hold = yield* makeHold('pears')
           const { family, pears } = yield* session(
-            { home, settled, hold },
+            { home, settled, holds: [hold] },
             Effect.gen(function* () {
               const started = yield* delegated(settled)
               const run = yield* brief(started, 'Count the pears')
