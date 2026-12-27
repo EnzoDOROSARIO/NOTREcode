@@ -246,11 +246,9 @@ const verdict = (record: Pick<LoadRecord, 'shifts' | 'frames' | 'boot'> & { read
     record.boot === undefined
       ? ''
       : `first frame: body margin ${record.boot.margin}, ${record.boot.sheets} stylesheet(s), #app ${record.boot.app}, html ${record.boot.html}, body ${record.boot.body}, scroll ${record.boot.scroll}, ${record.boot.placed}; `
-  if (cls > 0.01)
-    problems.push(`${boot}CLS ${cls.toFixed(4)}: ${record.shifts.map(shift => `${shift.value.toFixed(4)} at ${shift.at} ms`).join(' | ')}`)
+  if (cls > 0.01) problems.push(`${boot}CLS ${cls.toFixed(4)}: ${record.shifts.map(shift => `${shift.value.toFixed(4)} at ${shift.at} ms`).join(' | ')}`)
   // One line per moved box, so a long name or a deep parent is never cut off by the log's width.
-  for (const shift of record.shifts)
-    for (const source of shift.sources) if (shift.value > 0.0005) problems.push(`at ${shift.at} ms, moved: ${source}`)
+  for (const shift of record.shifts) for (const source of shift.sources) if (shift.value > 0.0005) problems.push(`at ${shift.at} ms, moved: ${source}`)
   if (cls > 0.01) problems.push(...probe(record))
   // A first frame laid out taller than the window means a margin escaped the body: the page then moves up by that much
   // when the box that carried it goes (`0,8 -> 0,0` was `#app:empty`'s own 8 px, `base.css`).

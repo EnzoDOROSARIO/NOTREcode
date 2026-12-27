@@ -45,7 +45,11 @@ const saysAlone = (page: Page) =>
       const outside = [line, ...(link instanceof HTMLElement ? [link] : [])].flatMap(element => {
         const box = element.getBoundingClientRect()
         const inside = box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth && box.height > 0
-        return inside ? [] : [`${element.localName} ${Math.round(box.top)}..${Math.round(box.bottom)} of ${innerHeight}, ${Math.round(box.left)}..${Math.round(box.right)} of ${innerWidth}`]
+        return inside
+          ? []
+          : [
+              `${element.localName} ${Math.round(box.top)}..${Math.round(box.bottom)} of ${innerHeight}, ${Math.round(box.left)}..${Math.round(box.right)} of ${innerWidth}`,
+            ]
       })
       // A fixed box with neither `left` nor `right` takes its auto margins as 0: the line then stands at the left edge, so
       // the gaps either side are what says it is still in the middle of the window.

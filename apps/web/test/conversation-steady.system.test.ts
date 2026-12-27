@@ -47,7 +47,9 @@ describe('web: a short conversation and the empty page', () => {
       'fills its scroller from the first frame, keeps a short conversation at the foot above the composer, and does not scroll it by the row the jump buttons need',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify(viewports.flatMap(() => [{ text: ['First answer.'] }, { text: ['Second answer.'] }])))
+          const { paths, open, pageErrors } = yield* openSession(
+            JSON.stringify(viewports.flatMap(() => [{ text: ['First answer.'] }, { text: ['Second answer.'] }])),
+          )
           const claims: Record<string, Effect.Effect<unknown>> = {}
           for (const viewport of viewports) {
             const page = yield* open(viewport)

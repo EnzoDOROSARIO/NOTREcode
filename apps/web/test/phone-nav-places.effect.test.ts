@@ -50,12 +50,21 @@ describe('the phone bar’s Threads and Inbox places', () => {
       const shell = makeShellUpdate({ registry: shellRegistry(), shellActions, dialogs: makeDialogHost() })
       const started = shell.init('').model
       assert.isFalse(started.pluginsLoaded, 'the plugins are still on their way')
-      const pressed = shell.update(started, ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind: 'notification-inbox' } } }))
+      const pressed = shell.update(
+        started,
+        ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind: 'notification-inbox' } } }),
+      )
       assert.isNotNull(pressed.model.pageRun, 'the press waits for the plugin instead of being refused')
       assert.notInclude(kindsOf(pressed.model), 'notification-inbox', 'nothing opens before the kind is here')
       yield* Effect.acquireRelease(
         Effect.sync(() =>
-          pageRegistry.registerKind({ id: 'notification-inbox', title: 'Notifications', plugin: 'inbox', multiple: false, body: () => new Promise(() => undefined) }),
+          pageRegistry.registerKind({
+            id: 'notification-inbox',
+            title: 'Notifications',
+            plugin: 'inbox',
+            multiple: false,
+            body: () => new Promise(() => undefined),
+          }),
         ),
         remove => Effect.sync(remove),
       )
