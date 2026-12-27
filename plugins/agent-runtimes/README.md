@@ -247,8 +247,9 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    CLI, and the drain stops waiting for them, so the old server exits at once. The successor's `runs.recover` drives
    the run again; the turn finds the keeper's record and re-attaches instead of starting a CLI. It replays the lines
    the old server acknowledged without posting, publishing or recording anything (that rebuilds the session, the step
-   count and the model), then applies the rest live. An interrupt (`agent.interrupt`, a stop that is not a handover)
-   still stops the CLI through the keeper.
+   count and the model), then applies the rest live. A stop that is not a handover
+   still goes through the keeper: Stop interrupts the turn of a warm Claude Code session and leaves its CLI running;
+   Force stop, and Stop on any other CLI, end the CLI.
    An older shared server does the same for a newer `notre serve` (`runs.takeOver`), and `takeBack: true` makes it drive
    its keeper turns again when that server is gone. A CLI a keeper already holds keeps the environment it was started
    with; one started after the move gets the new server's.
