@@ -11,7 +11,7 @@ import { SelectField } from '@notrecode/web-plugin/select-field'
 import { styles } from '@notrecode/web-plugin/settings-form/styles'
 import { Effect, Option, Record, Schema, Struct } from 'effect'
 import { modelsList, modelNameOf, providerOf } from '../contracts.ts'
-import { ModelGroups } from '../settings.ts'
+import { ModelGroups } from '../model-groups.ts'
 import { Picker, PickerCatalog } from './picker-rows.ts'
 import { DefaultLabels } from './default-labels.ts'
 

@@ -1,5 +1,6 @@
 import { Config, Effect, Schema } from 'effect'
 import { ModelId, Account, ModelRoute, Price, type ModelRequest } from './contracts.ts'
+import { ModelGroups } from './model-groups.ts'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 
 /**
@@ -18,30 +19,6 @@ const settingKindKey = 'x-kind'
 /** An account and a route as the settings form draws them (`x-kind`): the contract's values, with a secret and a model picker. */
 const PickedAccount = Schema.Struct({ ...Account.fields, apiKey: Account.fields.apiKey.annotate({ [settingKindKey]: 'secret' }) })
 const PickedRoute = Schema.Struct({ ...ModelRoute.fields, model: ModelId.annotate({ [settingKindKey]: 'model' }) })
-
-const Defaults = Schema.Struct({
-  effort: Schema.optionalKey(ReasoningEffort),
-  contextCap: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({ title: 'Context cap (tokens)' }),
-})
-export const ModelGroups = Schema.Record(
-  Schema.String,
-  Schema.Struct({
-    routes: Schema.Array(ModelId).annotate({ description: 'Exact route IDs, including the provider or harness prefix.' }),
-    ...Defaults.fields,
-    providers: Schema.optionalKey(Schema.Record(Schema.String, Defaults)).annotate({ description: 'Override individual values by provider or harness id.' }),
-  }),
-)
-  .annotate({
-    title: 'Shared defaults',
-    format: 'model-groups',
-    description: 'Share effort and context limits across models, with optional provider overrides.',
-  })
-  .check(
-    Schema.makeFilter(groups => {
-      const routes = Object.values(groups).flatMap(group => group.routes)
-      return new Set(routes).size === routes.length || 'List each route in only one group.'
-    }),
-  )
 
 export const ModelsSettings = Schema.Struct({
   defaults: Schema.optionalKey(ModelGroups),
