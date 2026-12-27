@@ -29,6 +29,7 @@ import {
  * `NOTRECODE_SCREENSHOTS=1` writes `queue-send-all/{desktop,phone}-*.png`.
  */
 
+const group = '[data-queue-action="merge-all"]'
 const sendAll = '[data-queue-action="send-all"]'
 const keys = '[data-part="queue-send-all-keys"]'
 const texts = ['read the logs first', 'then look at this chart', 'last, write the summary']
@@ -276,6 +277,37 @@ describe('web: the whole queue sent at once', () => {
           if (viewport.touch === true) assert.strictEqual(box.words, noKeys, 'no shortcut where there is no such key')
           else assert.match(box.words, namesKeys)
           yield* shoot('01-queued')
+          yield* Effect.promise(() => page.setViewportSize({ width: viewport.touch ? 390 : 1280, height: 850 }))
+          const undo = '[data-queue-action="split"]'
+          yield* seeVisible(page, group, 5000)
+          const pause = '[data-queue-action="pause"]'
+          const resume = '[data-queue-action="resume"]'
+          assert.strictEqual(yield* Effect.promise(() => page.locator(group).getAttribute('data-tip')), 'Send these messages together in the next turn.')
+          yield* seeText(page, group, 'Merge all')
+          const position = (selector: string) =>
+            Effect.promise(() =>
+              page.locator(selector).evaluate(node => {
+                const box = node.getBoundingClientRect()
+                return { right: box.right, height: box.height }
+              }),
+            )
+          const resting = yield* position(pause)
+          assert.strictEqual(resting.height, (yield* position(group)).height)
+          if (viewport.touch) assert.isAtLeast(yield* thumbReach(page, pause), 44)
+          yield* Effect.promise(() => page.locator(pause).click())
+          yield* seeVisible(page, resume, 5000)
+          assert.deepStrictEqual(yield* position(resume), resting)
+          if (viewport.touch) assert.isAtLeast(yield* thumbReach(page, resume), 44)
+          yield* Effect.promise(() => page.locator(resume).click())
+          yield* seeVisible(page, group, 5000)
+          yield* Effect.promise(() => page.locator(group).click())
+          yield* seeCount(page, '[data-queue-grouped]', 3)
+          yield* seeText(page, undo, 'Split')
+          assert.strictEqual(yield* Effect.promise(() => page.locator(undo).getAttribute('data-tip')), 'Give each message its own turn.')
+          yield* shoot('06-grouped')
+          yield* Effect.promise(() => page.locator(undo).click())
+          yield* seeVisible(page, group, 5000)
+          yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
           if (viewport.touch !== true) {
             for (const width of [1100, 1000, 900, 800]) {
               yield* Effect.promise(() => page.setViewportSize({ width, height: viewport.height }))
@@ -380,6 +412,7 @@ describe('web: the whole queue sent at once', () => {
           yield* press(page, '#message-draft', 'ControlOrMeta+Enter')
           yield* seeVisible(page, '[data-queued] [data-part="queue-reason"]', 20_000)
           yield* seeGone(page, sendAll)
+          yield* seeVisible(page, group, 5000)
           assert.deepStrictEqual(yield* drawnOrder(page), [0, 1, 2], 'nothing left the queue')
           // What the turn refused is not offered again: neither as a second press on that row nor in the empty box.
           const refused = '[data-queued]:has([data-queue-action="stop-and-send"])'

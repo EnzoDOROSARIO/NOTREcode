@@ -889,6 +889,11 @@ export const makeShellView = (options: ShellViewOptions) => {
       replaying: (item?.threadView.scrub ?? null) !== null,
       pendingApproval: pending === null || runId === '' ? null : { runId, approval: pending.key },
       composerOpen: item !== undefined,
+      ...(item?.threadView.queueGrouped
+        ? { queueAction: 'split' as const }
+        : item?.threadView.busy && (item.threadView.queueIds?.length ?? 0) > 1
+          ? { queueAction: 'next' as const }
+          : {}),
       canSend: item !== undefined && (item.threadView.draft.trim() !== '' || (!item.threadView.busy && item.threadView.pending.length > 0)),
       canAttach: item !== undefined && !item.threadView.busy && item.threadView.pending.length < maxPending,
       enabledPlugins: model.enabledPlugins,

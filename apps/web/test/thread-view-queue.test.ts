@@ -430,7 +430,7 @@ describe('a message with pictures sent while a turn runs', () => {
     assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1' })
     assert.strictEqual(step.model.sendingAll, 'sending', 'every row says it goes in the same update')
     assert.lengthOf(send(step.model, ThreadViewMessage.SubmittedNow()).commands, 0, 'a second press sends nothing twice')
-    assert.lengthOf(send(step.model, ThreadViewMessage.SentAllQueued()).commands, 0, 'nor does the button after the shortcut')
+    assert.lengthOf(send(step.model, ThreadViewMessage.SentAllQueued({})).commands, 0, 'nor does the button after the shortcut')
     assert.lengthOf(send({ ...empty, busy: false, runId: '' }, ThreadViewMessage.SubmittedNow()).commands, 0, 'nothing runs: nothing to steer into')
   })
 
@@ -439,7 +439,7 @@ describe('a message with pictures sent while a turn runs', () => {
     viewer.participant = Option.some('guest:inv:1')
     try {
       const empty: ThreadViewModel = { ...running(), draft: '', pending: [], queueIds: ['q1', 'q2'] }
-      for (const press of [ThreadViewMessage.SubmittedNow(), ThreadViewMessage.SentAllQueued()]) {
+      for (const press of [ThreadViewMessage.SubmittedNow(), ThreadViewMessage.SentAllQueued({})]) {
         const step = send(empty, press)
         assert.include(
           step.commands.map(command => (command._tag === 'Interrupt' ? '' : command.name)),
@@ -464,7 +464,7 @@ describe('a message with pictures sent while a turn runs', () => {
   })
 
   it('the answer to Send all makes the turn read the first message, and says on its row why one stayed', () => {
-    const pressed = send({ ...running(), draft: '', pending: [], queueIds: ['q1', 'q2', 'q3'] }, ThreadViewMessage.SentAllQueued()).model
+    const pressed = send({ ...running(), draft: '', pending: [], queueIds: ['q1', 'q2', 'q3'] }, ThreadViewMessage.SentAllQueued({})).model
     const answered = send(
       pressed,
       ThreadViewMessage.AllQueuedSent({

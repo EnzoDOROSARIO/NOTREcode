@@ -130,10 +130,10 @@ interface SentAll {
 }
 
 /** The whole queue sent in one call (`agent.queue.sendAll`), so its order and "each once" are the server's; a refusal is answered as words. */
-const sendWholeQueue = (client: KernelClient['Service'], threadId: string): Effect.Effect<SentAll> =>
+const sendWholeQueue = (client: KernelClient['Service'], threadId: string, mode?: 'next' | 'split'): Effect.Effect<SentAll> =>
   agentReads
     .of()
-    .queue.sendAll(client, { threadId })
+    .queue.sendAll(client, { threadId, ...(mode ? { mode } : {}) })
     .pipe(
       Effect.map(({ sent, stopped }): SentAll => ({
         sent: sent.map(one => ({ id: one.id, posted: one.messageId ?? null })),

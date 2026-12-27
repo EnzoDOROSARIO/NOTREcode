@@ -107,13 +107,20 @@ describe('the queue in the composer stack', () => {
       s.expect(keys).toHaveText(ShortcutKeys.sendNow())
       s.expect(sendAll).toHaveText(`Send all now${ShortcutKeys.sendNow()}`)
       assert.deepStrictEqual([ShortcutKeys.sendNow(true), ShortcutKeys.sendNow(false)], ['⌘ Enter', 'Ctrl Enter'])
-      s.click(sendAll).emitted(QueueEvents.SendAll())
+      s.click(Locator.attr('data-queue-action', 'merge-all')).emitted(QueueEvents.SendAll({ mode: 'next' }))
+      s.click(sendAll).emitted(QueueEvents.SendAll({}))
       s.click(Locator.attr('data-part', 'queue-header')).expect(sendAll).toHaveCount(1)
       s.subscription(key, QueueMessage.Loaded({ messages: [queued('q1', 'alone')], paused: false, held: null })).emitted(read('q1'))
       s.expect(sendAll).toBeAbsent()
       s.subscription(key, QueueMessage.Loaded({ messages: [queued('q1', 'first', 'run-1'), queued('q2', 'second')], paused: false, held: null })).emitted(
         readSending(0, 'q1', 'q2'),
       )
+      s.expect(sendAll).toBeAbsent()
+      s.expect(Locator.attr('data-queue-action', 'merge-all')).toHaveText('Merge all')
+      s.subscription(key, QueueMessage.Loaded({ messages: three.map(row => ({ ...row, grouped: true })), paused: false, held: null })).emitted(
+        QueueEvents.Read({ grouped: true, ids: ['q1', 'q2', 'q3'], sendable: 0 }),
+      )
+      s.expect(Locator.attr('data-queue-action', 'split')).toHaveText('Split')
       s.expect(sendAll).toBeAbsent()
 
       opened('p4')
@@ -171,7 +178,7 @@ describe('the queue in the composer stack', () => {
         .expectMount(DragQueued({}))
       s.expect(Locator.attr('data-taking', 'sending')).toHaveCount(1)
       s.expect(row('q1')).toHaveAttribute('data-taking', 'sending')
-      s.click(Locator.attr('data-queue-action', 'send-all')).emitted(QueueEvents.SendAll())
+      s.click(Locator.attr('data-queue-action', 'send-all')).emitted(QueueEvents.SendAll({}))
       // The turn's end sends one: no Send all shows up for a single row on its way out.
       s.subscription(key, QueueMessage.Loaded({ messages: [queued('q1', 'first')], paused: false, held: null })).emitted(read('q1'))
       s.expect(Locator.attr('data-queue-action', 'send-all')).toBeAbsent()
@@ -196,7 +203,8 @@ describe('the queue in the composer stack', () => {
       s.expect(header).toHaveAttribute('aria-expanded', 'true')
       s.expect(Locator.attr('data-queued')).toHaveCount(3)
       s.expect(first).toBeAbsent()
-      s.expect(pause).toHaveText('Pause the queue')
+      s.expect(pause).toHaveAttribute('aria-label', 'Pause')
+      s.expect(pause).toHaveAttribute('data-tip', 'Pause')
       s.click(header).expect(Locator.attr('data-queued')).toHaveCount(0)
     }),
   )
@@ -612,7 +620,8 @@ describe('the queue in the composer stack', () => {
       s.click(act('q1', 'steer')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
       s.subscription(key, QueueMessage.Loaded({ messages: [], paused: true, held: null })).emitted(read())
       s.expect(Locator.attr('data-part', 'queue-header')).toHaveText('Queue0 queuedPaused')
-      s.expect(Locator.attr('data-queue-action', 'resume')).toHaveText('Resume the queue')
+      s.expect(Locator.attr('data-queue-action', 'resume')).toHaveAttribute('aria-label', 'Resume')
+      s.expect(Locator.attr('data-queue-action', 'resume')).toHaveAttribute('data-tip', 'Resume')
       s.click(Locator.attr('data-queue-action', 'resume')).emitted(QueueEvents.Pause({ paused: false }))
     }),
   )

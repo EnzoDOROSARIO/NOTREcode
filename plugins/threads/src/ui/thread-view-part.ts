@@ -437,6 +437,7 @@ export const ThreadViewModel = Schema.Struct({
   queueIds: Schema.NullOr(Schema.Array(Schema.String)),
   /** How many of those Send all would send into the running turn, as of the same read: none once the turn refused them. */
   queueSendable: Schema.Number,
+  queueGrouped: Schema.optionalKey(Schema.Boolean),
   /**
    * This page's last send that starts a turn, posted after the message of seq `after`: drawn as the last message until
    * the server's copy arrives, which then takes its row (`TimelineInput.sending`). Kept once posted, so that row keeps
@@ -1067,7 +1068,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** That message has waited `unconfirmedAfter` for its answer. */
   SendLate: { key: Schema.String },
   /** The queue card read the stored queue again: the entries it now shows, or that went out at once, stop being pending. */
-  ReadQueue: { ids: Schema.Array(Schema.String), sendable: Schema.Number },
+  ReadQueue: { grouped: Schema.optionalKey(Schema.Boolean), ids: Schema.Array(Schema.String), sendable: Schema.Number },
   /** The `web.*` settings the view follows (`preferences`) now, and after every settings change from any client. */
   ReceivedPreferences: {
     foldsOpen: Schema.Boolean,
@@ -1192,7 +1193,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** That send's answer: `posted` is the message the running turn now holds, `sent` false when nothing went. */
   QueuedSent: { id: Schema.String, sent: Schema.Boolean, posted: Schema.NullOr(Schema.String) },
   /** Send all, from the queue card, its shortcut or the palette: every waiting row says it goes before the server answers. */
-  SentAllQueued: {},
+  SentAllQueued: { mode: Schema.optionalKey(Schema.Literals(['next', 'split'])) },
+  GroupChanged: { threadId: Schema.String, error: Schema.String },
   /** That send's answer: the rows that went, with the posted message the running turn holds, and the first that did not. */
   AllQueuedSent: {
     sent: Schema.Array(Schema.Struct({ id: Schema.String, posted: Schema.NullOr(Schema.String) })),
@@ -2438,19 +2440,21 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
  * (dshfiles): the messages join the turn's next step instead of each opening a turn of its own.
  */
 class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
-  args: { threadId: Schema.String },
+  args: { threadId: Schema.String, mode: Schema.optionalKey(Schema.Literals(['next', 'split'])) },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId }) =>
+      return ({ threadId, mode }) =>
         Effect.gen(function* () {
           // The queue's contract loads with the queue's own changes (`queue-change-run.ts`), not with the page.
           const { QueueChanges } = yield* pageCode(() => import('@notrecode/threads/web/queue-change-run'))
 
-          return ThreadViewMessage.AllQueuedSent(yield* QueueChanges.sendAll(client, threadId))
+          const result = yield* QueueChanges.sendAll(client, threadId, mode)
+
+          return mode ? ThreadViewMessage.GroupChanged({ threadId, error: result.error }) : ThreadViewMessage.AllQueuedSent(result)
         })
     }),
   )
@@ -4872,6 +4876,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ...arrived,
         queueIds: message.ids,
         queueSendable: message.sendable,
+        queueGrouped: message.grouped === true,
         queuing: model.queuing.every(waits) ? model.queuing : model.queuing.filter(waits),
       })
     },
@@ -5387,7 +5392,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const steers = advanceSteer(model.steers, posted, { state: 'queued', mode: 'next-step' })
       return update({ ...model, steers }, ThreadViewMessage.DeliverSteer({ messageId: posted }))
     },
-    SentAllQueued: (): ThreadViewStep => sendWholeQueue(model),
+    SentAllQueued: ({ mode }): ThreadViewStep => (mode ? { model, commands: [SteerQueued.make({ threadId: model.threadId, mode })] } : sendWholeQueue(model)),
+    GroupChanged: ({ threadId, error }): ThreadViewStep =>
+      threadId !== model.threadId ? only(model) : only({ ...model, queued: model.queued + 1, ...(error ? { error, errorTag: '' } : {}) }),
     SendAllSlow: (): ThreadViewStep => (model.sendingAll === 'sending' ? only({ ...model, sendingAll: 'slow' }) : only(model)),
     AllQueuedSent: (message): ThreadViewStep => {
       // Another thread was opened meanwhile: the answer is about the one left, which reads its own queue when it opens.
@@ -6407,6 +6414,7 @@ export const openThread = (
         ? current.queuing.map(entry => (entry === first ? { ...entry, state: entry.kept ? ('checking' as const) : ('unconfirmed' as const) } : entry))
         : QueueOutbox.read(threadId),
     queueIds: current.threadId === threadId ? current.queueIds : null,
+    queueGrouped: current.threadId === threadId && current.queueGrouped === true,
     queueSendable: current.threadId === threadId ? current.queueSendable : 0,
     // By thread: a reopened thread whose row items stay mounted says nothing again.
     sendable: current.sendable,

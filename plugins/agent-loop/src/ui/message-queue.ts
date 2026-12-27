@@ -124,7 +124,7 @@ export const QueueMessage = UiSchema.TaggedEnum({
   Toggled: {},
   PauseToggled: {},
   /** The header's Send all. */
-  PressedSendAll: {},
+  PressedSendAll: { mode: Schema.optionalKey(Schema.Literals(['next', 'split'])) },
   Pressed: { id: Schema.String, change: QueueChange },
   Dragged: { drag: Drag },
   /** A row's "N images" or one of its @ImageN names: the gallery opens on that picture. */
@@ -143,7 +143,7 @@ export const QueueEvents = UiSchema.TaggedEnum({
   /** The pictures a queued message carries, the one to open first. */
   OpenImages: { images: Schema.Array(QueuedImage) },
   /** The stored queue was read again: the panel's answered pending rows can go. */
-  Read: { ids: Schema.Array(Schema.String), sendable: Schema.Number },
+  Read: { grouped: Schema.optionalKey(Schema.Boolean), ids: Schema.Array(Schema.String), sendable: Schema.Number },
   /** Send an unconfirmed draft again, put it back in the composer, or forget it. */
   SendAgain: { id: Schema.String },
   TakeBack: { id: Schema.String },
@@ -151,7 +151,7 @@ export const QueueEvents = UiSchema.TaggedEnum({
   /** The header's pause button: pause the thread's queue, or resume it. */
   Pause: { paused: Schema.Boolean },
   /** The header's Send all: the whole queue goes now, in order. */
-  SendAll: {},
+  SendAll: { mode: Schema.optionalKey(Schema.Literals(['next', 'split'])) },
   /** A row's Move to thread…: the panel asks which thread, then answers a `Transfer` change. */
   PickThread: { id: Schema.String },
 })
@@ -355,6 +355,7 @@ const styles = {
   underTitle: css.class({ phone: { flex: '0 0 100%', boxSizing: 'border-box', $raw: { paddingInlineStart: '22px' } } }),
   /** The shortcut beside Send all's words, where a keyboard and the room for it are. */
   keys: css.class({ marginInlineStart: '4px', color: 'fg-muted', phone: { display: 'none' }, touch: { display: 'none' }, paneNarrow: { display: 'none' } }),
+  playback: css.class({ justifyContent: 'center', phone: { minWidth: '44px' }, touch: { minWidth: '44px' } }),
   headerState: css.class({ flex: 'none', color: 'fg-muted', '&[data-needs]': { color: 'warning', fontWeight: 'semibold' } }),
   /** What runs next, cut to one line. */
   next: css.class({ minWidth: 0, flex: 1, color: 'fg-muted', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
@@ -588,7 +589,7 @@ const styles = {
 
 /** How many messages Send all would send into a running turn: none once that turn refused the first. */
 const sendableOf = (messages: ReadonlyArray<QueuedMessage>) =>
-  messages[0]?.heldBy === null ? messages.filter(message => message.state === 'queued').length : 0
+  messages[0]?.heldBy === null && !messages.some(row => row.grouped) ? messages.filter(message => message.state === 'queued').length : 0
 
 const counted = (count: number, one: string) => (count === 0 ? [] : [`${count} ${one}${count === 1 ? '' : 's'}`])
 
@@ -797,11 +798,16 @@ export const Queue = QueueDef.make({
     Loaded: ($, { messages, paused, held }) => {
       const ids = messages.map(message => message.id)
       const sendable = sendableOf(messages)
-      const same = $.model.read && ids.join(' ') === $.model.messages.map(message => message.id).join(' ') && sendable === sendableOf($.model.messages)
+      const grouped = messages.some(row => row.grouped)
+      const same =
+        grouped === $.model.messages.some(row => row.grouped) &&
+        $.model.read &&
+        ids.join(' ') === $.model.messages.map(message => message.id).join(' ') &&
+        sendable === sendableOf($.model.messages)
       const loaded = $.evolve({ messages, paused, held, error: '', read: true, late: false })
       return same && !$.props.pending.some(entry => entry.state === 'queued' || ids.includes(entry.id))
         ? loaded
-        : loaded.emit(QueueEvents.Read({ ids, sendable }))
+        : loaded.emit(QueueEvents.Read({ ids, sendable, ...(grouped ? { grouped: true } : {}) }))
     },
     Named: ($, { writers }) => $.evolve({ writers }),
     Waited: ($, { ids }) => $.evolve({ late: !$.model.read, slow: [...$.model.slow, ...ids] }),
@@ -815,7 +821,7 @@ export const Queue = QueueDef.make({
       return $.evolve({ folded: !$.model.folded })
     },
     PauseToggled: $ => $.emit(QueueEvents.Pause({ paused: !$.model.paused })),
-    PressedSendAll: $ => $.emit(QueueEvents.SendAll()),
+    PressedSendAll: ($, { mode }) => $.emit(QueueEvents.SendAll(mode ? { mode } : {})),
     PressedMore: ($, { id }) => $.evolve({ more: $.model.more === id ? null : id }),
     ClosedMore: $ => $.evolve({ more: null }),
     StartedPick: ($, { id }) => $.evolve({ more: null }).emit(QueueEvents.PickThread({ id })),
@@ -891,9 +897,12 @@ export const Queue = QueueDef.make({
     // Folded, the header is one line that a hold, a pause or an unconfirmed message already fills: Send all waits for the
     // open queue there. A turn that already refused the first message reads none until it ends, so the row's own Stop and
     // send is the way out.
+    const grouped = model.messages.some(row => row.grouped)
+    const canGroup = h.props.busy && !goingAll && !model.paused && model.messages.filter(row => row.state === 'queued' && !row.posted).length > 1
     const sendsAll =
       goingAll ||
-      (model.messages.filter(message => message.state === 'queued').length > 1 &&
+      (!grouped &&
+        model.messages.filter(message => message.state === 'queued').length > 1 &&
         !(h.props.busy && top?.heldBy !== null) &&
         (!model.folded || (h.props.busy && !model.paused && !holds && unconfirmed === undefined)))
     const moreId = (id: string) => `queue-more-${h.props.panel}-${id}`
@@ -948,6 +957,7 @@ export const Queue = QueueDef.make({
             .attr('data-tip', 'Drag to reorder')
             .attr('aria-hidden', 'true')
             .children(h.span.class(gripGlyph)),
+          queued.grouped && h.span.class(styles.headerState).attr('data-queue-grouped', '').children('Next'),
           writer !== undefined &&
             h.span.class(classes(styles.writer, stackText)).attr('data-queue-writer', '').attr('data-tip', `Written by ${writer}`).children(writer),
           h.span
@@ -1173,13 +1183,6 @@ export const Queue = QueueDef.make({
                     .children(next),
               ),
             model.folded && unconfirmed !== undefined && again(unconfirmed).class(stackBanner.button),
-            model.paused &&
-              h.button
-                .attr('type', 'button')
-                .class(stackBanner.button)
-                .attr('data-queue-action', 'resume')
-                .on('click', QueueMessage.PauseToggled())
-                .children('Resume', h.span.class(srOnly).children(' the queue')),
             holds &&
               top !== undefined &&
               h.button
@@ -1198,22 +1201,30 @@ export const Queue = QueueDef.make({
                 .attr('data-tip', h.props.busy ? `Send every queued message now, in order. ${leavesCommand}` : 'Send every queued message now, in order')
                 .attr('aria-keyshortcuts', h.props.busy ? 'Meta+Enter Control+Enter' : undefined)
                 .attr('disabled', goingAll ? '' : undefined)
-                .on('click', QueueMessage.PressedSendAll())
+                .on('click', QueueMessage.PressedSendAll({}))
                 .children(
                   goingAll ? 'Sending…' : 'Send all now',
                   !goingAll &&
                     h.props.busy &&
                     h.span.class(styles.keys).attr('data-part', 'queue-send-all-keys').attr('aria-hidden', 'true').children(ShortcutKeys.sendNow()),
                 ),
-            !model.folded &&
-              !model.paused &&
-              !holds &&
+            (grouped || canGroup) &&
               h.button
                 .attr('type', 'button')
                 .class(stackBanner.button)
-                .attr('data-queue-action', 'pause')
+                .attr('data-queue-action', grouped ? 'split' : 'merge-all')
+                .attr('data-tip', grouped ? 'Give each message its own turn.' : 'Send these messages together in the next turn.')
+                .on('click', QueueMessage.PressedSendAll({ mode: grouped ? 'split' : 'next' }))
+                .children(grouped ? 'Split' : 'Merge all'),
+            (model.paused || (!model.folded && !holds)) &&
+              h.button
+                .attr('type', 'button')
+                .class(classes(stackBanner.button, styles.playback))
+                .attr('aria-label', model.paused ? 'Resume' : 'Pause')
+                .attr('data-tip', model.paused ? 'Resume' : 'Pause')
+                .attr('data-queue-action', model.paused ? 'resume' : 'pause')
                 .on('click', QueueMessage.PauseToggled())
-                .children('Pause', h.span.class(srOnly).children(' the queue')),
+                .children(h.span.class(model.paused ? stackIcons.play : stackIcons.pause).attr('aria-hidden', 'true')),
           ),
         sendWaits !== null &&
           h.p

@@ -2447,16 +2447,27 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     // Every row says it goes, then the queue card reads the queue again without them.
     affects: ['thread.queue', WebPaths.composer],
     when: WebWhen.focused,
-    title: 'Send all queued messages',
+    title: 'Merge all or send now',
     description:
-      "Sends the focused thread's whole queue now, in order, each message whole with its pictures and annotations, as ⌘/Ctrl+Enter in an empty message box does. A turn that reads nothing until it ends keeps them queued, and the row says so. Run only when the user asked.",
-    input: noInput,
-    paletteless: 'it needs queued messages, which the palette’s query does not know: ⌘/Ctrl+Enter in the empty message box runs it',
+      "Merge all (mode next) sends the waiting messages together in the next turn. Split restores separate turns. Without a mode, sends the focused thread's whole queue now, in order, each message whole with its pictures and annotations, as ⌘/Ctrl+Enter in an empty message box does. A turn that reads nothing until it ends keeps them queued, and the row says so. Run only when the user asked.",
+    input: Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['next', 'split'])) }),
+    palette: query =>
+      query.queueAction === undefined
+        ? []
+        : [
+            {
+              label: query.queueAction === 'next' ? 'Merge all' : 'Split',
+              icon: 'send',
+              keywords: 'queue messages next turn',
+              input: { mode: query.queueAction },
+              contextual: true,
+            },
+          ],
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       if (thread.threadView.threadId === '') return 'The new-thread page has no queue yet: send a message first.'
-      return toThreadView(call, [ThreadViewMessage.SentAllQueued()])
+      return toThreadView(call, [ThreadViewMessage.SentAllQueued(call.input)])
     },
   }),
   action({
