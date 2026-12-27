@@ -167,7 +167,7 @@ const modelPassState = (input: {
  * timeout and an exhausted budget all abstain: the hit keeps the place retrieval gave it.
  */
 const judgeRelevant = (kernel: KernelShape, query: string, note: Note) =>
-  askJudge(kernel, { question: MemoryScoring.rerankQuestion(query), criteria: MemoryScoring.rerankCriteria, evidence: MemoryScoring.rerankEvidence(note) })
+  askJudge(kernel, { caller: 'memory/rerank', question: MemoryScoring.rerankQuestion(query), criteria: MemoryScoring.rerankCriteria, evidence: MemoryScoring.rerankEvidence(note) })
 
 /**
  * Notes, ranked search and prompt-ready digests over SQLite. Setup needs the `SqlClient` the entry point provides and
@@ -264,7 +264,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           const candidates = found.filter(hit => hit.note.id !== note.id).slice(0, supersedeCandidates)
           const verdicts = yield* Effect.forEach(
             candidates,
-            hit => askJudge(kernel, { question: supersedeQuestion(note), criteria: supersedeCriteria, evidence: supersedeEvidence(note, hit.note) }),
+            hit => askJudge(kernel, { caller: 'memory/supersede', question: supersedeQuestion(note), criteria: supersedeCriteria, evidence: supersedeEvidence(note, hit.note) }),
             { concurrency: 1 },
           )
 
@@ -845,6 +845,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                   entry =>
                     Effect.gen(function* () {
                       const question: DecisionQuestion & { readonly model?: string } = {
+                        caller: 'memory/purify',
                         question: purifyQuestion,
                         criteria: purifyCriteria,
                         evidence: entry.text,

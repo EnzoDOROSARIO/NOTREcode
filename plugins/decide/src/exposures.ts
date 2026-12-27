@@ -1,6 +1,6 @@
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { decisionCallersId } from '@notrecode/runtime-contracts/decision-advice'
-import { decideAsk } from './contracts.ts'
+import { decideAsk, decideStats } from './contracts.ts'
 
 /**
  * `decide.ask` is a seam, not a command a person runs: a plan's `Judge` condition calls it, and a plugin replaces its
@@ -11,6 +11,11 @@ export const decideExposures: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: decideAsk.id,
     reason: 'a seam a plan step’s Judge condition calls; a plugin replaces its implementation instead of calling it by hand',
+  },
+  {
+    _tag: 'Tool',
+    operation: decideStats.id,
+    cli: { path: ['decide', 'stats'] },
   },
   // Who asks the judge: a read every channel gets (`notre decide callers`), and what Settings › Decide lists.
   {

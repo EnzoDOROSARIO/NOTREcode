@@ -274,6 +274,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const answer = yield* DecisionAdvice.ask(kernel, {
+            caller: 'goals/stall',
             question: 'Has meaningful progress occurred on this goal while it ran?',
             criteria:
               'The rounds produced new messages, tool calls, evidence or a diff that advances the objective. Repeating the same work, or reporting the same status again, is not progress.',

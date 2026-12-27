@@ -31,6 +31,7 @@ export type DecisionVerdict = typeof DecisionVerdict.Type
 
 /** The three fields one advice call carries: the seam's input, and nothing about the working thread. */
 export interface DecisionQuestion {
+  readonly caller?: string
   /** What must be decided, in one question a yes or a no answers. */
   readonly question: string
   /** The conditions a pass requires, each concrete and checkable. */

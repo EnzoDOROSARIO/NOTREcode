@@ -1747,6 +1747,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (judged.size > 512) judged.clear()
       judged.set(question.id, last.id)
       const answer = yield* DecisionAdvice.ask(kernel, {
+        caller: 'agent-loop/stale-question',
         question: staleQuestion,
         criteria:
           'A pass needs a message after the question that decides it (picks one of its options, or an equivalent) or makes it irrelevant (the work it was about finished, was dropped, or went another way). When the thread still waits on the answer, or it is unclear, it fails.',

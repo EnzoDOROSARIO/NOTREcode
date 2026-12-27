@@ -259,6 +259,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       if (answered !== undefined) return answered
       const kernel = yield* Kernel
       const answer = yield* DecisionAdvice.ask(kernel, {
+        caller: 'backlog/readiness',
         question: 'Is this backlog item specified enough to start?',
         criteria:
           'A pass needs a concrete outcome and a way to tell it is done: acceptance criteria, a reproduction, or a linked spec the attempt can read. A title with no described outcome is underspecified.',
@@ -650,6 +651,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const answer = yield* DecisionAdvice.ask(kernel, {
+        caller: 'backlog/capture',
         question: 'Is this backlog capture actionable work (not a note, an idea or a question to discuss)?',
         criteria: 'A pass is a concrete change someone could start: a fix, a feature, a chore with a describable outcome.',
         evidence: `Title: ${item.title}\nBody: ${item.body === '' ? '(empty)' : item.body.slice(0, 2_000)}\nTags: ${item.tags.length === 0 ? '(none)' : item.tags.join(', ')}`,
