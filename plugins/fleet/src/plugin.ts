@@ -38,6 +38,7 @@ import {
   fleetHosts,
   fleetHostConnect,
   fleetHostSet,
+  fleetHostTools,
   fleetWatch,
   type FleetExecInput,
   fleetReadHost,
@@ -78,6 +79,8 @@ import { HostAway } from './host-away.ts'
 import { hostConnect } from './host-connect.ts'
 import { HostHours } from './allowed-hours.ts'
 import { type HostRecord, HostRoster } from './host-roster.ts'
+import { HostToolChecks } from './host-tool-checks.ts'
+import { HostToolsRead } from './host-tools-read.ts'
 import { workerRunLeftovers } from './leftovers.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import { PlacementPlanner } from './planner.ts'
@@ -125,6 +128,8 @@ export interface FleetOptions {
   readonly secretLeaseCheckMs?: number | undefined
   /** How long a host may be away before the owner gets a notice (`fleet.awayNoticeMs`). Default five minutes; 0 sends none. */
   readonly awayNoticeMs?: number | undefined
+  /** How often each connected machine's tools are read again (`fleet.toolCheckMinutes`). Default six hours; 0 reads them only when somebody looks. */
+  readonly toolCheckMinutes?: number | undefined
   /** Run a `fleet.run` command in the workspace folder its worker keeps ready (`fleet.keepFolders`). Default true. */
   readonly keepFolders?: boolean | undefined
   /**
@@ -505,6 +510,30 @@ const fleetExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
+    operation: fleetHostTools.id,
+    cli: { path: ['fleet', 'tools'], positional: ['host'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'hosts',
+          lines: [
+            '{host}[[ ({name})]] · [[checked {checkedAt|ago}]]{checkedAt|missing:not checked yet}',
+            '[[  {waiting.sentence}]][[ {waiting.next}]][[ {waiting.command}]]',
+            {
+              each: 'tools',
+              lines: [
+                '  {tool|pad:10} {version|default:-|pad:12} {finding|map:ok=ok,not-needed=not installed (not needed),*=}{sentence}[[ {next}]][[ {command}]]',
+              ],
+            },
+          ],
+          empty: 'no hosts yet; `notre fleet enroll` prints the join command for another machine',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
     operation: fleetCandidates.id,
     cli: { path: ['fleet', 'candidates'], positional: [] },
     render: {
@@ -570,6 +599,7 @@ export const fleetOperations = [
   fleetHostSet,
   fleetHostConnect,
   fleetHostForget,
+  fleetHostTools,
   fleetCandidates,
   testsPlan,
   testsRun,
@@ -590,6 +620,7 @@ export const fleetOperationIds: ReadonlyArray<string> = [
   fleetHostSet,
   fleetHostConnect,
   fleetHostForget,
+  fleetHostTools,
   fleetCandidates,
   testsPlan,
   testsRun,
@@ -602,6 +633,9 @@ const pauseExpiryCheck = Duration.seconds(30)
 
 /** How often the roster is read for hosts that went away or came back, at most: a shorter notice delay looks as often as it is long. */
 const awayCheckMs = 30_000
+
+/** How often the clock looks for a machine whose tools are due: one that was busy is asked at the next look. */
+const toolCheckLookMs = 5 * 60_000
 
 /**
  * Remote work: workers dial out and enroll with a short-lived token, advertise capabilities, receive content-addressed
@@ -1231,6 +1265,37 @@ export const fleetPlugin = (options: FleetOptions) =>
         )
       }
 
+      const setupScope = yield* Effect.scope
+      const toolCheckMs = (options.toolCheckMinutes ?? 360) * 60_000
+      const toolChecks = yield* HostToolChecks.make({
+        file: options.stateDirectory === undefined ? undefined : platformPath.join(options.stateDirectory, 'fleet', 'host-tools.json'),
+        coordinator,
+        here: Option.match(machine, {
+          onNone: () => Effect.succeed({ busy: null, tools: [], steps: [] }),
+          onSome: host =>
+            Effect.flatMap(host.env, env => HostToolsRead.read({ host, places: HostToolsRead.places(env, 'own'), here: [] })).pipe(Effect.provide(services)),
+        }),
+        landingOn: Effect.map(landingLanes, lanes => new Set(lanes.map(lane => lane.lander))),
+      })
+      if (toolCheckMs > 0) {
+        const handle = yield* KernelHandle
+        yield* Effect.forkScoped(
+          Effect.flatMap(handle.ready, kernel =>
+            Effect.all(
+              [
+                Stream.fromPubSub(coordinator.events).pipe(
+                  Stream.filter(event => event._tag === 'WorkerJoined'),
+                  Stream.runForEach(event => toolChecks.joined(event.workerId)),
+                  Effect.raceFirst(handle.retired),
+                ),
+                toolChecks.pass(toolCheckMs).pipe(repeatWhileCurrent(handle, Math.min(toolCheckLookMs, toolCheckMs))),
+              ],
+              { concurrency: 'unbounded', discard: true },
+            ).pipe(Effect.provideService(Kernel, kernel)),
+          ),
+        )
+      }
+
       // A process placed on a worker (processes.start { placement }) and the tunnel a portal reaches its port through.
       const placedProcesses = yield* remoteProcesses(coordinator, {
         listWaitMs: options.processListWaitMs ?? 250,
@@ -1349,6 +1414,31 @@ export const fleetPlugin = (options: FleetOptions) =>
         }),
         contribute(fleetHostConnect).impl({ name: 'coordinator', strength: 'default', run: connect.run }),
         connect.guard,
+        contribute(fleetHostTools).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const known = yield* hostList
+              const hosts = input.host === undefined ? known : known.filter(host => host.id === input.host)
+              if (input.host !== undefined && hosts.length === 0)
+                return yield* new FleetFailure({
+                  message: `the fleet knows no host ${input.host}`,
+                  hint: '`notre fleet hosts` lists the hosts it knows, by id.',
+                })
+              if (input.check === 'now') yield* Effect.forEach(hosts, host => toolChecks.check(host.id, 'person'), { discard: true })
+              if (input.check === 'stale') {
+                const kernel = yield* Kernel
+                const stale = hosts.filter(host => toolChecks.isStale(host.id))
+                yield* Effect.forEach(stale, host => toolChecks.check(host.id, 'look'), { discard: true }).pipe(
+                  Effect.provideService(Kernel, kernel),
+                  Effect.forkIn(setupScope, { startImmediately: true }),
+                )
+              }
+
+              return { hosts: yield* toolChecks.report(hosts) }
+            }),
+        }),
         contribute(fleetHostForget).impl({
           name: 'coordinator',
           strength: 'default',
@@ -1385,6 +1475,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                 }
               const told = (yield* coordinator.hosts.list).some(record => record.id === host.id && record.away === 'told')
               yield* announced(coordinator.forget(host.id))
+              yield* toolChecks.forget(host.id)
               if (told) yield* HostAway.settle(host.id)
 
               return { host, forgotten: true, tokens, summary: `forgot ${what}` }

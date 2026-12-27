@@ -1,13 +1,16 @@
+import { Subscription } from '@effect/ui'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { Effect, Schema } from 'effect'
 import { HostHours } from '../src/allowed-hours.ts'
-import { FleetHost } from '../src/contracts.ts'
+import { FleetHost, HostToolsReport } from '../src/contracts.ts'
 import { type HostAbsence, hostAbsence, type RefusalCause } from '../src/host-absence.ts'
 import { FleetChipMessage, FleetChipNoDeps, RetryLater } from '../src/ui/fleet-chip.ts'
 import {
+  CheckTools,
   CopyCommand,
   Enroll,
   ForgetHost,
@@ -34,6 +37,9 @@ const Hosts = Schema.Struct({ hosts: Schema.Array(FleetHost) })
 const populated = scenes.scenes.find(scene => scene.id === 'fleet-hosts-populated')
 const answer = populated?.fixtures.find(fixture => fixture.operation === 'fleet.hosts')?.reply
 const roster = Schema.decodeUnknownSync(Hosts)(answer?.ok === true ? answer.output : null).hosts
+
+const toolsAnswer = populated?.fixtures.find(fixture => fixture.operation === 'fleet.hostTools')?.reply
+const reports = Schema.decodeUnknownSync(Schema.Struct({ hosts: Schema.Array(HostToolsReport) }))(toolsAnswer?.ok === true ? toolsAnswer.output : null).hosts
 
 const host = (id: string) => Locator.attr('data-fleet-host', id)
 const inHost = (id: string, locator: Locator.Locator) => Locator.inside(host(id), locator)
@@ -705,6 +711,117 @@ describe('fleet: the Fleet panel', () => {
         .toBeAbsent()
         .click(Locator.text('Done'))
         .resolve(Tick, HostsMessage.Ticked({ now: at + 1_000 }))
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('says in short words on its closed row that tools need attention, and lists each once with its next step behind its line', () =>
+    Effect.gen(function* () {
+      const [tower] = reports
+      if (tower === undefined) return assert.fail('the scene has no tools')
+      // The page fetches the card's code while the pointer rests; a scene rests by message.
+      yield* hoverIntent.loadPreviewCard
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      const inTower = (locator: Locator.Locator) => inHost('linux-tower', locator)
+      const tool = (name: string) => inTower(Locator.attr('data-fleet-tool', name))
+      const line = (name: string) => Locator.inside(tool(name), Locator.attr('aria-expanded'))
+      const step = (name: string) => Locator.inside(tool(name), Locator.attr('data-fleet-tool-step', name))
+      const card = (name: string) => Locator.attr('data-fleet-tool-card', name)
+      const age = inTower(Locator.attr('data-fleet-tools-age'))
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at, tools: reports }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .expect(inTower(Locator.attr('data-fleet-tool-line')))
+        .toHaveText('2 tools need attention')
+        .expect(inHost('mac-mini', Locator.attr('data-fleet-tool-line')))
+        .toHaveText('Its disk is nearly full')
+        .expect(inHost('family-mac', Locator.attr('data-fleet-tool-line')))
+        .toBeAbsent()
+        .click(toggle('linux-tower'))
+        .resolve(CheckTools, HostsMessage.ToolsSeen({ reports: [tower], asked: null, now: at }))
+        // Its row says what it works on, so the opened part says only what the row leaves out.
+        .expect(inTower(Locator.attr('data-fleet-fact', 'Working on')))
+        .toBeAbsent()
+        .expect(inTower(Locator.attr('data-fleet-fact', 'Machine')))
+        .toHaveText(/cpus/)
+        .expect(age)
+        .toHaveText('Checked 25m ago')
+        .expect(inTower(Locator.attr('data-fleet-tools-waiting', 'fleet-work')))
+        .toHaveText(/It is running fleet work\./)
+        .expect(line('git'))
+        .toHaveText('git2.43.0needs 2.45.0')
+        .expect(line('jj'))
+        .toHaveText('jj0.47.1this machine has 0.48.0')
+        .expect(tool('bun'))
+        .toBeAbsent()
+        .expect(inTower(Locator.attr('data-fleet-tools-fine')))
+        .toHaveText('7 more are fine')
+        .click(inTower(Locator.attr('data-fleet-tools-fine')))
+        .expect(tool('bun'))
+        .toHaveText('bunNot installednot needed')
+        .expect(tool('node'))
+        .toHaveText('node24.22.3works from 24.22.3')
+        // A finger never opens the card; a pointer that rests does, and a press unfolds the step in its place.
+        .fire(line('jj'), 'mouseenter')
+      s.subscription(Subscription.keyOf('hover-capable'), HostsMessage.HoverCapable({ yes: true }))
+      s.fire(line('jj'), 'mouseenter')
+      s.subscription(Subscription.keyOf('fleet-tool-rest', 'jj'), HostsMessage.ToolRested({ tool: 'jj' }))
+      s.expect(card('jj'))
+        .toHaveText(/^Work that uses jj is not sent there\.Upgrade jj to 0\.48\.0 on that machine/)
+        .click(line('jj'))
+        .expect(card('jj'))
+        .toBeAbsent()
+        .expect(step('jj'))
+        .toExist()
+        .click(line('git'))
+        .expect(step('jj'))
+        .toBeAbsent()
+        .click(Locator.inside(step('git'), Locator.attr('data-fleet-tool-copy')))
+        .resolve(CopyCommand, HostsMessage.Copied({ copied: true, host: 'linux-tower git' }))
+        .expect(Locator.inside(step('git'), Locator.attr('data-fleet-tool-copy')))
+        .toHaveAttribute('aria-label', 'Copied')
+        .click(inTower(Locator.attr('data-fleet-tools-check')))
+        .expect(age)
+        .toHaveText('Checked 25m ago · checking now…')
+        .resolve(CheckTools, HostsMessage.ToolsSeen({ reports: [{ ...tower, checkedAt: at, waiting: null }], asked: 'linux-tower', now: at }))
+        .expect(age)
+        .toHaveText('Checked just now')
+        // An absent machine keeps its place in the list, says why nothing is known, and offers no check nobody would answer.
+        .click(toggle('family-mac'))
+        .expect(inHost('family-mac', Locator.attr('data-fleet-tools-waiting', 'offline')))
+        .toHaveCount(1)
+        .expect(inHost('family-mac', Locator.attr('data-fleet-tools-check')))
+        .toBeAbsent()
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('never counts a tool that was not read among the fine ones', () =>
+    Effect.gen(function* () {
+      const [tower] = reports
+      if (tower === undefined) return assert.fail('the scene has no tools')
+      const notRead = tower.tools.map(tool => ({
+        ...tool,
+        ...(tool.tool === 'perl' ? { finding: 'unknown' as const, sentence: 'perl was not read.' } : { finding: 'ok' as const }),
+        severity: 'none' as const,
+        next: null,
+        command: null,
+      }))
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      const seen = [{ ...tower, tools: notRead }]
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at, tools: seen }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .expect(inHost('linux-tower', Locator.attr('data-fleet-tool-line')))
+        .toBeAbsent()
+        .click(toggle('linux-tower'))
+        .resolve(CheckTools, HostsMessage.ToolsSeen({ reports: seen, asked: null, now: at }))
+        .expect(inHost('linux-tower', Locator.attr('data-fleet-tools-fine')))
+        .toHaveText('8 more are fine')
+        .expect(inHost('linux-tower', Locator.attr('data-fleet-tool', 'perl')))
+        .toHaveText('perlUnknown')
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
         .expectNone()
     }),

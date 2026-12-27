@@ -272,6 +272,58 @@
           "test": "the address a machine is paired at is the same after a restart"
         }
       ]
+    },
+    {
+      "id": "host-tools",
+      "title": "See which tools a machine lacks or has too old, and the next step for each",
+      "summary": "Each machine is asked which git, jj, Node, pnpm, flock, perl, Chromium and bun it has and how much disk is free: when it joins, when its row is opened and every few hours. Its row on the Fleet page says how many tools need attention; opened, it lists those first, one line each with the version and what it needs, and the fine ones behind one line. A line's one next step opens beside it under the pointer, or under it when pressed. A jj that differs from this machine's is its own finding. A machine that runs a landing or tests is not asked, the last answer stays with its age, and what was not read is unknown, never missing. Nothing is installed from here.",
+      "surfaces": ["web"],
+      "operations": ["fleet.hostTools"],
+      "evidence": {
+        "web": {
+          "scenes": ["fleet-hosts-populated", "fleet-hosts-phone"],
+          "screenshots": [
+            "plugins/fleet/artifacts/fleet-desktop-05-tools.webp",
+            "plugins/fleet/artifacts/fleet-phone-05-tools.webp",
+            "plugins/fleet/artifacts/fleet-desktop-06-tool-step.webp",
+            "plugins/fleet/artifacts/fleet-phone-06-tool-step.webp",
+            "plugins/fleet/artifacts/fleet-desktop-07-tools-fine.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-tools.test.ts",
+          "test": "jj above its floor but older than here is its own finding, and stops work"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-tools.test.ts",
+          "test": "every problem names a next step"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-tool-checks.test.ts",
+          "test": "are not asked for while a landing, a test run or fleet work uses it, and the last known answer stays"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-tool-checks.test.ts",
+          "test": "reads a machine that joins on its own, answers a person’s check, and forgets it with the host"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "says in short words on its closed row that tools need attention, and lists each once with its next step behind its line"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/fleet/artifacts/fleet-desktop-05-tools.webp",
+          "phone": "plugins/fleet/artifacts/fleet-phone-05-tools.webp"
+        }
+      ]
     }
   ]
 }

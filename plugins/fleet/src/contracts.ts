@@ -323,11 +323,31 @@ export const fleetWatch = defineOperation({
   output: Schema.Struct({ hosts: Schema.Array(WatchedHost) }),
 })
 
-/** What a `ReadHost` asks a worker for: the machine's readings, the light one that lists no process, or its processes cut the way `host.processes` cuts them. */
+/** One tool as a machine answered: `unreadable` is there but printed no version, or could not be asked, which is never reported as missing. */
+export const ToolReading = Schema.Struct({
+  tool: Schema.String,
+  state: Schema.Literals(['installed', 'missing', 'unreadable']),
+  /** What it printed; null when it is missing, unreadable, or a tool whose version nothing compares. */
+  version: Schema.NullOr(Schema.String),
+})
+export type ToolReading = typeof ToolReading.Type
+
+/** What a machine says about its tools: `busy` when a test run or a landing gate has it, and then nothing was started there. */
+const HostToolsAnswer = Schema.Struct({
+  busy: Schema.NullOr(Schema.Literals(['tests', 'landing'])),
+  tools: Schema.Array(ToolReading),
+  /** The command that machine's own package manager would raise a tool with, for each tool that needs one and has one. */
+  steps: Schema.Array(Schema.Struct({ tool: Schema.String, command: Schema.String })),
+})
+export type HostToolsAnswer = typeof HostToolsAnswer.Type
+
+/** What a `ReadHost` asks a worker for: the machine's readings, the light one that lists no process, its processes cut the way `host.processes` cuts them, or its tools. */
 export const HostAsk = Schema.Union([
   Schema.TaggedStruct('Metrics', {}),
   Schema.TaggedStruct('Status', {}),
   Schema.TaggedStruct('Processes', { input: Schema.Struct(Struct.pick(HostProcessesInput.fields, ['scope', 'sort', 'query', 'limit'])) }),
+  /** `here` is what the asking machine has, so a step raises a tool to at least that. */
+  Schema.TaggedStruct('Tools', { here: Schema.Array(Schema.Struct({ tool: Schema.String, version: Schema.String })) }),
 ])
 export type HostAsk = typeof HostAsk.Type
 
@@ -335,6 +355,7 @@ export const HostAnswer = Schema.Union([
   Schema.TaggedStruct('Metrics', { metrics: HostMetrics }),
   Schema.TaggedStruct('Status', { status: HostStatusReading }),
   Schema.TaggedStruct('Processes', { processes: HostProcesses }),
+  Schema.TaggedStruct('Tools', HostToolsAnswer.fields),
 ])
 export type HostAnswer = typeof HostAnswer.Type
 
@@ -342,9 +363,74 @@ export const fleetReadHost = defineOperation({
   id: 'fleet.readHost',
   kind: 'query',
   description:
-    'Internal seam: one connected worker read for the Host and Fleet panels, as its own host monitor samples it (the machine, its light status reading, or its processes cut like host.processes). Takes no slot. Read-only.',
+    'Internal seam: one connected worker read for the Host and Fleet panels, as its own host monitor samples it (the machine, its light status reading, its processes cut like host.processes, or its tools). Takes no slot. Read-only.',
   input: Schema.Struct({ worker: Schema.String, ask: HostAsk }),
   output: HostAnswer,
+  error: FleetFailure,
+})
+
+/** One tool of a fleet machine, judged against the oldest release that works and against this machine's own. */
+export const HostTool = Schema.Struct({
+  tool: Schema.String,
+  /**
+   * `not-needed` is absent and optional; `older-than-here` works by itself but is behind this machine; `newer-than-here`
+   * is said only of a tool that must be the same on both; `low` is too little free disk; `unknown` was not readable.
+   */
+  finding: Schema.Literals(['ok', 'missing', 'not-needed', 'below-minimum', 'older-than-here', 'newer-than-here', 'low', 'unknown']),
+  /** Whether the finding keeps work from running there, is only worth knowing, or neither. */
+  severity: Schema.Literals(['none', 'warning', 'blocking']),
+  version: Schema.NullOr(Schema.String),
+  /** The oldest that works; null when any release does. */
+  minimum: Schema.NullOr(Schema.String),
+  /** What this machine has; null when it could not be read or is not compared. */
+  here: Schema.NullOr(Schema.String),
+  required: Schema.Boolean,
+  /** What it is needed for. */
+  why: Schema.String,
+  /** What is wrong, in one sentence; empty when nothing is. */
+  sentence: Schema.String,
+  /** The one next step for a problem, naming the machine it is done on; null without one. */
+  next: Schema.NullOr(Schema.String),
+  /** The command of that step, when it has one. NOTREcode never runs it. */
+  command: Schema.NullOr(Schema.String),
+})
+export type HostTool = typeof HostTool.Type
+
+/** Why a machine's tools were not read when they were due, with what helps when something does. */
+const HostToolsWaiting = Schema.Struct({
+  cause: Schema.Literals(['offline', 'tests', 'landing', 'fleet-work', 'hours', 'paused', 'outdated', 'failed']),
+  sentence: Schema.String,
+  next: Schema.NullOr(Schema.String),
+  command: Schema.NullOr(Schema.String),
+})
+export type HostToolsWaiting = typeof HostToolsWaiting.Type
+
+export const HostToolsReport = Schema.Struct({
+  host: Schema.String,
+  name: Schema.String,
+  /** When these tools were read; null when they never were, and then `tools` is empty. */
+  checkedAt: Schema.NullOr(Schema.Number),
+  /** A check of it runs now. */
+  checking: Schema.Boolean,
+  waiting: Schema.NullOr(HostToolsWaiting),
+  tools: Schema.Array(HostTool),
+})
+export type HostToolsReport = typeof HostToolsReport.Type
+
+export const fleetHostTools = defineOperation({
+  id: 'fleet.hostTools',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "The tools each fleet machine needs to run work sent from here (node, pnpm, git, jj, flock, perl, the browser the browser tests use, free disk; bun when a test asks for it): installed or not, the version, the oldest that works, whether it is older than this machine's, and one next step per problem. Answers the last known reading with its age; `check` reads again. A machine is never asked while a landing or a test run uses it. Installs and upgrades nothing. Reads only.",
+  input: Schema.Struct({
+    host: Schema.optionalKey(Schema.String).annotate({ description: 'One machine by its id, as fleet.hosts lists it; every machine when absent.' }),
+    check: Schema.optionalKey(Schema.Literals(['stale', 'now'])).annotate({
+      description:
+        '`now` reads the tools again and waits for the answer; `stale` answers at once and starts a reading when the last one is over ten minutes old. Absent answers what is known.',
+    }),
+  }),
+  output: Schema.Struct({ hosts: Schema.Array(HostToolsReport) }),
   error: FleetFailure,
 })
 
@@ -740,6 +826,7 @@ export const operations = [
   fleetHostSet,
   fleetHostConnect,
   fleetHostForget,
+  fleetHostTools,
   fleetCandidates,
   testsPlan,
   testsRun,

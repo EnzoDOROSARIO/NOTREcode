@@ -46,6 +46,8 @@ export const WorkerCapabilities = Schema.Struct({
    * asked for the full reading instead: it could not decode the ask and would close its session.
    */
   readsStatus: Schema.optionalKey(Schema.Boolean),
+  /** This worker also answers `ReadHost` with its tools and their versions (`Tools`). One without it is never sent that ask. */
+  readsTools: Schema.optionalKey(Schema.Boolean),
   /**
    * This worker runs long-lived processes under its own supervisor (`ProcessCall`), so `processes.start { placement }`
    * may pick it. Absent on a worker from before remote processes, which is never sent the frame.

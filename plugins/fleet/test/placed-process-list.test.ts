@@ -186,6 +186,21 @@ describe('processes.list over the fleet', () => {
     ),
   )
 
+  it.live('a machine asked for its processes is not busy, so a list never fills a one-slot worker', () =>
+    live(
+      Effect.gen(function* () {
+        const { coordinator, list } = yield* setup
+        const box = yield* joinWorker(coordinator, 'box', [record('web', 'a')])
+        box.state.held = true
+        const listing = yield* Effect.forkScoped(list())
+        yield* box.asked
+        assert.strictEqual(coordinator.outstanding('box'), 0)
+        yield* box.release
+        assert.deepStrictEqual(yield* Fiber.join(listing), ['web running'])
+      }),
+    ),
+  )
+
   it.live('a forgotten machine takes its processes off the list', () =>
     live(
       Effect.gen(function* () {

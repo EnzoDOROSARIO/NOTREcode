@@ -8,6 +8,7 @@ import { Effect, FileSystem, Layer, Option, Path, Schedule } from 'effect'
 import { Digest } from 'effect/crypto'
 import type { CostModel, TestFile } from '../src/contracts.ts'
 import type { HostReading } from '../src/host-reading.ts'
+import type { HostToolPlaces } from '../src/host-tools-read.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
 import { spawnWorkerProcess } from './worker-process.ts'
@@ -117,6 +118,10 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   readonly blobBatchBytes?: number | undefined
   /** How long a host may be away before the notice; the plugin's five minutes when unset. */
   readonly awayNoticeMs?: number | undefined
+  /** How often the tools are read on their own. Default 0: a test that is not about them starts no `--version`. */
+  readonly toolCheckMinutes?: number | undefined
+  /** Where each in-process worker looks its tools up. */
+  readonly toolPlaces?: HostToolPlaces | undefined
 }) {
   const coordinator = yield* makeTestCoordinator({
     leaseTtlMs: input.leaseTtlMs ?? 10_000,
@@ -129,7 +134,7 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   const setupServices = yield* Layer.build(Layer.merge(Workspace.layer(workspaceRoot), ShellJobs.layer))
   const kernel = yield* makeKernel([
     toolsCorePlugin(),
-    fleetPlugin({ coordinator, costModel: input.costModel, awayNoticeMs: input.awayNoticeMs }),
+    fleetPlugin({ coordinator, costModel: input.costModel, awayNoticeMs: input.awayNoticeMs, toolCheckMinutes: input.toolCheckMinutes ?? 0 }),
     ...(input.plugins ?? []),
   ]).pipe(Effect.provide(setupServices))
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
@@ -148,7 +153,13 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
     workerId =>
       Effect.forkScoped(
         Effect.scoped(
-          runWorker({ ...join(workerId), slots: input.slots ?? 1, keepRunDirectories: input.keepRunDirectories ?? false, probe: input.probe ?? freeDisk(64) }),
+          runWorker({
+            ...join(workerId),
+            slots: input.slots ?? 1,
+            keepRunDirectories: input.keepRunDirectories ?? false,
+            probe: input.probe ?? freeDisk(64),
+            toolPlaces: input.toolPlaces,
+          }),
         ),
       ),
     { discard: true },

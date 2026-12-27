@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { hostStatus } from '@notrecode/host-monitor/contracts'
@@ -7,11 +7,25 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { copyText } from '@notrecode/web-plugin/clipboard'
+import { phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { hoverCard } from '@notrecode/web-plugin/hover-card'
+import { HoverIntent, hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { Clock, Duration, Effect, Option, Record, Schema, Stream } from 'effect'
-import { FleetHost, fleetCandidates, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet } from '../contracts.ts'
+import { Clock, Duration, Effect, Option, Queue, Record, Schema, Stream } from 'effect'
+import {
+  FleetHost,
+  fleetCandidates,
+  fleetEnroll,
+  fleetHostForget,
+  fleetHosts,
+  fleetHostSet,
+  fleetHostTools,
+  type HostTool,
+  HostToolsReport,
+} from '../contracts.ts'
 import { HostHours } from '../allowed-hours.ts'
 import type { HostAbsence } from '../host-absence.ts'
 import { SshUses } from '../ssh-use.ts'
@@ -23,7 +37,9 @@ import { SshUses } from '../ssh-use.ts'
  * for a while or until resumed, a note, Tailscale's rename and Forget (previewed first, golden rule 17). "Add a machine"
  * issues an enrollment token and shows the one command to run on the other machine, counting down to the lifetime the
  * coordinator enforces and replaced once it runs out, as GitHub's device-code page never leaves an expired code on
- * screen. Every control is a fleet.hostSet, fleet.hostForget or fleet.enroll call, so the CLI and agents do the same.
+ * screen. An opened row also lists the tools that machine needs, one line each as GitHub lists a
+ * commit's checks: what needs a person first, with its version and what it lacks, and the fine ones behind one line. A
+ * line's next step opens beside it under a resting pointer (Linear's hover card) and under it when pressed. Every control is a fleet.hostSet, fleet.hostForget, fleet.hostTools or fleet.enroll call, so the CLI and agents do the same.
  */
 
 const pollMillis = 5_000
@@ -95,17 +111,41 @@ const HostsModel = Schema.Struct({
   readings: Schema.Record(Schema.String, KeptReading),
   /** The coordinator's machine, which runs no fleet work but carries the server: null until read or when nothing reads it. */
   local: Schema.NullOr(HostReading),
+  /** Each host's tools as last read, by host id. */
+  tools: Schema.Record(Schema.String, HostToolsReport),
+  /** The host whose Check again waits for its answer. */
+  toolsAsked: Schema.NullOr(Schema.String),
+  /** The tool of the open host whose next step is unfolded under its line. */
+  toolOpen: Schema.NullOr(Schema.String),
+  /** The open host's fine tools are listed too. */
+  fineOpen: Schema.Boolean,
+  /** The tool line the pointer rests on; only a pointer that hovers opens its card. */
+  hover: HoverIntent,
+  canHover: Schema.Boolean,
 })
 type HostsModel = typeof HostsModel.Type
 
 export const HostsMessage = UiSchema.TaggedEnum({
-  Seen: { hosts: Schema.Array(FleetHost), now: Schema.Number },
+  /** `tools` is absent when only that read failed: the last known ones stay. */
+  Seen: { hosts: Schema.Array(FleetHost), now: Schema.Number, tools: Schema.optionalKey(Schema.Array(HostToolsReport)) },
   Titled: { titles: Schema.Record(Schema.String, Schema.String) },
   Read: { readings: Schema.Record(Schema.String, HostReading), missed: Schema.Array(Schema.String), at: Schema.Number, local: Schema.NullOr(HostReading) },
   Failed: { message: Schema.String },
   /** Retry, after a first read that failed. */
   Retried: {},
   Toggled: { host: Schema.String },
+  ToolsAsked: { host: Schema.String },
+  /** `asked` is the host whose Check again this answers, null for the look an opened row takes. */
+  ToolsSeen: { reports: Schema.Array(HostToolsReport), asked: Schema.NullOr(Schema.String), now: Schema.Number },
+  ToolsFailed: { message: Schema.String },
+  ToolCopyAsked: { host: Schema.String, tool: Schema.String },
+  ToolToggled: { tool: Schema.String },
+  FineToggled: {},
+  HoverCapable: { yes: Schema.Boolean },
+  ToolPointed: { tool: Schema.String },
+  ToolRested: { tool: Schema.String },
+  ToolLeft: { tool: Schema.String, at: LeftAt },
+  ToolCardClosed: {},
   Drafted: { text: Schema.String },
   NameDrafted: { text: Schema.String },
   NameSaved: { host: Schema.String },
@@ -153,9 +193,33 @@ export class LoadHosts extends Command.Service<LoadHosts>()('fleet-hosts/Load', 
 
       return ({ delayMillis }) =>
         Effect.sleep(Duration.millis(delayMillis)).pipe(
-          Effect.andThen(client.invoke(fleetHosts, {})),
-          Effect.flatMap(output => Effect.map(Clock.currentTimeMillis, now => HostsMessage.Seen({ hosts: output.hosts, now }))),
+          Effect.andThen(Effect.all([client.invoke(fleetHosts, {}), Effect.option(client.invoke(fleetHostTools, {}))], { concurrency: 2 })),
+          Effect.flatMap(([output, tools]) =>
+            Effect.map(Clock.currentTimeMillis, now =>
+              HostsMessage.Seen({ hosts: output.hosts, now, ...(Option.isSome(tools) ? { tools: tools.value.hosts } : {}) }),
+            ),
+          ),
           Effect.catch(error => Effect.succeed(failed(error))),
+        )
+    }),
+  )
+}
+
+/** `fleet.hostTools` for one host: `stale` when its row opens, `now` for Check again. */
+export class CheckTools extends Command.Service<CheckTools>()('fleet-hosts/CheckTools', {
+  args: { host: Schema.String, check: Schema.Literals(['stale', 'now']) },
+  success: HostsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ host, check }) =>
+        client.invoke(fleetHostTools, { host, check }).pipe(
+          Effect.flatMap(output =>
+            Effect.map(Clock.currentTimeMillis, now => HostsMessage.ToolsSeen({ reports: output.hosts, asked: check === 'now' ? host : null, now })),
+          ),
+          Effect.catch(error => Effect.succeed(HostsMessage.ToolsFailed({ message: describeError(error) }))),
         )
     }),
   )
@@ -430,6 +494,53 @@ interface HostDetail {
   readonly text: string
 }
 
+const toolsByHost = (reports: ReadonlyArray<HostToolsReport>) => Object.fromEntries(reports.map(report => [report.host, report]))
+/** `copiedHost` for a tool's command: one check mark per command, not per machine. */
+const toolCopyKey = (command: { readonly host: string; readonly tool: string }) => `${command.host} ${command.tool}`
+
+const severityOrder = { blocking: 0, warning: 1, none: 2 }
+/** The tools a person should act on, the ones that stop work first. */
+const problemsOf = (report: HostToolsReport | undefined): ReadonlyArray<HostTool> =>
+  (report?.tools ?? []).filter(tool => tool.severity !== 'none').sort((left, right) => severityOrder[left.severity] - severityOrder[right.severity])
+
+/** The tools a line folds away: working ones, and optional ones nobody installed. What was not read is not among them. */
+const isFine = (tool: HostTool) => tool.finding === 'ok' || tool.finding === 'not-needed'
+const isDisk = (tool: HostTool) => tool.tool === 'free disk'
+const toolName = (tool: HostTool) => (isDisk(tool) ? 'Disk' : tool.tool)
+const versionOf = (tool: HostTool) => {
+  if (tool.version !== null) return isDisk(tool) ? `${tool.version} free` : tool.version
+  if (tool.finding === 'missing' || tool.finding === 'not-needed') return 'Not installed'
+  return tool.finding === 'unknown' ? 'Unknown' : 'Installed'
+}
+
+/** The end of a tool's line: what it needs, or for a fine one the oldest that works. */
+const needOf = (tool: HostTool) => {
+  if (tool.finding === 'not-needed') return 'not needed'
+  if (tool.finding === 'older-than-here' || tool.finding === 'newer-than-here') return `this machine has ${tool.here}`
+  if (tool.finding === 'unknown') return tool.version === null ? '' : 'not compared'
+  if (tool.finding === 'ok') return tool.minimum === null ? '' : `works from ${tool.minimum}`
+  return tool.minimum === null ? 'needed' : `needs ${tool.minimum}`
+}
+
+/** What a closed row says: the count, or the one tool in short words. */
+const attentionOf = (problems: ReadonlyArray<HostTool>) => {
+  const [only, ...more] = problems
+  if (only === undefined) return null
+  if (more.length > 0) return `${problems.length} tools need attention`
+  if (only.finding === 'low') return 'Its disk is nearly full'
+  if (only.finding === 'missing') return `${only.tool} is not installed`
+  if (only.finding === 'below-minimum') return `${only.tool} is too old`
+  return `${only.tool} is ${only.finding === 'newer-than-here' ? 'newer' : 'older'} than this machine’s`
+}
+
+/** What a problem stops, where the line does not say it. */
+const effectOf = (tool: HostTool) => {
+  if (tool.finding === 'low') return 'No test run or landing starts there.'
+  // Only a tool that must be the same on both blocks for being older or newer.
+  const differs = tool.finding === 'older-than-here' || tool.finding === 'newer-than-here'
+  return differs && tool.severity === 'blocking' ? `Work that uses ${tool.tool} is not sent there.` : ''
+}
+
 /** What matters most about the host now. The opened row says the rest. */
 const detailOf = (host: FleetHost, titles: HostsModel['titles'], now: number): HostDetail => {
   if (host.threads.length > 0) return { mark: 'data-fleet-threads', text: `Working on ${workOf(host, titles)}` }
@@ -556,7 +667,8 @@ const styles = {
     padding: 3,
     color: 'fg',
     fontFamily: 'sans',
-    phone: { padding: 1.5 },
+    // The end of the scroll stays clear of the phone's round New button.
+    phone: { padding: 1.5, $raw: { paddingBottom: '88px' } },
   }),
   header: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }),
   titleRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
@@ -659,14 +771,9 @@ const styles = {
   name: css.class({ minWidth: 0, fontWeight: 'semibold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
   chevron: css.class(glyph, { flexShrink: 0, color: 'fg-muted', maskImage: chevronIcon }),
   chevronOpen: css.class({ transform: 'rotate(90deg)' }),
-  // Two lines before it is cut: the column is narrow on a wide pane, where the meters take the room.
-  detail: css.class({
-    color: 'fg-muted',
-    fontSize: 'base',
-    overflow: 'hidden',
-    overflowWrap: 'anywhere',
-    $raw: { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '2' },
-  }),
+  detail: css.class({ color: 'fg-muted', fontSize: 'base', overflowWrap: 'anywhere' }),
+  // A closed row stops at two lines: the column is narrow on a wide pane, where the meters take the room.
+  detailCut: css.class({ overflow: 'hidden', $raw: { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '2' } }),
   // The status in words over when it was last seen, in the same place on every row: Tailscale's Machines list.
   state: css.class({
     display: 'flex',
@@ -785,6 +892,64 @@ const styles = {
     fontSize: 'sm',
     phone: { height: '44px', fontSize: 'field' },
   }),
+  // The label's column, then one value column for the whole section; a phone gives the list the full width.
+  tools: css.class({
+    display: 'grid',
+    gridTemplateColumns: '72px minmax(0, 1fr)',
+    columnGap: 1,
+    minWidth: 0,
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)' },
+  }),
+  toolsLabel: css.class({ alignSelf: 'start', $raw: { lineHeight: '32px' } }),
+  // Narrow enough that the hover card fits beside the list at 1280 px instead of over the labels.
+  toolsValue: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, maxWidth: '25rem', phone: { maxWidth: 'none' } }),
+  toolsHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, minHeight: '32px' }),
+  attention: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, color: 'fg-muted', fontSize: 'base' }),
+  toolWarning: css.class({ flexShrink: 0, color: 'warning-ink', $raw: { width: '14px', height: '14px' } }),
+  toolList: css.class({ margin: 0, padding: 0, listStyle: 'none', minWidth: 0 }),
+  toolItem: css.class({ minWidth: 0, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
+  // One line on a wide pane; on a phone the name and version over what it needs.
+  toolLine: css.class({
+    display: 'grid',
+    gridTemplateColumns: '14px 5rem minmax(0, 1fr) auto 14px',
+    gridTemplateAreas: '"mark name version need fold"',
+    alignItems: 'center',
+    columnGap: 1,
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: '32px',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    fontFamily: 'sans',
+    fontSize: 'base',
+    lineHeight: 'snug',
+    textAlign: 'left',
+    fontVariantNumeric: 'tabular-nums',
+    '&:is(button)': { cursor: 'pointer' },
+    hoverable: { '&:is(button):hover': { backgroundColor: 'bg-hover' } },
+    phone: {
+      gridTemplateColumns: '14px 5rem minmax(0, 1fr) 14px',
+      gridTemplateAreas: '"mark name version fold" ". need need fold"',
+      minHeight: '44px',
+      paddingBlock: 0.5,
+    },
+    paneNarrow: { gridTemplateColumns: '14px 5rem minmax(0, 1fr) 14px', gridTemplateAreas: '"mark name version fold" ". need need fold"', paddingBlock: 0.5 },
+  }),
+  toolMark: css.class({ gridArea: 'mark' }),
+  toolName: css.class({ gridArea: 'name', fontWeight: 'medium' }),
+  toolVersion: css.class({ gridArea: 'version', minWidth: 0, overflowWrap: 'anywhere' }),
+  toolNeed: css.class({ gridArea: 'need', color: 'fg-muted' }),
+  toolFold: css.class({ gridArea: 'fold' }),
+  toolMuted: css.class({ color: 'fg-muted' }),
+  fineLine: css.class({ display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) 14px', gridTemplateAreas: '"mark name fold"' }),
+  // Every column between the mark and the chevron, however many the width gives.
+  fineWords: css.class({ $raw: { gridColumn: '2 / -2', gridRow: '1 / -1' } }),
+  // The step under a pressed line starts where the tool's name does.
+  toolStep: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, fontSize: 'base', color: 'fg-muted' }),
+  toolStepUnder: css.class({ paddingBottom: 1, $raw: { paddingLeft: '22px' } }),
   forget: css.class({
     display: 'flex',
     flexWrap: 'wrap',
@@ -834,6 +999,9 @@ const styles = {
     whiteSpace: 'pre-wrap',
     wordBreak: 'break-all',
     userSelect: 'all',
+    // One line is as tall as the 44 px copy button beside it.
+    phone: { paddingBlock: 1.5 },
+    touch: { paddingBlock: 1.5 },
   }),
   copy: css.class({
     position: 'absolute',
@@ -851,8 +1019,8 @@ const styles = {
     color: 'fg-muted',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    phone: { width: '44px', height: '44px' },
-    touch: { width: '44px', height: '44px' },
+    phone: { top: 0, right: 0, width: '44px', height: '44px' },
+    touch: { top: 0, right: 0, width: '44px', height: '44px' },
   }),
   copyGlyph: css.class(glyph, { maskImage: copyIcon }),
   checkGlyph: css.class(glyph, { maskImage: checkIcon }),
@@ -923,6 +1091,12 @@ const started: HostsModel = {
   renewing: false,
   readings: {},
   local: null,
+  tools: {},
+  toolsAsked: null,
+  toolOpen: null,
+  fineOpen: false,
+  hover: hoverIntent.idle,
+  canHover: false,
 }
 
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -934,6 +1108,25 @@ const hoursDraftOf = (host: FleetHost | undefined) => {
 
 const setHost = (input: HostSetInput) => SetHost.make({ input })
 
+/** Whether the pointer can rest on something: a finger's press must not leave a hover card open. */
+const hoverCapable = Stream.callback<typeof HostsMessage.Type>(queue =>
+  Effect.gen(function* () {
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const media = globalThis.matchMedia?.('(hover: hover) and (pointer: fine)')
+        if (media === undefined) return () => {}
+        const emit = () => Queue.offerUnsafe(queue, HostsMessage.HoverCapable({ yes: media.matches }))
+        emit()
+        media.addEventListener('change', emit)
+        return () => media.removeEventListener('change', emit)
+      }),
+      unsubscribe => Effect.sync(unsubscribe),
+    )
+
+    return yield* Effect.never
+  }),
+)
+
 const HostsPanelDef = Html.component({ name: 'FleetHostsPanel', model: HostsModel, message: HostsMessage, events: IslandEvents })
 
 export const HostsPanelNoDeps = HostsPanelDef.make({
@@ -943,7 +1136,13 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       const ids = [...new Set(seen.hosts.flatMap(host => host.threads))].filter(id => !(id in $.model.titles))
       // An empty fleet offers the machines that could join right away, not only behind Add a machine.
       const ask = seen.hosts.length === 0 && !$.model.candidatesAsked
-      const read = $.evolve({ hosts: seen.hosts, now: seen.now, error: null, candidatesAsked: $.model.candidatesAsked || ask })
+      const read = $.evolve({
+        tools: tools => (seen.tools === undefined ? tools : toolsByHost(seen.tools)),
+        hosts: seen.hosts,
+        now: seen.now,
+        error: null,
+        candidatesAsked: $.model.candidatesAsked || ask,
+      })
       const workers = seen.hosts.filter(host => host.connected).map(host => host.id)
       const polling = read.run(LoadHosts.make({ delayMillis: pollMillis }))
       const polled = seen.hosts.length === 0 ? polling : polling.run(LoadReadings.make({ workers }))
@@ -968,14 +1167,40 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     Retried: $ => $.evolve({ error: null }).run(LoadHosts.make({ delayMillis: 0 })),
     Toggled: ($, toggled) => {
       const host = $.model.hosts?.find(candidate => candidate.id === toggled.host)
-      return $.evolve({
+      const next = $.evolve({
         open: $.model.open === toggled.host ? null : toggled.host,
         draft: host?.note ?? '',
         nameDraft: host?.name ?? '',
         hoursDraft: () => hoursDraftOf(host),
         forget: null,
+        toolOpen: null,
+        fineOpen: false,
+        hover: hoverIntent.closed(),
       })
+      // A server that says nothing about tools is not asked again; a machine that is away has nobody to answer.
+      const looks = $.model.open !== toggled.host && host?.connected === true && toggled.host in $.model.tools
+      return looks ? next.run(CheckTools.make({ host: toggled.host, check: 'stale' })) : next
     },
+    ToolsAsked: ($, asked) => $.evolve({ toolsAsked: asked.host }).run(CheckTools.make({ host: asked.host, check: 'now' })),
+    ToolsSeen: ($, seen) =>
+      $.evolve({
+        tools: tools => ({ ...tools, ...toolsByHost(seen.reports) }),
+        toolsAsked: asked => (asked === seen.asked ? null : asked),
+        now: seen.now,
+      }),
+    ToolsFailed: ($, failure) => $.evolve({ toolsAsked: null, error: failure.message }),
+    ToolCopyAsked: ($, asked) => {
+      const command = $.model.tools[asked.host]?.tools.find(tool => tool.tool === asked.tool)?.command
+      return command === undefined || command === null ? $ : $.run(CopyCommand.make({ text: command, host: toolCopyKey(asked) }))
+    },
+    // The unfolded step replaces the card: the same words never stand twice.
+    ToolToggled: ($, { tool }) => $.evolve({ toolOpen: open => (open === tool ? null : tool), hover: hoverIntent.closed() }),
+    FineToggled: $ => $.evolve({ fineOpen: open => !open }),
+    HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
+    ToolPointed: ($, { tool }) => ($.model.canHover ? $.evolve({ hover: hoverIntent.pointed($.model.hover, tool) }) : $),
+    ToolRested: ($, { tool }) => $.evolve({ hover: hoverIntent.rested($.model.hover, tool) }),
+    ToolLeft: ($, { tool, at }) => $.evolve({ hover: hoverIntent.left($.model.hover, tool, at) }),
+    ToolCardClosed: $ => $.evolve({ hover: hoverIntent.closed() }),
     Drafted: ($, drafted) => $.evolve({ draft: drafted.text }),
     NameDrafted: ($, drafted) => $.evolve({ nameDraft: drafted.text }),
     NameSaved: ($, saved) => $.run(setHost({ host: saved.host, name: $.model.nameDraft.trim() })),
@@ -1031,6 +1256,17 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       return expired && !$.model.renewing ? next.run(Enroll.make()) : next
     },
   },
+  subscriptions: ({ model }) => [
+    Subscription.make('hover-capable', hoverCapable),
+    ...hoverIntent.subscriptions({
+      key: 'fleet-tool',
+      state: model.hover,
+      card: '[data-fleet-tool-card]',
+      rested: tool => HostsMessage.ToolRested({ tool }),
+      closed: () => HostsMessage.ToolCardClosed(),
+      off: { item: tool => `[data-fleet-tool="${CSS.escape(tool)}"]`, left: tool => HostsMessage.ToolLeft({ tool, at: null }) },
+    }),
+  ],
   view: (h, model: HostsModel) => {
     const hoursField = (host: FleetHost) => {
       const allowed = host.hours?.allowed
@@ -1073,13 +1309,184 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       )
     }
 
-    /** What the row cuts short or leaves out, in full. */
+    /** What the row leaves out: an opened row shows its own line uncut, so that fact is not said twice. */
     const factsOf = (host: FleetHost) =>
       [
         { label: 'Machine', text: resourcesOf(host) },
         { label: 'Working on', text: workOf(host, model.titles) },
         { label: 'Over ssh', text: host.usedOverSsh === null ? '' : sshUseOf(host.usedOverSsh, model.now) },
-      ].filter(fact => fact.text !== '')
+      ].filter(fact => fact.text !== '' && !detailOf(host, model.titles, model.now).text.endsWith(fact.text))
+
+    /** A tool's one next step: in the hover card, or under its pressed line. */
+    const toolStep = (host: FleetHost, tool: HostTool) =>
+      h.div
+        .attr('data-fleet-tool-step', tool.tool)
+        .class(styles.toolStep)
+        .children(
+          ...[tool.finding === 'unknown' ? tool.sentence : effectOf(tool), tool.next ?? ''].filter(Boolean).map(text => h.span.children(text)),
+          ...(tool.command === null
+            ? []
+            : [
+                commandBox({
+                  command: tool.command,
+                  copied: model.copiedHost === toolCopyKey({ host: host.id, tool: tool.tool }),
+                  mark: 'data-fleet-tool-copy',
+                  asked: HostsMessage.ToolCopyAsked({ host: host.id, tool: tool.tool }),
+                }),
+              ]),
+        )
+
+    const toolCells = (tool: HostTool) => [
+      h.span.class(styles.toolName).children(toolName(tool)),
+      h.span.class(tool.version === null ? `${styles.toolVersion} ${styles.toolMuted}` : styles.toolVersion).children(versionOf(tool)),
+      ...(needOf(tool) === '' ? [] : [h.span.attr('data-fleet-tool-need', '').class(styles.toolNeed).children(needOf(tool))]),
+    ]
+    const fold = (open: boolean) => h.span.attr('aria-hidden', 'true').class(`${styles.toolFold} ${styles.chevron}${open ? ` ${styles.chevronOpen}` : ''}`)
+
+    const toolItem = (tool: HostTool) => h.li.key(tool.tool).attr('data-fleet-tool', tool.tool).attr('data-finding', tool.finding).class(styles.toolItem)
+
+    /** A tool that needs a person, or that was not read: its line opens its next step. */
+    const openTool = (host: FleetHost, tool: HostTool) => {
+      const open = model.toolOpen === tool.tool
+      return toolItem(tool).children(
+        h.button
+          .attr('type', 'button')
+          .attr('id', `fleet-tool-${tool.tool}`)
+          .attr('aria-expanded', open ? 'true' : 'false')
+          .on('mouseenter', HostsMessage.ToolPointed({ tool: tool.tool }))
+          .on('mouseleave', payload => HostsMessage.ToolLeft({ tool: tool.tool, at: hoverIntent.at(payload) }))
+          .on('click', HostsMessage.ToolToggled({ tool: tool.tool }))
+          .class(styles.toolLine)
+          .children(
+            ...(tool.severity === 'none'
+              ? []
+              : [
+                  h.span.attr('role', 'img').attr('aria-label', 'Needs attention').class(`${styles.toolMark} ${iconMasks.triangleAlert} ${styles.toolWarning}`),
+                ]),
+            ...toolCells(tool),
+            fold(open),
+          ),
+        ...(open ? [h.div.class(styles.toolStepUnder).children(toolStep(host, tool))] : []),
+      )
+    }
+
+    const toolList = (host: FleetHost, report: HostToolsReport) => {
+      const fine = report.tools.filter(isFine)
+      const listed = [...problemsOf(report), ...report.tools.filter(tool => tool.finding === 'unknown')]
+      const words = listed.length === 0 ? `All ${fine.length} are fine` : `${fine.length} more ${fine.length === 1 ? 'is' : 'are'} fine`
+      return h.ul
+        .attr('aria-label', `Tools of ${host.id}`)
+        .class(styles.toolList)
+        .children(
+          ...listed.map(tool => openTool(host, tool)),
+          ...(fine.length === 0
+            ? []
+            : [
+                h.li
+                  .key('fine')
+                  .class(styles.toolItem)
+                  .children(
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-fleet-tools-fine', String(fine.length))
+                      .attr('aria-expanded', model.fineOpen ? 'true' : 'false')
+                      .on('click', HostsMessage.FineToggled())
+                      .class(`${styles.toolLine} ${styles.fineLine} ${styles.toolMuted}`)
+                      .children(h.span.class(styles.fineWords).children(words), fold(model.fineOpen)),
+                  ),
+              ]),
+          ...(model.fineOpen ? fine.map(tool => toolItem(tool).children(h.div.class(styles.toolLine).children(...toolCells(tool)))) : []),
+        )
+    }
+
+    /** The rested line's next step beside it; a line whose step is unfolded under it has no card. */
+    const toolCard = (host: FleetHost, report: HostToolsReport) => {
+      const tool = report.tools.find(each => each.tool === model.hover.open)
+      const PreviewCard = hoverIntent.previewCard()
+      if (tool === undefined || model.toolOpen === tool.tool || PreviewCard === undefined) return []
+      return [
+        PreviewCard(h, {
+          key: 'fleet-tool-card',
+          props: {
+            open: true,
+            triggerId: `fleet-tool-${tool.tool}`,
+            anchor: `fleet-tool-${tool.tool}`,
+            side: 'inline-end',
+            align: 'start',
+            sideOffset: 8,
+            collisionPadding: 8,
+            positionMethod: 'fixed',
+          },
+          onEmit: {
+            RequestedOpen: () => undefined,
+            RequestedClose: ({ reason }) => (hoverIntent.owns(reason) ? undefined : HostsMessage.ToolCardClosed()),
+            Settled: () => undefined,
+          },
+          view: card =>
+            h.div.children(
+              card.portal(h.div)?.children(
+                card.positioner(h.div.class(hoverCard.positioner)).children(
+                  card
+                    .popup(h.div.class(hoverCard.popup))
+                    .attr('data-fleet-tool-card', tool.tool)
+                    .on('mouseenter', HostsMessage.ToolPointed({ tool: tool.tool }))
+                    .on('mouseleave', payload => HostsMessage.ToolLeft({ tool: tool.tool, at: hoverIntent.at(payload) }))
+                    .children(toolStep(host, tool)),
+                ),
+              ),
+            ),
+        }),
+      ]
+    }
+
+    /** What this machine has of what fleet work needs. Nothing here installs or upgrades: each step is a command to run there. */
+    const toolsSection = (host: FleetHost, report: HostToolsReport) => {
+      const checking = report.checking || model.toolsAsked === host.id
+      const checked = report.checkedAt === null ? 'Not checked yet' : `Checked ${ago(report.checkedAt, model.now)}`
+      const check = report.checkedAt === null ? 'Check now' : 'Check again'
+      return h.section
+        .attr('aria-label', `Tools of ${host.id}`)
+        .attr('data-fleet-tools', host.id)
+        .class(styles.tools)
+        .children(
+          h.span.class(`${styles.label} ${styles.toolsLabel}`).children('Tools'),
+          h.div.class(styles.toolsValue).children(
+            h.div.class(styles.toolsHead).children(
+              h.span
+                .attr('data-fleet-tools-age', '')
+                .attr('role', 'status')
+                .class(styles.meta)
+                .children(checking ? `${checked} · checking now…` : checked),
+              ...(host.connected
+                ? [
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-fleet-tools-check', host.id)
+                      .attr('aria-label', check)
+                      .attr('data-tip', check)
+                      .disabled(checking)
+                      .on('click', HostsMessage.ToolsAsked({ host: host.id }))
+                      .class(`${buttonClasses.iconSm} ${phoneTargets}`)
+                      .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
+                  ]
+                : []),
+            ),
+            ...(report.waiting === null
+              ? []
+              : [
+                  h.div
+                    .attr('data-fleet-tools-waiting', report.waiting.cause)
+                    .class(styles.absence)
+                    .children(
+                      h.span.class(styles.meta).children([report.waiting.sentence, report.waiting.next].filter(Boolean).join(' ')),
+                      ...(report.waiting.command === null ? [] : [h.code.class(styles.usageCode).children(report.waiting.command)]),
+                    ),
+                ]),
+            ...(report.tools.length === 0 ? [] : [toolList(host, report)]),
+            ...toolCard(host, report),
+          ),
+        )
+    }
 
     const controls = (host: FleetHost) =>
       h.div
@@ -1094,6 +1501,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               .class(styles.field)
               .children(h.span.class(styles.label).children(fact.label), h.span.attr('data-fleet-fact', fact.label).class(styles.meta).children(fact.text)),
           ),
+          ...[model.tools[host.id]].flatMap(report => (report === undefined ? [] : [toolsSection(host, report)])),
           h.div.class(styles.field).children(
             h.span.class(styles.label).children('Name'),
             h.input
@@ -1363,6 +1771,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       const kept = host.connected ? model.readings[host.id] : undefined
       const stale = kept !== undefined && isStale(kept, model.now)
       const detail = detailOf(host, model.titles, model.now)
+      const attention = attentionOf(problemsOf(model.tools[host.id]))
       const ring = host.lastSeenAt === 0 && !host.paused && status.tone === 'muted'
       return h.li
         .key(host.id)
@@ -1386,7 +1795,22 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                     .children(host.name === '' ? host.id : host.name),
                   h.span.attr('aria-hidden', 'true').class(open ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron),
                 ),
-                ...(detail.text === '' ? [] : [h.span.attr(detail.mark, '').class(styles.detail).children(detail.text)]),
+                ...(detail.text === ''
+                  ? []
+                  : [
+                      h.span
+                        .attr(detail.mark, '')
+                        .class(open ? styles.detail : `${styles.detail} ${styles.detailCut}`)
+                        .children(detail.text),
+                    ]),
+                ...(attention === null
+                  ? []
+                  : [
+                      h.span
+                        .attr('data-fleet-tool-line', '')
+                        .class(styles.attention)
+                        .children(h.span.attr('aria-hidden', 'true').class(`${iconMasks.triangleAlert} ${styles.toolWarning}`), h.span.children(attention)),
+                    ]),
               ),
               h.span.class(styles.state).children(
                 h.span.attr('data-fleet-status', '').attr('data-tone', status.tone).class(styles.statusTone[status.tone]).children(status.label),
@@ -1596,6 +2020,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
 export const HostsPanel = HostsPanelNoDeps.pipe(
   Component.provide([
     LoadHosts.layer,
+    CheckTools.layer,
     SetHost.layer,
     ForgetHost.layer,
     Enroll.layer,

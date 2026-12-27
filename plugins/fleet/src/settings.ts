@@ -50,6 +50,12 @@ export const FleetSettings = Schema.Struct({
     description: 'Workers keep the folder of a workspace ready between commands: only changes are sent, and node_modules stays.',
     default: true,
   }),
+  /** Reading a machine's tools starts a few `--version` commands there, never while a landing or a test run uses it. */
+  toolCheckMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 43_200 }))).annotate({
+    description:
+      'How often the tools of each connected machine are read again on their own, in minutes. 0 reads them only when a person opens or checks a machine.',
+    default: 360,
+  }),
   /** One slow machine must not hold back the thread list, which counts the processes of every machine. */
   processListWaitMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60_000 }))).annotate({
     description:

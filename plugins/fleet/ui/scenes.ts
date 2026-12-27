@@ -1,7 +1,8 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
-import type { FleetHost } from '../src/contracts.ts'
+import type { FleetHost, HostToolsReport, ToolReading } from '../src/contracts.ts'
 import { HostHours } from '../src/allowed-hours.ts'
 import { hostAbsence } from '../src/host-absence.ts'
+import { HostTools } from '../src/host-tools.ts'
 
 /**
  * The Fleet panel (`plugins/fleet/src/ui/hosts-panel.ts`): no machine joined yet, the roster still being read, a server
@@ -130,6 +131,47 @@ const offlineRoster: ReadonlyArray<FleetHost> = [
 ]
 
 const hosts = (list: ReadonlyArray<FleetHost>) => ({ operation: 'fleet.hosts', reply: { ok: true as const, output: { hosts: list } } })
+
+const installed = (versions: Readonly<Record<string, string | null>>): ReadonlyArray<ToolReading> =>
+  Object.entries(versions).map(([tool, version]) => ({ tool, state: 'installed', version }))
+const missing = (tool: string): ToolReading => ({ tool, state: 'missing', version: null })
+const current = installed({ node: '24.22.3', pnpm: '12.23.0', git: '2.56.0', jj: '0.48.0', flock: null, perl: null, chromium: '1255' })
+const report = (over: Pick<HostToolsReport, 'host' | 'name'> & Partial<HostToolsReport>): HostToolsReport => ({
+  checkedAt: null,
+  checking: false,
+  waiting: null,
+  tools: [],
+  ...over,
+})
+/** A tower whose jj and git fell behind this machine, a Mac with everything, one that is away, and one never set up. */
+const reports: ReadonlyArray<HostToolsReport> = [
+  report({
+    host: 'linux-tower',
+    name: 'Linux tower',
+    checkedAt: at - 25 * minute,
+    waiting: { cause: 'fleet-work', sentence: 'It is running fleet work. Its tools are read once it is free.', next: null, command: null },
+    tools: HostTools.judged({
+      readings: [...installed({ node: '24.22.3', pnpm: '12.23.0', git: '2.43.0', jj: '0.47.1', flock: null, perl: null, chromium: '1255' }), missing('bun')],
+      here: current,
+      steps: [{ tool: 'git', command: 'sudo apt-get install --only-upgrade -y git' }],
+      freeDiskBytes: 220 * gib,
+    }),
+  }),
+  report({
+    host: 'mac-mini',
+    name: '',
+    checkedAt: at - 4 * minute,
+    tools: HostTools.judged({ readings: [...current, ...installed({ bun: '1.4.2' })], here: current, steps: [], freeDiskBytes: 6 * gib }),
+  }),
+  ...(['family-mac', 'wsl-box'] as const).map(id =>
+    report({
+      host: id,
+      name: '',
+      waiting: { cause: 'offline', sentence: 'It is offline. Its tools are read when it joins again.', next: null, command: null },
+    }),
+  ),
+]
+const tools = { operation: 'fleet.hostTools', reply: { ok: true as const, output: { hosts: reports } } }
 const candidates = {
   operation: 'fleet.candidates',
   reply: {
@@ -256,7 +298,7 @@ export default defineScenes({
       label: 'This machine, a busy host on a thread, a paused one with a note, and one named before it joined',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [hosts(roster), thread, ...readings],
+      fixtures: [hosts(roster), tools, thread, ...readings],
     },
     {
       id: 'fleet-hosts-offline',
@@ -286,6 +328,6 @@ export default defineScenes({
       viewport: 'phone',
       fixtures: [hosts(missingRoster), ...readings.slice(0, 1), missingReading],
     },
-    { id: 'fleet-hosts-phone', label: 'The same hosts on a phone', state: 'phone', viewport: 'phone', fixtures: [hosts(roster), thread, ...readings] },
+    { id: 'fleet-hosts-phone', label: 'The same hosts on a phone', state: 'phone', viewport: 'phone', fixtures: [hosts(roster), tools, thread, ...readings] },
   ],
 })

@@ -14,8 +14,8 @@ export interface ToolsFinding {
 
 /**
  * One tool the harness needs on the machine it runs on, and the oldest release that still works. `Toolchain.requirements`
- * below is the one manifest: `notre doctor` reads it, and a fleet action will read the same rows instead of keeping a
- * second copy. A version that only lives in a CI workflow (jj's) or in an `engines` field nothing reads cannot answer
+ * below is the one manifest: `notre doctor` reads it, and the fleet holds each of its machines to the same rows instead of
+ * keeping a second copy. A version that only lives in a CI workflow (jj's) or in an `engines` field nothing reads cannot answer
  * "is this machine good enough", which is what the floor is for.
  */
 export interface ToolRequirement {

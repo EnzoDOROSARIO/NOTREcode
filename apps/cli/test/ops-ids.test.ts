@@ -210,6 +210,7 @@ fleet.enroll
 fleet.hostConnect
 fleet.hostForget
 fleet.hostSet
+fleet.hostTools
 fleet.hosts
 fleet.run
 fleet.workers

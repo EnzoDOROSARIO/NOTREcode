@@ -7,6 +7,8 @@
   "exports": {
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./fix": "./src/fix.ts",
+    "./installer": "./src/installer.ts",
     "./plugin": "./src/plugin.ts",
     "./toolchain": "./src/toolchain.ts"
   },
@@ -18,6 +20,8 @@
   "notrecode": {
     "id": "toolchain",
     "extends": [
+      "./fix",
+      "./installer",
       "./plugin",
       "./toolchain"
     ]

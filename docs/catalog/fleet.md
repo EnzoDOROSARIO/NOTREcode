@@ -10,6 +10,7 @@ Remote work: workers dial out and enroll with a short-lived token, receive a con
 2. **Use a second machine**: enroll a laptop or a box on the tailnet, then run commands there from this installation.
 3. **Survive a lost worker**: its leased work is rescheduled on another worker.
 4. **Borrow a machine at night**: `notre fleet hours <host> --from 00:00 --to 08:00` lets it take work only then, and nothing runs there past the end.
+5. **See what a machine lacks**: `notre fleet tools <host>` lists git, jj, Node, pnpm and the rest with their versions, what is missing or too old, and the next step for each.
 
 ## Key settings
 
@@ -18,5 +19,6 @@ Remote work: workers dial out and enroll with a short-lived token, receive a con
 3. `fleet.testCommand`: the command a test file runs with (`{file}` is the file).
 4. `fleet.minFreeDiskMb`: a worker below this much free disk takes no work.
 5. `fleet.awayNoticeMs`: how long a host may be away before you get a notice with the command that brings it back (five minutes; 0 sends none).
-6. `fleet.keepFolders`: a worker keeps a workspace's folder ready between commands, so the next one sends only what changed and `node_modules` stays until a lockfile changes (on). A worker keeps at most three, drops one after 12 idle hours and makes no new one with less than 10 GB free. `notre fleet run --fresh` runs one command in a new copy.
-7. `fleet.processListWaitMs`: how long a list of processes waits for the machines that run some; after it you see the last known ones with their age (250 ms).
+6. `fleet.toolCheckMinutes`: how often each connected machine is asked which tools it has (6 hours; 0 asks only when it joins or you look).
+7. `fleet.keepFolders`: a worker keeps a workspace's folder ready between commands, so the next one sends only what changed and `node_modules` stays until a lockfile changes (on). A worker keeps at most three, drops one after 12 idle hours and makes no new one with less than 10 GB free. `notre fleet run --fresh` runs one command in a new copy.
+8. `fleet.processListWaitMs`: how long a list of processes waits for the machines that run some; after it you see the last known ones with their age (250 ms).

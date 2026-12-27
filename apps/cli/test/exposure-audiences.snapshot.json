@@ -407,6 +407,7 @@
     "drop.accept",
     "federation.installation.info",
     "fleet.candidates",
+    "fleet.hostTools",
     "fleet.hosts",
     "fleet.watch",
     "fs.browseRoots",

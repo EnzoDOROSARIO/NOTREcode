@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Option, Schema } from 'effect'
 import { Socket } from 'effect/socket'
 import type { HostMetrics } from '@notrecode/host-monitor/contracts'
-import { fleetReadHost } from '../src/contracts.ts'
+import { fleetHostTools, fleetReadHost } from '../src/contracts.ts'
 import { CoordinatorMessageJson, fleetWireVersions, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { live, startCluster } from './cluster.ts'
 
@@ -115,6 +115,11 @@ describe('fleet.readHost', () => {
         assert.deepStrictEqual(yield* read, expected)
         assert.deepStrictEqual(yield* read, expected, 'still connected for the next read')
         assert.deepStrictEqual(asked, ['Metrics', 'Metrics'])
+
+        const tools = yield* cluster.kernel.invoke(fleetHostTools, { host: 'old-2', check: 'now' })
+        assert.strictEqual(tools.hosts[0]?.waiting?.cause, 'outdated')
+        assert.strictEqual(tools.hosts[0]?.waiting?.command, 'notre upgrade')
+        assert.deepStrictEqual(asked, ['Metrics', 'Metrics'], 'a worker that cannot answer is not asked')
       }),
     ),
   )

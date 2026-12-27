@@ -43,6 +43,7 @@ import {
   workerDrainedCloseCode,
 } from './protocol.ts'
 import { HostReadings, type HostReading } from './host-reading.ts'
+import { type HostToolPlaces, HostToolsRead } from './host-tools-read.ts'
 import { KeptPictures } from './kept-pictures.ts'
 import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
@@ -178,6 +179,8 @@ export interface WorkerOptions {
    * laptop's lid. `false` is `notre worker join --no-keep-awake`.
    */
   readonly keepAwake?: boolean | undefined
+  /** Where the tools a run needs are looked up, and where a run or a landing leaves its marks. Default: `HostToolsRead.places`. */
+  readonly toolPlaces?: HostToolPlaces | undefined
   /** The sleep inhibitor this daemon holds through. Default: this machine's own tool. */
   readonly inhibitor?: SleepInhibitorShape | undefined
   /**
@@ -258,6 +261,14 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const hostStatusReading = yield* makeStatusSampler({ host, spawner: hostSpawner, fs, diskPath: options.homeDirectory, intervalMs: 1000 })
   const answerHost = (ask: HostAsk): Effect.Effect<HostAnswer> => {
     if (ask._tag === 'Status') return Effect.map(hostStatusReading, status => ({ _tag: 'Status', status }))
+    if (ask._tag === 'Tools')
+      return host.env.pipe(
+        Effect.flatMap(env => HostToolsRead.read({ host, places: options.toolPlaces ?? HostToolsRead.places(env, 'system'), here: ask.here })),
+        Effect.map(answer => ({ _tag: 'Tools' as const, ...answer })),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, hostSpawner),
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      )
 
     return Effect.map(hostSampler.current, reading =>
       ask._tag === 'Metrics' ? { _tag: 'Metrics', metrics: reading.metrics } : { _tag: 'Processes', processes: listProcesses(reading, ask.input, 'notrecode') },
@@ -377,6 +388,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       streams: true,
       readsHost: true,
       readsStatus: true,
+      readsTools: true,
       processes: true,
       tunnels: true,
       ...(kept === undefined ? {} : { keepsFolders: true }),

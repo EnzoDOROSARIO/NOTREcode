@@ -421,7 +421,8 @@ const decodeInbound = makeFrameDecoder(WorkerMessage)
  * What a worker still holds: requests it has not answered, plus streams that are still producing frames, plus the slots
  * callers reserved before their first snapshot await. A reserved ticket already counts the frames its own work sends
  * (`covered`), so one unit of work is never counted twice. A streamed command is its own request id and never enters
- * `pending`, so counting only `pending` would call a streaming worker idle.
+ * `pending`, so counting only `pending` would call a streaming worker idle. A reading of the machine is covered too, by
+ * nothing: the worker answers it beside its work.
  */
 const inFlight = (session: WorkerSession) => session.pending.size + session.streams.size + session.tickets.size - session.covered.size
 
@@ -1073,13 +1074,14 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   }
 
   /** One request to a worker, valid only while its lease holds. A reply that arrives after expiry finds no pending entry and is rejected. */
-  const request = (session: WorkerSession, build: (requestId: string) => CoordinatorMessage, admission?: Admission) =>
+  const request = (session: WorkerSession, build: (requestId: string) => CoordinatorMessage, countedBy?: Admission | 'reading') =>
     Effect.gen(function* () {
       const requestId = yield* random.uuidV4()
       const reply = yield* Deferred.make<WorkerMessage, WorkerUnavailable>()
       session.pending.set(requestId, reply)
       // The ticket already counts this work's frames: recording the id keeps one unit of work one slot on every reply.
-      if (admission !== undefined) session.covered.add(requestId)
+      // A reading of the machine is no work at all: an open Fleet page would otherwise fill a one-slot worker.
+      if (countedBy !== undefined) session.covered.add(requestId)
       yield* session.connection.send(build(requestId))
       return yield* Effect.raceFirst(Deferred.await(reply), watchLease(session)).pipe(
         Effect.ensuring(
@@ -1597,8 +1599,14 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         message: `worker ${input.workerId} runs a notrecode without host readings`,
         hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
       })
+    if (input.ask._tag === 'Tools' && session.capabilities.readsTools !== true)
+      return yield* new WorkerUnavailable({
+        workerId: input.workerId,
+        message: `worker ${input.workerId} runs a notrecode that cannot read its tools`,
+        hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+      })
     const ask: HostAsk = input.ask._tag === 'Status' && session.capabilities.readsStatus !== true ? { _tag: 'Metrics' } : input.ask
-    const reply = yield* request(session, requestId => ({ _tag: 'ReadHost', requestId, ask }))
+    const reply = yield* request(session, requestId => ({ _tag: 'ReadHost', requestId, ask }), 'reading')
     if (reply._tag === 'HostRead' && reply.answer._tag === input.ask._tag) return reply.answer
     if (reply._tag === 'HostRead' && reply.answer._tag === 'Metrics' && input.ask._tag === 'Status') {
       const { host, cpuPercent, load, memory, disk, unavailable } = reply.answer.metrics
@@ -1610,7 +1618,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   })
 
   /**
-   * One `processes` call on a worker's own supervisor (`processes.start { placement }` and what follows it). Takes no
+   * One `processes` call on a worker's own supervisor (`processes.start { placement }` and what follows it). Needs no
    * slot: a dev server is not a job, and a worker full of shards still answers for the processes it runs.
    */
   const processCall = Effect.fn('worker process-call')(function* (input: { readonly workerId: string; readonly op: ProcessCallOp; readonly input: unknown }) {
@@ -1622,7 +1630,12 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         message: `worker ${input.workerId} runs a notrecode without placed processes`,
         hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
       })
-    const reply = yield* request(session, requestId => ({ _tag: 'ProcessCall', requestId, op: input.op, input: input.input }))
+    // A start or a stop still counts, so a drain waits for it; a list is a reading.
+    const reply = yield* request(
+      session,
+      requestId => ({ _tag: 'ProcessCall', requestId, op: input.op, input: input.input }),
+      input.op === 'list' ? 'reading' : undefined,
+    )
     if (reply._tag === 'ProcessAnswer') return { _tag: 'Output' as const, output: reply.output }
     if (reply._tag === 'ProcessFailed') return { _tag: 'Failed' as const, error: reply.error }
     if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
