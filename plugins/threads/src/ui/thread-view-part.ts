@@ -1600,13 +1600,19 @@ const WaitForWatch = Command.make(
   ({ threadId, opened, restarts, tries }) => Effect.as(Effect.sleep(askWait(tries)), ThreadViewMessage.WatchedAgain({ threadId, opened, restarts })),
 )
 
+/**
+ * The box a page command moves, or null when there is no page: a replay runs the view's commands without a DOM, and a
+ * command that finds nothing to move still answers the message the recording holds.
+ */
+const boxOf = (id: string): HTMLElement | null => (typeof document === 'undefined' ? null : document.getElementById(id))
+
 /** Reads which messages lie far from the pane, for the window that outgrew `windowLimit`. */
 const MeasureWindow = Command.make(
   'MeasureWindow',
   { args: { threadId: Schema.String, opened: Schema.Number, scroller: Schema.String } },
   ({ threadId, opened, scroller }) =>
     Effect.sync(() => {
-      const box = document.getElementById(scroller)
+      const box = boxOf(scroller)
       const edges = box === null ? { from: null, until: null } : MessageWindow.edges(box)
       if (box !== null && (edges.from !== null || edges.until !== null)) MessageWindow.releaseFocus(box)
       return ThreadViewMessage.MeasuredWindow({ threadId, opened, ...edges })
@@ -1624,7 +1630,7 @@ const RunTypedCommand = Command.make('RunTypedCommand', { args: { command: Palet
  */
 const LandOnNewest = Command.make('LandOnNewest', { args: { scroller: Schema.String, later: Schema.NullOr(Schema.Number) } }, ({ scroller, later }) =>
   Effect.callback<ThreadViewMessage>(resume => {
-    const box = document.getElementById(scroller)
+    const box = boxOf(scroller)
     const done = () => resume(Effect.succeed(ThreadViewMessage.LandedOnNewest()))
     if (box === null) return done()
     ScrollPlace.sent(box)
