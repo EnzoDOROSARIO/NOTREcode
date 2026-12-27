@@ -109,6 +109,15 @@ describe('a side chat is a thread beside its thread', () => {
         yield* inTheDark(page, shoot('02-answer-dark'))
         const plus = yield* Effect.promise(() => page.locator(side).getByRole('button', { name: 'Commands, skills and files' }).boundingBox())
         assert.strictEqual(Math.round(plus?.width ?? 0), 32, 'the narrow message box keeps its + whole')
+        const agentWord = (where: string) =>
+          Effect.promise(() =>
+            page
+              .locator(`${where} [data-part="tools-label"]`)
+              .boundingBox()
+              .then(box => box?.width ?? 0),
+          )
+        assert.isAtMost(yield* agentWord(side), 1, 'its agent chip is the icon alone')
+        assert.isAbove(yield* agentWord(main), 1, 'the thread beside it keeps the word')
         const topOf = (where: string) =>
           Effect.promise(() =>
             page
