@@ -302,4 +302,4 @@ retain their own compaction behavior. No CLI profile is edited.
 
 **Not wanted unless asked.** A second fallback list. `models.fallbacks` already crosses providers.
 
-- [x] 6e1e5tze — Shared effort and context caps with a source per value. Red f1bfc6833c4d8bf2, green 6b61e313bc4a8fcb. The scratch form saved a new group and provider cap through reload. ^mdf7w2ka
+- [x] 6e1e5tze — Shared effort and context caps with a source per value. Red f1bfc6833c4d8bf2, green 6b61e313bc4a8fcb. The scratch form saved a new group and provider cap through reload.

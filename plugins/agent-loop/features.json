@@ -664,7 +664,7 @@
         {
           "kind": "unit",
           "file": "plugins/agent-loop/test/visual-review.test.ts",
-          "test": "is never answered by a timeout"
+          "test": "has no deadline by default and an explicit timeout never approves a review"
         },
         {
           "kind": "unit",

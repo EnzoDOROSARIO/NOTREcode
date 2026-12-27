@@ -957,7 +957,7 @@ const watchDefaults = (model: PickerModel) => {
   if (!row || row.listModels) return false
   const account = payerOf(row, model.facts, model.query)?.id
   const effort = selectedRow(row, model.facts) ? Option.getOrUndefined(decodeEffort(model.facts.effort)) : undefined
-  const host = hostOf(model.facts.threadId)
+  const host = fleetHostOf(model.facts.threadId)
   const input = {
     model: Picker.runnableId(row),
     ...(row.agentId ? { provider: row.agentId } : {}),

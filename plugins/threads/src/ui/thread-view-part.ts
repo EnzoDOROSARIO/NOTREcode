@@ -5967,7 +5967,16 @@ const preferencesOf = (values: {
 const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Stream.suspend(() =>
   pageSettings
     .of()
-    .follow(['web.toolCalls', 'web.busyEnter', 'web.draftNames', 'web.afterSend', 'web.tintOwnMessages', 'web.fontSize', 'web.forceStopAfter', 'web.threadMarks'])
+    .follow([
+      'web.toolCalls',
+      'web.busyEnter',
+      'web.draftNames',
+      'web.afterSend',
+      'web.tintOwnMessages',
+      'web.fontSize',
+      'web.forceStopAfter',
+      'web.threadMarks',
+    ])
     .pipe(
       Stream.map(([toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks]) =>
         preferencesOf({ toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks }),
