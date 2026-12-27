@@ -1,14 +1,22 @@
 import { accountAnnouncement, accountsList } from '@notrecode/ai-accounts/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type SourceEvent, SourceFailed } from '@notrecode/triggers/contracts'
 import { triggerSource } from '@notrecode/triggers/source'
 import { Clock, Effect, Option, Ref, Schema, Stream } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient } from 'effect/http'
 import { resetStatus } from './contracts.ts'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
+import { callerDecides } from '@notrecode/runtime-contracts/person-only'
+import { automaticResets, makeSaved, savedOptions, savedReset } from './saved.ts'
+import { AccountHold } from './hold.ts'
+import { ResetNotice } from './notice.ts'
+import { openSession } from './session.ts'
+import { sweep } from './sweep.ts'
 import { makeReader } from './reader.ts'
 import { ResetStatus, Status } from './status.ts'
 
@@ -58,11 +66,11 @@ const changes = triggerSource({
   },
 })
 
-export const codexResetsPlugin = (pollMinutes: number, windowHours: number) =>
+export const codexResetsPlugin = (pollMinutes: number, windowHours: number, enabled = false) =>
   definePlugin({
     id: 'codex-resets',
     version: '0.1.0',
-    operations: [resetStatus],
+    operations: [resetStatus, savedReset, savedOptions, automaticResets],
     setup: Effect.gen(function* () {
       const read = yield* makeReader
       const scope = yield* Effect.scope
@@ -71,7 +79,103 @@ export const codexResetsPlugin = (pollMinutes: number, windowHours: number) =>
       const refresh = request.pipe(Effect.tap(value => Ref.set(latest, value)))
       const running = yield* Ref.make(false)
 
+      const spawner = enabled ? yield* ChildProcessSpawner.ChildProcessSpawner : null
+      const store = enabled ? yield* makeSaved : null
+      const handle = yield* KernelHandle
+      const profile = Effect.fn(function* (id: string) {
+        const kernel = yield* handle.ready
+        const accounts = yield* kernel.invoke(accountsList, { kind: 'codex', host: 'local' })
+        const view = accounts.find(row => row.account.id === id)
+        const account = view?.account
+        if (!account?.enabled || account.host !== 'local' || account.kind !== 'codex' || !account.profileDir) return null
+        const now = yield* Clock.currentTimeMillis
+        const week = view?.quota?.state === 'known' ? view.quota.windows.find(window => window.kind === 'weekly') : undefined
+
+        return {
+          name: account.displayName,
+          directory: account.profileDir,
+          limit: account.maximums?.weekly ?? 100,
+          refusedUntil: AccountHold.refusedUntil(view),
+          week: week?.resetsAt && week.resetsAt > now ? { usedPercent: week.usedPercent, refillsAt: week.resetsAt } : null,
+          lift: AccountHold.lift(kernel, id),
+        }
+      })
+      /** What the tracker says for the rule: an old, missed or unread answer is unknown, never "no reset". */
+      const news = refresh.pipe(
+        Effect.map(cache => {
+          if (cache.stale || cache.missed || !cache.last) return 'unknown' as const
+          // A banked reset adds a saved one and leaves the week as it is: only a regular one is worth waiting for.
+          return cache.last.data.scheduled_reset?.reset_type === 'regular' ? ('announced' as const) : ('none' as const)
+        }),
+      )
+      const tell = (notice: Effect.Effect<unknown, unknown, Kernel>) =>
+        handle.ready.pipe(
+          Effect.flatMap(kernel => notice.pipe(Effect.provideService(Kernel, kernel))),
+          Effect.ignore,
+        )
+      if (store && spawner) {
+        const open = (directory: string) => openSession(directory, 'codex').pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+        const pass = sweep(store, { profile, news, open, tell })
+        yield* Effect.forkScoped(pass.pipe(repeatWhileCurrent(handle, '1 minute')))
+      }
+
       return [
+        contribute(automaticResets).impl({
+          name: 'automatic',
+          run: t =>
+            store ? Effect.flatMap(callerDecides, person => store.configure(t, person)).pipe(Effect.orElseSucceed(() => false)) : Effect.succeed(false),
+        }),
+        contribute(savedOptions).impl({
+          name: 'available',
+          run: ({ account }) => {
+            if (!store || !spawner) return Effect.succeed(null)
+            return Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const rows = yield* kernel.invoke(accountsList, { kind: 'codex' })
+              const row = rows.find(r => r.account.id === account)
+              if (!row?.account.enabled || row.account.host !== 'local' || !row.account.profileDir) return null
+              const session = yield* openSession(row.account.profileDir, 'codex')
+              const options = yield* store.card(account, session, yield* news)
+              const name = row.account.displayName
+              const duplicate = rows.some(r => r.account.id !== account && r.account.displayName === name)
+
+              return { ...options, name, email: duplicate ? (row.auth?.identity?.email ?? null) : null }
+            }).pipe(
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              Effect.scoped,
+              Effect.timeout('25 seconds'),
+              Effect.orElseSucceed(() => null),
+            )
+          },
+        }),
+        contribute(savedReset).impl({
+          name: 'saved',
+          run: ({ action, ...t }) =>
+            Effect.gen(function* () {
+              if (!store || !spawner) return 'Saved resets are off. Ask a person to enable saved resets.'
+              if (action === 'request') return yield* store.request(t)
+              if (action === 'status') return yield* store.status(t)
+              if (!(yield* callerDecides)) return 'Only a person can do this, in AI accounts, Usage.'
+              if (action === 'cancel') return yield* store.cancel(t)
+              const local = yield* profile(t.account)
+              if (!local) return 'Not used: this account is off or on another machine. Turn it on, then try again.'
+              const { left, answer } = yield* Effect.gen(function* () {
+                return yield* store.use(t, yield* openSession(local.directory, 'codex'))
+              }).pipe(
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+                Effect.scoped,
+                Effect.timeout('25 seconds'),
+                // Whatever broke off, the stored state says whether the reset may have been sent.
+                Effect.catch(() => Effect.map(store.status(t), status => ({ left: null, answer: status }))),
+              )
+              if (left !== null) {
+                yield* tell(ResetNotice.used(local.name, 'person', left))
+                yield* local.lift.pipe(Effect.ignore)
+              }
+
+              return answer
+            }).pipe(Effect.orElseSucceed(() => 'Check the saved resets in Codex before you try again.')),
+        }),
         whenLoaded(
           contribute(accountAnnouncement).finalize({
             name: 'tracker',
@@ -128,7 +232,17 @@ export const codexResetsPlugin = (pollMinutes: number, windowHours: number) =>
               }
             }),
         }),
-        whenLoaded(exposeTools({ name: 'codex-resets', entries: [{ _tag: 'Tool', operation: resetStatus.id }] })),
+        whenLoaded(
+          exposeTools({
+            name: 'codex-resets',
+            entries: [
+              { _tag: 'Tool', operation: resetStatus.id },
+              { _tag: 'Tool', operation: savedReset.id },
+              { _tag: 'Tool', operation: savedOptions.id },
+              { _tag: 'Tool', operation: automaticResets.id },
+            ],
+          }),
+        ),
         ...changes.map(whenLoaded),
       ]
     }),

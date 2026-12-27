@@ -23,6 +23,7 @@ import {
   CopyProfile,
   DrawHeld,
   GuardHook,
+  ResetCommand,
   listOffChanges,
   liveAccounts,
   LoadListOff,
@@ -122,6 +123,11 @@ const initial: PanelModel = {
   providerEditor: null,
   providerSaving: false,
   guardHook: null,
+  saved: null,
+  resetPending: false,
+  resetResult: '',
+  resetAsked: false,
+  resetMinutes: 5,
   guardPending: '',
   modelQuery: '',
   expanded: false,
@@ -148,6 +154,11 @@ const selection = (target: string, showDetail: boolean) => ({
   showDetail,
   tab: 'models' as const,
   guardHook: null,
+  saved: null,
+  resetPending: false,
+  resetResult: '',
+  resetAsked: false,
+  resetMinutes: 5 as const,
   modelQuery: '',
   expanded: false,
   addingModel: false,
@@ -223,6 +234,17 @@ const stillWaiting = Stream.tick('10 seconds').pipe(
   Stream.take(1),
   Stream.map(() => PanelMessage.StillWaiting()),
 )
+
+/** The minutes before an expiry a person can pick; anything else reads as the default. */
+const minutesOf = (value: string): PanelModel['resetMinutes'] => (value === '10' ? 10 : value === '15' ? 15 : 5)
+const resetCommand = (model: PanelModel, action: 'read' | 'use' | 'cancel' | 'enable' | 'disable') =>
+  ResetCommand.make({
+    account: accountOf(model.selected),
+    identity: model.saved?.identity ?? '',
+    credit: model.saved?.next?.credit ?? '',
+    action,
+    minutes: model.resetMinutes,
+  })
 
 export const AiAccountsPanelNoDeps = PanelDef.make({
   init: $ =>
@@ -330,6 +352,28 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     RetriedSettings: ($, { account }) => $.evolve({ settingsFailed: null }).run(LoadSettings.make({ account })),
     LoadedRules: ($, { rules }) => $.evolve({ rules }),
     // An answer for an account no longer open is dropped: the open one asks again when its Settings shows.
+    LoadedResets: ($, { account, card, result }) =>
+      account !== accountOf($.model.selected)
+        ? $.evolve({})
+        : $.evolve({
+            saved: card,
+            resetPending: false,
+            resetResult: result,
+            resetAsked: false,
+            resetMinutes: minutesOf(String(card?.minutes)),
+          }),
+    AskedReset: ($, { open }) => $.evolve({ resetAsked: open, resetResult: '' }),
+    PickedResetMinutes: ($, { value }) => {
+      const resetMinutes = minutesOf(value)
+      const next = $.evolve({ resetMinutes })
+      if (!$.model.saved?.automatic || $.model.resetPending) return next
+
+      return next.evolve({ resetPending: true, resetResult: '' }).run(resetCommand({ ...$.model, resetMinutes }, 'enable'))
+    },
+    PressedReset: ($, { action }) =>
+      $.model.resetPending || (!$.model.saved && action !== 'read')
+        ? $.evolve({})
+        : $.evolve({ resetPending: true, resetResult: '' }).run(resetCommand($.model, action)),
     LoadedGuardHook: ($, { answer }) =>
       $.evolve(answer.account === accountOf($.model.selected) ? { guardHook: answer, guardPending: '' } : { guardPending: '' }),
     PressedGuardHook: ($, { account, action }) => $.evolve({ guardPending: action, error: '' }).run(GuardHook.make({ account, action })),
@@ -350,8 +394,12 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     TypedModelQuery: ($, { value }) => $.evolve({ modelQuery: value }),
     PickedTab: ($, { tab }) => {
       const next = $.evolve({ tab })
-      if (tab === 'usage') return next.run(LoadRules.make())
       const account = $.model.accounts.find(view => `account:${view.account.id}` === $.model.selected)?.account
+      if (tab === 'usage') {
+        const usage = next.run(LoadRules.make())
+        if (account?.kind !== 'codex' || account.host !== 'local' || $.model.resetPending) return usage
+        return usage.evolve({ resetPending: true }).run(resetCommand($.model, 'read'))
+      }
       // Asking Codex starts its app-server for a moment: only when the Shell guard section is about to show.
       if (tab !== 'settings' || account?.kind !== 'codex') return next
 

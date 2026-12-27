@@ -91,7 +91,17 @@ export const panelStyles = {
   /** Under the list while accounts turned off are left out: how many, and the way back to them. */
   offLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: '28px', paddingInline: 1.5, color: 'fg-muted', fontSize: 'xs' }),
   // The detail scrolls as one column: its header, tabs and sections keep their height instead of sharing the pane's.
-  detail: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0, overflowY: 'auto', '& > *': { flexShrink: 0 } }),
+  // On a phone its last line scrolls clear of the round New button over the page.
+  detail: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '1 1 auto',
+    minWidth: 0,
+    minHeight: 0,
+    overflowY: 'auto',
+    '& > *': { flexShrink: 0 },
+    phone: { '&::after': { content: '""', flex: '0 0 72px' } },
+  }),
   detailHead: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -137,6 +147,34 @@ export const panelStyles = {
   factName: css.class({ color: 'fg-muted' }),
   factValue: css.class({ margin: 0, minWidth: 0, overflowWrap: 'anywhere' }),
   mono: css.class({ fontFamily: 'mono', fontSize: 'xs' }),
+  resetLine: css.class({
+    '& [role="switch"]': { justifyContent: 'flex-end' },
+    '& button': { minHeight: '28px' },
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    justifyContent: 'space-between',
+    fontSize: 'sm',
+    phone: { '& button': { minHeight: '44px' } },
+    touch: { '& button': { minHeight: '44px' } },
+  }),
+  resetAsk: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  resetQuestion: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium' }),
+  resetActions: css.class({
+    display: 'flex',
+    justifyContent: 'flex-end',
+    gap: 1,
+    phone: { '& button': { flex: '1 1 0', minHeight: '44px' } },
+    touch: { '& button': { minHeight: '44px' } },
+  }),
+  // The number sits quietly in its sentence; a phone gives it a full touch height.
+  resetWhen: css.class({
+    color: 'fg-muted',
+    fontSize: 'xs',
+    '& button': { height: '22px', paddingInline: 0.5, marginInline: 0.25, fontSize: 'xs', verticalAlign: 'middle' },
+    phone: { '& button': { height: '44px' } },
+    touch: { '& button': { height: '44px' } },
+  }),
   maximumEdit: css.class({ display: 'flex', gap: 1, alignItems: 'center', phone: { '& button': { minHeight: '44px' } } }),
   nameInput: css.class({
     boxSizing: 'border-box',

@@ -8,7 +8,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import { type AccountView, noLocalProfile } from '../src/contracts.ts'
-import type { AccountModelRow, AccountModelSettings, GuardHookAnswer } from '../src/panel-contracts.ts'
+import type { AccountModelRow, AccountModelSettings, GuardHookAnswer, SavedResetCard } from '../src/panel-contracts.ts'
 import { AddAccountEvents } from '../src/ui/add-account.ts'
 import { AddAccountChild, AiAccountsPanelNoDeps } from '../src/ui/panel.ts'
 import {
@@ -17,6 +17,7 @@ import {
   CopyProfile,
   DrawHeld,
   GuardHook,
+  ResetCommand,
   LoadListOff,
   LoadRecovery,
   LoadRules,
@@ -124,6 +125,9 @@ const opened = () =>
       .click(Locator.attr('data-account-open', 'work'))
       .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
   })
+
+// `toHaveText` reads a no-break space as a plain one; this locator reads the text as it is.
+const breakablePercent = Locator.inside(Locator.attr('data-settings-section', 'Saved resets'), Locator.text(' %'))
 
 describe('AI accounts panel', () => {
   it.effect('scene: an account written anywhere (accounts.watch) reads the list again, and a removed one leaves it', () =>
@@ -866,6 +870,7 @@ describe('AI accounts panel', () => {
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('home') }))
         .click(Locator.attr('data-tab', 'usage'))
         .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
+        .resolve(ResetCommand, PanelMessage.LoadedResets({ account: 'home', card: null, result: '' }))
         .type(Locator.attr('data-account-search', ''), 'home')
         .resolve(accountsUrl.writing, undefined)
       one.expect(Locator.attr('data-detail-head', 'home')).toExist()
@@ -877,10 +882,128 @@ describe('AI accounts panel', () => {
     }),
   )
 
+  const savedCard: typeof SavedResetCard.Type = {
+    name: 'Work',
+    email: null,
+    identity: 'login',
+    availableCount: 2,
+    next: { credit: 'hidden-id', expiresAt: Date.UTC(2027, 0, 3, 12) },
+    caution: null,
+    requested: false,
+    unconfirmed: null,
+    automatic: false,
+    minutes: 5,
+  }
+  const savedArgs = { account: 'work', identity: 'login', credit: 'hidden-id', minutes: 5 as const }
+  const savedSection = Locator.attr('data-settings-section', 'Saved resets')
+  const answered = (change: Partial<typeof savedCard> = {}, result = '') =>
+    PanelMessage.LoadedResets({ account: 'work', card: { ...savedCard, ...change }, result })
+
+  it.effect('scene: saved resets have one switch, and Use one now asks once before it sends anything', () =>
+    Effect.gen(function* () {
+      const scene = yield* opened()
+      scene
+        .click(Locator.attr('data-tab', 'usage'))
+        .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
+        .resolve(ResetCommand, answered())
+        .expect(savedSection)
+        .toHaveText(
+          /2 saved resets, the first expires 3 Jan.*Use one now.*Use saved resets automatically.*When the week is used up, or .*minutes before a reset expires\./,
+        )
+        .expect(Locator.attr('data-reset', 'use'))
+        .toBeAbsent()
+        .click(Locator.attr('id', 'saved-automatic-work'))
+        .expectExact(ResetCommand.make({ ...savedArgs, action: 'enable' }))
+        .resolve(ResetCommand, answered({ automatic: true }))
+        .click(Locator.attr('id', 'saved-automatic-work'))
+        .expectExact(ResetCommand.make({ ...savedArgs, action: 'disable' }))
+        .resolve(ResetCommand, answered())
+        .click(Locator.attr('data-reset', 'ask'))
+        .expect(savedSection)
+        .toHaveText(/Use one saved reset now\?.*Once used, it cannot be given back\..*Cancel.*Use once now/)
+        .click(Locator.attr('data-reset', 'cancel'))
+        .expect(Locator.attr('data-reset', 'use'))
+        .toBeAbsent()
+        .click(Locator.attr('data-reset', 'ask'))
+        .click(Locator.attr('data-reset', 'use'))
+        .expectExact(ResetCommand.make({ ...savedArgs, action: 'use' }))
+        .resolve(ResetCommand, answered({ availableCount: 1 }, 'Reset used.'))
+        .expect(savedSection)
+        .toHaveText(/Reset used\..*1 saved reset, expires 3 Jan/)
+        .expect(Locator.attr('data-reset', 'use'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: what speaks against a press is the one question it asks, and an unconfirmed use offers none', () =>
+    Effect.gen(function* () {
+      const caution = 'A free reset is announced. Use a saved one anyway?'
+      const scene = yield* opened()
+      scene
+        .click(Locator.attr('data-tab', 'usage'))
+        .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
+        .resolve(ResetCommand, answered({ caution }))
+        .click(Locator.attr('data-reset', 'ask'))
+        .expect(savedSection)
+        .toHaveText(/A free reset is announced\. Use a saved one anyway\?.*Once used, it cannot be given back\..*Cancel.*Use once now/)
+        .click(Locator.attr('data-reset', 'use'))
+        .expectExact(ResetCommand.make({ ...savedArgs, action: 'use' }))
+        .resolve(ResetCommand, answered({ unconfirmed: 'Codex did not confirm.' }))
+        .expect(Locator.attr('data-reset', 'ask'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect("scene: an agent's request stands on top of the same card, and Cancel answers it", () =>
+    Effect.gen(function* () {
+      const scene = yield* opened()
+      scene
+        .click(Locator.attr('data-tab', 'usage'))
+        .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
+        .resolve(ResetCommand, answered({ requested: true, caution: 'The week refills within 12 hours. Use a saved one anyway?' }))
+        .expect(savedSection)
+        .toHaveText(
+          /An agent asks to use one saved reset\..*The week refills within 12 hours\..*Cancel.*Use once now.*2 saved resets, .*Use saved resets automatically/,
+        )
+        .expect(Locator.attr('data-reset', 'ask'))
+        .toBeAbsent()
+        .click(Locator.attr('data-reset', 'cancel'))
+        .expectExact(ResetCommand.make({ ...savedArgs, action: 'cancel' }))
+        .resolve(ResetCommand, answered())
+        .expect(Locator.attr('data-reset', 'use'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: the line under the switch names a lower maximum, and says when Codex gives no expiry date', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      const held = { ...work, account: { ...work.account, maximums: { weekly: 40 } } }
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [held], now: readAt, focus: '' }))
+        .click(Locator.attr('data-account-open', 'work'))
+        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
+        .click(Locator.attr('data-tab', 'usage'))
+        .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
+        .resolve(ResetCommand, answered())
+        .expect(savedSection)
+        .toHaveText(/When your 40 % maximum is reached, or .*minutes before a reset expires\./)
+        .expect(breakablePercent)
+        .toBeAbsent()
+        .click(Locator.attr('id', 'saved-automatic-work'))
+        .resolve(
+          ResetCommand,
+          PanelMessage.LoadedResets({ account: 'work', card: { ...savedCard, next: { credit: 'hidden-id', expiresAt: null } }, result: '' }),
+        )
+        .expect(savedSection)
+        .toHaveText(/2 saved resets, no expiry date known.*When your 40 % maximum is reached\./)
+    }),
+  )
+
   it.effect('scene: the Usage tab reads the rules on the account as sentences, and Budgets opens the Budgets panel', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-tab', 'usage'))
+        .resolve(ResetCommand, PanelMessage.LoadedResets({ account: 'work', card: null, result: '' }))
         .expectExact(LoadRules.make())
         .resolve(
           LoadRules,
@@ -907,6 +1030,7 @@ describe('AI accounts panel', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-tab', 'usage'))
+        .resolve(ResetCommand, PanelMessage.LoadedResets({ account: 'work', card: null, result: '' }))
         .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
         .expect(Locator.attr('data-part', 'account-rules'))
         .toBeAbsent()

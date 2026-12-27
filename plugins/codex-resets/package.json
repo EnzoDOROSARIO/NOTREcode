@@ -16,6 +16,9 @@
     "@notrecode/triggers": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@notrecode/agent-runtime-contracts": "workspace:*"
+  },
   "notrecode": {
     "id": "codex-resets"
   }

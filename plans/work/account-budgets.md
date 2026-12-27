@@ -1,3 +1,11 @@
+---
+work: plan
+id: acbdgt27
+workstream: rcjhw814
+short: Budgets
+audience: user
+---
+
 # Account budgets: combinable rules on subscription windows
 
 Owner round 18 item 8 (2026-12-04): an AI account card shows the rules that hold its subscription windows, with a link
@@ -54,8 +62,26 @@ percent), and cannot count windows.
 | `quotaShare` baseline                                      | landed 2026-12-05               |
 | `windows: N`                                               | landed 2026-12-05               |
 | Card and panel sentences for both                          | landed 2026-12-05               |
-| Announced Codex resets (mthwteqa) | In progress. Optional tracker and per-account owner switch. A regular announcement pauses the maximum for 12 hours by default. Withdrawal, expiry or two missed reads restore it. Forecasts and banked credits never qualify. |
+| Announced Codex resets (mthwteqa) | Landed, not seen on the server yet. Optional tracker and per-account owner switch. A regular announcement pauses the maximum for 12 hours by default. Withdrawal, expiry or two missed reads restore it. Forecasts and banked credits never qualify. |
+| Saved Codex resets (c3dydpdh, kyhb3kk1, xhz3cm86) | Built, not landed. One switch per account, off by default, only a person changes it. On: a saved reset is used when the week is used up (100 %, or the account's lower maximum) unless a free reset is announced or the week refills within 12 hours, and in any case 5, 10 or 15 minutes before it expires. A person's own press is only warned about these waits, not refused. Codex is started when stored data gives a reason and every 30 minutes, not every minute. Below the limit nothing is used. One notice after each use. The rule is one function, `plugins/codex-resets/src/rule.ts`. |
 | Settings › Budgets editor for the four shapes              | next; open question             |
+
+Owner asks this plan covers (built, not live yet; ticked once they run on the server):
+
+- [ ] An account can have its own weekly maximum, such as 40 %, on any provider; left: see it hold on the server ^jjz313hd
+- [ ] That maximum is set on the account's page in AI accounts; left: set one there on the server ^jdzfqgyz
+- [ ] NOTREcode knows of announced Codex resets from codex-resets.com, so an account is used up before one instead of wasted; left: switch it on and see one announced reset ^mthwteqa
+- [ ] A saved Codex reset is not used while enough of the week is left, only shortly before it expires; left: land it and see one real use ^c3dydpdh
+- [ ] An account with a lower weekly maximum uses a saved reset at that maximum by itself, without a button; left: land it and see one real use ^kyhb3kk1
+- [ ] The card has one simple view: a reset is used 5 minutes before it expires or when the week is used up; left: land it and see one real use ^xhz3cm86
+- [ ] An agent can ask for a saved reset; left: land it ^5th89bg3
+- [ ] A saved reset can be used while the person sleeps, without wasting one; left: land it and see one real use ^eah1c3m9
+- [ ] A simpler card that also uses a reset 5 minutes before it expires; left: land it ^636zytbv
+- [ ] The same on a phone; left: land it ^dk7ajyz8
+- [ ] Where Revoke stands on a computer: the approval form it was about is gone, the one switch replaces it; left: land it ^sn4t8dhn
+- [ ] Where Revoke stands on a phone: the approval form it was about is gone, the one switch replaces it; left: land it ^7jgftnj0
+- [ ] The wording and width of the approval form on a computer: the approval form it was about is gone, the one switch replaces it; left: land it ^agwgvbq6
+- [ ] The wording and width of the approval form on a phone: the approval form it was about is gone, the one switch replaces it; left: land it ^mh5nm7d6
 
 Resume here: the Settings › Budgets editor for the four shapes (the card and panel Budgets buttons open
 Settings › Budgets today); "then stop" after N windows needs a follow-up rule whose `from` is the computed `until`.

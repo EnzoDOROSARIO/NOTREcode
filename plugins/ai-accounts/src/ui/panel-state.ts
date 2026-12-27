@@ -26,6 +26,8 @@ import {
   ModelUse,
 } from '../contracts.ts'
 import {
+  SavedResetCard,
+  AutomaticResets,
   AccountModelSettings,
   AccountModelSettingsChange,
   accountsClearRefusal,
@@ -70,6 +72,15 @@ const ConfiguredListOff = Schema.Struct({ settings: Schema.Array(Schema.Struct({
 const OpenMenu = Schema.Struct({ target: Schema.String, x: Schema.Number, y: Schema.Number })
 
 const Removal = Schema.Struct({ account: Schema.String, model: Schema.String, uses: Schema.Array(ModelUse) })
+const ResetAnswer = Schema.NullOr(SavedResetCard)
+const ResetAction = Schema.Literals(['read', 'use', 'cancel', 'enable', 'disable'])
+const ResetArgs = Schema.Struct({
+  account: Schema.String,
+  identity: Schema.String,
+  credit: Schema.String,
+  action: ResetAction,
+  minutes: AutomaticResets.fields.minutes,
+})
 export const PanelModel = Schema.Struct({
   accounts: Schema.Array(AccountView),
   /** What routing skips, read while Quota recovery is open: null until it answered. */
@@ -114,6 +125,12 @@ export const PanelModel = Schema.Struct({
   ),
   providerSaving: Schema.Boolean,
   /** The selected Codex account's guard hook as Codex reports it, read when Settings shows. */
+  saved: ResetAnswer,
+  resetPending: Schema.Boolean,
+  resetResult: Schema.String,
+  /** The person pressed Use one now and has not confirmed it yet. */
+  resetAsked: Schema.Boolean,
+  resetMinutes: AutomaticResets.fields.minutes,
   guardHook: Schema.NullOr(GuardHookAnswer),
   /** The guard hook action running now (`status`, `trust`, `revoke`), or empty. */
   guardPending: Schema.String,
@@ -182,6 +199,10 @@ export const PanelMessage = UiSchema.TaggedEnum({
   /** Retry, after models that could not be read. */
   RetriedSettings: { account: Schema.String },
   LoadedRules: { rules: Schema.Array(AccountRule) },
+  LoadedResets: { account: Schema.String, card: ResetAnswer, result: Schema.String },
+  PressedReset: { action: ResetAction },
+  AskedReset: { open: Schema.Boolean },
+  PickedResetMinutes: { value: Schema.String },
   LoadedGuardHook: { answer: GuardHookAnswer },
   /** Settings' Shell guard: trust or revoke the Codex guard hook, or ask Codex again. */
   PressedGuardHook: { account: Schema.String, action: GuardAction },
@@ -343,6 +364,38 @@ export class LoadSettings extends Command.Service<LoadSettings>()('ai-accounts-p
           Effect.map(settings => PanelMessage.LoadedSettings({ settings })),
           Effect.catch(error => Effect.succeed(PanelMessage.SettingsFailed({ account, message: describeError(error) }))),
         )
+    }),
+  )
+}
+
+export class ResetCommand extends Command.Service<ResetCommand>()('ai-accounts-panel/ResetCommand', {
+  args: ResetArgs.fields,
+  success: PanelMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const read = (account: string) =>
+        client.invokeById('codex-resets.available', { account }, { readOnly: true }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(ResetAnswer)),
+          Effect.orElseSucceed(() => null),
+        )
+
+      return (args: typeof ResetArgs.Type) =>
+        Effect.gen(function* () {
+          const { account, identity, credit, action, minutes } = args
+          let result = ''
+          if (action === 'enable' || action === 'disable') {
+            const ok = yield* client.invokeById('codex-resets.automatic', { account, identity, enabled: action === 'enable', minutes })
+            if (ok !== true) result = 'Could not change the setting. Check saved resets again.'
+          } else if (action !== 'read') {
+            const answer = yield* client.invokeById('codex-resets.saved', { account, identity, credit, action })
+            if (typeof answer === 'string' && action === 'use') result = answer
+          }
+          const card = yield* read(account)
+
+          return PanelMessage.LoadedResets({ account, card, result })
+        }).pipe(Effect.catch(error => Effect.succeed(PanelMessage.LoadedResets({ account: args.account, card: null, result: describeError(error) }))))
     }),
   )
 }
@@ -640,4 +693,5 @@ export const panelLayers = [
   ChangeSettings.layer,
   WriteAccount.layer,
   GuardHook.layer,
+  ResetCommand.layer,
 ] as const

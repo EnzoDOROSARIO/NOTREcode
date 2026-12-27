@@ -409,7 +409,98 @@ const extraWords = (extra: ExtraUsage) =>
     ? `${extra.enabled ? 'On' : 'Off'}`
     : `${extra.used.toFixed(2)} of ${extra.monthlyLimit.toFixed(2)}${extra.currency === null ? '' : ` ${extra.currency}`}`
 
-const usageTab = (h: H, model: PanelModel, view: AccountView) => {
+const savedCard = PanelDef.fragment((h, model: PanelModel, account: string, maximum: number) => {
+  const card = model.saved
+  const disabled = model.resetPending ? '' : undefined
+  const button = (name: string, label: string, message: PanelMessage, primary = false) =>
+    h.button
+      .attr('type', 'button')
+      .attr('data-reset', name)
+      .attr('disabled', disabled)
+      .class(primary ? buttonClasses.primarySm : buttonClasses.secondarySm)
+      .on('click', message)
+      .children(label)
+  if (!card)
+    return model.resetPending
+      ? h.p.class(styles.note).children('Checking saved resets…')
+      : model.resetResult
+        ? section(h, 'Saved resets', model.resetResult, button('read', 'Check again', PanelMessage.PressedReset({ action: 'read' })))
+        : null
+  const { next, availableCount: count, automatic, requested } = card
+  const line = (...children: View.Children<PanelMessage>) => h.div.class(styles.resetLine).children(...children)
+  const note = (...children: View.Children<PanelMessage>) => h.p.class(styles.note).children(...children)
+  const date =
+    next?.expiresAt == null
+      ? 'no expiry date known'
+      : (count === 1 ? 'expires ' : 'the first expires ') + new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(next.expiresAt)
+  const asking = next !== null && (requested || model.resetAsked)
+  const toggle = 'Use saved resets automatically'
+  const reached = maximum < 100 ? `When your ${maximum}\u00a0% maximum is reached` : 'When the week is used up'
+  return section(
+    h,
+    'Saved resets',
+    card.email ? note(card.email) : null,
+    asking
+      ? h.div
+          .class(styles.resetAsk)
+          .children(
+            h.p.class(styles.resetQuestion).children(requested ? 'An agent asks to use one saved reset.' : (card.caution ?? 'Use one saved reset now?')),
+            requested && card.caution && note(card.caution),
+            note('Once used, it cannot be given back.'),
+            h.div
+              .class(styles.resetActions)
+              .children(
+                button('cancel', 'Cancel', requested ? PanelMessage.PressedReset({ action: 'cancel' }) : PanelMessage.AskedReset({ open: false })),
+                button('use', 'Use once now', PanelMessage.PressedReset({ action: 'use' }), true),
+              ),
+          )
+      : null,
+    model.resetResult && model.resetResult !== card.unconfirmed ? note(model.resetResult) : null,
+    card.unconfirmed ? note(card.unconfirmed) : null,
+    line(
+      h.span.children(
+        count === 0
+          ? 'No saved resets available.'
+          : next
+            ? `${count} saved ${count === 1 ? 'reset' : 'resets'}, ${date}`
+            : 'Check /usage in Codex for reset details.',
+      ),
+      next && !asking && !card.unconfirmed ? button('ask', 'Use one now', PanelMessage.AskedReset({ open: true })) : null,
+    ),
+    h.div.children(
+      line(
+        h.strong.children(toggle),
+        AccountParts.switchControl(h, {
+          id: 'saved-automatic-' + account,
+          label: toggle,
+          showLabel: false,
+          checked: automatic,
+          disabled: model.resetPending,
+          onToggle: PanelMessage.PressedReset({ action: automatic ? 'disable' : 'enable' }),
+        }),
+      ),
+      next && next.expiresAt === null
+        ? note(`${reached}.`)
+        : h.div.class(styles.resetWhen).children(
+            `${reached}, or `,
+            SelectField(h, {
+              key: 'reset-minutes',
+              props: {
+                id: 'reset-minutes',
+                label: 'Minutes before a reset expires',
+                value: String(model.resetMinutes),
+                options: ['5', '10', '15'].map(value => ({ value, label: value })),
+                disabled: model.resetPending,
+              },
+              onEmit: ({ value }) => PanelMessage.PickedResetMinutes({ value }),
+            }),
+            ' minutes before a reset expires.',
+          ),
+    ),
+  )
+})
+
+const usageTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) => {
   const quota = view.quota
   const extra = quota?.extraUsage ?? null
   const lanes = AccountParts.laneNote({ quota, now: model.now })
@@ -451,9 +542,10 @@ const usageTab = (h: H, model: PanelModel, view: AccountView) => {
       extra === null || extra.enabled ? null : h.p.class(styles.note).attr('data-extra-usage', 'false').children('Extra usage off'),
       quota === null || quota.windows.length === 0 ? h.div.children(checkButton(h, model, view.account.id, 'data-usage-check')) : null,
     ),
+    view.account.kind === 'codex' && savedCard(h, model, view.account.id, view.account.maximums?.weekly ?? 100),
     rulesSection(h, model, view.account.id),
   )
-}
+})
 
 export class AccountDetail {
   static readonly accountHeader = accountHeader

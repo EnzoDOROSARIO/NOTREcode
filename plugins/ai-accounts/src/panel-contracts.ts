@@ -359,3 +359,27 @@ export const accountsGuardHookRevoke = defineOperation({
 export const guardHookOperations = [accountsGuardHook, accountsGuardHookTrust, accountsGuardHookRevoke] as const
 
 export type GuardHookAnswer = typeof GuardHookAnswer.Type
+
+/** The optional codex-resets plugin supplies these answers for the Usage tab. */
+export const SavedResetCard = Schema.Struct({
+  name: Schema.String,
+  email: Schema.NullOr(Schema.String),
+  identity: Schema.NonEmptyString,
+  availableCount: Schema.Int,
+  /** The one that expires first: the only one a press uses. */
+  next: Schema.NullOr(Schema.Struct({ credit: Schema.NonEmptyString, expiresAt: Schema.NullOr(Schema.Int) })),
+  /** What a person should know before a press now, as one question: a free reset or the refill is near, or that is unknown. */
+  caution: Schema.NullOr(Schema.String),
+  /** An agent asked for one and nobody has answered yet. */
+  requested: Schema.Boolean,
+  unconfirmed: Schema.NullOr(Schema.String),
+  automatic: Schema.Boolean,
+  minutes: Schema.Int,
+})
+export const AutomaticResets = Schema.Struct({
+  account: Schema.NonEmptyString,
+  identity: Schema.NonEmptyString,
+  enabled: Schema.Boolean,
+  /** How long before its expiry a reset is used, whatever the usage. */
+  minutes: Schema.Literals([5, 10, 15]),
+})
