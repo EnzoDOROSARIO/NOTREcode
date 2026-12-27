@@ -979,7 +979,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     const main = yield* mainSha
     if (main === '') return Option.none<number>()
     if (last === main || last.startsWith(main)) return Option.some(0)
-    const counted = yield* output('git', [`--git-dir=${config.repo}`, 'rev-list', '--count', `${last}..${main}`])
+    const counted = yield* output('git', [`--git-dir=${config.repo}`, 'rev-list', '--first-parent', '--count', `${last}..${main}`])
     const parsed = Number(counted)
 
     return counted !== '' && Number.isFinite(parsed) ? Option.some(parsed) : Option.none<number>()
