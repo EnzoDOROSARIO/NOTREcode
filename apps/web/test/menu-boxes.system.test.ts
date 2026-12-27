@@ -678,9 +678,15 @@ describe('web: the boxes of menus checked in process', () => {
             }),
           )
           assert.isTrue(reach, 'resume is a 44 px target on a phone')
-          // A phone has a finger, not a mouse: a tap focuses the objective, which unfolds it in place and reads it whole.
-          const folded = yield* drawnObjective(small)
+          // A tap anywhere on the row's line folds the open row (owner, 2026-12-25); the next one opens it, and focuses the
+          // objective, which reads whole in place: a phone has a finger, not a mouse.
+          const body = small.locator('[data-goal-part="body"]')
           yield* clickOn(small, objective)
+          yield* Effect.promise(() => body.waitFor({ state: 'hidden', timeout: 5_000 }))
+          const folded = yield* drawnObjective(small)
+          assert.isTrue(folded.cut, 'a folded row cuts the objective to one line')
+          yield* clickOn(small, objective)
+          yield* Effect.promise(() => body.waitFor({ state: 'visible', timeout: 5_000 }))
           const unfolded = yield* drawnObjective(small)
           assert.isAbove(unfolded.height, folded.height, 'a tap unfolds the objective in place')
           assert.isFalse(unfolded.cut, 'the tap reads the objective whole')
