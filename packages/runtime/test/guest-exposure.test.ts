@@ -131,6 +131,14 @@ describe('@guest exposure', () => {
     assert.isFalse(guests.has('fs.browseRoots'))
   })
 
+  // The mode a thread runs under decides whether commands run unasked on the owner's machine, and a guest is a person, so
+  // the kernel's person mark admits it. The write is owner-only instead, and this is its other half: no exposure group
+  // names it, so a guest is never served the mode of the thread it was invited into, nor given a way to set it.
+  it('never serves the approval mode a thread runs under, so a guest can neither read nor widen it', () => {
+    for (const group of ['@guest', '@default', '@ui', '@admin']) assert.notInclude(expand([group]), 'approvals.setMode', group)
+    assert.notInclude(expand(['@guest']), 'approvals.getMode')
+  })
+
   it('shares no operation with @admin, and names no configuration, invite, credential or thread start', () => {
     const admin = new Set(expand(['@admin']))
     assert.deepStrictEqual(

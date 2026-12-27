@@ -4,6 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { callersBesides } from '@notrecode/kernel-test/invocation'
 import { Effect, Option, Schema } from 'effect'
 import { type ApprovalMode, approvalsGetMode, approvalsSetMode, fsEdit, fsRead, fsWrite, shellKill, shellRun, workspaceRoot } from '../src/contracts.ts'
 import { approvalsPlugin } from '../src/index.ts'
@@ -144,6 +145,26 @@ describe('approvals', () => {
       yield* kernel.invoke(approvalsSetMode, { level: 'thread', id: 't1', mode: null }).pipe(withInvocation(alice))
       assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation(agent)), { mode: 'auto-edit', source: 'project' })
       assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'd.txt', content: 'd' }).pipe(withInvocation(agent))).created)
+    }),
+  )
+
+  it.live('a client over MCP, a plan’s step, a trigger and a plugin are refused it as well, and the mode never moves', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ approvals: { projects: { web: 'ask' } } })
+      // A guest is a person to the kernel, so the person mark alone admits it: `approvals.setMode` is also owner-only, and the
+      // door refuses a guest or a paired device whatever it exposes (`packages/runtime/test/guest-exposure.test.ts`,
+      // `packages/transport/src/exposure.ts`). Every other kind of caller is refused here, on the call itself.
+      for (const participant of callersBesides('alice').filter(caller => caller.kind !== 'human')) {
+        const denied = yield* Effect.flip(
+          kernel
+            .invoke(approvalsSetMode, { level: 'thread', id: 't1', mode: 'full-access' })
+            .pipe(withInvocation({ participant, scope: { thread: 't1', project: 'web' }, correlationId: 'not-a-person' })),
+        )
+        assert.isTrue(denied._tag === 'OperationDenied' && denied.reason.includes('only a person may'), participant.id)
+      }
+      assert.strictEqual((yield* kernel.invoke(approvalsGetMode, { thread: 't1' })).mode, 'ask', 'a refused call changed no mode')
+      yield* kernel.invoke(approvalsSetMode, { level: 'thread', id: 't1', mode: 'auto-edit' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, { thread: 't1' }), { mode: 'auto-edit', source: 'thread' })
     }),
   )
 
