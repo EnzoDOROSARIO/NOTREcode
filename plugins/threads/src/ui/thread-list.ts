@@ -3107,7 +3107,7 @@ const styles = {
     position: 'relative',
     display: 'flex',
     alignItems: 'center',
-    gap: 1,
+    gap: 0.5,
     marginBottom: 1,
     containerType: 'inline-size',
     // A slot item keeps its control's width: a shrunk box lets the next icon draw over it.
