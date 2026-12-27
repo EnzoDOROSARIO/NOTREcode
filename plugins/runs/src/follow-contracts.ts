@@ -196,6 +196,14 @@ const restingSet: ReadonlySet<string> = new Set(restingStates)
  * something outside answers (an approval, a signal, a resume) or it is over. One list, so a new state is classified once.
  */
 export class RunStates {
+  /** A parked turn still works. A separate background run only moves the row while waiting for its jobs. */
+  static readonly activity = (state: string, held = false, background = false): 'working' | 'waiting' | null => {
+    if (background) return state === 'waiting' ? 'waiting' : null
+    if (held) return 'waiting'
+    if (terminalSet.has(state)) return null
+    return state === 'waitingApproval' || state === 'paused' || state === 'queued' ? 'waiting' : 'working'
+  }
+
   static readonly terminal = terminalStates
   static readonly resting = restingStates
   static readonly isTerminal = (state: string): state is TerminalRunState => terminalSet.has(state)
