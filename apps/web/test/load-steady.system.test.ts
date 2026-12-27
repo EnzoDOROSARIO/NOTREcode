@@ -153,6 +153,8 @@ const recorder = () => {
         first = false
         const style = getComputedStyle(body)
         const root = getComputedStyle(document.documentElement)
+        // The page's start line, when it is drawn: its box and the margin that places it.
+        const start = p()[0]
         record.boot = {
           at: Math.round(performance.now()),
           margin: `body ${style.marginTop} ${style.marginRight} ${style.marginBottom} ${style.marginLeft} pad ${style.paddingTop} border ${style.borderTopWidth}`,
@@ -163,7 +165,7 @@ const recorder = () => {
           scroll: `${document.scrollingElement?.scrollTop ?? 0}/${document.scrollingElement?.scrollHeight ?? 0} ${document.compatMode} ${body.previousElementSibling?.localName ?? 'none'}`,
           documentHeight: document.scrollingElement?.scrollHeight ?? 0,
           viewportHeight: innerHeight,
-          placed: `${style.position} ${style.top} ${style.transform} head ${getComputedStyle(document.head).display} start ${p()[0] === undefined ? 'none' : `${box(p()[0].getBoundingClientRect())} ${getComputedStyle(p()[0]).marginTop}`}`,
+          placed: `${style.position} ${style.top} ${style.transform} head ${getComputedStyle(document.head).display} start ${start === undefined ? 'none' : `${box(start.getBoundingClientRect())} ${getComputedStyle(start).marginTop}`}`,
           around: childrenOf(document.querySelector('[data-part="conversation"]')),
           above: aboveOf(),
           chain: bodyChain(),
@@ -187,7 +189,13 @@ const settledRecord = (page: Page) =>
       for (let index = 0; index < 30; index += 1) await new Promise(resolve => requestAnimationFrame(resolve))
       const record = window.__notreLoad ?? { shifts: [], frames: [], boot: undefined, stop: true }
       record.stop = true
-      return { shifts: record.shifts, frames: record.frames, boot: record.boot, settled: getComputedStyle(document.body).backgroundColor }
+      // An absent `boot` stays absent: the record's type takes no explicit undefined.
+      return {
+        shifts: record.shifts,
+        frames: record.frames,
+        ...(record.boot === undefined ? {} : { boot: record.boot }),
+        settled: getComputedStyle(document.body).backgroundColor,
+      }
     }),
   )
 

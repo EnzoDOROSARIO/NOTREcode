@@ -92,7 +92,7 @@ describe('web: the server stops while a page fetches its code', () => {
             stopped = resolve
           })
           const held = (files: RegExp, viewport?: { readonly width: number; readonly height: number }) =>
-            Effect.promise(() => openHeld({ browser, url: first.url, held: files, until, viewport }))
+            Effect.promise(() => openHeld({ browser, url: first.url, held: files, until, ...(viewport === undefined ? {} : { viewport }) }))
           const documentOnly = /\/theme-boot\.js$|\/assets\/index-[^/]*\.js$/u
           const [noFirstModule, noViews, noScript, noScriptPhone] = yield* Effect.all(
             [

@@ -44,6 +44,7 @@
     "plugins/web-auth/test/phone-lock.system.test.ts": 1,
     "plugins/web-auth/test/served-ui.access.system.test.ts": 1,
     "plugins/web-auth/test/sign-in-off.system.test.ts": 1,
-    "plugins/workstream/test/work-panel.system.test.ts": 1
+    "plugins/workstream/test/work-panel.system.test.ts": 1,
+    "packages/web-testing/test/start-cut-restart.system.test.ts": 1
   }
 }
