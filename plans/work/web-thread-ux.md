@@ -975,3 +975,8 @@ The "…" menu of a queued message was drawn at the page's corner for about 20 m
 reads every frame of the opening and holds that.
 
 - [ ] The other menus lack the same rule: `headerChip.positioner` (`header-chip.ts`, shared by some twenty views), `hoverCard.positioner` (`hover-card.ts`) and the positioners in `id-picker-component.ts`, `agent-presets/src/ui/tools.ts`, `inbox/src/ui/bell.ts` and `policies/src/ui/policies.ts`. They probably flash the same way: read from the code, not measured. Starts with a line on the shared menu: put the rule in the shared positioners, and measure one of them red first. ^mnf7ash3
+## Skills in the composer (2026-12-27)
+
+- [x] Restore shipped skills in the bundled Skills panel (kgzm0pa3). The isolated bundle listed megacook in fleet run `8ef2d9529d937048` after returning an empty list in `386b8476fef15128`. ^sk27p4na
+- [x] Show project skills in the configured menus (vdtp2tgw). Fleet run `7eee389af648d731` checked the four settings, matching files and slash loading in another project. ^sk27m4na
+- [ ] Offer personal skills with their source in the composer (vdtp2tgw). The import list sees the server home, which can differ from the thread’s agent profile. Resume with scratch Claude Code and Codex profiles, check which names each CLI can load and verify that a slash invocation loads each skill once. ^sk27p4rs
