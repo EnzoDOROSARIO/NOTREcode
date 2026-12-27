@@ -258,6 +258,7 @@ Each needs a quiet fleet host. The first two serve the owner's ask at the top of
 
 - [ ] Measure what one `runCliIn` start costs in `doctor`, `command-aliases`, `artifacts`, `models-cli` and `packs` (`apps/cli/test`): a saving there has to come from the shared helper in `packages/cli-testing`, not from single files ^c7rnstrt
 - [ ] Time `agent-mail.test.ts` and `budgets.test.ts` again: their recorded 22.6 s and 9.6 s may be older than their recorded plugin sets (23 December) ^bt5tmgx2
+- [ ] Split `plugins/threads/src/follow-contracts.ts`: nearly half of the unit test files load it and the fan-in rule leaves no room for more, so any change that adds a server test file can turn it red. Not started ^fc7hbs3k
 - [ ] Measure how long a person waits for the first screen of the TUI on the built CLI; over 1 s, name the largest part ^tqfrst8w
 
 Two of the 24 terminal files picked for a start with only the needed plugins keep the full start, because their claim needs it:
