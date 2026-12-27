@@ -289,7 +289,7 @@ const exposures = exposeTools({
         lines: [
           {
             each: '',
-            lines: ['{id}: {fetched|map:true=fetched,false=present} {integrity|head:19}\u2026'],
+            lines: ['{id}: {fetched|map:true=fetched,false=present} {integrity|head:19}\u2026', { each: 'kept', lines: ['{change}'] }],
             empty: 'plugins.lock.json lists no plugins',
           },
         ],

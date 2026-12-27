@@ -1471,53 +1471,117 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     )
 
   const stage = (request: { readonly source: PluginSource; readonly pin?: LockEntry | undefined }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        yield* fs.makeDirectory(stagingDirectory, { recursive: true })
-        const staging = yield* fs.makeTempDirectoryScoped({ directory: stagingDirectory })
-        const parsed = request.source
-        const fetched = yield* Sources.fetchSource({ source: parsed, stage: staging, pin: request.pin?.resolved })
-        const manifest = yield* Sources.readManifest(fetched.root)
-        const integrity = yield* Store.contentHash(fetched.root)
-        if (request.pin !== undefined && request.pin.integrity !== integrity)
-          return yield* Store.failed(
-            `${manifest.id} fetched from ${Sources.describeSource(parsed)} has ${integrity}, but plugins.lock.json says ${request.pin.integrity}`,
-            'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `notre plugins update` to accept the new content.',
-          )
-        const foreign = manifest.kind === undefined || manifest.kind === 'typescript' ? undefined : manifest.kind
-        const declared: LockEntryFields = {
-          source: parsed,
-          resolved: fetched.resolved,
-          integrity,
-          version: manifest.version ?? '0.0.0',
-          entry: manifest.entry,
-        }
-        if (foreign !== undefined) declared.kind = foreign
-        if (foreign === 'stdio') declared.command = manifest.command ?? [manifest.entry]
-        // Kinds as data reach the shim this way; a module path is the entry's own export, which a trusted shim hands through.
-        if (Array.isArray(manifest.notifications) && manifest.notifications.length > 0) declared.notifications = manifest.notifications
-        // Only a non-local placement is recorded: `local` is the default everywhere and the lockfile stays byte-stable.
-        const placement = manifest.placement
-        const entry: LockEntry = placement === undefined || placement === 'local' ? declared : { ...declared, placement }
-        const target = path.join(pluginsDirectory, manifest.id, Store.contentDirectory(integrity))
-        if (!(yield* fs.exists(target))) {
-          const partial = `${target}.partial`
-          yield* fs.remove(partial, { recursive: true, force: true })
-          yield* Store.copyTree({ from: fetched.root, to: partial })
-          yield* fs.rename(partial, target)
-        }
+    Effect.gen(function* () {
+      yield* fs.makeDirectory(stagingDirectory, { recursive: true })
+      const staging = yield* fs.makeTempDirectoryScoped({ directory: stagingDirectory })
+      const parsed = request.source
+      const fetched = yield* Sources.fetchSource({ source: parsed, stage: staging, pin: request.pin?.resolved })
+      const manifest = yield* Sources.readManifest(fetched.root)
+      const integrity = yield* Store.contentHash(fetched.root)
+      if (request.pin !== undefined && request.pin.integrity !== integrity)
+        return yield* Store.failed(
+          `${manifest.id} fetched from ${Sources.describeSource(parsed)} has ${integrity}, but plugins.lock.json says ${request.pin.integrity}`,
+          'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `notre plugins update` to accept the new content.',
+        )
+      const foreign = manifest.kind === undefined || manifest.kind === 'typescript' ? undefined : manifest.kind
+      const declared: LockEntryFields = {
+        source: parsed,
+        resolved: fetched.resolved,
+        integrity,
+        version: manifest.version ?? '0.0.0',
+        entry: manifest.entry,
+      }
+      if (foreign !== undefined) declared.kind = foreign
+      if (foreign === 'stdio') declared.command = manifest.command ?? [manifest.entry]
+      // Kinds as data reach the shim this way; a module path is the entry's own export, which a trusted shim hands through.
+      if (Array.isArray(manifest.notifications) && manifest.notifications.length > 0) declared.notifications = manifest.notifications
+      // Only a non-local placement is recorded: `local` is the default everywhere and the lockfile stays byte-stable.
+      const placement = manifest.placement
+      const entry: LockEntry = placement === undefined || placement === 'local' ? declared : { ...declared, placement }
+      const ready = path.join(staging, 'verified')
+      yield* Store.copyTree({ from: fetched.root, to: ready })
+      if ((yield* Store.contentHash(ready)) !== integrity)
+        return yield* Store.failed('The plugin changed while copying.', 'Finish editing the source and retry.')
 
-        manifests.set(integrity, manifest)
-        return { manifest, entry, tag: fetched.tag }
-      }),
-    ).pipe(
+      return { manifest, entry, tag: fetched.tag, ready }
+    }).pipe(
       Store.orFail('Check the source and the permissions of the NOTREcode home directory.'),
+      Effect.mapError(error => Store.failed(`Installed files are unchanged. ${error.message}`, error.hint)),
       Effect.withSpan('plugin stage', { attributes: { source: request.source._tag } }),
     )
 
   const shimFile = (id: string) => path.join(pluginsDirectory, id, `${id}.plugin.ts`)
 
   const entriesFile = (id: string) => path.join(pluginsDirectory, id, 'lock-entries.json')
+
+  const keptEdit = (file: string) => Store.describeChange(file, `Kept your edits in ${file} — compare them with the source before applying them.`)
+
+  // Outside both discovery and the directories removed by plugin and pack cleanup.
+  const keep = Effect.fn('plugin edits keep')(function* (id: string, root: string) {
+    const directory = path.join(control.home, 'plugin-edits')
+    yield* fs.makeDirectory(directory, { recursive: true })
+    const file = path.join(yield* fs.makeTempDirectory({ directory }), id)
+    yield* fs.rename(root, file)
+
+    return keptEdit(file)
+  })
+
+  const matches = (root: string, integrity: string) =>
+    Effect.gen(function* () {
+      return (yield* fs.exists(root)) && (yield* Store.contentHash(root)) === integrity
+    })
+
+  type StagedContent = { readonly id: string; readonly entry: LockEntry; readonly ready: string | undefined }
+  type Displaced = { readonly target: string; readonly saved: string; readonly candidate: StagedContent }
+
+  // Roll back before the caller's staging scope closes. Never discard edits made to the candidate either.
+  const restoreContent = Effect.fn('plugin content restore')(function* ({ target, saved, candidate }: Displaced) {
+    if (yield* fs.exists(target)) {
+      if (candidate.ready !== undefined && (yield* matches(target, candidate.entry.integrity))) yield* fs.rename(target, candidate.ready)
+      else yield* keep(candidate.id, target)
+    }
+    yield* fs.rename(saved, target)
+  })
+
+  const put = Effect.fn('plugin content place')(function* (candidate: StagedContent, previous: LockEntry | undefined, displaced: Array<Displaced>) {
+    const { id, entry, ready } = candidate
+    const target = contentRoot(id, entry)
+    const kept: Array<FileChange> = []
+    if (ready !== undefined && !(yield* matches(target, entry.integrity))) {
+      yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+      if (yield* fs.exists(target)) {
+        const saved = yield* keep(id, target)
+        displaced.push({ target, saved: saved.file, candidate })
+        kept.push(saved)
+      }
+      yield* fs.rename(ready, target)
+    }
+    // A previous generation can still read this tree, including after a revert.
+    if (previous !== undefined) {
+      const old = contentRoot(id, previous)
+      if (old !== target && (yield* fs.exists(old)) && !(yield* matches(old, previous.integrity))) kept.push(keptEdit(old))
+    }
+
+    return kept
+  })
+
+  const cleanup = Effect.fn('plugin content cleanup')(function* (id: string, current: LockEntry | undefined) {
+    const directory = path.join(pluginsDirectory, id)
+    const content = path.join(directory, 'content')
+    const kept: Array<FileChange> = []
+    if (yield* fs.exists(content)) {
+      const entries = Object.values(yield* Store.readEntries(entriesFile(id)))
+      if (current !== undefined) entries.unshift(current)
+      for (const name of yield* fs.readDirectory(content)) {
+        const root = path.join(content, name)
+        const entry = entries.find(each => contentRoot(id, each) === root)
+        if (entry === undefined || !(yield* matches(root, entry.integrity))) kept.push(yield* keep(id, root))
+      }
+    }
+    yield* fs.remove(directory, { recursive: true, force: true })
+
+    return kept
+  })
 
   const dataDirectory = (id: string) => path.join(pluginsDirectory, id, 'data')
 
@@ -1618,17 +1682,45 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
   }
 
   /** Puts staged plugins in place (shim + lock) and returns what to put back on failure. */
-  const place = (staged: ReadonlyArray<{ readonly id: string; readonly entry: LockEntry }>) =>
+  const place = (staged: ReadonlyArray<{ readonly id: string; readonly entry: LockEntry }>, syncOnly = false) =>
     Effect.gen(function* () {
-      const previous = [
-        { file: lockFile, previous: yield* Store.snapshot(lockFile) },
-        ...(yield* Effect.forEach(staged, each => Effect.map(Store.snapshot(shimFile(each.id)), text => ({ file: shimFile(each.id), previous: text })))),
-      ]
-      const lock: Lockfile = yield* Store.readLock(lockFile)
-      yield* Store.writeLock(lockFile, { lockfileVersion: 1, plugins: { ...lock.plugins, ...Object.fromEntries(staged.map(each => [each.id, each.entry])) } })
+      const previous = yield* Effect.forEach(staged, each =>
+        Effect.map(Store.snapshot(shimFile(each.id)), text => ({ file: shimFile(each.id), previous: text })),
+      )
+      if (!syncOnly) {
+        previous.unshift({ file: lockFile, previous: yield* Store.snapshot(lockFile) })
+        const lock: Lockfile = yield* Store.readLock(lockFile)
+        yield* Store.writeLock(lockFile, { lockfileVersion: 1, plugins: { ...lock.plugins, ...Object.fromEntries(staged.map(each => [each.id, each.entry])) } })
+      }
       for (const each of staged) yield* writeShim(each.id, each.entry)
 
       return previous
+    })
+
+  /** All replacements in a batch share the lock and shim transaction's success boundary. */
+  const applyContent = (staged: ReadonlyArray<StagedContent>, edits: ReadonlyArray<Edit>, syncOnly = false) =>
+    Effect.gen(function* () {
+      const displaced: Array<Displaced> = []
+      const apply = Effect.gen(function* () {
+        const lock = yield* Store.readLock(lockFile)
+        const kept = new Map<string, ReadonlyArray<FileChange>>()
+        yield* Effect.forEach(
+          staged,
+          each =>
+            put(each, lock.plugins[each.id], displaced).pipe(
+              Effect.uninterruptible,
+              Effect.map(files => kept.set(each.id, files)),
+            ),
+          { discard: true },
+        )
+        const extra = staged.length === 0 ? [] : yield* place(staged, syncOnly)
+        const result = yield* transact({ edits, extra })
+
+        return { ...result, kept }
+      })
+      const rollback = Effect.suspend(() => Effect.forEach(displaced.toReversed(), restoreContent, { discard: true })).pipe(Effect.uninterruptible)
+
+      return yield* withRollback(apply, rollback)
     })
 
   const builtinIds = new Set(control.catalog.map(entry => entry.id))
@@ -1689,8 +1781,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         )
         if (missing.length > 0) return yield* requirementsRefusal(id, missing, '; or install it disabled (enable: false) and enable it once they are there')
       }
-      const extra = yield* place([{ id, entry }])
-      const result = yield* transact({ edits: installEdits([{ id }], enable), extra })
+      const result = yield* applyContent([{ id, entry, ready: staged.ready }], installEdits([{ id }], enable))
+      const kept = result.kept.get(id) ?? []
       const after = yield* collect
       const onboarding = enable ? yield* evaluate(after, id, staged.manifest.onboarding ?? [], yield* onboardingState) : []
 
@@ -1703,11 +1795,17 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         id,
         version: entry.version,
         lock: entry,
-        files: [Store.describeChange(lockFile, `${id}: ${entry.integrity}`), ...regrant, Store.describeChange(shimFile(id), 'written'), ...result.files],
+        files: [
+          Store.describeChange(lockFile, `${id}: ${entry.integrity}`),
+          ...regrant,
+          ...kept,
+          Store.describeChange(shimFile(id), 'written'),
+          ...result.files,
+        ],
         generation: changeOf(result.info),
         onboarding,
       }
-    })
+    }).pipe(Effect.scoped)
 
   const installedEntries = (id: string | undefined) =>
     Effect.gen(function* () {
@@ -1737,6 +1835,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         ([id, entry]) =>
           Effect.gen(function* () {
             const staged = yield* stage({ source: entry.source })
+            if (staged.manifest.id !== id) return yield* Store.failed(`Expected ${id}, found ${staged.manifest.id}.`, 'Check the plugin source and retry.')
             const before = entry.resolved.commit
             const after = staged.entry.resolved.commit
             if (staged.tag && before !== undefined && after !== undefined && before !== after && input.acceptMovedTag !== true)
@@ -1753,7 +1852,9 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
               id,
               from: entry.integrity,
               to: staged.entry.integrity,
-              changed: staged.entry.integrity !== entry.integrity || !sameTokens(entry.grant, granted),
+              changed:
+                staged.entry.integrity !== entry.integrity || !sameTokens(entry.grant, granted) || !(yield* matches(contentRoot(id, entry), entry.integrity)),
+              ready: staged.ready,
               entry: { ...staged.entry, grant: granted },
               manifest: staged.manifest,
               previousVersion: entry.version,
@@ -1773,39 +1874,37 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
           const broken = brokenDependents(collected, each.id, each.previousVersion, each.entry.version)
           if (broken.length > 0) return yield* requirementsRefusal(each.id, broken)
         }
-        const extra = yield* place(changed.map(each => ({ id: each.id, entry: each.entry })))
-        yield* transact({ edits: [], extra })
       }
+      const kept = changed.length > 0 ? (yield* applyContent(changed, [])).kept : undefined
 
-      return results.map(each => ({ id: each.id, from: each.from, to: each.to, changed: each.changed }))
-    })
+      return results.map(each => ({ id: each.id, from: each.from, to: each.to, changed: each.changed, ...keptResult(kept?.get(each.id)) }))
+    }).pipe(Effect.scoped)
+
+  const keptResult = (kept: ReadonlyArray<FileChange> | undefined) => (kept?.length ? { kept } : {})
 
   const sync = Effect.gen(function* () {
     const lock = yield* Store.readLock(lockFile)
-    const results: Array<{ readonly id: string; readonly integrity: string; readonly fetched: boolean }> = []
-    for (const [id, entry] of Object.entries(lock.plugins)) {
-      const present =
-        (yield* fs.exists(contentRoot(id, entry))) &&
-        (yield* Store.orFail('Check the plugin directory.')(Store.contentHash(contentRoot(id, entry)))) === entry.integrity
-      if (!present) {
-        // Staging keeps a directory that is already there: edited content goes first, so the locked bytes replace it.
-        yield* fs.remove(contentRoot(id, entry), { recursive: true, force: true })
-        yield* stage({ source: entry.source, pin: entry })
-      }
-      yield* writeShim(id, entry)
-      results.push({ id, integrity: entry.integrity, fetched: !present })
-    }
+    // Fetch and verify the whole batch before touching even the first installed tree.
+    const pending = yield* Effect.forEach(Object.entries(lock.plugins), ([id, entry]) =>
+      Effect.gen(function* () {
+        const ready = (yield* matches(contentRoot(id, entry), entry.integrity)) ? undefined : (yield* stage({ source: entry.source, pin: entry })).ready
+
+        return { id, entry, ready }
+      }),
+    )
     const config = Option.getOrElse(yield* Store.readJsonObject(control.files.installation), (): JsonObject => ({}))
     const unknown = Object.keys(lock.plugins).filter(id => Object.keys(Store.pluginSettings(config, 'installed', id)).length === 0)
-    yield* transact({
-      edits: installEdits(
+    const { kept } = yield* applyContent(
+      pending,
+      installEdits(
         unknown.map(id => ({ id })),
         true,
       ),
-    })
+      true,
+    )
 
-    return results
-  })
+    return pending.map(({ id, entry, ready }) => ({ id, integrity: entry.integrity, fetched: ready !== undefined, ...keptResult(kept.get(id)) }))
+  }).pipe(Effect.scoped)
 
   const remove = (input: { readonly id: string }) =>
     Effect.gen(function* () {
@@ -1840,11 +1939,16 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       if (projectFile !== null && (yield* control.projectTrusted) && (yield* fs.exists(projectFile)))
         edits.push({ file: projectFile, change: `plugins.installed.${input.id} removed`, update: config => Store.withoutInstalled(config, input.id) })
       const result = yield* transact({ edits, extra })
-      yield* fs.remove(path.join(pluginsDirectory, input.id), { recursive: true, force: true })
+      const kept = yield* cleanup(input.id, lock.plugins[input.id])
 
       return {
         id: input.id,
-        files: [Store.describeChange(lockFile, `${input.id} removed`), Store.describeChange(path.join(pluginsDirectory, input.id), 'deleted'), ...result.files],
+        files: [
+          Store.describeChange(lockFile, `${input.id} removed`),
+          Store.describeChange(path.join(pluginsDirectory, input.id), 'deleted'),
+          ...kept,
+          ...result.files,
+        ],
         generation: changeOf(result.info),
       }
     })
@@ -2011,14 +2115,14 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     cwd: options.cwd,
     packsDirectory,
     lockFile,
-    pluginsDirectory,
+    cleanup,
+    applyContent,
     stagingDirectory,
     collect,
     effectiveConfig,
     settingEdit,
     transact,
     stage,
-    place,
     parse,
     validateConfig,
     scopeFile,

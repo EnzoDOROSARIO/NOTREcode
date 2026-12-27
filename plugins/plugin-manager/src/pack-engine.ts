@@ -15,7 +15,7 @@ import {
   triggersUpdate,
   type TriggerSpec,
 } from '@notrecode/triggers/contracts'
-import { Cause, Clock, Effect, FileSystem, Match, Option, Path, Record, Schema, Stream } from 'effect'
+import { type Scope, Cause, Clock, Effect, FileSystem, Match, Option, Path, Record, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { ClaudeCode } from './claude-code.ts'
@@ -83,7 +83,7 @@ export interface PackDeps<V extends PackView> {
   readonly cwd: string
   readonly packsDirectory: string
   readonly lockFile: string
-  readonly pluginsDirectory: string
+  readonly cleanup: (id: string, current: LockEntry | undefined) => Effect.Effect<ReadonlyArray<FileChange>, Failure, Services>
   readonly stagingDirectory: string
   readonly collect: Effect.Effect<V, Failure, Services>
   readonly effectiveConfig: (view: V, known: Known) => Schema.Json | null
@@ -102,10 +102,19 @@ export interface PackDeps<V extends PackView> {
   readonly stage: (request: {
     readonly source: PluginSource
     readonly pin?: LockEntry | undefined
-  }) => Effect.Effect<{ readonly entry: LockEntry; readonly manifest: Manifest & { readonly id: string } }, Failure, Services>
-  readonly place: (
-    staged: ReadonlyArray<{ readonly id: string; readonly entry: LockEntry }>,
-  ) => Effect.Effect<ReadonlyArray<{ readonly file: string; readonly previous: Option.Option<string> }>, Failure, Services>
+  }) => Effect.Effect<
+    { readonly entry: LockEntry; readonly manifest: Manifest & { readonly id: string }; readonly ready: string },
+    Failure,
+    Services | Scope.Scope
+  >
+  readonly applyContent: (
+    staged: ReadonlyArray<{ readonly id: string; readonly entry: LockEntry; readonly ready: string }>,
+    edits: ReadonlyArray<Edit>,
+  ) => Effect.Effect<
+    { readonly info: GenerationInfo; readonly files: ReadonlyArray<FileChange>; readonly kept: ReadonlyMap<string, ReadonlyArray<FileChange>> },
+    Failure,
+    Services
+  >
   readonly parse: (request: { readonly source: string; readonly path?: string | undefined }) => Effect.Effect<PluginSource, Failure, Services>
   readonly validateConfig: (known: Known, config: Schema.Json) => Effect.Effect<void, Failure, Services>
   readonly scopeFile: (scope: ConfigScope | undefined) => Effect.Effect<string, Failure, Services>
@@ -1175,8 +1184,6 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     options: { readonly strategy: Strategy; readonly choices: ReadonlyArray<PresetChoice>; readonly dryRun?: boolean },
   ) =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
       const view = yield* deps.collect
       const file = yield* deps.scopeFile(scope)
       // The files a removal names show each config it writes back as the caller may read it (PR #82 review 2, point 4).
@@ -1330,10 +1337,10 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           plugins: Record.filter(lock.plugins, (_, id) => !uninstall.includes(id)),
         })
       const result = yield* deps.transact({ edits, extra })
-      for (const id of uninstall) yield* fs.remove(path.join(deps.pluginsDirectory, id), { recursive: true, force: true })
+      const kept = yield* Effect.forEach(uninstall, id => deps.cleanup(id, lock.plugins[id]))
 
       return {
-        files: [...uninstall.map(id => Store.describeChange(deps.lockFile, `${id} removed`)), ...result.files],
+        files: [...kept.flat(), ...uninstall.map(id => Store.describeChange(deps.lockFile, `${id} removed`)), ...result.files],
         generation: deps.changeOf(result.info),
         outcomes,
         reasons,
@@ -1491,11 +1498,10 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
               if (plugin.enabled !== false)
                 yield* deps.checkGrant({ id: plugin.id, manifest: result.manifest, granted, retry: `notre packs install ${resolved.document.name}` })
 
-              return { id: plugin.id, entry: { ...result.entry, grant: granted } }
+              return { id: plugin.id, entry: { ...result.entry, grant: granted }, ready: result.ready }
             }),
           { concurrency: 4 },
         )
-        const extra = staged.length === 0 ? [] : yield* deps.place(staged)
         const agentEdit: ReadonlyArray<Edit> =
           planned.agentValues.length === 0
             ? []
@@ -1522,7 +1528,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           yield* deps.validateConfig(planned.agentLoop, merged)
         }
         if (planned.pluginEdits.length > 0 || agentEdit.length > 0 || staged.length > 0) {
-          const result = yield* deps.transact({ edits: [...planned.pluginEdits, ...agentEdit], extra })
+          const result = yield* deps.applyContent(staged, [...planned.pluginEdits, ...agentEdit])
+          files.push(...Array.from(result.kept.values()).flat())
           generation = deps.changeOf(result.info)
           files.push(...staged.map(each => Store.describeChange(deps.lockFile, `${each.id}: ${each.entry.integrity}`)), ...result.files)
           applied.push(...planned.pluginRecords, ...planned.agentRecords)
