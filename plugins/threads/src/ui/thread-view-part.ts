@@ -1695,20 +1695,17 @@ const RunTypedCommand = Command.make('RunTypedCommand', { args: { command: Palet
  * The reversed box shows its end again, once the rows are drawn: the newest page replaced the window, or a jump that was
  * still landing took the reader away from it.
  */
-const LandOnNewest = Command.make('LandOnNewest', { args: { scroller: Schema.String } }, ({ scroller }) =>
+const LandOnNewest = Command.make('LandOnNewest', { args: { scroller: Schema.String, later: Schema.NullOr(Schema.Number) } }, ({ scroller, later }) =>
   Effect.callback<ThreadViewMessage>(resume => {
-    const handle = requestAnimationFrame(() => {
-      const box = document.getElementById(scroller)
-      if (box !== null) {
-        // A programmatic jump (the return to the newest message) is never held back by a scroll in flight.
-        ScrollPlace.sent(box)
-        MessageWindow.showNewest(box)
-      }
-      resume(Effect.succeed(ThreadViewMessage.LandedOnNewest()))
-    })
-    return Effect.sync(() => cancelAnimationFrame(handle))
+    const box = document.getElementById(scroller)
+    const done = () => resume(Effect.succeed(ThreadViewMessage.LandedOnNewest()))
+    if (box === null) return done()
+    ScrollPlace.sent(box)
+    return Effect.sync(MessageWindow.showNewest(box, later, done))
   }),
 )
+
+const landOnNewest = (later: number | null) => LandOnNewest.make({ scroller: scopedId('thread-scroll'), later })
 
 /**
  * The newest page again, for a reader coming back from a jump (`Back to the newest message`). `cursor` is where the loaded
@@ -4145,7 +4142,7 @@ const joinedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadVie
       { ...model, stale: false, messages: [], kept: noneKept, earlier: null, later: null, latest: 0, latestDrawn: 0, trimmed: true },
       event,
     )
-    return model.later === null ? read : { ...read, commands: [...read.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
+    return model.later === null ? read : { ...read, commands: [...read.commands, landOnNewest(read.model.later)] }
   }
   // A window that stops before the newest message (`later`): one arriving now would be drawn past a hole, so it waits for
   // the reader to come back down, which reads the pages up to it. A redialed socket's snapshot is news of the same kind:
@@ -4405,7 +4402,7 @@ const joinedEarlier = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage
 /** Takes the reader to the newest message; where the loaded messages stop before it, the way goes on with the next page. */
 const toNewest = (step: ThreadViewStep): ThreadViewStep => ({
   model: { ...step.model, stoppedAt: step.model.later },
-  commands: [...step.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })],
+  commands: [...step.commands, landOnNewest(step.model.later)],
 })
 
 /** The page after the window joins it. */
@@ -5786,7 +5783,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (!model.landing) return only(model.jumpedTo === '' ? model : { ...model, jumpedTo: '' })
       // The newest message was pressed while the jump still placed its own: the press is the later wish, so it wins.
       if (model.asking.later?.ask === 'newest')
-        return { model: { ...model, jumpedTo: '' }, commands: [LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
+        return { model: { ...model, jumpedTo: '' }, commands: [landOnNewest(model.later)] }
       return nextPage({ ...model, landing: false, jumpedTo: '' }, 'later')
     },
     Replay: (message): ThreadViewStep => replayed(model, message.event),
@@ -5865,7 +5862,7 @@ const afterPress = (before: ThreadViewModel, step: ThreadViewStep): ThreadViewSt
   const { afterSend, later, sending } = step.model
   if (afterSend === 'stay' || sending?.queuing !== '' || before.sending?.queuing === '') return step
   // `following` is no guide here: a busy page hears of a scroll after the press. At the newest message the landing moves nothing.
-  if (later === null) return { ...step, commands: [...step.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
+  if (later === null) return { ...step, commands: [...step.commands, landOnNewest(later)] }
   const read = readPage(step.model, 'newest')
   return { ...step, model: read.model, commands: [...step.commands, ...read.commands] }
 }
