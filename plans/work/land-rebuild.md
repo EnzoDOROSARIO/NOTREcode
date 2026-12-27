@@ -36,7 +36,7 @@ the READMEs of `tooling/test-select`, `tooling/cache` and `tooling/land-queue`, 
 | Rule | Land | Ours | Ours is |
 | --- | --- | --- | --- |
 | Unit | One command, or one per test file with `{file}` (docs-fast). It never picks single tests inside a command (docs-limits). | One Vitest file. `system` files are never picked by selection. | Same for unit files, weaker for `system` |
-| File content | Every file and installed package the command read must be byte for byte the same (land-action). Recorded in the kernel. Unknown: how environment variables are captured. | Loaded modules, files read and git's executable bit. Installed packages count through the lockfile only. Reads outside the checkout are not recorded. | Weaker outside the checkout |
+| File content | Every file and installed package the command read must be byte for byte the same (land-action). Recorded in the kernel. Unknown: how environment variables are captured. | Loaded modules, files read and git's executable bit. Installed packages count through the lockfile only. Since `86d0c07b898` a test that read outside the checkout keeps no pass. | Stricter outside the checkout: it runs again |
 | Folder listing | The listing must be the same (land-action). Unknown: whether order or subfolders count. | Names in each listed folder, all paths below for a recursive one. Folder globs that Vite expands in its main process are handled by a separate rule. | Same, with one guess |
 | Missing path | A file that appears counts as a change (land-action); the model gives an absent path its own value. | Each path asked for is recorded as existing or not. | Same |
 | Metadata | Nothing in the model for size, time or permission. Unknown in the product. | Executable bit only; no times, no "permission denied". | Unknown on both sides |
@@ -66,12 +66,18 @@ the last row, reported the same day, are the test for any design: 10 misses and 
 | Program named here, started there | One module holds `'worker.ts'`, another starts it; names are followed for `.sh` and `.py` only | No | Open `m4xk8bzn` |
 | New check inside an existing contribution | Landing `b43f0e77635d`; the CLI doctor test was linked, then cut; red on main | Yes | Reported by the selection's owner |
 
+**Proven on a small test repository, repaired since.** Both gave a stored green to a test that fails when it runs again (2026-12-25). Both
+are repaired by `86d0c07b898`, on main since 2026-12-26 04:01, which also ended every older pass. No real test file is known to have been
+skipped wrongly this way.
+
+- **Outside the checkout.** The recorder dropped every path there, so a pass outlived an edit. Now such a test keeps no pass; one that only
+  asked whether a path exists is keyed by the answer.
+- **Language.** `LANG` was in no key. Now `LANG`, `LANGUAGE` and `LC_*` are.
+
 **Seen in the code, no miss known.** Each comes from reading the rules above; none was reproduced.
 
-- **Outside the checkout.** A test reads `~/.gitconfig` or `/etc/hosts`. The recorder drops every path outside the checkout, so a stored
-  pass survives an edit there.
-- **Unlisted variable or tool version.** Only `NOTRECODE_*`, `CI`, `NODE_OPTIONS`, `NODE_ENV` and `TZ` are in the key. A test that formats
-  text by `LANG`, or starts another version of `git`, keeps its old pass.
+- **Unlisted variable.** The key holds `NOTRECODE_*`, `CI`, `NODE_OPTIONS`, `NODE_ENV`, `TZ` and the language. A test that depends on another
+  variable keeps its old pass.
 - **Git state.** A test asks git for the current commit through a child process. That state differs in every checkout and is no tracked file,
   so even the whole-tree key does not hold it.
 - **Network, clock, chance.** A test calls a service or compares with today's date. Nothing notes it; the pass lives up to 3 days.
@@ -203,10 +209,12 @@ picks (step 4), is **not built**.
 versions none would have been skipped. The recorded test time saved per gate with a skip is 30 s in the middle and 64 s on average; on the
 clock about a quarter of that (calculated for 4 workers).
 
-*Decision.* The gates keep skipping as they do today, because no wrong skip was found. Removing picks waits for one more check: for the next
+*Decision.* The gates keep skipping as they do today, because no wrong skip was found in
+these 215 gates, which all ran after the repair of the two proven ones above. Removing picks waits for one more check: for the next
 30 landings with a skip, the skipped files (at most 100 per landing, a random sample above that) run once by name on another host, on the
 revision the gate tested. Red on m1 too, with a valid stored pass, is a wrong skip: the store then stops serving that kind of file until the
-cause is fixed. Red only on the other host is a difference between hosts and is listed apart.
+cause is fixed. Red only on the other host is looked into first, because an input the key lacks (a variable, a file outside the checkout)
+shows up the same way; only without such a cause is it listed apart as a difference between hosts.
 
 **How step 4 plants bugs.** Take real landings. In a scratch checkout, run the named tests without cache and see green, plant one fault in the
 changed code, and see which tests turn red. Then ask the rule. A red test it would skip is a miss. Count apart: never picked, wrongly reused,
