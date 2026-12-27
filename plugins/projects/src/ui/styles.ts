@@ -135,12 +135,14 @@ export const styles = {
   row: css.class(buttonReset, {
     display: 'flex',
     alignItems: 'center',
-    gap: 1.75,
+    gap: 1.25,
     width: '100%',
-    minHeight: '84px',
-    paddingBlock: 1.75,
+    // A pointer's row is as tall as its lines; a thumb gets the taller one.
+    minHeight: '44px',
+    paddingBlock: 0.75,
     paddingLeft: 2,
     paddingRight: 0.5,
+    phone: { gap: 1.75, minHeight: '84px', paddingBlock: 1.75 },
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
@@ -154,14 +156,20 @@ export const styles = {
   rowMark: css.class({
     display: 'grid',
     placeItems: 'center',
-    width: '52px',
-    height: '52px',
+    // A pointer needs no thumb-sized picture: half the phone's.
+    width: '26px',
+    height: '26px',
     flex: 'none',
     overflow: 'hidden',
     borderRadius: 'md',
-    '& > [data-project-mark]': { width: '52px', height: '52px', borderRadius: 'md', fontSize: 'lg' },
+    '& > [data-project-mark]': { width: '26px', height: '26px', borderRadius: 'md', fontSize: 'sm' },
+    phone: {
+      width: '52px',
+      height: '52px',
+      '& > [data-project-mark]': { width: '52px', height: '52px', fontSize: 'lg' },
+    },
   }),
-  rowBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '1 1 auto', minWidth: 0 }),
+  rowBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0, flex: '1 1 auto', minWidth: 0, phone: { gap: 0.25 } }),
   rowTitle: css.class({
     fontSize: 'field',
     fontWeight: 'semibold',
@@ -182,7 +190,16 @@ export const styles = {
   }),
   lineWarning: css.class({ color: 'warning-ink' }),
   lineText: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }),
-  rowChevron: css.class({ display: 'inline-grid', placeItems: 'center', width: '44px', height: '44px', flex: 'none', color: 'fg-subtle' }),
+  // Drawn inside the row's own button, so it is no target of its own: it may not make the row taller for a pointer.
+  rowChevron: css.class({
+    display: 'inline-grid',
+    placeItems: 'center',
+    width: '44px',
+    height: '24px',
+    flex: 'none',
+    color: 'fg-subtle',
+    phone: { height: '44px' },
+  }),
   topBar: css.class({
     display: 'flex',
     alignItems: 'center',
