@@ -38,6 +38,7 @@ import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
 import { CliSubagentCheck } from './cli-subagent-check.ts'
 import { keepFollowing } from './follow-loop.ts'
+import { makeLaterBriefs, toldByMail, wakesItself } from './later-briefs.ts'
 import { keyedLock } from './lock.ts'
 import { SweepOwner } from './sweep-owner.ts'
 import { type FollowedChild, settledSteps } from './settled.ts'
@@ -311,6 +312,17 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    // When the coordinator last sent this child more work after a report, and its messages that still wait in the
+    // child's queue: the turn such a message starts carries its id and no longer the thread that wrote it.
+    id: '015-delegation-later-briefs',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`ALTER TABLE delegations ADD COLUMN later_brief_at INTEGER`,
+        sql`CREATE TABLE delegation_briefs (id TEXT PRIMARY KEY, child_thread TEXT NOT NULL)`,
+      ),
+    ),
+  },
 ]
 
 /** A delegation without its task text: every field `delegations_facts` holds, so a read of these alone never opens a row. */
@@ -341,7 +353,7 @@ const factColumns = Object.keys(Facts.fields).join(', ')
 /** The questions a thread waits on: only how many matters. */
 const decodeOpen = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
 
-const Row = Schema.Struct({ ...Facts.fields, task: Schema.String })
+const Row = Schema.Struct({ ...Facts.fields, later_brief_at: Schema.NullOr(Schema.Number), task: Schema.String })
 type Row = typeof Row.Type
 
 const followedChild = (row: Facts): FollowedChild => ({
@@ -742,6 +754,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         },
         // One report per child (each) or per batch (all), whatever the rate of other triggers.
         rateLimit: { max: Math.max(1, input.watched.length), perSeconds: 60 },
+      })
+      const laterBriefs = makeLaterBriefs({
+        sql,
+        byChild,
+        watch: ({ parentId, runId }) =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+
+            return (yield* kernel.invoke(triggersCreate, reportTrigger({ parentId, watched: [runId], each: false }))).id
+          }),
       })
 
       /**
@@ -1251,9 +1273,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         readonly text: string | null
         readonly state: string
         readonly alreadyResumed: boolean
+        readonly laterBrief: boolean
       }) =>
         Effect.gen(function* () {
           if (Option.isSome(child.live)) return null
+          // `task` is the first one: restating it would have the child do that again instead of what it was sent since.
+          if (child.laterBrief) return null
           if (handbackAdvice === 'stopped') {
             if (child.state !== 'completed' || child.alreadyResumed) return null
             if (!HandbackAdvice.brokeOff(yield* recentMessages(child.threadId, () => true))) return null
@@ -1304,6 +1329,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 agent: row.agent,
                 triggerId: row.trigger_id,
                 alreadyResumed: row.resumed_at !== null,
+                laterBrief: row.later_brief_at !== null,
+                startedAt: Option.getOrNull(Option.map(run, detail => detail.createdAt)),
                 state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
                 reason: Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason))),
                 atLimit: Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(TimeLimits.ended(row, detail)))),
@@ -1367,6 +1394,18 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           )
           const working = settled.flatMap(child => (Option.isSome(child.live) ? [{ ...child, live: child.live.value }] : []))
           const finished = settled.filter(child => !resumedRuns.has(child.runId) && Option.isNone(child.live))
+          // A child that ended a later brief on a mail to its coordinator has told it already: the row is closed silently.
+          const mailed = new Set(
+            (yield* Effect.filter(finished, child =>
+              child.laterBrief && child.state === 'completed' && child.startedAt !== null
+                ? Effect.flatMap(
+                    recentMessages(child.threadId, () => true),
+                    messages => toldByMail({ parentId: input.parentThreadId, childId: child.threadId, since: child.startedAt ?? 0, messages }),
+                  )
+                : Effect.succeed(false),
+            )).map(child => child.threadId),
+          )
+          const shown = finished.filter(child => !mailed.has(child.threadId))
           // The coordinator hears once that a child still works; the row follows the run that works now, so its end reports.
           yield* Effect.forEach(
             working,
@@ -1400,7 +1439,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const turnRunId = rows.find(row => row.parent_run !== null)?.parent_run ?? undefined
           const reported = {
             children: [
-              ...finished.map(child => ({
+              ...shown.map(child => ({
                 threadId: child.threadId,
                 runId: child.runId,
                 title: child.title,
@@ -1420,14 +1459,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             resumed: settled.filter(child => resumedRuns.has(child.runId)).map(child => ({ threadId: child.threadId, title: child.title })),
           } satisfies DelegationResults
           const results: DelegationResults = turnRunId === undefined ? reported : { ...reported, turnRunId }
-          const told = settled.filter(child => Option.isNone(child.live) || (child.waitingAt === null && !parkedOnLimit(child.live.value)))
+          const told = settled.filter(child =>
+            Option.isNone(child.live) ? !mailed.has(child.threadId) : child.waitingAt === null && !parkedOnLimit(child.live.value),
+          )
           const toldThreads = new Set(told.map(child => child.threadId))
           const stillOpen = yield* openFailures({ sql, parentThreadId: input.parentThreadId }).pipe(
             Effect.map(open => open.filter(child => !toldThreads.has(child.threadId))),
             Effect.catchCause(cause => Effect.as(Effect.logWarning('delegation could not list the open failures for a report', cause), [])),
           )
           const text = [
-            `Subagent result${finished.length === 1 ? '' : 's'} (${finished.length} reported):`,
+            `Subagent result${shown.length === 1 ? '' : 's'} (${shown.length} reported):`,
             ...told.map(entry),
             ...(stillOpen.length === 0 ? [] : [openFailuresText(stillOpen)]),
           ].join('\n')
@@ -1462,7 +1503,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             // A wave that only handed its tasks back wakes nobody: the resumed children wake the coordinator with their
             // results, and the message above already says what was started again. A coordinator that stopped every child
             // that finished already knows: their results are posted, nobody is woken.
-            if (finished.every(child => child.stoppedByCoordinator)) return { messageId: posted.messageId, runId: null, reported: reportedIds }
+            // So does one that set its own wake on the run, or was mailed by the child.
+            const knows = yield* Effect.forEach(finished, child =>
+              child.stoppedByCoordinator || mailed.has(child.threadId)
+                ? Effect.succeed(true)
+                : wakesItself({ parentId: input.parentThreadId, runId: child.runId, state: child.state }),
+            )
+            if (knows.every(Boolean)) return { messageId: posted.messageId, runId: null, reported: reportedIds }
 
             return { messageId: posted.messageId, runId: yield* wakeReader({ thread: posted.thread, text, results }), reported: reportedIds }
           }).pipe(Effect.ensuring(reportedIds.length === 0 ? Effect.void : wakeTried(sql.in('run_id', reportedIds))))
@@ -3109,6 +3156,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         firstModelResponse(stagger),
         // Off by default: it adds prompt bytes where `delegation.report` already carries the same results.
         ...(injectSettled ? [childSettled({ sql, result: lastResult })] : []),
+        ...laterBriefs.contributions,
         // Its panel: one coordinator thread's children, with Open (that child's thread) and Stop (its run, behind a
         // confirm); its rows of the composer stack, the children still working; its cards and band beside the thread.
         contributeUi({

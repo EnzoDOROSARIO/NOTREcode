@@ -140,12 +140,24 @@ coordinator request after the child settled carries `<system-reminder>` naming `
 the cached prefix), the entry is at most 300 characters, and the thread holds exactly one such reminder however many
 steps follow; with the plugin's defaults (the setting off) no request names the child at all.
 
+## Later briefs
+
+A coordinator that sends its finished child more work (`agents.send`, `agent.steer`, `agent.run`, also through the
+child's queue) is told when that turn ends: the child's row follows the new run and the same report trigger is armed for
+it, so a restart in between changes nothing. No report comes for mail with `wake: false`, for a turn somebody else
+started, or when the child ended its turn by mailing the coordinator and that mail reached a turn. A coordinator that
+waits for the run (`agent.run` with `wait`) gets none, and one with its own wake on the run gets the message without a
+second wake. The end of such a turn never starts another one in the child. `test/later-briefs.test.ts` proves each.
+
+A child that mailed with `wake: false`, or whose mail still waits in a queue at the end of its turn, is reported as well.
+The new turn does not run under the time limit of work that ended and was reported; work that failed keeps its limit.
+
 ## Open
 
 1. A child that needs approval parks in `waitingApproval`; the batch waits for it (the inbox shows the approval). A
    `waitingApproval` wake per child is possible with `wake: 'each'` and a custom trigger, not offered by default.
-2. A child's later runs are reported only when they fail or are cancelled (`Subagent ended again`); a later run that
-   completes after the first report is not reported.
+2. A later turn of a child that somebody else started (a person, another thread) is reported only when it fails or is
+   cancelled (`Subagent ended again`). One the coordinator started itself reports like the first (see Later briefs).
 3. Remote delegation (a child on another installation or worker) is not wired: `agent.run` is local.
 4. `injectSettled` is a plugin option only: the settings registry key `delegation.injectSettled` needs the field in the
    entry's `DelegationConfig` (`plugins/delegation/src/builtin.ts`), which decides what
