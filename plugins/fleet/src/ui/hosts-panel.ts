@@ -44,17 +44,17 @@ import { UpdateWords } from './update-words.ts'
 /**
  * The Fleet panel (`fleet.hosts`): every machine this coordinator knows, the way dshfiles' Hosts page and Tailscale's
  * Machines list show them — one row per host with its state in words, its name, what it is doing or waiting for, its
- * load, memory, disk and slots, and the one next step when it needs a person. Pressed open it is one view in two columns,
- * as Linear and Tailscale lay out one thing's page: on the left what needs attention (its tools) and what it does now, on
- * the right its settings and facts, each on one line that opens its own editor. Pause sits on the row, the rare actions
- * (rename, copy its id, Forget, previewed first, golden rule 17) behind its dots. "Add a machine" issues an enrollment
- * token and shows the one command to run on the other machine, counting down to the lifetime the coordinator enforces and
- * replaced once it runs out, as GitHub's device-code page never leaves an expired code on screen. The tools stand one line
- * each as GitHub lists a commit's checks: what needs a person first, with its version and what it lacks, and the fine ones
- * behind one line; a line's next step opens beside it under a resting pointer (Linear's hover card) and under it when
- * pressed. Updating them shows the plan first, in the place of the list, as Terraform shows a saved plan: that plan is
- * what one press approves, for this machine or, above the list, for every one. Every control is a fleet operation, so the
- * CLI and agents do the same.
+ * load, memory, disk and slots, and the one next step when it needs a person. Pressed open it is one view, as Linear
+ * and Tailscale lay out one thing's page: its facts, its settings, each on one line that opens its own editor, and what
+ * it does now; its tools stand beside them while one needs a person, and are one line below them otherwise. Pause sits
+ * on the row, the rare actions (rename, copy its id, Forget, previewed first, golden rule 17) behind its dots. "Add a
+ * machine" issues an enrollment token and shows the one command to run on the other machine, counting down to the
+ * lifetime the coordinator enforces and replaced once it runs out, as GitHub's device-code page never leaves an expired
+ * code on screen. The tools stand one line each as GitHub lists a commit's checks: what needs a person first, with its
+ * version and what it lacks, and the fine ones behind one line; a line's next step opens beside it under a resting
+ * pointer (Linear's hover card) and under it when pressed. Updating them shows the plan first, in the place of the
+ * list, as Terraform shows a saved plan: that plan is what one press approves, for this machine or, above the list, for
+ * every one. Every control is a fleet operation, so the CLI and agents do the same.
  */
 
 const pollMillis = 5_000
@@ -820,6 +820,17 @@ const toolLine = {
 
 const stepAreas = { gridTemplateColumns: '14px 5rem minmax(0, 1fr) auto', gridTemplateAreas: '"mark name version need"' } as const
 
+const columnsLayout = {
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+  alignItems: 'start',
+  columnGap: 4,
+  rowGap: 2,
+  minWidth: 0,
+  '@container (inline-size < 44rem)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+  phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+} as const
+
 const styles = {
   root: css.class({
     display: 'flex',
@@ -1064,18 +1075,9 @@ const styles = {
     phone: { height: '44px', fontSize: 'field' },
   }),
   // Two columns where both have room, one under the other in a narrow pane and on a phone.
-  columns: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
-    alignItems: 'start',
-    columnGap: 4,
-    rowGap: 2,
-    minWidth: 0,
-    '@container (inline-size < 44rem)': { gridTemplateColumns: 'minmax(0, 1fr)' },
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
-  }),
-  flow: css.class({ phone: { display: 'contents' } }),
-  afterTools: css.class({ phone: { order: 2 } }),
+  columns: css.class(columnsLayout),
+  // Nothing stands beside it: the first column takes the whole width.
+  oneColumn: css.class(columnsLayout, { gridTemplateColumns: 'minmax(0, 1fr)' }),
   phoneOnly: css.class({ display: 'none', phone: { display: 'inline-flex', alignItems: 'center', gap: 1 } }),
   column: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }),
   part: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
@@ -1100,7 +1102,8 @@ const styles = {
   settingButton: css.class(settingLine, {
     gridTemplateColumns: '14px 6rem minmax(0, 1fr) 16px',
     paddingInline: 0,
-    phone: { minHeight: '44px', $raw: { paddingRight: '56px' } },
+    // The pencil's column is 2 px wider than its picture: on a phone it stands at the row's end, in line with the chevrons.
+    phone: { minHeight: '44px', '& > :last-child': { justifySelf: 'end' } },
     borderWidth: 0,
     backgroundColor: 'transparent',
     color: 'fg',
@@ -2234,7 +2237,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           ),
         )
 
-    /** The opened machine: what a person was asked first, then two columns; one under the other where the pane is narrow. */
+    /** The opened machine: what a person was asked first, then its parts in one column, or two when something stands beside them; one under the other where the pane is narrow. */
     const opened = (input: {
       readonly id: string
       readonly first?: ReadonlyArray<View.Content<HostsMsg>>
@@ -2249,12 +2252,10 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         .children(
           ...(input.first ?? []),
           h.div
-            .class(styles.columns)
+            .class(input.right.length > 0 ? styles.columns : styles.oneColumn)
             .children(
-              h.div
-                .class(`${styles.column} ${styles.flow}`)
-                .children(...input.left, ...(input.below?.length ? [h.div.class(`${styles.column} ${styles.afterTools}`).children(...input.below)] : [])),
-              ...(input.right.length ? [h.div.class(styles.column).children(...input.right)] : []),
+              h.div.class(styles.column).children(...input.left, ...(input.below ?? [])),
+              ...(input.right.length > 0 ? [h.div.class(styles.column).children(...input.right)] : []),
             ),
         )
 
@@ -2497,7 +2498,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                 .attr('aria-expanded', menuOpen('pause') ? 'true' : 'false')
                 .children(iconOf(iconMasks.pause)),
             ]
-          : [button.children(step === 'reconnect' ? iconOf(iconMasks.link) : label)]
+          : [button.children(step === 'reconnect' ? iconOf(iconMasks.refresh) : label)]
       }
       return h.div.class(styles.actions).children(
         ...quick(),

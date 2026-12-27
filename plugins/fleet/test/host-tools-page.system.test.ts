@@ -249,6 +249,17 @@ describe('web: the opened machine of the fleet', () => {
               }
             })
           const tool = (name: string) => `${row} [data-fleet-tool="${name}"]`
+          // Collected, so one run names every layout fault and still takes every picture.
+          const faults: Array<string> = []
+          const fault = (on: Page, name: string, holds: string) =>
+            Effect.promise(() => on.evaluate(holds)).pipe(Effect.map(held => (held === true ? undefined : faults.push(name))))
+          /** With nothing beside it, the last part of the opened machine is as wide as the space it stands in. */
+          const fullWidth = (name: string, at: string) =>
+            fault(
+              page,
+              `${name} takes the full width`,
+              `(() => { const box = document.querySelector(${JSON.stringify(`${at} [data-fleet-controls]`)}); const style = getComputedStyle(box); const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); return Math.abs(box.querySelector('section[aria-label="Machine"]').getBoundingClientRect().width - room) <= 1 })()`,
+            )
 
           yield* both(on => seeAttached(on, `${rowOf('mini')} [data-fleet-meters=""]`))
           assert.isFalse(yield* Effect.promise(() => small.locator(`${row} [data-fleet-meters]`).isVisible()))
@@ -267,6 +278,21 @@ describe('web: the opened machine of the fleet', () => {
           yield* seeText(page, tool('free disk'), 'needs 9.8 GB')
           yield* seeGone(page, `${row} [data-fleet-now]`)
           assert.isTrue(yield* Effect.promise(() => small.locator(`${row} [data-fleet-meters]`).isVisible()))
+          yield* fault(
+            small,
+            'a phone shows Settings above Tools',
+            `(() => { const box = document.querySelector(${JSON.stringify(`${row} [data-fleet-controls]`)}); return box.querySelector('section[aria-label="Settings"]').getBoundingClientRect().bottom <= box.querySelector('[data-fleet-tools]').getBoundingClientRect().top })()`,
+          )
+          yield* fault(
+            small,
+            'the pencils stand in line with the Tools chevrons on a phone',
+            `(() => { const edge = document.querySelector('${tool('git')} button').lastElementChild.getBoundingClientRect().right; return ['hours', 'note'].every(editor => { const button = document.querySelector('${row} [data-fleet-edit="' + editor + '"]'); const pencil = button.lastElementChild.getBoundingClientRect(); return Math.abs(pencil.right - edge) <= 1 && button.getBoundingClientRect().height >= 44 }) })()`,
+          )
+          yield* fault(
+            page,
+            'Reconnect shows the retry icon',
+            `(() => { const mask = selector => getComputedStyle(document.querySelector(selector)).maskImage; return mask('[data-fleet-quick-reconnect] span') === mask('[data-fleet-tools-check] span') })()`,
+          )
           yield* shoot('05-tools')
           yield* press(small, `${tool('free disk')} button`)
           yield* seeText(small, `${tool('free disk')} [data-fleet-tool-step]`, 'notre leftovers list')
@@ -289,15 +315,18 @@ describe('web: the opened machine of the fleet', () => {
           yield* toggle(rowOf('mini'))
           yield* both(on => seeText(on, `${rowOf('mini')} [data-fleet-tools-fine]`, 'Tools: all up to date'))
           yield* seeGone(page, `${rowOf('mini')} [data-fleet-update-ask]`)
+          yield* fullWidth('a healthy machine', rowOf('mini'))
           yield* shoot('07-fine', rowOf('mini'))
           yield* toggle(rowOf('laptop'))
           yield* both(on => seeText(on, `${rowOf('laptop')} [data-fleet-reading-age]`, 'The numbers above are from'))
           yield* both(on => seeAttached(on, `${rowOf('laptop')} [data-fleet-absence]`))
           yield* both(on => seeText(on, `${rowOf('laptop')} [data-fleet-tools-fine]`, 'were fine'))
+          yield* fullWidth('a machine that is away', rowOf('laptop'))
           yield* shoot('08-offline', rowOf('laptop'))
           yield* toggle(local)
           yield* both(on => seeAttached(on, `${local} [data-fleet-tools]`))
           yield* seeGone(page, `${local} [data-fleet-update-ask]`)
+          yield* fullWidth('this machine', local)
           yield* shoot('09-this-machine', local)
 
           // Every machine: the plan alone, closed again.
@@ -353,6 +382,7 @@ describe('web: the opened machine of the fleet', () => {
           yield* press(page, `${row} [data-fleet-tools-check]`)
           yield* both(on => seeText(on, `${row} [data-fleet-tools-fine]`, 'Tools: all up to date'))
           yield* both(on => seeGone(on, '[data-fleet-update-every]'))
+          assert.deepStrictEqual(faults, [], 'the opened machine is laid out as asked')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeCrypto.layerDigest, NodeSocket.layerWebSocketConstructor))),
       // Three workers join over real connections, and two pages of a real browser follow thirteen states.
