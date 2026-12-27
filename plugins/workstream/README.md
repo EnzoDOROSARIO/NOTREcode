@@ -183,6 +183,11 @@ sheet names only threads the reader may open, and the **Share this thread…** i
 opens the thread's own Share sheet.
 **Unlink** leaves Undo in the row. With members, participants, presence or runs off, that part of the row is missing.
 
+Another plugin adds rows and buttons to that sheet with a slot item in `workstream.item` (`id`, `project`, `kind`),
+drawn under the threads. It names the operations it needs in `requires`, so with its plugin off nothing of it is drawn;
+one that has nothing to say for an item draws a `hidden` root and leaves no line. It may open a panel or run a command.
+Workstreams knows none of these plugins.
+
 ## History and restore
 
 Each mutation (link, unlink, asks capture, close, decide, merge) appends one row per changed field after its write

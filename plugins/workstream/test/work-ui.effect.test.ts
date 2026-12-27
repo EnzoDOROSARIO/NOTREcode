@@ -4,6 +4,8 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
+import { slotItemChild } from '@notrecode/web-plugin/slot-items'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { panelClasses } from '@notrecode/web-plugin/panel'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
@@ -751,6 +753,44 @@ describe('Workstreams panel', () => {
         .expect(Locator.inside(Locator.attr('data-work-row', 'tm000001'), Locator.attr('data-work-age')))
         .toHaveText('1d')
     }),
+  )
+
+  it.effect('scene: another plugin draws its part in an item sheet and may open a panel, and nothing is left of it once it is off', () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      let on = true
+      const asked: Array<Readonly<Record<string, string>>> = []
+      pageSlots.provide({
+        ordered: (slot, params) => {
+          if (slot !== 'workstream.item' || !on) return []
+          asked.push(params)
+          return [{ id: 'demo.item' }]
+        },
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const place = Locator.attr('data-work-item-slot')
+      const s = yield* opened()
+      s.expect(place).toBeAbsent()
+      s.click(Locator.attr('data-work-row', 'tm000002')).resolve(workUrl.writing, undefined)
+      s.expect(Locator.inside(place, Locator.attr('data-slot-item', 'demo.item'))).toExist()
+      const params = { id: 'tm000002', project: '/dev/notrecode', kind: 'item' }
+      assert.deepStrictEqual(asked.at(-1), params)
+
+      const child = slotItemChild('workstream.item', 'demo.item', params)
+      const key = 'place:/dev/notrecode:tm000002:demo.item'
+      const open = IslandEvents.OpenPanel({ kind: 'demo', params: { id: 'tm000002' } })
+      // The panel's title stays its own.
+      s.childEmit(child, key, IslandEvents.TitleChanged({ title: 'Mine' }))
+      s.childEmit(child, key, open).emitted(open)
+
+      on = false
+      s.subscription('registry', WorkMessage.RegistryChanged({ version: 2 }))
+      s.expect(place).toBeAbsent()
+      s.expect(Locator.attr('data-work-section', 'threads')).toExist()
+    }).pipe(Effect.scoped),
   )
 
   it.effect('scene: the detail is a full-height sheet whose property strip leaves out what nobody knows', () =>

@@ -845,6 +845,14 @@
       "spawns": 8,
       "bytes": 158842
     },
+    "workstream rows": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "workstream sources": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "workstream thread": {
       "spawns": 0,
       "bytes": 0

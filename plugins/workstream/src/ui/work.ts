@@ -25,6 +25,7 @@ import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/pane
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { toasts } from '@notrecode/web-plugin/toast'
+import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import {
@@ -108,6 +109,10 @@ const day = 24 * 3_600_000
 const windowDays = { '7d': 7, '30d': 30, '90d': 90 } as const satisfies Record<Window, number>
 
 export const WorkMessage = UiSchema.TaggedEnum({
+  /** A plugin's code arrived or left: what it draws in the open sheet (`workstream.item`) is read again. */
+  RegistryChanged: { version: Schema.Number },
+  /** What another plugin's part of the sheet asks of the page. */
+  ItemAsked: { event: IslandEvents },
   Loaded: { board: BoardView, now: Schema.Int },
   /**
    * The panel's own params (`thread`, `item`): what the thread's card opened it on; `project`: the project the page's
@@ -452,6 +457,8 @@ const WorkModel = Schema.Struct({
   /** The queued row being dragged and the row half it would drop on. Transient. */
   drag: DragPreview,
   ...joinedFields,
+  /** The page registry's version, so an open sheet draws again when a plugin's part arrives. Transient. */
+  registry: Schema.Number,
   /** The board before a drop reordered it, put back if the write fails; null when no move is in flight. */
   unmoved: Schema.NullOr(BoardView),
 })
@@ -1709,6 +1716,19 @@ const styles = {
   optionText: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
   optionMark: css.class({ flex: 'none', color: 'accent-ink', fontSize: 'xs' }),
   decision: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  /** Other plugins' parts of the sheet: no line and no gap for one that draws nothing. */
+  peekPlace: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    minWidth: 0,
+    paddingTop: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    '& > [data-slot-item]:not(:has(> :not([hidden], :empty)))': { display: 'none' },
+    '&:not(:has(> [data-slot-item] > :not([hidden], :empty)))': { display: 'none' },
+  }),
   peekSection: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -3634,6 +3654,25 @@ const activityView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
     )
 })
 
+/** What other plugins add to an item's sheet (`workstream.item`): their own rows and buttons, nothing while none is on. */
+const itemPlace = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow) => {
+  const items = slotItems(h, {
+    slot: 'workstream.item',
+    params: { id: row.id, project: row.project, kind: row.kind },
+    key: `place:${keyOf(row)}`,
+    onEmit: event => WorkMessage.ItemAsked({ event }),
+  })
+  return items.length === 0
+    ? []
+    : [
+        h.div
+          .key('place')
+          .attr('data-work-item-slot', '')
+          .class(styles.peekPlace)
+          .children(...items),
+      ]
+}
+
 const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
   const resolvable = row.kind === 'ask' && row.stage !== 'closed'
   const facts = sheetFacts(row)
@@ -3809,6 +3848,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
               },
             }),
           ),
+        ...itemPlace(h, row),
         // The questions the item waits on, before Related: the person's answer is what unblocks it, and the words are
         // enough to answer from. The ids come from the Questions record's own links, never from a field on the ledger.
         row.waitingQuestions.length === 0
@@ -4508,6 +4548,7 @@ export const WorkNoDeps = WorkDef.make({
       filtersOpen: false,
       // The plumbing (Source, File, Id, Note) starts folded under Details (council round 19).
       foldedSections: ['description', 'details'],
+      registry: 0,
       lanes: [],
       cards: [],
       laneMenu: '',
@@ -4663,6 +4704,9 @@ export const WorkNoDeps = WorkDef.make({
     ToggledLine: ($, { key }) => $.evolve({ openLine: $.model.openLine === key ? '' : key }),
     OpenedItem: ($, { key }) =>
       $.evolve({ view: 'list', item: key, caret: key, openLine: '' }).run(workUrl.save({ ...workUrlValues($.model), view: 'list', item: key })),
+    RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
+    // Opening something is the page's; the panel's own title and params are not another plugin's to change.
+    ItemAsked: ($, { event }) => (event._tag === 'OpenPanel' || event._tag === 'RunCommand' ? $.emit(event) : $),
     OpenedThread: ($, { threadId, intent }) => {
       const base = { threadId, newTab: true }
       return $.evolve({ rowMenu: '' }).emit(
@@ -4840,6 +4884,7 @@ export const WorkNoDeps = WorkDef.make({
   },
   subscriptions: ({ model }) => [
     Subscription.make('workUrl', workUrl.changes.pipe(Stream.map(values => WorkMessage.ReadUrl({ values })))),
+    Subscription.make('registry', registryVersions.pipe(Stream.map(version => WorkMessage.RegistryChanged({ version })))),
     // A plugin turned on or off adds or takes its source; each source says itself when its rows changed.
     Subscription.make('work-sources', changeSignals({ reloads: true }).pipe(Stream.map(() => WorkMessage.SourcesMoved()))),
     ...model.sources.flatMap(({ id, watch }) =>
