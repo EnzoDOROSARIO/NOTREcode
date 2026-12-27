@@ -1,3 +1,4 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contributeEach } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -6,8 +7,8 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { membersAdd, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
 import { builtin } from '@notrecode/runtime'
 import { redactedArguments } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Equal, Fiber, Option, Ref, Schema, Stream } from 'effect'
-import { agentOf, alice, bob, boot, type Calls, calls, carol, dave, everyone, guest, job, root, sceneWith, type Threads } from './thread-scene.ts'
+import { Deferred, Effect, Equal, Fiber, FileSystem, Option, Ref, Schema, Stream } from 'effect'
+import { agentOf, alice, bob, boot, type Calls, calls, carol, dave, decodeId, everyone, guest, job, root, sceneWith, type Threads } from './thread-scene.ts'
 
 /** A list over many threads shows the rows of the threads its caller reads, and no number that counts the others. */
 const prepare = ({ read }: Calls, threads: Threads) =>
@@ -41,6 +42,12 @@ const Timeline = Schema.Struct({
   kinds: Schema.Array(Schema.Struct({ kind: Schema.String, count: Schema.Number })),
 })
 const decodeTimeline = Schema.decodeUnknownEffect(Timeline)
+
+const decodeProjects = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    projects: Schema.Array(Schema.Struct({ path: Schema.String, addedAt: Schema.NullOr(Schema.Number), lastUsedAt: Schema.Number, threads: Schema.Number })),
+  }),
+)
 
 const Running = Schema.Struct({
   name: Schema.String,
@@ -357,6 +364,82 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
           }
         }
       }),
+      { ...withLists, also: [...withLists.also, 'task-collab'] },
+    ),
+  )
+
+  it.live('projects, and the items and tasks of a project, are read by whoever reads that project', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* lists
+        const { read, said } = made
+        const fs = yield* FileSystem.FileSystem
+        const folder = Effect.flatMap(fs.makeTempDirectoryScoped({ prefix: 'notrecode-projects-' }), each => fs.realPath(each))
+        const [common, studio, visited] = yield* Effect.all([folder, folder, folder])
+        yield* read(root, 'orgs.create', { id: 'studio' })
+        // dave is in both organizations, carol in this one alone.
+        for (const participant of ['carol', 'dave']) yield* read(root, 'members.add', { org: 'studio', participant, role: 'member' })
+        for (const project of [studio, visited]) yield* read(root, 'orgs.projects.add', { org: 'studio', project })
+        for (const path of [common, studio]) yield* read(root, 'projects.add', { path })
+        // Known from its thread alone.
+        yield* read(carol, 'threads.create', { title: 'Visit', project: visited })
+        const quiet = yield* read(alice, 'threads.create', { title: 'Quiet', project: common }).pipe(Effect.flatMap(decodeId))
+        yield* read(alice, 'threads.unshare', { thread: quiet.id })
+
+        const itemIn = (title: string, project: string, parent?: string) =>
+          read(root, 'backlog.create', { title, project, ...(parent === undefined ? {} : { parent }) }).pipe(Effect.flatMap(decodeId))
+        const door = yield* itemIn('Paint the door', common)
+        const stage = yield* itemIn('Paint the stage', studio, door.id)
+        for (const { id } of [door, stage]) yield* read(root, 'tasks.publish', { item: id, verification: { _tag: 'Command', command: 'true' } })
+
+        const nobody = { projects: [], items: [] }
+        const all = { projects: [common, studio, visited], items: [door, stage] }
+        const readers = [
+          { name: 'owner', who: root, ...all },
+          { name: 'job', who: job, ...all },
+          { name: 'member of both', who: dave, ...all },
+          { name: 'agent of a member of both', who: agentOf(dave), ...all },
+          { name: 'member of one', who: alice, projects: [common], items: [door] },
+          { name: 'viewer', who: bob, projects: [common], items: [door] },
+          { name: 'member of the other', who: carol, projects: [studio, visited], items: [] },
+          { name: 'guest', who: guest, ...nobody },
+        ]
+        for (const { name, who, projects, items } of readers) {
+          const shown = yield* read(who, 'projects.list', { images: false }).pipe(Effect.flatMap(decodeProjects))
+          assert.sameMembers(
+            shown.projects.map(({ path }) => path).filter(path => [common, studio, visited].includes(path)),
+            projects,
+            `${name}: projects.list`,
+          )
+          const counted = shown.projects.find(({ path }) => path === common)
+          if (counted !== undefined) {
+            const readsQuiet = [root, job, alice].includes(who)
+            assert.strictEqual(counted.threads, readsQuiet ? 1 : 0, `${name}: how many threads`)
+            if (!readsQuiet) assert.strictEqual(counted.lastUsedAt, counted.addedAt, `${name}: when it was used`)
+          }
+          for (const [title, item] of [
+            ['Paint the door', door],
+            ['Paint the stage', stage],
+          ] as const) {
+            const reads = items.includes(item)
+            for (const list of ['backlog.list', 'backlog.ready', 'tasks.list'])
+              assert.strictEqual((yield* said(who, list)).includes(title), reads, `${name}: ${list} of ${title}`)
+            for (const [operation, named] of [
+              ['tasks.get', 'task'],
+              ['tasks.receipts', 'task'],
+              ['backlog.get', 'id'],
+              ['backlog.ready', 'id'],
+            ] as const) {
+              const known = yield* outcome(made, who, operation, { [named]: item.id })
+              const unknown = yield* outcome(made, who, operation, { [named]: 'zzzz' })
+              assert.strictEqual(known === 'done', reads, `${name}: ${operation} of ${title}`)
+              if (!reads) assert.strictEqual(known.replaceAll(item.id, 'zzzz'), unknown, `${name}: ${operation} of ${title}`)
+            }
+          }
+        }
+        // A limit counts the items shown.
+        for (const operation of ['backlog.list', 'backlog.ready']) assert.include(yield* said(alice, operation, { limit: 1 }), 'Paint the door', operation)
+      }).pipe(Effect.provide(NodeServices.layer)),
       { ...withLists, also: [...withLists.also, 'task-collab'] },
     ),
   )

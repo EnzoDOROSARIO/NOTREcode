@@ -2280,7 +2280,7 @@
     "projects.clone": ["mcp","policies","relay","self-improve","tracing"],
     "projects.cloneProgress": ["policies","relay","tracing"],
     "projects.detectedImage": ["policies","relay","tracing"],
-    "projects.list": ["policies","relay","tracing"],
+    "projects.list": ["members","policies","relay","tracing"],
     "projects.move": ["mcp","policies","self-improve","tracing"],
     "projects.remove": ["mcp","policies","relay","self-improve","tracing"],
     "projects.setImage": ["mcp","policies","relay","self-improve","tracing"],
