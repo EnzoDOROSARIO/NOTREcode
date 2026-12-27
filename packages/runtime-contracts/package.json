@@ -59,6 +59,7 @@
     "./presence-key": "./src/presence-key.ts",
     "./profile": "./src/profile.ts",
     "./redacted-string": "./src/redacted-string.ts",
+    "./redaction": "./src/redaction.ts",
     "./render": "./src/render.ts",
     "./render-formatter-output": "./src/render-formatter-output.ts",
     "./run-handover": "./src/run-handover.ts",

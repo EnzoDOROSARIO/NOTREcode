@@ -1,4 +1,4 @@
-import { redactText } from './text.ts'
+import { redactText } from './redaction.ts'
 
 /** Longer than any command a list shows a part of; what follows cannot be seen, so it is not looked at. */
 const readUpTo = 4_000
