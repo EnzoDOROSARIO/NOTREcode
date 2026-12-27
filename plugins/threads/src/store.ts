@@ -23,6 +23,7 @@ import {
 import { type SearchWord, ThreadSearch } from './search.ts'
 import { makeSearchReads } from './search-reads.ts'
 import { briefText } from './message-view.ts'
+import { quotePartKind } from './quotes.ts'
 import { type SeqRange, sharing, type Stretch, threadParentsKeptMigration, threadPurgingMigration, threadSharedMigration } from './thread-shared.ts'
 import { makeThreadTurns, threadTurnsMigration, threadTurnWorkMigration, threadTurnSpansMigration, turnAuthorsMigration } from './thread-turns.ts'
 
@@ -35,13 +36,17 @@ const markKinds = ['agent.external.session', 'agent.external.spent']
 const subagentKind = 'agent.subagent'
 const cardComment = 'notreui'
 const cardMark = `comment:${cardComment}`
-const isMarked = (kind: string | undefined) => kind !== undefined && (kind === subagentKind || markKinds.includes(kind))
+/** The kinds a page is read from its marks for: the ones above, and since migration 036 a quote a person sent. */
+const isMarked = (kind: string | undefined) => kind !== undefined && (kind === subagentKind || kind === quotePartKind || markKinds.includes(kind))
 const markKindList = markKinds.map(kind => `'${kind}'`).join(', ')
 const isMark = `json_extract(part.value, '$._tag') = 'Extension' AND json_extract(part.value, '$.kind') IN (${markKindList})`
 /** The later marks a message row takes, one row per kind: read once per message, whatever the number of kinds. */
 const laterMarks = (row: string) => `(SELECT '${subagentKind}' AS kind UNION ALL SELECT '${cardMark}') mark
           WHERE CASE mark.kind WHEN '${cardMark}' THEN ${row}.parts LIKE '%<!--${cardComment}%' ELSE ${row}.parts LIKE '%"${subagentKind}"%'
             AND EXISTS (SELECT 1 FROM json_each(${row}.parts) part WHERE json_extract(part.value, '$._tag') = 'Extension' AND json_extract(part.value, '$.kind') = '${subagentKind}') END`
+/** Whether a message row holds a quote a person sent, as the trigger and the batch read it alike. */
+const holdsQuote = (row: string) =>
+  `${row}.parts LIKE '%"${quotePartKind}"%' AND EXISTS (SELECT 1 FROM json_each(${row}.parts) part WHERE json_extract(part.value, '$._tag') = 'Extension' AND json_extract(part.value, '$.kind') = '${quotePartKind}')`
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -354,6 +359,30 @@ export const migrations: ReadonlyArray<Migration> = [
       yield* Effect.flatMap(sql, sql => sql`CREATE INDEX threads_temporary ON threads (temporary) WHERE temporary = 1`)
     }),
   },
+  // The annotations a person sent are asked for on every page of a thread, and most threads hold none, so the read went
+  // through the whole thread.
+  rewriteInBatches({
+    id: '036-quote-marks',
+    table: 'messages',
+    prepare: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`CREATE TRIGGER message_marks_quote_added AFTER INSERT ON messages WHEN ${sql.literal(holdsQuote('NEW'))} BEGIN
+          INSERT OR IGNORE INTO message_marks (thread_id, kind, seq) VALUES (NEW.thread_id, ${sql.literal(`'${quotePartKind}'`)}, NEW.seq);
+        END`
+        yield* sql`CREATE TRIGGER message_marks_quote_removed AFTER DELETE ON messages BEGIN
+          DELETE FROM message_marks WHERE thread_id = OLD.thread_id AND kind = ${sql.literal(`'${quotePartKind}'`)} AND seq = OLD.seq;
+        END`
+      }),
+    ),
+    rewrite: ({ after, upTo }) =>
+      Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+        Effect.asVoid(
+          sql`INSERT OR IGNORE INTO message_marks (thread_id, kind, seq)
+            SELECT m.thread_id, ${sql.literal(`'${quotePartKind}'`)}, m.seq FROM messages m
+            WHERE m.rowid > ${after} AND m.rowid <= ${upTo} AND ${sql.literal(holdsQuote('m'))}`,
+        ),
+      ),
+  }),
 ]
 
 /**
