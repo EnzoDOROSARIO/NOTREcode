@@ -482,7 +482,11 @@ it.effect('Runs and Changes keep the result visible and copy the full reference 
       ),
       {},
     )
-    s.expect(exact('Copy'))
+    s.expect(exact('Runs'))
+      .toExist()
+      .expect(exact('Changes'))
+      .toExist()
+      .expect(exact('Copy'))
       .toBeAbsent()
       .expect(Locator.attr('data-tone', 'success'))
       .toExist()
@@ -496,5 +500,29 @@ it.effect('Runs and Changes keep the result visible and copy the full reference 
       .click(button('Copy Fix reference'))
       .expect(logged({ copy: '1234567890abcdef' }, { copy: 'src/a.ts' }))
       .toExist()
+  }),
+)
+
+it.effect('empty reports say what is empty and long reports disclose every remaining reference', () =>
+  Effect.gen(function* () {
+    const rows = Array.from({ length: 7 }, (_, index) => ['Unit', String(index)])
+    const s = yield* HtmlScene.make(previewOf(c('Card', 'Report', [c('Runs', []), c('Changes', []), c('Runs', rows)])), {})
+    s.expect(exact('No runs'))
+      .toExist()
+      .expect(exact('No changes'))
+      .toExist()
+      .expect(exact('3 more runs'))
+      .toExist()
+      .expect(Locator.tag('li'))
+      .toHaveCount(7)
+  }),
+)
+
+it.effect('a single report uses the card title and keeps even the fifth failure ahead of folded rows', () =>
+  Effect.gen(function* () {
+    const failures = Array.from({ length: 5 }, (_, i) => ['Check', String(i), 'Failed'])
+    const rows = [['Build', 'abc', 'Passed'], ...failures, ['Test', 'def', 'Passed']]
+    const s = yield* HtmlScene.make(previewOf(c('Card', 'Report', [c('Runs', rows)])), {})
+    s.expect(exact('Runs')).toBeAbsent().expect(Locator.tag('details')).toHaveText(/2 more runsBuildPassedabcTestPasseddef/u)
   }),
 )

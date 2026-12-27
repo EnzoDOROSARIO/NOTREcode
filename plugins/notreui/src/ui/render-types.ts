@@ -15,11 +15,13 @@ export type Drawn<M> = View.Content<M> | ReadonlyArray<View.Content<M> | string>
 
 export interface RenderContext<M> {
   readonly h: Html.H<M>
+  /** The enclosing card title already labels this single body component. */
+  readonly soleCardBody?: boolean
   /**
    * Draws a nested value: a component, a list of them, or text. `key` names the child within this node (an index or a
    * role), so presentation state stays put when siblings change. Unknown components are dropped.
    */
-  readonly render: (value: Value | undefined, key: string) => ReadonlyArray<View.Content<M> | string>
+  readonly render: (value: Value | undefined, key: string, soleCardBody?: boolean) => ReadonlyArray<View.Content<M> | string>
   /** This node's stable path in the card (`root/2/0`): the prefix of every presentation key it uses. */
   readonly path: string
   /**

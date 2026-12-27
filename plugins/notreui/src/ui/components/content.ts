@@ -134,7 +134,38 @@ const styles = {
   itemFramed: css.class({ minWidth: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'md', paddingInline: 0.5 }),
   itemLead: css.class({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', color: 'fg-muted' }),
   itemThumb: css.class({ width: '32px', height: '32px', borderRadius: 'md', objectFit: 'cover', flex: 'none' }),
-  referenceLine: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  report: css.class({
+    minWidth: 0,
+    '& ul[data-references]': { margin: 0, padding: 0, listStyleType: 'none' },
+    '& ul[data-references] > li': { margin: 0 },
+    '& > details': { margin: 0, padding: 0 },
+  }),
+  moreReferences: css.class({
+    cursor: 'pointer',
+    fontSize: 'sm',
+    color: 'fg-muted',
+    width: 'fit-content',
+    paddingTop: 0.75,
+    $raw: { lineHeight: '32px' },
+    touch: { paddingTop: 1, $raw: { lineHeight: '44px' } },
+    _hover: { color: 'fg' },
+  }),
+  referenceRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    minHeight: '32px',
+    hoverable: { '&:not(:hover):not(:focus-within) [data-notreui-copy]': { opacity: 0 } },
+    phone: {
+      flexDirection: 'column',
+      alignItems: 'stretch',
+      gap: 0,
+      paddingBottom: 1.5,
+      // Center the full touch target on the reference without spacing the lines 44px apart.
+      '& > span:last-child': { height: '20px' },
+    },
+  }),
+  referenceLine: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, '& > button': { flex: 'none' } }),
   referenceLabel: css.class({ fontWeight: 'medium', fontSize: 'sm', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   referenceText: css.class({ color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   itemText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '1 1 auto', minWidth: 0 }),
@@ -638,10 +669,23 @@ const references = (title: string) => <M>(ctx: RenderContext<M>, args: ReadonlyA
       h.span.class(styles.referenceText).attr('title', reference).children(reference),
       copyButton(ctx, reference, `Copy ${label} reference`, true),
     )
-    return [h.li.class(styles.item).children(h.span.class(styles.itemText).children(heading, source))]
+    return [{ failed: tone === 'danger', node: h.li.class(styles.referenceRow).children(heading, source) }]
   })
-  if (items.length === 0) return null
-  return h.div.class(styles.listBlock).children(h.div.class(styles.listTitle).children(title), h.ul.class(styles.rows).children(...items))
+  if (items.length === 0) return isList(args[0]) && args[0].length === 0 ? h.span.class(styles.itemSubtitle).children(`No ${title.toLowerCase()}`) : null
+  const failures = items.filter(row => row.failed)
+  const ordered = [...failures, ...items.filter(row => !row.failed)].map(row => row.node)
+  const visible = Math.max(4, failures.length)
+  const remaining = items.length - visible
+  const noun = remaining === 1 ? title.slice(0, -1) : title
+  return h.div.class(styles.report).children(
+    !ctx.soleCardBody && h.div.class(styles.listTitle).children(title),
+    h.ul.attr('data-references', '').children(...ordered.slice(0, visible)),
+    remaining > 0 &&
+      h.details.children(
+        h.summary.class(styles.moreReferences).children(`${String(remaining)} more ${noun.toLowerCase()}`),
+        h.ul.attr('data-references', '').children(...ordered.slice(visible)),
+      ),
+  )
 }
 
 const Item = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => itemRow(ctx, args, 'item', true)
