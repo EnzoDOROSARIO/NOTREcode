@@ -111,6 +111,7 @@ export const pluginIslands = {
   '@notrecode/members/ui/members': () => import('@notrecode/members/ui/members'),
   '@notrecode/members/ui/row-audience': () => import('@notrecode/members/ui/row-audience'),
   '@notrecode/memory/ui/memory': () => import('@notrecode/memory/ui/memory'),
+  '@notrecode/models/ui/defaults': () => import('@notrecode/models/ui/defaults'),
   '@notrecode/models/ui/models': () => import('@notrecode/models/ui/models'),
   '@notrecode/models/ui/picker': () => import('@notrecode/models/ui/picker'),
   '@notrecode/multiplayer/ui/header-chip': () => import('@notrecode/multiplayer/ui/header-chip'),

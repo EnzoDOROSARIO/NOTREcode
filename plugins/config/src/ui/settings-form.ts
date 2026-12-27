@@ -996,7 +996,10 @@ const previewSize = (root: Schema.Json, draft: string | undefined, shape: Shape)
 const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting, options: RowOptions = {}) => {
   const searching = h.props.query.trim() !== '' || h.props.modifiedOnly
   const shape = shapeFor(info)
-  const label = options.label
+  const schema = info.jsonSchema
+  const label =
+    options.label ??
+    (shape.kind === 'record' && schema && typeof schema === 'object' && 'title' in schema && typeof schema.title === 'string' ? schema.title : undefined)
   return h.li
     .key(info.key)
     .class(styles.row)

@@ -591,3 +591,11 @@ describe('the models picker', () => {
     }),
   )
 })
+
+it('explains each shared default in the picker with its own source', async () => {
+  const { DefaultLabels } = await import('../src/ui/default-labels.ts')
+  assert.deepStrictEqual(DefaultLabels.sourceLines({ effort: 'medium', effortSource: 'Writing', contextCap: 32000, contextSource: 'openai' }, 'openai'), [
+    'Medium effort, from Writing',
+    '32k context, from OpenAI',
+  ])
+})

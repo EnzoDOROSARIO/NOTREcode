@@ -1,3 +1,5 @@
+import { DefaultLabels } from './default-labels.ts'
+import { EffectiveModelDefaults, resolveModelDefaults } from '@notrecode/runtime-contracts/model-defaults'
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
@@ -81,6 +83,7 @@ const SettingsFixTarget = Schema.Struct({ section: Schema.String, title: Schema.
 type SettingsFixTarget = typeof SettingsFixTarget.Type
 
 export const PickerMessage = UiSchema.TaggedEnum({
+  Defaults: { key: Schema.String, value: EffectiveModelDefaults },
   GotFacts: { facts: PickerFacts },
   /** The chip: the picker opens above the card, or closes. */
   Toggled: {},
@@ -119,6 +122,7 @@ export const PickerMessage = UiSchema.TaggedEnum({
 })
 
 const PickerModel = Schema.Struct({
+  defaults: Schema.optionalKey(Schema.Struct({ key: Schema.String, value: EffectiveModelDefaults })),
   facts: PickerFacts,
   /** Whether the picker is open above the card. */
   open: Schema.Boolean,
@@ -947,6 +951,36 @@ const listed = (model: PickerModel) => {
   return { rows, active: active?.key ?? '', groups }
 }
 
+const watchDefaults = (model: PickerModel) => {
+  const { rows, active } = listed(model)
+  const row = rows.find(item => item.key === active)
+  if (!row || row.listModels) return false
+  const account = payerOf(row, model.facts, model.query)?.id
+  const effort = selectedRow(row, model.facts) ? Option.getOrUndefined(decodeEffort(model.facts.effort)) : undefined
+  const host = hostOf(model.facts.threadId)
+  const input = {
+    model: Picker.runnableId(row),
+    ...(row.agentId ? { provider: row.agentId } : {}),
+    ...(account ? { account } : {}),
+    ...(effort ? { effort } : {}),
+  }
+  return Subscription.make('model-defaults', [host, active, account ?? '', effort ?? ''], () =>
+    Stream.fromEffect(
+      Effect.gen(function* () {
+        const client = yield* KernelClient
+        const value =
+          host === ''
+            ? yield* client.invoke(resolveModelDefaults, input)
+            : yield* client
+                .invokeById('web.serverInvoke', { server: host, operation: resolveModelDefaults.id, input })
+                .pipe(Effect.flatMap(Schema.decodeUnknownEffect(EffectiveModelDefaults)))
+
+        return PickerMessage.Defaults({ key: active, value })
+      }),
+    ).pipe(Stream.catch(() => Stream.empty)),
+  )
+}
+
 /**
  * What an empty list says: still loading, nothing matching the search, or no account that can run a model yet. With
  * nothing to run, the button opens the section a plugin declares fixes it; with no such plugin on, the host command.
@@ -1130,6 +1164,7 @@ export const PickerNoDeps = PickerDef.make({
   },
   // A target's picker follows no composer: what the page shows on a card and its requests to a thread's seat are not its own.
   subscriptions: $ => [
+    $.model.open ? watchDefaults($.model) : false,
     $.model.facts.anchor === '' || $.props.target !== undefined
       ? false
       : Subscription.make('shown', [$.model.facts.threadId, $.model.facts.anchor], ([threadId, anchor]) => watchShown({ threadId, anchor })),
@@ -1148,6 +1183,7 @@ export const PickerNoDeps = PickerDef.make({
       : []),
   ],
   update: {
+    Defaults: ($, { key, value }) => $.evolve({ defaults: { key, value } }),
     GotFacts: ($, { facts }) => {
       const cached = readCatalogCache(fleetHostOf(facts.threadId))
       if (cached !== undefined) return $.evolve({ facts, catalog: cached, loading: false })
@@ -1532,6 +1568,19 @@ export const PickerNoDeps = PickerDef.make({
                   ),
               ),
             ]),
+        ...(model.defaults?.key === shown.key && (model.defaults.value.effort || model.defaults.value.contextCap)
+          ? [
+              h.div
+                .class(styles.section)
+                .children(
+                  ...DefaultLabels.sourceLines(
+                    model.defaults.value,
+                    shown.provider || shown.agentId,
+                    native ? DefaultLabels.providerName(shown.provider) : shown.group,
+                  ).map(line => h.p.class(styles.headLine).attr('data-part', 'model-defaults').children(line)),
+                ),
+            ]
+          : []),
         ...(native && !setting
           ? [
               h.div

@@ -444,6 +444,7 @@
     "landing.fleetSetup",
     "landing.log",
     "mcp.servers.list",
+    "models.defaults.resolve",
     "models.fallbacks.get",
     "models.list",
     "models.providers",

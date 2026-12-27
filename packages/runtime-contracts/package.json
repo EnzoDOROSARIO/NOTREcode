@@ -102,6 +102,7 @@
     "./usage-purpose": "./src/usage-purpose.ts",
     "./used-yes": "./src/used-yes.ts",
     "./which": "./src/which.ts",
+    "./model-defaults": "./src/model-defaults.ts",
     "./reasoning-effort": "./src/reasoning-effort.ts",
     "./quota-wait": "./src/quota-wait.ts",
     "./route-pick": "./src/route-pick.ts",

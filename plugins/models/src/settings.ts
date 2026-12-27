@@ -19,7 +19,32 @@ const settingKindKey = 'x-kind'
 const PickedAccount = Schema.Struct({ ...Account.fields, apiKey: Account.fields.apiKey.annotate({ [settingKindKey]: 'secret' }) })
 const PickedRoute = Schema.Struct({ ...ModelRoute.fields, model: ModelId.annotate({ [settingKindKey]: 'model' }) })
 
+const Defaults = Schema.Struct({
+  effort: Schema.optionalKey(ReasoningEffort),
+  contextCap: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({ title: 'Context cap (tokens)' }),
+})
+export const ModelGroups = Schema.Record(
+  Schema.String,
+  Schema.Struct({
+    routes: Schema.Array(ModelId).annotate({ description: 'Exact route IDs, including the provider or harness prefix.' }),
+    ...Defaults.fields,
+    providers: Schema.optionalKey(Schema.Record(Schema.String, Defaults)).annotate({ description: 'Override individual values by provider or harness id.' }),
+  }),
+)
+  .annotate({
+    title: 'Shared defaults',
+    format: 'model-groups',
+    description: 'Share effort and context limits across models, with optional provider overrides.',
+  })
+  .check(
+    Schema.makeFilter(groups => {
+      const routes = Object.values(groups).flatMap(group => group.routes)
+      return new Set(routes).size === routes.length || 'List each route in only one group.'
+    }),
+  )
+
 export const ModelsSettings = Schema.Struct({
+  defaults: Schema.optionalKey(ModelGroups),
   accounts: Schema.optionalKey(Schema.Array(PickedAccount)),
   /**
    * Each chain starts with the model callers ask for; retryable failures move to the next entry. An entry is a model id

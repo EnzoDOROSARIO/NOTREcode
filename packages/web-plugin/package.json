@@ -156,6 +156,7 @@
     "./settings-form": "./src/settings-form.ts",
     "./settings-form/controls": "./src/settings-form/controls.ts",
     "./settings-form/labels": "./src/settings-form/labels.ts",
+    "./settings-form/styles": "./src/settings-form/styles.ts",
     "./settings-form/shape": "./src/settings-form/shape.ts",
     "./dialog-chrome": "./src/dialog-chrome.ts",
     "./qr": "./src/qr.ts",

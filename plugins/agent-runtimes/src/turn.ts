@@ -994,7 +994,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const windowOf = (session: string | null) => (session !== null && session === input.sessionId ? input.sessionCompactWindow : input.newCompactWindow)
     const protocolOf = (session: string | null) => {
       const window = windowOf(session)
-      return window === undefined ? deps.protocol : ClaudeCliPolicy.compactingAt(deps.protocol, window)
+      const protocol = window === undefined ? deps.protocol : ClaudeCliPolicy.compactingAt(deps.protocol, window)
+      return ClaudeCliPolicy.capped(protocol, input.contextCap)
     }
     /**
      * What the session marker stores: the account the session was opened under, and the model it was opened with, which a
@@ -1545,7 +1546,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           if (event._tag === 'Context') {
             const { _tag, call, ...size } = event
-            yield* Ref.set(context, size)
+            const cap = input.contextCap
+            yield* Ref.set(context, cap === undefined ? size : {
+              ...size,
+              window: Math.min(size.window ?? cap, cap),
+              ...(size.compactAt === undefined ? {} : { compactAt: Math.min(size.compactAt, cap) }),
+            })
             if (call !== undefined)
               misses.add(call.id, call.cached, {
                 tokens: event.tokens,
