@@ -260,7 +260,8 @@ describe("web: the composer's edge", () => {
           assert.deepStrictEqual(five.wrong, [], 'five buttons, each whole')
           assert.deepStrictEqual(
             five.buttons.map(({ word }) => word.replace(/ · \d+$/u, '')),
-            phone ? ['Needs you', 'Go back', 'Sent', 'Last sent', 'Newest'] : ['Sent', 'Go back', 'Needs you', 'Last sent', 'Newest'],
+            phone ? ['Needs you', 'Go back', 'Last sent', 'Newest', 'Sent'] : ['Go back', 'Needs you', 'Last sent', 'Newest', 'Sent'],
+            'Sent ends the row',
           )
           assert.deepStrictEqual(
             five.buttons.map(({ count }) => count).filter(count => count !== ''),

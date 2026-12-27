@@ -8,6 +8,8 @@ import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
 import type { TurnSummary } from '@notrecode/threads/contracts'
 import { ThreadTitles } from '../titles.ts'
 import { turnKind } from './turn-kind.ts'
+import { ProjectMark } from './project-mark.ts'
+import { projectName } from './project-names.ts'
 import { Clock, Effect, Layer, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { ContextShown, FitHeader } from '@notrecode/threads/header-measures'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
@@ -20,6 +22,8 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { TimelineRead } from '@notrecode/threads/timeline'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import { QueueChange, sendsQueued } from '@notrecode/threads/web/queue-change'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -179,6 +183,9 @@ const restoreReading = (scroller: Element, saved: ReadingPlace) => {
   return Math.abs(offset() - saved.offset) <= 1
 }
 
+/** `threads.phoneHeader`: what a phone thread header shows before the title. */
+const PhoneHeader = Schema.Literals(['title', 'project'])
+
 export const ThreadPanelModel = Schema.Struct({
   answerFiles: Schema.optionalKey(Schema.Struct({ id: Schema.String, draft: AnswerDraft })),
   /** What the last update asked the shell for; the next update clears it. */
@@ -222,6 +229,16 @@ export const ThreadPanelModel = Schema.Struct({
   composerMount: Schema.Number,
   /** Status: the bands folded into the thread's one line are shown, and the control that opened them (Escape returns to it). */
   status: Schema.Struct({ open: Schema.Boolean, opener: Schema.String }),
+  /** `threads.newPageHeading`: the new page draws its project's mark and "What should change in <project>?" above the composer. */
+  newPageHeading: Schema.Boolean,
+  /** `threads.newPageTint`: the new page wears a static radial gradient of its project's hue behind it. */
+  newPageTint: Schema.Boolean,
+  /** The projects' pictures by folder (`projects.list`), read for the heading; a folder it does not name draws its badge. */
+  newPagePictures: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+  /** `threads.phoneHeader`: whether a phone header shows the project's mark and a Back button before the title. */
+  phoneHeader: PhoneHeader,
+  /** The phone header's project mark picture (`projects.list`): the folder it belongs to and its image, null while unread or none. */
+  phoneProject: Schema.Struct({ thread: Schema.String, project: Schema.String, image: Schema.NullOr(Schema.String) }),
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
 
@@ -278,6 +295,18 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
     sent: Schema.NullOr(Schema.Struct({ sent: Schema.Boolean, posted: Schema.NullOr(Schema.String) })),
     sending: Schema.NullOr(Schema.String),
   },
+  /** `threads.newPageHeading` and `threads.newPageTint` answered for the new page (`config.get`). */
+  LoadedNewPageSettings: { heading: Schema.Boolean, tint: Schema.Boolean },
+  /** The projects' pictures answered for the new page's heading (`projects.list`). */
+  LoadedNewPagePictures: { pictures: Schema.Record(Schema.String, Schema.NullOr(Schema.String)) },
+  /** `threads.phoneHeader` answered for a phone header (`config.get`). */
+  LoadedPhoneHeader: { phoneHeader: PhoneHeader },
+  /** The phone header's project picture (`projects.list`): its folder and the picture, or null when the project has none. */
+  LoadedPhoneProject: { thread: Schema.String, project: Schema.String, image: Schema.NullOr(Schema.String) },
+  /** The phone header's Back button was pressed: the shell's Back command runs. */
+  PressedBack: {},
+  /** The shell's Back command was asked for. */
+  BackSent: {},
   /** A file drag entered the panel, anywhere over the conversation or the composer. */
   DragEntered: {},
   /** It left without a drop, or the drag ended elsewhere. */
@@ -611,6 +640,29 @@ const saveTurnScope = Command.make('SaveTurnScope', { args: { panel: Schema.Stri
   }),
 )
 
+/** What the new page and a phone's header read of their settings and projects (`page-heads.ts`), loaded once either is drawn. */
+const pageHeads = pageCode(() => import('./page-heads.ts'))
+const readHeads = <A>(read: (heads: Effect.Success<typeof pageHeads>['PageHeads']) => Stream.Stream<A, never, KernelClient>) =>
+  Stream.unwrap(pageHeads.pipe(Effect.map(module => read(module.PageHeads))))
+
+/**
+ * The phone header's Back: the shell's own Back (`page.history.back`) when the page has a place behind it (the project's
+ * page, the thread list, another thread); with none, as a thread opened from a link starts, the Threads place
+ * (`page.panel.open`), where the phone bar's Threads item goes.
+ */
+const RunBack = Command.make('RunBack', { args: {} }, () =>
+  Effect.sync(() => {
+    // `canGoBack` counts this app's own entries only; `history.length` also counts the page a shared link was opened from.
+    const canStepBack = globalThis.navigation?.canGoBack ?? (globalThis.history?.length ?? 1) > 1
+    composerRequest({
+      _tag: 'RunPage',
+      command: canStepBack ? { id: pageCommandId('history.back'), input: {} } : { id: pageCommandId('panel.open'), input: { kind: 'threads' } },
+    })
+
+    return ThreadPanelMessage.BackSent()
+  }),
+)
+
 const closedMessages = { open: false, at: 0 }
 
 /** Where the reader is, as a jump names it; null at the newest message, or while the row at the top is no loaded message. */
@@ -641,6 +693,11 @@ const init = (): ThreadPanelStep => {
       queuePicking: null,
       composerMount: 0,
       status: { open: false, opener: '' },
+      newPageHeading: false,
+      newPageTint: false,
+      newPagePictures: {},
+      phoneHeader: 'title',
+      phoneProject: { thread: '', project: '', image: null },
     },
     commands: wrapped(opened.commands, fromThreadView),
   }
@@ -703,6 +760,19 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
   return Match.valueTags(message, {
     // A child started a turn (approving a plan): the header follows its run.
     HeaderAsked: (message): ThreadPanelStep => ({ model: { ...model, runControl: RunControlPart.init(message.ask.runId) }, commands: [] }),
+    LoadedNewPageSettings: (message): ThreadPanelStep =>
+      model.newPageHeading === message.heading && model.newPageTint === message.tint
+        ? { model, commands: [] }
+        : { model: { ...model, newPageHeading: message.heading, newPageTint: message.tint }, commands: [] },
+    LoadedNewPagePictures: (message): ThreadPanelStep => ({ model: { ...model, newPagePictures: message.pictures }, commands: [] }),
+    LoadedPhoneHeader: (message): ThreadPanelStep =>
+      model.phoneHeader === message.phoneHeader ? { model, commands: [] } : { model: { ...model, phoneHeader: message.phoneHeader }, commands: [] },
+    LoadedPhoneProject: (message): ThreadPanelStep => ({
+      model: { ...model, phoneProject: { thread: message.thread, project: message.project, image: message.image } },
+      commands: [],
+    }),
+    PressedBack: (): ThreadPanelStep => ({ model, commands: [RunBack.make({})] }),
+    BackSent: (): ThreadPanelStep => ({ model, commands: [] }),
     AnswerFiles: (event): ThreadPanelStep => {
       const { id } = event
       if (model.runControl.question?.id !== id || model.runControl.answering) return { model, commands: [] }
@@ -722,9 +792,11 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
         answering && draft?.attachments?.length ? { ...message.message, attachments: draft.attachments } : message.message,
       )
       const answered = approvalFollowed(model.threadView, model.runControl, step.model)
-      // A rate limit's countdown, or a question the run asked: the turn does no work, so the timeline draws no Working clock.
+      // A rate limit's countdown, a parked wait for an event (a review's decision) or a question the run asked: the turn does no
+      // work, so the timeline draws no Working clock.
       const answerWait = RunControlPart.waitsOnAnswer(step.model)
-      const waitingOut = (step.model.state === 'waiting' && step.model.pendingWait?.reason !== undefined) || step.model.held !== null || answerWait
+      const waitingOut =
+        (step.model.state === 'waiting' && step.model.pendingWait?.reason !== undefined) || waitsOnEvent(step.model) || step.model.held !== null || answerWait
       const inLine = placeInLine(step.model)
       const { place } = step.model
       const same = answered.waitingOut === waitingOut && answered.answerWait === answerWait && answered.inLine === inLine && answered.place === place
@@ -915,12 +987,14 @@ const lineTold = (told: 'Pressed' | 'Left' | 'Emptied', opener: string): ThreadP
   )
 
 /** The thread's one line as the timeline draws it, and what a press on it does in this panel. */
-const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) => M) => {
+const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) => M, footCards: boolean) => {
   const view = model.threadView
   const settled = Object.values(view.toolStatus).filter(status => status === 'done' || status === 'failed').length
   const id = scopedId('thread-line')
   const queued = ThreadAccess.may(view.rights, 'queue') ? ThreadViewPart.queuedCount(view) : undefined
   return {
+    // The review card waits at the transcript's foot: on the project header's phone the line does not say it again.
+    ...(footCards ? { omit: ['reviews.review'] } : {}),
     ...(queued === undefined ? {} : { own: { id: 'agent-loop.queue', title: 'Queue', text: queued === 0 ? null : `${String(queued)} queued` } }),
     open: model.status.open,
     asks: requestOnComposer(model),
@@ -943,21 +1017,36 @@ const subscriptions = <M>(
   ...RunControlPart.subscriptions(model.runControl, message => wrap(fromRunControl(message)), `${panel}/`),
   ...ThreadViewPart.subscriptions(model.threadView, message => wrap(fromThreadView(message)), panel, onScreen),
   ...(model.threadView.threadId === ''
-    ? // The first words typed on a new thread fetch what its first send draws, and the queue card the next message shows
-      // in, so neither waits on its code.
-      model.threadView.draft === ''
-      ? []
-      : [
-          Subscription.make(
-            `${panel}/first-turn-chunks`,
-            Stream.fromEffect(
-              Effect.promise(() => {
-                pageThreadViews.of().prefetch?.()
-                return Promise.all([ThreadViewPart.preloadTimeline(), RunControlPart.preload()])
-              }),
-            ).pipe(Stream.drain),
-          ),
-        ]
+    ? [
+        Subscription.make(
+          `${panel}/new-page-settings`,
+          readHeads(heads => heads.newPageSettings).pipe(Stream.map(read => wrap(ThreadPanelMessage.LoadedNewPageSettings(read)))),
+        ),
+        // Read again for another project: the picker can add a folder the last answer did not name.
+        ...(model.newPageHeading && model.threadView.project !== ''
+          ? [
+              Subscription.make(
+                `${panel}/new-page-pictures/${model.threadView.project}`,
+                readHeads(heads => heads.newPagePictures).pipe(Stream.map(pictures => wrap(ThreadPanelMessage.LoadedNewPagePictures({ pictures })))),
+              ),
+            ]
+          : []),
+        // The first words typed on a new thread fetch what its first send draws, and the queue card the next message shows
+        // in, so neither waits on its code.
+        ...(model.threadView.draft === ''
+          ? []
+          : [
+              Subscription.make(
+                `${panel}/first-turn-chunks`,
+                Stream.fromEffect(
+                  Effect.promise(() => {
+                    pageThreadViews.of().prefetch?.()
+                    return Promise.all([ThreadViewPart.preloadTimeline(), RunControlPart.preload()])
+                  }),
+                ).pipe(Stream.drain),
+              ),
+            ]),
+      ]
     : [
         Subscription.make(
           `${panel}/turn-scope/${model.threadView.threadId}`,
@@ -966,6 +1055,19 @@ const subscriptions = <M>(
             Stream.map(({ turnScope }) => wrap(ThreadPanelMessage.ReadTurnScope({ scope: turnScope }))),
           ),
         ),
+        Subscription.make(
+          `${panel}/phone-header/${model.threadView.threadId}`,
+          readHeads(heads => heads.phoneHeader).pipe(Stream.map(phoneHeader => wrap(ThreadPanelMessage.LoadedPhoneHeader({ phoneHeader })))),
+        ),
+        ...(model.phoneHeader === 'project'
+          ? [
+              // Read again once the thread takes a folder.
+              Subscription.make(
+                `${panel}/phone-project/${model.threadView.threadId}/${model.threadView.folderSet}`,
+                readHeads(heads => heads.phoneProject(model.threadView.threadId)).pipe(Stream.map(read => wrap(ThreadPanelMessage.LoadedPhoneProject(read)))),
+              ),
+            ]
+          : []),
       ]),
 ]
 
@@ -1053,7 +1155,8 @@ const runDotBase = { flex: 'none', width: '7px', height: '7px', borderRadius: 'r
 
 const runDots = {
   idle: css.class(runDotBase, { backgroundColor: 'fg-subtle' }),
-  running: css.class(runDotBase, { backgroundColor: 'accent' }),
+  /** A phone draws none: without its word the dot said nothing, and the line over the message box says the turn runs. */
+  running: css.class(runDotBase, { backgroundColor: 'accent', phone: { display: 'none' } }),
   /** In line: not started, so hollow where a turn at work is filled. */
   inLine: css.class(runDotBase, { boxSizing: 'border-box', borderWidth: '1.5px', borderStyle: 'solid', borderColor: 'fg-subtle' }),
   waitingApproval: css.class(runDotBase, { backgroundColor: 'warning' }),
@@ -1092,9 +1195,79 @@ const jumpPlaces = {
   columnGap: 0.5,
 } as const
 
+const startBarBase = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: 0.5,
+  minWidth: 0,
+  paddingTop: 0.5,
+  paddingInline: 1,
+  '@container (inline-size < 30rem)': { paddingInline: 0 },
+} as const
+
+const startBarNewPageBase = { ...startBarBase, flexWrap: 'nowrap', justifyContent: 'center', paddingTop: 1.75, gap: 1 } as const
+
 const styles = {
   // The panel is the box its rows measure (DESIGN.md "a pane, not the viewport"): the rail hides in a narrow pane.
-  panel: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, containerType: 'inline-size' }),
+  panel: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    minHeight: 0,
+    containerType: 'inline-size',
+    // On a phone under the project header, the composer already names the model: the header's route chip (the model's
+    // mark beside the ⋯) is not drawn, so the title keeps its room.
+    '&[data-phone-header="project"]:has([data-part="composer-card"] [id^="model-chip"]) [data-route-sheet-trigger]': { display: 'none' },
+    '&[data-phone-header="project"]:has([data-part="composer-card"] [id^="model-chip"]) [data-route-chip]': { display: 'none' },
+  }),
+  /** A new page's tint (`threads.newPageTint`): a static wash of the project's hue (`--project-hue`) behind the empty page. */
+  newPageTint: css.class({
+    backgroundImage: 'radial-gradient(70% 60% at 50% 35%, oklch(from var(--notre-color-accent) l c var(--project-hue) / 0.18), transparent 72%)',
+  }),
+  /**
+   * The composer's edge on a tinted phone New page: a 1 px ring from the project's hue to its neighbour hue, over the
+   * card's plain border (forced colours drop the ring and keep the border). Static, so reduced motion needs nothing.
+   */
+  cardTinted: css.class({
+    phoneLayout: {
+      '&::before': {
+        content: '""',
+        position: 'absolute',
+        inset: '-1px',
+        padding: 'px',
+        borderRadius: 'xl',
+        backgroundImage:
+          'linear-gradient(90deg, oklch(from var(--notre-color-accent) l c var(--project-hue) / 0.6), oklch(from var(--notre-color-accent) l c calc(var(--project-hue) + 45) / 0.6))',
+        pointerEvents: 'none',
+        mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+        maskComposite: 'exclude',
+        '@media (forced-colors: active)': { display: 'none' },
+      },
+    },
+  }),
+  /** A new page's heading: the project's mark (68 px) over "What should change in <project>?", 24 px above the composer. */
+  newPageHeading: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 2.5,
+    paddingInline: 2,
+    paddingBottom: 3,
+    textAlign: 'center',
+    '& [data-project-mark]': { width: '68px', height: '68px', fontSize: 'xl' },
+  }),
+  newPageHeadline: css.class({
+    margin: 0,
+    maxWidth: '100%',
+    color: 'fg',
+    fontWeight: 'semibold',
+    lineHeight: 'snug',
+    letterSpacing: 'display',
+    textWrap: 'balance',
+    $raw: { fontSize: '26px' },
+  }),
   /** Under the header: the conversation, and beside it the context column (t3code's and Claude's right-side cards). */
   stage: css.class({ display: 'flex', flex: 1, minHeight: 0 }),
   /** The conversation and its composer: the box the turn rail and the column handle sit against. */
@@ -1313,6 +1486,36 @@ const styles = {
     // Spelled whole: nested under `phoneLayout`, the panel's selector would land before `[data-phone]`, not inside it.
     '[data-phone] [data-thread-panel]:not([data-thread-panel=""]) &': { flex: '1 0 160px' },
   }),
+  /** A phone header's Back button: a 44 px target at the bar's start. */
+  phoneBack: css.class({
+    display: 'inline-grid',
+    placeItems: 'center',
+    width: '44px',
+    height: '44px',
+    flex: 'none',
+    marginLeft: -1.5,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    '& > span': { width: '20px', height: '20px' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+  }),
+  /** The project's picture (24 px) before a phone thread title, drawn by `ProjectMark`. */
+  phoneProject: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    width: '24px',
+    height: '24px',
+    flex: 'none',
+    marginRight: 1,
+    overflow: 'hidden',
+    borderRadius: 'sm',
+    '& > [data-project-mark]': { width: '24px', height: '24px', borderRadius: 'sm', fontSize: 'sm' },
+  }),
   /** The title while the bar edits it (a phone, `titleDraft`): the row's own field, its text selected. */
   // A side chat has no tab to name it: its bar has its title, and under it the thread it belongs to.
   sideName: css.class({
@@ -1437,6 +1640,9 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     justifyContent: 'flex-end',
+    // The open over-page phone bar moves the composer (and its jump row) 24 px up: the timeline keeps 24 px of bottom
+    // padding in both bar states, so the newest message is never covered.
+    'body:has(#phone-nav[data-phone-bar-over]) [data-phone] &': { paddingBottom: 3 },
   }),
   /** The messages run on under the row of buttons (`jumps`): the scroller reaches down behind it. */
   underJumps: css.class({
@@ -1467,6 +1673,15 @@ const styles = {
     // The anchor the phone's marks end on (`rail`): the composer's top moves with the draft and the dock.
     phoneLayout: { paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
     '[data-thread-empty="true"] &': { marginBottom: 'auto', $raw: { paddingBottom: '12dvh' } },
+    // The phone bar folds over the page on an open thread (`phone-nav.ts`, `data-phone-bar-over`): its layout row stays
+    // folded and the open bar draws 24 px up, so the composer rides up 24 px with it (transform only) and returns as it
+    // folds. The keyboard hides the bar: no lift then, the composer takes the whole bottom as before.
+    transitionProperty: 'transform',
+    transitionDuration: 'slow',
+    transitionTimingFunction: 'drawer',
+    'body:has(#phone-nav[data-phone-bar-over]:not([data-hidden])):not(:has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus)):not(:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus)) [data-phone] &':
+      { transform: 'translateY(-24px)', transitionDuration: 'fast' },
+    '@media (prefers-reduced-motion: reduce)': { transitionProperty: 'none' },
   }),
   /** The rail's marks end above the composer, so it takes their 44 px gutter back (`gutter`): its busy row needs them. */
   overGutter: css.class({ phoneLayout: { width: 'calc(100% + 44px)', marginInlineEnd: '-44px' } }),
@@ -1576,17 +1791,10 @@ const styles = {
    */
   attachments: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 1, minWidth: 0, paddingInline: 1.5 }),
   /** t3code's toolbar under the composer: the folder, where it works, the machine; aligned with the card's controls. */
-  // A narrow pane (a phone) keeps it one row that scrolls sideways, as the card's start group does.
-  startBar: css.class({
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 0.5,
-    minWidth: 0,
-    paddingTop: 0.5,
-    paddingInline: 1,
-    '@container (inline-size < 30rem)': { flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', paddingInline: 0 },
-  }),
+  // A narrow pane (a phone) wraps the chips instead of cutting them at the edge.
+  startBar: css.class(startBarBase),
+  /** A phone's New page with the heading on: the two choosers centred on one line, 8 px apart. */
+  startBarNewPage: css.class(startBarNewPageBase),
   bar: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -1672,10 +1880,6 @@ const styles = {
     alignItems: 'flex-start',
     minWidth: 0,
     '& [data-part="live-work"]': { flex: 1, minWidth: 0 },
-    // With an item on the line, it is the line's only arrow-link: "Working 7s  Open in Runs · 3 subagents ↗".
-    // Open in Runs keeps its words and drops its arrow; on a phone, where only its arrow fits, the item takes its place.
-    '&:has([data-ui-item]:not([data-ui-item="agent-loop.live-work"]) button) [data-live-action="runs"] > [aria-hidden="true"]': { display: 'none' },
-    phone: { '&:has([data-ui-item]:not([data-ui-item="agent-loop.live-work"]) button) [data-live-action="runs"]': { display: 'none' } },
     // The line's other items centre on the Working row's first line.
     '& > [data-ui-region] > [data-ui-item]:not([data-ui-item="agent-loop.live-work"]) > *': {
       alignSelf: 'flex-start',
@@ -1694,10 +1898,11 @@ const styles = {
     // Many rows (a running turn, reminders, a long queue, the goal) scroll inside a fifth of the window, so a short one
     // still shows the conversation above them (owner round 17, r17-img14).
     maxHeight: '20dvh',
-    // A row waiting on a person (`data-dock-approval`: a subagent or a step parked on an approval) gets twice the room, so
-    // its question and its answers stay readable without scrolling the stack; so does a row a person unfolded, whose body
-    // and the rows under it would otherwise scroll out of a fifth of the window.
-    '&:has([data-dock-approval], [aria-expanded="true"])': { maxHeight: '40dvh' },
+    // A row waiting on a person (`data-dock-approval`: a subagent or a step parked on an approval, or the usage-limit card
+    // with `data-limit-card`) gets twice the room, so its question, its card and their answers stay readable without
+    // scrolling the stack; so does a row a person unfolded, whose body and the rows under it would otherwise scroll out of
+    // a fifth of the window.
+    '&:has([data-dock-approval], [data-limit-card], [aria-expanded="true"])': { maxHeight: '40dvh' },
     // A form's answers stay at the foot of this box: what takes the focus scrolls clear of them. A field scrolls to its
     // caret, not to its edge, so this is the answers' 62 px and the field's own room under the line.
     '&:has([data-dock-approval])': { scrollPaddingBottom: '80px' },
@@ -1998,6 +2203,7 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
       }),
     ]
   }
+  const showsProject = inputs.phone && model.phoneHeader === 'project' && threadView.threadId !== ''
   threadHeaderChannels.of(inputs.panel).publish({
     scope: scopedId('').replace(/^--/u, ''),
     threadId: threadView.threadId,
@@ -2009,44 +2215,74 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
     .onMount(FitHeader({}).pipe(Mount.map(pinned => inputs.wrap(ThreadPanelMessage.HeaderFitted({ pinned })))))
     .children(
       inputs.region(ThreadRegions.header, {
+        // A phone's way out and the project's picture come first, before the lineage and the title (iOS's back arrow, then
+        // the avatar, as WhatsApp and Telegram do).
+        'core:back': () => {
+          if (!showsProject) return null
+          const projectLabel = model.phoneProject.thread === threadView.threadId ? projectLabelOf(model.phoneProject.project) : ''
+
+          return h.span.style({ display: 'contents' }).children(
+            h.button
+              .key('phone-back')
+              .attr('type', 'button')
+              .attr('data-phone-back', '')
+              .attr('aria-label', 'Back')
+              .class(styles.phoneBack)
+              .on('click', inputs.wrap(ThreadPanelMessage.PressedBack()))
+              .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true')),
+            ...(projectLabel === ''
+              ? []
+              : [
+                  h.span
+                    .key('phone-project')
+                    .attr('data-phone-project', '')
+                    .class(styles.phoneProject)
+                    .children(ProjectMark.draw(h, { name: projectLabel, icon: model.phoneProject.image })),
+                ]),
+          )
+        },
         // The start group, then everything after it at the bar's end as DSH's does.
         'core:lead-actions': () => h.div.class(styles.headerLead).attr('data-part', 'header-lead').children(inputs.headerLead()),
         'core:launchers': () => inputs.launchers(),
         'core:trail': () => inputs.trail(),
         'core:title': () => {
-          if (model.titleDraft !== null)
-            return h.input
-              .attr('type', 'text')
-              .attr('id', scopedId('thread-title'))
-              .attr('aria-label', 'Edit title')
-              .attr('value', model.titleDraft.value)
-              .class(classes(inputs.label === null ? styles.title : styles.sideTitle, styles.titleField))
-              .onMount(FocusTitleField({}))
-              .on('input', ({ value }) => inputs.wrap(ThreadPanelMessage.TypedTitle({ value })))
-              .on(
-                'keydown',
-                ({ key }) => {
-                  if (key === 'Enter') return inputs.wrap(ThreadPanelMessage.CommittedTitle())
-                  if (key === 'Escape') return inputs.wrap(ThreadPanelMessage.CancelledTitle())
-                  return undefined
-                },
-                { preventDefault: true },
-              )
-              .on('blur', () => inputs.wrap(ThreadPanelMessage.CommittedTitle()))
-          if (inputs.label !== null)
-            return h.div
-              .class(styles.sideName)
-              .children(
-                h.h2.attr('id', scopedId('thread-title')).class(classes(styles.sideTitle, truncate)).children(inputs.title),
-                inputs.label !== '' && h.span.class(classes(styles.sideLabel, truncate)).attr('data-part', 'side-label').children(inputs.label),
-              )
-          const heading = h.h1.attr('id', scopedId('thread-title')).class(classes(styles.title, truncate)).children(inputs.title)
-          // A phone's bar names the thread itself (its strip tab is not drawn there): the title is the field's door, as
-          // Notion's and Linear's titles are. The ⋯'s Edit title opens the same field from the keyboard.
-          return inputs.phone && threadView.threadId !== ''
-            ? heading.on('click', () => inputs.wrap(ThreadPanelMessage.BeganTitle({ title: inputs.title })))
-            : heading
+          const title = (() => {
+            if (model.titleDraft !== null)
+              return h.input
+                .attr('type', 'text')
+                .attr('id', scopedId('thread-title'))
+                .attr('aria-label', 'Edit title')
+                .attr('value', model.titleDraft.value)
+                .class(classes(inputs.label === null ? styles.title : styles.sideTitle, styles.titleField))
+                .onMount(FocusTitleField({}))
+                .on('input', ({ value }) => inputs.wrap(ThreadPanelMessage.TypedTitle({ value })))
+                .on(
+                  'keydown',
+                  ({ key }) => {
+                    if (key === 'Enter') return inputs.wrap(ThreadPanelMessage.CommittedTitle())
+                    if (key === 'Escape') return inputs.wrap(ThreadPanelMessage.CancelledTitle())
+                    return undefined
+                  },
+                  { preventDefault: true },
+                )
+                .on('blur', () => inputs.wrap(ThreadPanelMessage.CommittedTitle()))
+            if (inputs.label !== null)
+              return h.div
+                .class(styles.sideName)
+                .children(
+                  h.h2.attr('id', scopedId('thread-title')).class(classes(styles.sideTitle, truncate)).children(inputs.title),
+                  inputs.label !== '' && h.span.class(classes(styles.sideLabel, truncate)).attr('data-part', 'side-label').children(inputs.label),
+                )
+            const heading = h.h1.attr('id', scopedId('thread-title')).class(classes(styles.title, truncate)).children(inputs.title)
+            // A phone's bar names the thread itself (its strip tab is not drawn there): the title is the field's door, as
+            // Notion's and Linear's titles are. The ⋯'s Edit title opens the same field from the keyboard.
+            return inputs.phone && threadView.threadId !== ''
+              ? heading.on('click', () => inputs.wrap(ThreadPanelMessage.BeganTitle({ title: inputs.title })))
+              : heading
+          })()
+          return title
         },
+
         'core:actions': () => inputs.headerSlot(),
         'core:run-state': () =>
           h.span
@@ -2093,6 +2329,21 @@ const missingView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Threa
         other: { label: 'Show threads', onPress: inputs.wrap(ThreadPanelMessage.LeftMissing({ to: 'threads' })) },
       }),
     )
+
+const projectLabelOf = (project: string): string => (project === '' ? '' : projectName(project).name)
+
+/** A new page's heading above the composer: its project's mark and "What should change in <project>?", or none with no project. */
+const newPageHeadingView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
+  const name = projectLabelOf(model.threadView.project)
+  return h.div
+    .key('new-page-heading')
+    .class(styles.newPageHeading)
+    .attr('data-part', 'new-page-heading')
+    .children(
+      ...(name === '' ? [] : [ProjectMark.draw(h, { name, icon: model.newPagePictures[model.threadView.project], size: 'large' })]),
+      h.h2.class(styles.newPageHeadline).children(name === '' ? 'What should change?' : `What should change in ${name}?`),
+    )
+}
 
 const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const toThreadView = (message: ThreadViewMessage) => inputs.wrap(fromThreadView(message))
@@ -2169,12 +2420,21 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   // islands (the composer's statistics popover lists them and jumps to one), so the two never disagree on what a turn is.
   if (model.threadView.missing) return missingView(h, model, inputs)
   if (model.threadView.threadId !== '') turnList.publish({ thread: model.threadView.threadId, turns: turnRefsOf(turnsOf(model)) })
+  const newPageProject = model.threadView.threadId === '' ? projectLabelOf(model.threadView.project) : ''
+  const tinted = model.threadView.threadId === '' && model.newPageTint && newPageProject !== ''
+  // A phone's New page with the heading on: two centred choosers under the composer, the project first and the machine after.
+  const newPageChoosers = model.threadView.threadId === '' && model.newPageHeading && inputs.phone
   return (
     h.div
-      .class(styles.panel)
+      .class(classes(styles.panel, tinted && styles.newPageTint))
       .attr('data-thread-panel', model.threadView.threadId)
       .attr('data-thread-empty', model.threadView.threadId === '' ? 'true' : 'false')
-      .style({ '--notre-conversation-text': `${model.threadView.fontSize}px` })
+      .attr('data-phone-header', inputs.phone ? model.phoneHeader : undefined)
+      .attr('data-new-page-choosers', newPageChoosers ? '' : undefined)
+      .style({
+        '--notre-conversation-text': `${model.threadView.fontSize}px`,
+        ...(tinted ? { '--project-hue': String(ProjectMark.hueOf(newPageProject)) } : {}),
+      })
       // The whole panel takes a file drop, not only the composer card: the conversation is the larger, easier target.
       .dropTarget({ accepts: ['Files'], dropEffect: 'copy' })
       .on('dragenter', () => inputs.wrap(ThreadPanelMessage.DragEntered()))
@@ -2342,6 +2602,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               ),
                               h.p.class(styles.statusEmpty).attr('data-part', 'status-empty').children('Nothing is running, waiting or queued.'),
                             ),
+                          model.threadView.threadId === '' && model.newPageHeading && newPageHeadingView(h, model),
                           inputs.region(ThreadRegions.composer, {
                             'core:request': () =>
                               requestOnComposer(model) ? h.div.class(styles.request).attr('data-part', 'thread-request').children(runCard()) : null,
@@ -2361,7 +2622,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               !hasComposer(model)
                                 ? null
                                 : h.div
-                                    .class(styles.card)
+                                    .class(classes(styles.card, tinted && styles.cardTinted))
                                     .attr('id', scopedId('composer-card'))
                                     .attr('data-part', 'composer-card')
                                     .attr('data-quiet', model.threadView.answerWait ? 'true' : undefined)
@@ -2468,13 +2729,14 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               .children(inputs.context('strip')),
                           model.threadView.threadId === '' &&
                             h.div
-                              .class(styles.startBar)
+                              .class(newPageChoosers ? styles.startBarNewPage : styles.startBar)
                               .attr('data-part', 'start-bar-row')
                               .children(
                                 inputs.region(ThreadRegions.start, {
                                   // Always in sight here: an open thread's chip is the one a tight pane or a phone folds into the composer's ⋯.
-                                  'core:project': () => folderChip(h, model, { panel: inputs.panel, seat: styles.startFolderSeat, toThreadView }),
-                                  'core:where': () => startBar(h, model, inputs.panel, toThreadView),
+                                  'core:project': () =>
+                                    folderChip(h, model, { panel: inputs.panel, seat: styles.startFolderSeat, toThreadView, newPage: newPageChoosers }),
+                                  'core:where': () => startBar(h, model, inputs.panel, toThreadView, newPageChoosers),
                                 }),
                               ),
                           // A new thread has nothing to meter yet: its region draws, its line takes no room until the thread exists.
@@ -2528,7 +2790,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 panel: inputs.panel,
                                 wrap: toThreadView,
                                 conversationOnly: model.turnScope === 'users',
-                                ...(scrub === null ? { line: lineOf(model, inputs.wrap) } : {}),
+                                ...(scrub === null ? { line: lineOf(model, inputs.wrap, inputs.phone && model.phoneHeader === 'project') } : {}),
                               }),
                             // The card is the run's state now (a failure and its Retry, an approval): a replay shows the thread
                             // at the scrubbed point, which the live state is not part of (owner 2026-12-11).
@@ -2591,7 +2853,18 @@ const machineOffline = <M>(h: Html.H<M>, link: FleetLink) =>
 const folderChip = <M>(
   h: Html.H<M>,
   model: ThreadPanelModel,
-  { panel, seat, toThreadView }: { readonly panel: string; readonly seat: string; readonly toThreadView: (message: ThreadViewMessage) => M },
+  {
+    panel,
+    seat,
+    toThreadView,
+    newPage = false,
+  }: {
+    readonly panel: string
+    readonly seat: string
+    readonly toThreadView: (message: ThreadViewMessage) => M
+    /** A phone's New page with `newPageHeading` on: the chooser wears the project's picture and the bordered shape. */
+    readonly newPage?: boolean
+  },
 ) =>
   h.span
     .key(`folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`)
@@ -2605,6 +2878,7 @@ const folderChip = <M>(
           project: model.threadView.project,
           threadId: model.threadView.threadId,
           host: model.threadView.start.host,
+          newPage,
         },
         // A new thread picks where it will run; a plain chat gets the folder it needs (`threads.setProject`).
         onEmit: event => {
@@ -2631,7 +2905,7 @@ const folderChip = <M>(
     )
 
 /** Where the new thread works and the machine it runs on, read again for every folder and host (`start-bar-component.ts`). */
-const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThreadView: (message: ThreadViewMessage) => M) => {
+const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThreadView: (message: ThreadViewMessage) => M, newPage: boolean) => {
   const start = model.threadView.start
   // Back from Add a machine… draws the bar again with Runs on open (`hostMenuOpened`).
   const key = `start:${panel}:${start.host}:${model.threadView.project}:${model.threadView.hostMenuOpened}`
@@ -2650,6 +2924,7 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
           base: start.base,
           pending: connecting === null ? null : { name: connecting.name, failed: connecting.failed },
           openHost: model.threadView.reopenHost,
+          newPage,
         },
         onEmit: event =>
           Match.typeTags<typeof event, M>()({
@@ -2764,6 +3039,7 @@ const bottomStatus = (model: ThreadPanelModel): string => {
   if (model.runControl.held !== null) return requestOnComposer(model) ? '' : heldWords(model.runControl.held)
   if (backgroundJobs > 0) return ThreadRow.backgroundWords(model.threadView)
   if (model.threadView.inLine !== '') return model.threadView.inLine
+  if (waitsOnEvent(model.runControl)) return 'Waiting'
   return working(model.threadView) ? 'Working' : ''
 }
 
@@ -2819,12 +3095,13 @@ const turnsRead = ({ replay, turnsFor, turnsMissed, turnsPartial, turnsReading }
   return turnsMissed ? 'missed' : 'done'
 }
 
-/** Your messages, Back after a jump, and at the row's end the way to the newest message with what needs the person (`ThreadEdge`). */
+/** Back after a jump, the way to the newest message with what needs the person, and at the row's end your messages (`ThreadEdge`). */
 const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const { at, open } = model.messages
   const turns = turnsOf(model)
   const marks = marksOf(model, inputs)
-  const button = marks.button && turns.length > 0
+  // One message is in sight or one press of the way back away: the list starts to help at two.
+  const button = marks.button && turns.length > 1
   return h.div
     .class(styles.jumps)
     .attr('id', `jumps-${inputs.panel}`)
@@ -2895,6 +3172,9 @@ const requestOnComposer = (model: ThreadPanelModel): boolean =>
   model.threadView.scrub === null &&
   hasComposer(model)
 
+/** The run is parked until an event arrives, such as a person's decision on its review: nothing works meanwhile. */
+const waitsOnEvent = (run: ThreadPanelModel['runControl']): boolean => run.state === 'waiting' && run.pendingWait?.kind === 'event'
+
 /** The turn works: it is busy and not only waiting on a person's approval. */
 const working = (view: ThreadPanelModel['threadView']) => view.busy && view.runId !== '' && !TimelineRead.parked(view.toolStatus)
 
@@ -2957,4 +3237,6 @@ export class ThreadPanelPart {
   static readonly view = view
   static readonly titleAdds = titleAdds
   static readonly newerWords = newerWords
+  /** What the timeline's one line says for this panel (tests read the omit list it passes). */
+  static readonly lineOf = lineOf
 }

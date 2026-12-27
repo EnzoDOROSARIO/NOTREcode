@@ -122,8 +122,9 @@ const styles = {
     display: 'flex',
     gap: 0.5,
     boxSizing: 'border-box',
-    // At the row's end; only the words of what needs the person are cut when they are long.
-    marginInlineStart: 'auto',
+    // Up to Sent at the row's end; only the words of what needs the person are cut when they are long.
+    flex: 1,
+    justifyContent: 'flex-end',
     minWidth: 0,
     height: '28px',
     fontSize: 'xs',
@@ -131,8 +132,8 @@ const styles = {
     pointerEvents: 'none',
     gridColumn: '1 / -1',
     gridRow: '1',
-    paneNarrow: { ...stackedEdge, marginInlineStart: 0 },
-    phoneLayout: { ...stackedEdge, marginInlineStart: 0 },
+    paneNarrow: stackedEdge,
+    phoneLayout: stackedEdge,
     // The open Status is a sheet over the message box on a phone: the buttons stand whole on its top edge (`FollowLine`).
     '[data-phone] :has(> [data-part="thread-status"][data-open]):not(:has(> [data-part="thread-status"] [data-dock-approval])) &': {
       // The row under the sheet is hidden (`jumps`); these stay.
@@ -249,14 +250,24 @@ const styles = {
   }),
 }
 
-/** Each button's place on a phone and in a narrow pane, counted from the thumb's side for the two that are always there. */
+/**
+ * Each button's place on a phone and in a narrow pane, counted from the thumb's side. Sent ends the row: it is the one
+ * button that stands there alone, at the newest message, and it stays in place as the others come and go before it.
+ */
 const places = {
   urgent: css.class({ gridColumn: '1', gridRow: '1' }),
   back: css.class({ gridColumn: '2', gridRow: '1' }),
-  messages: css.class({ gridColumn: '3', gridRow: '1' }),
+  // The margin is for a wide row at the newest message, where nothing stands before it.
+  messages: css.class({
+    gridColumn: '-2 / -1',
+    gridRow: '1',
+    marginInlineStart: 'auto',
+    paneNarrow: { marginInlineStart: 0 },
+    phoneLayout: { marginInlineStart: 0 },
+  }),
   going: css.class({ gridColumn: '1 / 3', gridRow: '1' }),
-  own: css.class({ gridColumn: '-3 / -2', gridRow: '1' }),
-  newest: css.class({ gridColumn: '-2 / -1', gridRow: '1' }),
+  own: css.class({ gridColumn: '-3 / -2', gridRow: '1', '[data-sent] &': { gridColumn: '-4 / -3' } }),
+  newest: css.class({ gridColumn: '-2 / -1', gridRow: '1', '[data-sent] &': { gridColumn: '-3 / -2' } }),
 }
 
 /**
@@ -462,7 +473,21 @@ export const ThreadEdge = Html.component({
     return h.div
       .class(styles.host)
       .attr('data-crowded', crowded ? '' : undefined)
+      .attr('data-sent', messages === null ? undefined : '')
       .children(
+        back !== null &&
+          h.button
+            .key('back')
+            .attr('type', 'button')
+            .attr('data-part', 'jump-back')
+            .class(classes(styles.button, places.back))
+            .attr('data-gives-way', givesWay)
+            .attr('data-tip', backTip(back))
+            .attr('aria-label', 'Go back to where you were')
+            .on('click', ThreadEdgeMessage.PressedBack())
+            .children(icon(iconMasks.undo), word('Back to where you were', 'Go back')),
+        edge,
+        // Last, for the eye and for the keyboard.
         messages !== null &&
           h.button
             .key('messages')
@@ -476,18 +501,6 @@ export const ThreadEdge = Html.component({
             .attr('data-tip', 'What you wrote in this thread (G then M)')
             .on('click', ThreadEdgeMessage.PressedMessages())
             .children(icon(iconMasks.list), word('Your messages', 'Sent', String(messages.count))),
-        back !== null &&
-          h.button
-            .key('back')
-            .attr('type', 'button')
-            .attr('data-part', 'jump-back')
-            .class(classes(styles.button, places.back))
-            .attr('data-gives-way', givesWay)
-            .attr('data-tip', backTip(back))
-            .attr('aria-label', 'Go back to where you were')
-            .on('click', ThreadEdgeMessage.PressedBack())
-            .children(icon(iconMasks.undo), word('Back to where you were', 'Go back')),
-        edge,
         announced('new', away && fresh > 0 ? 'New messages below' : ''),
         announced('going', going),
         announced('urgent', urgent?.text ?? ''),
