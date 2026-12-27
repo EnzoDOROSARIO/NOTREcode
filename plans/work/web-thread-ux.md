@@ -980,3 +980,8 @@ reads every frame of the opening and holds that.
 - [x] Restore shipped skills in the bundled Skills panel (kgzm0pa3). The isolated bundle listed megacook in fleet run `8ef2d9529d937048` after returning an empty list in `386b8476fef15128`. ^sk27p4na
 - [x] Show project skills in the configured menus (vdtp2tgw). Fleet run `7eee389af648d731` checked the four settings, matching files and slash loading in another project. ^sk27m4na
 - [ ] Offer personal skills with their source in the composer (vdtp2tgw). The import list sees the server home, which can differ from the thread’s agent profile. Resume with scratch Claude Code and Codex profiles, check which names each CLI can load and verify that a slash invocation loads each skill once. ^sk27p4rs
+## Rich annotation field (xqt17kpa)
+
+- [x] Store uploaded references with each draft and deliver them alongside its quote. The model resolves the comment’s thread mention. Emi annotations.test.ts red 9f266503b0073237, green 3d1287ac22a23e7e. ^a7n3f2kw
+- [ ] xqt17kpa — Wire PluginComposer.Editor and Completion (@ and /), FileDraft and filesView into the annotation field, including local drafts. This pass covers the server and drawing only. Start from .tmp/annotations/2026-12-27/field.html in thread 189f962d, check desktop and 390 px and submit visual review when wired. ^a7n3f3kw
+- [ ] xqt17kpa — Handover open. The orchestrator deferred static checks and handover to the combined fleet pass. Run them when assembling that line. ^a7n3f4kw

@@ -6,6 +6,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import type { KernelClient } from '@notrecode/web-plugin/client'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import type { QueueChange } from './queue-change.ts'
+import { Quotes } from '../quotes.ts'
 import { restoredFiles } from './paste-restore.ts'
 
 /** A refusal's words and recovery, as every kernel error carries them. */
@@ -89,7 +90,7 @@ const runQueueChange = (
       Effect.flatMap(agentReads.of().queue.remove(client, target), found =>
         found.removed === null
           ? Effect.succeed(done)
-          : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({
+          : Effect.map(filesOf(client, Quotes.split(found.removed.attachments).remaining), (files): Changed => ({
               ...done,
               edited: { text: found.removed?.text ?? '', files, place: found.place },
             })),

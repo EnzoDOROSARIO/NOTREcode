@@ -13,6 +13,8 @@ export const Quote = Schema.Struct({
   text: Schema.String,
   /** What they said about it; `''` for a bare quote. */
   comment: Schema.String,
+  /** The uploaded files immediately following this quote, in order, for restoring a queued draft. */
+  fileUris: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The message the passage was selected in; `''` when unknown, and a reader then finds the passage by its text. */
   messageId: Schema.String,
   /** A passage of a workspace file instead of the thread: its path, relative to the thread's folder. */
@@ -74,6 +76,30 @@ const prompt = (quotes: ReadonlyArray<Quote>): string =>
 /** Reading the quotes a message carries, and wording them for a model. */
 export class Quotes {
   static readonly of = of
+
+  /** Match only adjacent references so a separate upload of the same file stays in the message field. */
+  static split<T extends PartLike & { readonly uri?: string }>(parts: ReadonlyArray<T>) {
+    const drafts: Array<{ quote: Quote; files: T[] }> = []
+    const remaining: T[] = []
+    let adjacent = false
+    for (const part of parts) {
+      const quote = of([part])[0]
+      if (quote !== undefined) {
+        adjacent = true
+        drafts.push({ quote, files: [] })
+        continue
+      }
+      const last = drafts.at(-1)
+      if (adjacent && last && part._tag === 'AttachmentRef' && part.uri !== undefined && last.quote.fileUris?.[last.files.length] === part.uri)
+        last.files.push(part)
+      else {
+        adjacent = false
+        remaining.push(part)
+      }
+    }
+    return { drafts, remaining }
+  }
+
   static readonly prompt = prompt
   static readonly location = location
 }
