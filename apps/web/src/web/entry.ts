@@ -161,6 +161,4 @@ const start = async () => {
 registerServiceWorker()
 // A lazy chunk a newer build removed: reload onto that build instead of a view that cannot load.
 BuildSkew.watchPreloadErrors()
-/** From boot, so text typed before a newer build arrives still holds its reload back. */
-ReloadMoment.followInput()
 void start().catch(bootFailed)

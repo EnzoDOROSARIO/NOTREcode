@@ -360,7 +360,6 @@ const ReloadPage = Command.make('ReloadPage', { args: {} }, () =>
  */
 const ReloadWhenQuiet = Command.make('ReloadWhenQuiet', { args: { nothingDrawn: Schema.Boolean } }, ({ nothingDrawn }) =>
   Effect.gen(function* () {
-    const { ReloadMoment } = yield* pageCode(() => import('../reload-moment.ts'))
     ReloadMoment.followInput()
     const startedAt = globalThis.performance.now()
     const moment = yield* Clock.currentTimeMillis.pipe(
@@ -376,8 +375,8 @@ const ReloadWhenQuiet = Command.make('ReloadWhenQuiet', { args: { nothingDrawn: 
   }),
 )
 const ReloadOntoUpdate = Command.make('ReloadOntoUpdate', { args: {} }, () =>
-  Effect.all([pageCode(() => import('../reload-moment.ts')), Clock.currentTimeMillis]).pipe(
-    Effect.map(([module, wallClockMs]) => module.ReloadMoment.reload({ wallClockMs })),
+  Clock.currentTimeMillis.pipe(
+    Effect.map(wallClockMs => ReloadMoment.reload({ wallClockMs })),
     Effect.as(Component.noop),
   ),
 )
