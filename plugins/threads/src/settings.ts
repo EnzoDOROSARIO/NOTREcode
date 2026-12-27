@@ -2,6 +2,26 @@ import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Duration, Effect, Option, Schema } from 'effect'
 import { ThreadSort } from './thread-sort.ts'
 
+/** The defaults `threads.listDisplay` gives the thread list's Display menu, field by field. */
+const ListDisplaySetting = Schema.Struct({
+  dense: Schema.optionalKey(Schema.Boolean).annotate({ description: 'One line per row. Default true.' }),
+  creators: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Who started a row, before its title. Default true.' }),
+  projectIcon: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'The project’s picture before a row’s title, or its two letters when it has none. Default true.',
+  }),
+  projectName: Schema.optionalKey(Schema.Boolean).annotate({ description: 'A line under a row with its project’s mark and name. Default false.' }),
+  filterRow: Schema.optionalKey(Schema.Boolean).annotate({ description: 'A phone’s row of one-tap filter chips over the list. Default true.' }),
+  modelLogos: Schema.optionalKey(Schema.Boolean).annotate({ description: 'The maker’s logo of the model a row last ran. Default true.' }),
+  largeIcon: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('phone')])).annotate({
+    description:
+      'Draw the project’s picture at 36 px beside a two-line row and put the thread’s state under its title; `phone` does so on phones only. Does nothing while Compact rows is on. Default false.',
+  }),
+  quietHead: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'On a phone, draw a quiet head: the title, the sort row and the toolbar’s slot items, with the search, Add project, Select and Archived in the view menu; state groups drop their headings, the needs-you rows sit on a tinted band and each row shows its state as a shape before its second line. A wide window is unchanged. Default false.',
+  }),
+})
+
 /** `plugins.builtin.threads.config`. Auto-archive is on unless turned off: archiving is reversible and deletes nothing. */
 export const ThreadsConfig = Schema.Struct({
   autoArchive: Schema.optionalKey(Schema.Boolean).annotate({
@@ -72,6 +92,19 @@ export const ThreadsConfig = Schema.Struct({
     description: 'Draw the recent projects of the New page’s project picker as large picture tiles instead of rows. Default false.',
     default: false,
   }),
+  phoneLanding: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Show the threads to resume above the new-thread composer on a phone; turn it off for a calmer new page, as zen does. Default true.',
+    default: true,
+  }),
+  phoneHeader: Schema.optionalKey(Schema.Literals(['title', 'project'])).annotate({
+    description:
+      'What a phone’s thread header shows before the title: the title alone (title, today) or the project’s mark and a Back button (project). Default title.',
+    default: 'title',
+  }),
+  listDisplay: Schema.optionalKey(ListDisplaySetting).annotate({
+    description:
+      'The defaults of the thread list’s Display menu: Compact rows, Who started it, Project icon, Project name, the filter row, model logos, large project icon and quiet head. A switch the person flipped on their device wins field by field; a field left out keeps today’s default. Default unset (today’s list).',
+  }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type
 
@@ -85,14 +118,16 @@ export const threadsOptionsOf = (config: ThreadsConfig) => {
   const detectProjectImages = config.detectProjectImages !== false
   const longReadRows = config.longReadRows ?? 5_000
   const rowReadThreads = config.rowReadThreads ?? 20
+  const phoneLanding = config.phoneLanding !== false
   return config.autoArchive === false
-    ? { settleAfter, waitingAfter, detectProjectImages, longReadRows, rowReadThreads, requireBackup: true }
+    ? { settleAfter, waitingAfter, detectProjectImages, longReadRows, rowReadThreads, phoneLanding, requireBackup: true }
     : {
         settleAfter,
         waitingAfter,
         detectProjectImages,
         longReadRows,
         rowReadThreads,
+        phoneLanding,
         requireBackup: true,
         housekeeping: {
           settleAfter,

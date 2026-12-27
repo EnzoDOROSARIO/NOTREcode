@@ -604,7 +604,7 @@ describe('presets exposure, active and leave', () => {
               projectTiles: true,
               phoneLanding: false,
               phoneHeader: 'project',
-              listDisplay: { dense: false, creators: false, projectIcon: true, largeIcon: true, quietHead: true, filterRow: false, modelLogos: false },
+              listDisplay: { dense: false, creators: false, projectIcon: true, largeIcon: 'phone', quietHead: true, filterRow: false, modelLogos: false },
             })
             // The viewer gets definitions and references; what an agent writes is not touched.
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'code-intel' })).settings.installation.config, { fileMutations: false })

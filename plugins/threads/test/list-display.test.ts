@@ -46,17 +46,24 @@ describe('the thread list Display resolution', () => {
     for (const field of fields) {
       const fallback = defaults[field]
       const flipped = !fallback
-      assert.strictEqual(resolveListDisplay({}, {})[field], fallback, `${field} falls back to today’s default`)
+      assert.strictEqual(resolveListDisplay({}, {}, false)[field], fallback, `${field} falls back to today’s default`)
       assert.strictEqual(
-        resolveListDisplay(choice({ [field]: flipped }), {})[field],
+        resolveListDisplay(choice({ [field]: flipped }), {}, false)[field],
         flipped,
         `${field}: the installation’s default applies when the device chose nothing`,
       )
       assert.strictEqual(
-        resolveListDisplay(choice({ [field]: fallback }), choice({ [field]: flipped }))[field],
+        resolveListDisplay(choice({ [field]: fallback }), choice({ [field]: flipped }), false)[field],
         flipped,
         `${field}: the device’s choice wins over the installation’s default`,
       )
     }
+  })
+
+  it('draws the large icon on phones only when the installation says `phone`, and a device’s own choice wins', () => {
+    assert.isTrue(resolveListDisplay({ largeIcon: 'phone' }, {}, true).largeIcon)
+    assert.isFalse(resolveListDisplay({ largeIcon: 'phone' }, {}, false).largeIcon)
+    assert.isTrue(resolveListDisplay({ largeIcon: 'phone' }, { largeIcon: true }, false).largeIcon)
+    assert.isFalse(resolveListDisplay({ largeIcon: 'phone' }, { largeIcon: false }, true).largeIcon)
   })
 })

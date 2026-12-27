@@ -66,8 +66,15 @@ export const DisplayChoice = Schema.Struct({
 })
 export type DisplayChoice = typeof DisplayChoice.Type
 
-/** One switch: what this device chose, else the installation's default, else today's list. */
-export const resolveListDisplay = (installation: DisplayChoice, chosen: DisplayChoice): ListDisplay => ({
+/** What `threads.listDisplay` holds: a device's switches, and `'phone'` for a large icon on phones only. */
+export const InstallationDisplay = Schema.Struct({
+  ...DisplayChoice.fields,
+  largeIcon: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('phone')])),
+})
+export type InstallationDisplay = typeof InstallationDisplay.Type
+
+/** One switch: what this device chose, else the installation's default (`phone`: this screen is one), else today's list. */
+export const resolveListDisplay = (installation: InstallationDisplay, chosen: DisplayChoice, phone: boolean): ListDisplay => ({
   dense: chosen.dense ?? installation.dense ?? displayDefaults.dense,
   modelLogos: chosen.modelLogos ?? installation.modelLogos ?? displayDefaults.modelLogos,
   modelNames: chosen.modelNames ?? installation.modelNames ?? displayDefaults.modelNames,
@@ -79,7 +86,7 @@ export const resolveListDisplay = (installation: DisplayChoice, chosen: DisplayC
   projectIcon: chosen.projectIcon ?? installation.projectIcon ?? displayDefaults.projectIcon,
   projectName: chosen.projectName ?? installation.projectName ?? displayDefaults.projectName,
   filterRow: chosen.filterRow ?? installation.filterRow ?? displayDefaults.filterRow,
-  largeIcon: chosen.largeIcon ?? installation.largeIcon ?? displayDefaults.largeIcon,
+  largeIcon: chosen.largeIcon ?? (installation.largeIcon === 'phone' ? phone : installation.largeIcon) ?? displayDefaults.largeIcon,
   quietHead: chosen.quietHead ?? installation.quietHead ?? displayDefaults.quietHead,
 })
 
