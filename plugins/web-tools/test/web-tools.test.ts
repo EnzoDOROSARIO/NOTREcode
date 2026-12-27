@@ -161,6 +161,19 @@ describe('web.fetch against a local server', () => {
     }),
   )
 
+  live('sends no id of our own traces, on the first request or after a redirect', () =>
+    Effect.gen(function* () {
+      const server = yield* site
+      const kernel = yield* kernelWith({ config: local() })
+      yield* kernel.invoke(webFetch, { url: `${server.baseUrl}/redirect` })
+      const sent = ['/redirect', '/article'].flatMap(path =>
+        server.hits(path).flatMap(({ headers }) => ['b3', 'traceparent'].filter(name => name in headers).map(name => `${path} ${name}`)),
+      )
+      assert.lengthOf(server.hits('/article'), 1)
+      assert.deepStrictEqual(sent, [])
+    }),
+  )
+
   live('caps the body and the content, and says so', () =>
     Effect.gen(function* () {
       const server = yield* site

@@ -73,6 +73,8 @@ unless `secrets` in `config.json` maps the alias elsewhere. They are resolved se
    socket only with an address the guard approved, failing closed otherwise. The URL keeps the host name, so the `Host`
    header and TLS SNI stay the checked name and the certificate is validated against it. A host with no resolver
    (Workers) exposes no connect-time hook, so it keeps the guard-then-fetch order and resolves the name twice.
+   **A site gets no id of our traces.** Effect's HTTP client adds `b3` and `traceparent` to every request; fetching a page
+   turns that off on every hop. The search providers' own API calls still send them.
 3. **Truncate, do not fail, on size.** The body is read up to `maxBytes` and the transfer is aborted; the content is cut
    at `maxChars`; `truncated` says so. A page slightly over the cap is still useful to an agent.
 4. **Cache by correctness.** In-memory LRU keyed by URL (fragment dropped), bounded by entries. Within `cacheSeconds` a

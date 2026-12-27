@@ -169,13 +169,13 @@ export const makeFetcher = Effect.fn('fetcher make')(function* (settings: FetchS
             if (cached.lastModified !== undefined) headers.set('if-modified-since', cached.lastModified)
           }
           const request = HttpClientRequest.get(url).pipe(HttpClientRequest.setHeaders(headers))
-          const response = yield* scoped
-            .execute(request)
-            .pipe(
-              Effect.mapError(error =>
-                failure(requested, 'network', `fetching ${url.host} failed: ${error.message}`, 'Check the URL and the network, then retry.'),
-              ),
-            )
+          const response = yield* scoped.execute(request).pipe(
+            // The ids of our own traces are of no use to a site, and would link our requests to each other.
+            Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+            Effect.mapError(error =>
+              failure(requested, 'network', `fetching ${url.host} failed: ${error.message}`, 'Check the URL and the network, then retry.'),
+            ),
+          )
           if (response.status === 304 && cached !== undefined && redirects.length === 0) return { _tag: 'NotModified' as const, response }
           const location = response.headers['location']
           if (redirectStatuses.has(response.status) && location !== undefined) {
