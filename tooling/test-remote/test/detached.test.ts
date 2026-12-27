@@ -206,6 +206,13 @@ describe('the connection to a host', () => {
     assert.deepStrictEqual(args.slice(-3), ['--', 'box', 'true'])
   })
 
+  it('says it brings its own, so the settings of this machine do not look for one to share', () => {
+    const args = sshArgs('box', 'true', 2)
+    assert.include(args, 'Tag=shared')
+    assert.isBelow(args.indexOf('IgnoreUnknown=Tag,UseKeychain'), args.indexOf('Tag=shared'), 'an ssh without tags reads the guard first')
+    assert.isAtLeast(args.indexOf('IgnoreUnknown=Tag,UseKeychain'), 0)
+  })
+
   it('is another one for the calls that stay open, so ten of them leave the short calls their place', () => {
     const socket = (verb: string) => sshArgs('box', 'true', 2, verb).find(word => word.startsWith('ControlPath='))
     const short = ['status', 'log', 'submit', 'stop'].map(socket)
