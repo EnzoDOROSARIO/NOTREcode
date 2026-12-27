@@ -421,16 +421,21 @@ export const baselineDoctorFails = Effect.fn('plugin-off baseline doctor fails')
 
 /**
  * Listing processes (a read, the page's rail, the TUI) starts a detached supervisor that keeps writing under the home: stop
- * it when the scope ends, or it outlives the row and the scratch removal races it.
+ * it when the scope ends, or it outlives the row and the scratch removal races it. The row is over by then, so the home
+ * goes back to the defaults first: a row can turn off the plugin that owns the command and keep the one that starts it.
  */
 const stopSupervisorAfter = (options: { readonly binaries: Binaries; readonly install: Install }) =>
   Effect.addFinalizer(() =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      if (!(yield* fs.exists(path.join(options.install.home, 'processes', 'supervisor.json')).pipe(Effect.orElseSucceed(() => false)))) return
-      yield* runCli({ ...options, args: ['processes', 'shutdown', '--yes'] })
-    }),
+      const { home } = options.install
+      if (!(yield* fs.exists(path.join(home, 'processes', 'supervisor.json')).pipe(Effect.orElseSucceed(() => false)))) return
+      yield* fs.remove(path.join(home, 'config.json'), { force: true })
+      const stopped = yield* runCli({ ...options, args: ['processes', 'shutdown', '--yes'] })
+      if (stopped.exitCode !== 0)
+        return yield* Effect.die(new Error(`the supervisor of ${home} did not stop: exit ${stopped.exitCode}, ${stopped.stdout}${stopped.stderr}`))
+    }).pipe(Effect.orDie),
   )
 
 /** What the defaults answer to every query without input: the queries a row is held to. */
