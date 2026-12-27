@@ -460,6 +460,9 @@ const MemoryModel = Schema.Struct({
   /** True right after an apply archived something: the notice then offers View in Archived. */
   receipt: Schema.Boolean,
   error: Schema.String,
+  notesReady: Schema.Boolean,
+  archivedReady: Schema.Boolean,
+  reviewReady: Schema.Boolean,
   busy: Schema.Boolean,
 })
 
@@ -758,6 +761,9 @@ export const MemoryNoDeps = MemoryDef.make({
   init: $ =>
     $.set({
       view: 'notes',
+      notesReady: false,
+      archivedReady: false,
+      reviewReady: false,
       notes: [],
       archived: [],
       proposals: [],
@@ -781,9 +787,9 @@ export const MemoryNoDeps = MemoryDef.make({
       LoadProposals.make(),
     ),
   update: {
-    Loaded: ($, { notes }) => $.evolve({ notes, busy: false, error: '' }),
-    LoadedArchived: ($, { notes }) => $.evolve({ archived: notes, busy: false, error: '' }),
-    LoadedProposals: ($, { proposals }) => $.evolve({ proposals, busy: false }),
+    Loaded: ($, { notes }) => $.evolve({ notesReady: true, notes, busy: false, error: '' }),
+    LoadedArchived: ($, { notes }) => $.evolve({ archivedReady: true, archived: notes, busy: false, error: '' }),
+    LoadedProposals: ($, { proposals }) => $.evolve({ reviewReady: true, proposals, busy: false }),
     Searched: ($, { query, hits }) =>
       query !== $.model.asked ? $.evolve({ busy: false }) : $.evolve({ hits, answered: query, asked: '', busy: false, error: '' }),
     SearchFailed: ($, { query, message }) => (query !== $.model.asked ? $.evolve({ busy: false }) : $.evolve({ asked: '', busy: false, error: message })),
@@ -985,8 +991,10 @@ export const MemoryNoDeps = MemoryDef.make({
       .attr('data-action', 'clean')
       .class(buttonClasses.secondarySm)
       .children('Suggest clean-up')
-    const review =
-      model.proposals.length === 0
+    const waiting = model.error === '' ? PanelParts.loading(h, { label: 'Reading memory', marker: 'data-memory-loading' }) : []
+    const review = !model.reviewReady
+      ? [waiting]
+      : model.proposals.length === 0
         ? [
             h.div
               .class(styles.actions)
@@ -998,7 +1006,7 @@ export const MemoryNoDeps = MemoryDef.make({
       model.asked === ''
         ? []
         : h.p.attr('data-memory-searching', model.asked).attr('role', 'status').class(settingsNote).children(`Searching notes for ${model.asked}…`),
-      list,
+      searching || (model.view === 'archived' ? model.archivedReady : model.notesReady) ? list : waiting,
       model.view === 'notes' ? form : [],
     ]
     return h.section

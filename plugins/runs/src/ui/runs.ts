@@ -250,6 +250,7 @@ const RunsModel = Schema.Struct({
   step: Schema.String,
   /** The run whose trace is being opened: a trace that fails still names it. */
   opening: Schema.String,
+  received: Schema.Boolean,
   busy: Schema.Boolean,
   /** The run this panel was opened on: the filter while the address bar names none. */
   focus: Schema.String,
@@ -353,13 +354,13 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) => {
 
 export const RunsNoDeps = RunsDef.make({
   init: $ =>
-    $.set({ rows: [], query: '', show: 'all', titles: [], now: 0, notice: '', error: '', step: '', opening: '', busy: false, focus: '' }).run(
+    $.set({ received: false, rows: [], query: '', show: 'all', titles: [], now: 0, notice: '', error: '', step: '', opening: '', busy: false, focus: '' }).run(
       runsUrl.load(values => RunsMessage.ReadUrl(values)),
       LoadRuns.make({ show: 'all' }),
     ),
   update: {
     Loaded: ($, { rows, titles, now, focus }) => {
-      const loaded = $.evolve({ rows, titles, now, busy: false, error: '', step: '' })
+      const loaded = $.evolve({ received: true, rows, titles, now, busy: false, error: '', step: '' })
       return focus === undefined || focus === '' ? loaded : loaded.evolve({ focus, query: $.model.query === '' ? focus : $.model.query })
     },
     Failed: ($, { message, tag }) => {
@@ -448,38 +449,42 @@ export const RunsNoDeps = RunsDef.make({
             }),
           ),
           filtered ? h.p.class(panelClasses.note).children(`${rows.length} of ${model.rows.length} runs match “${model.query.trim()}”.`) : [],
-          rows.length === 0
+          !model.received
             ? model.error === ''
-              ? // An empty list and an empty filter read differently: the recovery is clearing it, not starting a run.
-                filtered
-                ? h.div.attr('data-runs-empty', '').children(
-                    PanelParts.empty(h, {
-                      icon: panelIcons.search,
-                      title: `No run matches “${model.query.trim()}”`,
-                      text: 'Clear the filter to see them all.',
-                    }),
-                  )
-                : model.show !== 'all'
+              ? PanelParts.loading(h, { label: 'Reading runs', marker: 'data-runs-loading' })
+              : []
+            : rows.length === 0
+              ? model.error === ''
+                ? // An empty list and an empty filter read differently: the recovery is clearing it, not starting a run.
+                  filtered
                   ? h.div.attr('data-runs-empty', '').children(
                       PanelParts.empty(h, {
-                        icon: model.show === 'failed' ? panelIcons.check : panelIcons.bolt,
-                        title: model.show === 'failed' ? 'No run failed' : 'Nothing is running',
-                        action: { label: 'Show all runs', onPress: RunsMessage.PickedShow({ show: 'all' }) },
+                        icon: panelIcons.search,
+                        title: `No run matches “${model.query.trim()}”`,
+                        text: 'Clear the filter to see them all.',
                       }),
                     )
-                  : h.div.attr('data-runs-empty', '').children(
-                      PanelParts.empty(h, {
-                        icon: panelIcons.bolt,
-                        title: 'No run recorded yet',
-                        text: 'A turn in a thread, or any durable job, starts one, and it appears here.',
-                      }),
-                    )
-              : []
-            : h.ul
-                .attr('id', 'runs-list')
-                .attr('data-runs-list', '')
-                .class(panelClasses.list)
-                .children(...rows.map(row => rowView(h, model, row))),
+                  : model.show !== 'all'
+                    ? h.div.attr('data-runs-empty', '').children(
+                        PanelParts.empty(h, {
+                          icon: model.show === 'failed' ? panelIcons.check : panelIcons.bolt,
+                          title: model.show === 'failed' ? 'No run failed' : 'Nothing is running',
+                          action: { label: 'Show all runs', onPress: RunsMessage.PickedShow({ show: 'all' }) },
+                        }),
+                      )
+                    : h.div.attr('data-runs-empty', '').children(
+                        PanelParts.empty(h, {
+                          icon: panelIcons.bolt,
+                          title: 'No run recorded yet',
+                          text: 'A turn in a thread, or any durable job, starts one, and it appears here.',
+                        }),
+                      )
+                : []
+              : h.ul
+                  .attr('id', 'runs-list')
+                  .attr('data-runs-list', '')
+                  .class(panelClasses.list)
+                  .children(...rows.map(row => rowView(h, model, row))),
         )
     )
   },
