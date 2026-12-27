@@ -53,8 +53,9 @@ const prepareWork = ({ read }: Calls, threads: Threads) => {
       const asked = yield* read(alice, 'questions.list', { threadId: thread, status: 'all' }).pipe(Effect.flatMap(decodeAsked))
 
       const { draft } = yield* read(alice, 'drafts.create', { thread, title: 'Notes' }).pipe(Effect.flatMap(decodeDraft))
+      const board = yield* read(alice, 'whiteboard.create', { thread, title: 'Sketch' }).pipe(Effect.flatMap(decodeItem))
 
-      return { goal: goal.id, plan: plan.id, run: plan.runId, question: asked[0].id, draft: draft.id }
+      return { goal: goal.id, plan: plan.id, run: plan.runId, question: asked[0].id, draft: draft.id, board: board.id }
     })
   return Effect.all({ secret: workOf(threads.secret.id), shared: workOf(threads.shared.id) })
 }
@@ -67,6 +68,7 @@ interface On {
   readonly run: string
   readonly question: string
   readonly draft: string
+  readonly board: string
 }
 const on = (made: Work, title: 'secret' | 'shared'): On => ({ id: made[title].id, ...made.prepared[title] })
 
@@ -134,23 +136,35 @@ const approving = ({ id, plan, run }: On): ReadonlyArray<Call> => [
   ['vcs.push', { thread: id, confirm: true }],
   ['thread.pullRequest.open', { thread: id, title: 'One', base: 'main', confirm: true }],
 ]
-const posting = ({ id, draft }: On): ReadonlyArray<Call> => [
+const drawing = (boardId: string): ReadonlyArray<Call> => [
+  ['whiteboard.update', { boardId, expectedRevision: 1, title: 'Plan' }],
+  ['whiteboard.draw', { boardId, shapes: [{ kind: 'text', text: 'words' }] }],
+  ['whiteboard.restore', { boardId }],
+]
+const looking = (boardId: string): ReadonlyArray<Call> => [
+  ['whiteboard.read', { boardId }],
+  ['whiteboard.export', { boardId, format: 'svg' }],
+]
+const posting = ({ id, draft, board }: On): ReadonlyArray<Call> => [
   ['artifacts.put', { thread: id, text: 'words', name: 'words.txt' }],
   ['artifacts.copyNamed', { thread: id, seq: 1, named: 'none.png' }],
   ['artifacts.deliver', { thread: id, files: [{ text: 'words', name: 'words.txt' }] }],
   ['whiteboard.create', { thread: id, title: 'Board' }],
+  ...drawing(board),
   ['drafts.create', { thread: id, title: 'Draft' }],
   ['drafts.append', { draftId: draft, text: 'words' }],
   ['notreui.state.put', { threadId: id, cardKey: 'id:one', expectedRevision: 0 }],
   ['threads.side.promote', { thread: id, messageIds: ['none'] }],
 ]
-const reading = ({ id }: On): ReadonlyArray<Call> => [
+const reading = ({ id, board }: On): ReadonlyArray<Call> => [
+  ...looking(board),
   ['notreui.saved.save', { threadId: id, source: 'root = Card("One", [])' }],
   ['viewer.open', { thread: id, sourceText: 'words' }],
   ['threads.side.open', { thread: id }],
   ['threads.side.ask', { thread: id, text: 'Which table?' }],
 ]
-const managing = (made: Work, { id, run }: On): ReadonlyArray<Call> => [
+const managing = (made: Work, { id, run, board }: On): ReadonlyArray<Call> => [
+  ['whiteboard.remove', { boardId: board, confirm: true }],
   ['threads.setProject', { thread: id, project: `/nowhere/${made.shared.id}` }],
   ['runs.prune', { runIds: [run], confirm: true }],
   ['threads.purge', { threads: [id] }],
@@ -184,6 +198,8 @@ const byJobs = new Set([
   'goals.create',
   'artifacts.put',
   'drafts.create',
+  'whiteboard.draw',
+  'whiteboard.remove',
   'checks.run',
   'context.compact',
   'vcs.abandon',
@@ -340,6 +356,32 @@ describe('work in a thread needs the right to do it there', { timeout: 30_000 },
         yield* refused(made, dave, start, false, 'member')
       }),
       { ...withWork, also: [...withWork.also, 'backlog'] },
+    ),
+  )
+
+  it.live('a whiteboard of no thread is decided by the role in its project', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* work
+        const boardOf = (place: { readonly project?: string }) =>
+          Effect.map(Effect.flatMap(made.read(root, 'whiteboard.create', { title: 'Everyone', ...place }), decodeItem), ({ id }) => id)
+        const boards = [yield* boardOf({ project: '/nowhere' }), yield* boardOf({})]
+        for (const board of boards) {
+          const removing: ReadonlyArray<Call> = [['whiteboard.remove', { boardId: board, confirm: true }]]
+          yield* refused(made, dave, [...looking(board), ...drawing(board)], false, 'member')
+          yield* refused(made, bob, looking(board), false, 'viewer')
+          yield* refused(made, bob, [...drawing(board), ...removing], true, 'viewer')
+          for (const [name, who] of [
+            ['no organization', carol],
+            ['guest', guest],
+          ] as const)
+            yield* refused(made, who, [...looking(board), ...drawing(board), ...removing], true, name)
+        }
+        // Its reader sees it, and a board nobody made is the operation's to answer.
+        yield* refused(made, bob, looking(on(made, 'shared').board), false, 'viewer')
+        yield* refused(made, dave, looking('00000000-0000-4000-8000-000000000000'), false, 'member')
+      }),
+      withWork,
     ),
   )
 

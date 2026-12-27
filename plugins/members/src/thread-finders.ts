@@ -126,5 +126,5 @@ export const makeThreadFinders = (options: ThreadGuardsOptions) => {
     })
   const inRepository = (operation: string, right: Right) => guarded(operation, Repository, (at, who) => onRepository(who, at, needsOf(operation, right)))
 
-  return { ...guards, only, byRole, own, found, goals, plans, onRepository, inRepository }
+  return { ...guards, needsOf, only, byRole, own, found, goals, plans, onRepository, inRepository }
 }

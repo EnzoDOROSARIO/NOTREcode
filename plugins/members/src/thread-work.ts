@@ -1,6 +1,7 @@
 import { type EachContribution, Verdict } from '@notrecode/kernel/contribution'
 import { Effect, Option, Schema } from 'effect'
 import { makeThreadFinders } from './thread-finders.ts'
+import type { Right } from './contracts.ts'
 import { beyondThread, hiddenThread, type Needs, type ThreadGuardsOptions } from './thread-guards.ts'
 
 const Named = Schema.Struct({ thread: Schema.optionalKey(Schema.String) })
@@ -14,6 +15,8 @@ const Line = Schema.Struct({ queue: Schema.optionalKey(Schema.String), bookmark:
 const Mirrors = Schema.Struct({ thread: Schema.optionalKey(Schema.String), channel: Schema.optionalKey(Schema.String) })
 
 const Batch = Schema.Struct({ batch: Schema.String })
+const OnBoard = Schema.Struct({ boardId: Schema.String })
+const BoardPlace = Schema.Struct({ board: Schema.Struct({ thread: Schema.NullOr(Schema.String), project: Schema.NullOr(Schema.String) }) })
 const StartedFrom = Schema.Struct({ threadId: Schema.String })
 const OfThread = Schema.Struct({ threadId: Schema.NullOr(Schema.String) })
 const StewardRow = Schema.Struct({ config: OfThread })
@@ -31,7 +34,7 @@ const threadIdLength = 36
  * role in its project, or is an admin's. Selected by id: members depends on none of these plugins.
  */
 export const makeThreadWork = (options: ThreadGuardsOptions): ReadonlyArray<EachContribution> => {
-  const { judge, worst, guarded, lookedUp, known, only, byRole, own, found, goals, plans, inRepository } = makeThreadFinders(options)
+  const { judge, worst, guarded, lookedUp, known, only, byRole, needsOf, own, found, goals, plans, inRepository } = makeThreadFinders(options)
   const questions = {
     row: 'questions.get',
     answer: OfThread,
@@ -71,6 +74,25 @@ export const makeThreadWork = (options: ThreadGuardsOptions): ReadonlyArray<Each
       }),
     )
 
+  /** A whiteboard is its thread's; one of no thread follows the role in its project, as the list shows it. */
+  const onBoard = (operation: string, right: Right) =>
+    guarded(operation, OnBoard, ({ boardId }, who) =>
+      Effect.gen(function* () {
+        const row = Option.getOrUndefined(yield* known(lookedUp('whiteboard.read', { boardId }, BoardPlace)))
+        if (row === undefined) return Verdict.allow
+        const { thread, project } = row.board
+        const hidden = Verdict.deny(
+          `there is no whiteboard ${boardId} you may ${right === 'read' ? 'read' : 'change'}; \`notre whiteboard list\` shows the ones you read`,
+        )
+        if (thread !== null) return yield* judge(who, thread, needsOf(operation, right), hidden)
+        const allows = (needs: Needs) => options.decide({ ...who, ...needs, thread: undefined, project })
+        const decision = allows(needsOf(operation, right))
+        if (decision.allowed) return Verdict.allow
+
+        return allows(needsOf(operation, 'read')).allowed ? Verdict.deny(decision.reason) : hidden
+      }),
+    )
+
   const asSteerer: Needs = { operation: 'agent.steer', right: 'steer' }
   /** Who gets the notices: the calling thread, else the one the call names. */
   const subscribing = (operation: string) =>
@@ -82,6 +104,9 @@ export const makeThreadWork = (options: ThreadGuardsOptions): ReadonlyArray<Each
   return [
     ...['questions.ask', 'projectScripts.run', 'bestof.start', 'swarm.start', 'goals.create', 'plans.start', 'threads.mute'].map(id => own(id, 'steer')),
     ...['artifacts.deliver', 'whiteboard.create'].map(id => own(id, 'queue')),
+    ...['whiteboard.read', 'whiteboard.export'].map(id => onBoard(id, 'read')),
+    ...['whiteboard.draw', 'whiteboard.restore', 'whiteboard.update'].map(id => onBoard(id, 'queue')),
+    onBoard('whiteboard.remove', 'manage'),
     own('envelopes.create', 'approve'),
     // A file stored for no thread is nobody's but its reader's: a page, an upload before its message.
     guarded('artifacts.put', Named, ({ thread }, who) => {
