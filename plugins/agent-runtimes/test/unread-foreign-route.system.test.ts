@@ -199,11 +199,13 @@ describe('a follow-up turn that is refused', () => {
               routes.set(threadId, codexModel)
               const route = { model: 'claude-code/opus', account: null, effort: null }
               yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', route, wait: true })
-              const runs = yield* kernel.invoke(runsList, { threadId, limit: 10 }).pipe(
-                Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: rows => rows.length >= 2 }),
-                Effect.timeout('10 seconds'),
+              const runs = yield* kernel
+                .invoke(runsList, { threadId, limit: 10 })
+                .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: rows => rows.length >= 2 }), Effect.timeout('10 seconds'))
+              assert.deepStrictEqual(
+                runs.map(run => run.kind),
+                [claudeTurnKind, claudeTurnKind],
               )
-              assert.deepStrictEqual(runs.map(run => run.kind), [claudeTurnKind, claudeTurnKind])
             }),
           {
             plugins: [
@@ -450,7 +452,10 @@ const mail = (threadId: string, text: string, quiet: boolean) =>
   Effect.flatMap(Effect.service(Kernel), kernel =>
     kernel.invoke(messagesSend, {
       thread: threadId,
-      parts: [{ _tag: 'Text', text }, { _tag: 'Extension', kind: 'agent-mail', data: { wake: !quiet } }],
+      parts: [
+        { _tag: 'Text', text },
+        { _tag: 'Extension', kind: 'agent-mail', data: { wake: !quiet } },
+      ],
     }),
   ).pipe(
     withInvocation({
@@ -536,7 +541,10 @@ describe("another agent's unread mail when the server starts", () => {
               yield* mail(threadId, 'after a restart', false)
               yield* pass
               const runs = kernel.invoke(runsList, { threadId, limit: 10 })
-              assert.deepStrictEqual((yield* runs).map(run => run.kind), [claudeTurnKind, claudeTurnKind])
+              assert.deepStrictEqual(
+                (yield* runs).map(run => run.kind),
+                [claudeTurnKind, claudeTurnKind],
+              )
               yield* settledTurns(threadId, 2)
               yield* pass
               assert.lengthOf(yield* runs, 2)
