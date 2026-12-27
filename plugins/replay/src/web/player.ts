@@ -158,9 +158,7 @@ const play = Effect.fn('web play')(function* (input: {
   const until = input.until
   const records = input.records.filter(record => record.seq <= until)
   // A page answer never comes from a playback (`pageCommands`), so an archive recorded with a page still plays.
-  const witnesses = records
-    .filter(record => record.kind === 'witness')
-    .filter(record => !pageAnswers.has(record.message))
+  const witnesses = records.filter(record => record.kind === 'witness').filter(record => !pageAnswers.has(record.message))
   const connection: ReplayConnectionInterface = (yield* replayConnection({
     records,
     participant: input.participant,
