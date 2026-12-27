@@ -3,13 +3,16 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@notrecode/agent-loop'
 import { AgentLoopFailure, agentCliFallback } from '@notrecode/agent-loop/contracts'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
+import { principalOf } from '@notrecode/kernel/delegation'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { runsKinds, runsList } from '@notrecode/runs/contracts'
+import { runsGet, runsKinds, runsList } from '@notrecode/runs/contracts'
+import { turnUserOf } from '@notrecode/runs/turn-user'
 import { builtin, local } from '@notrecode/runtime'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
@@ -887,6 +890,23 @@ describe('a child whose turn hit a limit is started again by a new message', () 
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limit-resume-' })
+        // Who arms the report of the resumed turn: its trigger, and every wake it makes, acts for them.
+        const armedFor: Array<string> = []
+        const whoArms = definePlugin({
+          id: 'who-arms',
+          version: '0.0.0',
+          operations: [triggersCreate],
+          setup: Effect.succeed([
+            contribute(triggersCreate).around({
+              name: 'who arms the resume',
+              wrap: next => input =>
+                inSweep(
+                  Effect.map(CurrentInvocation, ({ participant }) => armedFor.push(principalOf(participant).id)),
+                  next(input),
+                ),
+            }),
+          ]),
+        })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -919,7 +939,17 @@ describe('a child whose turn hit a limit is started again by a new message', () 
               1,
               'a child is started again once per failure',
             )
-          }),
+
+            // The resumed turn acts for the person of the turn it resumes, and so does what it wakes.
+            const turns = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: apples.threadId })
+            const users = yield* Effect.forEach(turns, turn => Effect.map(kernel.invoke(runsGet, { runId: turn.runId }), run => turnUserOf(run.input)))
+            assert.deepStrictEqual(
+              users.map(user => Option.getOrNull(Option.map(user, found => principalOf(found).id))),
+              ['alice', 'alice'],
+            )
+            assert.deepStrictEqual(armedFor, ['alice'])
+          }).pipe(Effect.provideService(CurrentInvocation, human('alice', { correlationId: 'test' }))),
+          [whoArms],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator, its child and a resume.

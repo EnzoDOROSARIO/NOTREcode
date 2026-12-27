@@ -680,7 +680,7 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
 7. **The CLI owns its loop and approvals.** The runtime offers it no `approvalMode` and a nominal `maxSteps` (the CLI
    decides when to stop). Its own permission flags are what `args` is for. notrecode's tools reach it through the MCP
    gateway (`agent-runtimes.mcpGateway`, Claude Code and Codex): `notre mcp serve` with the turn's `NOTRE_THREAD_ID`,
-   `NOTRE_AGENT_ID` and `NOTRE_RUN_ID`, so each call runs in that thread, under the thread's own approval mode. In a Codex thread that asks
+   `NOTRE_AGENT_ID` and `NOTRE_RUN_ID`, so each call runs in that thread, for the person whose turn it is, under the thread's own approval mode. In a Codex thread that asks
    (`ask`, `auto-edit`) that one server carries `default_tools_approval_mode: approve`, so NOTREcode's own card asks
    instead of Codex, whose question is a form without fields that nothing can show. Codex merges two entries of one name
    field by field, so the entry goes in when the thread opens, under a name no Codex settings use (`notrecode`, else

@@ -76,6 +76,7 @@ interface Deps {
   }) => Effect.Effect<{ readonly thread: string }, DelegationFailure, Kernel>
   readonly wakeReader: (input: {
     readonly thread: string
+    readonly delegatedBy: ReadonlyArray<string | null>
     readonly text: string
     readonly results: DelegationResults
   }) => Effect.Effect<string | null, DelegationFailure, Kernel>
@@ -333,7 +334,7 @@ export class TimeLimits {
           ),
         ),
       )
-      if (posted !== null) yield* this.deps.wakeReader(posted)
+      if (posted !== null) yield* this.deps.wakeReader({ ...posted, delegatedBy: [row.parent_run, row.run_id] })
     })
   }
 

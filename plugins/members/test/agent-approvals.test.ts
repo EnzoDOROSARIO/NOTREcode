@@ -73,6 +73,13 @@ const agentFor = (person: Invocation, thread: string): Invocation => ({
   correlationId: `turn-${person.participant.id}`,
 })
 
+/** The same call through the MCP server, from the command-line agent that carries `person`'s turn. */
+const cliFor = (person: Invocation, thread: string): Invocation => ({
+  participant: { id: 'mcp:claude-code', kind: 'mcp', onBehalfOf: person.participant },
+  scope: { thread },
+  correlationId: `cli-${person.participant.id}`,
+})
+
 /** Profiles as `participants.resolve` names them: the guest who joined as Lee. */
 const participantsResolve = defineOperation({
   id: 'participants.resolve',
@@ -129,6 +136,18 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
       assert.isTrue(Exit.isSuccess(yield* write(kernel, agentFor(reviewer, thread))), "the reviewer's turn writes: they could approve it themselves")
       assert.isTrue(Exit.isSuccess(yield* write(kernel, agentFor(root, thread))), "the sharer's turn writes as it would locally")
       assert.isTrue(Exit.isSuccess(yield* write(kernel, root)), 'a person calling the tool directly is not an agent change')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a command-line agent’s call asks by whose turn it serves, as the native agent’s does', () =>
+    Effect.gen(function* () {
+      const { kernel, thread, setPolicy } = yield* setUp
+      assert.isTrue(asked(yield* write(kernel, cliFor(pair, thread))))
+      assert.isTrue(asked(yield* write(kernel, cliFor(human('unknown:turn-person'), thread))), 'a person nobody can name is another person')
+      assert.isTrue(Exit.isSuccess(yield* write(kernel, cliFor(root, thread))), 'the sharer’s own turn runs')
+      yield* setPolicy('by-role')
+      assert.isTrue(asked(yield* write(kernel, cliFor(pair, thread))))
+      assert.isTrue(Exit.isSuccess(yield* write(kernel, cliFor(reviewer, thread))))
     }).pipe(Effect.provide(database)),
   )
 

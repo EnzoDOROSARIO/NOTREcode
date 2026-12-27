@@ -3,7 +3,7 @@ import { questionsAsk } from '@notrecode/agent-loop/questions'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Goal, goalsBlock, goalsComplete, goalsContinue, goalsGet } from '@notrecode/goals/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -92,6 +92,11 @@ export const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE thread_turn_notices ADD COLUMN done_at INTEGER`
     }),
   },
+  {
+    /** Whoever recorded the watch, as JSON: the turn it wakes acts for them. A watch recorded before names nobody until it is asked for again. */
+    id: '005-thread-notify-acts-for',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE thread_turn_watches ADD COLUMN acts_for TEXT`),
+  },
 ]
 
 /** A turn's messages are read newest first, bounded: the answer this turn posted is in the last few. */
@@ -110,6 +115,12 @@ const notifierInvocation = (subscriber: string, runId: string): Invocation => ({
   scope: { thread: subscriber },
   correlationId: runId,
 })
+
+/** The reader is woken for whoever recorded the watch, so its turn may do what they may; for nobody when none is recorded. */
+const wakerInvocation = (notice: Notice): Invocation => {
+  const notifier = notifierInvocation(notice.subscriber, notice.key)
+  return notice.actsFor === undefined ? notifier : { ...notifier, participant: { ...notifier.participant, onBehalfOf: notice.actsFor } }
+}
 
 /**
  * The plugin's UI (`plans/work/plugin-ui.md` §7): one context card drawn by the shared column reader, plus the commands
@@ -156,7 +167,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
       const creatorThreadOf = (invocation: Invocation) => (invocation.participant.kind === 'agent' ? invocation.scope.thread : undefined)
 
       /** Record the edge unless the pair would wake the two threads forever; a refusal is logged with its recovery hint. */
-      const recordEdge = (input: { readonly subscriber: string; readonly target: string; readonly by: string; readonly source: 'create' | 'prompt' }) =>
+      const recordEdge = (input: { readonly subscriber: string; readonly target: string; readonly by: Participant; readonly source: 'create' | 'prompt' }) =>
         Effect.gen(function* () {
           const refusal = WatchModel.refusalOf({ ...input, edges: yield* store.edges })
           if (refusal !== undefined) {
@@ -183,7 +194,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               const invocation = yield* CurrentInvocation
               const subscriber = creatorThreadOf(invocation)
               if (subscriber === undefined || subscriber === event.output.id) return
-              yield* recordEdge({ subscriber, target: event.output.id, by: invocation.participant.id, source: 'create' })
+              yield* recordEdge({ subscriber, target: event.output.id, by: invocation.participant, source: 'create' })
             })
           },
         }),
@@ -213,7 +224,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
                   thread: event.output.thread,
                 })
               }
-              yield* recordEdge({ subscriber, target: event.output.thread, by: invocation.participant.id, source: 'prompt' })
+              yield* recordEdge({ subscriber, target: event.output.thread, by: invocation.participant, source: 'prompt' })
             }).pipe(Effect.catchCause(cause => Effect.logWarning('thread-notify: the watched prompt watch could not be recorded', cause)))
           },
         }),
@@ -304,13 +315,13 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
             const recorded = (yield* store.edges).some(edge => edge.subscriber === subscriber && edge.target === input.threadId)
             if (refusal !== undefined && !recorded) return yield* new ThreadWatchRefused({ message: refusal.message, hint: refusal.hint })
             if (recorded) {
-              yield* store.setEvents({ subscriber, target: input.threadId, events })
+              yield* store.setEvents({ subscriber, target: input.threadId, by: invocation.participant, events })
               return { subscribed: false, events }
             }
             const subscribed = yield* store.subscribe({
               subscriber,
               target: input.threadId,
-              by: invocation.participant.id,
+              by: invocation.participant,
               source: 'manual',
               at: yield* Clock.currentTimeMillis,
               events,
@@ -426,7 +437,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
             return yield* done(message.id)
           }
           yield* kernel.invoke(agentRun, { threadId: notice.subscriber }).pipe(
-            withInvocation(notifierInvocation(notice.subscriber, notice.key)),
+            withInvocation(wakerInvocation(notice)),
             Effect.catchTag('ThreadArchived', error => Effect.logDebug(`the notice was posted but the creator thread was archived: ${failureMessage(error)}`)),
             Effect.catchTag('ThreadNotFound', error => Effect.logDebug(`the notice was posted but the creator thread is gone: ${failureMessage(error)}`)),
             Effect.catchTag('NothingToRun', error =>
@@ -438,6 +449,8 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
             Effect.catchTag('AgentModelMissing', error =>
               Effect.logWarning(`the notice was posted but no agent turn started: ${failureMessage(error)}; ${error.hint}`),
             ),
+            // They may have lost the right since: the notice stays in the thread, and trying again would change nothing.
+            Effect.catchTag('OperationDenied', error => Effect.logInfo(`the notice was posted but no agent turn started: ${failureMessage(error)}`)),
             // A notice wakes only a thread that names what it runs on: one with no route keeps the notice unread for a person.
             Effect.catchTag('TurnRouteMissing', error =>
               Effect.logInfo(`the notice was posted but ${notice.subscriber} has no model or agent to wake on; ${error.hint}`),
@@ -474,13 +487,14 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           const target = yield* kernel.invoke(threadsGet, { thread: notice.target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
           if (target === null || target.temporary === true) return
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
-          for (const { subscriber, muted } of notice.wakes.filter(wake => wake.events.includes('turn'))) {
+          for (const { subscriber, muted, actsFor } of notice.wakes.filter(wake => wake.events.includes('turn'))) {
             const data: NotifyTurnData = { runId, target: notice.target, subscriber, status: notice.run.state }
             yield* deliver(kernel, {
               key: runId,
               target: notice.target,
               subscriber,
               wake: !muted,
+              ...(actsFor === undefined ? {} : { actsFor }),
               text: WatchModel.textOf({
                 title: notice.title,
                 target: notice.target,
@@ -512,12 +526,13 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           const targetThread = yield* kernel.invoke(threadsGet, { thread: input.target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
           if (targetThread === null || targetThread.archivedAt !== null || targetThread.temporary === true) return
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
-          for (const { subscriber, muted } of wakes) {
+          for (const { subscriber, muted, actsFor } of wakes) {
             yield* deliver(kernel, {
               key: input.key,
               target: input.target,
               subscriber,
               wake: !muted,
+              ...(actsFor === undefined ? {} : { actsFor }),
               text: input.text(targetThread.title),
               kind: input.kind,
               data: { ...input.data, target: input.target, subscriber },

@@ -2,13 +2,15 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { agentDelegate } from '@notrecode/delegation'
 import { contribute } from '@notrecode/kernel/contribution'
+import { principalOf } from '@notrecode/kernel/delegation'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { runsList } from '@notrecode/runs/contracts'
+import { runsGet, runsList } from '@notrecode/runs/contracts'
+import { turnUserOf } from '@notrecode/runs/turn-user'
 import { messagesSend, threadsCreate, threadsGet, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
-import { Effect, Logger } from 'effect'
+import { Effect, Logger, Option } from 'effect'
 import { threadsSubscriptions, threadsUnsubscribe } from '../src/index.ts'
 import { WatchModel } from '../src/watch-model.ts'
 import { agentOn, agentThread, nextNotice, noticeFeed, noticesOf, prompt, scratch, session, settled, textOf } from './harness.ts'
@@ -61,6 +63,12 @@ describe('thread-notify', () => {
             // The notice is not just posted: the creator's thread is woken to read it.
             const wake = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' }).pipe(Effect.repeat({ until: runs => runs.length >= 1 }))
             assert.isAtLeast(wake.length, 1, 'the creator thread got a turn to read the notice')
+            const woken = yield* kernel.invoke(runsGet, { runId: wake[0]?.runId ?? '' })
+            assert.deepStrictEqual(
+              Option.map(turnUserOf(woken.input), user => [user.id, principalOf(user).id]),
+              Option.some(['thread-notify', 'alice']),
+              'the woken turn acts for the person the creator worked for',
+            )
 
             // A provider answering plainly: the second turn ends with its own answer, one more notice.
             yield* prompt(kernel, child.id, 'do it again')

@@ -172,8 +172,10 @@ static per-channel allowlist would silently drop a new plugin's tools, so neithe
    schema: an input that accepts `{}` but is not described as an object (`Schema.Struct({})`) is served as
    `{ type: 'object', properties: {} }`; other non-object inputs and streaming operations are not tools.
 2. **Same participants, guards and approvals.** The server never bypasses the kernel: stdio callers run as
-   `{ kind: 'mcp', id: 'mcp:<client name>', onBehalfOf: <installation participant> }`, HTTP callers as their bearer
-   token's participant. An `Ask` verdict returns `isError` with the reason and the command the user can run, and what
+   `{ kind: 'mcp', id: 'mcp:<client name>', onBehalfOf: <person> }`, HTTP callers as their bearer
+   token's participant. A command-line agent's call, over stdio or HTTP, acts for the person whose turn its thread is in,
+   read at each call (`agent.turn.person`); when that person cannot be read, it follows the rules for another person's
+   turn. A client outside any turn acts for the installation's person. An `Ask` verdict returns `isError` with the reason and the command the user can run, and what
    the client answers never approves. A Codex turn's own call waits on the thread's approval card instead
    (`CardApprovals`): a person's yes covers that call with that input, once, and goes with the turn. Denials, invalid input and operation failures are tool errors with the encoded `WireError`. The bearer
    token's grant travels with the call (`CallerGrant`), so `runs.start` refuses a kind the token was not granted, exactly

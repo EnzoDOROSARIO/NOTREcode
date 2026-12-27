@@ -1544,14 +1544,16 @@ export const makeAccess = (options: AccessOptions) => {
 
   /**
    * Multiplayer D48: an agent's workspace change in a turn someone other than the sharer started asks first, by the
-   * thread's approval policy. A person calling the tool directly, a call outside a thread, or the sharer's own turn is
-   * not this guard's business. A decision that cannot be made asks rather than lets the change run.
+   * thread's approval policy: the native agent, or a command-line agent calling through the MCP server. A person calling
+   * the tool directly, a call outside a thread, or the sharer's own turn is not this guard's business. A decision that
+   * cannot be made asks rather than lets the change run.
    */
   const agentChange = (operation: AnyOperation, given: CallGiven) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const threadId = invocation.scope.thread
-      if (invocation.participant.kind !== 'agent' || invocation.participant.onBehalfOf === undefined || threadId === undefined) return Verdict.allow
+      const { kind, onBehalfOf } = invocation.participant
+      if ((kind !== 'agent' && kind !== 'mcp') || onBehalfOf === undefined || threadId === undefined) return Verdict.allow
       const thread = yield* factsOf(threadId)
       if (thread === undefined) return Verdict.allow
       const snapshot = yield* current
@@ -1568,7 +1570,7 @@ export const makeAccess = (options: AccessOptions) => {
       const policy = Policy.approvalPolicyOf({ snapshot, thread, defaultVisibility: options.defaultVisibility, defaultApprovals: options.defaultApprovals })
       // The card already says what the call is ("Write lee-1.txt"): its why names whose turn it is and the thread's rule,
       // in a person's words, never an operation id (owner round 44).
-      const name = Option.getOrElse(yield* personName(invocation.participant.onBehalfOf.id), () => 'Someone else')
+      const name = Option.getOrElse(yield* personName(onBehalfOf.id), () => 'Someone else')
 
       const who = policy === 'everyone' ? 'anyone else’s agent' : 'the agent of someone who cannot approve'
       return Verdict.ask(`${name} started this turn. This thread asks before ${who} ${changeWords(operation, given)}.`)

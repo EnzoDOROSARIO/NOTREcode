@@ -14,6 +14,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { runsGet, RunStates } from '@notrecode/runs/contracts'
 import { CurrentRunScope } from '@notrecode/runs/scope'
+import { actingForTurn } from '@notrecode/runs/turn-user'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsGet, threadsTree } from '@notrecode/threads/contracts'
 import { threadsReadable } from '@notrecode/threads/facts'
@@ -1198,19 +1199,21 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const asked = SubagentQuestions.of([first, ...questions.slice(1)])
       const text = SubagentQuestions.text(asked, Math.max(0, Math.round((held.until - (yield* Clock.currentTimeMillis)) / 1_000)))
       const last = yield* LastTurn.of(held.threadId)
-      const invocation = yield* CurrentInvocation
-      const sender: Participant = { id: `question:${invocation.participant.id}`, kind: 'automation', onBehalfOf: invocation.participant }
-      yield* kernel
-        .invoke(agentRun, {
-          ...nextTurnOf(held.threadId, Option.getOrUndefined(last)),
-          message: {
-            parts: [
-              { _tag: 'Extension', kind: SubagentQuestions.partKind, data: asked },
-              { _tag: 'Text', text },
-            ],
-          },
-        })
-        .pipe(withInvocation({ ...invocation, participant: sender }))
+      yield* Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        const sender: Participant = { id: `question:${invocation.participant.id}`, kind: 'automation', onBehalfOf: invocation.participant }
+        yield* kernel
+          .invoke(agentRun, {
+            ...nextTurnOf(held.threadId, Option.getOrUndefined(last)),
+            message: {
+              parts: [
+                { _tag: 'Extension', kind: SubagentQuestions.partKind, data: asked },
+                { _tag: 'Text', text },
+              ],
+            },
+          })
+          .pipe(withInvocation({ ...invocation, participant: sender }))
+      }).pipe(actingForTurn(questions.map(question => question.runId)))
 
       return true
     }).pipe(
@@ -1686,6 +1689,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (!starts) return yield* told(ids)
       // The person's press is answered once the answer is posted; starting the turn resolves routes and accounts, seconds on a busy host.
       yield* kernel.invoke(agentRun, nextTurnOf(threadId, last)).pipe(
+        actingForTurn(questions.map(question => question.runId)),
         Effect.as(true),
         Effect.catchCause(cause =>
           Effect.logDebug(`thread ${threadId}: the answers are posted; no agent turn started`, cause).pipe(Effect.as(!leftToNextServer(cause))),
