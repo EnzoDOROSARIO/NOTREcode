@@ -71,6 +71,18 @@ describe('web: annotations', () => {
             }))
             yield* seeVisible(page, '[data-annotations="comment"] [data-part="pending-file"]', 30_000)
             yield* Effect.promise(() => page.locator('[data-annotations="save"]:enabled').waitFor())
+            const card = page.locator('[data-annotations="comment"]')
+            const attach = card.getByRole('button', { name: 'Attach files' })
+            assert.strictEqual(yield* Effect.promise(() => attach.getAttribute('data-tip')), 'Attach files')
+            const row = card.locator('[data-part="pending-file"]')
+            const layout = yield* Effect.promise(() => row.evaluate(node => {
+              const bounds = node.getBoundingClientRect()
+              const remove = node.querySelector('[data-part="tray-remove"]')?.getBoundingClientRect()
+              return { border: getComputedStyle(node).borderTopWidth, left: bounds.left, target: Math.min(remove?.width ?? 0, remove?.height ?? 0) }
+            }))
+            assert.strictEqual(layout.border, '0px')
+            assert.strictEqual(layout.left, (yield* Effect.promise(() => field.boundingBox()))?.x)
+            if (viewport.touch) assert.isAtLeast(layout.target, 44)
             yield* shoot('field-after')
             yield* press(page, '[data-annotations="comment-field"]', 'Enter')
             yield* Effect.promise(() => field.waitFor({ state: 'detached' }))

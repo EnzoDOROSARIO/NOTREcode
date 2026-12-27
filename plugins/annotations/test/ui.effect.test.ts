@@ -230,6 +230,7 @@ describe('the timeline layer', () => {
       s.expectMount(fileInput({ id: 'annotation-t1' })).expectMount(PluginComposer.Completion({}))
       s.mounted(FocusField)
       s.expect(Locator.attr('data-annotations', 'comment-field')).toHaveAttribute('placeholder', 'Add a comment, Enter to save')
+      s.expect(HtmlLocator.role('button', { name: 'Attach files' })).toHaveAttribute('data-tip', 'Attach files')
       // The text field takes focus, which moves the browser's selection: the box keeps its passage.
       s.mounted(Surface, { _tag: 'Unselected' })
       s.fireElement(PluginComposer.Editor, Locator.attr('data-annotations', 'comment-field'), 'draft-input', { value: 'why three?' })

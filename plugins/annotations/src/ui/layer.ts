@@ -6,7 +6,8 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { classes, inlineError } from '@notrecode/web-plugin/design'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
@@ -288,9 +289,8 @@ const styles = {
   }),
   composer: css.class({ position: 'relative', minWidth: 0 }),
   editor: css.class({ display: 'block', maxHeight: '30vh', overflowY: 'auto' }),
-  tray: css.class({ display: 'flex', justifyContent: 'center', paddingBottom: 2 }),
   attach: css.class({ marginRight: 'auto' }),
-  actions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1 }),
+  actions: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1 }),
   // A small numbered pin in the margin, in the accent of the mark it stands for.
   pin: css.class({
     position: 'fixed',
@@ -662,12 +662,18 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
             ),
           ),
           (!!draft.previews?.length || !!draft.arriving?.length || !!draft.failed?.length || !!draft.notice) &&
-            h.div.class(styles.tray).children(filesView(h, draft, file, buttonClasses.secondarySm, false, scope, false)),
+            filesView(h, draft, file, buttonClasses.secondarySm, false, scope, 'compact'),
           model.error !== '' && h.p.attr('role', 'alert').class(inlineError).children(model.error),
           h.div
             .class(styles.actions)
             .children(
-              h.button.attr('type', 'button').class(classes(styles.attach, buttonClasses.secondarySm)).on('click', file({ _tag: 'Pick' })).children('Attach files'),
+              h.button
+                .attr('type', 'button')
+                .attr('aria-label', 'Attach files')
+                .attr('data-tip', 'Attach files')
+                .class(classes(styles.attach, buttonClasses.composerPlus, phoneTargets))
+                .on('click', file({ _tag: 'Pick' }))
+                .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true')),
               h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', LayerMessage.Cancelled()).children('Cancel'),
               h.button
                 .attr('type', 'button')
