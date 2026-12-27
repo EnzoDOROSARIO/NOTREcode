@@ -967,3 +967,11 @@ the name stays drawn at 1280 px and each mode has its own mark; a refused write 
 - [x] Compared the single-model screen with the expanded fallback on desktop and phone. Captures for `93817df484f0` are in `.tmp/titles-fallback/2026-12-27/`. ^pw9c3rzn
 
 - [ ] The picker message now writes the selected fallback (red `4ba9db63c45cbf7f`, green `ccc10c3d20f5e732`). Exercise the picker gesture itself when a browser pass covers selection. ^m7rq2xvt
+
+## Left by the queue menu's flash (2026-12-27)
+
+The "…" menu of a queued message was drawn at the page's corner for about 20 ms before the kit placed it (m1, run
+`77054efd1a3b68a4`). It is now see-through and takes no press until it is placed; `queue-send-all.system.test.ts`
+reads every frame of the opening and holds that.
+
+- [ ] The other menus lack the same rule: `headerChip.positioner` (`header-chip.ts`, shared by some twenty views), `hoverCard.positioner` (`hover-card.ts`) and the positioners in `id-picker-component.ts`, `agent-presets/src/ui/tools.ts`, `inbox/src/ui/bell.ts` and `policies/src/ui/policies.ts`. They probably flash the same way: read from the code, not measured. Starts with a line on the shared menu: put the rule in the shared positioners, and measure one of them red first. ^mnf7ash3
