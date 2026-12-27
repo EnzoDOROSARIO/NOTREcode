@@ -144,6 +144,40 @@ const thumbReach = (page: Page, selector: string) =>
     }),
   )
 
+/**
+ * Presses the first row's "…" and reads its menu at each frame until it stands against its button, or 5 s have gone:
+ * how far it ended from the button, and in how many frames it was drawn while the kit had not placed it yet (the page's
+ * top left corner, on a phone for a frame or two).
+ */
+const openMore = (page: Page) =>
+  Effect.promise(async () => {
+    const reading = page.evaluate(
+      () =>
+        new Promise<{ readonly gap: number; readonly side: number; readonly astray: number }>(resolve => {
+          const from = performance.now()
+          let astray = 0
+          const read = () => {
+            // The page draws other menus, closed: the open one is the one that holds this entry.
+            const menu = document.querySelector('[data-queue-more="edit"]')?.closest<HTMLElement>('[data-menu-popup]')
+            const popup = menu?.getBoundingClientRect()
+            const button = document.querySelector('[data-queue-action="more"][aria-expanded="true"]')?.getBoundingClientRect()
+            const drawn = menu?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) === true
+            if (drawn && menu.closest<HTMLElement>('[popover]')?.style.getPropertyValue('--anchor-width') === '') astray++
+            const gap =
+              !drawn || popup === undefined || button === undefined
+                ? Number.POSITIVE_INFINITY
+                : Math.min(Math.abs(button.top - popup.bottom), Math.abs(popup.top - button.bottom))
+            const side = popup === undefined || button === undefined ? Number.POSITIVE_INFINITY : Math.abs(popup.right - button.right)
+            if ((gap > 16 || side > 16) && performance.now() - from < 5_000) return requestAnimationFrame(read)
+            return resolve({ gap, side, astray })
+          }
+          requestAnimationFrame(read)
+        }),
+    )
+    const [menu] = await Promise.all([reading, page.locator('[data-queued]').first().locator('[data-queue-action="more"]').click()])
+    return menu
+  })
+
 const Created = Schema.Struct({ id: Schema.String })
 
 describe('web: the whole queue sent at once', () => {
@@ -192,21 +226,11 @@ describe('web: the whole queue sent at once', () => {
           // The first one goes back to the message box and is queued again: it stands first, as before.
           const first = page.locator('[data-queued]').first()
           if (viewport.touch === true) {
-            yield* Effect.promise(() => first.locator('[data-queue-action="more"]').click())
-            yield* seeVisible(page, '[data-queue-more="edit"]', 5_000)
+            const menu = yield* openMore(page)
+            assert.strictEqual(menu.astray, 0, 'the menu is never drawn before it has its place')
             // It opens from its own button, not from a corner of the page.
-            const away = yield* Effect.promise(() =>
-              page.evaluate(() => {
-                // The page draws other menus, closed: the open one is the one that holds this entry.
-                const popup = document.querySelector('[data-queue-more="edit"]')?.closest('[data-menu-popup]')?.getBoundingClientRect()
-                const button = document.querySelector('[data-queue-action="more"][aria-expanded="true"]')?.getBoundingClientRect()
-                if (popup === undefined || button === undefined) return null
-                return { gap: Math.min(Math.abs(button.top - popup.bottom), Math.abs(popup.top - button.bottom)), side: Math.abs(popup.right - button.right) }
-              }),
-            )
-            assert.isNotNull(away)
-            assert.isAtMost(away.gap, 16, 'the menu stands against its button')
-            assert.isAtMost(away.side, 16, 'the menu ends where its button ends')
+            assert.isAtMost(menu.gap, 16, 'the menu stands against its button')
+            assert.isAtMost(menu.side, 16, 'the menu ends where its button ends')
             yield* shoot('04-menu')
             yield* Effect.promise(() => page.locator('[data-queue-more="edit"]').click())
           } else {

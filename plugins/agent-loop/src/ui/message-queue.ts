@@ -544,7 +544,16 @@ const styles = {
     paneNarrow: { display: 'none' },
   }),
   more: css.class({ display: 'none', phone: { display: 'flex' }, touch: { display: 'flex' }, paneNarrow: { display: 'flex' } }),
-  menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
+  /** Until the kit has placed the menu (`--anchor-width` written) it sits at the page's corner: see-through, and no press lands on it. */
+  menuPositioner: css.class({
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    outline: 'none',
+    '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
+  }),
   menuPopup: css.class({
     display: 'flex',
     flexDirection: 'column',
