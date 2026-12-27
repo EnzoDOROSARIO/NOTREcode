@@ -984,4 +984,4 @@ reads every frame of the opening and holds that.
 
 - [x] Store uploaded references with each draft and deliver them alongside its quote. The model resolves the comment’s thread mention. Emi annotations.test.ts red 9f266503b0073237, green 3d1287ac22a23e7e. ^a7n3f2kw
 - [x] xqt17kpa — The annotation field uses PluginComposer, completion and the shared file tray. Escape keeps the passage’s draft. CachyOS unit 3ae1e0fa2b603d25 and field.system.test.ts efe1c8137431272c passed. Before and after at 1280 and 390 in thread 189f962d under .tmp/annotations/2026-12-27/review/. ^a7n3f3kw
-- [ ] xqt17kpa — Handover open. The orchestrator deferred static checks and handover to the combined fleet pass. Run them when assembling that line. ^a7n3f4kw
+- [x] xqt17kpa — M1 handover 12a3ce17b5976c02 passed on e0b06a2a3f0c against 8837f48d4297. ^a7n3f4kw
