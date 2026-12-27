@@ -202,8 +202,8 @@ nothing), `quietLimitMillis` (86400000, a day: how long a one-time wait may see 
    `trigger:<id>:<fireId>`, so guards, approvals and provenance see an automation, not a person. The trigger stores that
    creator as a participant (`creator`, the whole chain it acted for when it was created, not just its id), so the wake
    turn of a coordinator acts for the human at the root of the chain, and `members` keeps granting the person's rights
-   through it; a trigger made before that column existed, or by a file source, falls back to `createdBy` with a guessed
-   kind.
+   through it; a trigger made before that column existed, or by a file source, falls back to `createdBy`: `local` is a
+   person, any other id counts as an agent and follows the approval mode.
 8. **Pay only for what you use.** The `operation`/`tests` sources tap operations through `contributeEach` only for the
    operations some trigger watches; creating one refreshes the kernel. No trigger, no supervisor work.
 9. **A `Steps` action is in-fire, not durable.** Its steps run in order inside one fire and later steps interpolate earlier

@@ -153,12 +153,13 @@ const declaredCall = (operationId: string, placeField: string, fields: typeof Ca
 
 const ownWork: ReadonlySet<ParticipantKind> = new Set(['human', 'service', 'webhook', 'worker'])
 /**
- * Whether an agent makes a call, itself or through a trigger it set up. A server's own job is not one, and neither is a
- * trigger a person made: nobody is there to answer for them. A plugin's inner call runs as its service, because the
+ * Whether an agent makes a call, itself or through a trigger it set up. A server's own job (a service) is not one, and
+ * neither is a trigger a person made: nobody is there to answer for them. An automation that does not say whom it acts
+ * for counts as an agent's. A plugin's inner call runs as its service, because the
  * action the agent called is what asked.
  */
 const isAgentMade = ({ kind, onBehalfOf }: Participant): boolean =>
-  kind === 'automation' ? onBehalfOf !== undefined && isAgentMade(onBehalfOf) : !ownWork.has(kind)
+  kind === 'automation' ? onBehalfOf === undefined || isAgentMade(onBehalfOf) : !ownWork.has(kind)
 
 /** The plain values a call was given, as the end of its sentence. */
 const givenValues = (fields: typeof CallFields.Type): string => {

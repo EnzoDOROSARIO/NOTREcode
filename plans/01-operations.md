@@ -41,7 +41,7 @@ An operation that writes files a person would review says so with `changesFiles`
 edit and neither rule lists its id. Where the call writes files only when that field is given, it says `onlyWhenNamed` and asks only
 then. An operation that asks for another reason says so with `asksAs`, what it does as the end of a sentence ("publishes a branch"):
 it asks like a command, so `auto-edit` asks and full access does not, and the question uses those words. It asks agents: a server's
-own job and a trigger a person made go on. A call that can also only show what it would do names the fields that tell: `onlyWith` lists
+own job (a service) and a trigger a person made go on, and an automation that names nobody counts as an agent's. A call that can also only show what it would do names the fields that tell: `onlyWith` lists
 the ones that make it act, `unless` the one that keeps it a preview, and a preview asks nothing. What changes the code that runs here
 (plugins, packs, presets, MCP servers) or runs on another machine declares it. An action asks once: the operations it calls to do its
 work run in its plugin's own name for the same person (`Participants.asPartOf`), so the one yes covers them, and every right still

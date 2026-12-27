@@ -161,7 +161,7 @@ describe('approvals', () => {
     }),
   )
 
-  it.live('it asks agents: a job of the server and a trigger a person made go on, one an agent made follows the mode', () =>
+  it.live('it asks agents: a job of the server and a trigger a person made go on, any other trigger follows the mode', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([approvalsPlugin(), notes])
       const run = (participant: Participant) =>
@@ -175,6 +175,7 @@ describe('approvals', () => {
         agent,
         { id: 'mcp:cli', kind: 'mcp' },
         { id: 'trigger:t', kind: 'automation', onBehalfOf: agent },
+        { id: 'trigger:t', kind: 'automation' },
       ] satisfies ReadonlyArray<Participant>)
         assert.strictEqual((yield* Effect.flip(run(participant)))._tag, 'ApprovalRequired', participant.id)
     }),

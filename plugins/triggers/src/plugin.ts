@@ -631,7 +631,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               action: verdict.action,
               owner: {
                 thread,
-                by: { id: trigger.createdBy, kind: trigger.creator?.kind ?? (trigger.createdBy.startsWith('agent:') ? 'agent' : 'human') },
+                by: { id: trigger.createdBy, kind: TriggerIdentity.creator(trigger).kind },
                 test: false,
                 pid: null,
                 since: trigger.createdAt,
