@@ -76,11 +76,11 @@ on the next batch instead of blocking (decision 7).
       "the move fences before it reads the thread" pauses after both steps, so it stays green. Read in the code, not
       run. It waits for whoever owns thread moves, apart from the shared-task work it was found beside (ask `htg0mt0z`);
       they start with a test that writes between the two steps and fails. ^t6hnw3ec
-- [ ] A task's thread, shared from the task: start or link it, invite people with today's roles, see who is in it
+- [x] A task's thread, shared from the task: start or link it, invite people with today's roles, see who is in it
       (section "A shared task and its threads"; ask `ehmyszb2`). No online service. Built 2026-12-27: the task's sheet
       lists its threads and starts, links, shares (an icon named "Share this thread…", on the owner's review) and unlinks
-      them (`plugins/workstream/src/ui/work-threads.ts`, `plugins/workstream/test/work-threads.system.test.ts`); it waits
-      for the landing queue. ^rm4x7dqa
+      them (`plugins/workstream/src/ui/work-threads.ts`, `plugins/workstream/test/work-threads.system.test.ts`, and the
+      picker's `packages/web-plugin/src/thread-picker.kit.ts`). On main 2026-12-27: f4ca0baf, gate green at 12:44. ^rm4x7dqa
 - [ ] No commit can close an item of this plan by its id: `workstream.check` and the board know none of this file's items,
       so a `Work-Done:` naming one is an `unknown-id` error, and only landing proves the work (found 2026-12-27 while
       closing ^rm4x7dqa; the front matter matches a plan the reader does read). It waits for whoever owns the work files'
