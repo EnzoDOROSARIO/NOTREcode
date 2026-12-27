@@ -6,15 +6,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { contextEnv } from '../src/context-env.ts'
-import {
-  shellEndThreadJobs,
-  shellOutput,
-  shellRun,
-  type ShellRunResult,
-  shellThreadJobs,
-  WorkspaceRootMissing,
-  workspaceRoot,
-} from '../src/contracts.ts'
+import { shellEndThreadJobs, shellOutput, shellRun, type ShellRunResult, shellThreadJobs, WorkspaceRootMissing, workspaceRoot } from '../src/contracts.ts'
 import { ReadingShell } from '../src/reading-shell.ts'
 import { sandboxExecCommand } from '../src/sandbox-darwin.ts'
 import { sandboxCommand } from '../src/sandbox-settings.ts'
