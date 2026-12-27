@@ -31,6 +31,8 @@ interface Motion {
   touchDown: boolean
   touchMoved: boolean
   wheelUntil: number
+  /** When the wheel last turned: unlike `wheelUntil`, kept for the whole move. */
+  wheelAt: number
   keyUntil: number
   pointerDown: boolean
   lastScroll: number
@@ -76,6 +78,7 @@ class ScrollMotion {
       touchDown: false,
       touchMoved: false,
       wheelUntil: 0,
+      wheelAt: 0,
       keyUntil: 0,
       pointerDown: false,
       lastScroll: 0,
@@ -154,7 +157,8 @@ class ScrollMotion {
     listen(
       'wheel',
       () => {
-        state.wheelUntil = WallClock.currentTimeMillis() + inputGrace
+        state.wheelAt = WallClock.currentTimeMillis()
+        state.wheelUntil = state.wheelAt + inputGrace
       },
       { passive: true },
     )
@@ -197,6 +201,8 @@ class ScrollMotion {
     listen('scrollend', () => {
       // A browser's own scroll writes end on their idle timer; `scrollend` ends the reader's move sooner.
       if (!state.moving || (state.touchDown && state.touchMoved)) return
+      // Safari ends each step of a turning wheel: the rest delay, already counting from the last scroll, decides there.
+      if (WallClock.currentTimeMillis() - state.wheelAt < restAfter) return
       ended()
     })
     listen('notrecode-reader-sent', () => {

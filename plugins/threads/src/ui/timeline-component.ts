@@ -545,7 +545,6 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
               if (wanted()) Queue.offerUnsafe(queue, TimelineMessage.ShowedEarlier())
               trimInside()
             }
-            box.addEventListener('scroll', scrolled, { passive: true })
             const stopWatch = scrollMotion.watch(box, moved => {
               if (!moved) return
               const cut = landedSinceRest && inside() && rowsExist()
@@ -554,6 +553,9 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
               else if (inside() && rowsExist()) trimInside()
               else fillAtRest(false)
             })
+            // After the watch, so the first scroll of a gesture already counts as moving: a block cut in that very frame
+            // sends Safari, which scrolls on its own thread, to the wrong end of the thread.
+            box.addEventListener('scroll', scrolled, { passive: true })
             setSpace(capacity())
             known = columnHeight()
             lastAbove = node.dataset.above

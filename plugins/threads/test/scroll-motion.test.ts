@@ -125,11 +125,28 @@ describe('the thread scroll motion', () => {
     fire(box, 'scrollend')
     assert.isTrue(scrollMotion.isMoving(), 'a finger down is not the end')
     fire(box, 'touchend', { touches: [] })
-    fire(box, 'wheel', { deltaY: 40 })
     fire(box, 'scroll')
     fire(box, 'scrollend')
     assert.isFalse(scrollMotion.isMoving())
     assert.deepStrictEqual(rested, [true])
+    stop()
+  })
+
+  it('stays in one move while the wheel turns, though Safari sends a scrollend after each step', () => {
+    const box = new EventTarget()
+    const rested: Array<boolean> = []
+    const stop = scrollMotion.watch(box, moved => rested.push(moved))
+    for (let step = 0; step < 5; step++) {
+      fire(box, 'wheel', { deltaY: -40 })
+      fire(box, 'scroll')
+      fire(box, 'scrollend')
+      assert.isTrue(scrollMotion.isMoving(), `step ${String(step)} is not the end of the move`)
+      vi.advanceTimersByTime(16)
+    }
+    assert.deepStrictEqual(rested, [])
+    vi.advanceTimersByTime(restAfter + 1)
+    assert.isFalse(scrollMotion.isMoving())
+    assert.deepStrictEqual(rested, [true], 'the wheel stopped: one move, one rest')
     stop()
   })
 })
