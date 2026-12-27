@@ -7,7 +7,15 @@ import { bandSlider } from '@notrecode/web-plugin/slider'
 import { Effect, Schema, Stream } from 'effect'
 import { bounds, PoolRange } from './pool-range.ts'
 
-const control = css.class({ paddingInline: 1.5, paddingBlock: 1, display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm' })
+// Settings already provides the row inset. Only the running list needs gutters.
+const control = css.class({
+  '[data-status-rows] &': { paddingInline: 1.5 },
+  paddingBlock: 1,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 0.25,
+  fontSize: 'sm',
+})
 const labels = css.class({
   display: 'flex',
   height: '24px',
@@ -16,7 +24,7 @@ const labels = css.class({
   fontWeight: 'medium',
   fontVariantNumeric: 'tabular-nums',
 })
-const track = css.class({ paddingInline: 1, phone: { paddingInline: 1.5 }, touch: { paddingInline: 1.5 } })
+const track = css.class({ '[data-status-rows] &': { paddingInline: 1, phone: { paddingInline: 1.5 }, touch: { paddingInline: 1.5 } } })
 const Pair = Schema.Tuple([Schema.Int, Schema.NullOr(Schema.Int)])
 const Saved = Schema.Struct({ minimum: Schema.optionalKey(Schema.Int), maximum: Schema.optionalKey(Schema.NullOr(Schema.Int)) })
 export const Message = UiSchema.TaggedEnum({

@@ -145,6 +145,17 @@ describe('Running here', () => {
               yield* seeVisible(settings, range, 15000)
               yield* seeText(settings, value, width === 1280 && colorScheme === 'light' ? '2 – 12' : '2 – 8')
               assert.equal((yield* Effect.promise(() => settings.locator(range).boundingBox()))?.height, width === 390 ? 86 : 66)
+              yield* seeVisible(settings, '[data-config-plugin="runs"]', 15000)
+              const edges = yield* Effect.promise(() =>
+                settings.locator(range).evaluate(root => {
+                  const rows = document.querySelector('[data-config-plugin="runs"]')!.getBoundingClientRect()
+                  const title = root.firstElementChild!.firstElementChild!.getBoundingClientRect()
+                  const label = root.querySelector('[data-running-value]')!.getBoundingClientRect()
+                  const track = root.querySelector('[data-key="running"] > div > div')!.getBoundingClientRect()
+                  return [title.left - rows.left, label.right - rows.right, track.left - rows.left, track.right - rows.right]
+                }),
+              )
+              assert.deepEqual(edges, [0, 0, 0, 0])
               yield* paths.shoot(settings, 'range-settings-' + width + '-' + colorScheme + '.png')
             }
         }).pipe(Effect.scoped),
