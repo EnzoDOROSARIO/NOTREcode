@@ -93,7 +93,10 @@ describe('what a backlog item’s Start agent runs on', () => {
       s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
         .expect(Locator.attr('id', 'backlog-start-confirm-picked'))
         .toBeDisabled(false)
-        // The picker is still there with the answer, so the choice reads back and another one replaces it.
+        // The picker is still there with the answer, so the choice reads back and another one replaces it; it names the
+        // project itself, so the sheet draws no line above it that would say the same thing twice.
+        .expect(Locator.attr('id', 'backlog-start-project-picked'))
+        .toBeAbsent()
         .childEmit(ProjectPicker, 'start-project', ProjectPickerEvents.Chose({ project: '/work/lib' }))
         .emitted(StartRouteEvents.ProjectChose({ project: '/work/lib' }))
     }),
@@ -104,10 +107,11 @@ describe('what a backlog item’s Start agent runs on', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 2, mode: 'one', disagree: false, project: '/work/app' })
       s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
+        // The picker's own words: the folder's name, its whole path as the line's tip.
         .expect(Locator.attr('id', 'backlog-start-project-picked'))
-        .toHaveText('Runs in /work/app.')
-        .expect(Locator.attr('id', 'backlog-start-confirm-picked'))
-        .toBeDisabled(false)
+        .toHaveText('Runs in app.')
+      s.expect(Locator.attr('id', 'backlog-start-project-picked')).toHaveAttribute('data-tip', '/work/app')
+      s.expect(Locator.attr('id', 'backlog-start-confirm-picked')).toBeDisabled(false)
       // Items in no project start in the folder the page is in, as one item's own start does.
       const loose = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 1, mode: 'one', disagree: false, project: '' })
       loose

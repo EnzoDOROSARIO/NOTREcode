@@ -13,6 +13,9 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { HostCall } from '@notrecode/web-plugin/host-call'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { projectName, projectNames } from './project-names.ts'
+
+/** The picker's naming of a folder, for a line that names a project without drawing the picker. */
+export { projectName } from './project-names.ts'
 import { ThreadRow } from './thread-list-helpers.ts'
 import { ProjectMark } from './project-mark.ts'
 

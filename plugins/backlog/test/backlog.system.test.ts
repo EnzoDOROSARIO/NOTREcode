@@ -456,6 +456,8 @@ describe('web: backlog board', () => {
             yield* Effect.promise(() => page.locator('#backlog-start-picked').click())
             yield* seeAttached(page, '#backlog-start-route-picked')
             yield* checkTarget('#backlog-start-confirm-picked')
+            // The sheet's first line is a placeholder until the route is read: each picture waits for the run it names.
+            yield* seeText(page, '[id^="backlog-start-runs-"]', 'Runs scripted/default')
             yield* shoot('08-start-sheet-each')
             yield* Effect.promise(() => page.locator('#backlog-start-cancel-picked').click())
             yield* Effect.promise(() => page.locator('#backlog-start-route-picked').waitFor({ state: 'detached', timeout: 5_000 }))
@@ -463,6 +465,7 @@ describe('web: backlog board', () => {
             yield* Effect.promise(() => page.locator('#backlog-start-picked-one').click())
             yield* seeAttached(page, '#backlog-start-route-picked')
             yield* seeText(page, '#backlog-start-project-picked', 'Runs in the folder this page is in.')
+            yield* seeText(page, '[id^="backlog-start-runs-"]', 'Runs scripted/default')
             yield* shoot('09-start-sheet-one')
             yield* Effect.promise(() => page.locator('#backlog-start-cancel-picked').click())
             yield* Effect.promise(() => page.locator('#backlog-start-route-picked').waitFor({ state: 'detached', timeout: 5_000 }))
@@ -527,6 +530,29 @@ describe('web: backlog board', () => {
             yield* seeVisible(page, '#backlog-picks')
             yield* Effect.promise(() => page.locator('#backlog-start-picked-one').click())
             yield* seeText(page, '#backlog-start-project-picked', 'These items are in different projects: pick the project the one thread runs in.')
+            // The two floating boxes of the picks, measured: the sheet clears the bar, and the bar's clear button sits
+            // inside the bar's own box — the bar scrolls sideways, and a clear button scrolled out of sight is none.
+            yield* Effect.promise(async () => {
+              const box = async (selector: string) => {
+                const found = await page.locator(selector).boundingBox()
+                if (found === null) throw new Error(`${selector} is not drawn at ${viewport.width} px`)
+                return found
+              }
+              const bar = await box('#backlog-picks')
+              const close = await box('#backlog-picks-close')
+              const sheetBox = await box('#backlog-start-route-picked')
+              const failed: Array<string> = []
+              if (sheetBox.y + sheetBox.height > bar.y + 0.5)
+                failed.push(`the sheet covers the bar at ${viewport.width} px: its bottom ${sheetBox.y + sheetBox.height} is past the bar's top ${bar.y}`)
+              const out =
+                close.x < bar.x - 0.5 ||
+                close.x + close.width > bar.x + bar.width + 0.5 ||
+                close.y < bar.y - 0.5 ||
+                close.y + close.height > bar.y + bar.height + 0.5
+              if (out) failed.push(`the clear button sits outside the bar at ${viewport.width} px: ${JSON.stringify(close)} against ${JSON.stringify(bar)}`)
+              assert.deepStrictEqual(failed, [])
+            })
+            yield* seeText(page, '[id^="backlog-start-runs-"]', 'Runs scripted/default')
             yield* shoot('11-start-sheet-project-asked')
             // The answer is kept in the picker, so the person reads the project back and can change it.
             const asked = folderRow('#backlog-start-project-chip-picked-popup', web)
@@ -534,7 +560,12 @@ describe('web: backlog board', () => {
               if (!(await asked.isVisible())) await page.locator('#backlog-start-project-chip-picked').click()
               await asked.click()
             })
-            yield* seeText(page, '#backlog-start-project-picked', `Runs in ${web}.`)
+            // The picker just below the sheet names the project, so the answered sheet has no line of its own.
+            yield* Effect.promise(() => page.locator('#backlog-start-project-picked').waitFor({ state: 'detached', timeout: 5_000 }))
+            yield* seeText(page, '#backlog-start-project-chip-picked', 'acme-web')
+            // The answer is what the sheet reads, not the list that offered it: the popup closes before the picture.
+            yield* pressKey(page, 'Escape')
+            yield* Effect.promise(() => page.locator('#backlog-start-project-chip-picked-popup').waitFor({ state: 'hidden', timeout: 5_000 }))
             yield* shoot('12-start-sheet-project-answered')
             yield* Effect.promise(() => page.locator('#backlog-start-cancel-picked').click())
             yield* Effect.promise(() => page.locator('#backlog-start-route-picked').waitFor({ state: 'detached', timeout: 5_000 }))

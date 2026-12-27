@@ -6,7 +6,7 @@ import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { FallbackChains, modelsFallbacksGet, modelsRouteGet } from '@notrecode/models/picker-contracts'
 import { AccountView } from '@notrecode/models/picker-rows'
 import { ModelPicker } from '@notrecode/models/ui/picker'
-import { ProjectPicker } from '@notrecode/threads/project-picker'
+import { ProjectPicker, projectName } from '@notrecode/threads/project-picker'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -143,17 +143,14 @@ const runsLine = (model: StartRouteModel) => {
   return `Runs ${pick.model}${payer === '' ? '' : ` on ${payer}`}${pick.effort === '' ? '' : ` at ${pick.effort} effort`}${fallbacks.length === 0 ? '' : `, then ${fallbacks.join(' → ')}`}.`
 }
 
+/** The panel's box, without its border: a sheet that already draws one leaves it out (AGENTS.md). */
+const panelBox = { display: 'flex', flexDirection: 'column', gap: 1, padding: 1.5, borderRadius: 'md' } as const
+
 const styles = {
-  panel: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    padding: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-  }),
+  /** One item's own start panel stands alone, so it draws the box. */
+  panel: css.class({ ...panelBox, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border' }),
+  /** The picks sheet draws the box: a border here would be a box in a box. */
+  unframed: css.class(panelBox),
   line: css.class({ margin: 0, fontSize: 'sm', overflowWrap: 'anywhere' }),
   actions: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
   spacer: css.class({ flex: 1 }),
@@ -172,6 +169,8 @@ const StartRouteProps = Schema.Struct({
   /** The picked items are in different projects: the sheet shows the picker, and Start waits until one is named. */
   disagree: Schema.optionalKey(Schema.Boolean),
   project: Schema.optionalKey(Schema.String),
+  /** Whether this panel draws its own border: a sheet around it already draws one, and a box in a box is no box. */
+  framed: Schema.optionalKey(Schema.Boolean),
 })
 
 /** How many threads this start makes, in the person's words, before anything runs. */
@@ -180,8 +179,11 @@ const threadsLine = (count: number, mode: 'each' | 'one') =>
     ? `Starts one thread for ${count} ${count === 1 ? 'item' : 'items'}.`
     : `Starts ${count} ${count === 1 ? 'thread' : 'threads'}, one for each item.`
 
-/** The project the one thread for several items runs in, in the person's words: a named one, or the page's folder. */
-const projectLine = (project: string) => (project === '' ? 'Runs in the folder this page is in.' : `Runs in ${project}.`)
+/**
+ * The project the one thread for several items runs in, in the picker's own words: its name, never the whole path, or the
+ * page's folder when the items name none.
+ */
+const projectLine = (project: string) => (project === '' ? 'Runs in the folder this page is in.' : `Runs in ${projectName(project).name}.`)
 
 const StartRouteDef = Html.component({
   name: 'BacklogStartRoute',
@@ -232,7 +234,7 @@ export const StartRouteNoDeps = StartRouteDef.make({
       : []
     return h.div
       .attr('id', anchor)
-      .class(styles.panel)
+      .class(h.props.framed === false ? styles.unframed : styles.panel)
       .attr('aria-label', picked === undefined ? 'Start agent on' : 'Start agent on the picked items')
       .children(
         h.p
@@ -255,11 +257,15 @@ export const StartRouteNoDeps = StartRouteDef.make({
                 .attr('role', 'status')
                 .children(h.span.key('project-asked').children('These items are in different projects: pick the project the one thread runs in.')),
             ]
-          : picked !== undefined && mode === 'one'
+          : picked !== undefined && mode === 'one' && !disagree
             ? [
+                // The picker just below already says the project when the picks disagree: the line would repeat it.
                 h.p
                   .attr('id', id('project'))
                   .class(styles.line)
+                  // The picker's own hint, not the browser's: the path the name leaves out (one tooltip system, AGENTS.md).
+                  .attr('data-tip', project)
+                  .attr('data-tip-side', 'top')
                   .children(h.span.key('project-named').children(projectLine(project))),
               ]
             : []),

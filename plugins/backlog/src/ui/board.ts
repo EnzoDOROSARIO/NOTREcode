@@ -933,21 +933,35 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   relativeSlot: css.class({ position: 'relative' }),
-  /** The picks bar's Start sheet: over the bar, no wider than a phone allows, so its own actions wrap instead of scrolling. */
-  picksStart: css.class({
+  /**
+   * The picks bar and its Start sheet as one column anchored to the dock's top edge, the bar at the bottom: the sheet
+   * stands on the bar's own box, so it clears it at every width, and no height has to be kept in step with the bar's.
+   */
+  picksStack: css.class({
     position: 'absolute',
     left: '50%',
-    bottom: '64px',
+    bottom: '16px',
     zIndex: 4,
+    display: 'flex',
+    flexDirection: 'column-reverse',
+    alignItems: 'center',
+    gap: 0.5,
+    width: 'calc(100% - 24px)',
+    boxSizing: 'border-box',
+    transform: 'translateX(-50%)',
+    // Only the two boxes take a press: the column spans the board, and the cards under it stay theirs.
+    pointerEvents: 'none',
+    '& > *': { pointerEvents: 'auto' },
+  }),
+  /** The picks bar's sheet: above the bar in the stack, no wider than a phone allows, so its actions wrap. */
+  picksStart: css.class({
     boxSizing: 'border-box',
     width: 'min(360px, calc(100vw - 24px))',
+    maxWidth: '100%',
     padding: 1,
-    transform: 'translateX(-50%)',
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
-    // A phone's bar is two 44 px rows above this one: the sheet floats over the cards, never inside the bar's frame.
-    phone: { bottom: '112px' },
   }),
   card: css.class({
     display: 'flex',
@@ -1296,15 +1310,10 @@ const styles = {
   }),
   /** The picked items' bar, floating at the bottom centre like Linear's: what a property key would change. */
   bulk: css.class({
-    position: 'absolute',
-    left: '50%',
-    bottom: '16px',
-    zIndex: 3,
-    transform: 'translateX(-50%)',
     display: 'flex',
     alignItems: 'center',
     gap: 0.5,
-    maxWidth: 'calc(100% - 24px)',
+    maxWidth: '100%',
     boxSizing: 'border-box',
     paddingBlock: 0.5,
     paddingInline: 1,
@@ -1320,13 +1329,13 @@ const styles = {
     // A phone bar is the panel's width and keeps its actions on the first row (the two Start buttons and Delete stay
     // whole); the property buttons follow on their own row, which scrolls sideways. Shrink-wrapped to its content it took
     // three rows over the cards, and the sheet that floats above it covered it.
-    phone: { width: 'calc(100% - 24px)', flexWrap: 'wrap', justifyContent: 'center', rowGap: 0.5, overflowX: 'visible' },
+    phone: { width: '100%', flexWrap: 'wrap', justifyContent: 'center', rowGap: 0.5, overflowX: 'visible' },
   }),
   bulkLabel: css.class({ paddingInline: 0.5, color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
-  /** The bar's property buttons: one row of chips beside the actions, its own scrolling row on a phone. */
+  /** The bar's property buttons: one row of chips after the actions, its own row, scrolled sideways, on a phone. */
   bulkProps: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, phone: { order: 9, flex: '1 0 100%', overflowX: 'auto', paddingTop: 0.5 } }),
-  /** The bar's clear button, first in that scrolling row on a phone: a thing to press, never one to scroll to. */
-  bulkClose: css.class({ phone: { order: -1 } }),
+  /** The bar's clear button, first in that row: a thing to press, never one to scroll to, on a phone or a wide window. */
+  bulkClose: css.class({ order: -1 }),
   bulkField: css.class(field, { width: '12rem' }),
   /** A view with nothing to draw: one line and one action (DESIGN.md "Empty / loading / error"). */
   empty: css.class({
@@ -2874,7 +2883,7 @@ const pickBar = ({ h, model }: Board) => {
         h.button
           .attr('type', 'button')
           .attr('id', 'backlog-picks-close')
-          .class(classes(styles.iconButton, styles.bulkClose))
+          .class(classes(styles.iconButton, menu === null ? styles.bulkClose : false))
           .attr('aria-label', menu === null ? 'Clear the pick' : 'Cancel')
           .on('click', () => (menu === null ? BacklogMessage.ClearedPicks() : BacklogMessage.MenuClosed()))
           .children(h.span.class(iconMasks.close).children()),
@@ -2902,6 +2911,7 @@ const pickedStartSheet = ({ h, model }: Board) => {
           mode: sheet.mode,
           disagree: sheet.disagree,
           project: sheet.project,
+          framed: false,
         },
         onEmit: {
           Chose: ({ route }) => BacklogMessage.StartPickedChose({ route }),
@@ -3557,7 +3567,12 @@ const board = (context: Board) => {
       h.div
         .key('picks-slot')
         .class(styles.relativeSlot)
-        .children(...(model.picked.length > 0 || model.menu !== null ? [pickBar(context)] : []), ...(model.startPicked ? [pickedStartSheet(context)] : [])),
+        .children(
+          h.div
+            .key('picks-stack')
+            .class(styles.picksStack)
+            .children(...(model.picked.length > 0 || model.menu !== null ? [pickBar(context)] : []), ...(model.startPicked ? [pickedStartSheet(context)] : [])),
+        ),
       ...(model.available === 'on' ? [h.div.key('capture-slot').class(styles.composerDock).children(composer(context))] : []),
     )
 }
