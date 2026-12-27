@@ -4,6 +4,7 @@ import { Clock, Deferred, Effect, Schema, Stream } from 'effect'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
+import { HostCall } from '@notrecode/web-plugin/host-call'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { ThreadGuesses } from '@notrecode/web-plugin/thread-guesses'
 import type { ComposerEditor } from './composer-editor.ts'
@@ -52,10 +53,10 @@ const Paths = Schema.Struct({ paths: Schema.Array(Schema.String) })
 const highlight = 'notre-draft-name'
 
 /** One catalogue read on first use, scoped to this checkout. No query or draft goes to the server. */
-const catalogue = (thread: string) => {
-  const input = DraftQuestions.fileInput(thread)
+const catalogue = (thread: string, project: string, host: string) => {
+  const input = DraftQuestions.fileInput(thread, project)
   if (input === null) return Effect.succeed<ReadonlyArray<string>>([])
-  return KernelClient.use(client => client.invokeById('fs.mentions', input, { readOnly: true })).pipe(
+  return KernelClient.use(client => HostCall.call(client, { host: thread ? '' : host, operation: 'fs.mentions', input, readOnly: true })).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Paths)),
     Effect.map(result => result.paths),
     Effect.catch(() => Effect.succeed<ReadonlyArray<string>>([])),
@@ -249,7 +250,7 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
       // Bind the checkout read to the mount. Thread matches work even while the file list is in flight.
       yield* Effect.gen(function* () {
         yield* Deferred.await(used)
-        paths.resolve(yield* catalogue(thread))
+        paths.resolve(yield* catalogue(thread, host.dataset.project ?? '', host.dataset.host ?? ''))
         if (index) {
           const loaded = index.filled
           yield* Effect.promise(() => loaded)

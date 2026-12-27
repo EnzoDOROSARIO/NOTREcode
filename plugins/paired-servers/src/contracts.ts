@@ -64,6 +64,7 @@ const serverInvokeReads = [
   'runtime.info',
   'projects.list',
   'projects.browse',
+  'fs.mentions',
   'projects.cloneProgress',
   'workspaces.startOptions',
   'secrets.list',

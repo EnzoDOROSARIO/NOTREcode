@@ -559,7 +559,9 @@ export const Composer = ComposerDef.make({
         ? []
         : [
             h.div
-              .key(`names-${facts.threadId}-${facts.draftNames}`)
+              .key(JSON.stringify(['names', facts.threadId, facts.draftNames, facts.draftProject, facts.draftHost]))
+              .attr('data-project', facts.draftProject)
+              .attr('data-host', facts.draftHost)
               .attr('data-mode', facts.draftNames)
               .attr('data-thread', facts.threadId)
               .onMount(Names({}).pipe(Mount.map(() => Component.noop))),

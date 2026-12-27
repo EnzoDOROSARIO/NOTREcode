@@ -519,6 +519,9 @@ export const fsMentions = defineOperation({
   description:
     "The workspace paths a composer's `@` completion offers for a typed query: a case-insensitive fuzzy match on the path, best match first (a contiguous or word-start match wins). Skips .gitignore'd files and VCS directories, as fs.glob does, and caps the list; an unmatched query is an empty list, never an error.",
   input: Schema.Struct({
+    project: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Selected folder for a new thread on this machine. Only project-relative names are returned.' }),
+    ),
     query: Schema.optionalKey(Schema.String.annotate({ description: 'What was typed after `@`; empty lists the first paths of the walk.' })),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
     thread: Schema.optionalKey(ClientThread),

@@ -7074,6 +7074,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     arriving: model.arriving,
     busyEnter: model.busyEnter,
     draftNames: model.draftNames,
+    ...(model.threadId === '' ? { draftProject: model.project, draftHost: model.start.host } : {}),
     sendsQueued: emptyOverTurn(model) && model.sendingAll === null && model.queueSendable > 1 ? model.queueSendable : 0,
   }
   drawComposerFacts({ panel: inputs.panel, facts, typed: model.composerTyped })

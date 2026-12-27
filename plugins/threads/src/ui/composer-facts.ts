@@ -49,6 +49,8 @@ export const ComposerFacts = Schema.Struct({
   busyEnter: Schema.Literals(['queue', 'steer']),
   /** Whether the message box offers what the draft names (`web.draftNames`), and whether it asks by itself. */
   draftNames: DraftNames,
+  draftProject: Schema.optionalKey(Schema.String),
+  draftHost: Schema.optionalKey(Schema.String),
   /** How many queued messages Send now sends from the empty field; 0 when that is not several of them. */
   sendsQueued: Schema.Number,
 })
@@ -96,6 +98,8 @@ const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.arriving === right.arriving &&
   left.busyEnter === right.busyEnter &&
   left.draftNames === right.draftNames &&
+  left.draftProject === right.draftProject &&
+  left.draftHost === right.draftHost &&
   left.sendsQueued === right.sendsQueued
 
 const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean => left.draft === right.draft && sameOtherFacts(left, right)

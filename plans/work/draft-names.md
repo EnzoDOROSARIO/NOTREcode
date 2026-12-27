@@ -21,7 +21,9 @@ picture, and Yes turns the words into a reference. It replaces the direction of 
 - [x] Files and threads with the drawer and the setting. Fleet unit `92455961bb6fcc1e`, desktop and phone `4bc12fecc51f9691` ^dnft27kq
 - [x] Repair review findings for ask `p8ysdm5p` on top of `45407066892e`. Fleet red `d1ccad302f4f859e`, unit `1ce7104eab9f768e`, desktop and phone `742fa8a0d6fec50c` ^dnrv27kq
 
-The composer waits for preferences and only requests file names for a bound thread. A new draft without a thread ID can still name recent threads. The shared-word regression checks reuse of the ranked results across edits with 25 titles, without a timing claim.
+- [x] Recognise files in the chosen project and machine before the first send (ask `p8ysdm5p`). Fleet browser `b807a880c9b9b525` and unit `4e72ec7fe4557e78` cover project switching, access refusal and machine routing. ^dnprj27q
+
+The composer waits for preferences. A new draft reads file names from the selected project on its chosen machine. With no folder or an unavailable machine it can still name recent threads. The shared-word regression checks reuse of the ranked results across edits with 25 titles, without a timing claim.
 
 - [ ] Parts by name and file, read from the source of a React project or ours ^dnps27kq
 - [ ] A part's picture, padding and scale from the app's dev page, when it is open in a browser we control ^dnpv27kq

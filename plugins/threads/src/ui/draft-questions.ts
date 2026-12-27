@@ -18,9 +18,10 @@ export class DraftQuestions {
     held?.questions.asked.clear()
     held?.questions.dismissed.clear()
   }
-  /** An unbound draft has no trusted checkout for fs.mentions. */
-  static fileInput(thread: string) {
-    return thread ? { thread, limit: 20000 } : null
+  /** A bound thread always takes precedence over a previously selected folder. */
+  static fileInput(thread: string, project = '') {
+    if (thread) return { thread, limit: 20000 }
+    return project ? { project, limit: 20000 } : null
   }
   static canPress(composing: boolean, current: string, original: string) {
     return !composing && current === original

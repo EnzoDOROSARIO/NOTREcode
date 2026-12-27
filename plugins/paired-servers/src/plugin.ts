@@ -65,6 +65,7 @@ const ServerRefusal = Schema.Struct({
   hint: Schema.optionalKey(Schema.String),
 })
 
+const decodeMentionProject = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NonEmptyString }))
 const CreatedThread = Schema.Struct({ id: Schema.String })
 const StartedThread = Schema.Struct({ thread: CreatedThread })
 
@@ -331,6 +332,11 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
       const invokeOnServer = (input: typeof webServerInvoke.input.Type) =>
         Effect.gen(function* () {
           const server = yield* pairedServer(input.server)
+          if (input.operation === 'fs.mentions') {
+            const request = decodeMentionProject(input.input)
+            if (Option.isNone(request)) return { paths: [], total: 0, truncated: false }
+            return yield* callServer(server, input.operation, { project: request.value.project, limit: 20000 })
+          }
           if (!changesServer(input.operation)) return yield* callServer(server, input.operation, input.input)
           const { say } = yield* actingOn(server)
 
@@ -398,7 +404,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
         contribute(webServerStart).admit(ownerOnly),
         contribute(webServerInvoke).admit({
           name: 'owner-only-writes',
-          guard: input => (changesServer(input.operation) ? ownerRooted : Effect.succeed(Verdict.allow)),
+          guard: input => (input.operation === 'fs.mentions' || changesServer(input.operation) ? ownerRooted : Effect.succeed(Verdict.allow)),
         }),
         contribute(webOpen).impl({ name: 'web', strength: 'default', run: openOnServer }),
         contribute(webServerInvoke).impl({ name: 'web', strength: 'default', run: invokeOnServer }),
