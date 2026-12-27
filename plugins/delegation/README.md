@@ -22,7 +22,9 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
 
 1. The coordinator thread is the caller's thread (`threadId` defaults to the invocation's thread scope). The child agent
    and model default to the caller's own turn (an agent's tool call carries its run id as correlation id).
-2. Per task: `threads.create` (same project; `workspace: 'isolated'` also calls `workspaces.create` for a JJ workspace),
+2. Per task: `threads.create` (same project; `workspace: 'isolated'` also calls `workspaces.create` for a JJ workspace;
+   a shared child is recorded to work in its coordinator's folder, so it gets no workspace of its own even where every
+   thread gets one),
    `messages.send` (the task, authored by the coordinator agent), and a run id chosen up front (recorded with the row).
 3. One trigger, **created before any child starts**: `source: { type: 'run', config: { runIds, all: true } }` for
    `wake: 'all'` (one batched event once every child is completed, failed or cancelled), or per child for `wake: 'each'`;

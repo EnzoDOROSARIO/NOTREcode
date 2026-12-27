@@ -80,6 +80,7 @@ import { ChildOutcome, cliTurnChildren, maxTurnChildDepth, oneLine } from './tur
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { CallSubagents } from './call-subagents.ts'
 import { KeptPlacements, type KeptPlacementsShape } from './kept-placements.ts'
+import { SharedFolder } from './shared-folder.ts'
 import { type Followed, SharedSubagents } from './shared-subagents.ts'
 import { Redos } from './redos.ts'
 import {
@@ -277,6 +278,15 @@ const migrations: ReadonlyArray<Migration> = [
           reported_at, woken_at, resumed_at, parent_run, waiting_at, stalled_at, late_run, resolved_at, limit_resumed_run, spent_stop,
           spent_moved_run)`
       }),
+    ),
+  },
+  {
+    // Whose folder a child started with `workspace: "shared"` works in. A table of its own: every file tool of every
+    // thread asks it, and a `delegations` row is read past its whole task text.
+    id: '013-delegation-folders',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`CREATE TABLE delegation_folders (child_thread TEXT PRIMARY KEY, coordinator TEXT NOT NULL, had_workspace INTEGER NOT NULL)`,
     ),
   },
 ]
@@ -495,6 +505,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const delegateLock = keyedLock()
       const storage = (what: string) => (cause: unknown) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
+
+      const sharedFolder = SharedFolder.make(sql)
 
       const byParent = (parent: string) =>
         Effect.flatMap(sql`SELECT ${sql.literal(factColumns)} FROM delegations WHERE parent_thread = ${parent} ORDER BY created_at, rowid`, decodeFacts).pipe(
@@ -727,7 +739,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               }),
             )
           if (trigger !== undefined && (!keepStarted || made.started.length === 0)) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: trigger.id }))
-          if (threads.length > 0) yield* Effect.ignore(sql`DELETE FROM delegations WHERE ${sql.in('child_thread', threads)}`)
+          if (threads.length > 0) {
+            yield* Effect.ignore(sql`DELETE FROM delegations WHERE ${sql.in('child_thread', threads)}`)
+            yield* Effect.ignore(sql`DELETE FROM delegation_folders WHERE ${sql.in('child_thread', threads)}`)
+          }
           yield* Effect.forEach(
             keepStarted ? [] : made.started,
             child =>
@@ -942,6 +957,17 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 }),
               { concurrency: workspaceCreatesAtOnce, discard: true },
             )
+          if (input.workspace !== 'isolated') {
+            const { owner } = yield* sharedFolder.ownerOf(parentId).pipe(Effect.mapError(storage('read whose folder the coordinator works in')))
+            const hadWorkspace = yield* SharedFolder.hasWorkspace(owner).pipe(Effect.mapError(storage('read the workspace of the coordinator')))
+            // A coordinator at work is in its folder already, whichever that is. One that never ran and has no workspace
+            // has no folder to share yet: its children then follow the installation's setting, as before.
+            const atWork = Option.exists(caller, detail => detail.threadId === parentId)
+            if (hadWorkspace || atWork)
+              yield* Effect.forEach(created, ({ child }) => sharedFolder.share({ child: child.id, coordinator: parentId, hadWorkspace }), {
+                discard: true,
+              }).pipe(Effect.mapError(storage('record whose folder the subagent works in')))
+          }
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast posts
           for (const { task, child, title } of created) {
             const { agent, model } = runOf(task)
@@ -2879,6 +2905,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
       return [
         whenLoaded(exposeTools({ name: 'delegation-catalog', defaults: true, entries: catalogRows })),
+        sharedFolder.root,
         contribute(delegationCallSubagents).impl({ name: 'threads', run: callSubagents }),
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationFill).impl({ name: 'threads', run: fill }),

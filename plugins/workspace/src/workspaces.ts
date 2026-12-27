@@ -6,7 +6,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { runsList } from '@notrecode/runs/contracts'
-import { WorkspaceRootMissing, workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
+import { orNoFolder, WorkspaceRootMissing, workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, Config, Effect, Exit, FileSystem, Match, Option, Path } from 'effect'
 import type { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
@@ -411,6 +411,20 @@ export const workspaceContributions = ({
       { concurrency: 1 },
     )
 
+  /** The folder a thread's tools run in; undefined when it has none. */
+  const folderOfThread = (thread: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const invocation = yield* CurrentInvocation
+
+      return yield* kernel.invoke(workspaceRoot, {}).pipe(
+        withInvocation({ ...invocation, scope: { ...invocation.scope, thread } }),
+        Effect.map((found): string | undefined => found.root),
+        Effect.orElseSucceed(() => undefined),
+        orNoFolder(() => Effect.undefined),
+      )
+    })
+
   /**
    * Who still works in a workspace: the thread's runs that are queued, running or waiting on an approval (a runs plugin
    * that is not loaded answers none), other jj workspaces whose `@` is one of its revisions above the base or builds on
@@ -444,8 +458,23 @@ export const workspaceContributions = ({
       )
 
       const processes = yield* FolderProcesses.workingIn({ fs, spawner }, workspace.path)
+      // A thread without a workspace of its own can work in this one: a side chat, a subagent that shares its folder.
+      const guests = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], limit: 1000 }).pipe(
+        Effect.orElseSucceed(() => []),
+        Effect.flatMap(
+          Effect.filter(run => {
+            const thread = run.threadId
+            return thread === null || thread === workspace.thread ? Effect.succeed(false) : Effect.map(folderOfThread(thread), folder => folder === workspace.path)
+          }),
+        ),
+      )
 
-      return [...runs.map(run => `run ${run.runId} (${run.state})`), ...others.flat(), ...processes]
+      return [
+        ...runs.map(run => `run ${run.runId} (${run.state})`),
+        ...guests.map(run => `run ${run.runId} (${run.state}) of thread ${run.threadId}, which works in this folder`),
+        ...others.flat(),
+        ...processes,
+      ]
     })
 
   const ioFailure = (target: string) => (error: { readonly message: string }) =>

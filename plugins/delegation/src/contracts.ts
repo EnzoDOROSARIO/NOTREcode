@@ -93,7 +93,8 @@ export const agentDelegate = defineOperation({
       .check(Schema.isMaxLength(64))
       .annotate({ description: "One child per task; at most the delegation plugin's maxTasksPerCall setting (default 8)." }),
     workspace: Schema.optionalKey(WorkspaceMode).annotate({
-      description: 'shared (default): children work in the same workspace; isolated: a JJ workspace per child (workspaces.create).',
+      description:
+        'shared (default): children work in the coordinator’s folder and get none of their own; isolated: a JJ workspace per child (workspaces.create).',
     }),
     wake: Schema.optionalKey(WakeMode),
     idempotencyKey: idempotencyKeyField,
