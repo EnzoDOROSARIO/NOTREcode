@@ -46,6 +46,7 @@ describe('a /skill message', () => {
         },
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          assert.include(JSON.stringify(yield* kernel.invokeEncoded('skills.list', { project })), 'release-notes')
           const thread = yield* kernel.invoke(threadsCreate, { title: 'slash', project })
           const turn = (text: string) =>
             Effect.gen(function* () {
@@ -89,6 +90,7 @@ describe('a /skill message', () => {
         },
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          assert.include(JSON.stringify(yield* kernel.invokeEncoded('skills.list', { thread: 'missing' })), 'release-notes')
           const thread = yield* kernel.invoke(threadsCreate, { title: 'mention' })
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'write this week up with @skill:release-notes please' }] })
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id })

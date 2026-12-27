@@ -91,7 +91,11 @@ export const skillsList = defineOperation({
   exposure: ['default'],
   description:
     'Skills this installation and project offer (reusable instructions in SKILL.md folders): name, description, origin and files. `query` keeps the skills whose name or description contains it. Read one with skills.get before following it.',
-  input: Schema.Struct({ thread, query: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({
+    thread,
+    project: Schema.optionalKey(Schema.String).annotate({ description: 'Project folder selected before the thread is created.' }),
+    query: Schema.optionalKey(Schema.String),
+  }),
   output: Schema.Array(SkillSummary),
   error: SkillsError,
 })

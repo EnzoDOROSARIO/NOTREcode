@@ -297,9 +297,10 @@ describe('the mentions the composer offers', () => {
       MentionRows.commandRows({ query: '', threadId: '', commands, skills }).map(row => row.target),
       ['file', 'mcp-servers', 'review'],
     )
-    // A command leaves the draft without its `/query`; a skill writes its `/name` in front of the rest.
+    // A command leaves the draft without its `/query`; a skill writes its mention in front of the rest.
     assert.strictEqual(MentionRows.insert({ draft: '/pl', kind: 'command', token: '', target: 'plan' }), '')
-    assert.strictEqual(MentionRows.insert({ draft: 'fix it', kind: 'slash', token: '', target: 'review' }), '/review fix it')
+    assert.strictEqual(MentionRows.insert({ draft: '/rev', kind: 'slash', token: '', target: 'review' }), '@skill:review ')
+    assert.strictEqual(MentionRows.insert({ draft: 'fix it', kind: 'slash', token: '', target: 'review' }), '@skill:review fix it')
   })
 
   it('a typed kind lists that kind only, and a target nothing matches lists nothing', () => {

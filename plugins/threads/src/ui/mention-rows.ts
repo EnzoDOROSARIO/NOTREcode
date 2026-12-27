@@ -10,7 +10,7 @@
  *
  * A draft that starts with `/` (DSH's slash menu), or the composer's `+`, lists DSH's sections instead: This thread,
  * Commands and MCP servers (the `ComposerCommand`s plugins contribute to `ui.contributions`, and the page's own `/file`
- * and `/model`), then the installation's skills (`skills.list`). A command runs; a skill writes `/<name> `, which loads
+ * and `/model`), then the installation's skills (`skills.list`). A command runs; a skill writes `@skill:<name> `, which loads
  * that skill into the turn the message starts (the skills plugin's `slash.ts`).
  */
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
@@ -273,13 +273,13 @@ const rank = (input: MentionInput): ReadonlyArray<MentionRow> => {
 }
 
 /**
- * The draft a pick leaves: the mention being typed replaced by the token and a space after it; a skill is `/name ` before
+ * The draft a pick leaves: the mention being typed replaced by the token and a space after it; a skill is `@skill:name ` before
  * whatever the draft held besides the slash query; a command clears its own `/query` and leaves the rest.
  */
 const insert = (input: { readonly draft: string; readonly kind: RowKind; readonly token: string; readonly target: string }): string => {
   const rest = slashQueryOf(input.draft) === null ? input.draft : ''
   if (input.kind === 'command') return rest
-  if (input.kind === 'slash') return `/${input.target} ${rest}`
+  if (input.kind === 'slash') return `@skill:${input.target} ${rest}`
   // A folder is stepped into, not picked: the mention stays open on it, so the list shows what it holds.
   if (input.kind === 'folder') return Mentions.replace({ text: input.draft, mention: { kind: input.token, target: input.target }, tail: '' })
   return Mentions.replace({ text: input.draft, mention: { kind: input.token, target: input.target }, tail: ' ' })
@@ -370,6 +370,7 @@ export interface MentionAnswer {
 const load = (input: LoadInput): Stream.Stream<MentionAnswer, never, KernelClient> => Stream.unwrap(answers(input))
 
 interface LoadInput {
+  readonly project?: string | undefined
   readonly draft: string
   readonly threadId: string
   readonly browse?: boolean
@@ -378,7 +379,12 @@ interface LoadInput {
 }
 
 /** Every command the menu offers for `slash`: the page's, the plugins' and the skills', with what could not be listed. */
-const commandAnswer = Effect.fn('mentions commands')(function* (input: { readonly slash: string; readonly query: string; readonly threadId: string }) {
+const commandAnswer = Effect.fn('mentions commands')(function* (input: {
+  readonly slash: string
+  readonly project?: string | undefined
+  readonly query: string
+  readonly threadId: string
+}) {
   const client = yield* KernelClient
   const notes: Array<string> = []
   const contributions = yield* listed('commands', notes, client.invoke(uiContributions, { evaluated: false }, { maxAge: contributionsMaxAgeMs }))
@@ -389,10 +395,14 @@ const commandAnswer = Effect.fn('mentions commands')(function* (input: { readonl
       : yield* listed(
           'skills',
           notes,
-          client.invokeById(skillSource.operation, inputOf(skillSource.input, { query: '', threadId: input.threadId, limit: perKind }), {
-            readOnly: true,
-            maxAge: contributionsMaxAgeMs,
-          }),
+          client.invokeById(
+            skillSource.operation,
+            inputOf(skillSource.input, { query: '', threadId: input.threadId, project: input.project, limit: perKind }),
+            {
+              readOnly: true,
+              maxAge: contributionsMaxAgeMs,
+            },
+          ),
         ).pipe(
           Effect.map(answer =>
             listOf(skillSource, answer)
@@ -417,7 +427,7 @@ const answers = Effect.fn('mentions load')(function* (input: LoadInput) {
     const pageRows = commandRows({ query: slash, threadId: input.threadId, commands: pageCommands, skills: [] })
     return Stream.concat(
       Stream.succeed<MentionAnswer>({ query, rows: pageRows, error: '', loading: true }),
-      Stream.fromEffect(commandAnswer({ slash, query, threadId: input.threadId })),
+      Stream.fromEffect(commandAnswer({ slash, query, project: input.project, threadId: input.threadId })),
     )
   }
   const query = Mentions.queryOf(input.draft)
@@ -443,7 +453,7 @@ const answers = Effect.fn('mentions load')(function* (input: LoadInput) {
         return listed(
           source.title.toLowerCase(),
           notes,
-          client.invokeById(source.operation, inputOf(source.input, { query: typed, threadId: input.threadId, limit })),
+          client.invokeById(source.operation, inputOf(source.input, { query: typed, threadId: input.threadId, project: input.project, limit })),
         ).pipe(Effect.map((answer): SourceRows => ({ source, rows: answer === null ? [] : listOf(source, answer) })))
       },
       { concurrency: 'unbounded', unordered: true },

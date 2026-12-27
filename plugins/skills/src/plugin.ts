@@ -1,3 +1,4 @@
+import { Host } from '@notrecode/host'
 import { KernelHandle } from '@notrecode/kernel/kernel-service'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { slashSkills } from './slash.ts'
@@ -119,19 +120,25 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
     })
 
   const handle = yield* Effect.serviceOption(KernelHandle)
-  const rootsFor = Effect.fn('skills project')(function* (thread?: string) {
-    if (!thread || options.projectRoots === undefined || Option.isNone(handle)) return roots
-    const kernel = yield* handle.value.ready
-    const { project, folder } = yield* kernel.invoke(threadsGet, { thread })
+  const rootsFor = Effect.fn('skills project')(function* (thread?: string, draftProject?: string) {
+    if (options.projectRoots === undefined) return roots
+    let project = draftProject
+    if (thread) {
+      if (Option.isNone(handle)) return roots
+      const kernel = yield* handle.value.ready
+      const found = yield* Effect.option(kernel.invoke(threadsGet, { thread }))
+      if (Option.isNone(found)) return roots
+      project = found.value.folder === 'none' ? '' : (found.value.project ?? '')
+    } else if (!project) return roots
     const shared = roots.filter(each => each.origin !== 'project')
-    if (folder === 'none' || project === null || !path.isAbsolute(project)) return shared
+    if (!path.isAbsolute(project)) return shared
 
     return [...shared, ...options.projectRoots.map(root => ({ root: path.resolve(project, root), origin: 'project' as const, pack: undefined }))]
   })
 
-  const all = (thread?: string) =>
+  const all = (thread?: string, project?: string) =>
     Effect.gen(function* () {
-      const perRoot = yield* Effect.forEach(yield* rootsFor(thread), each =>
+      const perRoot = yield* Effect.forEach(yield* rootsFor(thread, project), each =>
         Effect.gen(function* () {
           if (!(yield* fs.exists(each.root))) return []
           const names = (yield* fs.readDirectory(each.root)).filter(name => !name.startsWith('.')).sort()
@@ -157,8 +164,8 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
       hint: 'skills.list (notre skills list) shows the skills; install one with a pack (notre packs install <directory>).',
     })
 
-  const list = (input: { readonly thread?: string; readonly query?: string | undefined }) =>
-    Effect.map(all(input.thread), skills => {
+  const list = (input: { readonly thread?: string; readonly project?: string; readonly query?: string | undefined }) =>
+    Effect.map(all(input.thread, input.project), skills => {
       const query = input.query?.trim().toLowerCase() ?? ''
       return skills.map(each => each.summary).filter(skill => query === '' || `${skill.name} ${skill.description}`.toLowerCase().includes(query))
     })
@@ -490,9 +497,11 @@ export const installedSkillsPlugin = (settings: SkillsSettings) =>
       const projectRoots = settings.projectRoots ?? ['.agents/skills', '.claude/skills']
       const modulePath = yield* path.fromFileUrl(new URL(import.meta.url))
       const directory = path.dirname(modulePath)
-      const bundled = modulePath.endsWith('.mjs')
-        ? path.join(path.basename(directory) === 'chunks' ? path.dirname(directory) : directory, 'skills')
-        : path.resolve(directory, '../../../packs/notrecode-skills/skills')
+      const bundled = modulePath.includes('/$bunfs/')
+        ? path.join(path.dirname((yield* Host).execPath), 'skills')
+        : modulePath.endsWith('.mjs')
+          ? path.join(path.basename(directory) === 'chunks' ? path.dirname(directory) : directory, 'skills')
+          : path.resolve(directory, '../../../packs/notrecode-skills/skills')
       return yield* skillsPlugin({
         bundled,
         menus: settings.menus,
