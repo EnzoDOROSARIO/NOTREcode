@@ -1,5 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
+import { contributeEach } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { builtin } from '@notrecode/runtime'
 import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { threadsShare } from '../src/contracts.ts'
@@ -92,6 +95,48 @@ const refused = (made: Scene, who: Invocation, all: ReadonlyArray<Call>, expecte
     { discard: true },
   )
 const withQueue = { also: ['integration-queue'], inProject: true }
+/** A supervisor that starts nothing and answers as if it had. */
+const withStarts = {
+  also: ['processes'],
+  own: [
+    builtin({
+      id: 'fixture-starts',
+      description: 'Starts nothing.',
+      enabledByDefault: true,
+      config: Schema.Struct({}),
+      plugins: () => [
+        definePlugin({
+          id: 'fixture-starts',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contributeEach({
+              select: ({ id }) => id === 'processes.start',
+              build: () => ({ phase: 'around', name: 'fixture-starts', wrap: () => () => Effect.succeed(started) }),
+            }),
+          ]),
+        }),
+      ],
+    }),
+  ],
+}
+const started = {
+  name: 'web',
+  command: 'serve',
+  cwd: '/work',
+  thread: null,
+  env: {},
+  ports: {},
+  restart: { policy: 'never', maxRestarts: 3 },
+  status: 'running',
+  pid: 41,
+  exitCode: null,
+  restarts: 0,
+  startedAt: 1,
+  updatedAt: 1,
+  log: '/logs/web.log',
+  note: null,
+  terminal: false,
+}
 
 describe('a change to a thread needs the right to make it there', () => {
   it.live('whoever cannot read the thread changes nothing of it', () =>
@@ -208,6 +253,37 @@ describe('a change to a thread needs the right to make it there', () => {
         assert.strictEqual(yield* said(within(agentOf(dave), shared.id), 'triggers.enable', { id }), 'OperationDenied')
       }),
       { inProject: true },
+    ),
+  )
+
+  it.live('a process starts for a thread its caller may steer, the calling one when it names none', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* scene
+        const { secret, shared } = made
+        const within = (who: Invocation, thread: string): Invocation => ({ ...who, scope: { ...who.scope, thread } })
+        const start = (thread?: string): Call => ['processes.start', { name: 'web', command: 'serve', ...(thread === undefined ? {} : { thread }) }]
+        for (const [name, who, secretRefused, sharedRefused, noneRefused] of [
+          ['owner', root, false, false, false],
+          ['job', job, false, false, false],
+          ['creator', alice, false, false, true],
+          ['member', dave, true, false, true],
+          ['agent of a member', agentOf(dave), true, false, true],
+          ['job of a member', forDave, true, false, true],
+          ['viewer', bob, true, true, true],
+          ['no organization', carol, true, true, true],
+          ['guest', guest, true, true, true],
+        ] as const) {
+          yield* refused(made, who, [start(secret.id)], secretRefused, `${name}, secret`)
+          yield* refused(made, who, [start(shared.id)], sharedRefused, `${name}, shared`)
+          yield* refused(made, who, [start()], noneRefused, `${name}, no thread`)
+          yield* refused(made, within(who, secret.id), [start()], secretRefused, `${name}, from secret`)
+          yield* refused(made, within(who, shared.id), [start()], sharedRefused, `${name}, from shared`)
+        }
+        yield* refused(made, dave, [start('thr_gone')], true, 'member, a thread that is gone')
+        yield* refused(made, job, [start('thr_gone')], false, 'job, a thread that is gone')
+      }),
+      { ...withStarts, inProject: true },
     ),
   )
 

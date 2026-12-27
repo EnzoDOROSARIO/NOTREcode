@@ -184,6 +184,7 @@ export const defaultOperationRights = {
   // What it plans, when it wakes, its workspace, its asks and its reviews change with the thread. The ones whose input
   // names a trigger, an ask, a review or a queued landing are decided on the thread it belongs to (thread-writes.ts).
   'todos.write': 'steer',
+  'processes.start': 'steer',
   'triggers.create': 'steer',
   'triggers.update': 'steer',
   'triggers.enable': 'steer',

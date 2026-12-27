@@ -230,6 +230,8 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
       )
     }),
     guarded('todos.write', MaybeThread, ({ threadId }, who) => calling('todos.write', threadId, who)),
+    // A process of no thread belongs to the machine, as `processes.list` shows it.
+    guarded('processes.start', Capture, ({ thread }, who) => calling('processes.start', thread, who, namesNone)),
     ...['workstream.link', 'workstream.unlink'].map(changesLinks),
     // What a new thread in the project needs, and to read each ask it starts on; the thread it makes is the caller's own.
     guarded('workstream.start', Links, ({ nodes, root }, who) =>

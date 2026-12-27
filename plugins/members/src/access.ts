@@ -96,6 +96,7 @@ const portalOperations = ['portals.close', 'portals.extend', 'portals.ticket', '
 /** Changes whose input names no thread of its own, or may leave out the calling one: `makeThreadWrites` and `makeThreadWork` find it and decide. */
 const lookedUpWrites = [
   'todos.write',
+  'processes.start',
   'triggers.create',
   'triggers.update',
   'triggers.enable',
