@@ -698,6 +698,7 @@ const styles = {
     alignItems: 'start',
     gap: 2,
     paddingBlock: 1,
+    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 },
   }),
   themeList: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),

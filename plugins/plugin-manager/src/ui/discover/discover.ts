@@ -699,6 +699,8 @@ const styles = {
     fontSize: 'sm',
     lineHeight: 'snug',
     overflow: 'hidden',
+    // Room for the padding of a code span that breaks over two lines.
+    paddingInlineEnd: '4px',
   }),
   // Two lines of pitch, so every card in a row has the same height.
   pitchShort: css.class({ maxHeight: '2.8em' }),
@@ -1765,10 +1767,10 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
   const visible = visibleOf(model)
   return [
     h.div.class(panelClasses.toolbar).children(
-      h.label.class(srOnly).attr('for', 'discover-search').children('Search plugins'),
       h.input
         .class(panelClasses.search, styles.search)
         .attr('id', 'discover-search')
+        .attr('aria-label', 'Search plugins')
         .attr('type', 'search')
         .attr('data-page-search', '')
         .attr('autocomplete', 'off')

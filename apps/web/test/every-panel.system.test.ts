@@ -55,7 +55,15 @@ describe('web: every panel kind', () => {
             devArgs: ['--project', project],
             // `federation` is installation config rather than a built-in: the Team view needs it. The page is the
             // owner's, as on `notre serve` at this machine, because some views (Approval mode) answer the owner only.
-            env: { NOTRECODE_WEB_OWNER: '1', NOTRECODE_WEB_ENABLE: [...off, 'federation'].join(','), ...jjIdentity },
+            // The owner's Terminal view starts a real shell, and a person's own prompt would put this machine's name in the pictures.
+            env: {
+              NOTRECODE_WEB_OWNER: '1',
+              NOTRECODE_WEB_ENABLE: [...off, 'federation'].join(','),
+              ...jjIdentity,
+              SHELL: '/bin/bash',
+              PROMPT_COMMAND: "PS1='$ '",
+              BASH_SILENCE_DEPRECATION_WARNING: '1',
+            },
           })
           // Update NOTREcode and the fork card read a fixture three revisions behind, not this repository's own state.
           yield* notreCli(home, ['plugins', 'configure', 'plugin-manager', JSON.stringify({ updates: { checkout } })])
