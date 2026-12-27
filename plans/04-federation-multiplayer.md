@@ -314,7 +314,8 @@ A message sent early waits on the open page only: with the page closed it is a d
 | Resource                                   | Model                                                                      |
 | ------------------------------------------ | -------------------------------------------------------------------------- |
 | Thread event log, runs, approvals, billing | single authoritative writer per resource, ordered sequence, fencing tokens |
-| Drafts, collaborative editors, whiteboards | CRDT (e.g. Yjs)                                                            |
+| Drafts, collaborative editors              | CRDT (e.g. Yjs)                                                            |
+| Whiteboards, values kept by agent pages    | one record per shape or key, ordered by the server, the last write wins    |
 | Artifacts, snapshots, plugin versions      | immutable, content-addressed                                               |
 | Workspaces                                 | one writer (lease); JJ coordinator for integration                         |
 | Configuration and compositions             | versioned documents with an owner                                          |

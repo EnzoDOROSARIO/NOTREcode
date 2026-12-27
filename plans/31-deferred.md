@@ -1375,3 +1375,16 @@ are in [Workstream backends](work/workstream-backends.md).
 **SM10 · DEFERRED (^3byysqyr).** Memory finds words only. The test that decides it: 50 invented questions, words against
 meaning, a ready open model on the user's own machine, no training. The row is SM10 in
 [inspiration](15-inspiration.md).
+
+## Pages that remember (2026-12-27)
+
+From the comparison with Pi Roam, [the plan](work/pages-that-remember.md):
+
+| Item                                                         | Status   | Why                                                                                    | Date       |
+| ------------------------------------------------------------ | -------- | -------------------------------------------------------------------------------------- | ---------- |
+| Faces on a page, and guests on it                            | DEFERRED | Waits for a month of kept values: worth it only if pages are opened again (`pgface4d`) | 2026-12-27 |
+| The whiteboard saved per shape and followed live             | DEFERRED | Same check, or somebody who draws with others (`pgdraw5e`)                             | 2026-12-27 |
+| A page that saves a file                                     | DEFERRED | The agent hands over files with `artifacts.deliver`                                    | 2026-12-27 |
+| A vote on a page that counts per person                      | DEFERRED | A page's script can write without a press, so the server has to own such keys          | 2026-12-27 |
+| Backups on a schedule from one switch                        | DEFERRED | A trigger that calls `installation.backup` does it today                               | 2026-12-27 |
+| Tools and skills switched per thread, a translated interface | DEFERRED | Nobody asked                                                                           | 2026-12-27 |

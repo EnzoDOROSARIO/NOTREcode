@@ -742,3 +742,19 @@ Proposals for 6w79296t and hrwtabxj, pending council review. Rank by the number 
 10. [multica](https://github.com/multica-ai/multica/releases/tag/v0.17.4) — Failed agent list retries preserve draft selection. Adopt for draft safety. Fail the list read during composition and assert text and selection survive retry.
 
 For Diri, follow the restart test with a Claude side question during a pending approval. Compare the parent transcript and pending approval IDs before and after the answer. Reject any approach that forwards the side question to the active CLI input stream. See [the comparison](../COMPARISON.md#release-review-of-2026-12-27) for the limits of the evidence.
+
+## Pi Roam (2026-12-27)
+
+Read as source at revision `295ba95` of [the Pi repository](https://github.com/earendil-works/pi/tree/main/apps/roam), MIT,
+Earendil Inc.; never installed or run. Ideas only, no code. The whole comparison and the slices:
+[pages that remember](work/pages-that-remember.md).
+
+| #   | Idea                                                                                                  | Tag        | Why                                                                                                             |
+| --- | ----------------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------- |
+| PR1 | A page an agent wrote keeps its values across reloads, devices and versions, and the agent reads them | `ADAPT`    | Helps one person alone. Our server orders the writes, and says a value was written by the page, not by a person |
+| PR2 | A page's script errors reach the agent                                                                | `ADAPT`    | The agent repairs its own page; one line in the next message, never a turn of its own                           |
+| PR3 | A page sends a message to the agent as the person                                                     | `REJECTED` | Sending belongs to a person. A page may put a text in the composer                                              |
+| PR4 | Who has this page or board open                                                                       | `DEFERRED` | Faces on the page's card, from the presence we have, once pages are opened again by others                      |
+| PR5 | Live cursors, strokes in progress, following a view                                                   | `REJECTED` | Only useful when two people look at the same moment                                                             |
+| PR6 | Boards joined shape by shape                                                                          | `DEFERRED` | With Excalidraw's own `reconcileElements`, so our whiteboard stops refusing a late save                         |
+| PR7 | Places, and rights per board or widget                                                                | `REJECTED` | New words for what a thread and its rights already do                                                           |
