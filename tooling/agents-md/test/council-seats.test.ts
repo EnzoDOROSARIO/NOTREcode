@@ -30,7 +30,7 @@ case "$1 $2" in
 esac`,
   codex: '#!/usr/bin/env bash\nprintf %s "$CODEX_HOME" > "$FIXTURE/codex-home"\necho astra answer',
   claude: '#!/usr/bin/env bash\ncat > /dev/null\necho opus answer',
-  opencode: '#!/usr/bin/env bash\necho flash answer',
+  opencode: '#!/usr/bin/env bash\n: > "$FIXTURE/opencode-ran"\necho flash answer',
 }
 
 /** The bash block of ask-council's "Without subagents" section, run as written with stub CLIs and fixture accounts. */
@@ -72,9 +72,15 @@ const runCouncil = (accounts: (home: string) => ReadonlyArray<SeatAccount>) =>
     const [code, stderr] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stderr))], { concurrency: 'unbounded' })
     const read = (name: string) =>
       Effect.flatMap(fs.exists(path.join(dir, name)), found => (found ? fs.readFileString(path.join(dir, name)) : Effect.succeed(null)))
-    const [codexHome, astra, opus, flash] = yield* Effect.all([read('codex-home'), read('astra.out'), read('opus.out'), read('flash.out')])
+    const [codexHome, astra, opus, flash, opencodeRan] = yield* Effect.all([
+      read('codex-home'),
+      read('astra.out'),
+      read('opus.out'),
+      read('flash.out'),
+      fs.exists(path.join(dir, 'opencode-ran')),
+    ])
 
-    return { code: Number(code), stderr, codexHome, astra, opus, flash }
+    return { code: Number(code), stderr, codexHome, astra, opus, flash, opencodeRan }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe.skipIf(!jqOnPath)('ask-council seats through the official CLIs', () => {
@@ -102,7 +108,7 @@ describe.skipIf(!jqOnPath)('ask-council seats through the official CLIs', () => 
     }),
   )
 
-  it.effect('with no account for Astra the council still runs Opus and Flash, and the Astra answer names the missing seat', () =>
+  it.effect('with no account for Astra the council still runs Opus, and the Astra and Flash answers name the missing seats', () =>
     Effect.gen(function* () {
       const ran = yield* runCouncil(home => [
         { id: 'personal', profileDir: `${home}/.codex`, remainingPercent: 100, models: ['gpt-6.3-astra'] },
@@ -111,7 +117,8 @@ describe.skipIf(!jqOnPath)('ask-council seats through the official CLIs', () => 
       assert.strictEqual(ran.code, 0, ran.stderr)
       assert.strictEqual(ran.codexHome, null, 'codex never ran')
       assert.strictEqual(ran.opus?.trim(), 'opus answer')
-      assert.strictEqual(ran.flash?.trim(), 'flash answer')
+      assert.match(ran.flash ?? '', /^Flash seat unavailable/)
+      assert.isFalse(ran.opencodeRan, 'the OpenCode CLI never ran')
       assert.match(ran.astra ?? '', /no signed-in account with quota lists gpt-6\.3-astra/)
     }),
   )

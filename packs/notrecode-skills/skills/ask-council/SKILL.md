@@ -155,14 +155,15 @@ else
   echo "astra seat not run: no signed-in account with quota lists gpt-6.3-astra (notre accounts list)" > astra.out
 fi
 claude -p --model claude-opus-5-6 --allowedTools "Read,Grep,Glob" < prompt.txt > opus.out 2>&1 &
-opencode run -m opencode/deepseek-v4.1-flash-free "$(cat prompt.txt)" > flash.out 2>&1 &
+echo "Flash seat unavailable until prompt isolation is verified (pcdrnsd4)" > flash.out
 wait
 ```
 
 1. Codex runs only under the CODEX_HOME of an enabled, signed-in NOTREcode account with quota left whose catalog lists
    the seat's model: an account labelled `council` first, then the one with the most quota. Never `~/.codex`: a bare
-   `codex exec` spends whoever is signed in there, and NOTREcode records none of it. No such account: Opus and Flash
-   still run and `astra.out` names the missing seat.
+   `codex exec` spends whoever is signed in there, and NOTREcode records none of it. Without that account, `astra.out`
+   names the missing seat. Leave the OpenCode CLI off until a captured request proves it sends only the intended
+   prompt. It can include global instructions even outside the repository. Apply the seat minimum above.
 2. Opus reads the prompt from stdin, never as an argument. Only `claude-opus-5-6` and `claude-haiku-5-5` may be used on
    Claude accounts. Gemini Hydrogen has no line here: its account signs in with a
    `secret:` reference that only NOTREcode resolves, so without subagents it runs as a thread or is reported missing.

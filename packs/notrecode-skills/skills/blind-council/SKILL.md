@@ -61,10 +61,10 @@ council_home() { # council_home <model>: the CODEX_HOME of a signed-in account w
     done
 }
 CODEX_HOME=$(council_home gpt-6.2-sol)
-seats="opus flash"
+seats="opus"
 if [ -n "$CODEX_HOME" ]; then
   export CODEX_HOME
-  seats="sol opus flash"
+  seats="sol opus"
 else
   echo "sol seat not run: no signed-in account with quota lists gpt-6.2-sol (notre accounts list)" >&2
 fi
@@ -73,7 +73,6 @@ seat() { # seat <name> <prompt> <answer>
   case $1 in
     sol) codex exec --skip-git-repo-check -s read-only -m gpt-6.2-sol "$(cat "$2")" ;;
     opus) claude -p --model claude-opus-5-6 --allowedTools "Read,Grep,Glob" < "$2" ;;
-    flash) opencode run -m opencode/deepseek-v4.1-flash-free "$(cat "$2")" ;;
   esac > "$3" 2>&1 || true
 }
 
@@ -93,12 +92,12 @@ done
    Only `claude-opus-5-6` and `claude-haiku-5-5` may be used on Claude accounts.
 2. Sol runs under the CODEX_HOME of an enabled, signed-in NOTREcode account with quota left whose catalog lists its
    model: an account labelled `council` first, then the one with the most quota. Never `~/.codex`: a bare `codex exec`
-   spends whoever is signed in there and NOTREcode records none of it. With no such account, Opus and Flash still run
+   spends whoever is signed in there and NOTREcode records none of it. With no such account, only Opus runs
    and the missing seat is recorded as failed.
-3. Sol runs with `-s read-only`; the Flash command above passes no sandbox flag, so its prompt's "read-only" is the
-   only guard: run it on the snapshot, never on a workspace.
-4. Model ids change: check `codex`/`claude`/`opencode` for the newest Sol, Opus and Flash before a run and edit the
-   three lines.
+3. Sol runs with `-s read-only`. Report Flash as unavailable in this fallback. Even in the snapshot, the OpenCode
+   CLI can send global instructions. Leave it off until a captured request proves it sends only the intended prompt
+   (pcdrnsd4).
+4. Check the newest Sol and Opus model ids before a run and update their commands together.
 5. Answers stay verbatim in `$out`. Remove the snapshot when the verification is done (golden rule 13).
 
 ## 3. Verify before acting

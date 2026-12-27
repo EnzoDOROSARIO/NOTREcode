@@ -60,7 +60,9 @@ From that, a short product description, as if for a product that does not exist 
 
 When no subagent can start, ask fresh models through their official CLIs from bash, with the same commands as
 [ask-council](../ask-council/SKILL.md#without-subagents-seats-through-the-official-clis) (Sol through `codex exec -s
-read-only`, Opus through `claude -p` with the prompt on stdin, Flash through `opencode run`). The prompt starts with
+read-only`, Opus through `claude -p` with the prompt on stdin). Leave Flash out of this fallback until a captured request
+proves the OpenCode CLI sends only the intended prompt (pcdrnsd4). It can include global instructions
+even outside the repository. The prompt starts with
 "Answer from knowledge only; do not run commands or edit files.", carries only the neutral description, and runs from a
 folder outside the repository so no seat reads our version. Save each answer verbatim before round 2 in the
 repository's ignored `.tmp/<topic>/<date>/`, never in `/tmp`: only the decision lands, as a `plans/` row or in the
