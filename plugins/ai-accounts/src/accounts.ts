@@ -1889,7 +1889,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
    * routing strategy over the usable accounts. `record: true` (a selection) refreshes stale readings through the CLIs
    * and records the pick (`touch`, `stick`); `record: false` (a preview) reads only what is recorded and writes nothing.
    */
-  const choose = Effect.fn('accounts choose')(function* (input: ChooseInput, options: { readonly record: boolean }) {
+  // Keep the read deadline and routing attributes on the calling select or next span.
+  const choose = Effect.fnUntraced(function* (input: ChooseInput, options: { readonly record: boolean }) {
     const kernel = yield* Kernel
     const strategy = input.strategy ?? deps.settings.strategy
     const host = input.host ?? localHost
