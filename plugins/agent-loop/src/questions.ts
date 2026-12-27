@@ -17,7 +17,7 @@ import { CurrentRunScope } from '@notrecode/runs/scope'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsGet, threadsTree } from '@notrecode/threads/contracts'
 import { threadsReadable } from '@notrecode/threads/facts'
-import { Cause, Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Semaphore, Stream, Struct } from 'effect'
+import { Cause, Clock, Context, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Semaphore, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { LastTurn, nextTurnOf } from './last-turn.ts'
 import { turnClosedTo } from './own-turn.ts'
@@ -74,10 +74,17 @@ import {
   recommendedLabels,
   type WorkLink,
 } from './question-contracts.ts'
+import { partKinds } from './history.ts'
 import { QuestionAnswers } from './question-answers.ts'
 import { SubagentQuestions } from './subagent-question.ts'
 import { questionBoardOf, questionRowOf } from './question-board.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+
+/**
+ * The seq of the last message a CLI turn had read when it made its `questions.ask`: the question's row in the thread
+ * says so. 0, for every other caller, says the row answers no message.
+ */
+export const AskedHavingRead = Context.Reference<number>('notrecode/agent-loop/AskedHavingRead', { defaultValue: () => 0 })
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -861,6 +868,12 @@ export const questionContributions = Effect.fn('question contributions')(functio
       return { ancestors, title: title === '' ? null : title }
     })
 
+  /**
+   * How far a question's row answers its thread. A row without it counts as an answer to every message before it, and one
+   * sent while the question was open was never read (2026-12-27). It names no run, so nothing takes the row for a step.
+   */
+  const havingRead = (promptThrough: number): MessagePart => ({ _tag: 'Extension', kind: partKinds.step, data: { promptThrough } })
+
   /** Posts a relayed part in the parent thread once: a resumed turn re-runs the ask and must not duplicate the row. */
   const postRelay = (questions: ReadonlyArray<Question>, part: MessagePart, anchorKey: string) =>
     Effect.gen(function* () {
@@ -869,7 +882,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (first === undefined || thread === undefined) return
       if ((yield* anchorsOfCall(thread, anchorKey)).length > 0) return
       const kernel = yield* Kernel
-      const sent = yield* kernel.invoke(messagesSend, { thread, parts: [part] })
+      const sent = yield* kernel.invoke(messagesSend, { thread, parts: [havingRead(0), part] })
       yield* Effect.forEach(questions, question => saveAnchor(question.id, thread, anchorKey, sent.id), { discard: true })
     }).pipe(
       Effect.catchCause(cause =>
@@ -1072,7 +1085,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
         })),
         questionIds: questions.map(question => question.id),
       }
-      const sent = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'ToolCall', callId, tool: questionsAsk.id, input }], once: callId })
+      const sent = yield* kernel.invoke(messagesSend, {
+        thread: threadId,
+        parts: [havingRead(yield* AskedHavingRead), { _tag: 'ToolCall', callId, tool: questionsAsk.id, input }],
+        once: callId,
+      })
       yield* Effect.forEach(questions, question => saveAnchor(question.id, threadId, callId, sent.id), { discard: true })
       // Answered before it had a row: whoever answered found nothing to close.
       yield* closeAskRow(first)
@@ -1104,7 +1121,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       yield* kernel
         .invoke(messagesSend, {
           thread,
-          parts: [{ _tag: 'ToolResult', callId, output: { ...outcomeOf(asked) }, isError: false }],
+          parts: [havingRead(0), { _tag: 'ToolResult', callId, output: { ...outcomeOf(asked) }, isError: false }],
           once: `${callId}:result`,
         })
         .pipe(withInvocation({ ...invocation, participant: asker }))

@@ -1,5 +1,5 @@
 import { Host } from '@notrecode/host'
-import { type AgentEvent, postOnce } from '@notrecode/agent-loop'
+import { type AgentEvent, AskedHavingRead, postOnce } from '@notrecode/agent-loop'
 import { AskedForCall, AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -897,6 +897,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ),
                 Effect.provideService(AskedOnRunCard, true),
                 Effect.provideService(AskedForCall, callId),
+                Effect.provideService(AskedHavingRead, input.through),
                 withInvocation(as),
                 Effect.flatMap(outcome => {
                   // A wholly withdrawn ask reads as no answer (the person skipped it); in a partly answered batch the rest are named.
