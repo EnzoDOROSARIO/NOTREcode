@@ -167,6 +167,17 @@ export const workspaceRoot = defineOperation({
   output: Schema.Struct({ root: Schema.String }),
 })
 
+/**
+ * The answer to give a thread that has no folder. `workspace.root` cannot name one for it and its contract has no error
+ * channel — a caller that fell back to the installation root would write this thread's files into the checkout — so it
+ * dies with `WorkspaceRootMissing`. A caller that has an answer of its own for such a thread (no directory on the card,
+ * no instruction files, a refusal in words) passes it here; every other defect still surfaces.
+ */
+export const orNoFolder =
+  <B, E2, R2>(answer: (missing: WorkspaceRootMissing) => Effect.Effect<B, E2, R2>) =>
+  <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A | B, E | E2, R | R2> =>
+    Effect.catchDefect(self, defect => (Schema.is(WorkspaceRootMissing)(defect) ? answer(defect) : Effect.die(defect)))
+
 export const workspaceReadRoots = defineOperation({
   id: 'workspace.readRoots',
   kind: 'query',

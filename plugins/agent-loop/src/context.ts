@@ -8,7 +8,7 @@ import { type Message, messagesList, PromptRead, threadsGet, threadsSearch } fro
 import { historyHint } from '@notrecode/threads/history-hint'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { withoutRepeats } from '@notrecode/threads/message-repeats'
-import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { orNoFolder, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Option } from 'effect'
 import type { AgentContext } from './context-contracts.ts'
 import { type AgentMode, turnRunKind } from './contracts.ts'
@@ -155,8 +155,14 @@ const instructionsFor = Effect.fn('instructions for')(function* (threadId: strin
   const invocation = yield* CurrentInvocation
   // Thread-scoped like the root, so contributions to instructions.resolve (attached references) know the thread.
   const inThread = withInvocation({ ...invocation, scope: { ...invocation.scope, thread: threadId } })
-  // A plain chat has no folder (the threads plugin refuses its root): no instruction files, never the server's own.
-  const root = yield* kernel.invoke(workspaceRoot, {}).pipe(inThread, Effect.option)
+  // A thread with no folder has none to read in: its root is refused in words, and the prompt carries no instruction
+  // files rather than the server's own. A plain chat is refused by the threads plugin, and one a server recorded no
+  // folder for makes the root die.
+  const root = yield* kernel.invoke(workspaceRoot, {}).pipe(
+    inThread,
+    Effect.option,
+    orNoFolder(() => Effect.succeed(Option.none<{ readonly root: string }>())),
+  )
   if (Option.isNone(root)) return []
   const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.value.root, model }).pipe(inThread)
 

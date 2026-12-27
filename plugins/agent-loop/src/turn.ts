@@ -22,7 +22,7 @@ import { type MessagePart, type ModelChange, modelChangePartKind, messagesList }
 import { Deferred, Duration, Effect, Exit, Option, Random, Ref, Schema } from 'effect'
 import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { toolsSearch } from '@notrecode/mcp/contracts/search'
-import { shellRun, workspaceRoot } from '@notrecode/tools-core/contracts'
+import { orNoFolder, shellRun, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { assemblePrompt, threadMessages } from './context.ts'
 import { liveGoalRounds } from './goal-rounds.ts'
 import type { ContextInjection } from './context-injection-contracts.ts'
@@ -413,14 +413,20 @@ const canonicalJson = (value: typeof Schema.Json.Type): string => {
 
 /**
  * Where a parked call runs, for the approval card and the request digest (multiplayer M6): the call's own `cwd`
- * argument, else the thread's workspace root, else none (a plain chat, or no workspace plugin).
+ * argument, else the thread's workspace root, else none (a thread with no folder, or no workspace plugin).
  */
 const callDirectory = Effect.fn('agent approval directory')(function* (input: typeof Schema.Json.Type, as: Invocation) {
   const own = Schema.decodeUnknownOption(CallDirectory)(input)
   if (own._tag === 'Some') return own.value.cwd
   if (!(yield* registered(workspaceRoot.id))) return null
   const kernel = yield* Kernel
-  return yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(as), Effect.match({ onFailure: (): string | null => null, onSuccess: root => root.root }))
+  // A thread with no folder has no directory to show, and `workspace.root` says so by dying: the card must still appear,
+  // so a person can answer the call.
+  return yield* kernel.invoke(workspaceRoot, {}).pipe(
+    withInvocation(as),
+    Effect.match({ onFailure: (): string | null => null, onSuccess: root => root.root }),
+    orNoFolder(() => Effect.succeed(null)),
+  )
 })
 
 const approvalSentence = Effect.fn('approval sentence')(function* (options: {

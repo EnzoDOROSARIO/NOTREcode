@@ -4,7 +4,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Context, Effect, Option, Record } from 'effect'
-import { shellRun, workspaceRoot } from './contracts.ts'
+import { orNoFolder, shellRun, workspaceRoot } from './contracts.ts'
 import { installationHome } from './installation-home.ts'
 
 /** A server token can carry the server project. When threads are installed, only the record can name a thread's project. */
@@ -67,7 +67,11 @@ export const contextEnv = Effect.fn('context env')(function* (options: { readonl
         const kernel = yield* Kernel
         const invocation = yield* CurrentInvocation
         const run = yield* Effect.serviceOption(RunScope)
-        const root = yield* kernel.invoke(workspaceRoot, {}).pipe(Effect.option)
+        // A thread with no folder exports no `NOTRE_WORKSPACE` rather than failing the command that does the refusing.
+        const root = yield* kernel.invoke(workspaceRoot, {}).pipe(
+          Effect.option,
+          orNoFolder(() => Effect.succeed(Option.none<{ readonly root: string }>())),
+        )
         const project = (yield* invocationProject(invocation.scope)) ?? (invocation.scope.thread === undefined ? options.project : undefined)
         const values: ReadonlyArray<readonly [string, string | undefined]> = [
           ['NOTRE_THREAD_ID', invocation.scope.thread],
