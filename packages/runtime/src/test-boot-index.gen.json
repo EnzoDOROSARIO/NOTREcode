@@ -2740,7 +2740,7 @@
     "workers.share": ["mcp","policies","self-improve","tracing"],
     "workflows.run": ["mcp","policies","self-improve","tracing"],
     "workspace.readRoots": ["policies","tracing","workspace"],
-    "workspace.root": ["federation","policies","relay","side-chat","threads","tracing","workspace"],
+    "workspace.root": ["delegation","federation","policies","relay","side-chat","threads","tracing","workspace"],
     "workspaces.autoLand": ["mcp","members","policies","relay","self-improve","tracing"],
     "workspaces.base": ["policies","relay","tracing"],
     "workspaces.changes": ["policies","relay","tracing"],
