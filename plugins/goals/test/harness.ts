@@ -173,7 +173,9 @@ export const session = <A, E>(input: {
     // scenario brings its own `workspace.root` for the checks it declares.
     builtins: distribution =>
       withConfigBuiltin([
-        ...withoutToolingBuiltins(distribution).filter(entry => !['triggers', 'delegation', 'goals', 'config', 'project-checks', ...(input.off ?? [])].includes(entry.id)),
+        ...withoutToolingBuiltins(distribution).filter(
+          entry => !['triggers', 'delegation', 'goals', 'config', 'project-checks', ...(input.off ?? [])].includes(entry.id),
+        ),
         ...extra,
       ]),
     plugins: [

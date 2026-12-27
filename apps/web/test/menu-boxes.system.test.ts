@@ -822,7 +822,14 @@ describe('web: the boxes of menus checked in process', () => {
             path.join(profileDir, 'models_cache.json'),
             JSON.stringify({
               fetched_at: new Date(yield* Clock.currentTimeMillis).toISOString(),
-              models: [{ slug: 'deep-model', description: 'For multi-step coding tasks', visibility: 'list', supported_reasoning_levels: levels.map(effort => ({ effort })) }],
+              models: [
+                {
+                  slug: 'deep-model',
+                  description: 'For multi-step coding tasks',
+                  visibility: 'list',
+                  supported_reasoning_levels: levels.map(effort => ({ effort })),
+                },
+              ],
             }),
           )
           yield* effortsAreWhole(yield* open(desktop), 32)
