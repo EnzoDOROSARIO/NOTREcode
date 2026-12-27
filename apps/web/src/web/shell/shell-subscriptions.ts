@@ -18,6 +18,7 @@ import {
 } from '@notrecode/web-plugin/page-focus'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
+import { pageShown, PageVisibility } from '@notrecode/web-plugin/visibility'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
 import { Clock, Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
@@ -79,6 +80,15 @@ const threadTitles = Stream.unwrap(pageCode(() => import('./thread-titles.ts')).
 
 /** The setting a route lives in (`models.route.set` writes a thread's, or what new threads start on). */
 const routeSetting = 'agent-loop.modelRoute'
+
+// A background outage was never on screen. Give the socket a fresh grace period when the tab returns.
+export const offlineGrace = PageVisibility.follow(Stream.fromEffect(Effect.as(Effect.sleep('2 seconds'), ShellMessage.OfflineLasted())))
+
+// A long absence leaves up to six seconds before the next attempt, longer than the grace: whoever comes back does not wait it out.
+const dialOnReturn = pageShown.pipe(
+  Stream.mapEffect(() => KernelClient.use(client => client.retryNow)),
+  Stream.drain,
+)
 
 const connectionClock = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ShellMessage.ConnectionTicked({ now }))))
 
@@ -595,9 +605,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // The reconnect countdown's clock runs only while an attempt waits; a connected page costs no timer.
       Subscription.make('connection-clock', model.nextAttempt !== null, on => (on ? connectionClock : Stream.empty)),
       // A drop says so only once it lasted two seconds (Discord, Linear): a blip never draws a card.
-      Subscription.make('offline-grace', model.status !== 'connected' && !model.offlineShown, on =>
-        on ? Stream.fromEffect(Effect.as(Effect.sleep('2 seconds'), ShellMessage.OfflineLasted())) : Stream.empty,
-      ),
+      Subscription.make('offline-grace', model.status !== 'connected' && !model.offlineShown, on => (on ? offlineGrace : Stream.empty)),
+      Subscription.make('dial-on-return', model.status === 'reconnecting', on => (on ? dialOnReturn : Stream.empty)),
       // "Back online" shows for a moment after a drop the page showed, then the card goes.
       Subscription.make('reconnected', model.reconnected, on =>
         on ? Stream.fromEffect(Effect.as(Effect.sleep('2200 millis'), ShellMessage.SettledReconnect())) : Stream.empty,
