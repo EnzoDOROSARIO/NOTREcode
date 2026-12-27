@@ -26,7 +26,7 @@ import { connectionNotice } from '../views/connection-notice.ts'
 import type { PaletteContext } from '../views/palette.ts'
 import { ConfigChild, ShortcutsChild, SideChatBarChild, SyncInspectorChild } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
-import { SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
+import { IslandHostMessage, SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { RailOrganize } from './rail-organize.ts'
 import { RailFolderIcons } from './rail-folder-icons.ts'
@@ -630,7 +630,15 @@ export const makeShellView = (options: ShellViewOptions) => {
         ConfigChild(h, {
           key: `config:${panel}:${input.plugin}:${input.query !== '' || input.modified ? 'search' : 'all'}`,
           props: { plugin: input.plugin, query: input.query, modifiedOnly: input.modified, omit: [...(input.omit ?? [])] },
-          onEmit: ({ _tag, ...choice }) => ShellMessage.GotThemeMessage({ message: ThemeMessage.Chose(choice) }),
+          onEmit: event => {
+            // A view the form names and a person presses (About's next step) opens as every island asks for one.
+            if (event._tag === 'OpenedPanel')
+              return ShellMessage.GotIslandHostMessage({
+                message: IslandHostMessage.OpenPanel({ kind: event.kind, params: event.params }),
+              })
+            const { _tag, ...choice } = event
+            return ShellMessage.GotThemeMessage({ message: ThemeMessage.Chose(choice) })
+          },
         }),
       )
 
