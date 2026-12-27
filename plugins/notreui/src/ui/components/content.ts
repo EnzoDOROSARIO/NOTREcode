@@ -134,6 +134,9 @@ const styles = {
   itemFramed: css.class({ minWidth: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'md', paddingInline: 0.5 }),
   itemLead: css.class({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', color: 'fg-muted' }),
   itemThumb: css.class({ width: '32px', height: '32px', borderRadius: 'md', objectFit: 'cover', flex: 'none' }),
+  referenceLine: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  referenceLabel: css.class({ fontWeight: 'medium', fontSize: 'sm', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  referenceText: css.class({ color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   itemText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '1 1 auto', minWidth: 0 }),
   itemTitle: css.class({ fontSize: 'sm', fontWeight: 'medium', color: 'fg', overflowWrap: 'anywhere' }),
   itemSubtitle: css.class({ fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
@@ -372,12 +375,12 @@ const Rich = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> =>
 
 // --- code and diff ------------------------------------------------------------------------------------------------
 
-const copyButton = <M>(ctx: RenderContext<M>, value: string, label: string) =>
+const copyButton = <M>(ctx: RenderContext<M>, value: string, label: string, iconOnly = false) =>
   Button(ctx.h, { props: { type: 'button' }, onPress: ctx.copy(value) })
-    .class(buttonClasses.ghostXs)
+    .class(iconOnly ? buttonClasses.iconSm : buttonClasses.ghostXs)
     .attr('aria-label', label)
     .attr('data-notreui-copy', '')
-    .children(ctx.h.span.class(iconMasks.copy).attr('aria-hidden', 'true'), 'Copy')
+    .children(ctx.h.span.class(iconMasks.copy).attr('aria-hidden', 'true'), !iconOnly && 'Copy')
 
 /** `Code(content, lang?)`: a code block with its language and Copy; long code scrolls inside its frame. */
 const Code = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => {
@@ -626,12 +629,16 @@ const references = (title: string) => <M>(ctx: RenderContext<M>, args: ReadonlyA
     const row = Shapes.reference(value)
     if (row === null) return []
     const { label, reference, detail } = row
-    const description = h.span.class(styles.itemText).children(
-      h.span.class(styles.itemTitle).children(label),
-      detail !== '' && h.span.class(styles.itemSubtitle).children(detail),
-      h.span.class(styles.itemSubtitle).children(reference),
+    const tone = toneOf(detail)
+    const heading = h.span.class(styles.referenceLine).children(
+      h.span.class(styles.referenceLabel).attr('title', label).children(label),
+      tone === null ? detail !== '' && h.span.class(styles.referenceText).attr('title', detail).children(detail) : badge(h, detail, tone),
     )
-    return [h.li.class(styles.item).children(description, copyButton(ctx, reference, `Copy ${label} reference`))]
+    const source = h.span.class(styles.referenceLine).children(
+      h.span.class(styles.referenceText).attr('title', reference).children(reference),
+      copyButton(ctx, reference, `Copy ${label} reference`, true),
+    )
+    return [h.li.class(styles.item).children(h.span.class(styles.itemText).children(heading, source))]
   })
   if (items.length === 0) return null
   return h.div.class(styles.listBlock).children(h.div.class(styles.listTitle).children(title), h.ul.class(styles.rows).children(...items))

@@ -471,10 +471,24 @@ describe('content', () => {
 it.effect('Runs and Changes keep the result visible and copy the full reference alone', () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(
-      previewOf(c('Card', 'Report', [c('Runs', [['Unit', '1234567890abcdef', 'failed']]), c('Changes', [['Fix', 'src/a.ts', 'edited']])])),
+      previewOf(
+        c('Card', 'Report', [
+          c('Runs', [
+            ['Unit', '1234567890abcdef', 'Failed'],
+            ['Build', '000123', 'Passed'],
+          ]),
+          c('Changes', [['Fix', 'src/a.ts', 'edited']]),
+        ]),
+      ),
       {},
     )
-    s.expect(exact('failed'))
+    s.expect(exact('Copy'))
+      .toBeAbsent()
+      .expect(Locator.attr('data-tone', 'success'))
+      .toExist()
+      .expect(Locator.attr('data-tone', 'danger'))
+      .toExist()
+      .expect(exact('Failed'))
       .toExist()
       .expect(exact('edited'))
       .toExist()
