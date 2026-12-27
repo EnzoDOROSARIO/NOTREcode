@@ -6338,6 +6338,12 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../../leftovers
+      '@notrecode/paired-servers':
+        specifier: workspace:*
+        version: link:../../paired-servers
+      '@notrecode/processes':
+        specifier: workspace:*
+        version: link:../../processes
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../../runs
@@ -7939,6 +7945,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/fleet':
+        specifier: workspace:*
+        version: link:../fleet
       '@notrecode/host-open':
         specifier: workspace:*
         version: link:../host-open

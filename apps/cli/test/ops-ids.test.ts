@@ -207,6 +207,7 @@ federation.installation.info
 fleet.candidates
 fleet.drain
 fleet.enroll
+fleet.hostConnect
 fleet.hostForget
 fleet.hostSet
 fleet.hosts
@@ -471,6 +472,7 @@ secrets.remove
 secrets.set
 servers.add
 servers.check
+servers.remove
 servers.suggest
 sessions.enable
 sessions.import
