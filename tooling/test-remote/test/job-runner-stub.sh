@@ -29,6 +29,18 @@ room() { echo "$1" >"$T/free"; }
 one=11111111-1111-4111-8111-111111111111 two=22222222-2222-4222-8222-222222222222
 
 case ${1:-} in
+restart)
+  room 20000; export FJ_BOOT=$T/boot; echo new >"$T/boot"
+  for state in waiting running; do
+    d=$S/fj/000000-$state-1; mkdir -p "$d"; echo old >"$d/boot"; echo "$state" >"$d/state"; echo $$ >"$d/pid"
+  done
+  id=$(fj run --alone solo -- true); fj wait "$id" 6 >"$T/out"; rc=$?
+  check "an old waiting job cannot block an exclusive job" '[ "$rc" = 0 ] && grep -q "done rc=0" "$T/out" && grep -qx new "$S/fj/$id/boot"'
+  fj wait 000000-running-1 0 >"$T/out"; rc=$?
+  check "a reused pid after restart cannot keep a wait open" '[ "$rc" = 1 ] && grep -q "restarted" "$T/err"'
+  fj ls >"$T/out"
+  check "both jobs of the previous boot say why they ended" '[ "$(grep -c "^000000-.*: ended.*restarted" "$T/out")" = 2 ]'
+  ;;
 floor)
   mkdir -p "$S/speed/big"; echo "thread:$one" >"$S/speed/big/.owner"; dd if=/dev/zero of="$S/speed/big/data" bs=1048576 count=5 2>/dev/null
   mkdir -p "$S/linked"; ln "$S/speed/big/data" "$S/linked/data"; dd if=/dev/zero of="$S/speed/big/own" bs=1048576 count=3 2>/dev/null
