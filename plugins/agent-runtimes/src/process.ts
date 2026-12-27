@@ -40,6 +40,8 @@ import {
 } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
+import { vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import { makeToolGroups } from './keeper/tool-groups.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { LogNotice } from './keeper/log-notice.ts'
 import { LeftoverWork } from './leftover-work.ts'
@@ -1091,7 +1093,19 @@ export const runExternalProcess = <E>(
           },
         }).pipe(Effect.mapError(couldNotStart))
         const handle = yield* spawner.spawn(command).pipe(Effect.mapError(couldNotStart))
-        request.register({ kill: Effect.ignore(handle.kill()), pid: handle.pid })
+        // Vibe starts its shell in a new session. Without a keeper, take the same ancestry snapshot
+        // before the CLI dies, whether Stop reaches the registered handle or interrupts its scope first.
+        let kill = Effect.ignore(handle.kill())
+        if (request.protocol.id === vibeProtocolId) {
+          const tools = yield* makeToolGroups.pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+          kill = yield* Effect.cached(
+            tools
+              .lookBeforeKill(handle.pid)
+              .pipe(Effect.andThen(kill), Effect.andThen(tools.end({ cli: handle.pid, grace: Duration.seconds(1) })), Effect.uninterruptible),
+          )
+          yield* Effect.addFinalizer(exit => (Exit.hasInterrupts(exit) ? kill : Effect.void))
+        }
+        request.register({ kill, pid: handle.pid })
         yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
         if (stdin !== null && prompt !== undefined) {
           yield* Queue.offer(answers, stdin)
