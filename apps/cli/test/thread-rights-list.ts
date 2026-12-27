@@ -68,6 +68,7 @@ export const exceptions = {
   ],
   'called from inside, by an operation that has passed its own right': ['fleet.readHost'],
   'its address is a web address, never one of a thread or an agent': ['fabric.files', 'fabric.look'],
+  'its field says yes or no and names no thread': ['fleet.hostSet'],
 } satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
 /** Operations that reach a thread through a project, a queue, an answer or a list, so no field of theirs names it. */
