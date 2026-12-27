@@ -1949,17 +1949,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // `started` as a journaled turn, and a refusal fails this call instead of a forked start that only logs it. The
           // claim above is this process's own, so the key settles a tie with another server of this home (`notre serve`
           // and `notre daemon` both start a turn for the same message): the journal takes one, and the other joins it.
-          const journaled = yield* kernel
-            .invoke(runsStart, {
-              kind,
-              input: turn,
-              threadId: thread.id,
-              runId: claimed.runId,
-              exclusiveKey: TurnMessages.turnKeyOf(thread.id),
-              deferDrive: true,
-              ...parent,
-            })
-            .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+          const journaled =
+            (yield* TurnMessages.activeRuntime(thread.id).pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))) ??
+            (yield* kernel
+              .invoke(runsStart, {
+                kind,
+                input: turn,
+                threadId: thread.id,
+                runId: claimed.runId,
+                exclusiveKey: TurnMessages.turnKeyOf(thread.id),
+                deferDrive: true,
+                ...parent,
+              })
+              .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error)))))
           if (journaled.runId !== claimed.runId) {
             giveBack(heldClaim)
             if (input.execution !== undefined) {

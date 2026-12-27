@@ -1,3 +1,6 @@
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { runsList } from '@notrecode/runs/contracts'
+import { LastTurn } from './last-turn.ts'
 import type { Participant } from '@notrecode/kernel/invocation'
 import type { Message, ParticipantRef } from '@notrecode/threads/follow-contracts'
 import { Context, Effect, Equal, Option } from 'effect'
@@ -45,6 +48,15 @@ export class TurnMessages {
   /** One journal claim per thread across native and external turns, even on different servers. */
   static readonly turnKeyOf = (threadId: string) => `${turnRunKind}:${threadId}`
 
+  /** A server upgraded mid-turn may still have a runtime holding its provider-specific journal key. */
+  static readonly activeRuntime = Effect.fn('active runtime turn')(function* (threadId: string) {
+    const kernel = yield* Kernel
+    const kinds = (yield* LastTurn.kinds).filter(kind => kind.startsWith('agent.external.'))
+    if (kinds.length === 0) return undefined
+    const runs = yield* kernel.invoke(runsList, { threadId, kinds, states: ['queued', 'running'], limit: 1000 })
+
+    return runs.find(run => !run.runId.startsWith('wake-'))
+  })
 
   /** Whoever wrote a message, with everyone they acted for. */
   static readonly writerOf = (message: Pick<Message, 'author' | 'onBehalfOf' | 'chain'>): Participant =>
