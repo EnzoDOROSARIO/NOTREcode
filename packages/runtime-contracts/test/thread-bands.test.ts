@@ -193,7 +193,10 @@ describe('ThreadBands.read', () => {
       }
       const line = yield* Effect.forkChild(ThreadBands.read(answer, 't9').pipe(Effect.withTracer(tracer)), { startImmediately: true })
       yield* TestClock.adjust('5 seconds')
-      assert.deepStrictEqual((yield* Fiber.join(line)).map(each => each.id), ['demo.queue'])
+      assert.deepStrictEqual(
+        (yield* Fiber.join(line)).map(each => each.id),
+        ['demo.queue'],
+      )
       const waits = spans.map(({ name, attributes, status }) => [
         name,
         attributes.get('band') ?? attributes.get('cards'),
