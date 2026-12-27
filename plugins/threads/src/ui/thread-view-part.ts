@@ -5784,8 +5784,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     RevealSettled: (): ThreadViewStep => {
       if (!model.landing) return only(model.jumpedTo === '' ? model : { ...model, jumpedTo: '' })
       // The newest message was pressed while the jump still placed its own: the press is the later wish, so it wins.
-      if (model.asking.later?.ask === 'newest')
-        return { model: { ...model, jumpedTo: '' }, commands: [landOnNewest(model.later)] }
+      if (model.asking.later?.ask === 'newest') return { model: { ...model, jumpedTo: '' }, commands: [landOnNewest(model.later)] }
       return nextPage({ ...model, landing: false, jumpedTo: '' }, 'later')
     },
     Replay: (message): ThreadViewStep => replayed(model, message.event),

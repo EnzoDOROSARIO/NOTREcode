@@ -193,12 +193,18 @@ describe('thread view messages', () => {
     assert.isNotEmpty(id)
     const ack = ThreadViewMessage.QueuedMessage({ threadId: 't1', id })
     const read = ThreadViewMessage.ReadQueue({ ids: [id], sendable: 1 })
-    for (const [first, second] of [[ack, read], [read, ack]] as const) {
+    for (const [first, second] of [
+      [ack, read],
+      [read, ack],
+    ] as const) {
       const held = send({ ...waiting, draft: 'Also name the authors' }, ThreadViewMessage.SubmittedNow())
       assert.deepStrictEqual(held.commands, [])
       assert.equal(held.model.draft, '')
       const result = send({ ...held.model, draft: 'Next draft' }, first)
-      assert.deepStrictEqual(result.commands.map(command => command.name), ['SteerTurn'])
+      assert.deepStrictEqual(
+        result.commands.map(command => command.name),
+        ['SteerTurn'],
+      )
       assert.deepStrictEqual(argsOf(result.commands[0]), expectedSteer)
       assert.equal(result.model.draft, 'Next draft')
       assert.deepStrictEqual(send(result.model, second).commands, [])
