@@ -52,6 +52,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { sinceFactsChannels } from '@notrecode/web-plugin/since-facts'
 import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
 import { pagePart } from '@notrecode/web-plugin/page-part'
+import { scrollMotion } from './scroll-motion.ts'
 
 /** Loaded with the first turn that waits in line for a slot. */
 const SlotWait = pagePart('SlotWait', () => import('@notrecode/runs/web/slot-wait-component').then(module => module.SlotWait))
@@ -103,6 +104,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   /** The reader nears the last row loaded, with newer messages after it. */
   ShowedLater: {},
   LeftLater: {},
+  /** The reader's scroll rested: the pages and rows it held land now. */
+  ScrollRested: {},
   /** Retry pressed on a page of messages that did not come. */
   RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
@@ -233,6 +236,8 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   /** The reader nears the last row loaded, with newer messages after it. */
   ShowedLater: {},
   LeftLater: {},
+  /** The reader's scroll rested: the pages and rows it held land now. */
+  ScrollRested: {},
   /** Retry pressed on a page of messages that did not come. */
   RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
@@ -261,10 +266,12 @@ export const TimelineEvents = UiSchema.TaggedEnum({
  * its end (column-reverse), so rows drawn above keep the one under the reader's eye where it was. The row is keyed by the
  * oldest row it sits above, so each page mounts a fresh observer.
  */
-const reachTop = ReachEdge({ edge: 'start' }).pipe(Mount.map(() => TimelineMessage.ShowedEarlier()))
+const timelineScreens = 4
+
+const reachTop = ReachEdge({ edge: 'start', screens: timelineScreens }).pipe(Mount.map(() => TimelineMessage.ShowedEarlier()))
 
 /** The same read-ahead at the other end, for a window that stops before the newest message. */
-const reachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => TimelineMessage.ShowedLater()))
+const reachEnd = ReachEdge({ edge: 'end', screens: timelineScreens }).pipe(Mount.map(() => TimelineMessage.ShowedLater()))
 
 /** What the grey rows wait for, in the reader's words; each of these pages is asked for again without a press. */
 const lateLine = (late: NonNullable<TimelineFacts['late']>) => {
@@ -387,6 +394,15 @@ interface Anchor {
 /** How long the scroll rests before the space below is cut to its limit, in milliseconds: writing the offset ends a phone's glide. */
 const restAfter = 200
 
+/**
+ * Called before a change of the timeline's rows is drawn: the mounted reserves measure their anchors while the rows they
+ * count from still stand where they did. Anchors are measured here, before a change, never on each scroll event.
+ */
+const beforeRowChange = new Set<() => void>()
+const measureBeforeRowChange = () => {
+  for (const hook of beforeRowChange) hook()
+}
+
 /** How near the pane the space below may come before it is cut at once, in panes. */
 const cutWithin = 2
 
@@ -409,13 +425,24 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             const box = node.ownerDocument.getElementById(scroller)
             const column = node.parentElement
             if (box === null || column === null) return { box: null, rested: () => undefined, stop: () => undefined }
+            // Whether the browser anchors the box itself; Safari before 27 does not and `follow` keeps the anchor then.
+            const browserAnchors = getComputedStyle(box).overflowAnchor === 'auto'
             let through = node.dataset.later
             let space = 0
             let anchors: ReadonlyArray<Anchor> = []
             /** The scroll offset the anchors were measured at. */
             let offset = box.scrollTop
             let asked = ''
-            const gap = () => Number.parseFloat(getComputedStyle(column).rowGap) || 0
+            let gapValue = 0
+            const gap = () => gapValue
+            const measureGap = () => {
+              gapValue = Number.parseFloat(getComputedStyle(column).rowGap) || 0
+            }
+            /** A sticky header moves against the scroll: hold the box that holds it, whose place follows the scroll. */
+            const stableRow = (row: Element | undefined): Element | undefined => {
+              if (row === undefined) return undefined
+              return getComputedStyle(row).position === 'sticky' ? (row.parentElement ?? row) : row
+            }
             const settle = () => {
               offset = box.scrollTop
               const pane = box.getBoundingClientRect()
@@ -426,13 +453,17 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               // is read: held by its top, it would move all the reader sees. Rows that start in the pane come first.
               anchors = [0, 0.5, 1]
                 .flatMap(share => {
-                  const row = MessageWindow.rowAt(column, pane.top + share * pane.height)
+                  const row = stableRow(MessageWindow.rowAt(column, pane.top + share * pane.height))
                   if (row === undefined) return []
                   const { top, bottom } = row.getBoundingClientRect()
                   return [{ row, above: end - top, under: end - bottom }]
                 })
                 .toSorted((one, other) => Number(one.above > starting) - Number(other.above > starting))
             }
+            const measuredBeforeChange = () => {
+              if (!scrollMotion.isMoving()) settle()
+            }
+            beforeRowChange.add(measuredBeforeChange)
             /**
              * The one write that keeps the text in place: `by` counts from where the anchors were measured, never from the
              * offset now. Something that reads the layout while a page is drawn makes the browser follow the rows drawn so
@@ -440,6 +471,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
              * not a move: writing the offset would cut a phone's momentum.
              */
             const keep = (by: number) => {
+              if (scrollMotion.isMoving()) return
               if (Math.abs(offset + by - box.scrollTop) > 1) box.scrollTop = offset + by
             }
             /**
@@ -447,6 +479,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
              * below, so their rows change too. The anchor's own growth is above its end, where it moves nothing.
              */
             const hold = () => {
+              if (scrollMotion.isMoving()) return
               const anchor = anchors.find(({ row }) => column.contains(row))
               // At the newest message the end itself is what stays in view, as an answer grows.
               if (anchor === undefined || offset > -1) return
@@ -459,8 +492,9 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
              * place to keep.
              */
             const follow = () => {
+              if (scrollMotion.isMoving()) return
               offset = box.scrollTop
-              const anchor = getComputedStyle(box).overflowAnchor === 'auto' || offset > -1 ? undefined : anchors.find(({ row }) => column.contains(row))
+              const anchor = browserAnchors || offset > -1 ? undefined : anchors.find(({ row }) => column.contains(row))
               if (anchor !== undefined) keep(anchor.above - (column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top))
             }
             const limit = () => (node.dataset.later === undefined ? 0 : Math.max(greyRoom(box, node.dataset.below), gap() + 1))
@@ -471,9 +505,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               node.style.height = `${String(space > 0 ? space - gap() : 0)}px`
               keep(wanted - space)
             }
-            const ask = () => {
-              const pane = box.getBoundingClientRect()
-              const reserved = node.getBoundingClientRect()
+            const ask = (pane = box.getBoundingClientRect(), reserved = node.getBoundingClientRect()) => {
               if (space === 0 || reserved.top >= pane.bottom || reserved.bottom <= pane.top) {
                 if (asked !== '' && space > 0) Queue.offerUnsafe(queue, TimelineMessage.LeftLater())
                 asked = ''
@@ -489,9 +521,12 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             /** The reader's scroll has not rested yet. */
             let moving = false
             const cut = () => {
+              if (scrollMotion.isMoving()) return
               if (space <= limit() + 1) return
               offset = box.scrollTop
               unanchored(box, () => resize(space, true))
+              // The block is part of the column, so cutting it moved the column's end the anchors count from.
+              settle()
             }
             const near = () => node.getBoundingClientRect().top < box.getBoundingClientRect().bottom + cutWithin * box.clientHeight
             const pressed = (event: KeyboardEvent) => {
@@ -501,7 +536,9 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             /** The rows after the last drawn one may be others than before. */
             const changed = () => {
               if (node.dataset.later === through) return
+              if (scrollMotion.isMoving()) return
               through = node.dataset.later
+              measureGap()
               const anchor = anchors.find(({ row }) => column.contains(row))
               // The range must not be too short for the offset meanwhile: a block taller than any window, up to the layout
               // with the real height.
@@ -539,18 +576,28 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               }
             }
             const scrolled = () => {
+              if (scrollMotion.isMoving()) return
               // Heights are fractions of a pixel, so a scroll to the end can rest one past it. Only at 0 does the browser
-              // keep the end in view as the answer grows.
+              // keep the end in view as the answer grows. A positive offset during iOS's rubber-banding is left alone
+              // there; `rested` clamps it once the bounce ends.
               if (box.scrollTop > 0) box.scrollTop = 0
               moving = true
               follow()
-              // In the frame of the scroll itself, before it is painted.
-              if (near()) cut()
-              settle()
-              ask()
+              // In the frame of the scroll itself, before it is painted: one read of the layout, no anchors measured
+              // (they move only with a change of the rows, where `settle` takes them).
+              const pane = box.getBoundingClientRect()
+              const reserved = node.getBoundingClientRect()
+              if (reserved.top < pane.bottom + cutWithin * box.clientHeight) {
+                cut()
+                ask()
+              } else ask(pane, reserved)
             }
             let first = MessageWindow.firstRow(column)
             const windowed = new MutationObserver(() => {
+              if (scrollMotion.isMoving()) {
+                jumped()
+                return
+              }
               changed()
               // A page landing above keeps the column's height, so no resize tells: without this the rows measured against
               // stay the old ones, and are gone when the window moves up. Its space is not given up yet, so unanchored: what
@@ -571,23 +618,38 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             // Down to the boxes' rows: an older page of a turn already drawn lands inside its box.
             windowed.observe(column, { childList: true, subtree: true })
             const resized = new ResizeObserver(() => {
+              if (scrollMotion.isMoving()) return
               follow()
               settle()
             })
             resized.observe(column)
+            measureGap()
             box.addEventListener('scroll', scrolled, { passive: true })
             box.addEventListener('keydown', pressed)
             // A thread opened again on an older window: the messages after it are still to read.
+            measureGap()
             if (through !== undefined) unanchored(box, () => resize(0, true))
             settle()
             jumped()
             const rested = () => {
+              if (scrollMotion.isMoving()) return
               moving = false
+              measureGap()
+              // A fractional offset past the end is put back only now: during iOS rubber-banding a write stops the bounce.
+              if (box.scrollTop > 0) box.scrollTop = 0
+              settle()
               follow()
               cut()
               settle()
             }
+            const stopWatch = scrollMotion.watch(box, moved => {
+              if (!moved) return
+              rested()
+              Queue.offerUnsafe(queue, TimelineMessage.ScrollRested())
+            })
             const stop = () => {
+              stopWatch()
+              beforeRowChange.delete(measuredBeforeChange)
               windowed.disconnect()
               resized.disconnect()
               box.removeEventListener('scroll', scrolled)
@@ -1793,6 +1855,16 @@ const TimelineModel = Schema.Struct({
   /** Each anchored answer's files at its revision, by message id (`vcs.paths`). */
   anchors: Schema.Record(Schema.String, AnchorRead),
   sinceFacts: SinceRead,
+  /**
+   * Answers that change how drawn rows read (chips, path tabs, the since line) while the reader's scroll moves: the
+   * rows drawn may not change until it rests (`scroll-motion.ts`), so they wait here and apply on `ScrollRested`.
+   */
+  held: Schema.Struct({
+    mentionLabels: MentionLabels,
+    threadStates: Schema.Record(Schema.String, Schema.String),
+    anchors: Schema.Record(Schema.String, AnchorRead),
+    since: Schema.NullOr(SinceRead),
+  }),
 })
 
 /** The posted answers stamped with a revision whose files nobody has read yet, each with its whole text. */
@@ -2054,6 +2126,7 @@ export const Timeline = TimelineDef.make({
       threadStates: {},
       anchors: {},
       sinceFacts: sinceFactsChannels.of($.props.panel).current(),
+      held: { mentionLabels: {}, threadStates: {}, anchors: {}, since: null },
     }),
   subscriptions: $ => {
     const unread = unlabelled($.model)
@@ -2107,8 +2180,9 @@ export const Timeline = TimelineDef.make({
     ]
   },
   update: {
-    Received: ($, { facts }) =>
-      $.model.facts.threadId === facts.threadId
+    Received: ($, { facts }) => {
+      measureBeforeRowChange()
+      return $.model.facts.threadId === facts.threadId
         ? $.evolve({ facts })
         : $.evolve({
             facts,
@@ -2118,10 +2192,18 @@ export const Timeline = TimelineDef.make({
             mentionLabels: {},
             threadStates: {},
             anchors: {},
-          }),
+          })
+    },
     Ticked: ($, { now }) => $.evolve({ now }),
-    SinceRead: ($, { since }) => $.evolve({ sinceFacts: since }),
-    RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
+    SinceRead: ($, { since }) => {
+      if (scrollMotion.isMoving()) return $.evolve({ held: { ...$.model.held, since } })
+      measureBeforeRowChange()
+      return $.evolve({ sinceFacts: since })
+    },
+    RegistryChanged: ($, { version }) => {
+      measureBeforeRowChange()
+      return $.evolve({ registry: version })
+    },
     Copied: ($, { key, text, image, message }) => $.run(CopyMessage.make({ key, text, image, message })),
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
     ToggledMessageMenu: ($, { key }) => $.evolve({ menu: $.model.menu === key ? '' : key }),
@@ -2136,6 +2218,18 @@ export const Timeline = TimelineDef.make({
     Discard: ($, { id }) => $.emit(TimelineEvents.Discard({ id })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
     ShowedLater: $ => $.emit(TimelineEvents.ShowedLater()),
+    ScrollRested: $ => {
+      const { mentionLabels, threadStates, anchors, since } = $.model.held
+      if (since !== null || Object.keys(mentionLabels).length > 0 || Object.keys(threadStates).length > 0 || Object.keys(anchors).length > 0)
+        measureBeforeRowChange()
+      return $.evolve({
+        mentionLabels: { ...$.model.mentionLabels, ...mentionLabels },
+        threadStates: { ...$.model.threadStates, ...threadStates },
+        anchors: { ...$.model.anchors, ...anchors },
+        ...(since === null ? {} : { sinceFacts: since }),
+        held: { mentionLabels: {}, threadStates: {}, anchors: {}, since: null },
+      }).emit(TimelineEvents.ScrollRested())
+    },
     LeftLater: $ => $.emit(TimelineEvents.LeftLater()),
     RetriedPage: ($, { edge }) => $.emit(TimelineEvents.RetriedPage({ edge })),
     ReturnedToNewest: $ => $.emit(TimelineEvents.ReturnedToNewest()),
@@ -2177,9 +2271,21 @@ export const Timeline = TimelineDef.make({
     RevealedQuote: ($, { root, text, messageId }) => $.run(RevealQuote.make({ root, text, messageId })),
     QuoteShown: $ => $.evolve({}),
     QuoteNotDrawn: ($, { root, messageId }) => (messageId === '' ? $.evolve({}) : $.emit(TimelineEvents.SoughtMessage({ messageId, root }))),
-    LabeledMentions: ($, { labels }) => $.evolve({ mentionLabels: { ...$.model.mentionLabels, ...labels } }),
-    ReadThreadStates: ($, { states }) => $.evolve({ threadStates: { ...$.model.threadStates, ...states } }),
-    ReadAnchors: ($, { reads }) => $.evolve({ anchors: { ...$.model.anchors, ...reads } }),
+    LabeledMentions: ($, { labels }) => {
+      if (scrollMotion.isMoving()) return $.evolve({ held: { ...$.model.held, mentionLabels: { ...$.model.held.mentionLabels, ...labels } } })
+      measureBeforeRowChange()
+      return $.evolve({ mentionLabels: { ...$.model.mentionLabels, ...labels } })
+    },
+    ReadThreadStates: ($, { states }) => {
+      if (scrollMotion.isMoving()) return $.evolve({ held: { ...$.model.held, threadStates: { ...$.model.held.threadStates, ...states } } })
+      measureBeforeRowChange()
+      return $.evolve({ threadStates: { ...$.model.threadStates, ...states } })
+    },
+    ReadAnchors: ($, { reads }) => {
+      if (scrollMotion.isMoving()) return $.evolve({ held: { ...$.model.held, anchors: { ...$.model.held.anchors, ...reads } } })
+      measureBeforeRowChange()
+      return $.evolve({ anchors: { ...$.model.anchors, ...reads } })
+    },
     ToldLine: ($, { told }) => $.emit(TimelineEvents.ToldLine({ told })),
   },
   view: (h, model) => {
