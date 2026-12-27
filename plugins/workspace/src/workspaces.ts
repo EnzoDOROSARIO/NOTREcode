@@ -780,7 +780,12 @@ export const workspaceContributions = ({
     })
 
   /** Creates every worktree of a project: JJ workspaces and git worktrees on the thread's branch, submodules nested. */
-  const createRepos = (thread: string, root: string, planned: ReadonlyArray<PlannedRepo>, multi: boolean) => {
+  const createRepos = (
+    thread: string,
+    root: string,
+    planned: ReadonlyArray<PlannedRepo>,
+    { multi, head }: { readonly multi: boolean; readonly head: string | undefined },
+  ) => {
     const created: Array<WorkspaceRepo> = []
     const branch = workspaceName(thread)
     const cleanup = () => discardCheckouts({ name: branch, path: root, repos: multi ? created : [] }, created)
@@ -801,14 +806,14 @@ export const workspaceContributions = ({
                 yield* git.submoduleUpdate(superproject.directory)
                 yield* git.checkoutBranch({ cwd: directory, branch: workspaceName(thread) })
               } else {
-                yield* git.worktreeAdd({ project: repo.project, path: directory, branch: workspaceName(thread), base: from })
+                yield* git.worktreeAdd({ project: repo.project, path: directory, branch: workspaceName(thread), base: head ?? from })
               }
             } else {
               const name = multi ? `${branch}-${repo.name}` : branch
               const resolved = yield* JjBase.resolve(jj, { project: repo.project, requested, pluginBase: base })
               from = resolved.base
               // JJ can publish the name before it finishes writing the tree.
-              yield* checkout({ jj, spawner, project: repo.project, directory, name, revision: resolved.revision }).pipe(
+              yield* checkout({ jj, spawner, project: repo.project, directory, name, revision: head ?? resolved.revision }).pipe(
                 Effect.interruptible,
                 Effect.onError(() =>
                   Effect.gen(function* () {
@@ -1052,17 +1057,22 @@ export const workspaceContributions = ({
           const target = yield* targetProject(input.thread, input.project)
           // Resolved before anything is created, so a folder with no repository fails without leaving a directory.
           const project = yield* targetOf(target, 'notre workspaces create')
+          const multi = project.kind === 'multi'
+          if (multi && input.head !== undefined)
+            return yield* new WorkspaceProjectNotFound({
+              project: project.root,
+              hint: '`head` names a revision of one repository, and this project holds several. Leave it out, or name one of its repositories as the project.',
+            })
           const root = directoryOf(project.root, name, input.directory)
           yield* requireFreeDisk(root)
           const requestedBase = input.base ?? base
           const plan = yield* planRecipe(project, used => reserveSlot(project.root, used))
-          const multi = project.kind === 'multi'
           // The slot stays reserved until its recipe row exists or the create failed, so a create beside this one picks the next.
           const workspace = yield* Effect.uninterruptibleMask(restore =>
             Effect.gen(function* () {
               const planned = yield* restore(planRepos(project, root, requestedBase))
               yield* clearStrayWorkspaces(input.thread, planned, multi)
-              const made = yield* createRepos(input.thread, root, planned, multi)
+              const made = yield* createRepos(input.thread, root, planned, { multi, head: input.head })
               const workspace = yield* store
                 .insert({
                   thread: input.thread,

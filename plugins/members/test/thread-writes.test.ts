@@ -356,4 +356,37 @@ describe('a change to a thread needs the right to make it there', () => {
       withQueue,
     ),
   )
+
+  it.live('the work files of a project are changed by whoever may do work in it, and looked at by whoever reads it', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* scene
+        const looking: ReadonlyArray<Call> = [['workstream.sync', { from: '2026-01-01' }]]
+        const changing: ReadonlyArray<Call> = [
+          ['workstream.items.move', { id: 'abcd2345', target: 'abcd2346', edge: 'before' }],
+          ['workstream.sync', { from: '2026-01-01', dryRun: false }],
+        ]
+        yield* refused(made, bob, looking, false, 'viewer')
+        for (const [name, who] of [
+          ['viewer', bob],
+          ['no organization', carol],
+          ['guest', guest],
+        ] as const)
+          yield* refused(made, who, changing, true, name)
+        for (const [name, who] of [
+          ['no organization', carol],
+          ['guest', guest],
+        ] as const)
+          yield* refused(made, who, looking, true, name)
+        for (const [name, who] of [
+          ['member', dave],
+          ['agent of a member', agentOf(dave)],
+          ['owner', root],
+          ['job', job],
+        ] as const)
+          yield* refused(made, who, [...looking, ...changing], false, name)
+      }),
+      withQueue,
+    ),
+  )
 })

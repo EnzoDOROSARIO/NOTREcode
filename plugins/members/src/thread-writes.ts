@@ -27,6 +27,8 @@ const Links = Schema.Struct({ threadId: Schema.optionalKey(Schema.String), nodes
 const Capture = Schema.Struct({ thread: Schema.optionalKey(Schema.String) })
 const AskNamed = Schema.Struct({ id: Schema.String, into: Schema.optionalKey(Schema.String), root: Schema.optionalKey(Schema.String) })
 const AsksNamed = Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.String)), root: Schema.optionalKey(Schema.String) })
+const InProject = Schema.Struct({ root: Schema.optionalKey(Schema.String) })
+const Synced = Schema.Struct({ ...InProject.fields, dryRun: Schema.optionalKey(Schema.Boolean) })
 const Stack = Schema.Struct({ units: Schema.Array(Schema.Struct({ thread: Schema.String })) })
 const ReviewNamed = Schema.Struct({ reviewId: Schema.String })
 
@@ -244,6 +246,11 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
       ids === undefined
         ? Effect.succeed(administers(who) ? Verdict.allow : beyondThread)
         : worst(ids.map(id => onAsk(who, { id, root }, { operation: 'workstream.asks.export', right: 'steer' }))),
+    ),
+    guarded('workstream.items.move', InProject, ({ root }, who) => Effect.succeed(byRole(who, { operation: 'workstream.items.move', right: 'steer' }, root))),
+    // Without `dryRun: false` it writes nothing and shows what it would do.
+    guarded('workstream.sync', Synced, ({ root, dryRun }, who) =>
+      Effect.succeed(byRole(who, dryRun === false ? { operation: 'workstream.sync', right: 'approve' } : asReader, root)),
     ),
     guarded('workspaces.stack', Stack, ({ units }, who) =>
       worst(units.map(({ thread }) => judge(who, thread, { operation: 'workspaces.stack', right: 'steer' }))),

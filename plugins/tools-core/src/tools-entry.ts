@@ -16,7 +16,6 @@ import {
   downloadOperations,
   approvalOperations,
   shellGuardOperations,
-  shellMutations,
   shellThreadOperations,
   toolOperations,
 } from './contracts.ts'
@@ -40,9 +39,6 @@ const withCatalog = <R>(plugin: Plugin<R>): Plugin<R> => ({
     whenLoaded(exposeTools({ name: 'tools-core-catalog', defaults: true, entries: catalogRows })),
   ]),
 })
-
-/** Starting or stopping a long-running process is a command like `shell.run`: only `full-auto` lets an agent do it unasked. */
-const commandOperations = [...shellMutations.map(operation => operation.id), 'processes.start', 'processes.stop', 'processes.restart', 'processes.input']
 
 const modeSetting = 'approvals.mode'
 
@@ -111,7 +107,6 @@ export const toolsPlugins = (config: ToolsConfig) => {
     setup: Effect.gen(function* () {
       const defaultMode = Option.getOrNull(yield* Effect.serviceOption(RuntimeDefaults))?.approvalMode
       const options: Types.Mutable<ApprovalsOptions> = {
-        commands: commandOperations,
         riskAdvice: config.riskAdvice,
       }
       if (defaultMode !== undefined) options.defaultMode = defaultMode

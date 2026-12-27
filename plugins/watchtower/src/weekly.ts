@@ -8,6 +8,7 @@ import { SqlClient } from 'effect/sql'
 import { watchtowerReport, watchtowerScan, watchtowerSources, WatchtowerStorageFailure } from './contracts.ts'
 import { WeeklyOptions } from './options.ts'
 import { makeStore, migrations } from './store.ts'
+import { makeReportWriter } from './write-report.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const dayMillis = 24 * 60 * 60 * 1000
@@ -134,6 +135,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
       const settings = yield* Schema.decodeUnknownEffect(WeeklyOptions)(options)
       const wanted = yield* Schema.decodeUnknownEffect(WeeklySchedule)(schedule)
       const sql = yield* SqlClient.SqlClient
+      const writeReport = yield* makeReportWriter
       const store = makeStore(sql)
       // The receipts table lives in the watchtower database; applying its migrations here keeps the weekly run usable
       // without `watchtowerPlugin`'s rows, and is a no-op when that plugin already ran them.
@@ -180,10 +182,13 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
           )
           const reported = yield* activity(
             'report',
-            Effect.map(kernel.invoke(watchtowerReport, settings.reportPath === undefined ? {} : { writeTo: settings.reportPath }), result => ({
-              reportId: result.reportId,
-              written: result.written,
-            })),
+            // The setting names the file, so the run writes it itself: nobody is there to answer a question.
+            Effect.gen(function* () {
+              const { reportId, markdown } = yield* kernel.invoke(watchtowerReport, {})
+              const written = settings.reportPath === undefined ? null : yield* writeReport(settings.reportPath, markdown)
+
+              return { reportId, written }
+            }),
             { output: ReportActivity },
           )
 

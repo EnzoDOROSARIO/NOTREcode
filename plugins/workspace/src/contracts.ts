@@ -307,7 +307,7 @@ export const workspacesCreate = defineOperation({
   id: 'workspaces.create',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Creates the thread workspace beside its project (\`<project>/../<project name>-threads/thread-<id>\` unless \`directory\` says otherwise), branched from \`base\`, and records it. One project, one workspace: a folder of repositories, a .code-workspace file or a git repository with submodules gets one worktree (a JJ workspace or a git worktree) per member repository under the thread workspace root, on the thread's branch. Two threads never share one workspace. Refused while the disk has less than \`workspace.minFreeGb\` free. ${mutates}`,
+  description: `Creates the thread workspace beside its project (\`<project>/../<project name>-threads/thread-<id>\` unless \`directory\` says otherwise), branched from \`base\` (its working copy on \`head\` when given), and records it. One project, one workspace: a folder of repositories, a .code-workspace file or a git repository with submodules gets one worktree (a JJ workspace or a git worktree) per member repository under the thread workspace root, on the thread's branch. Two threads never share one workspace. Refused while the disk has less than \`workspace.minFreeGb\` free. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
     project: Schema.optionalKey(
@@ -317,6 +317,10 @@ export const workspacesCreate = defineOperation({
       }),
     ),
     base: Schema.optionalKey(RevisionName).annotate({ description: "Revision the workspace starts from. Defaults to the plugin's configured base (`main`)." }),
+    head: Schema.optionalKey(RevisionName).annotate({
+      description:
+        'Revision the working copy starts on when it is not `base`: the workspace then shows everything from `base` to here as its change. Only for a project of one repository.',
+    }),
     directory: Schema.optionalKey(Schema.String).annotate({
       description: 'Explicit workspace directory. Defaults to `<project>/../<project name>-threads/thread-<id>`.',
     }),

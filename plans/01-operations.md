@@ -38,7 +38,10 @@ Live reads are first-class: a UI list is a subscription, so filtering/enriching 
 
 An operation that writes files a person would review says so with `changesFiles`, the input field that names the place
 (`DECIDED` 2026-12-27, orchestrator). The approval mode and a shared thread's rule read it, so a plugin's own tool asks like a file
-edit and neither rule lists its id. The kernel only carries the field.
+edit and neither rule lists its id. Where the call writes files only when that field is given, it says `onlyWhenNamed` and asks only
+then. An operation that asks for another reason says so with `asksAs`, what it does as the end of a sentence ("publishes a branch"):
+it asks like a command, so `auto-edit` asks and full access does not, and the question uses those words. It asks agents: a server's
+own job and a trigger a person made go on. The kernel only carries the fields.
 
 ## Prior art (research summary)
 

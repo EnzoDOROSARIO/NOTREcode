@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -33,11 +33,31 @@ const exportNotes = defineOperation({
   input: Schema.Struct({ from: Schema.String, folder: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({ files: Schema.Number }),
 })
+/** One that writes a file only where the call names a place for it. */
+const summarizeNotes = defineOperation({
+  id: 'notes.summarize',
+  kind: 'mutation',
+  changesFiles: { field: 'writeTo', onlyWhenNamed: true },
+  input: Schema.Struct({ writeTo: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ words: Schema.Number }),
+})
+/** One that says what else it does. */
+const publishNotes = defineOperation({
+  id: 'notes.publish',
+  kind: 'mutation',
+  asksAs: 'publishes notes',
+  input: Schema.Struct({ site: Schema.String }),
+  output: Schema.Struct({ pages: Schema.Number }),
+})
 const notes = definePlugin({
   id: 'fixture-notes',
   version: '1.0.0',
-  operations: [exportNotes],
-  setup: Effect.succeed([contribute(exportNotes).impl({ name: 'fake', run: () => Effect.succeed({ files: 3 }) })]),
+  operations: [exportNotes, summarizeNotes, publishNotes],
+  setup: Effect.succeed([
+    contribute(exportNotes).impl({ name: 'fake', run: () => Effect.succeed({ files: 3 }) }),
+    contribute(summarizeNotes).impl({ name: 'fake', run: () => Effect.succeed({ words: 9 }) }),
+    contribute(publishNotes).impl({ name: 'fake', run: () => Effect.succeed({ pages: 2 }) }),
+  ]),
 })
 
 // The policy tests use project labels. Give those threads a real workspace independently of their approval mode.
@@ -79,6 +99,49 @@ describe('approvals', () => {
       const settings = yield* Effect.flip(run({ from: 'a', folder: '.notrecode/plugins/a' }, editor))
       assert.strictEqual(settings._tag, 'ApprovalRequired', 'the project settings folder still asks')
       assert.strictEqual((yield* run({ from: 'a' }, alice)).files, 3, 'a person is the approver')
+    }),
+  )
+
+  it.live('a tool that writes only where it is told to asks when the call names a place', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin(), notes])
+      const run = (input: typeof summarizeNotes.input.Type) => kernel.invoke(summarizeNotes, input).pipe(withInvocation(agentIn('t1')))
+      assert.strictEqual((yield* run({})).words, 9)
+      const asked = yield* Effect.flip(run({ writeTo: 'out.md' }))
+      assert.isTrue(asked._tag === 'ApprovalRequired')
+      if (asked._tag === 'ApprovalRequired') assert.strictEqual(asked.reason, 'notes.summarize writes files in out.md (approval mode ask)')
+    }),
+  )
+
+  it.live('a tool that says what it asks as is asked for like a command, and the question says it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin({ projects: { web: 'auto-edit' }, threads: { yolo: 'full-access' } }), notes])
+      const run = (who: typeof alice) => kernel.invoke(publishNotes, { site: 'blog' }).pipe(withInvocation(who))
+      const asked = yield* Effect.flip(run(agentIn('t1')))
+      assert.isTrue(asked._tag === 'ApprovalRequired')
+      if (asked._tag === 'ApprovalRequired') assert.strictEqual(asked.reason, 'notes.publish publishes notes (site: blog) (approval mode ask)')
+      assert.strictEqual((yield* Effect.flip(run(agentIn('t1', 'web'))))._tag, 'ApprovalRequired', 'auto-edit covers file edits only')
+      assert.strictEqual((yield* run(agentIn('yolo'))).pages, 2, 'full access asks for nothing')
+      assert.strictEqual((yield* run(alice)).pages, 2, 'a person is the approver')
+    }),
+  )
+
+  it.live('it asks agents: a job of the server and a trigger a person made go on, one an agent made follows the mode', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin(), notes])
+      const run = (participant: Participant) =>
+        kernel.invoke(publishNotes, { site: 'blog' }).pipe(withInvocation({ participant, scope: { thread: 't1' }, correlationId: 'job' }))
+      const person: Participant = { id: 'alice', kind: 'human' }
+      const agent: Participant = { id: 'agent:build', kind: 'agent', onBehalfOf: person }
+      assert.strictEqual((yield* run({ id: 'landing', kind: 'service' })).pages, 2, 'nobody is there to answer')
+      assert.strictEqual((yield* run({ id: 'landing', kind: 'service', onBehalfOf: agent })).pages, 2, 'the action the agent called is what asks')
+      assert.strictEqual((yield* run({ id: 'trigger:t', kind: 'automation', onBehalfOf: person })).pages, 2)
+      for (const participant of [
+        agent,
+        { id: 'mcp:cli', kind: 'mcp' },
+        { id: 'trigger:t', kind: 'automation', onBehalfOf: agent },
+      ] satisfies ReadonlyArray<Participant>)
+        assert.strictEqual((yield* Effect.flip(run(participant)))._tag, 'ApprovalRequired', participant.id)
     }),
   )
 

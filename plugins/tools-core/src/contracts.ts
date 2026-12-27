@@ -1,5 +1,5 @@
-import { defineOperation } from '@notrecode/kernel/operation'
-import { Effect, Schema } from 'effect'
+import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
+import { Effect, Predicate, Schema } from 'effect'
 
 const mutates = 'Mutates the workspace: runs only when the user asked for this change.'
 
@@ -748,14 +748,27 @@ export const approvalsSetMode = defineOperation({
 export const fileMutations = [fsWrite, fsEdit, fsApplyPatch] as const
 /** Tools that run arbitrary commands: only `full-access` (or `full-auto`) lets them run unasked. */
 export const shellMutations = [shellRun, shellKill] as const
-/** Starting or stopping a long-running process is a command like `shell.run` (the processes plugin's ids). */
-export const processCommandIds = ['processes.start', 'processes.stop', 'processes.restart'] as const
+/** Starting, stopping or typing into a long-running process is a command like `shell.run` (the processes plugin's ids). */
+export const processCommandIds = ['processes.start', 'processes.stop', 'processes.restart', 'processes.input'] as const
 /**
  * Every tool call that changes the workspace by default: what the approval mode guards and what a shared thread's
  * approval policy asks for in another person's turn (members). Ids that are not loaded guard nothing. Another plugin's
- * tool is not named here: it declares `changesFiles`, and both rules read that.
+ * tool is not named here: it declares `changesFiles` or `asksAs`, and both rules read those.
  */
 export const workspaceChangeIds: ReadonlyArray<string> = [...fileMutations, ...shellMutations].map(operation => operation.id).concat(processCommandIds)
+
+const CallFields = Schema.Record(Schema.String, Schema.Unknown)
+
+/** What a guarded call was given, read the same way by both approval rules. */
+export class GuardedCall {
+  static readonly fields = Schema.decodeUnknownOption(CallFields)
+
+  /** The input field that names where the call writes files; none for a call that writes none. */
+  static placeField({ changesFiles }: AnyOperation, given: typeof CallFields.Type): string | undefined {
+    if (changesFiles === undefined || Predicate.isString(changesFiles)) return changesFiles
+    return given[changesFiles.field] === undefined ? undefined : changesFiles.field
+  }
+}
 
 export const toolOperations = [
   workspaceRoot,

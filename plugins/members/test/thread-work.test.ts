@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contributeEach } from '@notrecode/kernel/contribution'
+import { bestofGet } from '../../best-of/src/contracts.ts'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { builtin } from '@notrecode/runtime'
@@ -393,6 +394,48 @@ describe('work in a thread needs the right to do it there', { timeout: 30_000 },
         yield* refused(made, root, ['/nowhere'].map(fetching), false, 'owner')
       }),
       { ...withWork, own: [listed] },
+    )
+  })
+
+  it.live('a batch of attempts is cleared by whoever manages the thread it was started from', () => {
+    const batches = new Map<string, Schema.Json>()
+    const startedFrom = (id: string, threadId: string) =>
+      batches.set(id, { id, threadId, project: '/scratch', task: 'Sweep', base: null, createdAt: 0, cancelledAt: null, candidates: [] })
+    const known = builtin({
+      id: 'known-batches',
+      description: 'Knows two batches.',
+      enabledByDefault: true,
+      config: Schema.Struct({}),
+      plugins: () => [
+        definePlugin({
+          id: 'known-batches',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(bestofGet).around({
+              name: 'known-batches',
+              wrap: next => input => {
+                const batch = batches.get(input.batch)
+                return batch === undefined ? next(input) : Schema.decodeUnknownEffect(bestofGet.output)(batch).pipe(Effect.orDie)
+              },
+            }),
+          ]),
+        }),
+      ],
+    })
+    const clearing = (batch: string): ReadonlyArray<Call> => [['bestof.discard', { batch, confirm: true }]]
+    return boot(
+      Effect.gen(function* () {
+        const made = yield* work
+        startedFrom('of-secret', made.secret.id)
+        startedFrom('of-shared', made.shared.id)
+        for (const [name, who] of strangers) yield* refused(made, who, clearing('of-secret'), true, name)
+        for (const [name, who] of readers) yield* refused(made, who, clearing('of-shared'), true, name)
+        yield* refused(made, dave, clearing('of-shared'), false, 'member')
+        yield* refused(made, alice, clearing('of-secret'), false, 'creator')
+        yield* refused(made, job, clearing('of-secret'), false, 'job')
+        yield* refused(made, dave, clearing('nobody-knows'), false, 'member')
+      }),
+      { ...withWork, own: [known] },
     )
   })
 

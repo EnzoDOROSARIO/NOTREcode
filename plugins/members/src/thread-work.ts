@@ -1,5 +1,5 @@
 import { type EachContribution, Verdict } from '@notrecode/kernel/contribution'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { makeThreadFinders } from './thread-finders.ts'
 import { beyondThread, hiddenThread, type Needs, type ThreadGuardsOptions } from './thread-guards.ts'
 
@@ -13,6 +13,8 @@ const Pruned = Schema.Struct({ runIds: Schema.optionalKey(Schema.Array(Schema.St
 const Line = Schema.Struct({ queue: Schema.optionalKey(Schema.String), bookmark: Schema.String })
 const Mirrors = Schema.Struct({ thread: Schema.optionalKey(Schema.String), channel: Schema.optionalKey(Schema.String) })
 
+const Batch = Schema.Struct({ batch: Schema.String })
+const StartedFrom = Schema.Struct({ threadId: Schema.String })
 const OfThread = Schema.Struct({ threadId: Schema.NullOr(Schema.String) })
 const StewardRow = Schema.Struct({ config: OfThread })
 const Queued = Schema.Struct({ bookmark: Schema.String, by: Schema.NullOr(Schema.String) })
@@ -29,7 +31,7 @@ const threadIdLength = 36
  * role in its project, or is an admin's. Selected by id: members depends on none of these plugins.
  */
 export const makeThreadWork = (options: ThreadGuardsOptions): ReadonlyArray<EachContribution> => {
-  const { judge, worst, guarded, lookedUp, only, byRole, own, found, goals, plans, inRepository } = makeThreadFinders(options)
+  const { judge, worst, guarded, lookedUp, known, only, byRole, own, found, goals, plans, inRepository } = makeThreadFinders(options)
   const questions = {
     row: 'questions.get',
     answer: OfThread,
@@ -116,6 +118,15 @@ export const makeThreadWork = (options: ThreadGuardsOptions): ReadonlyArray<Each
               }),
             ),
           ),
+    ),
+    // A batch is cleared as its thread is managed; each attempt's workspace is decided again on its own thread.
+    guarded('bestof.discard', Batch, ({ batch }, who) =>
+      Effect.flatMap(known(lookedUp('bestof.get', { batch }, StartedFrom)), row => {
+        const thread = Option.getOrUndefined(row)?.threadId
+        const hidden = Verdict.deny(`there is no batch ${batch} you may change; \`notre bestof list\` shows the ones of a thread`)
+
+        return thread === undefined ? Effect.succeed(Verdict.allow) : judge(who, thread, { operation: 'bestof.discard', right: 'manage' }, hidden)
+      }),
     ),
     ...['landing.drop', 'landing.requeue'].map(onLine),
     ...['chatBridge.pause', 'chatBridge.resume'].map(operation =>

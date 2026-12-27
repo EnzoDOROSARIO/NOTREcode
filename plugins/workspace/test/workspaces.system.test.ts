@@ -111,6 +111,27 @@ describe.concurrent('jj thread workspaces', () => {
   )
 
   it.live(
+    'a workspace that starts on another revision than its base shows what lies between as its change',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const fs = yield* FileSystem.FileSystem
+        const base = (yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root })).trim()
+        yield* jj.text(['new', 'main', '-m', 'feat: landed'], { cwd: root })
+        yield* fs.writeFileString(`${root}/landed.txt`, 'landed\n')
+        yield* jj.text(['status'], { cwd: root })
+        const head = (yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: root })).trim()
+        const kernel = yield* workspaceKernel()
+
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'on-head', project: root, base, head })
+        assert.isTrue(yield* fs.exists(`${workspace.path}/landed.txt`))
+        const { patch } = yield* kernel.invoke(workspacesDiff, { thread: 'on-head' })
+        assert.include(patch, 'landed.txt')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
     'a clean stray jj workspace with no record is reclaimed, then the workspace is created',
     () =>
       Effect.gen(function* () {

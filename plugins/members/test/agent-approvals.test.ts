@@ -34,11 +34,29 @@ const exportNotes = defineOperation({
   input: Schema.Struct({ folder: Schema.String }),
   output: Schema.Struct({ files: Schema.Number }),
 })
+const summarizeNotes = defineOperation({
+  id: 'notes.summarize',
+  kind: 'mutation',
+  changesFiles: { field: 'writeTo', onlyWhenNamed: true },
+  input: Schema.Struct({ writeTo: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ words: Schema.Number }),
+})
+const publishNotes = defineOperation({
+  id: 'notes.publish',
+  kind: 'mutation',
+  asksAs: 'publishes notes',
+  input: Schema.Struct({ site: Schema.String }),
+  output: Schema.Struct({ pages: Schema.Number }),
+})
 const notes = definePlugin({
   id: 'fixture-notes',
   version: '1.0.0',
-  operations: [exportNotes],
-  setup: Effect.succeed([contribute(exportNotes).impl({ name: 'fixture', run: () => Effect.succeed({ files: 3 }) })]),
+  operations: [exportNotes, summarizeNotes, publishNotes],
+  setup: Effect.succeed([
+    contribute(exportNotes).impl({ name: 'fixture', run: () => Effect.succeed({ files: 3 }) }),
+    contribute(summarizeNotes).impl({ name: 'fixture', run: () => Effect.succeed({ words: 9 }) }),
+    contribute(publishNotes).impl({ name: 'fixture', run: () => Effect.succeed({ pages: 2 }) }),
+  ]),
 })
 
 const fixtureTools = definePlugin({
@@ -132,6 +150,24 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
       const run = (who: Invocation) => Effect.exit(kernel.invoke(exportNotes, { folder: 'out' }).pipe(withInvocation(who)))
       assert.strictEqual(reasonOf(yield* run(agentFor(pair, thread))), 'Lee started this turn. This thread asks before anyone else’s agent changes files.')
       assert.isTrue(Exit.isSuccess(yield* run(agentFor(root, thread))), 'the sharer keeps full access')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a tool that says what it asks as asks in another person’s turn, one that writes only where it is told when it is told', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin, notes, namedGuests, makeMembersPlugin({ owners: ['root'] })])
+      const thread = (yield* createThread(kernel, root, 'Retries')).id
+      yield* share(kernel, thread, ['read', 'queue', 'steer'], 'guest:inv_m:*')
+      const publish = (who: Invocation) => Effect.exit(kernel.invoke(publishNotes, { site: 'blog' }).pipe(withInvocation(who)))
+      assert.strictEqual(
+        reasonOf(yield* publish(agentFor(pair, thread))),
+        'Lee started this turn. This thread asks before anyone else’s agent publishes notes.',
+      )
+      assert.isTrue(Exit.isSuccess(yield* publish(agentFor(root, thread))), 'the sharer keeps full access')
+      const summarize = (input: typeof summarizeNotes.input.Type) =>
+        Effect.exit(kernel.invoke(summarizeNotes, input).pipe(withInvocation(agentFor(pair, thread))))
+      assert.isTrue(Exit.isSuccess(yield* summarize({})), 'it writes no file')
+      assert.strictEqual(reasonOf(yield* summarize({ writeTo: 'out.md' })), 'Lee started this turn. This thread asks before anyone else’s agent changes files.')
     }).pipe(Effect.provide(database)),
   )
 

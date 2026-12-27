@@ -30,7 +30,7 @@ import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { type PlacementFacts, threadsCountsChanges, threadsFacts, threadsPersonWaits, threadsPlacementFacts, threadsReadable } from '@notrecode/threads/facts'
 import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
 import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
-import { workspaceChangeIds } from '@notrecode/tools-core/contracts'
+import { GuardedCall, workspaceChangeIds } from '@notrecode/tools-core/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Clock, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
 
@@ -39,6 +39,7 @@ const decodeProfiles = Schema.decodeUnknownOption(Schema.Struct({ profiles: Sche
 
 /** What a guarded workspace change does, as the end of a sentence ("… agent changes files"). */
 const changeWords = (operation: AnyOperation): string => {
+  if (operation.asksAs !== undefined) return operation.asksAs
   if (operation.changesFiles !== undefined || operation.id.startsWith('fs.')) return 'changes files'
   if (operation.id.startsWith('processes.')) return 'starts or stops a process'
   return 'runs a command'
@@ -103,7 +104,9 @@ const lookedUpWrites = [
   'integrations.cancel',
   'integrations.retry',
   'workstream.link',
+  'workstream.items.move',
   'workstream.start',
+  'workstream.sync',
   'workstream.unlink',
   'workstream.asks.capture',
   'workstream.asks.merge',
@@ -120,7 +123,9 @@ const lookedUpWrites = [
   'questions.link',
   'questions.unlink',
   'projectScripts.run',
+  'bestof.discard',
   'bestof.start',
+  'checkpoints.rewind',
   'swarm.start',
   'goals.create',
   'goals.block',
@@ -1555,6 +1560,9 @@ export const makeAccess = (options: AccessOptions) => {
     }).pipe(Effect.catch(() => Effect.succeed(Verdict.ask('Who must approve this could not be read, so it asks first.'))))
 
   const agentChanges: ReadonlySet<string> = new Set(workspaceChangeIds)
+  /** Whether this very call is one: a tool that writes only where it is told may write nothing this time. */
+  const changes = (operation: AnyOperation, given: Parameters<typeof GuardedCall.placeField>[1]) =>
+    operation.asksAs !== undefined || agentChanges.has(operation.id) || GuardedCall.placeField(operation, given) !== undefined
 
   /** The display name of the person whose turn it is (`participants.resolve`); none without a profile or the plugin. */
   const personName = (participant: string) =>
@@ -1660,8 +1668,18 @@ export const makeAccess = (options: AccessOptions) => {
       build: operation => ({ phase: 'prepare', name: `guest-${operation.id}`, band: 'policy', map: guestWatched }),
     }),
     contributeEach({
-      select: operation => operation.changesFiles !== undefined || agentChanges.has(operation.id),
-      build: operation => ({ phase: 'admit', name: `agent-change-${operation.id}`, guard: () => agentChange(operation) }),
+      select: operation => operation.asksAs !== undefined || operation.changesFiles !== undefined || agentChanges.has(operation.id),
+      build: operation => ({
+        phase: 'admit',
+        name: `agent-change-${operation.id}`,
+        guard: input =>
+          changes(
+            operation,
+            Option.getOrElse(GuardedCall.fields(input), () => ({})),
+          )
+            ? agentChange(operation)
+            : Effect.succeed(Verdict.allow),
+      }),
     }),
     contributeEach({
       select: operation => isGuarded(operation.id) && isStreamingOperation(operation),

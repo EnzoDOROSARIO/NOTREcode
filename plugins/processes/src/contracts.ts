@@ -236,6 +236,7 @@ export const processesStart = defineOperation({
 export const processesInput = defineOperation({
   id: 'processes.input',
   kind: 'mutation',
+  asksAs: 'types into a process',
   exposure: ['admin'],
   description: `Types into a process started with \`terminal\`: \`data\` is what the keyboard sends, escape sequences and control characters included (\`\\r\` is Enter, \`\\u0003\` is Ctrl+C). ${mutates}`,
   input: Schema.Struct({
