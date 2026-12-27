@@ -294,8 +294,7 @@ const vibeFinished = (json: Schema.Json): boolean => Option.exists(decodeExport(
 const vibeReportFile: ExternalProtocolReport = { flag: '--output-dir', file: 'export.json', read: vibeReport, finished: vibeFinished }
 
 const vibeArgs = (input: ExternalProtocolArgs) => [
-  '-p',
-  input.prompt,
+  ...(input.prompt.startsWith('-') ? [`--prompt=${input.prompt}`] : ['-p', input.prompt]),
   '--output',
   'streaming',
   ...(input.exportDir == null ? [] : [vibeReportFile.flag, input.exportDir]),

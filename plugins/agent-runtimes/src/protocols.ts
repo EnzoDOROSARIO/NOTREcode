@@ -1067,12 +1067,13 @@ const codexArgsOf = (input: ExternalProtocolArgs) => [
   ...(input.sessionId === null ? [] : ['resume', input.sessionId]),
   // `-i` takes several values and would swallow the prompt: one `--image=<file>` each, after `resume`, which has its own.
   ...(input.images ?? []).map(image => `--image=${image.path}`),
+  ...(input.prompt.startsWith('-') ? ['--'] : []),
   input.prompt,
 ]
 
 /**
  * `codex exec --json --skip-git-repo-check [--sandbox read-only | --sandbox workspace-write --add-dir <store> |
- * --dangerously-bypass-approvals-and-sandbox] [--model <id>] [resume <s>] [--image=<file>…] <prompt>`, no stdin.
+ * --dangerously-bypass-approvals-and-sandbox] [--model <id>] [resume <s>] [--image=<file>…] [--] <prompt>`.
  */
 export const codexProtocol: ExternalProtocol = {
   id: codexProtocolId,
@@ -1083,7 +1084,8 @@ export const codexProtocol: ExternalProtocol = {
   defaultModel: 'codex',
   args: codexArgs,
   appendsInstructions: true,
-  stdin: () => null,
+  // Even after --, Codex treats a lone dash as a request to read the prompt from stdin.
+  stdin: prompt => (prompt === '-' ? prompt : null),
   images: true,
   parseLine: codexEvents,
   // A turn's answer is its `turn.completed` line: a CLI that exits cleanly before it lost the turn.

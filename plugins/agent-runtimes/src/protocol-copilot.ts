@@ -98,8 +98,7 @@ const copilotEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>
 }
 
 const copilotArgs = (input: ExternalProtocolArgs) => [
-  '-p',
-  input.prompt,
+  ...(input.prompt.startsWith('-') ? [`--prompt=${input.prompt}`] : ['-p', input.prompt]),
   '--output-format',
   'json',
   ...(input.model == null ? [] : ['--model', input.model]),

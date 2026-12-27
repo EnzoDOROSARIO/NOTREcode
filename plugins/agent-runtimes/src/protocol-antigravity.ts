@@ -140,8 +140,7 @@ const modelArgs = (input: ExternalProtocolArgs) => {
 }
 
 const antigravityArgs = (input: ExternalProtocolArgs) => [
-  '--print',
-  input.prompt,
+  ...(input.prompt.startsWith('-') ? [`--print=${input.prompt}`] : ['--print', input.prompt]),
   '--output-format',
   'stream-json',
   ...modelArgs(input),

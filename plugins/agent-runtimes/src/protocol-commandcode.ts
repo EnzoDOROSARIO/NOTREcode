@@ -109,8 +109,7 @@ const commandcodeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEv
  * continue a specific headless session; a bare `--resume` (no id) errors in print mode, so it is only passed with one.
  */
 const commandcodeArgs = (input: ExternalProtocolArgs) => [
-  '-p',
-  input.prompt,
+  ...(input.prompt.startsWith('-') ? [`--print=${input.prompt}`] : ['-p', input.prompt]),
   '--output-format',
   'json',
   ...(input.model === undefined || input.model === null ? [] : ['--model', input.model]),
