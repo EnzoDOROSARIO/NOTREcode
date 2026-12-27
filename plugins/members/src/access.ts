@@ -1325,7 +1325,11 @@ export const makeAccess = (options: AccessOptions) => {
     }).pipe(Effect.orElseSucceed(() => false))
 
   /** One element each time a right is given or taken, decided on fresh state from then on. */
-  const rightsChanged = Stream.unwrap(state.bus.subscribe(changesTopic)).pipe(Stream.mapEffect(() => invalidate))
+  const rightsChanges = Effect.map(
+    state.bus.subscribe(changesTopic),
+    Stream.mapEffect(() => invalidate),
+  )
+  const rightsChanged = Stream.unwrap(rightsChanges)
 
   /** Of these thread ids, the ones the caller reads, decided as `readableThreads` decides a row; none when it cannot be decided. */
   const readableIds = (threads: ReadonlyArray<string>): Effect.Effect<ReadonlySet<string>, never, Kernel> =>
@@ -1750,7 +1754,8 @@ export const makeAccess = (options: AccessOptions) => {
       }),
     }),
     contributeEach({
-      select: operation => isGuarded(operation.id) && isStreamingOperation(operation),
+      // A process's output names no thread: `makeProcessGuards` decides who follows it, and until when.
+      select: operation => isGuarded(operation.id) && isStreamingOperation(operation) && operation.id !== 'processes.follow',
       build: operation => watchStream(operation.id, rightOf(operation.id))(operation),
     }),
     whenLoaded(
@@ -1961,7 +1966,7 @@ export const makeAccess = (options: AccessOptions) => {
     ...makeThreadLists(threadReads),
     ...makeProcessReads(threadReads),
     ...makeThreadContent({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
-    ...makeProcessGuards({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
+    ...makeProcessGuards({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup, rightsChanges, denied }),
     whenLoaded(
       contribute(threadsWatch).around({
         name: 'filter-threads-watch',

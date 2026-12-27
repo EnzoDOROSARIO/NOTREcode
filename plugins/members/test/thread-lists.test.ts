@@ -4,7 +4,7 @@ import { contributeEach } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
-import { membersAdd, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
+import { membersAdd, membersUpdate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
 import { builtin } from '@notrecode/runtime'
 import { redactedArguments } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Equal, Fiber, FileSystem, Option, Ref, Schema, Stream } from 'effect'
@@ -131,7 +131,8 @@ const answers = (rows: Table, name: string) => {
   return new Map<string, Effect.Effect<unknown> | Stream.Stream<unknown>>([
     ['processes.list', Effect.succeed(rows)],
     ['processes.logs', Effect.succeed({ process, text: 'ready', cursor: 5, truncated: false })],
-    ['processes.follow', Stream.succeed({ _tag: 'Snapshot', process, text: 'ready', cursor: 5 })],
+    // It runs on, so what it prints is followed until something else ends that.
+    ['processes.follow', Stream.concat(Stream.succeed({ _tag: 'Snapshot', process, text: 'ready', cursor: 5 }), Stream.never)],
     ['processes.start', Effect.succeed(process)],
     ['processes.stop', Effect.succeed(process)],
     ['processes.restart', Effect.succeed(process)],
@@ -153,7 +154,8 @@ const decodeNamed = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.Stri
 /** `done`, also when only a person's yes is left to ask for, or why the call was refused. */
 const outcome = ({ kernel }: Pick<Calls, 'kernel'>, who: Invocation, operation: string, input: Schema.Json) =>
   Effect.gen(function* () {
-    if (streamed.has(operation)) yield* Stream.runHead(kernel.streamEncoded(operation, input))
+    // Done is a first output that arrives, not only a stream that opens.
+    if (streamed.has(operation)) yield* Stream.runHead(kernel.streamEncoded(operation, input)).pipe(Effect.flatMap(Effect.fromOption))
     else yield* kernel.invokeEncoded(operation, input)
   }).pipe(
     withInvocation(who),
@@ -651,6 +653,54 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
             assert.strictEqual(whole.command, 'serve Shared', operation)
           }
         }),
+        { ...withLists, also: [...withLists.also, ...withProcesses(table).also], own: withProcesses(table).own },
+      )
+    }),
+  )
+
+  it.live('following a process ends with the right to read what it prints, and goes on for whoever keeps it', () =>
+    Effect.gen(function* () {
+      const table = yield* Ref.make<Table>([])
+      yield* boot(
+        Effect.gen(function* () {
+          const { kernel, secret, shared } = yield* lists
+          yield* Ref.set(table, [processOf('Secret', secret.id), processOf('Shared', shared.id), processOf('Nobody', null)])
+          yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'erin', role: 'admin' }).pipe(withInvocation(root))
+          yield* kernel.invoke(threadsShare, { thread: shared.id, with: 'guest:inv_a:*', rights: ['read', 'approve'] }).pipe(withInvocation(root))
+          /** Follows from the first output on; joining says how it ended, or that it is still open after a while. */
+          const follows = (who: Invocation, name: string) =>
+            Effect.gen(function* () {
+              const opened = yield* Deferred.make<void>()
+              const fiber = yield* kernel.streamEncoded('processes.follow', { name }).pipe(
+                Stream.runForEach(() => Deferred.succeed(opened, undefined)),
+                withInvocation(who),
+                Effect.match({
+                  onSuccess: () => 'ended',
+                  onFailure: error => Option.match(Schema.decodeUnknownOption(Refused)(error), { onNone: () => 'failed', onSome: ({ _tag }) => _tag }),
+                }),
+                Effect.forkScoped,
+              )
+              yield* Deferred.await(opened)
+
+              return fiber
+            })
+          const outcomeOf = (fiber: Fiber.Fiber<string>) =>
+            Fiber.join(fiber).pipe(Effect.timeoutOption('5 seconds'), Effect.map(Option.getOrElse(() => 'open')))
+          const kept = yield* Effect.forEach([root, alice, dave], who => follows(who, 'Shared'))
+          const guests = yield* follows(guest, 'Shared')
+          const admins = yield* Effect.forEach(['Secret', 'Nobody'], name => follows(human('erin'), name))
+
+          yield* kernel.invoke(threadsUnshare, { thread: shared.id, with: 'guest:inv_a:*' }).pipe(withInvocation(root))
+          const guestEnded = yield* outcomeOf(guests)
+          yield* kernel.invoke(membersUpdate, { org: 'acme', participant: 'erin', role: 'member' }).pipe(withInvocation(root))
+          const adminsEnded = yield* Effect.forEach(admins, outcomeOf, { concurrency: 'unbounded' })
+
+          assert.deepStrictEqual([guestEnded, ...adminsEnded], ['OperationDenied', 'OperationDenied', 'OperationDenied'])
+          assert.deepStrictEqual(
+            kept.map(fiber => fiber.pollUnsafe()),
+            [undefined, undefined, undefined],
+          )
+        }).pipe(Effect.scoped),
         { ...withLists, also: [...withLists.also, ...withProcesses(table).also], own: withProcesses(table).own },
       )
     }),
