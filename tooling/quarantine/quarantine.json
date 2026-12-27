@@ -113,6 +113,14 @@
       "since": "2026-12-27",
       "reason": "the walk sometimes stops one stop short of the composer: focus is on `body` after a message menu's button and the assertion \"and the composer after it\" names the stop list (`WALKN desktop 59 of 80`, then `WALKEND body:body#`; the next two Tabs reach `div#` and `notre-composer-editor#message-draft`). It is not the thread panel's load-time remount this change fixes (finding 14): 1 red in 3 runs alone on emi with that fix and the Settings filter's ring in the tree (314e5dadd00a1092 red; 2 green). The assertions stay",
       "issue": "plans/17-verification-debt.md Q30"
+    },
+    {
+      "file": "apps/web/test/thread-row-actions.system.test.ts",
+      "name": null,
+      "owner": "main-green lead",
+      "since": "2026-12-27",
+      "reason": "red on clean main, not flaky and not host-specific: cachyos and emi in one run of main@origin 674904ef ('4297e152a18aec16'), then emi alone ('7661ce306ee44295', '2c1ca6c78182345d'), all at the same step. The row rename reaches the server and the list (after the reload the row reads 'Renamed from the row'), the pre-reload tab assertion passes, and only the tab title after the reload keeps the restored layout's old name past the 45 s wait. Ruled out: awaiting page.waitForLoadState() changes nothing ('d87f3f4440c6e209'), a frame turn per poll in packages/web-testing/src/live/page.ts's until() changes nothing ('3247cf8cc5de0f67'), and the rename itself is written. Two variants go green and are evidence, not fixes: waiting on the list's own row first ('ee9df7695d9b9c65'), and a plain 2 s page.waitForTimeout before the tab ('b754b3b47c746a36'), so the title is there to be painted and the page only paints it once something else moves. Whole file, not the case by name: a name entry does not skip the file's siblings (Q12). Assertions stay",
+      "issue": "plans/17-verification-debt.md Q31"
     }
   ]
 }
