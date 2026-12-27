@@ -22,6 +22,10 @@ import { lineViews } from './line-views.ts'
  * There, in a small pane, and wherever four or more stand in the row, a button shows its short word; its spoken name begins
  * with that word. Where more than one thing needs the person, their number stands after "Needs you", or beside the icon where
  * the word stands under it: the number the thread's line says in full.
+ *
+ * The two newest buttons show while the reader is back in the messages, and a keyboard that has just Tabbed onto one of them
+ * keeps it: the reader reaching the newest message while the focus is there (`held`) changes nothing under the focus, and the
+ * next Tab is the composer's. A press's focus is not the keyboard's, so a button pressed and done with still goes at once.
  */
 
 const ThreadEdgeProps = Schema.Struct({
@@ -50,6 +54,10 @@ const ThreadEdgeProps = Schema.Struct({
 
 export const ThreadEdgeMessage = UiSchema.TaggedEnum({
   Said: { views: Schema.Array(ThreadBandView) },
+  /** The keyboard's focus came to one of the row's buttons. */
+  Held: {},
+  /** It left the row, or went out with a button that went away: the row draws what the reader's place asks for again. */
+  Released: {},
   PressedBottom: {},
   PressedOwn: {},
   PressedUrgent: {},
@@ -240,17 +248,26 @@ const places = {
 export const ThreadEdge = Html.component({
   name: 'ThreadEdge',
   props: ThreadEdgeProps,
-  model: Schema.Struct({ views: Schema.Array(ThreadBandView) }),
+  model: Schema.Struct({
+    views: Schema.Array(ThreadBandView),
+    /**
+     * The keyboard's focus is on one of the row's buttons. The reader reaching the newest message takes those buttons
+     * away, so a keyboard that had just Tabbed onto one was left with nothing: this keeps them drawn until it moves on.
+     */
+    held: Schema.Boolean,
+  }),
   message: ThreadEdgeMessage,
   events: ThreadEdgeEvents,
 }).make({
-  init: $ => $.set({ views: lineViews.of($.props.threadId).current() }),
+  init: $ => $.set({ views: lineViews.of($.props.threadId).current(), held: false }),
   // What the thread's line read last: it stays mounted at the end of the messages, so nothing is read twice.
   subscriptions: $ => [
     Subscription.make('said', $.props.threadId, id => lineViews.of(id).changes.pipe(Stream.map(views => ThreadEdgeMessage.Said({ views })))),
   ],
   update: {
     Said: ($, { views }) => $.evolve({ views }),
+    Held: $ => $.evolve({ held: true }),
+    Released: $ => $.evolve({ held: false }),
     PressedBottom: $ => $.emit(ThreadEdgeEvents.Returned()),
     PressedOwn: $ => $.emit(ThreadEdgeEvents.WentToOwn()),
     PressedUrgent: $ => $.emit(ThreadEdgeEvents.PressedStatus()),
@@ -262,6 +279,9 @@ export const ThreadEdge = Html.component({
     const { away: reading, own, going, fresh, working, open, bottomId, urgentId, controls, messages, back } = h.props
     // A jump asked for at the newest message is under way like one from further back, and Back to the newest ends it.
     const away = reading || going !== ''
+    // A button never goes out from under the keyboard: while the keyboard's focus is on one, the row draws what it drew,
+    // though the reader's place has moved on to the newest message.
+    const stay = away || model.held
     const urgent = ThreadBands.pick(model.views, 1).facts.find(fact => fact.state === 'failed' || fact.state === 'needs')
     const needing = urgent?.count ?? 0
     const words = fresh > 0 ? `${String(fresh)} new` : working
@@ -279,7 +299,10 @@ export const ThreadEdge = Html.component({
     const edge = h.div
       .class(styles.edge)
       .attr('data-part', 'thread-edge')
-      .attr('data-away', away ? '' : undefined)
+      .attr('data-away', stay ? '' : undefined)
+      // The keyboard's focus leaving the row is what lets it draw the newest message's own buttons again; a move between
+      // the row's own buttons (`within`) keeps them where they are.
+      .on('focusout', ({ within }) => (within ? undefined : ThreadEdgeMessage.Released()))
       .children(
         urgent !== undefined &&
           h.button
@@ -302,7 +325,7 @@ export const ThreadEdge = Html.component({
               needing > 1 && h.span.class(styles.needing).attr('data-part', 'needs-count').children(String(needing)),
             ),
         going !== '' && h.span.key('going').class(classes(styles.going, places.going)).attr('data-part', 'thread-going').children(going),
-        away &&
+        stay &&
           own &&
           going === '' &&
           h.button
@@ -313,8 +336,9 @@ export const ThreadEdge = Html.component({
             .attr('data-tip', 'Go to your last message')
             .attr('aria-label', 'Last sent: go to your last message')
             .on('click', ThreadEdgeMessage.PressedOwn())
+            .on('focus', ({ focusVisible }) => (focusVisible ? ThreadEdgeMessage.Held() : undefined))
             .children(icon(iconMasks.arrowUp), word('Your last message', 'Last sent')),
-        away &&
+        stay &&
           h.button
             .key('bottom')
             .attr('type', 'button')
@@ -324,6 +348,7 @@ export const ThreadEdge = Html.component({
             .attr('aria-label', `${words === '' ? 'Newest' : `${words}${since}`}: back to the newest message`)
             .attr('data-tip', 'Back to the newest message')
             .on('click', ThreadEdgeMessage.PressedBottom())
+            .on('focus', ({ focusVisible }) => (focusVisible ? ThreadEdgeMessage.Held() : undefined))
             // A phone with nothing new to count says what the run does; a wider screen has it in sight elsewhere.
             .children(icon(iconMasks.arrowDown), word(fresh > 0 ? words : 'Newest', words === '' ? 'Newest' : words)),
       )

@@ -222,10 +222,19 @@ Files: the region that remounts (find first: `shell/regions.ts` / `shell/chrome-
      number the page already drew when it is above every number the stored layout gave out.
      `apps/web/test/panel-generation.test.ts` holds it (red `7d4909e09cc315ba`, green `73257688ec983929`). When the stored
      layout is the one ahead, the number is not reused and the body is still painted anew.
-   - [ ] `keyboard-walk.system` still stops short of the composer (`keyboard-walk.system.test.ts:193`), with that fix in:
-     2 red in 5 runs alone on cachyos (`65272adbfb1f8ace`, one id for the five), cause unknown. `card-boxes.system` was
-     green 5 times out of 5 there (`7c206c3620eba1fc`). Both cases stay quarantined (`plans/17` Q30); they re-enter the
-     gate once the two files are green five times each on cachyos ^pns4k2wd
+   - [x] Fixed 2026-12-27, the walk that stopped short of the composer: it was not the panel's rebuild but the composer's
+     edge row (`ThreadEdge`), which draws the two newest buttons only while the reader is back in the messages. The walk's
+     Tab reached `#to-bottom` in the frame before the reader's place followed the scroll back to the newest message, and
+     that draw removed the button the keyboard was on: `focusout` with no `relatedTarget`, `active=body` (browser
+     recording, `07d6366f52e0447b`: `removed button#to-bottom HELD active=body`). The row now keeps a button the keyboard
+     is on (`held`, from the `focus` event's `focusVisible`; released on the row's `focusout`, `within` telling a move
+     between its own buttons from a move out) until the focus leaves it, so the next Tab is the composer's, while a
+     press's focus still lets the button go at once. `plugins/threads/test/thread-edge.effect.test.ts` holds it (red
+     `6540b6d22bdc9122` with the draw's old condition, green `eeeb8c20fb4c1038`). `keyboard-walk.system` green 5 of 5
+     alone on cachyos and 5 of 5 on emi (`40b16e4f50ba3db0`, ten runs; before the fix 1 red in 10, and 2 red in 5 on
+     cachyos with the earlier `65272adbfb1f8ace`), `card-boxes.system` green 5 of 5 on cachyos (`8e4d266ca49237f2`).
+     Both left `tooling/quarantine/quarantine.json`, so they run in the gate again; before and after pictures in
+     `.tmp/keyboard-walk/2026-12-27/`
 2. `installation.updates` and `processes.count` start after the first frame and the first `threads.list` answer
    (`requestIdleCallback` behind a page-level `idle` signal), not at mount.
 3. `server.clients` pauses while `document.visibilityState === 'hidden'`.

@@ -74,6 +74,36 @@ describe("the composer's edge", () => {
     }),
   )
 
+  it.effect('a button the keyboard is on stays when the reader is back at the newest message, and goes once the focus leaves', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('e-held', [], { own: true })
+      const own = Locator.attr('data-part', 'thread-own')
+      const bottom = Locator.attr('id', 'bottom')
+
+      // Tab reaches the button; the reader's place then moves on to the newest message, which takes both buttons away.
+      s.fire(own, 'focus', { focusVisible: true })
+      s.props(current => ({ ...current, away: false }))
+      s.expect(own).toExist()
+      s.expect(bottom).toExist()
+      s.expect(edge).toHaveAttribute('data-away', '')
+      // The focus leaves the row: the draw follows the reader's place again.
+      s.fire(edge, 'focusout', { within: false, disabled: false })
+      s.expect(own).toBeAbsent()
+      s.expect(bottom).toBeAbsent()
+    }),
+  )
+
+  it.effect("a press's focus is not the keyboard's: a button pressed and done with goes with the reader's place", () =>
+    Effect.gen(function* () {
+      const s = yield* scene('e-pressed', [], { own: true })
+
+      s.fire(Locator.attr('id', 'bottom'), 'focus', { focusVisible: false }).expectIgnored()
+      s.props(current => ({ ...current, away: false }))
+      s.expect(Locator.attr('id', 'bottom')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'thread-own')).toBeAbsent()
+    }),
+  )
+
   it.effect('a jump under way says what it waits for, also when asked for at the newest message, and can be ended', () =>
     Effect.gen(function* () {
       const s = yield* scene('e-going', [], { own: true, away: false, going: 'Going to the message: waiting for the server' })
