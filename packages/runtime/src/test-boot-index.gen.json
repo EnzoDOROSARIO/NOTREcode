@@ -1535,7 +1535,7 @@
     "backlog.sources": ["policies","relay","tracing"],
     "backlog.split": ["mcp","policies","self-improve","tracing"],
     "backlog.start": ["mcp","members","policies","relay","self-improve","tracing"],
-    "backlog.startSelection": ["mcp","policies","relay","self-improve","tracing"],
+    "backlog.startSelection": ["mcp","members","policies","relay","self-improve","tracing"],
     "backlog.suggestTitle": ["mcp","policies","relay","self-improve","tracing"],
     "backlog.sync": ["mcp","policies","relay","self-improve","tracing"],
     "backlog.titling": ["policies","relay","tracing"],

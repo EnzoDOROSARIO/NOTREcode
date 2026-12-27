@@ -320,12 +320,15 @@ describe('work in a thread needs the right to do it there', { timeout: 30_000 },
     ),
   )
 
-  it.live('starting an item of the board needs a role that may do work in the project', () =>
+  it.live('starting one or several items of the board needs a role that may do work in the project', () =>
     boot(
       Effect.gen(function* () {
         const made = yield* work
         const { id } = yield* made.read(alice, 'backlog.create', { title: 'Sweep' }).pipe(Effect.flatMap(decodeItem))
-        const start: ReadonlyArray<Call> = [['backlog.start', { id }]]
+        const start: ReadonlyArray<Call> = [
+          ['backlog.start', { id }],
+          ['backlog.startSelection', { ids: [id] }],
+        ]
         for (const [name, who] of [
           ['viewer', bob],
           ['no organization', carol],

@@ -252,6 +252,7 @@ export const defaultOperationRights = {
   'bestof.start': 'steer',
   'swarm.start': 'steer',
   'backlog.start': 'steer',
+  'backlog.startSelection': 'steer',
   'prSteward.watch': 'steer',
   'prSteward.check': 'steer',
   'prSteward.stop': 'steer',

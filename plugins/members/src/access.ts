@@ -241,6 +241,7 @@ const outlivesThread = new Set([
   'chatBridge.move',
   'hosting.export',
   'backlog.start',
+  'backlog.startSelection',
   'thread.pullRequest.open',
   'swarm.land',
   'artifacts.copyNamed',
