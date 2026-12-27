@@ -150,8 +150,8 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'thread.composer.working', params: ['threadId', 'runId', 'panel'], what: "The running turn's Working line." },
   {
     name: 'thread.composer.meter',
-    params: ['threadId', 'anchor'],
-    what: 'The meter line under the composer card: what the thread ran and cost; `anchor` is the card a popover opens above.',
+    params: ['threadId', 'panel', 'anchor'],
+    what: 'The meter line under the composer card: what the thread ran and cost; `anchor` is the card a popover opens above, and `panel` the tab whose turns the line lists.',
   },
   {
     name: 'thread.composer.popover',
