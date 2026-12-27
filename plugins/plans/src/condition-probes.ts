@@ -1,3 +1,4 @@
+import { Participants } from '@notrecode/kernel/invocation'
 import { decideAsk } from '@notrecode/decide/contracts'
 import { guardsEval } from '@notrecode/guards/contracts'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -91,14 +92,14 @@ const checks = (input: {
       } satisfies ChecksProbe
 
     const scope = input.checks === undefined ? {} : { checks: [...input.checks] }
-    let ran = yield* kernel.invoke(checksRun, { threadId: input.threadId, ...scope })
+    let ran = yield* Participants.asPartOf('plans')(kernel.invoke(checksRun, { threadId: input.threadId, ...scope }))
     let results: ReadonlyArray<CheckResult> = ran.results
     const flaky: Array<string> = []
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each retry reruns only what the previous run left red
     for (let attempt = 0; attempt < input.retries; attempt++) {
       const retry = checksToRetry({ results, retryFailed: input.retryFailed })
       if (retry.length === 0) break
-      ran = yield* kernel.invoke(checksRun, { threadId: input.threadId, checks: [...retry] })
+      ran = yield* Participants.asPartOf('plans')(kernel.invoke(checksRun, { threadId: input.threadId, checks: [...retry] }))
       const rerun = new Map(ran.results.map(result => [result.checkId, result]))
       flaky.push(...retry.filter(id => rerun.get(id)?.status === 'passed'))
       results = results.map(result => rerun.get(result.checkId) ?? result)

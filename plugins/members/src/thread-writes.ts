@@ -24,6 +24,7 @@ const Answer = Schema.Struct({ runId: Schema.optionalKey(Schema.String) })
 const Fired = Schema.Struct({ id: Schema.String, dryRun: Schema.optionalKey(Schema.Boolean) })
 const NewTrigger = Schema.Struct({ id: Schema.optionalKey(Schema.String), source: Schema.Json, action: Schema.Json })
 const Wake = Schema.Struct({ threadId: Schema.optionalKey(Schema.String), on: Schema.String, target: Schema.optionalKey(Schema.String) })
+const FileWrite = Schema.Struct({ thread: Schema.optionalKey(Schema.String) })
 const MaybeThread = Schema.Struct({ threadId: Schema.optionalKey(Schema.String) })
 const Links = Schema.Struct({ threadId: Schema.optionalKey(Schema.String), nodes: Schema.Array(Schema.String), root: Schema.optionalKey(Schema.String) })
 const Capture = Schema.Struct({ thread: Schema.optionalKey(Schema.String) })
@@ -241,6 +242,13 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
           ? approves(who, 'wake.me', { source: {}, action: { threadId: woken } }, { approvers: approversSetUp, admins: adminsSetUp })
           : Effect.succeed(verdict),
       )
+    }),
+    // A turn writes in its own thread, where the approval rules decide. Any other call names the thread whose files it writes.
+    guarded('fs.write', FileWrite, ({ thread }, who) => {
+      if (who.invocation.scope.thread !== undefined) return Effect.succeed(Verdict.allow)
+      if (thread === undefined) return Effect.succeed(administers(who) ? Verdict.allow : namesNone)
+
+      return judge(who, thread, { operation: 'fs.write', right: 'steer' })
     }),
     // Without a name it answers the only run that waits, whoever's thread that is in.
     guarded('runs.approve', Answer, ({ runId }, who) => Effect.succeed(runId !== undefined || administers(who) ? Verdict.allow : namesNoRun)),

@@ -106,6 +106,7 @@ export const webServerTurns = defineOperation({
 export const webServerStart = defineOperation({
   id: 'web.serverStart',
   kind: 'mutation',
+  asksAs: 'starts a thread on another server',
   exposure: ['admin'],
   description:
     'Start a thread on a paired server: create it there (in its own new workspace when `workspace` is given), post the first message, run its default agent, and return the link that opens the thread there: signed in when a person asks, its plain address when an agent does. The token never leaves this server. Runs only when the user asked.',
@@ -152,6 +153,7 @@ export const serversCheck = defineOperation({
 export const serversAdd = defineOperation({
   id: 'servers.add',
   kind: 'mutation',
+  asksAs: 'pairs with another server',
   exposure: ['admin'],
   description:
     'Pair a remote `notre serve`: redeem the one-time code its `notre web login` printed for a token, store the token through the secret store and record the server in `paired-servers.servers`, which `web.servers`, `--server <name>` and the Runs on menu read. The token is never returned. `notre servers remove` reverses it. Runs only when the user asked.',

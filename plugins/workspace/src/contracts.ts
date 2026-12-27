@@ -774,6 +774,7 @@ export const workspacesStackDrop = defineOperation({
 export const workspacesRemove = defineOperation({
   id: 'workspaces.remove',
   kind: 'mutation',
+  asksAs: 'removes a workspace',
   exposure: ['admin'],
   description: `Forgets a thread workspace in JJ and deletes its directory, then drops the record. Requires \`confirm: true\`; unless \`force: true\`, refuses while the thread has a live run or another jj workspace's \`@\` sits on its revisions, and while it still holds unintegrated changes or ignored files no commit carries. ${mutates}`,
   input: Schema.Struct({
@@ -1050,6 +1051,7 @@ export type LandAllOutcome = typeof LandAllOutcome.Type
 export const workspacesLandAll = defineOperation({
   id: 'workspaces.landAll',
   kind: 'mutation',
+  asksAs: { does: 'queues workspaces for landing', onlyWith: ['confirm'] },
   exposure: ['admin'],
   description: `Queues every ready thread workspace of one project for landing, through \`landing.enqueue\` (a thread the queue refuses is reported in its \`note\`, and the next one still queues). Without \`confirm: true\` it changes nothing and returns the workspaces it would queue as \`planned\`. Each landing runs in the queue, never here. ${mutates}`,
   input: Schema.Struct({
@@ -1063,6 +1065,7 @@ export const workspacesLandAll = defineOperation({
 export const workspacesAutoLand = defineOperation({
   id: 'workspaces.autoLand',
   kind: 'mutation',
+  asksAs: 'switches automatic landing on or off',
   exposure: ['admin'],
   description: `Turns a project's Auto on or off: on, each of its thread workspaces is queued for landing through \`landing.enqueue\` when an agent's turn ends with the project checks passed on that revision and the workspace is ready (described, conflict-free, no question waiting). A workspace whose checks failed or did not run never enqueues, and each landing the queue completes leaves an inbox entry with how to take it back. Off by default. ${mutates}`,
   input: Schema.Struct({
@@ -1076,6 +1079,7 @@ export const workspacesAutoLand = defineOperation({
 export const workspacesLandReady = defineOperation({
   id: 'workspaces.landReady',
   kind: 'mutation',
+  asksAs: 'queues a workspace for landing',
   description: `Enqueues one thread workspace through \`landing.enqueue\` when its project's Auto is on, it is ready, and \`checkedCommit\` — the commit a passed project-checks run covered — is still its working copy's. Otherwise it changes nothing and says why. The project checks call it at the end of an agent's turn; the thread's own turn does not count as working. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,

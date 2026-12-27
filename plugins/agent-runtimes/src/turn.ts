@@ -2,7 +2,7 @@ import { Host } from '@notrecode/host'
 import { type AgentEvent, AskedHavingRead, postOnce } from '@notrecode/agent-loop'
 import { AskedForCall, AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
 import { type InvokeError } from '@notrecode/kernel/errors'
-import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Participants, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { TerminalNotification } from '@notrecode/inbox/osc'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
@@ -1411,7 +1411,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           account: (yield* Ref.get(currentAccount)) ?? input.account ?? null,
         })
         if (route !== null)
-          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: made.id }).pipe(
+          yield* Participants.asPartOf('agent-runtimes')(
+            kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: made.id }),
+          ).pipe(
             withInvocation(as),
             Effect.catchCause(cause => Effect.logWarning("a subagent's thread could not record the model it runs on", { cause })),
           )

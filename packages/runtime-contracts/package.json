@@ -77,6 +77,7 @@
     "./server-priority": "./src/server-priority.ts",
     "./servers": "./src/servers.ts",
     "./services": "./src/services.ts",
+    "./settings-rehearsal": "./src/settings-rehearsal.ts",
     "./setting-controls": "./src/setting-controls.ts",
     "./setting-keys": "./src/setting-keys.ts",
     "./settings": "./src/settings.ts",

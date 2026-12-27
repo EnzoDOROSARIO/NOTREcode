@@ -1,4 +1,4 @@
-import { CurrentInvocation, type Invocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Participants, CurrentInvocation, type Invocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsKinds, runsSignal, runsStart } from '@notrecode/runs'
 import { messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
@@ -110,7 +110,9 @@ const openFreshThread = Effect.fn('trigger fresh thread')(function* (name: strin
     )
     const agent = Option.getOrUndefined(carried)
     if (agent !== undefined)
-      yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: agent, scope: 'thread', thread: opened.id }).pipe(Effect.ignore)
+      yield* Participants.asPartOf('triggers')(
+        kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: agent, scope: 'thread', thread: opened.id }),
+      ).pipe(Effect.ignore)
   }
   if (wake.model === undefined) {
     const carried = yield* kernel.invokeEncoded('agent.threadRoute', { threadId: wake.threadId }).pipe(Effect.flatMap(decodeThreadRoute), Effect.option)

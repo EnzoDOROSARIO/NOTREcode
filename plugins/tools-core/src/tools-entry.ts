@@ -1,3 +1,4 @@
+import { Participants } from '@notrecode/kernel/invocation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -66,7 +67,9 @@ const threadModes: ThreadModes = {
       const kernel = yield* Kernel
       if (Option.isNone(yield* Effect.option(kernel.operation('config.set')))) return yield* ModeNotSaved.withoutSettings
       const where = { key: modeSetting, scope: 'thread', thread } as const
-      yield* mode === null ? kernel.invokeEncoded('config.unset', where) : kernel.invokeEncoded('config.set', { ...where, value: mode })
+      yield* mode === null
+        ? Participants.asPartOf('tools-core')(kernel.invokeEncoded('config.unset', where))
+        : Participants.asPartOf('tools-core')(kernel.invokeEncoded('config.set', { ...where, value: mode }))
     }).pipe(Effect.mapError(error => (error instanceof ApprovalModeNotSaved ? error : ModeNotSaved.from(error)))),
 }
 

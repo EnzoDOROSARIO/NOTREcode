@@ -437,7 +437,7 @@ describe('one list per provider, drawn as rows', () => {
         yield* kernel.invoke(configSet, { key: 'ai-accounts.cli', value: list(['claude-opus-5-6']), scope: 'installation' }).pipe(asPerson)
         assert.deepStrictEqual(yield* held, ['claude-opus-5-6'], 'a person’s set is stored')
 
-        // An agent may ask for a change, never write one: config.set and config.unset answer with the card instead.
+        // An agent may ask for a change, never write one: each way of writing the setting is refused before anyone is asked.
         const refusedSet = yield* kernel
           .invoke(configSet, { key: 'ai-accounts.cli', value: list(['claude-haiku-5-5']), scope: 'installation' })
           .pipe(asAgent, Effect.flip)
@@ -450,9 +450,10 @@ describe('one list per provider, drawn as rows', () => {
           ['config.set', refusedSet],
           ['config.unset', refusedUnset],
         ] as const) {
-          assert.strictEqual(refused._tag, 'ConfigScopeRefused', name)
-          assert.include(refused.message, 'agent "thread-1" cannot change ai-accounts.cli', name)
-          assert.include(refused.hint, 'Ask for it with accounts.models.allow', `${name}: the refusal says how to ask`)
+          assert.strictEqual(refused._tag, 'OperationDenied', name)
+          const reason = 'reason' in refused ? refused.reason : ''
+          assert.include(reason, 'agent "thread-1" cannot change ai-accounts.cli', name)
+          assert.include(reason, 'Ask for it with accounts.models.allow', `${name}: the refusal says how to ask`)
           assert.deepStrictEqual(afterRefusals, ['claude-opus-5-6'], `${name}: nothing was written`)
         }
         // An import is refused by a guard before anyone is asked, so its refusal is the guard’s and carries the same words.

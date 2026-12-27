@@ -1,5 +1,5 @@
 import { agentRun } from '@notrecode/agent-loop/contracts'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Participants, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type UsageCorrection, usageReport } from '@notrecode/runtime-contracts/usage'
 import { DecisionAdvice } from '@notrecode/runtime-contracts/decision-advice'
@@ -1588,7 +1588,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       )
       const input =
         item === undefined ? { source: 'thread', thread: threadId } : { source: 'thread', thread: threadId, description: `b:${item.id} ${item.title}` }
-      const result = yield* Effect.result(kernel.invokeEncoded('landing.enqueue', input))
+      const result = yield* Effect.result(Participants.asPartOf('backlog')(kernel.invokeEncoded('landing.enqueue', input)))
 
       if (result._tag === 'Failure') {
         const inner = result.failure._tag === 'OperationFailed' ? Option.getOrUndefined(decodeInnerFailure(result.failure.error)) : undefined

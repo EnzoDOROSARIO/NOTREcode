@@ -1,8 +1,9 @@
 import { Verdict } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
+import { callerIsPerson, CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { runtimeSettings } from '@notrecode/runtime-contracts/settings'
 import { ConfigStoreFailure, type ConfigStoreShape, type ConfigTarget, type JsonObject } from '@notrecode/runtime-contracts/services'
 import { Effect, Equal, Option, type Schema } from 'effect'
+import { SettingsRehearsal } from '@notrecode/runtime-contracts/settings-rehearsal'
 import { ApprovedSetting } from './approved-setting.ts'
 import type { BuiltinPlugin } from './builtins.ts'
 import { UserProfiles } from './user-profiles.ts'
@@ -79,13 +80,13 @@ interface PersonRefusal {
 
 /** Why the caller may not change `key`, or `undefined` for a person (and the process itself). */
 const refusal = (key: string, ask?: string): Effect.Effect<PersonRefusal | undefined> =>
-  Effect.map(Effect.service(CurrentInvocation), ({ participant }) =>
+  Effect.flatMap(CurrentInvocation, ({ participant }) =>
     Participants.actsAsPerson(participant)
-      ? undefined
-      : {
+      ? Effect.succeed(undefined)
+      : SettingsRehearsal.refuse({
           message: `${participant.kind} "${participant.id}" cannot change ${key}`,
           hint: `Only a person changes what they are asked and which profile applies. ${nextStep(key, ask)}`,
-        },
+        }),
   )
 
 /**
@@ -148,9 +149,9 @@ const guarded = (options: {
       refused === undefined ? Effect.void : Effect.fail(new ConfigStoreFailure({ location: store.location(target), ...refused })),
     )
   /** The refusal itself comes first, so a person's write reads nothing more than before. */
-  const unlessPerson = <E>(check: Effect.Effect<void, E>) => Effect.flatMap(refusal(''), refused => (refused === undefined ? Effect.void : check))
+  const unlessPerson = <E>(check: Effect.Effect<void, E>) => Effect.flatMap(callerIsPerson, person => (person ? Effect.void : check))
 
-  return {
+  return SettingsRehearsal.kept({
     ...store,
     write: (target, document) =>
       Effect.andThen(
@@ -172,10 +173,14 @@ const guarded = (options: {
             if (profile && before === undefined && (yield* referredTo(options)).has(target.name)) return yield* refuse(target, 'profile.default')
           }),
         ),
-        store.write(target, document),
+        SettingsRehearsal.write(store.location(target), store.write(target, document)),
       ),
-    remove: target => Effect.andThen(refuse(target, target.scope === 'profile' ? 'profile.default' : 'approvals.mode'), store.remove(target)),
-  }
+    remove: target =>
+      Effect.andThen(
+        refuse(target, target.scope === 'profile' ? 'profile.default' : 'approvals.mode'),
+        SettingsRehearsal.write(store.location(target), store.remove(target)),
+      ),
+  })
 }
 
 /**

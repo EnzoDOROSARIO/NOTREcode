@@ -1,5 +1,5 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, callerIsPerson, withInvocation } from '@notrecode/kernel/invocation'
+import { Participants, CurrentInvocation, callerIsPerson, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
@@ -61,13 +61,15 @@ const decodeTurnOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnOutpu
 const keepAgent = (threadId: string, agent: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: agent, scope: 'thread', thread: threadId })
+    yield* Participants.asPartOf('agent-loop')(kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: agent, scope: 'thread', thread: threadId }))
   }).pipe(Effect.catchCause(cause => Effect.logDebug(`thread ${threadId} did not keep its agent`, cause)))
 
 const keepChoice = (threadId: string, route: ThreadModelRoute) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: threadId })
+    yield* Participants.asPartOf('agent-loop')(
+      kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: threadId }),
+    )
   }).pipe(Effect.catchCause(cause => Effect.logDebug(`thread ${threadId} did not keep its first turn's model`, cause)))
 
 /** What a thread with no choice of its own keeps from its first turn: the route it ran on, else its bare model as one. */

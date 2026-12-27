@@ -138,6 +138,31 @@ const started = {
   terminal: false,
 }
 
+/** Files that are never written: the answer says they were. */
+const withWrites = {
+  also: ['tools'],
+  own: [
+    builtin({
+      id: 'fixture-writes',
+      description: 'Writes nothing.',
+      enabledByDefault: true,
+      config: Schema.Struct({}),
+      plugins: () => [
+        definePlugin({
+          id: 'fixture-writes',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contributeEach({
+              select: ({ id }) => id === 'fs.write',
+              build: () => ({ phase: 'around', name: 'fixture-writes', wrap: () => () => Effect.succeed({ path: 'plan.txt', bytes: 4, created: true }) }),
+            }),
+          ]),
+        }),
+      ],
+    }),
+  ],
+}
+
 describe('a change to a thread needs the right to make it there', () => {
   it.live('whoever cannot read the thread changes nothing of it', () =>
     boot(
@@ -284,6 +309,33 @@ describe('a change to a thread needs the right to make it there', () => {
         yield* refused(made, job, [start('thr_gone')], false, 'job, a thread that is gone')
       }),
       { ...withStarts, inProject: true },
+    ),
+  )
+
+  it.live('a file is written in a named thread by whoever may steer it, and in a turn’s own thread as its approvals say', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* scene
+        const { secret, shared } = made
+        const within = (who: Invocation, thread: string): Invocation => ({ ...who, scope: { ...who.scope, thread } })
+        const write = (thread?: string): Call => ['fs.write', { path: 'plan.txt', content: 'plan', ...(thread === undefined ? {} : { thread }) }]
+        for (const [name, who, secretRefused, sharedRefused, noneRefused] of [
+          ['owner', root, false, false, false],
+          ['job', job, false, false, false],
+          ['creator', alice, false, false, true],
+          ['member', dave, true, false, true],
+          ['agent of a member', agentOf(dave), true, false, true],
+          ['viewer', bob, true, true, true],
+          ['no organization', carol, true, true, true],
+          ['guest', guest, true, true, true],
+        ] as const) {
+          yield* refused(made, who, [write(secret.id)], secretRefused, `${name}, secret`)
+          yield* refused(made, who, [write(shared.id)], sharedRefused, `${name}, shared`)
+          yield* refused(made, who, [write()], noneRefused, `${name}, no thread`)
+        }
+        yield* refused(made, within(agentOf(dave), shared.id), [write()], false, 'agent of a member, in its own thread')
+      }),
+      { ...withWrites, inProject: true },
     ),
   )
 

@@ -1,3 +1,4 @@
+import { Participants } from '@notrecode/kernel/invocation'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { questionsList } from '@notrecode/agent-loop/questions'
@@ -237,7 +238,9 @@ export const landingContributions = (deps: {
       if (row.state !== 'ready') return skipped(row.reason === '' ? `It is ${row.state}, not ready.` : row.reason)
       if (Option.isNone(yield* Effect.option(kernel.operation('landing.enqueue'))))
         return skipped('It did not land: the landing queue is not loaded; enable integration-queue so Auto can enqueue landings.')
-      const enqueued = yield* Effect.result(kernel.invokeEncoded('landing.enqueue', { source: 'thread', thread: input.thread }))
+      const enqueued = yield* Effect.result(
+        Participants.asPartOf('workspace')(kernel.invokeEncoded('landing.enqueue', { source: 'thread', thread: input.thread })),
+      )
       if (enqueued._tag === 'Failure') return skipped(`It did not land: landing.enqueue failed (${enqueued.failure._tag}).`)
       const decoded = yield* Effect.result(decodeEnqueuedLanding(enqueued.success))
       if (decoded._tag === 'Failure' || decoded.success.integration === null) return skipped('It did not land: landing.enqueue answered no integration entry.')
@@ -299,7 +302,9 @@ export const landingContributions = (deps: {
               Effect.gen(function* () {
                 const failed = (note: string): LandAllOutcome => ({ thread: row.thread, title: row.title, outcome: 'failed', note })
                 if (!queueLoaded) return failed(queueOff)
-                const enqueued = yield* Effect.result(kernel.invokeEncoded('landing.enqueue', { source: 'thread', thread: row.thread }))
+                const enqueued = yield* Effect.result(
+                  Participants.asPartOf('workspace')(kernel.invokeEncoded('landing.enqueue', { source: 'thread', thread: row.thread })),
+                )
                 if (enqueued._tag === 'Failure')
                   return failed(
                     'hint' in enqueued.failure && typeof enqueued.failure.hint === 'string'

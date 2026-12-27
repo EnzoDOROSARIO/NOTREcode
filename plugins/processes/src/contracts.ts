@@ -416,6 +416,7 @@ export const processesRestart = defineOperation({
 export const processesShutdown = defineOperation({
   id: 'processes.shutdown',
   kind: 'mutation',
+  asksAs: 'stops every process',
   exposure: ['admin'],
   description: `Stops every process and the supervisor itself, and answers once that supervisor is gone. Requires \`confirm: true\`: running dev servers and watchers stop. The next \`processes.start\` starts a fresh supervisor. ${mutates}`,
   input: Schema.Struct({

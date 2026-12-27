@@ -1,3 +1,4 @@
+import { Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { ServerList, serversConfigKey, WebServer, WebUrl } from '@notrecode/runtime-contracts/servers'
@@ -185,12 +186,12 @@ export const addServer = (input: typeof serversAdd.input.Type) =>
     const token = yield* redeem({ url, code })
     // From here a cancel waits: a stored token without its entry, or an entry without its token, is half a pairing.
     const stored = yield* Effect.uninterruptible(
-      kernel.invoke(secretsSet, { value: token, alias, replace: true }).pipe(
+      Participants.asPartOf('paired-servers')(kernel.invoke(secretsSet, { value: token, alias, replace: true })).pipe(
         Effect.mapError(error =>
           failure(`the token could not be stored: ${error.message}`, error.hint ?? 'Run `notre secrets` to see which secret store is ready.'),
         ),
         Effect.tap(({ reference }) =>
-          record([...current.filter(entry => entry.name !== name), { name, url: url.origin, token: reference }]).pipe(
+          Participants.asPartOf('paired-servers')(record([...current.filter(entry => entry.name !== name), { name, url: url.origin, token: reference }])).pipe(
             Effect.tapError(() => (current.some(entry => entry.token === reference) ? Effect.void : Effect.ignore(dropToken(reference)))),
           ),
         ),

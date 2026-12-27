@@ -32,6 +32,7 @@ import { type PlacementFacts, threadsCountsChanges, threadsFacts, threadsPersonW
 import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
 import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { GuardedCall, workspaceChangeIds } from '@notrecode/tools-core/contracts'
+import { UndeclaredTools } from '@notrecode/tools-core/unasked'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Clock, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
 
@@ -46,6 +47,7 @@ const changeWords = (operation: AnyOperation, given: CallGiven): string => {
   if (asksAs !== undefined) return asksAs
   if (operation.changesFiles !== undefined || operation.id.startsWith('fs.')) return 'changes files'
   if (operation.id.startsWith('processes.')) return 'starts or stops a process'
+  if (UndeclaredTools.possible(operation)) return 'uses a tool that changes something'
   return 'runs a command'
 }
 import { type ApprovalPolicy, MembersFailure, type Right, type Visibility } from './contracts.ts'
@@ -99,6 +101,7 @@ const portalOperations = ['portals.close', 'portals.extend', 'portals.ticket', '
 const lookedUpWrites = [
   'runs.decideMany',
   'todos.write',
+  'fs.write',
   'processes.start',
   'processes.stop',
   'processes.restart',
@@ -1542,6 +1545,8 @@ export const makeAccess = (options: AccessOptions) => {
         ),
     })
 
+  const isChangingTool = UndeclaredTools.reader()
+
   /**
    * Multiplayer D48: an agent's workspace change in a turn someone other than the sharer started asks first, by the
    * thread's approval policy: the native agent, or a command-line agent calling through the MCP server. A person calling
@@ -1567,6 +1572,8 @@ export const makeAccess = (options: AccessOptions) => {
         defaultApprovals: options.defaultApprovals,
       })
       if (!asks) return Verdict.allow
+      if (UndeclaredTools.possible(operation) && !(yield* isChangingTool(operation.id))) return Verdict.allow
+
       const policy = Policy.approvalPolicyOf({ snapshot, thread, defaultVisibility: options.defaultVisibility, defaultApprovals: options.defaultApprovals })
       // The card already says what the call is ("Write lee-1.txt"): its why names whose turn it is and the thread's rule,
       // in a person's words, never an operation id (owner round 44).
@@ -1579,7 +1586,10 @@ export const makeAccess = (options: AccessOptions) => {
   const agentChanges: ReadonlySet<string> = new Set(workspaceChangeIds)
   /** Whether this very call is one: a tool that writes only where it is told may write nothing this time. */
   const changes = (operation: AnyOperation, given: CallGiven) =>
-    GuardedCall.asksAs(operation, given) !== undefined || agentChanges.has(operation.id) || GuardedCall.placeField(operation, given) !== undefined
+    GuardedCall.asksAs(operation, given) !== undefined ||
+    agentChanges.has(operation.id) ||
+    GuardedCall.placeField(operation, given) !== undefined ||
+    UndeclaredTools.possible(operation)
 
   /** The display name of the person whose turn it is (`participants.resolve`); none without a profile or the plugin. */
   const personName = (participant: string) =>
@@ -1716,7 +1726,8 @@ export const makeAccess = (options: AccessOptions) => {
       build: operation => ({ phase: 'prepare', name: `guest-${operation.id}`, band: 'policy', map: guestWatched }),
     }),
     contributeEach({
-      select: operation => operation.asksAs !== undefined || operation.changesFiles !== undefined || agentChanges.has(operation.id),
+      select: operation =>
+        operation.asksAs !== undefined || operation.changesFiles !== undefined || agentChanges.has(operation.id) || UndeclaredTools.possible(operation),
       build: operation => ({
         phase: 'admit',
         name: `agent-change-${operation.id}`,

@@ -355,18 +355,18 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             .pipe(Effect.mapError(failure('federation.agents.remote.describe', 'Check that the peer still shares that agent, then send again.')))
           const thread = ResourceIds.of({ owner: self.did, thread: threadId })
           // One hour, like the remote loop's thread grant: long enough for the peer's turn to answer.
-          const granted = yield* kernel
-            .invoke(capabilitiesGrant, { resource: thread, grantee: described.did, operations: [...federatedOperations], ttlMs: 3_600_000 })
-            .pipe(Effect.mapError(failure('capabilities.grant', 'Check the federation plugin and its key, then send again.')))
+          const granted = yield* Participants.asPartOf('agent-mail')(
+            kernel.invoke(capabilitiesGrant, { resource: thread, grantee: described.did, operations: [...federatedOperations], ttlMs: 3_600_000 }),
+          ).pipe(Effect.mapError(failure('capabilities.grant', 'Check the federation plugin and its key, then send again.')))
           const invitation = encodeInvitation(granted)
           const sent = { to: input.mail.to, body: input.mail.body, reply: { thread, invitation, mail: input.mail.id, depth: input.mail.depth } }
-          yield* kernel
-            .invoke(peersCall, {
+          yield* Participants.asPartOf('agent-mail')(
+            kernel.invoke(peersCall, {
               resource: input.mail.to,
               operation: agentsSend.id,
               input: input.wake ? sent : { ...sent, wake: false },
-            })
-            .pipe(Effect.mapError(failure('agents.send (peer)', 'The peer refused the mail; check its share of the agent, then send again.')))
+            }),
+          ).pipe(Effect.mapError(failure('agents.send (peer)', 'The peer refused the mail; check its share of the agent, then send again.')))
           return yield* store.delivered({
             id: input.mail.id,
             thread: threadId,
@@ -678,7 +678,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           // The remote loop answers in the mailbox thread; its reply is forwarded to the sender as an answer.
           yield* Effect.forkIn(
             Effect.gen(function* () {
-              const run = yield* kernel.invoke(agentsRemoteRun, { agent: input.mail.to, thread, wait: true })
+              const run = yield* Participants.asPartOf('agent-mail')(kernel.invoke(agentsRemoteRun, { agent: input.mail.to, thread, wait: true }))
               const at = yield* Clock.currentTimeMillis
               if (run.state !== 'completed') return yield* store.failed({ id: input.mail.id, reason: `the remote run ended ${run.state}` })
               yield* store.read({ id: input.mail.id, runId: run.runId, at })
@@ -883,7 +883,9 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             )
           }
           const pushed = input.replyTo === undefined ? { to, body: input.input.body } : { to, replyTo: input.replyTo, body: input.input.body }
-          const pushError = yield* Effect.option(Effect.flip(kernel.invoke(peersCall, { resource: input.thread, operation: agentsSend.id, input: pushed })))
+          const pushError = yield* Effect.option(
+            Effect.flip(Participants.asPartOf('agent-mail')(kernel.invoke(peersCall, { resource: input.thread, operation: agentsSend.id, input: pushed }))),
+          )
           if (Option.isSome(pushError)) {
             const detail = 'message' in pushError.value && typeof pushError.value.message === 'string' ? `: ${pushError.value.message}` : ''
             const failed = yield* record().pipe(Effect.orElseSucceed(() => undefined))

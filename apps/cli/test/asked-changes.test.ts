@@ -34,6 +34,10 @@ const always: ReadonlyArray<string> = [
   'presets.apply',
   'presets.install',
   'sessions.settings.apply',
+  'compute.provision',
+  'landing.enqueue',
+  'runs.compensate',
+  'vcs.push',
 ]
 
 /** Calls that only show what they would do until they are told to do it. */
@@ -44,6 +48,18 @@ const previewed: ReadonlyArray<{ readonly id: string; readonly shows: Given; rea
   { id: 'config.import', shows: { apply: false }, does: { apply: true, confirm: true } },
   { id: 'dsh.import', shows: { path: 'a', dryRun: true }, does: { path: 'a' } },
   { id: 'dsh.sync', shows: { dryRun: true }, does: {} },
+  { id: 'installation.dropLocalChanges', shows: {}, does: { confirm: true } },
+  { id: 'profiles.import', shows: {}, does: { apply: true } },
+  { id: 'workspaces.landAll', shows: {}, does: { confirm: true } },
+  { id: 'hosting.export', shows: {}, does: { confirm: true } },
+  { id: 'threads.purge', shows: {}, does: { confirm: true } },
+  { id: 'accounts.importFrom', shows: {}, does: { apply: true } },
+  { id: 'accounts.mergeHomes', shows: {}, does: { apply: true } },
+  { id: 'chatBridge.takeover', shows: {}, does: { confirm: true } },
+  { id: 'chatBridge.move', shows: {}, does: { confirm: true } },
+  { id: 'agentPresets.remove', shows: {}, does: { confirm: true } },
+  { id: 'agentPresets.disable', shows: {}, does: { confirm: true } },
+  { id: 'backlog.sync', shows: {}, does: { push: true } },
 ]
 
 describe('what changes the code that runs here, or runs on another machine', () => {

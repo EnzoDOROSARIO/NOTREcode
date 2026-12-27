@@ -131,13 +131,14 @@ export class Participants {
   /**
    * Runs a call one plugin makes to do what its own operation was asked for, in that plugin's name and on behalf of the
    * caller: the operation they called is what asks and what a yes covers, so its parts do not ask again. The caller's
-   * grant, session and scope stay, and every rule on what they may do follows `onBehalfOf`. A person's call stays theirs.
+   * grant, session and scope stay, and every rule on what they may do follows `onBehalfOf`. A person's call stays theirs,
+   * and so does a service's: nobody is asked about a server's own job, and it keeps acting for whom it acted for.
    */
   static readonly asPartOf =
     (plugin: string) =>
     <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
       Effect.updateService(call, CurrentInvocation, (invocation): Invocation =>
-        Participants.actsAsPerson(invocation.participant)
+        invocation.participant.kind === 'service' || Participants.actsAsPerson(invocation.participant)
           ? invocation
           : { ...invocation, participant: { id: plugin, kind: 'service', onBehalfOf: invocation.participant } },
       )

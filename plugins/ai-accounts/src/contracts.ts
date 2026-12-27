@@ -342,6 +342,7 @@ export const AddedAccount = Schema.Struct({
 export const accountsAdd = defineOperation({
   id: 'accounts.add',
   kind: 'mutation',
+  asksAs: 'adds an account',
   exposure: ['admin'],
   description:
     "Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.login while the profile is signed out. Runs only when the user asked.",
@@ -465,6 +466,7 @@ export const accountsDisable = defineOperation({
 export const accountsRemove = defineOperation({
   id: 'accounts.remove',
   kind: 'mutation',
+  asksAs: 'removes an account',
   description:
     'Forgets an account. Destructive: requires confirm: true. `deleteProfile: true` also deletes a profile directory notrecode created (never an adopted one), which signs that CLI profile out for good. Runs only when the user asked.',
   input: Schema.Struct({ account: AccountId, confirm: Schema.Literal(true), deleteProfile: Schema.optionalKey(Schema.Boolean) }),
@@ -690,6 +692,7 @@ export const accountsDetect = defineOperation({
 export const accountsAdopt = defineOperation({
   id: 'accounts.adopt',
   kind: 'mutation',
+  asksAs: 'adds accounts',
   exposure: ['admin'],
   description:
     "Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: notrecode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Turns the agent-runtimes plugin on when an adopted login's agent is not loaded (`runtimesEnabled`). Remove one with accounts.remove. Runs only when the user asked.",
@@ -714,6 +717,7 @@ export const SharedHome = Schema.Struct({
 export const accountsMergeHomes = defineOperation({
   id: 'accounts.mergeHomes',
   kind: 'mutation',
+  asksAs: { does: 'merges accounts', onlyWith: ['apply'] },
   exposure: ['admin'],
   description:
     "Folds the account ids that share one CLI home into one account, since a CLI home is one login. Lists the ids sharing a home (from before accounts.add refused a second id on a home). Without `apply: true` it changes nothing. With it, each group keeps its oldest id, which takes the others' thread pins, usage and every stored reference (runs, threads, config files); a folded id stays an alias of the kept one. Runs only when the user asked.",
@@ -765,6 +769,7 @@ export type DeclareResult = typeof DeclareResult.Type
 export const accountsDeclare = defineOperation({
   id: 'accounts.declare',
   kind: 'mutation',
+  asksAs: 'adds the accounts of a profile',
   exposure: ['admin'],
   description:
     "Creates the accounts the active user profile declares, with the ids it names: a declaration matching an unused official CLI login adopts it on the CLI's own profile, and one with none gets its own profile directory (0700) to sign in to. An account a person removed stays removed. Never reads a token. `declarations` defaults to the active profile's `accounts` block. Runs only when the user asked.",

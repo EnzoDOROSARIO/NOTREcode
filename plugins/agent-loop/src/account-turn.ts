@@ -1,3 +1,4 @@
+import { Participants } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { ownCleanup } from '@notrecode/runtime-contracts/force-stop'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
@@ -83,7 +84,7 @@ export const accountTurn = Effect.fn('account turn')(function* (input: {
     kernel.invoke(threadsCreateTemporary, { title: input.title, project: input.folder }).pipe(Effect.mapError(said)),
     created =>
       kernel.invoke(threadsArchive, { thread: created.id }).pipe(
-        Effect.andThen(kernel.invoke(threadsPurge, { threads: [created.id], confirm: true })),
+        Effect.andThen(Participants.asPartOf('evals')(kernel.invoke(threadsPurge, { threads: [created.id], confirm: true }))),
         Effect.catchCause(cause =>
           Effect.logWarning('a temporary thread could not be deleted; `notre threads archive` hides it', { thread: created.id, cause }),
         ),

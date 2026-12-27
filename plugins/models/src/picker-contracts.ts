@@ -81,6 +81,7 @@ export const modelsFallbacksGet = defineOperation({
 export const modelsFallbacksSet = defineOperation({
   id: 'models.fallbacks.set',
   kind: 'mutation',
+  asksAs: 'changes the fallback models',
   exposure: ['admin'],
   idempotent: true,
   description:

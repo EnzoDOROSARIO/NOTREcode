@@ -621,6 +621,7 @@ export const sharingStatus = defineOperation({
 export const sharingStart = defineOperation({
   id: 'sharing.start',
   kind: 'mutation',
+  asksAs: 'switches sharing on',
   exposure: ['admin'],
   description:
     'The first Share: write `sharing: true` to the installation and load members, invitations and comments live. `team` also makes the `team` profile the installation default, which adds presence and multiplayer. Writes nothing that is already set. Runs only when the user asked.',
@@ -886,6 +887,7 @@ export type UpdateApplied = typeof UpdateApplied.Type
 export const installationUpdate = defineOperation({
   id: 'installation.update',
   kind: 'mutation',
+  asksAs: 'updates this installation',
   exposure: ['admin'],
   description:
     'Fetch the remote branch the NOTREcode checkout this installation runs from follows, then move the checkout onto it (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle (later, with `plugin-manager.updates.buildCommandLater`, unless the change alters what the command and the server say to each other). Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing. Once the build passes, the server restarts onto it as `plugin-manager.updates.autoRestart` says (default: once no run is driving); `next` names the restart when that is off or a step failed. Requires confirm: true. Runs only when the user asked.',
@@ -908,6 +910,7 @@ export type LocalChangesKept = typeof LocalChangesKept.Type
 export const installationKeepLocalChanges = defineOperation({
   id: 'installation.keepLocalChanges',
   kind: 'mutation',
+  asksAs: 'sets the local changes of this installation aside',
   exposure: ['admin'],
   description:
     'Set the local changes of the NOTREcode checkout this installation runs from aside, so `installation.update` can move it: a jj checkout keeps them in a revision beside the working copy, a git one in a stash entry. Nothing is dropped; `reapply` names the command that brings them back. Runs only when the user asked.',
@@ -927,6 +930,7 @@ export type LocalChangesDropped = typeof LocalChangesDropped.Type
 export const installationDropLocalChanges = defineOperation({
   id: 'installation.dropLocalChanges',
   kind: 'mutation',
+  asksAs: { does: 'drops the local changes of this installation', onlyWith: ['confirm'] },
   exposure: ['admin'],
   description:
     'Drop the local changes of the NOTREcode checkout this installation runs from (`jj restore`, or `git restore` of the changed files), so `installation.update` can move it. Without confirm: true it only names the files it would drop. A jj checkout can bring them back with `jj undo`; a git one cannot. Runs only when the user asked.',
@@ -1890,6 +1894,7 @@ export const pluginsCatalogAddSource = defineOperation({
 export const pluginsCatalogRemoveSource = defineOperation({
   id: 'plugins.catalog.removeSource',
   kind: 'mutation',
+  asksAs: 'removes a plugin catalog',
   exposure: ['admin'],
   description:
     'Removes one plugin catalog source, by its name or URL as plugins.catalog.sources lists it, and reloads the plugin manager; its plugins leave Discover, installed ones stay. plugins.catalog.addSource puts it back. Runs only when the user asked.',

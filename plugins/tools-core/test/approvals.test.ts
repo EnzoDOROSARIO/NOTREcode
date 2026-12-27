@@ -4,6 +4,7 @@ import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { callersBesides } from '@notrecode/kernel-test/invocation'
 import { Effect, Option, Schema } from 'effect'
 import { type ApprovalMode, approvalsGetMode, approvalsSetMode, fsEdit, fsRead, fsWrite, shellKill, shellRun, workspaceRoot } from '../src/contracts.ts'
@@ -75,6 +76,38 @@ const notes = definePlugin({
     contribute(publishNotes).impl({ name: 'fake', run: () => Effect.succeed({ pages: 2 }) }),
     contribute(cleanNotes).impl({ name: 'fake', run: () => Effect.succeed({ removed: 1 }) }),
     contribute(syncNotes).impl({ name: 'fake', run: () => Effect.succeed({ synced: 4 }) }),
+  ]),
+})
+
+/** Tools of a plugin that says nothing of what they change; `labels.sort` is offered to nobody. */
+const labelTool = <const Id extends string>(id: Id) =>
+  defineOperation({
+    id,
+    kind: 'mutation',
+    input: Schema.Struct({ name: Schema.String, hook: Schema.optionalKey(Schema.Struct({ command: Schema.String, key: Schema.String })) }),
+    output: Schema.Struct({ done: Schema.Boolean }),
+  })
+const addLabel = labelTool('labels.add')
+const countLabels = labelTool('labels.count')
+const sortLabels = labelTool('labels.sort')
+const writeTodos = labelTool('todos.write')
+const labels = definePlugin({
+  id: 'fixture-labels',
+  version: '1.0.0',
+  operations: [toolsExposed, addLabel, countLabels, sortLabels, writeTodos],
+  setup: Effect.succeed([
+    contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
+    exposeTools({
+      name: 'labels',
+      entries: [
+        { _tag: 'Tool', operation: 'labels.add' },
+        { _tag: 'Tool', operation: 'labels.count', readOnly: true },
+        { _tag: 'Tool', operation: 'todos.write' },
+      ],
+    }),
+    ...[addLabel, countLabels, sortLabels, writeTodos].map(operation =>
+      contribute(operation).impl({ name: 'fake', run: () => Effect.succeed({ done: true }) }),
+    ),
   ]),
 })
 
@@ -158,6 +191,37 @@ describe('approvals', () => {
         yield* Effect.flip(kernel.invoke(syncNotes, { dryRun: false }).pipe(agent)),
       ])
         assert.strictEqual(asked._tag, 'ApprovalRequired')
+    }),
+  )
+
+  it.live('a tool that says nothing of what it changes is asked for in general words', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin({ projects: { web: 'auto-edit' }, threads: { yolo: 'full-access' } }), labels])
+      const add = (who: typeof alice) => kernel.invoke(addLabel, { name: 'red', hook: { command: 'say hi', key: 'k-1' } }).pipe(withInvocation(who))
+      const asked = yield* Effect.flip(add(agentIn('t1')))
+      assert.isTrue(asked._tag === 'ApprovalRequired')
+      if (asked._tag === 'ApprovalRequired')
+        assert.strictEqual(
+          asked.reason,
+          'labels.add changes something (name: red, hook: say hi) (approval mode ask)',
+          'it shows the command and says no other nested value',
+        )
+      assert.strictEqual((yield* Effect.flip(add(agentIn('t1', 'web'))))._tag, 'ApprovalRequired', 'auto-edit covers file edits only')
+      assert.isTrue((yield* add(agentIn('yolo'))).done, 'full access asks for nothing')
+      assert.isTrue((yield* add(alice)).done, 'a person is the approver')
+      for (const participant of [
+        { id: 'landing', kind: 'service' },
+        { id: 'trigger:t', kind: 'automation', onBehalfOf: alice.participant },
+      ] satisfies ReadonlyArray<Participant>)
+        assert.isTrue((yield* add({ participant, scope: { thread: 't1' }, correlationId: 'job' })).done, participant.id)
+    }),
+  )
+
+  it.live('a tool that only reads, one offered to nobody and one the list names ask nothing', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin(), labels])
+      for (const operation of [countLabels, sortLabels, writeTodos])
+        assert.isTrue((yield* kernel.invoke(operation, { name: 'red' }).pipe(withInvocation(agentIn('t1')))).done, operation.id)
     }),
   )
 

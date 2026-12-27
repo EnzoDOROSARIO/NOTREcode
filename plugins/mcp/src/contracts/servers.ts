@@ -214,6 +214,7 @@ export const mcpServersList = defineOperation({
 export const mcpServersRemove = defineOperation({
   id: 'mcp.servers.remove',
   kind: 'mutation',
+  asksAs: 'removes an MCP server',
   exposure: ['admin'],
   description:
     "Remove an MCP server: disconnects it and unregisters its tools' operations. Runs only when the user asked: needs an explicit `confirm: true`; add it again to undo.",
@@ -227,6 +228,7 @@ const SwitchInput = Schema.Struct({ name: Schema.String.annotate({ description: 
 export const mcpServersDisable = defineOperation({
   id: 'mcp.servers.disable',
   kind: 'mutation',
+  asksAs: 'switches an MCP server off',
   exposure: ['admin'],
   description:
     'Switch an MCP server off: it disconnects and its tools leave every agent, but its configuration stays, and saving it again keeps it off. Runs only when the user asked; `mcp.servers.enable` switches it back on.',

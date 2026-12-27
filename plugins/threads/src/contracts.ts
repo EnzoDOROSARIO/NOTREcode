@@ -713,6 +713,7 @@ export const threadsPurged = defineOperation({
 export const threadsPurge = defineOperation({
   id: 'threads.purge',
   kind: 'mutation',
+  asksAs: { does: 'deletes threads for good', onlyWith: ['confirm'] },
   callsOthersById: ['threads.archiveHolds', 'threads.keepForForks'],
   exposure: ['admin'],
   description:

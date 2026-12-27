@@ -22,6 +22,7 @@ import {
   processCommandIds,
   shellMutations,
 } from './contracts.ts'
+import { UndeclaredTools } from './unasked.ts'
 
 /** Where a thread's own mode is kept. `null` clears it, so the thread inherits again. */
 export interface ThreadModes {
@@ -161,10 +162,15 @@ const ownWork: ReadonlySet<ParticipantKind> = new Set(['human', 'service', 'webh
 const isAgentMade = ({ kind, onBehalfOf }: Participant): boolean =>
   kind === 'automation' ? onBehalfOf === undefined || isAgentMade(onBehalfOf) : !ownWork.has(kind)
 
+const decodeCommand = Schema.decodeUnknownOption(Schema.Struct({ command: Schema.String }))
+/** A command a call carries inside one of its fields: whoever is asked reads what would run. */
+const commandIn = (name: string, value: (typeof CallFields.Type)[string]): ReadonlyArray<string> =>
+  Option.toArray(Option.map(decodeCommand(value), ({ command }) => `${name}: ${preview(command)}`))
+
 /** The plain values a call was given, as the end of its sentence. */
 const givenValues = (fields: typeof CallFields.Type): string => {
   const said = Object.entries(fields).flatMap(([name, value]) =>
-    typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? [`${name}: ${preview(String(value))}`] : [],
+    typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? [`${name}: ${preview(String(value))}`] : commandIn(name, value),
   )
   return said.length > 0 ? ` (${said.join(', ')})` : ''
 }
@@ -240,6 +246,8 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
       const edits = new Set(options.edits ?? fileMutations.map(operation => operation.id))
       const commands = new Set(options.commands ?? [...shellMutations.map(operation => operation.id), ...processCommandIds])
 
+      const isChangingTool = UndeclaredTools.reader()
+
       const changesFiles = (operation: AnyOperation) => edits.has(operation.id) || operation.changesFiles !== undefined
 
       /** What a guarded call says to the person; none for one that writes no file this time. */
@@ -249,6 +257,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
         if (does !== undefined && !operation.id.startsWith('processes.')) return { call, described: `${operation.id} ${does}${givenValues(fields)}` }
         if (place !== undefined) return declaredCall(operation.id, place, fields)
         const listed = does !== undefined || edits.has(operation.id) || commands.has(operation.id)
+        if (!listed && UndeclaredTools.possible(operation)) return { call, described: `${operation.id} changes something${givenValues(fields)}` }
 
         return listed ? { call, described: describeCall(operation.id, call) } : undefined
       }
@@ -323,6 +332,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           const operationId = operation.id
           const asksAnyone = changesFiles(operation) || commands.has(operationId)
           if (!asksAnyone && !isAgentMade(invocation.participant)) return Verdict.allow
+          if (!asksAnyone && UndeclaredTools.possible(operation) && !(yield* isChangingTool(operationId))) return Verdict.allow
           const onlyReads = yield* OnlyReads.refusal({
             threadId: invocation.scope.thread,
             operationId,
@@ -347,7 +357,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
         })
 
       const guard = contributeEach({
-        select: operation => operation.asksAs !== undefined || changesFiles(operation) || commands.has(operation.id),
+        select: operation => operation.asksAs !== undefined || changesFiles(operation) || commands.has(operation.id) || UndeclaredTools.possible(operation),
         build: operation => ({
           phase: 'admit',
           name: `mode:${operation.id}`,

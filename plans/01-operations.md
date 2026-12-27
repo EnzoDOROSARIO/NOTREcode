@@ -45,7 +45,12 @@ own job (a service) and a trigger a person made go on, and an automation that na
 the ones that make it act, `unless` the one that keeps it a preview, and a preview asks nothing. What changes the code that runs here
 (plugins, packs, presets, MCP servers) or runs on another machine declares it. An action asks once: the operations it calls to do its
 work run in its plugin's own name for the same person (`Participants.asPartOf`), so the one yes covers them, and every right still
-follows that person. A command or text the caller passes through is not such work: it is asked about by what it says. A plugin's switch, its settings and a settings import refuse what only a person changes before anyone is asked
+follows that person. A service's own call stays its own, so a server's job keeps acting for whom it acted for. A command or text the
+caller passes through is not such work: it is asked about by what it says. A tool that changes something and says nothing of it is
+asked about in general words, in the same cases and whoever wrote it; one offered to nobody, or marked as reading only, is not. The
+built-in tools that ask nobody (an agent's own plan, notes, messages and helpers, what refuses an agent itself) stand in one list
+with the reason, `plugins/tools-core/src/unasked.ts`, and a test keeps it complete (D195). A plugin's switch, its settings, a settings
+import, a changed setting, a profile and a saved agent refuse what only a person changes before anyone is asked
 (`PersonSettings.verdict`). The kernel only carries the fields.
 
 ## Prior art (research summary)

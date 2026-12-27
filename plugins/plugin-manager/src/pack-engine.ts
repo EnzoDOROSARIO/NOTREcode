@@ -896,21 +896,23 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
                 each.origin === 'installed' ? { files: each.contents, pack: each.pack } : null,
               ),
             )
-            yield* call(skillsAdd, {
-              name: skill.name,
-              files: skill.files,
-              pack: name,
-              replace: true,
-              ...(resolved.document.repository === undefined
-                ? {}
-                : {
-                    source: {
-                      repository: resolved.document.repository.url,
-                      path: skillFolderIn(resolved.document.repository.path, skill.name),
-                      commit: resolved.commit,
-                    },
-                  }),
-            })
+            yield* asPack(
+              call(skillsAdd, {
+                name: skill.name,
+                files: skill.files,
+                pack: name,
+                replace: true,
+                ...(resolved.document.repository === undefined
+                  ? {}
+                  : {
+                      source: {
+                        repository: resolved.document.repository.url,
+                        path: skillFolderIn(resolved.document.repository.path, skill.name),
+                        commit: resolved.commit,
+                      },
+                    }),
+              }),
+            )
 
             return { kind: 'skill', id: skill.name, previous: previousOf('skill', skill.name, before), applied: { name: skill.name } }
           }),
@@ -1119,7 +1121,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         case 'skill': {
           const previous = decodeSkillPrevious(item.previous)
           if (Option.isNone(previous)) {
-            if (!dryRun) yield* Effect.ignore(call(skillsRemove, { name: item.id, confirm: true }))
+            if (!dryRun) yield* Effect.ignore(asPack(call(skillsRemove, { name: item.id, confirm: true })))
             return { outcome: 'removed' as const, reason: null }
           }
           const restore: SkillAddFields = { name: item.id, files: previous.value.files, replace: true }
@@ -1127,12 +1129,12 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           const restored = yield* Schema.decodeUnknownEffect(skillsAdd.input)(restore).pipe(
             Effect.mapError(error => failed(`the previous skill ${item.id} cannot be restored: ${error.message}`, 'Restore it by hand.')),
           )
-          if (!dryRun) yield* call(skillsAdd, restored)
+          if (!dryRun) yield* asPack(call(skillsAdd, restored))
           return { outcome: 'restored' as const, reason: null }
         }
         case 'mcp': {
           if (item.previous === null) {
-            if (!dryRun) yield* call(mcpServersRemove, { name: item.id, confirm: true })
+            if (!dryRun) yield* asPack(call(mcpServersRemove, { name: item.id, confirm: true }))
             return { outcome: 'removed' as const, reason: null }
           }
           const server = yield* Schema.decodeUnknownEffect(mcpServersAdd.input)({ server: item.previous, replace: true }).pipe(

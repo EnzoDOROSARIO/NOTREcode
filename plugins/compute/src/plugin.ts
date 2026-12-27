@@ -1,5 +1,5 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { Participants, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -484,7 +484,9 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           if (onDemand === undefined || !onDemand.enabled)
             return { workerId: null, summary: 'on-demand provisioning is off (set compute.onDemand.enabled to provision a matching worker)' }
           const labels = [...new Set([...(onDemand.spec?.labels ?? []), ...input.labels])]
-          const machine = yield* invoke(computeProvision, { provider: onDemand.provider, spec: { ...onDemand.spec, labels } }).pipe(
+          const machine = yield* Participants.asPartOf('compute')(
+            invoke(computeProvision, { provider: onDemand.provider, spec: { ...onDemand.spec, labels } }),
+          ).pipe(
             Effect.mapError(
               error =>
                 new FleetFailure({

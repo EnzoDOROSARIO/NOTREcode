@@ -27,6 +27,7 @@ import {
 export const accountsUpdate = defineOperation({
   id: 'accounts.update',
   kind: 'mutation',
+  asksAs: 'changes an account',
   exposure: ['admin'],
   description:
     "Sets a maximum with maximumWindow and maximumPercent or removes it with clearMaximum. A person must approve. Work already running can go slightly past it. Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), turns a Mistral API-key account's API credit on or off (`spendCredit`) or its Vibe turns (`runVibe`), draws its two quotas on one card or two (`cards`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the user asked.",

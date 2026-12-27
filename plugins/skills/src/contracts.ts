@@ -130,6 +130,7 @@ export type SkillSource = typeof SkillSource.Type
 export const skillsAdd = defineOperation({
   id: 'skills.add',
   kind: 'mutation',
+  asksAs: 'adds a skill',
   description:
     'Install a skill folder under <home>/skills/<name>. Refuses an existing name unless `replace: true`. Runs only when the user asked; skills.remove reverses it.',
   input: Schema.Struct({
@@ -150,6 +151,7 @@ export const skillsAdd = defineOperation({
 export const skillsRemove = defineOperation({
   id: 'skills.remove',
   kind: 'mutation',
+  asksAs: 'removes a skill',
   exposure: ['admin'],
   description:
     'Delete an installed skill folder (<home>/skills/<name>); project skills are files in the project and stay. Destructive: requires confirm: true. Runs only when the user asked.',
@@ -193,6 +195,7 @@ export const skillsImportable = defineOperation({
 export const skillsImport = defineOperation({
   id: 'skills.import',
   kind: 'mutation',
+  asksAs: 'imports skills',
   exposure: ['admin'],
   description:
     'Copies (or links) skills of another harness into <home>/skills, where skills.list and skills.get find them. Copy writes the files (pack `import:<source>`); link makes a symbolic link to the original folder, so edits there show here and skills.remove deletes only the link. Runs only when the user asked; skills.remove reverses it.',

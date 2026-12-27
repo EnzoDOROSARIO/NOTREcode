@@ -5,6 +5,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Exit, Schema } from 'effect'
 import { type ApprovalPolicy, membersAdd, orgsCreate, type Right, threadsAccess, threadsApprovalsSet, threadsShare, threadsUnshare } from '../src/contracts.ts'
@@ -56,6 +57,22 @@ const notes = definePlugin({
     contribute(exportNotes).impl({ name: 'fixture', run: () => Effect.succeed({ files: 3 }) }),
     contribute(summarizeNotes).impl({ name: 'fixture', run: () => Effect.succeed({ words: 9 }) }),
     contribute(publishNotes).impl({ name: 'fixture', run: () => Effect.succeed({ pages: 2 }) }),
+  ]),
+})
+
+/** A tool of a plugin that says nothing of what it changes, and one the list of what asks nobody names. */
+const labelTool = <const Id extends string>(id: Id) =>
+  defineOperation({ id, kind: 'mutation', input: Schema.Struct({ name: Schema.String }), output: Schema.Struct({ done: Schema.Boolean }) })
+const addLabel = labelTool('labels.add')
+const writeTodos = labelTool('todos.write')
+const labels = definePlugin({
+  id: 'fixture-labels',
+  version: '1.0.0',
+  operations: [toolsExposed, addLabel, writeTodos],
+  setup: Effect.succeed([
+    contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
+    exposeTools({ name: 'labels', entries: [addLabel, writeTodos].map(({ id }) => ({ _tag: 'Tool', operation: id })) }),
+    ...[addLabel, writeTodos].map(operation => contribute(operation).impl({ name: 'fixture', run: () => Effect.succeed({ done: true }) })),
   ]),
 })
 
@@ -187,6 +204,22 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
         Effect.exit(kernel.invoke(summarizeNotes, input).pipe(withInvocation(agentFor(pair, thread))))
       assert.isTrue(Exit.isSuccess(yield* summarize({})), 'it writes no file')
       assert.strictEqual(reasonOf(yield* summarize({ writeTo: 'out.md' })), 'Lee started this turn. This thread asks before anyone else’s agent changes files.')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a tool that says nothing of what it changes asks in another person’s turn, one the list names does not', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin, labels, namedGuests, makeMembersPlugin({ owners: ['root'] })])
+      const thread = (yield* createThread(kernel, root, 'Retries')).id
+      yield* share(kernel, thread, ['read', 'queue', 'steer'], 'guest:inv_m:*')
+      const add = (who: Invocation) => Effect.exit(kernel.invoke(addLabel, { name: 'red' }).pipe(withInvocation(who)))
+      assert.strictEqual(
+        reasonOf(yield* add(agentFor(pair, thread))),
+        'Lee started this turn. This thread asks before anyone else’s agent uses a tool that changes something.',
+      )
+      assert.isTrue(Exit.isSuccess(yield* add(agentFor(root, thread))), 'the sharer keeps full access')
+      const plan = yield* Effect.exit(kernel.invoke(writeTodos, { name: 'red' }).pipe(withInvocation(agentFor(pair, thread))))
+      assert.isFalse(asked(plan), 'an agent plans its own work unasked')
     }).pipe(Effect.provide(database)),
   )
 

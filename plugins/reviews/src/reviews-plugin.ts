@@ -1,6 +1,6 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Participants, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -268,7 +268,9 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           if (!integrate) return null
           if (Option.isNone(yield* Effect.option(kernel.operation('landing.enqueue'))))
             return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'the landing queue is not loaded; nothing was enqueued.' }
-          const result = yield* Effect.result(kernel.invokeEncoded('landing.enqueue', { source: 'thread', thread: review.threadId }))
+          const result = yield* Effect.result(
+            Participants.asPartOf('reviews')(kernel.invokeEncoded('landing.enqueue', { source: 'thread', thread: review.threadId })),
+          )
 
           if (result._tag === 'Failure')
             return {
