@@ -176,7 +176,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Show what the agent understood before the prompt is sent ^ask00068 state:built rev:ddb7800bc344 owner:agent
 - [ ] Make the Jujutsu source control view easier to read ^ask00069 state:open owner:agent
 - [ ] Graph view of agent memory ^ask00070 state:open owner:agent
-- [ ] Meeting-notes layout for thread summaries ^ask00071 state:built rev:80d5bc63c831 owner:agent
+- [ ] Meeting-notes layout for thread summaries ^ask00071 state:built owner:agent
 - [ ] A More actions list for the selected palette result ^ask00072 state:landed rev:a13a1feb028c owner:agent
 - [ ] Background compaction weaker than t3code and opencode: compact in bounded-concurrency chunks and compare model-driven in-place compaction with context compaction ^ask00073 state:open owner:agent
 - [ ] Test important skills in fresh sessions ^ask00074 state:built rev:d85d0a5db0cd owner:agent

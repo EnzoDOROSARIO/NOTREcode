@@ -123,7 +123,7 @@
     {
       "id": "context-and-compaction",
       "title": "See what the prompt holds, and compact before it overflows",
-      "summary": "agent.context shows the exact prompt the next model call would send, broken down by section with its token estimate, the window and where compaction starts, the frozen prefix and its hash, the thread's cache hit rate and what context.compact would drop. When the estimated prompt passes the threshold, compaction prunes old large tool results (keeping their head and tail) and, if that is not enough, summarizes older turns with one model call; stored messages never change.",
+      "summary": "agent.context shows the exact prompt the next model call would send, broken down by section with its token estimate, the window and where compaction starts, the frozen prefix and its hash, the thread's cache hit rate and what context.compact would drop. When the estimated prompt passes the threshold, compaction prunes old large tool results (keeping their head and tail) and, if that is not enough, summarizes older turns with one model call; stored messages never change. That summary is written as meeting notes — Topics, Decisions and Follow-ups, each point naming the message it came from — and the thread draws it where the messages it stands for were left out, a point opening its message; a summary written before that layout still reads as the one line it was.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["agent.context", "agent.context.inject", "context.compact"],
       "settings": ["agent-loop.compaction", "agent-loop.promptCache"],
@@ -152,6 +152,16 @@
           "kind": "unit",
           "file": "plugins/agent-loop/test/context-injection.test.ts",
           "test": "typed plugin snapshots coalesce, persist across restart, and never count as pending human input"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/compaction-sections.test.ts",
+          "test": "keeps the notes the summarizer wrote as sections, each point with the message it came from"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/summary-sections.test.ts",
+          "test": "reads the three sections in the order they were written, each point with the message it came from"
         },
         {
           "kind": "cli",

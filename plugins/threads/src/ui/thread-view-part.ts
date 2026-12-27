@@ -6723,6 +6723,7 @@ const fromTimeline = (event: Exclude<typeof TimelineEvents.Type, { readonly _tag
     ToggledCalls: (event): ThreadViewMessage => ThreadViewMessage.ToggledCalls({ callId: event.callId }),
     RevealedTool: (event): ThreadViewMessage => ThreadViewMessage.RevealedTool({ callId: event.callId, root: event.root }),
     SoughtMessage: (event): ThreadViewMessage => ThreadViewMessage.RevealedMessage({ messageId: event.messageId, root: event.root }),
+    SoughtPlace: (event): ThreadViewMessage => ThreadViewMessage.RevealedMessage({ messageId: '', root: event.root, seq: event.seq }),
     ShowedEarlier: (): ThreadViewMessage => ThreadViewMessage.ShowedEarlier(),
     ShowedLater: (): ThreadViewMessage => ThreadViewMessage.ShowedLater(),
     ScrollRested: (): ThreadViewMessage => ThreadViewMessage.ScrollRested(),

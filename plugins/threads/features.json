@@ -656,8 +656,8 @@
     },
     {
       "id": "timeline-groups",
-      "title": "The timeline folds a turn’s tool calls, thoughts and reports into quiet rows",
-      "summary": "The thread timeline groups a turn’s settled tool calls and the thoughts between them into one row keyed by its first call, keeps a call waiting on a person out of the group, and draws a subagents’ report as one line that stands for its message. A message an agent wrote draws the agent’s glyph on its tone in a square tile; a person keeps the round initial.",
+      "title": "The timeline folds a turn’s tool calls, thoughts and reports into quiet rows, and reads a summary as notes",
+      "summary": "The thread timeline groups a turn’s settled tool calls and the thoughts between them into one row keyed by its first call, keeps a call waiting on a person out of the group, and draws a subagents’ report as one line that stands for its message. A message an agent wrote draws the agent’s glyph on its tone in a square tile; a person keeps the round initial. Where a compaction summarized the messages above it, the same timeline draws that summary as three sections — Topics, Decisions and Follow-ups — one line per point, an empty section left out, and a point that names the message it came from opens that message wherever it sits in the thread, loading the page around it when it is not drawn. The row folds and unfolds with the counts it holds, `notre threads messages` names the same marker, and a summary written without sections still reads as the one line it always did.",
       "surfaces": [],
       "operations": [],
       "proof": [
@@ -710,6 +710,31 @@
           "kind": "unit",
           "file": "plugins/threads/test/timeline.effect.test.ts",
           "test": "an agent author draws its glyph on its tone in a square tile; a person keeps the round initial"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/summary-notes.test.ts",
+          "test": "draws the sections the marker carries, an empty one left out, each point keeping the message it came from"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/summary-notes.test.ts",
+          "test": "draws a summary written before sections as the one line it always was"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/summary-notes.test.ts",
+          "test": "starts notes longer than a row folded, their row keeping the counts, and reads them open on the first press"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/summary-notes.system.test.ts",
+          "test": "draws the notes folded with their counts, opens them on a press, and a point opens the message it came from"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/summary-notes/desktop-light-03-sections.webp",
+          "phone": "plugins/threads/artifacts/summary-notes/phone-light-03-sections.webp"
         }
       ]
     },

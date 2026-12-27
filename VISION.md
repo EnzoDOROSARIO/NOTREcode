@@ -214,6 +214,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 35. ◐ An empty draft nothing was sent in is archived an hour after its last write, configurable or off. missing: not creating empty drafts in the first place.
 36. ✓ Starting a thread in a large JJ repository waits for checkout. A failed checkout leaves the thread visible with a recoverable error and removes its unfinished copy. missing: none.
 37. ◐ An agent finds what a summary left out: it searches its own thread, gets the messages that match and opens one where it was said; tool calls and their output are read too when no message holds the words; the line under the summary tells it how, and the answer says what was left out. missing: whether agents search without being asked is not measured.
+38. ✓ A thread's summary reads as meeting notes: the summary a compaction writes is drawn where the messages it stands for were left out, in three sections — Topics, Decisions and Follow-ups — an empty one left out, and a point that names the message it came from opens it wherever it sits in the thread; a summary written without sections still reads as the one line it was. missing: none.
 
 ## 6. Multiplayer and collaboration
 
