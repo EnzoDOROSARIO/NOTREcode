@@ -2392,7 +2392,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const handed: { current?: { readonly token: string; readonly reading: SessionReading } } =
         token === undefined ? {} : { current: { token, reading: reading.value } }
 
-      return { handed, steered: steers.filter(uuid => named.has(uuid)), withdrawn, sessionId, stored }
+      return { handed, steered: steers.filter(uuid => named.has(uuid)), withdrawn, sessionId: sessionId ?? reading.value.identity, stored }
     })
 
     /**

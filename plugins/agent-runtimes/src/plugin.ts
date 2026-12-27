@@ -838,6 +838,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               ? Option.none()
               : yield* KeeperClient.attach({
                   record: record.value,
+                  reader: WarmSpool.wakeRunIdOf(wake),
                   authorize: Effect.void,
                   launch: { input: null, end: false },
                   after: wake.after,

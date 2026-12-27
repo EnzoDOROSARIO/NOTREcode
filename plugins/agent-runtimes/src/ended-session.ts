@@ -24,6 +24,10 @@ export const endedSession = () => {
     } else if (entry._tag === 'Line') {
       last += 1
       if (entry.seq !== last) return false
+    } else if (entry._tag === 'Reader') {
+      if (!entry.id || entry.after < 0 || entry.after > last) return false
+    } else if (entry._tag === 'Identity') {
+      if (!entry.sessionId || entry.seq !== last) return false
     } else if (entry._tag === 'Ack') {
       if (entry.seq < ack || entry.seq > last) return false
       ack = entry.seq

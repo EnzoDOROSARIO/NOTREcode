@@ -144,6 +144,7 @@ export const ClientFrame = Schema.Union([
   Schema.TaggedStruct('Hello', {
     token: Schema.String,
     after: Schema.NullOr(Schema.Int),
+    reader: Schema.optionalKey(Schema.String),
     control: Schema.optionalKey(Schema.Boolean),
     /** Also the lines before `after` that no server stored: a turn that could not read the mark from the session's file. An old keeper ignores it. */
     unstored: Schema.optionalKey(Schema.Boolean),
@@ -232,10 +233,14 @@ export const socketLines = Effect.fn('keeper socket open')(function* (socket: So
 
 /**
  * One entry of a keeper's spool: which keeper prints it (its token, before the first line), a CLI stdout line, the highest
- * line a server acknowledged, or how the CLI ended.
+ * line a server acknowledged, or how the CLI ended. `Reader` is where a run started reading, `Unrecorded` that one went on
+ * before its start was on disk, `Identity` the session the CLI named.
  */
 export const SpoolEntry = Schema.Union([
   Schema.TaggedStruct('Opened', { token: Schema.String }),
+  Schema.TaggedStruct('Reader', { id: Schema.String, after: Schema.Int }),
+  Schema.TaggedStruct('Unrecorded', {}),
+  Schema.TaggedStruct('Identity', { sessionId: Schema.String, seq: Schema.Int }),
   Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),
   Schema.TaggedStruct('Ack', { seq: Schema.Int }),
   Schema.TaggedStruct('Exit', {

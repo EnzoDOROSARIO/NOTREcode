@@ -1594,6 +1594,7 @@ export const runExternalProcess = <E>(
               .map(asked => ClaudeSessions.answerOnce(`${record.token}:${asked.id}`, answerAsk(prompt, asked, true)))
           }
           const attached = KeeperClient.attach({
+            reader: session === undefined ? undefined : keeper.runId,
             record,
             authorize: keeper.authorize ?? Effect.void,
             lostMs: keeper.lostMs,
