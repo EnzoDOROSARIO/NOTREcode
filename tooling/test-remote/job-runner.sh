@@ -182,5 +182,9 @@ log) cat "$J/$2/log";;
 stop) d=$J/$2; [ -f "$d/rc" ] && exit 0; p=$(cat "$d/pid"); s=$(ps -o command= -p "$p"); case "$s" in *"$2"*) kill -TERM -- "-$p"
     # The runner gives the job 3 s to end; only then what left its group is ended.
     for _ in 1 2 3 4 5; do kill -0 -- "-$p" 2>/dev/null || break; sleep 1; done; unset FJ_PG; end_marked "FJ_PG=$d/pgid"; echo stopped > "$d/state"; echo 143 > "$d/rc"; [ ${#box[@]} -eq 0 ] || cpus 0-11;; esac;;
-ls) for d in $(ls -1t "$J" | grep -E '^[0-9]{6}-' | head -20); do echo "$d: $(cat "$J/$d/state")"; done;;
+ls) for d in $(ls -1t "$J" | grep -E '^[0-9]{6}-' | head -20); do
+    if [ ! -s "$J/$d/rc" ] && [ -s "$J/$d/pid" ] && ! writer_lives "$J/$d/pid" "$(cat "$J/$d/pid")" && [ ! -s "$J/$d/rc" ]; then
+      echo "$d: ended, its process is gone without a result. Start it again"
+    else echo "$d: $(cat "$J/$d/state")"; fi
+  done;;
 esac

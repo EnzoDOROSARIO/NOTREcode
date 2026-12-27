@@ -56,6 +56,8 @@ wait)
   check "a job nobody knows is not waited for" '[ $rc = 2 ] && grep -q "no job 000000-none-1" "$T/err"'
   mkdir "$S/fj/000000-lost-1"; sh -c 'echo $$' >"$S/fj/000000-lost-1/pid"; echo running >"$S/fj/000000-lost-1/state"; fj wait 000000-lost-1 >"$T/out"; rc=$?
   check "nor one whose process is gone" '[ $rc = 1 ] && grep -q "process is gone" "$T/err"'
+  : >"$S/fj/000000-lost-1/rc"; fj ls >"$T/out"
+  check "a vanished job with an empty result is listed as ended" 'grep -q "^000000-lost-1: ended.*process is gone" "$T/out" && grep -q "^$id: done rc=3" "$T/out"'
   ;;
 shard)
   room 20000; mkdir "$T/shards"; : >"$T/shards/999999999"
