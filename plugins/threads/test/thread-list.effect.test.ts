@@ -35,11 +35,12 @@ import {
   ThreadListMessage,
   ThreadListLandingNoDeps,
   ThreadListNoDeps,
+  FoldRows,
   UnarchiveThread,
-  UndoSelected,
   WaitSlowMore,
 } from '../src/ui/thread-list.ts'
 import { rememberLastSections } from '../src/ui/last-sections.ts'
+import { DragBand } from '../src/ui/drag-select.ts'
 import { RememberListFolds } from '../src/ui/list-folds.ts'
 import { RememberListDisplay } from '../src/ui/list-display.ts'
 import { ListUrl, ListViews, RememberListViews } from '../src/ui/list-url.ts'
@@ -616,7 +617,10 @@ describe('the thread list tells the shell what was picked', () => {
         ['b'],
       )
       assert.deepStrictEqual(raised.seen, [
-        { message: 'Archived “a” · 2 automations turned off', action: { label: 'Undo', command: 'thread.unarchive', input: { threadId: 'a' } } },
+        {
+          message: 'Archived “a” · 2 automations turned off',
+          action: { label: 'Undo', command: 'thread.unarchive', input: { threadIds: ['a'] } },
+        },
       ])
     }),
   )
@@ -3616,13 +3620,13 @@ describe('the thread list rows', () => {
 
 /**
  * Inspiration 13: Paseo's batch affordance without a new domain operation. A component-local selection mode, one
- * existing `threads.archive` call per picked row, and an Undo that restores exactly the rows that succeeded.
+ * existing `threads.archive` call per picked row, the rows it archived folding into one stack, and one notice that
+ * restores exactly the rows that succeeded.
  */
 describe('the thread list archives a selection', () => {
   const count = Locator.attr('id', 'selection-count')
   const pick = (title: string) => HtmlLocator.role('checkbox', { name: `Select ${title}` })
   const row = (id: string) => Locator.attr('data-thread', id)
-  const notice = Locator.attr('id', 'batch-message')
 
   it.effect('scene: offers a selection mode with one accessible checkbox per drawn row, and only the rows agree', () =>
     Effect.gen(function* () {
@@ -3655,9 +3659,10 @@ describe('the thread list archives a selection', () => {
     }),
   )
 
-  it.effect('scene: archives selected threads, keeps the refused row and undoes only the one that succeeded', () =>
+  it.effect('scene: folds the rows a batch archived into one stack, then says the count once with their Undo', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
+      const raised = raisedToasts()
       s.click(Locator.attr('id', 'thread-select-start'))
       s.click(pick('a'))
         .click(pick('c'))
@@ -3668,95 +3673,201 @@ describe('the thread list archives a selection', () => {
         .expectExact(ArchiveSelected.make({ threadIds: ['a', 'c'] }))
         // `threads.archive` refuses the second row (`ThreadNotFound`): the batch reports it instead of pretending.
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['a'], refusedThreadId: 'c', refusedReason: 'ThreadNotFound: no thread c' }))
-        .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }))
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-        // No timer: the batch notice stays until the person dismisses it or undoes it.
-        .expectNone()
+      // The count is said with the answer, not after the fold: the list may close while the rows fold, and the person
+      // still hears what went and still has its Undo.
+      assert.deepStrictEqual(
+        raised.seen.map(toast => toast.message),
+        ['1 thread archived, but “c” could not be: ThreadNotFound: no thread c'],
+        'the notice comes with the answer, while the rows still wait for their fold',
+      )
+      s
+        // The row that went folds into the stack first: it is still drawn, marked with its place in the pile, while the
+        // refused one stays picked.
+        .expectExact(FoldRows.make({ millis: DragBand.foldMillis() }))
+        .expect(row('a'))
+        .toExist()
+        .expect(row('a'))
+        .toHaveAttribute('data-folding', '')
+        .expect(count)
+        .toHaveText('1 selected')
+        .resolve(FoldRows, ThreadListMessage.RowsFolded())
         .expect(row('a'))
         .toBeAbsent()
         .expect(row('b'))
         .toExist()
         .expect(row('c'))
         .toExist()
-        .expect(notice)
-        .toHaveText('Archived 1 thread of 2. “c” could not be archived: ThreadNotFound: no thread c')
-        // Undo asks for the one id that was archived, never the one that was refused.
-        .click(Locator.attr('id', 'batch-undo'))
-        .expectExact(UndoSelected.make({ threadIds: ['a'] }))
-        .resolve(UndoSelected, ThreadListMessage.UndoneSelected({ restored: ['a'], refusedThreadId: null, refusedReason: '' }))
         .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
-        .resolve(
-          LoadThreadsPage,
-          ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [], asked: 1 }),
-        )
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-        .expect(Locator.attr('id', 'batch-notice'))
-        .toBeAbsent()
-        .expect(row('a'))
-        .toExist()
+        .expectNone()
+      raised.off()
+      // One notice for the whole batch, naming the count once and the Undo of exactly the ids that were archived.
+      assert.deepStrictEqual(raised.seen, [
+        {
+          message: '1 thread archived, but “c” could not be: ThreadNotFound: no thread c',
+          action: { label: 'Undo', command: 'thread.unarchive', input: { threadIds: ['a'] } },
+        },
+      ])
     }),
   )
 
-  it.effect('scene: a failed undo keeps the ids it could not restore, and Dismiss closes the notice', () =>
+  it.effect('scene: a batch that archived nothing says why at once, with no stack to fold and no Undo', () =>
     Effect.gen(function* () {
-      const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
+      const s = yield* loadedScene([thread('a', 3), thread('b', 2)])
+      const raised = raisedToasts()
       s.click(Locator.attr('id', 'thread-select-start'))
       s.click(pick('a'))
         .click(Locator.attr('id', 'archive-selected'))
         .expectExact(ArchiveSelected.make({ threadIds: ['a'] }))
-        .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['a'], refusedThreadId: null, refusedReason: '' }))
-        .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }))
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-        .expect(notice)
-        .toHaveText('Archived 1 thread.')
-        // The restore fails too: the id stays in the notice, so the button can be pressed again.
-        .click(Locator.attr('id', 'batch-undo'))
-        .expectExact(UndoSelected.make({ threadIds: ['a'] }))
-        .resolve(UndoSelected, ThreadListMessage.UndoneSelected({ restored: [], refusedThreadId: 'a', refusedReason: 'ThreadNotFound: no thread a' }))
-        .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }))
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-        .expect(notice)
-        .toHaveText('Could not restore “a”: ThreadNotFound: no thread a')
-        .expect(Locator.attr('id', 'batch-undo'))
-        .toExist()
-        .click(Locator.attr('id', 'batch-undo'))
-        .expectExact(UndoSelected.make({ threadIds: ['a'] }))
-        .resolve(UndoSelected, ThreadListMessage.UndoneSelected({ restored: ['a'], refusedThreadId: null, refusedReason: '' }))
-        .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
-        .resolve(
-          LoadThreadsPage,
-          ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [], asked: 1 }),
-        )
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-        .expect(Locator.attr('id', 'batch-notice'))
-        .toBeAbsent()
-      // Dismissing a notice leaves the rows alone.
-      s.click(Locator.attr('id', 'thread-select-start'))
-      s.click(pick('b'))
-        .click(Locator.attr('id', 'archive-selected'))
-        .expectExact(ArchiveSelected.make({ threadIds: ['b'] }))
-        .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['b'], refusedThreadId: null, refusedReason: '' }))
-        .expectExact(LoadThreadsPage.make({ append: false, asked: 2 }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('c', 1)], next: null, append: false, empty: [], asked: 2 }))
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-        .expect(notice)
-        .toHaveText('Archived 1 thread.')
-        .click(Locator.attr('id', 'batch-dismiss'))
-        .expect(Locator.attr('id', 'batch-notice'))
-        .toBeAbsent()
+        .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: [], refusedThreadId: 'a', refusedReason: 'ThreadNotFound: no thread a' }))
+        .expectNone()
+        // Nothing left the list, and the row that could not go is still picked, so the person can try again.
         .expect(row('a'))
         .toExist()
+        .expect(row('a'))
+        .toHaveAttribute('data-folding', false)
+        .expect(count)
+        .toHaveText('1 selected')
+      raised.off()
+      assert.deepStrictEqual(raised.seen, [{ message: 'Could not archive “a”: ThreadNotFound: no thread a' }])
     }),
   )
+
+  /**
+   * The band takes the rows the person sees, in the order they see them: the list is drawn by state, by project, by host or
+   * by whoever started each thread, with sections and groups folded away, and a drag never reaches a row drawn elsewhere or
+   * one hidden in a folded group — a batch archive would take those for rows nobody pointed at.
+   */
+  describe('the band over the drawn rows', () => {
+    const count = Locator.attr('id', 'selection-count')
+    const row = (id: string) => Locator.attr('data-thread', id)
+    /** The rows a person can pick, in the order the list draws them: the pick label each drawn row carries. */
+    const drawn = (s: HtmlScene.Steps<typeof ThreadListNoDeps>) => s.all(Locator.attr('data-pick')).map(node => node.attrs?.['data-pick'] ?? '')
+    const bandKey = (s: HtmlScene.Steps<typeof ThreadListNoDeps>) => {
+      const key = s.subscriptions.find(each => each.startsWith('band'))
+      assert.isDefined(key, 'the list listens for a band while its selection mode is on')
+      return key ?? ''
+    }
+    /** One press and one pass, as `drag-select.ts` sends them: the rows come from the drawn list it reads. */
+    const bandTo = (s: HtmlScene.Steps<typeof ThreadListNoDeps>, from: string, to: string, add = false) => {
+      s.subscription(bandKey(s), ThreadListMessage.BeganBand({ row: from }))
+      s.subscription(bandKey(s), ThreadListMessage.PassedRow({ rows: DragBand.between(drawn(s), from, to), add }))
+    }
+
+    /** Five threads of two projects, drawn by state: two under Needs you, one running, two under Earlier. */
+    const five = (): ReadonlyArray<Thread> => [
+      { ...thread('n1', 6), project: '/one' },
+      { ...thread('n2', 5), project: '/two' },
+      { ...thread('r1', 4), project: '/one' },
+      { ...thread('e1', 3), project: '/two' },
+      { ...thread('e2', 2), project: '/one' },
+    ]
+    /**
+     * A grouping picked in the View menu. Grouping by project reads the page again, since a thread started in another
+     * project is drawn as a row of its own there (`rootsPerProject`); the answer is the same five threads.
+     */
+    const chooseGroup = (s: HtmlScene.Steps<typeof ThreadListNoDeps>, group: string) => {
+      listOption(s, group)
+      if (group !== 'group:project') return
+      s.expectExact(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [...five()], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+    }
+
+    const crossing = () =>
+      Effect.gen(function* () {
+        const s = yield* loadedScene([...five()])
+        s.subscription(
+          Subscription.keyOf('facts', ['e1,e2,n1,n2,r1', 0]),
+          ThreadListMessage.LoadedFacts({
+            facts: [
+              { ...fact('n1', false), state: 'waiting', waitingOn: 'question' },
+              { ...fact('n2', false), state: 'waiting', waitingOn: 'question' },
+              { ...fact('r1', false), state: 'working', activity: 'Thinking' },
+              { ...fact('e1', false), settled: true },
+              { ...fact('e2', false), settled: true },
+            ],
+          }),
+        )
+        s.click(Locator.attr('id', 'thread-select-start'))
+
+        return s
+      })
+
+    it.effect('scene: takes the drawn rows between its ends, never a row of a folded section nor one drawn elsewhere', () =>
+      Effect.gen(function* () {
+        const s = yield* crossing()
+        // Two projects interleaved by state: each section holds one row of each project.
+        assert.deepStrictEqual(drawn(s), ['n1', 'n2', 'r1', 'e1', 'e2'], 'the drawn order is the state order, not the projects’')
+        // The running row is folded away: in the project order it sits between the two ends, on no screen at all.
+        s.click(Locator.attr('id', 'section-running')).resolve(RememberListFolds, Component.noop)
+        assert.deepStrictEqual(drawn(s), ['n1', 'n2', 'e1', 'e2'], 'the folded section draws no row')
+        // A drag from the first row to the Earlier one takes the rows between them on the screen, and only those.
+        bandTo(s, 'n1', 'e1')
+        s.expect(count).toHaveText('3 selected')
+        s.expect(row('r1')).toBeAbsent()
+        s.expect(Locator.attr('data-pick', 'r1')).toBeAbsent()
+        // Archiving the band asks for exactly those three, in the drawn order.
+        s.click(Locator.attr('id', 'archive-selected'))
+          .expectExact(ArchiveSelected.make({ threadIds: ['n1', 'n2', 'e1'] }))
+          // All three went: they fold into one stack, then the page is read again for the rows that are left.
+          .resolve(
+            ArchiveSelected,
+            ThreadListMessage.ArchivedSelected({ archived: ['n1', 'n2', 'e1'], refusedThreadId: null, refusedReason: '' }),
+          )
+          .expectExact(FoldRows.make({ millis: DragBand.foldMillis() }))
+          .resolve(FoldRows, ThreadListMessage.RowsFolded())
+          .expectExact(LoadThreadsPage.make({ append: false, asked: 3 }))
+          .resolve(
+            LoadThreadsPage,
+            ThreadListMessage.ReceivedPage({
+              threads: five().filter(each => ['r1', 'e2'].includes(each.id)),
+              next: null,
+              append: false,
+              empty: [],
+            }),
+          )
+          .expectExact(ReadClock.make())
+          .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      }),
+    )
+
+    it.effect('scene: the whole list, from its first drawn row to its last, is the band under every grouping and sort', () =>
+      Effect.gen(function* () {
+        for (const grouping of ['group:project', 'group:host', 'group:creator', 'group:none'] as const)
+          for (const sort of ['sort:oldest', 'sort:title'] as const) {
+            // The list keeps its grouping and order in the address, and on this device, both outliving a scene: each
+            // case starts from none.
+            window.history.replaceState(null, '', '/')
+            globalThis.localStorage.removeItem('notrecode.thread-list.last-scope')
+            const s = yield* crossing()
+            chooseGroup(s, grouping)
+            listOption(s, sort)
+            const order = drawn(s)
+            assert.isAtLeast(order.length, 5, `${grouping} ${sort} draws every row`)
+            // From the first drawn row to the last: the band is exactly the drawn rows, in their order, so a row the list
+            // draws elsewhere in its own model cannot slip in.
+            bandTo(s, order[0] ?? '', order[order.length - 1] ?? '')
+            s.expect(count).toHaveText(`${order.length} selected`)
+          }
+        // Folded, whatever the grouping draws: a project's rows leave the screen and the band with them.
+        window.history.replaceState(null, '', '/')
+        globalThis.localStorage.removeItem('notrecode.thread-list.last-scope')
+        const folded = yield* crossing()
+        chooseGroup(folded, 'group:project')
+        folded.click(Locator.attr('id', 'project-/one')).resolve(RememberListFolds, Component.noop)
+        const left = drawn(folded)
+        assert.notInclude(left, 'n1')
+        assert.notInclude(left, 'r1')
+        assert.notInclude(left, 'e2')
+        bandTo(folded, left[0] ?? '', left[left.length - 1] ?? '')
+        folded.expect(count).toHaveText(`${left.length} selected`)
+      }),
+    )
+  })
 })
 
 /**
@@ -5063,7 +5174,7 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
       // The notice names the subagent by its title, not its id, and the page draws it (`shell-toast.ts`).
       assert.deepStrictEqual(archived.seen, [
-        { message: 'Archived “Second helper”', action: { label: 'Undo', command: 'thread.unarchive', input: { threadId: 'sub-b' } } },
+        { message: 'Archived “Second helper”', action: { label: 'Undo', command: 'thread.unarchive', input: { threadIds: ['sub-b'] } } },
       ])
     }),
   )

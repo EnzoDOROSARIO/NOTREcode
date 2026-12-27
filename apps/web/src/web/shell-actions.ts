@@ -3409,14 +3409,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'thread.unarchive',
     affects: ['items.threads'],
-    // A person's, like archiving itself, which is no page tool either: the archive notice's Undo and a row's Restore run
+    // A person's, like archiving itself, which is no page tool either: the archive toast's Undo and a row's Restore run
     // it, and neither is a name an agent may reach.
-    paletteless: 'it comes from a toast: the archive notice’s Undo names the thread it restores',
-    title: 'Restore an archived thread',
+    paletteless: 'it comes from a toast: the archive notice’s Undo names the threads it restores',
+    title: 'Restore archived threads',
     description:
-      "Restores an archived thread (`threads.unarchive`), as the archive notice's Undo does and as a row's Restore does; every list and tab showing it follows. Run only when the user asked.",
-    input: Schema.Struct({ threadId: ThreadId }),
-    run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Unarchive' } })],
+      "Restores the archived threads a notice names (`threads.unarchive`, one call per id), as the archive toast's Undo does and as a row's Restore does; every list and tab showing them follows. Run only when the user asked.",
+    input: Schema.Struct({ threadIds: Schema.Array(ThreadId) }),
+    run: call => call.input.threadIds.map(threadId => call.m.ActedOnThread({ threadId, act: { _tag: 'Unarchive' } })),
   }),
   action({
     name: 'thread.viewundo',

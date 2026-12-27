@@ -22,7 +22,7 @@ import {
   threadsUnarchive,
   threadsWatch,
 } from '../contracts.ts'
-import { Array, Clock, Duration, Effect, Layer, Option, Queue, Record, Schema, Stream } from 'effect'
+import { Array, Clock, Duration, Effect, Layer, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { shapeGlyph, ThreadGlyph, type ThreadShape } from './thread-glyph.ts'
@@ -83,6 +83,7 @@ import {
   TitleGenerationOutcome,
 } from './title-generation.ts'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
+import { type BandStep, DragBand } from './drag-select.ts'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
 const ProjectPicker = pagePart('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
@@ -582,9 +583,16 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledSelection: { threadId: Schema.String },
   ArchiveSelected: {},
   ArchivedSelected: { archived: Schema.Array(Schema.String), refusedThreadId: Schema.NullOr(Schema.String), refusedReason: Schema.String },
-  UndoSelected: {},
-  UndoneSelected: { restored: Schema.Array(Schema.String), refusedThreadId: Schema.NullOr(Schema.String), refusedReason: Schema.String },
-  DismissedBatch: {},
+  /**
+   * The band a mouse drag draws (`drag-select.ts`): where it began, then the drawn rows it covers at each pointer position
+   * and whether Shift or Cmd adds them.
+   */
+  BeganBand: { row: Schema.String },
+  PassedRow: { rows: Schema.Array(Schema.String), add: Schema.Boolean },
+  EndedBand: {},
+  CancelledBand: {},
+  /** The rows a finished archive folded into one stack have left: the notice goes up here, once. */
+  RowsFolded: {},
   Refresh: {},
   Failed: { message: Schema.String },
   /** `at`: a right click's pointer, which the menu opens at; absent (or 0, 0 from the context-menu key) under the row's `⋯`. */
@@ -1788,36 +1796,20 @@ export class ArchiveSelected extends Command.Service<ArchiveSelected>()('thread-
   )
 }
 
-/** Restores exactly the rows the batch archived: no other id, and no other privilege, reaches this list. */
-export class UndoSelected extends Command.Service<UndoSelected>()('thread-list-island/UndoSelected', {
-  args: { threadIds: Schema.Array(Schema.String) },
+/**
+ * Waits out the fold the rows a batch archived make into one stack: they leave, and the one notice goes up, when it
+ * ends. `millis` is 0 under a Reduce Motion request, so the rows leave at once (`drag-select.ts`'s `foldMillis`).
+ */
+export class FoldRows extends Command.Service<FoldRows>()('thread-list-island/FoldRows', {
+  args: { millis: Schema.Number },
   success: ThreadListMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return ({ threadIds }: { readonly threadIds: ReadonlyArray<string> }) =>
-        Effect.gen(function* () {
-          const restored: Array<string> = []
-          let refused: { readonly threadId: string; readonly reason: string } | null = null
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one restore at a time and it stops at the first refusal, so the notice names one row and keeps the rest
-          for (const threadId of threadIds) {
-            const answered = yield* client.invoke(threadsUnarchive, { thread: threadId }).pipe(Effect.result)
-            if (answered._tag === 'Success') restored.push(answered.success.id)
-            else {
-              refused = { threadId, reason: describeError(answered.failure) }
-              break
-            }
-          }
-
-          return ThreadListMessage.UndoneSelected({
-            restored,
-            refusedThreadId: refused === null ? null : refused.threadId,
-            refusedReason: refused === null ? '' : refused.reason,
-          })
-        })
-    }),
+    Effect.succeed(({ millis }: { readonly millis: number }) =>
+      millis <= 0
+        ? Effect.succeed(ThreadListMessage.RowsFolded())
+        : Effect.sleep(Duration.millis(millis)).pipe(Effect.as(ThreadListMessage.RowsFolded())),
+    ),
   )
 }
 
@@ -2001,7 +1993,11 @@ interface RenderedList {
   readonly collapsed: ReadonlyArray<string>
 }
 
-/** The rows the list draws right now, in the order it draws them. A row it does not draw cannot be picked. */
+/**
+ * The threads the filter keeps, grouped by project with the folded project groups left out: what a batch may pick from, in
+ * no screen order at all — the list is drawn by state, by project, by host or by creator, and a drag reads its rows from
+ * the drawn list (`drag-select.ts`'s `drawn`). What J/K walk is the view's own `order`.
+ */
 const renderedThreads = (model: RenderedList): ReadonlyArray<Thread> =>
   ThreadRow.projectGroups(
     model.threads.filter(thread => inScope(model, thread)),
@@ -2507,27 +2503,17 @@ const paintedAfter = (model: PaintInput) => model.painted || !firstPaintPending(
 /** An archived row is read-only, so a batch never takes one: the Archived view offers no selection at all. */
 const selectableThreads = (model: RenderedList): ReadonlyArray<Thread> => renderedThreads(model).filter(thread => thread.archivedAt === null)
 
+/** What the list does with one step of a mouse's band (`drag-select.ts`): one message per tag, and nothing else. */
+const bandMessage = (step: BandStep) =>
+  Match.valueTags(step, {
+    Began: ({ row }) => ThreadListMessage.BeganBand({ row }),
+    Passed: ({ rows, add }) => ThreadListMessage.PassedRow({ rows, add }),
+    Ended: () => ThreadListMessage.EndedBand(),
+    Cancelled: () => ThreadListMessage.CancelledBand(),
+  })
+
 /** The title the notice names a row by; the row is still drawn unless it was archived, so the id is the last resort. */
 const titleOf = (threads: ReadonlyArray<Thread>, threadId: string): string => threads.find(thread => thread.id === threadId)?.title ?? threadId
-
-/**
- * What the batch notice says: how many rows changed, and the one that did not with the plain reason its operation
- * gave. A failed Undo keeps the ids it could not restore, so the button stays and can be pressed again.
- */
-const batchNoticeText = (input: {
-  readonly done: number
-  readonly total: number
-  readonly verb: 'archived' | 'restored'
-  readonly refusal: { readonly title: string; readonly reason: string } | null
-}): string => {
-  const counted = `${input.verb === 'archived' ? 'Archived' : 'Restored'} ${input.done === 1 ? '1 thread' : `${input.done} threads`}`
-  if (input.refusal === null) return `${counted}.`
-  if (input.done === 0)
-    return input.verb === 'archived'
-      ? `Could not archive “${input.refusal.title}”: ${input.refusal.reason}`
-      : `Could not restore “${input.refusal.title}”: ${input.refusal.reason}`
-  return `${counted} of ${input.total}. “${input.refusal.title}” could not be ${input.verb}: ${input.refusal.reason}`
-}
 
 /** The receipt a purge leaves: the row that went, and that it is not coming back. */
 const purgeToastText = (title: string, forks: { readonly gone: number; readonly left: number }): string => {
@@ -2630,7 +2616,17 @@ const threeLines = { overflow: 'hidden', WebkitLineClamp: '3' } as const
 
 const styles = {
   /** The panel's body: the list fills it, the other plugins' sections sit under it. */
-  host: css.class({ display: 'flex', flex: 1, flexDirection: 'column', height: '100%', minHeight: 0, minWidth: 0 }),
+  host: css.class({
+    display: 'flex',
+    flex: 1,
+    flexDirection: 'column',
+    height: '100%',
+    minHeight: 0,
+    minWidth: 0,
+    // A band over the rows is a gesture, not a selection of their text (`drag-select.ts` marks the island while it draws).
+    '&[data-banding]': { userSelect: 'none' },
+    '&[data-banding] *': { userSelect: 'none' },
+  }),
   /**
    * Other plugins' sections under the rows (a DSH group): right after the last row when the list is short, never pushed
    * out of view by a long one (at most 45% of the panel, scrolling on its own), as Slack keeps its sections in reach.
@@ -3708,22 +3704,16 @@ const styles = {
     cursor: 'pointer',
     phone: { width: '22px', height: '22px' },
   }),
-  batchNotice: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 2,
-    marginBottom: 1,
-    paddingBlock: 1,
-    paddingInline: 1.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    fontSize: 'sm',
+  /**
+   * A row a finished archive folds into one stack (`drag-select.ts`, Apple Mail): it rises by its own height, once per
+   * place it holds in the pile, onto the first row's line and thins out. Under a Reduce Motion request there is no fold
+   * at all: the rows leave at once, which `foldMillis` already decided before this ever shows.
+   */
+  rowFolding: css.class({
+    pointerEvents: 'none',
+    animation: 'fold 200ms var(--notre-ease-out) both',
+    '@media (prefers-reduced-motion: reduce)': { display: 'none' },
   }),
-  batchMessage: css.class({ flex: 1, minWidth: 0 }),
 }
 
 /**
@@ -4102,15 +4092,12 @@ const ThreadListDef = Html.component({
     selecting: Schema.Boolean,
     selected: Schema.Array(Schema.String),
     /**
-     * The notice a finished batch leaves: what changed, and the rows an Undo would restore with their titles, so a
-     * failed restore still names the row it could not bring back. It stays until the person dismisses it or undoes it.
+     * The band a mouse drag draws, while it draws it: the row it began on, and the selection it puts back when the drag is
+     * cancelled. Gone with the release.
      */
-    batch: Schema.NullOr(
-      Schema.Struct({
-        message: Schema.String,
-        undo: Schema.Array(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
-      }),
-    ),
+    band: Schema.NullOr(Schema.Struct({ from: Schema.String, base: Schema.Array(Schema.String) })),
+    /** The rows a finished archive folds into one stack before they leave the list. `null` while nothing folds. */
+    folding: Schema.NullOr(Schema.Struct({ ids: Schema.Array(Schema.String) })),
   }),
   message: ThreadListMessage,
   events: IslandEvents,
@@ -4254,7 +4241,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         cursor: '',
         selecting: false,
         selected: [],
-        batch: null,
+        band: null,
+        folding: null,
       })
       if (pinnedMode) return seeded.run(ReadPinnedProject.make())
       return (
@@ -4450,6 +4438,15 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               ),
             ),
           ]),
+      // The band a mouse draws over the rows (`drag-select.ts`): only while the list offers its selection mode, which is
+      // the one place a press and a drag on a row means nothing yet — outside it the same press drags the row into the
+      // layout. A phone's landing draws none of it, and a finger's pointer never starts one. `drag-select.ts` finds its rows
+      // by the sidebar's ids, so a pinned list has no band.
+      Subscription.make('band', !pinnedMode && $.model.selecting && !$.model.compact, on =>
+        on
+          ? DragBand.steps.pipe(Stream.map(bandMessage))
+          : Stream.empty,
+      ),
     ],
     update: {
       ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
@@ -4526,7 +4523,10 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           [...$.model.threads, ...Object.values($.model.childPages).flatMap(page => page.threads)].find(thread => thread.id === threadId)?.title ?? threadId
         // The page's own toast, wherever the page is (`shell-toast.ts`), with the Undo it declares: the page runs
         // `page.thread.unarchive`, so it still works with the list unmounted (a phone's drawer put away).
-        toasts.show({ message: ThreadRow.archiveToast(title, also), action: { label: 'Undo', command: 'thread.unarchive', input: { threadId } } })
+        toasts.show({
+          message: ThreadRow.archiveToast(title, also),
+          action: { label: 'Undo', command: 'thread.unarchive', input: { threadIds: [threadId] } },
+        })
         clearGeneratingTitle(threadId)
         return $.evolve({
           feed: ThreadFeed.archivedHere($.model.feed, [threadId]),
@@ -4572,57 +4572,48 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       // Frozen at the human's submit: a page that arrives mid-batch cannot widen what the batch touches.
       ArchiveSelected: $ => {
         const threadIds = [...new Set($.model.selected)].slice(0, maxSelected)
-        return threadIds.length === 0 ? $.evolve({}) : $.evolve({ selected: threadIds }).run(ArchiveSelected.make({ threadIds }))
+        return threadIds.length === 0 ? $.evolve({}) : $.evolve({ selected: threadIds, band: null }).run(ArchiveSelected.make({ threadIds }))
       },
       ArchivedSelected: ($, { archived, refusedThreadId, refusedReason }) => {
         const done = new Set(archived)
         const remaining = $.model.selected.filter(threadId => !done.has(threadId))
-        const batch = {
-          message: batchNoticeText({
-            done: archived.length,
-            total: $.model.selected.length,
-            verb: 'archived',
+        // The one notice goes up with the answer, not with the fold: a list closed during those 200 ms would otherwise
+        // swallow it, though the threads are archived, and its Undo with it.
+        toasts.show({
+          message: DragBand.notice({
+            count: archived.length,
             refusal: refusedThreadId === null ? null : { title: titleOf($.model.threads, refusedThreadId), reason: refusedReason },
           }),
-          undo: archived.map(threadId => ({ threadId, title: titleOf($.model.threads, threadId) })),
-        }
+          ...(archived.length === 0 ? {} : { action: { label: 'Undo', command: 'thread.unarchive', input: { threadIds: archived } } }),
+        })
         const feed = ThreadFeed.archivedHere($.model.feed, archived)
-        const next = $.evolve({
-          feed,
-          // A row leaves only on its own confirmation: the refused one is still there, and still picked.
-          threads: $.model.threads.filter(thread => !done.has(thread.id)),
-          ...withoutApart($.model, done),
-          selected: remaining,
-          selecting: remaining.length > 0,
-          batch,
-        })
-        return next.run(LoadThreadsPage.make(pageRequest({ ...$.model, feed }, $.model.project, $.model.layoutProjects)))
+        // A row leaves only on its own confirmation: the refused one is still there, and still picked. Only the rows wait
+        // for the fold (`FoldRows`: 200 ms, none under a Reduce Motion request).
+        const next = $.evolve({ feed, selected: remaining, selecting: remaining.length > 0, band: null, folding: archived.length === 0 ? null : { ids: archived } })
+        return archived.length === 0 ? next : next.run(FoldRows.make({ millis: DragBand.foldMillis() }))
       },
-      UndoSelected: $ =>
-        $.model.batch === null || $.model.batch.undo.length === 0
-          ? $.evolve({})
-          : $.evolve({}).run(UndoSelected.make({ threadIds: $.model.batch.undo.map(entry => entry.threadId) })),
-      UndoneSelected: ($, { restored, refusedThreadId, refusedReason }) => {
-        const batch = $.model.batch
-        if (batch === null) return $.evolve({})
-        const done = new Set(restored)
-        const remaining = batch.undo.filter(entry => !done.has(entry.threadId))
-        const message = batchNoticeText({
-          done: restored.length,
-          total: batch.undo.length,
-          verb: 'restored',
-          refusal:
-            refusedThreadId === null
-              ? null
-              : { title: batch.undo.find(entry => entry.threadId === refusedThreadId)?.title ?? refusedThreadId, reason: refusedReason },
-        })
-        // Nothing left to restore: the notice has said what it came to say and goes. A refusal keeps its ids, so the
-        // person can press Undo again instead of hunting the row down in the Archived view.
-        return $.evolve({ batch: remaining.length === 0 && refusedThreadId === null ? null : { message, undo: remaining } }).run(
-          LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)),
-        )
+      // The stack is gone: the rows leave the list and its pages are read again. The notice is already up.
+      RowsFolded: $ => {
+        const folding = $.model.folding
+        if (folding === null) return $.evolve({})
+        const gone = new Set(folding.ids)
+        const next = $.evolve({ folding: null, threads: $.model.threads.filter(thread => !gone.has(thread.id)), ...withoutApart($.model, gone) })
+        return next.run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
       },
-      DismissedBatch: $ => $.evolve({ batch: null }),
+      // The band's rows come from `drag-select.ts`, which reads them off the drawn list: this keeps them to rows the list
+      // still offers to a batch, and unions them with what the press found when Shift or Cmd adds.
+      BeganBand: ($, { row }) => $.evolve({ band: { from: row, base: $.model.selected } }),
+      PassedRow: ($, { rows, add }) => {
+        const band = $.model.band
+        if (band === null) return $.evolve({})
+        const drawn = new Set(selectableThreads($.model).map(thread => thread.id))
+        const kept = rows.filter(threadId => drawn.has(threadId))
+        if (kept.length === 0) return $.evolve({})
+        return $.evolve({ selected: DragBand.selection({ base: band.base.filter(threadId => drawn.has(threadId)), band: kept, add, cap: maxSelected }) })
+      },
+      EndedBand: $ => ($.model.band === null ? $.evolve({}) : $.evolve({ band: null })),
+      // Escape during the band: the selection goes back to what the press found.
+      CancelledBand: $ => ($.model.band === null ? $.evolve({}) : $.evolve({ band: null, selected: $.model.band.base })),
       Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model, $.model.project, $.model.layoutProjects))),
       ReceivedPage: ($, { threads: read, next, append, empty, refresh, since, asked }) => {
         const page = ThreadFeed.page($.model.feed, { threads: read, since, asked }, $.model.threads)
@@ -7238,6 +7229,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             .ref(rowSelectRef(rowKey))
             .attr('tabindex', rowKey === rover ? '0' : '-1')
             .class(largeIcon ? styles.largeSelect : styles.select)
+            // The row's own drag handle: a press here drags the thread into the layout, and in selection mode the band a
+            // mouse draws instead (`drag-select.ts`, `pressedRow`).
+            .attr('data-row-select', '')
             .attr('aria-current', rowKey === activeRowKey ? 'page' : undefined)
             .on('focus', ({ focusVisible }) => (focusVisible ? ThreadListMessage.PointedRow({ thread: rowKey }) : undefined))
             .on('blur', () => ThreadListMessage.LeftRow({ thread: rowKey, at: null }))
@@ -7442,8 +7436,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        * chevron and the quick actions sit above it. `parent`: the opened row this one is drawn under, `depth` steps in;
        * `through`: the levels whose tree line goes on below it.
        */
-      const row = (thread: Thread, parent: string | undefined, rowKey: string, depth = 1, through: ReadonlyArray<number> = []) =>
-        h.li
+      const row = (thread: Thread, parent: string | undefined, rowKey: string, depth = 1, through: ReadonlyArray<number> = []) => {
+        // The place this row holds in the stack a finished archive folds it into: the first one stays, the next rises a
+        // row's height onto it, and so on (`fold` in the design preset).
+        const foldAt = model.folding === null ? -1 : model.folding.ids.indexOf(thread.id)
+        return h.li
           .key(rowKey)
           .class(
             classes(
@@ -7452,10 +7449,18 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               parent === undefined ? false : styles.nested,
               offline(thread.id) ? styles.rowOffline : false,
               largeIcon ? styles.rowLarge : model.dense ? false : styles.rowRegular,
+              foldAt === -1 ? false : styles.rowFolding,
             ),
           )
-          .style(parent === undefined ? {} : { '--tree-depth': String(depth) })
+          .style(
+            foldAt === -1
+              ? parent === undefined
+                ? {}
+                : { '--tree-depth': String(depth) }
+              : { '--tree-depth': String(depth), '--fold-index': String(foldAt) },
+          )
           .attr('data-child-of', parent)
+          .attr('data-folding', foldAt === -1 ? undefined : '')
           .attr('data-active', rowKey === activeRowKey ? 'true' : 'false')
           .attr('data-open', model.menu === rowKey ? 'true' : 'false')
           .attr('data-thread', thread.id)
@@ -7525,6 +7530,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             // sub-thread's chevron opens its own the same way (owner 2026-12-17: it flipped and drew nothing).
             ...(isExpanded(thread.id) && (parent === undefined || childCount(thread.id) > 0) ? rowChildren(thread.id, rowKey) : []),
           )
+      }
 
       const hitRow = (hit: ThreadSearchHit) => {
         const at = hit.message === undefined ? {} : { message: hit.message }
@@ -8447,37 +8453,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             ]
           : []
 
-      /**
-       * The notice a finished batch leaves: what changed, then Undo for the rows that did, and Dismiss. It has no timer
-       * of its own, because a batch is several receipts and one toast with one Undo would lose the rest.
-       */
-      const batchView = () => {
-        const batch = model.batch
-        if (batch === null) return []
-        return [
-          h.div
-            .attr('id', domId('batch-notice'))
-            .class(styles.batchNotice)
-            .attr('role', 'status')
-            .attr('aria-live', 'polite')
-            .children(
-              h.span.attr('id', domId('batch-message')).class(styles.batchMessage).children(batch.message),
-              ...(batch.undo.length === 0
-                ? []
-                : [
-                    Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.UndoSelected() })
-                      .attr('id', domId('batch-undo'))
-                      .class(buttonClasses.ghostSm)
-                      .children('Undo'),
-                  ]),
-              Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.DismissedBatch() })
-                .attr('id', domId('batch-dismiss'))
-                .class(buttonClasses.ghostSm)
-                .children('Dismiss'),
-            ),
-        ]
-      }
-
       // What an item another plugin put in the list asks the page for: a command, a panel, or the list's tab named after
       // the project its head shows (the Discord layout's project panel), passed on.
       const passOn = (event: IslandEvents) =>
@@ -8605,7 +8580,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             ? h.p.attr('id', domId('thread-list-error')).children('')
             : h.p.attr('id', domId('thread-list-error')).class(inlineError).attr('role', 'alert').children(model.error),
           ...selectionBar(),
-          ...batchView(),
           filterRowView(),
           summaryView(),
           listView(),
@@ -8674,7 +8648,7 @@ export const threadListCommandLayers = [
   GenerateTitle.layer,
   AskPurge.layer.pipe(Layer.provide(PageDialog.layer)),
   ArchiveSelected.layer,
-  UndoSelected.layer,
+  FoldRows.layer,
   RenameThread.layer,
   RemoveProject.layer,
   ForkThread.layer,
