@@ -163,24 +163,36 @@ Tests that fail first:
 
 ## Later slices
 
-- [ ] A drawing of the joined list, desktop and phone, reviewed by the owner before the first slice is built. Drawn; the
-      owner's review is open. ^8tv48tq9
-- [ ] First slice: the contract, backlog rows, a shared task as a line inside its item. ^7aega6xe
-- [ ] The item's sheet has a named place where another plugin adds rows and buttons. ^n4msh7tp
-      Workstream imports nothing from that plugin and names none of its operations; with the plugin off the sheet opens with no
-      empty row and no dead button. Comes with the sheet, unless the shared-work line (^shwpkgn2) needs it first and adds it.
+- [x] A drawing of the joined list, desktop and phone, reviewed by the owner before the first slice is built. ^8tv48tq9
+      Proof: the owner answered "Good." to the drawings, 2026-12-27.
+- [x] First slice: the contract, backlog rows, a shared task as a line inside its item. ^7aega6xe
+      Proof: `plugins/workstream/test/work-joined.system.test.ts`, green on the revision that waits to land.
+- [x] A row in To do of the joined list is dragged among the rows of its own order. ^dr4gj0wn
+      A work file's row in its plan, a Board item in its column. Proof: `plugins/workstream/test/work-joined.system.test.ts`,
+      green on the revision that waits to land.
+- [ ] Rows of both lists drag through the shared part `packages/web-plugin/src/row-drag.ts` once it is on main. ^dr4gsh4r
+      Until then `plugins/workstream/src/ui/work.ts` keeps its own wiring, one for both lists.
+- [ ] The joined list draws no rank, kind or queue chips and no group menu. ^jd7rq2xn
+      The list without other sources still does. Decide which of these come back.
+- [ ] Look into: `notre plugins enable` run beside a dev server started with `--project` did not reach that server. ^pe4vn8ts
+      (Seen once on a busy host, cause unknown); enabling through the server itself works.
+- [x] The item's sheet has a named place, the slot `workstream.item`, where another plugin adds rows and buttons. ^n4msh7tp
+      Workstream imports nothing from that plugin and names none of its operations; with the plugin off nothing of it is drawn.
+      Proof: `plugins/workstream/test/work-ui.effect.test.ts`, green on the revision that waits to land.
 - [ ] Goals and plan runs as lines. ^v4wys01t
       Goals name a work file only (`plugins/goals/src/contracts.ts:63`), so they need a full reference; `plans.list` gives the
       20 newest unless asked (`plugins/plans/src/plugin.ts:439`), so running ones are asked for by state.
-- [ ] Plans can be read with Decide off. Built on another line (`fix(plans): require Decide only when judging a step`), not
-      landed yet: tick it when that lands. ^b5z6k0ef
-- [x] A goal that waits, with Plans off, says to turn on Plans. Proof: `plugins/goals/test/waits.test.ts`, green on
-      the revision that waits to land. ^gw41tpn5
+- [x] Plans can be read with Decide off. ^b5z6k0ef
+      Proof: `fix(plans): require Decide only when judging a step`, 8a218ec50537 on main, 2026-12-28.
+- [x] A goal that waits, with Plans off, says to turn on Plans. ^gw41tpn5
+      Proof: `plugins/goals/test/waits.test.ts`, on main as 1dd092e62ea3, 2026-12-28.
 - [ ] The copied title, kind and path leave `workstream_thread_links`. ^5k3xpz2m
 - [ ] The GitHub adapter moves to `packages/outside-sync`. ^9y4859s2
 - [ ] The shared list gets its own plugin and adds rows. The plugin and the moved calls are ^shwpkgn2 in
       `plans/work/workstream-backends.md`; its rows in the joined list come after the first slice. ^y29ppdzb
 - [ ] Rows from elsewhere on the Board view of Workstreams, and actions on them. ^mak4temx
+- [ ] A repository the board could not read is named in the joined list. ^7pv568ve
+      Today `workstream.rows` leaves out `projects[].error` of the board, so the source says it answered in full.
 
 ## Points for the owner
 
