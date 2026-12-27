@@ -7,6 +7,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { inlineError, srOnly } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Layer, Stream } from 'effect'
 import { AccountNames } from '../account-names.ts'
 import type { AccountView } from '../contracts.ts'
@@ -108,42 +109,51 @@ const selection = (target: string, showDetail: boolean) => ({
   recoveryOpen: false,
 })
 
-const menuEntries = (model: PanelModel): ReadonlyArray<{ readonly value: string; readonly label: string; readonly disabled?: boolean }> => {
+interface MenuEntry {
+  readonly value: string
+  readonly label: string
+  readonly icon: keyof typeof iconMasks
+  readonly disabled?: boolean
+}
+
+const menuEntries = (model: PanelModel): ReadonlyArray<MenuEntry> => {
   const target = model.menu?.target ?? ''
   if (target === 'list')
     return [
-      { value: 'refresh', label: 'Refresh accounts' },
-      { value: 'add', label: 'Add account' },
-      model.listOff === 'hide' ? { value: 'show-off', label: 'Show accounts turned off' } : { value: 'hide-off', label: 'Hide accounts turned off' },
+      { value: 'refresh', label: 'Refresh accounts', icon: 'refresh' },
+      { value: 'add', label: 'Add account', icon: 'plus' },
+      model.listOff === 'hide'
+        ? { value: 'show-off', label: 'Show accounts turned off', icon: 'eye' }
+        : { value: 'hide-off', label: 'Hide accounts turned off', icon: 'eyeOff' },
     ]
   if (target === 'bulk') {
     const allHidden = (model.settings?.models ?? []).every(row => !row.shown)
-    return [{ value: allHidden ? 'show-all' : 'hide-all', label: allHidden ? 'Enable all' : 'Disable all' }]
+    return [{ value: allHidden ? 'show-all' : 'hide-all', label: allHidden ? 'Enable all' : 'Disable all', icon: allHidden ? 'eye' : 'eyeOff' }]
   }
   if (target.startsWith('model:')) {
     const id = target.slice('model:'.length)
     const rows = model.settings?.models ?? []
     const at = rows.findIndex(row => row.id === id)
     return [
-      { value: 'up', label: 'Move up', disabled: at <= 0 },
-      { value: 'down', label: 'Move down', disabled: at === -1 || at >= rows.length - 1 },
-      ...(rows[at]?.custom === true ? [{ value: 'remove-model', label: 'Remove additional model' }] : []),
+      { value: 'up', label: 'Move up', icon: 'arrowUp', disabled: at <= 0 },
+      { value: 'down', label: 'Move down', icon: 'arrowDown', disabled: at === -1 || at >= rows.length - 1 },
+      ...(rows[at]?.custom === true ? [{ value: 'remove-model', label: 'Remove additional model', icon: 'trash' as const }] : []),
     ]
   }
   const account = target === 'header' ? accountOf(model.selected) : accountOf(target)
   const peers = model.accounts.filter(view => view.account.kind === model.accounts.find(each => each.account.id === account)?.account.kind)
   const at = peers.findIndex(view => view.account.id === account)
   return [
-    { value: 'rename', label: 'Rename account' },
-    { value: 'check', label: model.checking === '' ? 'Check again' : 'Checking…', disabled: model.checking !== '' },
-    { value: 'usage', label: 'Show usage' },
+    { value: 'rename', label: 'Rename account', icon: 'pencil' },
+    { value: 'check', label: model.checking === '' ? 'Check again' : 'Checking…', icon: 'refresh', disabled: model.checking !== '' },
+    { value: 'usage', label: 'Show usage', icon: 'chart' },
     ...(target === 'header'
-      ? [{ value: 'catalog', label: 'Refresh model catalog' }]
+      ? [{ value: 'catalog', label: 'Refresh model catalog', icon: 'model' as const }]
       : [
-          { value: 'earlier', label: 'Move earlier', disabled: at <= 0 },
-          { value: 'later', label: 'Move later', disabled: at === -1 || at >= peers.length - 1 },
+          { value: 'earlier', label: 'Move earlier', icon: 'arrowUp' as const, disabled: at <= 0 },
+          { value: 'later', label: 'Move later', icon: 'arrowDown' as const, disabled: at === -1 || at >= peers.length - 1 },
         ]),
-    { value: 'remove', label: 'Remove profile…' },
+    { value: 'remove', label: 'Remove profile…', icon: 'trash' },
   ]
 }
 
@@ -504,7 +514,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
                   .class(headerChip.entry)
                   .attr('data-menu-item', entry.value)
                   .attr('aria-disabled', entry.disabled === true ? 'true' : undefined)
-                  .children(entry.label),
+                  .children(h.span.class(iconMasks[entry.icon], styles.menuIcon).attr('data-menu-icon', entry.icon).attr('aria-hidden', 'true'), entry.label),
               ),
             ),
         ),

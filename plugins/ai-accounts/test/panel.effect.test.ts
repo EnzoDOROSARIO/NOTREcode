@@ -325,6 +325,17 @@ describe('AI accounts panel', () => {
     }),
   )
 
+  // Owner 2026-12-27: "we might want icons for these popover items".
+  it.effect('scene: every entry of a row’s menu draws its icon before its words', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.subscription(listRead(0), loaded()).click(Locator.attr('data-account-menu', 'work'))
+      const icons = { rename: 'pencil', check: 'refresh', usage: 'chart', earlier: 'arrowUp', later: 'arrowDown', remove: 'trash' }
+      for (const [entry, icon] of Object.entries(icons))
+        s.expect(Locator.inside(Locator.attr('data-menu-item', entry), Locator.attr('data-menu-icon', icon))).toExist()
+    }),
+  )
+
   it.effect('scene: a row’s menu opens Usage on that account, where its calls and quota rises show', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
