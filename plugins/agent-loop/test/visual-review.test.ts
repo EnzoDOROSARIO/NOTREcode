@@ -214,19 +214,28 @@ describe('a visual review', () => {
     ),
   )
 
-  it.live('is never answered by a timeout', () =>
+  it.live('has no deadline by default and an explicit timeout never approves a review', () =>
     withRuntime(() =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const thread = yield* kernel.invoke(threadsCreate, { title: 'New header' })
         const shown = yield* shot(kernel, 'timeout')
+        const kept = yield* kernel.invoke(questionsAsk, {
+          questions: [{ question: 'Keep?', review: { changes: [{ title: 'Footer', after: shown.id }] } }],
+          threadId: thread.id,
+          wait: true,
+        })
         const asked = yield* kernel.invoke(questionsAsk, {
           questions: [{ question: 'Good?', review: { changes: [{ title: 'Header', after: shown.id }] } }],
           threadId: thread.id,
           timeoutSeconds: 1,
         })
         yield* swept(kernel, thread.id, false)
-        assert.strictEqual((yield* kernel.invoke(questionsGet, { id: asked.questionId })).status, 'open')
+        const pending = yield* kernel.invoke(questionsGet, { id: kept.questionId })
+        assert.isNull(pending.expiresAt)
+        assert.strictEqual(pending.status, 'open')
+        assert.strictEqual((yield* kernel.invoke(questionsGet, { id: asked.questionId })).status, 'expired')
+        assert.deepStrictEqual((yield* kernel.invoke(questionsReviewed, { ids: [shown.id] })).reviewed, [])
       }),
     ),
   )

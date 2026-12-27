@@ -28,7 +28,7 @@ export type GivenAnswer = typeof GivenAnswer.Type
 const Data = Schema.Struct({ answers: Schema.NonEmptyArray(GivenAnswer) })
 
 /** Answered once the question had timed out: the call that asked had already returned without the answer. */
-const isLate = (question: Question) => question.answer !== null && question.answer.at >= question.expiresAt
+const isLate = (question: Question) => question.expiresAt !== null && question.answer !== null && question.answer.at >= question.expiresAt
 
 const howOf = (question: Question, turnOverAt?: number): GivenAnswer['how'] => {
   if (question.answer?.via === 'recommended') return 'recommended'

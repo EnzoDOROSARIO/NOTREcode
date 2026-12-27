@@ -274,7 +274,7 @@ export const Question = Schema.Struct({
   /** Asked by a CLI turn that parks its run on it: the run's approval card answers it, so the timeline card only says it waits. */
   onRunCard: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.Int,
-  expiresAt: Schema.Int,
+  expiresAt: Schema.NullOr(Schema.Int),
 })
 export type Question = typeof Question.Type
 
@@ -338,13 +338,12 @@ export const questionsAsk = defineOperation({
   // The stored question is found again by the asking run, thread and text (`callKey` in questions.ts).
   reattaches: true,
   description:
-    'Ask the user one or several questions in one form and wait for the answers. Each question is brief and self-contained, with `options` to pick from (`recommended: true` marks the one you recommend: the form shows it, and it is applied as the answer when the question times out), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). The question text and each option `description` are Markdown; a ```html preview fence in them, like `preview`, is self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network, and an option can carry its own `preview` shown under its choice. Ask several in one call when they belong together: they render as one form the user submits once, and the call returns every answer; questions still waiting in the same thread join that form in the order they were asked. Asked from a subagent thread, the question goes to the agent that delegated it first, which answers from its own context or passes it one level up; only the top agent passes it to the user, in the top thread’s form. With `review` (`changes`, each with a `title`, an `after` picture and a `before` one unless the screen is new, all stored with artifacts.put; asked on its own) it is a visual review: one page shows each change before and after, and the user answers Good, Change this or Later, no timeout answers it, and nothing deletes its files while it is open; the call returns at once. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped that question: continue without it and do not ask it again. Runs only when the work needs the user’s decision.',
+    'Ask the user one or several questions in one form. Unless you pass `timeoutSeconds`, reviews and `wait: false` questions have no deadline and waiting calls use the configured timeout (30 minutes by default). Each question is brief and self-contained, with `options` to pick from (`recommended: true` marks the one you recommend: the form shows it, and it is applied as the answer when the question times out), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). The question text and each option `description` are Markdown; a ```html preview fence in them, like `preview`, is self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network, and an option can carry its own `preview` shown under its choice. Ask several in one call when they belong together: they render as one form the user submits once, and the call returns every answer; questions still waiting in the same thread join that form in the order they were asked. Asked from a subagent thread, the question goes to the agent that delegated it first, which answers from its own context or passes it one level up; only the top agent passes it to the user, in the top thread’s form. With `review` (`changes`, each with a `title`, an `after` picture and a `before` one unless the screen is new, all stored with artifacts.put; asked on its own) it is a visual review: one page shows each change before and after, and the user answers Good, Change this or Later, no timeout answers it, and nothing deletes its files while it is open; the call returns at once. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped that question: continue without it and do not ask it again. Runs only when the work needs the user’s decision.',
   input: Schema.Struct({
     questions: Schema.Array(AskQuestion).check(Schema.isMinLength(1), Schema.isMaxLength(maxQuestions)),
     threadId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
     timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 3_600 }))).annotate({
-      description:
-        'How long until the question times out; default from config (30 minutes). It then takes its recommended option; without one, a waiting call returns `expired` and a `wait: false` question stays with the user.',
+      description: 'Seconds until the recommended option applies or, without one, the question expires unanswered.',
     }),
     wait: Schema.optionalKey(
       Schema.Boolean.annotate({
@@ -847,7 +846,7 @@ export const questionOperations = [
 export const QuestionsOptions = Schema.Struct({
   /** Off: no question tools. Default on: asking is how an agent gets a decision instead of guessing. */
   enabled: Schema.optionalKey(Schema.Boolean),
-  /** How long a question waits when the call names no timeout. Default 1800 s. */
+  /** How long a waiting call waits when it names no timeout. Default 1800 s. */
   defaultTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 3_600 }))),
   /** How often the server looks, once for all waiting calls, for answers given in another process. Default 1000 ms. */
   pollMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 60_000 }))),

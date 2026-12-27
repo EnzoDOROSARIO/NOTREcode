@@ -483,9 +483,10 @@ export const questionContributions = Effect.fn('question contributions')(functio
   yield* migrate({ plugin: 'agent-loop-questions', migrations })
   const defaultTimeout = settings.defaultTimeoutSeconds ?? 1_800
   const parentWindow = settings.parentWindowSeconds ?? 300
+  const deadline = (question: Pick<Question, 'expiresAt'>) => question.expiresAt ?? Number.POSITIVE_INFINITY
   /** Agents hold a question for half its timeout at most, so the person still sees it before a timeout answers it. */
-  const climbEnds = (question: { readonly createdAt: number; readonly expiresAt: number }) =>
-    question.createdAt + Math.floor((question.expiresAt - question.createdAt) / 2)
+  const climbEnds = (question: { readonly createdAt: number; readonly expiresAt: number | null }) =>
+    question.createdAt + Math.floor((deadline(question) - question.createdAt) / 2)
   const changes = yield* PubSub.unbounded<{ readonly questionId: string; readonly threads: ReadonlyArray<string>; readonly recipient: string }>()
   /** Which threads show a question now: the asking one, where it is relayed, who holds it. */
   const changeOf = (question: Question) => ({
@@ -777,11 +778,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
         if (open.length === 0) break
         const now = yield* Clock.currentTimeMillis
         yield* Effect.forEach(
-          open.filter(question => now >= question.expiresAt),
+          open.filter(question => now >= deadline(question)),
           question => expire(question, now),
           { discard: true },
         )
-        const unanswered = open.filter(question => now < question.expiresAt && question.heldBy !== undefined && now >= question.heldBy.until)
+        const unanswered = open.filter(question => now < deadline(question) && question.heldBy !== undefined && now >= question.heldBy.until)
         if (unanswered.length > 0) yield* passUp(unanswered, { by: 'agent-loop', reason: 'the agent holding it did not answer in time' })
         // A call that registered itself before asking (`ask`) keeps its own wake, so a sweep tick can never read it as
         // a question nobody waits on.
@@ -792,7 +793,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         current = yield* Effect.forEach(current, question => Effect.map(byId(question.id), found => Option.getOrElse(found, () => question)))
         const waiting = current.filter(question => question.status === 'open')
         if (waiting.length === 0) break
-        const due = Math.min(...waiting.map(question => Math.min(question.expiresAt, question.heldBy?.until ?? Number.POSITIVE_INFINITY)))
+        const due = Math.min(...waiting.map(question => Math.min(deadline(question), question.heldBy?.until ?? Number.POSITIVE_INFINITY)))
         // Already due when this pass began and still open: its row is gone or could not be settled. It rests between tries.
         yield* Effect.raceFirst(Deferred.await(wake), due <= now ? Effect.sleep(lookEvery) : restUntil(due))
       }
@@ -1464,12 +1465,12 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const now = yield* Clock.currentTimeMillis
       const batchId = WallClock.randomId()
       // A subagent asks the agent that delegated its thread first: the person is asked only when that agent cannot answer.
-      const timeout = (input.timeoutSeconds ?? defaultTimeout) * 1_000
+      const expiresAt = detached && input.timeoutSeconds === undefined ? null : now + (input.timeoutSeconds ?? defaultTimeout) * 1_000
       const onRunCard = yield* AskedOnRunCard
       const heldBy =
         parent === null || shown !== undefined
           ? undefined
-          : { threadId: parent, until: Math.min(now + parentWindow * 1_000, climbEnds({ createdAt: now, expiresAt: now + timeout })) }
+          : { threadId: parent, until: Math.min(now + parentWindow * 1_000, climbEnds({ createdAt: now, expiresAt })) }
       const review = shown === undefined ? undefined : yield* holdReview({ id: batchId, changes: shown.changes })
       const questions: ReadonlyArray<Question> = input.questions.map((asked, index) => ({
         id: index === 0 ? batchId : WallClock.randomId(),
@@ -1491,10 +1492,10 @@ export const questionContributions = Effect.fn('question contributions')(functio
         answer: null,
         links: [],
         ...(detached ? { detached: true } : {}),
-        ...(review === undefined ? {} : { review, waitsForPerson: true }),
+        ...(review === undefined ? {} : { review }),
         ...(onRunCard ? { onRunCard: true } : {}),
         createdAt: now,
-        expiresAt: now + timeout,
+        expiresAt,
       }))
       // A call that waits registers before its questions are visible: a sweep tick that found one open in a thread that
       // was archived, or in a thread id that does not exist, would withdraw it, and the ask would answer 'withdrawn'
@@ -1709,7 +1710,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
 
   /** Asked before questions climbed: no relay, no holder, never passed up, not yet kept for the person. */
   const isEarlier = (question: Question) =>
-    question.relayThreadId === undefined && question.heldBy === undefined && question.escalation === undefined && question.waitsForPerson !== true
+    question.review === undefined &&
+    question.relayThreadId === undefined &&
+    question.heldBy === undefined &&
+    question.escalation === undefined &&
+    question.waitsForPerson !== true
 
   /**
    * One batch asked before questions climbed and timed out. In an archived or gone thread it is withdrawn. Past its
@@ -1732,7 +1737,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const parent = chain?.ancestors[0]
       const placed = (question: Question): Question =>
         relay === undefined ? question : { ...question, relayThreadId: relay, ...(chain?.title == null ? {} : { threadTitle: chain.title }) }
-      if (now >= first.expiresAt) {
+      if (now >= deadline(first)) {
         const settles = (question: Question) => question.detached !== true && recommendedLabels(question).length > 0
         const send = yield* newSend
         const settled = yield* Effect.forEach(batch.filter(settles), question => expire(question, now, send))
@@ -1823,10 +1828,8 @@ export const questionContributions = Effect.fn('question contributions')(functio
   /**
    * The open questions no call in this process waits on (a `wait: false` ask, or one whose call is gone): one whose
    * asking thread was archived or is gone is withdrawn, since nobody reads its answer there, and so is one the judge
-   * reads as moot (`staleAdvice`). One past its
-   * timeout takes its recommended option, posted to the asking thread when no call will return it; a `wait: false` one
-   * without a recommended option stays with the person. A hold whose window passed goes one level up. A waiting call
-   * keeps its own timers.
+   * reads as moot (`staleAdvice`). At a deadline the asking thread gets the recommended option. Without one the
+   * question expires unanswered. A hold whose window passed goes one level up. A waiting call keeps its own timers.
    */
   const sweep = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
@@ -1849,7 +1852,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       { discard: true },
     )
     const moot = yield* Effect.forEach(
-      open.filter(question => question.review === undefined && !abandoned.includes(question) && now < question.expiresAt),
+      open.filter(question => question.review === undefined && !abandoned.includes(question) && now < deadline(question)),
       question => Effect.map(mootReason(question, now), reason => Option.map(reason, why => ({ question, why }))),
     )
     yield* Effect.forEach(
@@ -1859,9 +1862,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     )
     const settledMoot = new Set(moot.flatMap(found => Option.toArray(Option.map(found, each => each.question.id))))
     const live = open.filter(question => !abandoned.includes(question) && !settledMoot.has(question.id))
-    const timedOut = live.filter(
-      question => question.waitsForPerson !== true && now >= question.expiresAt && (question.detached !== true || recommendedLabels(question).length > 0),
-    )
+    const timedOut = live.filter(question => question.waitsForPerson !== true && now >= deadline(question))
     const send = yield* newSend
     const expired = yield* Effect.forEach(timedOut, question =>
       Effect.gen(function* () {

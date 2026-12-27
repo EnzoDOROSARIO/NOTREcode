@@ -794,12 +794,28 @@ describe.concurrent('a question climbs the delegation chain one agent at a time'
   )
 })
 
-// Owner 2026-12-20: questions asked without waiting stayed open for days. Nothing timed them out: only a waiting call did.
-describe.concurrent('a question asked without waiting times out on the server', () => {
-  it.live('takes its recommended option and tells the asking thread; without one it stays with the person', () =>
-    withQuestions({ pollMillis: 10, sweepMillis: 20 }, (kernel, wakes) =>
+describe.concurrent('question deadlines', () => {
+  it.live('uses the configured default only when waiting', () =>
+    withQuestions({ defaultTimeoutSeconds: 1 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel, 'Waiting')
+        const waiting = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Ready?' }], wait: true })
+          .pipe(withInvocation(agentIn(thread.id, 'run-waiting')))
+        assert.strictEqual(waiting.status, 'expired')
+        const stored = yield* kernel.invoke(questionsGet, { id: waiting.questionId }).pipe(withInvocation(alice))
+        assert.strictEqual(stored.expiresAt, stored.createdAt + 1_000)
+      }),
+    ),
+  )
+
+  it.live('only an explicit timeout settles a detached question and wakes the thread on a recommendation', () =>
+    withQuestions({ defaultTimeoutSeconds: 1, pollMillis: 10, sweepMillis: 20 }, (kernel, wakes) =>
       Effect.gen(function* () {
         const thread = yield* createThread(kernel, 'Defaults')
+        const kept = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Keep waiting?', options: [{ label: 'Yes', recommended: true }] }], wait: false })
+          .pipe(withInvocation(agentIn(thread.id, 'run-kept')))
         const ask = (question: string, options: ReadonlyArray<{ readonly label: string; readonly recommended?: boolean }>) =>
           kernel
             .invoke(questionsAsk, { questions: [{ question, options }], timeoutSeconds: 1, wait: false })
@@ -820,7 +836,13 @@ describe.concurrent('a question asked without waiting times out on the server', 
         )
         yield* eventually(Ref.get(wakes), seen => seen.some(wake => wake.threadId === thread.id))
         const unanswered = yield* kernel.invoke(questionsGet, { id: open.questionId }).pipe(withInvocation(alice))
-        assert.strictEqual(unanswered.status, 'open', 'no recommended option: the person still decides')
+        const pending = yield* kernel.invoke(questionsGet, { id: kept.questionId }).pipe(withInvocation(alice))
+        assert.isNull(pending.expiresAt)
+        assert.strictEqual(pending.status, 'open')
+        yield* eventually(kernel.invoke(questionsGet, { id: unanswered.id }).pipe(withInvocation(alice)), found => found.status === 'expired')
+        const late = yield* kernel.invoke(questionsAnswer, { id: unanswered.id, selected: ['eu-west'] }).pipe(withInvocation(alice))
+        assert.strictEqual(late.status, 'answered')
+        yield* Effect.flip(kernel.invoke(questionsAnswer, { id: recommended.questionId, selected: ['Redis'] }).pipe(withInvocation(alice)))
       }),
     ),
   )
