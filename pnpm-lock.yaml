@@ -4609,6 +4609,9 @@ importers:
 
   plugins/cloud-sessions:
     dependencies:
+      '@notrecode/agent-runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime-contracts
       '@notrecode/ai-accounts':
         specifier: workspace:*
         version: link:../ai-accounts
@@ -4618,6 +4621,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
@@ -4627,6 +4633,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      xstate:
+        specifier: 'catalog:'
+        version: 6.0.0-beta.13
 
   plugins/cloud-sessions/test:
     devDependencies:
@@ -4648,6 +4657,12 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core

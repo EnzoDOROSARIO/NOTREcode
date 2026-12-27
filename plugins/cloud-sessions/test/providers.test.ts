@@ -52,6 +52,10 @@ describe('the address of origin', () => {
     assert.notInclude(JSON.stringify(GitOutput.origin('https://github.com/someone/app?access_token=token-value')), 'token-value')
   })
 
+  it('an address that still holds an @ after its host is read has no known repository', () => {
+    assert.isNull(GitOutput.origin('https://user:123/ss@host/o/r'))
+  })
+
   it('a folder on this machine is no host', () => {
     for (const local of ['/srv/app.git', '../app', 'file:///srv/app.git', 'C:/srv/app']) assert.isNull(GitOutput.origin(local), local)
   })

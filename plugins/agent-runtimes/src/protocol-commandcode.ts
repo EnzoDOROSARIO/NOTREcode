@@ -1,7 +1,7 @@
 import { Option, Schema } from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import type { ExternalProtocol, ExternalProtocolArgs } from '@notrecode/agent-runtime-contracts/protocol'
-import { jsonOf, short } from './protocol-lines.ts'
+import { jsonOf, short } from '@notrecode/agent-runtime-contracts/protocol-lines'
 
 /**
  * Command Code's official CLI (`cmd`, npm `command-code` 1.93.6) in its documented headless mode. Pinned against

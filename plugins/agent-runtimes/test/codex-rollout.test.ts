@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option } from 'effect'
 import { CodexRollout } from '../src/codex-rollout.ts'
-import { Spend } from '../src/spend.ts'
+import { Spend } from '@notrecode/agent-runtime-contracts/spend'
 
 /** A Codex home whose one session ended a turn on this running total, as codex-cli 0.179 writes it. */
 const homeWith = (total: Record<string, number>) =>

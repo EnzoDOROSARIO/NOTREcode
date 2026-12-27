@@ -1,7 +1,7 @@
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
-import { Spend } from './spend.ts'
+import { Spend } from '@notrecode/agent-runtime-contracts/spend'
 
 const TokenCount = Schema.Struct({
   type: Schema.Literal('event_msg'),

@@ -7,7 +7,7 @@ import { Schema } from 'effect'
 export const cloudSessionsBuiltin = {
   id: 'cloud-sessions',
   description:
-    'cloud.preview: what starting a Codex cloud or Claude Code cloud session from a folder would do, and what would leave this machine. It starts and uploads nothing.',
+    'cloud.preview: what starting a Codex cloud or Claude Code cloud session from a folder would do, and what would leave this machine. cloud.sessions: the record of each session and its next step. It starts and uploads nothing.',
   enabledByDefault: false,
   config: Schema.Struct({}),
   manifest: {

@@ -19,11 +19,13 @@ const ChangedFile = Schema.Struct({
 const Names = Schema.Struct({ names: Schema.Array(Schema.String), total: Schema.Int, more: Schema.optionalKey(Schema.Int) })
 export type Names = typeof Names.Type
 
+const Origin = Schema.Struct({ host: Schema.String, repository: Schema.String })
+
 /** The folder as git sees it, because both CLIs read it through git. Remote facts are as of the last fetch. */
 export const CodeState = Schema.Struct({
   root: Schema.String,
   /** `<host>/<owner>/<repository>` of `origin`, without any sign-in the address holds; null with no origin or a local one. */
-  origin: Schema.NullOr(Schema.Struct({ host: Schema.String, repository: Schema.String })),
+  origin: Schema.NullOr(Origin),
   /** An `origin` exists, whether or not its address names a host. */
   hasOrigin: Schema.Boolean,
   /** Null on a detached HEAD, which is what a jj workspace shows. */
@@ -117,4 +119,77 @@ export const cloudPreview = defineOperation({
   }),
   output: Schema.Struct({ code: CodeState, providers: Schema.Array(ProviderPreview) }),
   error: CloudPreviewFailed,
+})
+
+/**
+ * Where a cloud session stands, as far as this installation can prove. `sending`: the message was handed to the official
+ * CLI. `unsure`: it may or may not have arrived. `unfollowed`: it arrived, and nothing here follows the turn any more.
+ * `waiting`: the provider asks a person something. `stop-asked`: a stop was asked and nobody confirmed it.
+ */
+export const CloudSessionState = Schema.Literals(['sending', 'running', 'unfollowed', 'unsure', 'waiting', 'stop-asked', 'finished', 'failed', 'not-sent'])
+export type CloudSessionState = typeof CloudSessionState.Type
+
+export const CloudSession = Schema.Struct({
+  id: Schema.String,
+  provider: CloudProvider,
+  /** The account that started it. A later message goes out with this one or not at all. */
+  account: Schema.String,
+  /** The provider's id of the session; null until its CLI named one. */
+  remote: Schema.NullOr(Schema.String),
+  /** The id of a message whose arrival is not known, when the CLI named one. */
+  message: Schema.NullOr(Schema.String),
+  url: Schema.NullOr(Schema.String),
+  environment: Schema.NullOr(Schema.String),
+  /** The code it started from. */
+  origin: Schema.NullOr(Origin),
+  branch: Schema.NullOr(Schema.String),
+  commit: Schema.NullOr(Schema.String),
+  /** The thread and the run here it belongs to. */
+  thread: Schema.NullOr(Schema.String),
+  run: Schema.NullOr(Schema.String),
+  state: CloudSessionState,
+  detail: Schema.NullOr(Schema.String),
+  /** Tokens of the whole session as its CLI counted them; null when it gave no count. */
+  usage: Schema.NullOr(Schema.Struct({ inputTokens: Schema.Int, outputTokens: Schema.Int, cachedTokens: Schema.Int })),
+  /** How many messages were handed to the CLI. */
+  turn: Schema.Int,
+  createdAt: Schema.Int,
+  updatedAt: Schema.Int,
+})
+export type CloudSession = typeof CloudSession.Type
+
+export class CloudSessionRefused extends Schema.TaggedError<CloudSessionRefused>()('CloudSessionRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** One session, whether another message may go out, and the one thing to do next. */
+const CloudSessionView = Schema.Struct({ ...CloudSession.fields, canSend: Schema.Boolean, next: Schema.String })
+
+export const cloudSessions = defineOperation({
+  id: 'cloud.sessions',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'The cloud sessions this installation knows, newest first: provider, account, the code each started from, where it stands and its one next step. Read from the stored record: no provider is asked, so a state is what was last proven here. A message that may have arrived is `unsure`, and is never sent again by itself.',
+  input: Schema.Struct({
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))).annotate({ description: 'How many. Default: 50.' }),
+  }),
+  output: Schema.Struct({ sessions: Schema.Array(CloudSessionView) }),
+  error: CloudSessionRefused,
+})
+
+export const cloudCheck = defineOperation({
+  id: 'cloud.check',
+  kind: 'mutation',
+  personOnly: 'open the session at its provider, then run `notre cloud check <session> --found <running|ended|not-there>`',
+  exposure: ['ui'],
+  description:
+    'Records what a person saw after opening a cloud session at its provider, when this installation cannot know: the last message is being worked on (`running`), its turn ended (`ended`), or it never arrived (`not-there`, only for an `unsure` one). It sends nothing. Runs only when the user asked.',
+  input: Schema.Struct({
+    session: Schema.NonEmptyString.annotate({ description: 'The id `cloud.sessions` shows.' }),
+    found: Schema.Literals(['running', 'ended', 'not-there']).annotate({ description: 'What the provider shows for the last message.' }),
+  }),
+  output: CloudSessionView,
+  error: CloudSessionRefused,
 })

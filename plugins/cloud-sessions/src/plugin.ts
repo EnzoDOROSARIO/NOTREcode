@@ -8,10 +8,22 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { insideRoot, makeResolver } from '@notrecode/tools-core/workspace'
 import { makeGit } from '@notrecode/workspace/git'
+import { migrate } from '@notrecode/storage'
 import { Effect, FileSystem, Path } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { readCodeState } from './code-state.ts'
-import { CloudPreviewFailed, cloudPreview, type CloudProvider } from './contracts.ts'
+import { cloudCheck, CloudPreviewFailed, cloudPreview, type CloudProvider, type CloudSession, CloudSessionRefused, cloudSessions } from './contracts.ts'
+import { nextStep } from './next-step.ts'
 import { previewOf } from './providers.ts'
+import { makeCloudRecords, migrations } from './records.ts'
+
+const sessionLines = [
+  '{id} · {provider} · {state} · account {account}[[ · {origin.host}/{origin.repository}]][[ · {branch}]]',
+  { status: '[[  session {remote}]][[ · message {message}]]' },
+  { status: '[[  {detail}]]' },
+  { status: '  {usage|missing:tokens unknown}[[{usage.inputTokens} tokens in, {usage.outputTokens} out]]' },
+  '  next: {next}',
+]
 
 const exposures = exposeTools({
   name: 'cloud-sessions',
@@ -57,16 +69,36 @@ const exposures = exposeTools({
         ],
       },
     },
+    {
+      _tag: 'Tool',
+      operation: cloudSessions.id,
+      title: 'Cloud sessions',
+      readOnly: true,
+      cli: { path: ['cloud', 'sessions'], capabilities: ['ai-accounts'] },
+      render: { _tag: 'Text', lines: [{ each: 'sessions', lines: sessionLines, empty: 'No cloud session is recorded here.' }] },
+    },
+    {
+      _tag: 'Tool',
+      operation: cloudCheck.id,
+      title: 'Say what a cloud session shows',
+      cli: { path: ['cloud', 'check'], positional: ['session'], capabilities: ['ai-accounts'] },
+      render: { _tag: 'Text', lines: sessionLines },
+    },
   ],
 })
 
-/** `cloud.preview`. It runs git and `<cli> --version` on this machine; no provider is asked anything. */
+const seen = { running: 'sawRunning', ended: 'sawEnded', 'not-there': 'sawNothing' } as const
+
+/** `cloud.preview`, and the record of cloud sessions. It runs git and `<cli> --version` on this machine; no provider is asked anything. */
 export const cloudSessionsPlugin = (options: { readonly expose?: boolean } = {}) =>
   definePlugin({
     id: 'cloud-sessions',
     version: '0.1.0',
-    operations: [cloudPreview],
+    operations: [cloudPreview, cloudSessions, cloudCheck],
     setup: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'cloud-sessions', migrations })
+      const records = makeCloudRecords(sql)
       const git = yield* makeGit()
       const path = yield* Path.Path
       const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
@@ -114,7 +146,43 @@ export const cloudSessionsPlugin = (options: { readonly expose?: boolean } = {})
           )
         })
 
+      /** The record names repositories and accounts of this installation: its owner and what they started read it. */
+      const ownerOnly = Effect.gen(function* () {
+        if (!(yield* callerRootedAtOwner))
+          return yield* new CloudSessionRefused({
+            message: 'Cloud sessions are shown to the owner of this installation only.',
+            hint: 'Ask them to run `notre cloud sessions`.',
+          })
+      })
+
+      const viewer = Effect.gen(function* () {
+        const accounts = yield* optional(accountsList.id, (yield* Kernel).invoke(accountsList, {}))
+
+        return (session: CloudSession) => ({ ...session, ...nextStep(session, accounts.value) })
+      })
+
       const contributions = [
+        contribute(cloudSessions).impl({
+          name: 'record',
+          run: input =>
+            Effect.gen(function* () {
+              yield* ownerOnly
+              const view = yield* viewer
+              const sessions = yield* records.list(input.limit ?? 50)
+
+              return { sessions: sessions.map(view) }
+            }),
+        }),
+        contribute(cloudCheck).impl({
+          name: 'record',
+          run: input =>
+            Effect.gen(function* () {
+              yield* ownerOnly
+              const view = yield* viewer
+
+              return view(yield* records.saw(input.session, seen[input.found]))
+            }),
+        }),
         contribute(cloudPreview).impl({
           name: 'local-reads',
           run: input =>

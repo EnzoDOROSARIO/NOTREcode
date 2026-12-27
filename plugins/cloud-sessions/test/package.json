@@ -11,6 +11,8 @@
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/cloud-sessions": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"

@@ -11,10 +11,10 @@ import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, Started
 import { answerServerRequest } from './codex-server-requests.ts'
 import { codexConfigArgs } from './codex-config.ts'
 import { ensureCodexHookTrust } from './codex-hook-trust.ts'
-import { codexFailureMessage } from './codex-failure.ts'
+import { codexFailureMessage } from '@notrecode/agent-runtime-contracts/codex-failure'
 import { lostSessionIn } from './lost-session.ts'
-import { jsonOf, short } from './protocol-lines.ts'
-import { Spend } from './spend.ts'
+import { jsonOf, short } from '@notrecode/agent-runtime-contracts/protocol-lines'
+import { Spend } from '@notrecode/agent-runtime-contracts/spend'
 import { codexToolViews } from './tool-views.ts'
 
 /**

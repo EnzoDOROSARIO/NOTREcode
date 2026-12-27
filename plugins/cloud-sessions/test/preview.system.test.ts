@@ -6,11 +6,15 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { makeGit } from '@notrecode/workspace/git'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path } from 'effect'
 import { cloudPreview } from '../src/contracts.ts'
 import { cloudSessionsPlugin } from '../src/index.ts'
+
+/** The plugin keeps its record in the installation's database. */
+const platform = Layer.provideMerge(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)
 
 const environment = {
   GIT_CONFIG_GLOBAL: '/dev/null',
@@ -94,7 +98,7 @@ describe('cloud.preview on a real checkout', () => {
       const text = JSON.stringify({ code, providers })
       for (const hidden of ['token-value', 'env-content', 'pem-content']) assert.notInclude(text, hidden)
       assert.deepStrictEqual(yield* fs.readFile(path.join(root, '.git', 'index')), index, 'the check leaves the index alone')
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('only the owner acting for themselves names any folder: an agent, an MCP client and a restricted person read the workspace', () =>
@@ -114,7 +118,7 @@ describe('cloud.preview on a real checkout', () => {
       assert.strictEqual(person.code.root, root)
       const notGit = yield* kernel.invoke(cloudPreview, { path: dir }).pipe(asKind('human'), Effect.flip)
       assert.include(String(notGit.message), 'not inside a git checkout')
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('a jj workspace git cannot see is refused, not answered for the repository around it', () =>
@@ -124,7 +128,7 @@ describe('cloud.preview on a real checkout', () => {
       const kernel = yield* kernelAt(root)
       const refused = yield* kernel.invoke(cloudPreview, { path: 'package' }).pipe(asKind('agent'), Effect.flip)
       assert.include(String(refused.message), 'jj workspace git cannot see')
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('a caller without the right to read accounts gets an unknown with its reason', () =>
@@ -136,6 +140,6 @@ describe('cloud.preview on a real checkout', () => {
         .pipe(asKind('agent'), Effect.provideService(CallerGrant, new Set([cloudPreview.id])))
       assert.include(providers[0]?.accountsDetail ?? '', 'You have no access to `accounts.list`')
       assert.strictEqual(providers[0]?.cli.supports, 'unknown')
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

@@ -36,7 +36,8 @@ export class GitOutput {
       .replace(/[?#].*$/u, '')
       .replace(/^\/+|\/+$/gu, '')
       .replace(/\.git$/u, '')
-    return repository === '' ? null : { host: host.toLowerCase(), repository }
+    // An `@` left over is a piece of a sign-in no rule here can tell from a name: no repository rather than a guess.
+    return repository === '' || repository.includes('@') ? null : { host: host.toLowerCase(), repository }
   }
 
   /** What a person reads is cut; what leaves the machine is counted over every change. */

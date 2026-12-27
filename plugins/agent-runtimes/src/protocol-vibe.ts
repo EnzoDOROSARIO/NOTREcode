@@ -2,7 +2,7 @@ import { Option, Schema } from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalProtocol, ExternalProtocolArgs, ExternalProtocolReport } from '@notrecode/agent-runtime-contracts/protocol'
-import { jsonOf, short } from './protocol-lines.ts'
+import { jsonOf, short } from '@notrecode/agent-runtime-contracts/protocol-lines'
 
 /**
  * The model a Vibe turn asks for unless the runtime sets one: DeepSeek V4.1 Flash, Mistral's own API name for it
