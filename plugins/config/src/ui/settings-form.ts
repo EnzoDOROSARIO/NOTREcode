@@ -820,6 +820,7 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.settingsOpensIn', label: 'Open Settings in' },
       { key: 'web.maxTabs', label: 'Maximum open tabs' },
       { key: 'web.busyEnter', label: 'Enter while a turn runs' },
+      { key: 'web.tintOwnMessages', label: 'Tint your messages' },
       { key: 'web.afterSend', label: 'After you send a message' },
       { key: 'web.draftNames', label: 'Names in drafts' },
       { key: 'web.forceStopAfter', label: 'Offer Force stop after', unit: 's' },

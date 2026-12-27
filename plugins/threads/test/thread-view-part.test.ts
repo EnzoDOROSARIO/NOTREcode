@@ -77,6 +77,12 @@ describe('thread view preferences', () => {
     assert.strictEqual(send(model, ThreadViewPart.preferencesOf({ toolCalls: 'open', busyEnter: 'steer', fontSize: 17 })).model.fontSize, 17)
   })
 
+  it('tints your messages unless you choose grey', () => {
+    const chosen = (tintOwnMessages: Schema.Json | undefined) =>
+      ThreadViewPart.preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize: undefined, tintOwnMessages }).tintOwnMessages
+    assert.deepStrictEqual([undefined, true, false].map(chosen), [true, true, false])
+  })
+
   it('goes to the message after a send, unless the setting says to stay', () => {
     const chosen = (afterSend: Schema.Json | undefined) =>
       ThreadViewPart.preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize: undefined, afterSend }).afterSend

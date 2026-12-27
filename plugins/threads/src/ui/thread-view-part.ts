@@ -535,6 +535,7 @@ export const ThreadViewModel = Schema.Struct({
   busyEnter: Schema.Literals(['queue', 'steer']),
   /** Whether the message box offers what a draft names, and whether it asks by itself (`web.draftNames`). */
   draftNames: DraftNames,
+  tintOwnMessages: Schema.Boolean,
   /** Where a send leaves a reader who is further up (`web.afterSend`). */
   afterSend: AfterSend,
   /** What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. */
@@ -1072,6 +1073,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     foldsOpen: Schema.Boolean,
     busyEnter: Schema.Literals(['queue', 'steer']),
     draftNames: DraftNames,
+    tintOwnMessages: Schema.Boolean,
     afterSend: AfterSend,
     fontSize: Schema.Number,
     forceStopAfterMillis: Schema.Number,
@@ -4879,6 +4881,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         foldsOpen: message.foldsOpen,
         busyEnter: message.busyEnter,
         draftNames: message.draftNames,
+        tintOwnMessages: message.tintOwnMessages,
         afterSend: message.afterSend,
         fontSize: message.fontSize,
         forceStopAfterMillis: message.forceStopAfterMillis,
@@ -5922,6 +5925,7 @@ const preferencesOf = (values: {
   readonly toolCalls: SettingValue
   readonly busyEnter: SettingValue
   readonly draftNames?: SettingValue
+  readonly tintOwnMessages?: SettingValue
   readonly afterSend?: SettingValue
   readonly fontSize: SettingValue
   readonly forceStopAfter?: SettingValue
@@ -5931,6 +5935,7 @@ const preferencesOf = (values: {
     foldsOpen: values.toolCalls === 'open',
     busyEnter: values.busyEnter === 'steer' ? 'steer' : 'queue',
     draftNames: values.draftNames === 'press' ? 'press' : values.draftNames === 'off' ? 'off' : 'auto',
+    tintOwnMessages: values.tintOwnMessages !== false,
     afterSend: values.afterSend === 'stay' ? 'stay' : 'go',
     fontSize:
       typeof values.fontSize === 'number' && Number.isInteger(values.fontSize) && values.fontSize >= 13 && values.fontSize <= 18
@@ -5955,10 +5960,10 @@ const preferencesOf = (values: {
 const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Stream.suspend(() =>
   pageSettings
     .of()
-    .follow(['web.toolCalls', 'web.busyEnter', 'web.draftNames', 'web.afterSend', 'web.fontSize', 'web.forceStopAfter', 'web.threadMarks'])
+    .follow(['web.toolCalls', 'web.busyEnter', 'web.draftNames', 'web.afterSend', 'web.tintOwnMessages', 'web.fontSize', 'web.forceStopAfter', 'web.threadMarks'])
     .pipe(
-      Stream.map(([toolCalls, busyEnter, draftNames, afterSend, fontSize, forceStopAfter, threadMarks]) =>
-        preferencesOf({ toolCalls, busyEnter, draftNames, afterSend, fontSize, forceStopAfter, threadMarks }),
+      Stream.map(([toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks]) =>
+        preferencesOf({ toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks }),
       ),
     ),
 )
@@ -6227,6 +6232,7 @@ const emptyModel: ThreadViewModel = {
   foldsOpen: false,
   busyEnter: 'queue',
   draftNames: 'off',
+  tintOwnMessages: true,
   afterSend: 'go',
   threadMarks: null,
   modifierHeld: false,
@@ -6427,6 +6433,7 @@ export const openThread = (
     fontSize: current.fontSize,
     forceStopAfterMillis: current.forceStopAfterMillis,
     threadMarks: current.threadMarks,
+    tintOwnMessages: current.tintOwnMessages,
     afterSend: current.afterSend,
     agentNames: current.agentNames,
     defaultAgent: current.defaultAgent,
@@ -6533,6 +6540,7 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
     items: visible.items,
+    tintOwnMessages: model.tintOwnMessages,
     earlier: hidden > 0 || earlier !== null,
     later: model.later,
     below: model.later === null ? 0 : Math.max(1, model.latest - model.later),

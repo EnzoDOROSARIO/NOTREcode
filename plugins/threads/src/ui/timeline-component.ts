@@ -1141,6 +1141,8 @@ const styles = {
     paneTight: { maxWidth: '100%' },
     ...metaEdgeHost,
   }),
+  tintedBubble: css.class({ backgroundColor: 'accent-bubble', color: 'bubble-text' }),
+  greyBubble: css.class({ backgroundColor: 'bg-muted' }),
   bubble: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -1152,7 +1154,6 @@ const styles = {
     paddingBlock: 1,
     paddingInline: 1.75,
     borderRadius: 'xl',
-    backgroundColor: 'bg-muted',
     paneTight: { paddingInline: 1.25 },
   }),
   // A person's message a plugin draws (the answers they gave) takes their side and measure, and no bubble of its own.
@@ -3781,7 +3782,11 @@ export const Timeline = TimelineDef.make({
               : [
                   h.div
                     .attr('id', foldable ? textId : undefined)
-                    .class(mail === null ? styles.bubble : styles.mailBody)
+                    .class(
+                      mail === null
+                        ? classes(styles.bubble, item.author === undefined && facts.tintOwnMessages !== false ? styles.tintedBubble : styles.greyBubble)
+                        : styles.mailBody,
+                    )
                     .attr('data-part', mail === null ? 'message-bubble' : 'mail-body')
                     .children(
                       ...(item.quotes.length === 0 ? [] : [quotesView(item.quotes)]),

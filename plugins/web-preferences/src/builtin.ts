@@ -87,6 +87,12 @@ const WebConfig = Schema.Struct({
       default: 'queue',
     }),
   ),
+  tintOwnMessages: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: 'Use a light wash of the theme accent behind your messages. Turn off to keep them grey.',
+      default: true,
+    }),
+  ),
   afterSend: Schema.optionalKey(
     Schema.Union([Schema.Literal('stay').annotate({ title: 'Stay where I am' }), Schema.Literal('go').annotate({ title: 'Go to my message' })]).annotate({
       description:

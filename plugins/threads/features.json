@@ -144,6 +144,16 @@
       "operations": ["messages.send", "messages.list", "messages.watch", "presence.get"],
       "proof": [
         {
+          "kind": "system",
+          "file": "plugins/threads/test/message-tint.system.test.ts",
+          "test": "only my bubbles follow the accent in both themes and can go back to grey"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/message-tint/desktop-light-after.webp",
+          "phone": "plugins/threads/artifacts/message-tint/phone-light-after.webp"
+        },
+        {
           "kind": "unit",
           "file": "plugins/threads/test/messages.test.ts",
           "test": "provenance is stamped from the invocation; fields smuggled into the input are ignored"
