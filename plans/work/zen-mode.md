@@ -4,7 +4,7 @@ Status: `DECIDED` (owner, 2026-12-25/26, after the mockup rounds); the rows mark
 
 One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects and Search, a project page that gathers everything about a project, and reviews decided where the change is read. Zen is a **configuration**, never a fork: the built-in preset `zen` switches plugins on and sets their options, leaving it puts the earlier values back, and no plugin asks "is this zen?".
 
-**Resume here:** built and proven on a running instance; one local line, not landed. Next: the owner's go to open it as a pull request, then a look on a real phone (its keyboard over the text box). Each chunk's full plan (files, failing tests, traps) was written by a planner per area; the summary here is what the code has to end up doing.
+**Resume here:** built, proven on a running instance and handed over as one pull request; not landed. Next: that pull request's review, then a look on a real phone (its keyboard over the text box). Each chunk's full plan (files, failing tests, traps) was written by a planner per area; the summary here is what the code has to end up doing.
 
 ## Decisions
 
