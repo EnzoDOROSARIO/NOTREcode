@@ -109,13 +109,18 @@ describe('the any-plugin-off matrix', () => {
   })
 
   it('judges a page by what a person can do on it', () => {
-    const page = { status: 200, pageErrors: [], connected: false, signIn: false, palette: false, text: '' }
-    expect(judgePage({ ...page, connected: true, palette: true }).verdict).toBe('ok')
-    expect(judgePage({ ...page, connected: true }).verdict).toBe('broken')
+    const page = { status: 200, pageErrors: [], connected: false, signIn: false, palette: 'absent' as const, text: '' }
+    expect(judgePage({ ...page, connected: true, palette: 'open' }).verdict).toBe('ok')
+    expect(judgePage({ ...page, connected: true })).toEqual({ verdict: 'broken', note: 'connected, but ⌘K opens no palette' })
+    // A palette whose code is still on its way is another fault than a key nothing answered.
+    expect(judgePage({ ...page, connected: true, palette: 'loading' })).toEqual({
+      verdict: 'broken',
+      note: 'connected, but the palette ⌘K opened never showed its input',
+    })
     expect(judgePage({ ...page, signIn: true }).verdict).toBe('guided')
     expect(judgePage(page).verdict).toBe('broken')
     expect(judgePage({ ...page, text: 'Turn the web app on: notre plugins enable web-app' }).verdict).toBe('guided')
-    expect(judgePage({ ...page, connected: true, palette: true, pageErrors: ['TypeError: x'] }).verdict).toBe('broken')
+    expect(judgePage({ ...page, connected: true, palette: 'open', pageErrors: ['TypeError: x'] }).verdict).toBe('broken')
   })
 
   it('counts only a recovery that ran as a way back', () => {

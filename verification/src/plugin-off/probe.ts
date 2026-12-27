@@ -307,14 +307,15 @@ const readPage = Effect.fn('plugin-off read page')(function* (options: { readonl
         .waitFor({ state: 'attached', timeout: 30_000 })
         .then(() => 'sign-in' as const),
     ]).catch(() => 'neither' as const)
-    let palette = false
+    let palette: PageReading['palette'] = 'absent'
     if (settled === 'connected') {
       await page.keyboard.press(paletteKey(platform))
       palette = await page
         .locator('#palette-input')
-        .waitFor({ state: 'visible', timeout: 10_000 })
-        .then(() => true)
-        .catch(() => false)
+        // The palette's body is a chunk of its own: the first open on a busy host takes as long as `paletteRow` allows it.
+        .waitFor({ state: 'visible', timeout: 20_000 })
+        .then(() => 'open' as const)
+        .catch(async () => ((await page.locator('#palette-layer').count()) > 0 ? ('loading' as const) : ('absent' as const)))
     }
     const text = await page
       .locator('body')

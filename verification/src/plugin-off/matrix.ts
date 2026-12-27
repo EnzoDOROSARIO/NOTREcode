@@ -256,7 +256,8 @@ export interface PageReading {
   readonly pageErrors: ReadonlyArray<string>
   readonly connected: boolean
   readonly signIn: boolean
-  readonly palette: boolean
+  /** After ⌘K: its input is there, only its frame is (the body's code did not arrive in time), or nothing opened. */
+  readonly palette: 'open' | 'loading' | 'absent'
   readonly text: string
 }
 
@@ -267,8 +268,12 @@ export interface PageReading {
 export const judgePage = (reading: PageReading): Outcome => {
   if (reading.pageErrors.length > 0) return { verdict: 'broken', note: `page error: ${reading.pageErrors[0]}`.slice(0, 200) }
   if (reading.status >= 500) return { verdict: 'broken', note: `GET / answered ${reading.status}` }
-  if (reading.connected && reading.palette) return { verdict: 'ok', note: 'connected, palette opens' }
-  if (reading.connected) return { verdict: 'broken', note: 'connected, but ⌘K opens no palette' }
+  if (reading.connected && reading.palette === 'open') return { verdict: 'ok', note: 'connected, palette opens' }
+  if (reading.connected)
+    return {
+      verdict: 'broken',
+      note: reading.palette === 'loading' ? 'connected, but the palette ⌘K opened never showed its input' : 'connected, but ⌘K opens no palette',
+    }
   if (reading.signIn) return { verdict: 'guided', note: 'sign-in page (no login link to follow)' }
   const text = reading.text.replaceAll(/\s+/gu, ' ').trim()
   if (text === '') return { verdict: 'broken', note: `blank page (HTTP ${reading.status})` }
