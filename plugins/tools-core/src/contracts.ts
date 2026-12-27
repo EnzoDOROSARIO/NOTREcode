@@ -536,7 +536,7 @@ export const fsReveal = defineOperation({
   exposure: ['admin'],
   description:
     "Show one workspace file or folder in the file manager of the machine notrecode runs on (Finder on macOS, its folder on Linux, Explorer on Windows), as a file reference's Show in Finder does. Only the installation's own user may run it, and only for a path inside the workspace root; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
-  input: Schema.Struct({ path: RelativePath }),
+  input: Schema.Struct({ path: RelativePath, thread: Schema.optionalKey(ClientThread) }),
   output: Schema.Struct({ path: Schema.String.annotate({ description: 'The absolute path the file manager shows.' }) }),
   error: Schema.Union([RevealRefused, PathOutsideWorkspace, FileNotFound, FsFailure]),
 })

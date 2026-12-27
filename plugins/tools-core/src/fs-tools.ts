@@ -52,7 +52,7 @@ import { applyChunks, parsePatch } from './patch.ts'
 import { contentHash, type ReadLedger } from './read-ledger.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
 import { isDependencyDirectory, isIgnored, makeWorkspaceWalk, vcsDirectories } from './walk.ts'
-import { type Access, insideRoot, isClosedRelative, type Resolved, type Resolver } from './workspace.ts'
+import { Workspace, insideRoot, isClosedRelative, type Resolved, type Resolver } from './workspace.ts'
 
 type Step = { readonly _tag: 'Write'; readonly target: Resolved; readonly content: string } | { readonly _tag: 'Remove'; readonly target: Resolved }
 
@@ -138,17 +138,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
   /** One receipt check and write per path at a time, so a concurrent change cannot slip between them. */
   const withPathLock = <A, E, R>(absolute: string, effect: Effect.Effect<A, E, R>) => Effect.suspend(() => lockOf(absolute).withPermit(effect))
 
-  /**
-   * Resolves in the thread a client names. A call that names `thread` and carries no thread of its own (the web page)
-   * resolves in that thread's workspace; an agent's call keeps its own, so `thread` never widens what it reaches. Only
-   * the resolution moves: receipts stay the caller's, so a page read never lets the thread's agent write blind.
-   */
-  const resolveIn = (input: string, thread: string | undefined, access: Access = 'write', locate = false) =>
-    Effect.gen(function* () {
-      const invocation = yield* CurrentInvocation
-      if (thread === undefined || invocation.scope.thread !== undefined) return yield* resolve(input, access, locate)
-      return yield* resolve(input, access, locate).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread } }))
-    })
+  const resolveIn = Workspace.clientResolver(resolve)
 
   /**
    * A picture's path in the thread a page names. The page draws pictures of any thread, also of one that has no folder or
