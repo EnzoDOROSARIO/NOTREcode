@@ -1969,7 +1969,17 @@ class LoadFull extends Command.Service<LoadFull>()('LoadFull', {
 
       return ({ uri, threadId, after, seq }) =>
         attachmentIo.pipe(
-          Effect.flatMap(io => io.loadImage(client, { uri, threadId, size: 'full', ...(seq === undefined ? {} : { seq }) })),
+          // A save hands what it got to the browser's own link, which follows another origin's address instead of saving
+          // it: the bytes themselves come here for Copy and Download.
+          Effect.flatMap(io =>
+            io.loadImage(client, {
+              uri,
+              threadId,
+              size: 'full',
+              ...(after === 'copy' || after === 'download' ? { as: 'bytes' as const } : {}),
+              ...(seq === undefined ? {} : { seq }),
+            }),
+          ),
           Effect.map(dataUrl => ThreadViewMessage.LoadedFull({ uri, dataUrl, after })),
           Effect.catch(error =>
             Effect.succeed(
@@ -4711,9 +4721,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           ? { ...read, commands: [FetchAhead.make({ uri: '', src: message.dataUrl, priority: 'high' }), ...read.commands] }
           : read
       }
+      // A save's bytes are handed on, never kept: a whole picture as a data: text would stay for the thread's life.
+      if (message.after !== '') return { model, commands: [imageAction({ action: message.after, uri: message.uri, src: message.dataUrl, model })] }
       const next = { ...model, full: { ...model.full, [message.uri]: message.dataUrl } }
-      if (message.after === '') return message.uri === next.gallery ? readGallery(next) : readAhead(next)
-      return { model: next, commands: [imageAction({ action: message.after, uri: message.uri, src: message.dataUrl, model: next })] }
+      return message.uri === next.gallery ? readGallery(next) : readAhead(next)
     },
     PostedMessage: ({ key, seq }): ThreadViewStep =>
       model.ownSend?.key === key
@@ -4915,7 +4926,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           : only({ ...closed, error: 'Show in Finder works for a stored image, on the machine NOTREcode runs on: download the image instead.' })
       const image = imagesOf(model).find(each => each.uri === message.uri) ?? httpOf(message.uri)
       if (image === undefined || image.src === '') return only({ ...closed, error: 'The image is still loading: try again in a moment.' })
-      if (hasWhole(image.uri) && !model.full[image.uri]) return { model: closed, commands: [loadFull(model, image.uri, message.action)] }
+      // A save hands what it has to a link of this page, and a browser follows an address of another origin instead of
+      // saving it: what the thread holds for this picture is read as bytes whenever it is not bytes already.
+      if (hasWhole(image.uri) && !(model.full[image.uri] ?? '').startsWith('data:'))
+        return { model: closed, commands: [loadFull(model, image.uri, message.action)] }
       return { model: closed, commands: [imageAction({ action: message.action, uri: image.uri, src: image.src, model: closed })] }
     },
     ReceivedSeen: (message): ThreadViewStep =>
