@@ -4,6 +4,24 @@ import { Schema } from 'effect'
 import type { Column } from './contracts.ts'
 
 /**
+ * The board's walkthrough: four steps over the toolbar controls, started from the board's ⋯ menu (Show me around) or
+ * the palette.
+ */
+export const boardWalkthrough = {
+  _tag: 'Walkthrough',
+  plugin: 'backlog',
+  id: 'backlog.board',
+  title: 'Show me around the board',
+  panel: 'backlog.board',
+  steps: [
+    { target: '[data-backlog-layout]', title: 'Pick a layout', text: 'Switch between the board, a list and the feed.' },
+    { target: '#backlog-search', title: 'Filter the board', text: 'Type to filter the items shown on the board.' },
+    { target: '#backlog-display-toggle', title: 'Open display options', text: 'Choose grouping, ordering and what each card shows.' },
+    { target: '#backlog-new', title: 'Add an item', text: 'Add an item with a title and details, or press C.' },
+  ],
+} satisfies UiContribution
+
+/**
  * The Ready work panel: what an agent can start now, and why every other item waits. An island, so the page loads the
  * panel's code from the plugin's own `./ui/ready` export and the entry chunk carries none of it; the panel kind is the
  * one the v1 frame declared before it (`ui/ready.html`, plans/17 DC5).

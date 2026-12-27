@@ -603,6 +603,21 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
+  it.effect('the More menu offers Show me around, which runs the walkthrough page command on the board, and nothing runs it on load', () =>
+    Effect.gen(function* () {
+      const scene = yield* boardScene
+      scene
+        .subscription('board:0', loaded({ items: [] }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .expectNone()
+        .childEmit(Menu, 'overflow', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'backlog-more' }))
+        .expect(Locator.attr('data-menu-item', 'walkthrough'))
+        .toHaveText('Show me around')
+        .childEmit(Menu, 'overflow', MenuEvents.Picked({ value: 'walkthrough' }))
+        .emitted(IslandEvents.RunCommand({ command: 'walkthrough.start', input: { id: 'backlog.board' } }))
+    }),
+  )
+
   it.effect("the item menu's Generate title fills the rename field with the routes' suggestion; with no route it is disabled and names the setting", () =>
     Effect.gen(function* () {
       const shown = item({ id: 'x2ct', title: 'the board header still says Kanban after the rename', status: 'todo' })

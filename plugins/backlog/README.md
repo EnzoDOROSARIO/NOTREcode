@@ -70,6 +70,9 @@ due date a calendar day, never a timestamp.
 7. **Writing**: the capture box, the feed's box and the comment box are the page's thread composer (lent through
    `@notrecode/web-plugin/composer`): `@` threads, files, skills, projects and items, `/` and `+` commands, references
    drawn as chips.
+8. **Show me around**: the board's ⋯ menu and the palette's Show me around the board start a four-step walkthrough of
+   the layout switch, search, Display and New, with one ringed control and one sentence at a time; it is never shown on
+   its own and stores nothing.
 
 ## Lifecycle
 

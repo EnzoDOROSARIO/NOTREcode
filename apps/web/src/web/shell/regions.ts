@@ -186,6 +186,8 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.overlays, 'core:dialog', 600),
   // DSH's tooltips: one bubble for the page's icon-only controls (`tips.ts`).
   coreItem(ShellRegions.overlays, 'core:tips', 700),
+  // The walkthrough the person started: a ring and a card beside one control (`walkthrough-host.ts`).
+  coreItem(ShellRegions.overlays, 'core:walkthrough', 750),
   // The first visit's hand-over to the setup page, drawn by its island and nothing on screen.
   coreItem(ShellRegions.overlays, 'core:first-visit', 800),
 ]

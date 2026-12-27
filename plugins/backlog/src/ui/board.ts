@@ -2806,9 +2806,21 @@ const displayPopover = ({ h, model }: Board) => {
 const overflowMenu = ({ h, model }: Board) =>
   Menu(h, {
     key: 'overflow',
-    props: { open: model.overflow, id: 'backlog-overflow', items: [{ value: 'reconcile', label: 'Reconcile with trackers' }], side: 'bottom', align: 'end' },
+    props: {
+      open: model.overflow,
+      id: 'backlog-overflow',
+      items: [
+        { value: 'walkthrough', label: 'Show me around' },
+        { value: 'reconcile', label: 'Reconcile with trackers' },
+      ],
+      side: 'bottom',
+      align: 'end',
+    },
     onEmit: {
-      Picked: () => BacklogMessage.Reconciled(),
+      Picked: ({ value }) =>
+        value === 'walkthrough'
+          ? BacklogMessage.StartPageAsked({ event: IslandEvents.RunCommand({ command: 'walkthrough.start', input: { id: 'backlog.board' } }) })
+          : BacklogMessage.Reconciled(),
       Highlighted: () => undefined,
       RequestedQuery: () => undefined,
       Settled: () => undefined,
@@ -2830,6 +2842,7 @@ const overflowMenu = ({ h, model }: Board) =>
             menu
               .popup(h.div.class(headerChip.popup))
               .children(
+                menu.item({ element: h.div, value: 'walkthrough' }).class(headerChip.entry).children('Show me around'),
                 menu.item({ element: h.div, value: 'reconcile' }).attr('id', 'backlog-reconcile').class(headerChip.entry).children('Reconcile with trackers'),
               ),
           ),

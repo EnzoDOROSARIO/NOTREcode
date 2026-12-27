@@ -11,6 +11,7 @@ import type {
   SlotCommand,
   UiContribution,
   ToolView,
+  Walkthrough,
 } from '@notrecode/runtime-contracts/ui'
 import { makeModelCarry, type ModelCarry } from './model-carry.ts'
 import { Params, slotItemKey } from './params.ts'
@@ -163,6 +164,9 @@ export interface Registry<R = never> {
   /** A plugin's context menu entry (`MenuItem`): data the menus it names read when they open. */
   readonly registerMenuItem: (item: MenuItem) => () => void
   readonly menuItems: () => ReadonlyArray<MenuItem>
+  /** A plugin's walkthrough (`Walkthrough`): short steps over a panel kind's controls, started from the palette. */
+  readonly registerWalkthrough: (walkthrough: Walkthrough) => () => void
+  readonly walkthroughs: () => ReadonlyArray<Walkthrough>
   /** A plugin's `PathOpener`: what a file path an answer links to opens with. */
   readonly registerPathOpener: (opener: PathOpener) => () => void
   readonly pathOpeners: () => ReadonlyArray<PathOpener>
@@ -239,6 +243,7 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
   const pageCommands = new Map<string, PageCommand>()
   const composerCommands = new Map<string, ComposerCommand>()
   const menuItems = new Map<string, MenuItem>()
+  const walkthroughs = new Map<string, Walkthrough>()
   const pathOpeners = new Map<string, PathOpener>()
   const codeBlockActions = new Map<string, CodeBlockAction>()
   const approvalViews = new Map<string, ApprovalView>()
@@ -380,6 +385,8 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
     composerCommand: slash => composerCommands.get(slash),
     registerMenuItem: item => register(menuItems, `${item.plugin}:${item.id}`, item),
     menuItems: () => [...menuItems.values()],
+    registerWalkthrough: walkthrough => register(walkthroughs, `${walkthrough.plugin}:${walkthrough.id}`, walkthrough),
+    walkthroughs: () => [...walkthroughs.values()],
     registerPathOpener: opener => register(pathOpeners, `${opener.plugin}:${opener.id}`, opener),
     pathOpeners: () => [...pathOpeners.values()],
     registerCodeBlockAction: action => register(codeBlockActions, `${action.plugin}:${action.id}`, action),

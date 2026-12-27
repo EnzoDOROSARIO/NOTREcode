@@ -371,6 +371,13 @@ button {
 15. **A row kind names its actions**: `RowKind.rowActions`, at most eight operation ids in order. With the row focused,
     ⌘K lists them above everything else, the first two answer Enter and Mod+Enter, and each reads as its verb under the
     row's heading (`Thread: Fix login` › `Archive`), as Raycast's action panel does.
+16. **A short walkthrough is data**: a `Walkthrough` (`plugin`, `id`, `title`, `panel` and 1 to 4 `steps` of
+    `{ target, title, text }`) points at one panel kind's controls one after the other. `target` is `#id`,
+    `[data-name]` or `[data-name="value"]`, never a free selector, and `text` is one sentence under 90 characters.
+    The shell offers it in the palette (and a plugin's own menu runs the same `page.walkthrough.start` command with its
+    id), rings the control inside the focused panel of that kind and puts a small card beside it; missing or hidden
+    controls are skipped, and nothing opens on its own or is stored. `plugins/backlog/src/ui-metadata.ts`
+    (`boardWalkthrough`) is the worked example.
 
 Try it in the dev app: `NOTRECODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @notrecode/web run dev`
 (`NOTRECODE_WEB_ENABLE=members` also turns on a built-in that is off by default).

@@ -66,6 +66,7 @@ import {
   backlogPaletteScope,
   boardLauncher,
   boardPanel,
+  boardWalkthrough,
   composeCommand,
   readyPanel,
   threadItemChip,
@@ -491,6 +492,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           entries: [
             readyPanel,
             boardPanel,
+            boardWalkthrough,
             boardLauncher,
             backlogMentionSource,
             backlogPaletteScope(settings.columns ?? defaultColumns),

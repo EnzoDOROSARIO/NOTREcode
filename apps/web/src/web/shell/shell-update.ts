@@ -256,6 +256,17 @@ const StepHistory = Command.make('StepHistory', { args: { delta: Schema.Number }
 const PromptInstall = Command.make('PromptInstall', { args: {} }, () => Effect.map(promptInstall, outcome => ShellMessage.AnsweredInstall({ outcome })))
 
 const toPanels = (message: LayoutMessage) => ShellMessage.GotPanelsMessage({ message })
+
+/** Keeps a walkthrough on the panel it started on, and closes it once that panel is gone. */
+const withWalkthroughPanel = (model: ShellModel): ShellModel => {
+  const walkthrough = model.walkthrough
+  if (walkthrough === null) return model
+  if (walkthrough.panelId === '') {
+    const panelId = ShellRead.walkthroughPanelId(model, walkthrough.panel)
+    return panelId === '' ? model : { ...model, walkthrough: { ...walkthrough, panelId } }
+  }
+  return model.panels.layout.panels[walkthrough.panelId] === undefined ? { ...model, walkthrough: null } : model
+}
 /**
  * Whether a Settings row's message puts a panel in front of the person. One opened in the background, or kept in the
  * sidebar from the row's menu, leaves them in Settings.
@@ -1173,14 +1184,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     let pinnedPanels = next.model
     for (const [panel, pinned] of Object.entries(pinnedNew)) pinnedPanels = layout.layoutUpdate(pinnedPanels, LayoutMessage.PinnedTab({ panel, pinned })).model
     return step(
-      {
+      withWalkthroughPanel({
         ...base,
         panels: pinnedPanels,
         tabSubmenu: submenu,
         sidebarOpen: opened ? false : base.sidebarOpen,
         railUndo,
         railOfferSave: offerSaved ? null : model.railOfferSave,
-      },
+      }),
       [...lifted(next.commands, toPanels), ...(offerSaved ? [RememberRailOffered.make({ kinds: model.railOffered })] : [])],
     )
   }
@@ -1593,6 +1604,33 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, asked: null })
       },
       Toasted: (message): ShellStep => step({ ...model, ...ShellToast.start(model, message) }),
+      WalkthroughStarted: (message): ShellStep =>
+        step({
+          ...model,
+          walkthrough: {
+            id: message.id,
+            title: message.title,
+            panel: message.panel,
+            panelId: message.panelId ?? ShellRead.walkthroughPanelId(model, message.panel),
+            steps: message.steps,
+            step: 0,
+          },
+        }),
+      WalkthroughStepped: (message): ShellStep => {
+        const current = model.walkthrough
+        if (current === null || current.steps.length === 0) return step(model)
+        const stepIndex = Math.max(0, Math.min(current.steps.length - 1, message.step))
+        return step(stepIndex === current.step ? model : { ...model, walkthrough: { ...current, step: stepIndex } })
+      },
+      WalkthroughClosed: (): ShellStep => step(model.walkthrough === null ? model : { ...model, walkthrough: null }),
+      WalkthroughEmpty: (): ShellStep => {
+        if (model.walkthrough === null) return step(model)
+        const cleared = { ...model, walkthrough: null }
+        return step({
+          ...cleared,
+          ...ShellToast.start(cleared, { message: 'Nothing to show here right now: those controls are not on screen.', action: null }),
+        })
+      },
       // Only the toast the timer was started for: a newer toast keeps its whole time.
       ToastExpired: (message): ShellStep =>
         step(model.toast !== null && model.toast.id === message.id && !model.toast.held ? { ...model, toast: null } : model),
@@ -2095,6 +2133,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       settingsIndex: { plugins: [], modified: [] },
       settingsShown: false,
       settingsOpening: false,
+      walkthrough: null,
       dialog: null,
       dialogDrawn: null,
       threadTitles: [],

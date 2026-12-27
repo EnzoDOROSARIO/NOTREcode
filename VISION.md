@@ -646,6 +646,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 207. ✓ When I send or steer while I read further up in a thread, one setting says whether I stay on the line I read or go to my message; at the newest message I follow the answer either way, and a queued message never moves me.
 208. ◐ Any search result can be pinned, a command like New backlog item, a thread or a tool: pinned ones lead Search before I type anything, on every device, until I unpin them. missing: dragging them into another order.
 209. ○ Words in a message I am writing become real things before I send it: a file, a thread or a part of my app is recognised while I type, a drawer asks "Are you talking about this one?" with its picture, and my yes turns the words into a reference the agent gets; a size such as "24px padding" can be changed on my app's own scale. Typing calls no model, and it asks by itself, only when I press, or never. missing: every part of it; the prototype is approved and the index of an app's parts is proven for React and our own UI.
+210. ✓ A menu entry or the palette starts a short walkthrough of a view's toolbar (at most four steps, first on the board's layout, search, Display and New controls), ringing one control at a time with a small card beside it, usable by keyboard and on a phone, skipping a missing or hidden control; it never opens on its own, stores nothing, and Esc, ✕ or Done closes it for good until started again. missing: nothing.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
