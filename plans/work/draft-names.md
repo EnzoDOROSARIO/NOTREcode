@@ -2,7 +2,7 @@
 work: plan
 id: dnm4k7q2
 workstream: rcjhw814
-short: Draft names
+short: Drafts
 audience: internal
 ---
 
@@ -18,7 +18,7 @@ picture, and Yes turns the words into a reference. It replaces the direction of 
 - [x] A clickable prototype on invented data, desktop, phone and dark ^dnpr27kq
 - [x] Proof that an app's parts and values can be indexed: works for a React dev server with nothing changed in the app, and for our own UI; a production build loses files and most names; other frameworks unknown ^dnpx27kq
 - [x] The matcher and its precision sets as a test, no UI ^dnmt27kq
-- [ ] Files and threads with the drawer and the setting, after zen (PR 151) is on main ^dnft27kq
+- [x] Files and threads with the drawer and the setting. Fleet unit `92455961bb6fcc1e`, desktop and phone `4bc12fecc51f9691` ^dnft27kq
 - [ ] Parts by name and file, read from the source of a React project or ours ^dnps27kq
 - [ ] A part's picture, padding and scale from the app's dev page, when it is open in a browser we control ^dnpv27kq
 
@@ -36,7 +36,7 @@ The three asks stay open until parts and values work.
 
 ## What the matcher does today
 
-`plugins/threads/src/ui/draft-names.ts`, no UI yet. The test sets are invented by two models, so they show the rules
+`plugins/threads/src/ui/draft-names.ts`, with the file and thread drawer in `draft-drawer.ts`. The test sets are invented by two models, so they show the rules
 hold, not how the owner writes.
 
 | | Result |

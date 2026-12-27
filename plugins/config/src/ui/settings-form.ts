@@ -821,6 +821,7 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.maxTabs', label: 'Maximum open tabs' },
       { key: 'web.busyEnter', label: 'Enter while a turn runs' },
       { key: 'web.afterSend', label: 'After you send a message' },
+      { key: 'web.draftNames', label: 'Names in drafts' },
       { key: 'web.forceStopAfter', label: 'Offer Force stop after', unit: 's' },
       { key: 'web.reloadOnUpdate', label: 'Reload onto a new build by itself' },
     ],

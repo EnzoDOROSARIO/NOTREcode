@@ -382,6 +382,16 @@ export class ComposerEditor extends HTMLElement {
     globalThis.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset)
   }
 
+  /** A paint range in draft offsets, independent of the person's selection and the width of mention chips. */
+  draftRange(start: number, end: number): Range {
+    const from = this.#pointAt(start)
+    const to = this.#pointAt(end)
+    const range = this.ownerDocument.createRange()
+    range.setStart(from.node, from.offset)
+    range.setEnd(to.node, to.offset)
+    return range
+  }
+
   set draftCaret(caret: typeof DraftCaret.Type | null) {
     if (caret !== null && caret.value === this.value) this.setSelectionRange(caret.offset, caret.offset)
   }

@@ -253,13 +253,20 @@ export class DraftNames {
   /** What the last reading found in each clause: a letter typed changes one of them, so only that one is read again. */
   private clauses: ReadonlyMap<string, ReadonlyArray<Found>> = new Map()
   private readonly partsByWord = new ByWord()
-  private readonly threadsByWord = new ByWord()
+  private threadsByWord = new ByWord()
 
   constructor(catalogue: DraftCatalogue) {
     this.parts = catalogue.parts.map(part => ({ kind: 'part', ...part, words: wordsOf(part.label) }))
     for (const part of this.parts) this.partsByWord.put(part, [...part.words, ...split(part.words)])
     this.addFiles(catalogue.files)
-    for (const { id, label } of catalogue.threads) {
+    this.setThreads(catalogue.threads)
+  }
+
+  /** A new page of titles or a rename leaves the expensive file index alone. */
+  setThreads(threads: DraftCatalogue['threads']) {
+    this.threadsByWord = new ByWord()
+    this.clauses = new Map()
+    for (const { id, label } of threads) {
       const words = wordsOf(label).filter(word => !joining.has(word))
       this.threadsByWord.put({ kind: 'thread', id, label, words }, words)
     }
