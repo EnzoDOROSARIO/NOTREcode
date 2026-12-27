@@ -23,7 +23,7 @@ import {
   processCommandIds,
   shellMutations,
 } from './contracts.ts'
-import { UndeclaredTools } from './unasked.ts'
+import { OwnAddress, UndeclaredTools } from './unasked.ts'
 
 /** Where a thread's own mode is kept. `null` clears it, so the thread inherits again. */
 export interface ThreadModes {
@@ -374,7 +374,9 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
                 fields,
               )
 
-              return said === undefined ? Verdict.allow : yield* verdictFor(operation, { ...said, loads: LoadsCode.does(operation.id, fields) }, invocation)
+              if (said === undefined || (yield* OwnAddress.namedBy(operation, fields))) return Verdict.allow
+
+              return yield* verdictFor(operation, { ...said, loads: LoadsCode.does(operation.id, fields) }, invocation)
             }),
         }),
       })

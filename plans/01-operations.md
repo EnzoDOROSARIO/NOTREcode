@@ -42,7 +42,9 @@ edit and neither rule lists its id. Where the call writes files only when that f
 then. An operation that asks for another reason says so with `asksAs`, what it does as the end of a sentence ("publishes a branch"):
 it asks like a command, so `auto-edit` asks and full access does not, and the question uses those words. It asks agents: a server's
 own job (a service) and a trigger a person made go on, and an automation that names nobody counts as an agent's. A call that can also only show what it would do names the fields that tell: `onlyWith` lists
-the ones that make it act, `unless` the one that keeps it a preview, and a preview asks nothing. What changes the code that runs here
+the ones that make it act, `unless` the one that keeps it a preview, and a preview asks nothing. A call that can reach another
+installation names the field with its address (`elsewhere`): it asks where that is a `notre://` address of an installation other than
+this one, or a thread or run of a paired server (`server:<name>/…`), and the question shows the address. What changes the code that runs here
 (plugins, packs, presets, MCP servers) or runs on another machine declares it. An action asks once: the operations it calls to do its
 work run in its plugin's own name for the same person (`Participants.asPartOf`), so the one yes covers them, and every right still
 follows that person. A service's own call stays its own, so a server's job keeps acting for whom it acted for. A command or text the

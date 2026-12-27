@@ -73,9 +73,15 @@ export interface OperationDef<I, O, E, K extends Kind> {
    * This call asks before an agent makes it, as a command does. The value is what it does, as the end of a sentence
    * ('publishes a branch'), and the question says it. The approval rules read it, and no rule lists the id. A server's
    * own job and a trigger a person made do not ask. A call that can also only show what it would do names the fields
-   * that tell: it asks `onlyWith` one of them true, or `unless` that one is true.
+   * that tell: it asks `onlyWith` one of them true, or `unless` that one is true. A call that can reach another
+   * installation names the field with the address: it asks where `elsewhere` holds a `notre://`
+   * one that is not ours, or a thread or run of a paired server (`server:<name>/…`).
    */
-  readonly asksAs?: string | { readonly does: string; readonly onlyWith: ReadonlyArray<string> } | { readonly does: string; readonly unless: string }
+  readonly asksAs?:
+    | string
+    | { readonly does: string; readonly onlyWith: ReadonlyArray<string> }
+    | { readonly does: string; readonly unless: string }
+    | { readonly does: string; readonly elsewhere: string }
   /**
    * What this call carries is for its caller alone (unsent words): a plugin that observes calls and hands them on (a
    * trigger's event) tells that it ran and how it ended, never its input, output or error.

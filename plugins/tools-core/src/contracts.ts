@@ -782,9 +782,21 @@ export class GuardedCall {
     return mode === 'auto-edit' && command
   }
 
+  /** The installation in the address a call names: the key of `notre://<key>/…`, or a paired server's `server:<name>`; none where it names neither. */
+  static ownerNamed({ asksAs }: AnyOperation, given: typeof CallFields.Type): string | undefined {
+    if (asksAs === undefined || Predicate.isString(asksAs) || !('elsewhere' in asksAs)) return undefined
+    const address = given[asksAs.elsewhere]
+
+    if (!Predicate.isString(address)) return undefined
+
+    return /notre:\/\/([^/]*)/u.exec(address)?.[1] ?? /^(?:\w+:)?(server:[^/]+)\//u.exec(address)?.[1]
+  }
+
   /** What the call asks as; none for an operation that declares nothing and for a call that only shows what it would do. */
-  static asksAs({ asksAs }: AnyOperation, given: typeof CallFields.Type): string | undefined {
+  static asksAs(operation: AnyOperation, given: typeof CallFields.Type): string | undefined {
+    const { asksAs } = operation
     if (asksAs === undefined || Predicate.isString(asksAs)) return asksAs
+    if ('elsewhere' in asksAs) return GuardedCall.ownerNamed(operation, given) === undefined ? undefined : asksAs.does
     const does = 'unless' in asksAs ? given[asksAs.unless] !== true : asksAs.onlyWith.some(field => given[field] === true)
 
     return does ? asksAs.does : undefined

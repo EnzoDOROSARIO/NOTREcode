@@ -133,13 +133,13 @@ const decodeStep = Schema.decodeUnknownOption(StepMeta)
 const stepOf = (message: Message) =>
   Option.firstSomeOf(message.parts.map(part => (part._tag === 'Extension' && part.kind === 'agent.step' ? decodeStep(part.data) : Option.none())))
 
-const textOf = (mail: { readonly id: string; readonly from: { readonly id: string }; readonly replyTo: string | null; readonly body: string }) =>
+const textOf = (mail: Pick<Mail, 'id' | 'from' | 'replyTo' | 'body' | 'reply'>) =>
   [
     `Message ${mail.id} from ${mail.from.id}${mail.replyTo === null ? '' : ` (reply to ${mail.replyTo})`}:`,
     '',
     mail.body,
     '',
-    `Answer it with agents_send { "replyTo": "${mail.id}", "body": "…" }.`,
+    `Answer it with agents_send { ${Option.match(Option.fromNullishOr(mail.reply), { onNone: () => '', onSome: ({ thread }) => `"to": "${thread}", ` })}"replyTo": "${mail.id}", "body": "…" }.`,
   ].join('\n')
 
 /** What the recipient's turn does when the mail lands, so the follower knows which event means "read". */
@@ -810,6 +810,22 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           })
         })
 
+      /**
+       * An agent whose message leaves this installation names the address in `to`: the approval rules read what a call
+       * says, so the person is asked about the very address it goes to. A person and a peer's own call pass without it, and
+       * so does an answer that names no recipient in a turn that runs in that thread: all that turn says goes there.
+       */
+      const saysWhere = (input: { readonly to: string | undefined; readonly thread: string; readonly from: Participant; readonly invocation: Invocation }) =>
+        Effect.gen(function* () {
+          const said =
+            input.to === undefined
+              ? input.invocation.scope.thread === input.thread
+              : [input.thread, `thread:${input.thread}`].includes(input.to) || input.to.startsWith(`run:${input.thread}/run/`)
+          if (said || Participants.actsAsPerson(input.from) || (yield* isForeign(input.from))) return
+
+          return yield* refused('notAllowed', `this message leaves the installation: it goes to ${input.thread}`, `Send it again with "to": "${input.thread}".`)
+        })
+
       const pushAnswer = (input: {
         readonly input: typeof agentsSend.input.Type
         readonly from: Participant
@@ -959,6 +975,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           if (input.replyTo !== undefined && Option.isNone(original)) {
             const peer = yield* peerThreadOf(invocation)
             if (Option.isSome(peer)) {
+              yield* saysWhere({ to: input.to, thread: peer.value, from, invocation })
               const woke = yield* store.ofRun(invocation.correlationId)
               return yield* pushAnswer({
                 input,
@@ -984,7 +1001,9 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           }
           // A peer's mail named where its answer goes: push the answer there instead of treating it as local.
           const addressedToPeer = Option.flatMap(original, mail => Option.fromNullishOr(mail.reply ?? null))
-          if (Option.isSome(original) && Option.isSome(addressedToPeer))
+          if (Option.isSome(original) && Option.isSome(addressedToPeer)) {
+            yield* saysWhere({ to: input.to, thread: addressedToPeer.value.thread, from, invocation })
+
             return yield* pushAnswer({
               input,
               from,
@@ -995,6 +1014,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               parent: original,
               answers: original.value,
             })
+          }
           const addressed = input.to !== undefined ? parseAddress(input.to) : Option.isSome(original) ? yield* replyTarget(original.value) : undefined
           const self = Option.getOrUndefined(yield* selfDid)
           // A peer messaging one of this installation's shared agents names it by resource id: here it is a local agent.
@@ -1009,6 +1029,9 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 : addressed
           if (target === undefined)
             return yield* refused('unknownRecipient', 'a message needs `to` or `replyTo`', 'Pass `to` (agent:<id>, thread:<id>, run:<id>, human:<id>).')
+
+          if (input.to === undefined && ownedThread !== undefined && ownedThread.owner !== self)
+            yield* saysWhere({ to: undefined, thread: target.ref, from, invocation })
 
           // A reply address is the sender's: refused for a local caller, and its claimed depth is bounded here too.
           const replyAddress = yield* replyAddressOf(input, from)
@@ -1096,6 +1119,10 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                   ),
                 )
               if (run.threadId === null) return yield* refused('unknownRecipient', `run ${target.ref} has no thread`, 'Address an agent or a thread instead.')
+              // A turn that runs here in a thread of another installation: the message goes to that thread.
+              const elsewhere = ResourceIds.parse(run.threadId)
+              if (elsewhere !== undefined && elsewhere.owner !== self) yield* saysWhere({ to: target.to, thread: run.threadId, from, invocation })
+
               return {
                 thread: Option.some(run.threadId),
                 agent: Option.getOrUndefined(Option.flatMap(decodeTurnInput(run.input), turn => Option.fromUndefinedOr(turn.agent))),

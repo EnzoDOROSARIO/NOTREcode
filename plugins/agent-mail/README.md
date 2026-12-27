@@ -63,6 +63,13 @@ records it in the thread the mail came from and marks that mail `answered`. The 
 named a reply address (`mail.reply`), whether it came through the remote loop or a plain `peers.call agents.send` (see
 [Peers](#peers)).
 
+An agent's message to another installation asks a person first, in the cases where a command asks (`asksAs` with
+`elsewhere: 'to'`), and the question shows the address. So an agent that answers a peer's mail passes the reply address as
+`to` beside `replyTo`: the text of the mail names it, and a send without it is refused with the address to add. The same
+holds for `run:<id>` of a turn that runs here in a peer's thread. A thread of a paired server (`thread:server:<name>/<id>`)
+is another installation's too. Mail within this installation, and an answer without `to` from a turn that runs in the peer's
+own thread, is not asked about; such a turn's answer that names another recipient is refused.
+
 ## Read tracking without a live event
 
 1. **`wake: false`, a turn in another process, a restart.** The posted message's `seq` is stored; every step message an

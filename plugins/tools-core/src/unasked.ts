@@ -2,8 +2,8 @@ import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
-import { Effect } from 'effect'
-import { workspaceChangeIds } from './contracts.ts'
+import { Effect, Schema } from 'effect'
+import { GuardedCall, workspaceChangeIds } from './contracts.ts'
 
 /**
  * The changing tools of the built-in plugins that no approval rule asks about, by why. Every other changing tool says what
@@ -178,7 +178,6 @@ export const unasked = {
     'agent.steer',
     'agent.steer.deliver',
     'agent.threadRoute',
-    'agents.send',
     'annotations.add',
     'annotations.discuss',
     'annotations.remove',
@@ -491,5 +490,23 @@ export class UndeclaredTools {
         Effect.catchTag('ResolutionError', () => Effect.succeed(false)),
         Effect.orElseSucceed(() => true),
       )
+  }
+}
+
+const decodeInstallation = Schema.decodeUnknownEffect(Schema.Struct({ did: Schema.String }))
+
+/** Whether the address a call names is this installation's own: what a peer sends to an agent here names it so. */
+export class OwnAddress {
+  /** `false` for a call that names no address, and where this installation can not say who it is, so the call asks. */
+  static readonly namedBy = (operation: AnyOperation, given: Parameters<typeof GuardedCall.ownerNamed>[1]): Effect.Effect<boolean, never, Kernel> => {
+    const owner = GuardedCall.ownerNamed(operation, given)
+    if (owner === undefined) return Effect.succeed(false)
+
+    return Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('federation.installation.info', {})).pipe(
+      readsAsServer,
+      Effect.flatMap(decodeInstallation),
+      Effect.map(({ did }) => did === `did:key:${owner}`),
+      Effect.orElseSucceed(() => false),
+    )
   }
 }

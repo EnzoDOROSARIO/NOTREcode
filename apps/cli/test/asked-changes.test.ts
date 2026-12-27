@@ -60,6 +60,8 @@ const previewed: ReadonlyArray<{ readonly id: string; readonly shows: Given; rea
   { id: 'agentPresets.remove', shows: {}, does: { confirm: true } },
   { id: 'agentPresets.disable', shows: {}, does: { confirm: true } },
   { id: 'backlog.sync', shows: {}, does: { push: true } },
+  { id: 'agents.send', shows: { to: 'thread:a', body: 'done' }, does: { to: 'notre://zThere/agent/reviewer', body: 'done' } },
+  { id: 'agents.send', shows: { to: 'run:a', body: 'done' }, does: { to: 'thread:server:work/a', body: 'done' } },
 ]
 
 describe('what changes the code that runs here, or runs on another machine', () => {

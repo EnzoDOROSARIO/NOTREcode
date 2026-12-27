@@ -32,7 +32,7 @@ import { type PlacementFacts, threadsCountsChanges, threadsFacts, threadsPersonW
 import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
 import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { GuardedCall, workspaceChangeIds } from '@notrecode/tools-core/contracts'
-import { UndeclaredTools } from '@notrecode/tools-core/unasked'
+import { OwnAddress, UndeclaredTools } from '@notrecode/tools-core/unasked'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Clock, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
 
@@ -1575,7 +1575,7 @@ export const makeAccess = (options: AccessOptions) => {
         defaultVisibility: options.defaultVisibility,
         defaultApprovals: options.defaultApprovals,
       })
-      if (!asks) return Verdict.allow
+      if (!asks || (yield* OwnAddress.namedBy(operation, given))) return Verdict.allow
       if (UndeclaredTools.possible(operation) && !(yield* isChangingTool(operation.id))) return Verdict.allow
 
       const policy = Policy.approvalPolicyOf({ snapshot, thread, defaultVisibility: options.defaultVisibility, defaultApprovals: options.defaultApprovals })

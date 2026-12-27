@@ -49,14 +49,22 @@ const publishNotes = defineOperation({
   input: Schema.Struct({ site: Schema.String }),
   output: Schema.Struct({ pages: Schema.Number }),
 })
+const shareNotes = defineOperation({
+  id: 'notes.share',
+  kind: 'mutation',
+  asksAs: { does: 'sends notes to another installation', elsewhere: 'to' },
+  input: Schema.Struct({ to: Schema.String }),
+  output: Schema.Struct({ shared: Schema.Number }),
+})
 const notes = definePlugin({
   id: 'fixture-notes',
   version: '1.0.0',
-  operations: [exportNotes, summarizeNotes, publishNotes],
+  operations: [exportNotes, summarizeNotes, publishNotes, shareNotes],
   setup: Effect.succeed([
     contribute(exportNotes).impl({ name: 'fixture', run: () => Effect.succeed({ files: 3 }) }),
     contribute(summarizeNotes).impl({ name: 'fixture', run: () => Effect.succeed({ words: 9 }) }),
     contribute(publishNotes).impl({ name: 'fixture', run: () => Effect.succeed({ pages: 2 }) }),
+    contribute(shareNotes).impl({ name: 'fixture', run: () => Effect.succeed({ shared: 5 }) }),
   ]),
 })
 
@@ -200,6 +208,13 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
         'Lee started this turn. This thread asks before anyone else’s agent publishes notes.',
       )
       assert.isTrue(Exit.isSuccess(yield* publish(agentFor(root, thread))), 'the sharer keeps full access')
+      const shareWith = (to: string, who: Invocation) => Effect.exit(kernel.invoke(shareNotes, { to }).pipe(withInvocation(who)))
+      assert.strictEqual(
+        reasonOf(yield* shareWith('notre://zThere/agent/reviewer', agentFor(pair, thread))),
+        'Lee started this turn. This thread asks before anyone else’s agent sends notes to another installation.',
+      )
+      assert.isTrue(Exit.isSuccess(yield* shareWith('agent:reviewer', agentFor(pair, thread))), 'an agent here is no other installation')
+      assert.isTrue(Exit.isSuccess(yield* shareWith('notre://zThere/agent/reviewer', agentFor(root, thread))), 'the sharer keeps full access')
       const summarize = (input: typeof summarizeNotes.input.Type) =>
         Effect.exit(kernel.invoke(summarizeNotes, input).pipe(withInvocation(agentFor(pair, thread))))
       assert.isTrue(Exit.isSuccess(yield* summarize({})), 'it writes no file')

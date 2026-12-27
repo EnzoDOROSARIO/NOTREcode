@@ -77,16 +77,38 @@ const syncNotes = defineOperation({
   input: Schema.Struct({ dryRun: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ synced: Schema.Number }),
 })
+/** One that asks only where a field names an address of another installation. */
+const shareNotes = defineOperation({
+  id: 'notes.share',
+  kind: 'mutation',
+  asksAs: { does: 'sends notes to another installation', elsewhere: 'to' },
+  input: Schema.Struct({ to: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ shared: Schema.Number }),
+})
+/** Stands in for the federation plugin's operation, which says who this installation is. */
+const installationInfo = defineOperation({
+  id: 'federation.installation.info',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ did: Schema.String }),
+})
+const here = definePlugin({
+  id: 'fixture-federation',
+  version: '1.0.0',
+  operations: [installationInfo],
+  setup: Effect.succeed([contribute(installationInfo).impl({ name: 'fake', run: () => Effect.succeed({ did: 'did:key:zHere' }) })]),
+})
 const notes = definePlugin({
   id: 'fixture-notes',
   version: '1.0.0',
-  operations: [exportNotes, summarizeNotes, publishNotes, cleanNotes, syncNotes],
+  operations: [exportNotes, summarizeNotes, publishNotes, cleanNotes, syncNotes, shareNotes],
   setup: Effect.succeed([
     contribute(exportNotes).impl({ name: 'fake', run: () => Effect.succeed({ files: 3 }) }),
     contribute(summarizeNotes).impl({ name: 'fake', run: () => Effect.succeed({ words: 9 }) }),
     contribute(publishNotes).impl({ name: 'fake', run: () => Effect.succeed({ pages: 2 }) }),
     contribute(cleanNotes).impl({ name: 'fake', run: () => Effect.succeed({ removed: 1 }) }),
     contribute(syncNotes).impl({ name: 'fake', run: () => Effect.succeed({ synced: 4 }) }),
+    contribute(shareNotes).impl({ name: 'fake', run: () => Effect.succeed({ shared: 5 }) }),
   ]),
 })
 
@@ -285,6 +307,27 @@ describe('approvals', () => {
       const asked = yield* Effect.flip(guarded.invoke(processesStart, { command: 'serve' }).pipe(withInvocation(agentIn('t1', 'web'))))
       assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('processes.start runs: serve'), 'starting a process is a command, not an edit')
       assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('approval mode auto-edit'))
+    }),
+  )
+
+  it.live('a tool that can reach another installation asks where the call names one, and says which', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin({ projects: { edits: 'auto-edit', full: 'full-access' } }), notes, here])
+      const run = (to: string | undefined, who: typeof alice) => kernel.invoke(shareNotes, to === undefined ? {} : { to }).pipe(withInvocation(who))
+      const there = 'notre://zThere/agent/reviewer'
+      for (const project of [undefined, 'edits']) {
+        const asked = yield* Effect.flip(run(there, agentIn('t1', project)))
+        assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes(`notes.share sends notes to another installation (to: ${there})`), project)
+      }
+      assert.strictEqual((yield* Effect.flip(run(`thread:${there}`, agentIn('t1'))))._tag, 'ApprovalRequired', 'an address inside another one counts')
+      for (const to of [undefined, 'thread:t2', 'agent:beta', 'notre://zHere/agent/beta']) assert.strictEqual((yield* run(to, agentIn('t1'))).shared, 5, to)
+      assert.strictEqual((yield* run(there, agentIn('t1', 'full'))).shared, 5, 'full access asks nothing')
+      assert.strictEqual((yield* run(there, alice)).shared, 5, 'a person is the approver')
+
+      // Where this installation can not say who it is, no address counts as its own.
+      const alone = yield* makeKernel([approvalsPlugin(), notes])
+      const unknown = yield* Effect.flip(alone.invoke(shareNotes, { to: 'notre://zHere/agent/beta' }).pipe(withInvocation(agentIn('t1'))))
+      assert.strictEqual(unknown._tag, 'ApprovalRequired')
     }),
   )
 
