@@ -1362,6 +1362,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
    * them), and its files are read back into the tray as the copied message names them.
    */
   PastedCopy: { message: CopiedMessage },
+  DeviceDraft: { key: Schema.String, id: Schema.String, pending: Schema.Array(Pending), notice: Schema.String },
   AddedFiles: {
     /** The read these files came from (`arriving`); absent for files a copied message brought back. */
     read: Schema.optionalKey(Schema.Number),
@@ -4837,6 +4838,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ? only(model)
         : { model: { ...model, preparing: model.preparing + 1 }, commands: [RestoreCopied.make({ files, threadId: model.threadId })] }
     },
+    DeviceDraft: (message): ThreadViewStep => {
+      if (message.key !== (model.threadId || (model.draftKey ?? ''))) return only(model)
+      if (message.notice) return only({ ...model, notice: message.notice })
+      if (model.pending.length || !Drafts.current(message.key, message.id)) return only(model)
+      const restored = Drafts.rebind({ draft: model.draft, pending: message.pending, place: model.queuePlace, sent: null })
+      return only({ ...model, draft: restored.draft, pending: restored.pending })
+    },
     AddedFiles: (message): ThreadViewStep => {
       const { read: id } = message
       if (id !== undefined && model.arriving.some(entry => entry.read < id)) return only({ ...model, early: [...model.early, { ...message, read: id }] })
@@ -6273,6 +6281,11 @@ const subscriptions = <M>(
           ),
         ]
       : []),
+    ...(model.replay ? [] : [
+      Subscription.make(`${prefix}deviceDraft`, [model.threadId || (model.draftKey ?? ''), model.opened], ([key]) =>
+        Drafts.follow(key).pipe(Stream.map(result => wrap(ThreadViewMessage.DeviceDraft({ key, ...result })))),
+      ),
+    ]),
     ...(first?.state === 'sending' && uploadOf(model, first) === null
       ? [
           Subscription.make(`${prefix}late`, first.id, key =>

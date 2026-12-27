@@ -3333,3 +3333,15 @@ describe('a picture whose address broke', () => {
     assert.lengthOf(send({ ...fresh, full: {} }, ThreadViewMessage.BrokeImage({ uri, src: expired })).commands, 0)
   })
 })
+
+it('a refused device save leaves the draft and its attachment sendable', () => {
+  const file = { name: 'a.txt', dataUrl: 'data:text/plain;base64,YQ==', mediaType: 'text/plain', size: 1 }
+  const model = { ...threadViewInitial('device-test', 'Files'), draft: 'Read this', pending: [file] }
+  const notice = 'Device storage is full. You can still send now.'
+  const refused = send(model, ThreadViewMessage.DeviceDraft({ key: 'device-test', id: '', pending: [], notice })).model
+  assert.strictEqual(refused.notice, notice)
+  assert.deepStrictEqual(refused.pending, [file])
+  const sent = send(refused, { _tag: 'Submitted' })
+  assert.strictEqual(sent.model.draft, '')
+  assert.isAbove(sent.commands.length, 0)
+})
