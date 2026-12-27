@@ -296,7 +296,7 @@ type Facts = typeof Facts.Type
 const factColumns = Object.keys(Facts.fields).join(', ')
 
 /** The questions a thread waits on: only how many matters. */
-const decodePending = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
+const decodeOpen = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
 
 const Row = Schema.Struct({ ...Facts.fields, task: Schema.String })
 type Row = typeof Row.Type
@@ -1093,9 +1093,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           if ((yield* placementsOf([threadId])).get(threadId)?.state !== 'idle') return false
           if ((yield* byParent(threadId)).some(row => row.reported_at === null && row.stalled_at === null)) return false
           // By id: a kernel without the questions plugin has nobody to ask.
-          if (Option.isNone(yield* Effect.option(kernel.operation('questions.pending')))) return true
+          if (Option.isNone(yield* Effect.option(kernel.operation('questions.list')))) return true
 
-          return Option.exists(decodePending(yield* kernel.invokeEncoded('questions.pending', { threadId })), open => open.length === 0)
+          // Every open one, also those the agent above holds: `questions.pending` lists only what the person was asked.
+          return Option.exists(decodeOpen(yield* kernel.invokeEncoded('questions.list', { threadId, status: 'open' })), open => open.length === 0)
         }).pipe(Effect.orElseSucceed(() => false))
 
       /** What a settled child reads when it is started again, or null when its result stands. */
