@@ -32,8 +32,8 @@ const base: ComposerFacts = {
 const send = (model: ReturnType<typeof ThreadViewPart.init>['model'], message: ThreadViewMessage) => ThreadViewPart.update(model, message)
 
 describe('the composer’s `web.draftNames`', () => {
-  it('asks by itself on a composer drawn before the setting is read', () => {
-    assert.strictEqual(composerChannels.of('p-draft-names-untouched').current().draftNames, 'auto')
+  it('stays off on a composer drawn before the setting is read', () => {
+    assert.strictEqual(composerChannels.of('p-draft-names-untouched').current().draftNames, 'off')
   })
 
   it.effect('draws the composer again when only that setting changed, even while a person types', () =>
@@ -61,7 +61,7 @@ describe('the composer’s `web.draftNames`', () => {
     const read = (draftNames: Schema.Json | undefined) =>
       ThreadViewPart.preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize: undefined, draftNames }).draftNames
     assert.deepStrictEqual(['auto', 'press', 'off', undefined, 'always', true, null].map(read), ['auto', 'press', 'off', 'auto', 'auto', 'auto', 'auto'])
-    assert.strictEqual(ThreadViewPart.init().model.draftNames, 'auto', 'the default before the setting is read')
+    assert.strictEqual(ThreadViewPart.init().model.draftNames, 'off', 'the default before the setting is read')
   })
 
   it('keeps the setting read when another thread opens in the same tab', () => {

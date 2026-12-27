@@ -99,6 +99,11 @@ describe('draft names', () => {
           yield* seeCaretAtEnd(page)
 
           yield* session.paths.shoot(page, `draft-names/${viewport.name}-01-asking.png`)
+          yield* Effect.promise(() => page.locator(composer).dispatchEvent('compositionstart'))
+          yield* Effect.promise(() => page.locator(yes).click())
+          assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator(composer))), billingDraft)
+          yield* seeCaretAtEnd(page)
+          yield* Effect.promise(() => page.locator(composer).dispatchEvent('compositionend'))
           yield* press(page, composer, 'Escape')
           yield* seeGone(page, drawer)
           assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator(composer))), billingDraft, 'Escape drops the question, not the words')
@@ -109,8 +114,7 @@ describe('draft names', () => {
           yield* session.paths.shoot(page, `draft-names/${viewport.name}-00-before.png`)
 
           yield* session.invoke('config.set', { key: 'web.draftNames', value: 'auto' })
-          yield* seeVisible(page, drawer)
-          yield* press(page, composer, 'Escape')
+          yield* Effect.promise(() => page.locator('[data-part="composer-card"] [data-mode="auto"]').waitFor({ state: 'attached' }))
           yield* seeGone(page, drawer)
           yield* press(page, composer, 'Enter')
           yield* seeText(page, sent, billingDraft)
@@ -155,7 +159,11 @@ describe('draft names', () => {
           yield* setting('press')
           const ask = '[data-draft-name="ask"]'
           yield* seeVisible(page, ask)
+          yield* Effect.promise(() => page.locator(ask).click())
+          yield* seeText(page, '[data-mode="press"]', 'No matching names')
+          yield* seeGone(page, drawer)
           yield* press(page, composer, 'ControlOrMeta+a')
+          yield* press(page, composer, 'Backspace')
           yield* typeInto(page, billingDraft)
           yield* seeGone(page, drawer)
           yield* Effect.promise(() => page.locator(ask).click())

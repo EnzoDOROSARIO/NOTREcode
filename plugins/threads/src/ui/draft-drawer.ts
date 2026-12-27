@@ -1,3 +1,4 @@
+import { DraftQuestions } from './draft-questions.ts'
 /** The composer's other mention picker. Like the @ list it owns only its empty host and edits through the editor. */
 import { Clock, Deferred, Effect, Schema, Stream } from 'effect'
 import { css } from '@notrecode/design/css'
@@ -51,13 +52,15 @@ const Paths = Schema.Struct({ paths: Schema.Array(Schema.String) })
 const highlight = 'notre-draft-name'
 
 /** One catalogue read on first use, scoped to this checkout. No query or draft goes to the server. */
-const catalogue = (thread: string) =>
-  KernelClient.use(client => client.invokeById('fs.mentions', { ...(thread ? { thread } : {}), limit: 20000 }, { readOnly: true })).pipe(
+const catalogue = (thread: string) => {
+  const input = DraftQuestions.fileInput(thread)
+  if (input === null) return Effect.succeed<ReadonlyArray<string>>([])
+  return KernelClient.use(client => client.invokeById('fs.mentions', input, { readOnly: true })).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Paths)),
     Effect.map(result => result.paths),
     Effect.catch(() => Effect.succeed<ReadonlyArray<string>>([])),
   )
-
+}
 type Action = 'yes' | 'no' | 'back' | 'next' | 'close' | 'ask'
 const button = (action: Action, label: string, press: (action: Action) => void, accessible = label) => {
   const node = document.createElement('button')
@@ -90,13 +93,20 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
         if (marks.size) registry.set(highlight, marks)
         else registry.delete(highlight)
       }
+      const titles = new Map<string, number>()
+      const recent = () => {
+        const rows = ThreadGuesses.recent.current().filter(row => row.id !== thread)
+        titles.clear()
+        for (const row of rows) titles.set(row.id, row.updatedAt)
+        return rows
+      }
       let index: DraftNameIndex | undefined
       let choice = 0
+      let activeStart = -1
       let active = ''
       let drawn = ''
       let requested = false
-      const asked = new Set<string>()
-      const dismissed = new Set<string>()
+      const { asked, dismissed } = DraftQuestions.forEditor(field, thread)
       const clear = () => {
         paint()
         host.replaceChildren()
@@ -122,6 +132,7 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
             clear()
             host.append(
               button('ask', 'Check names', () => {
+                if (field.composing || signal.aborted) return
                 field.focus({ preventScroll: true })
                 requested = true
                 start()
@@ -132,12 +143,13 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
           }
           return
         }
-        const key = (mark: ThingMark) => mark.kind + ':' + mark.options[0]?.id
+        const key = (mark: ThingMark) => DraftQuestions.key(mark, from)
+        const continuing = (item: ThingMark) => active !== '' && item.start === activeStart && (key(item).startsWith(active) || active.startsWith(key(item)))
         const mark = index
           ?.read(from)
           .find(
             (item): item is ThingMark =>
-              (item.kind === 'thread' || item.kind === 'file') && !dismissed.has(key(item)) && (asked.size < 2 || asked.has(key(item))),
+              (item.kind === 'thread' || item.kind === 'file') && !dismissed.has(key(item)) && (asked.size < 2 || asked.has(key(item)) || continuing(item)),
           )
         if (!mark) {
           clear()
@@ -151,6 +163,8 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
           return
         }
         const id = key(mark)
+        if (continuing(mark)) asked.delete(active)
+        activeStart = mark.start
         if (active !== id) {
           choice = 0
           active = id
@@ -165,7 +179,7 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
         const count = mark.options.length
         const press = (action: Action) => {
           const text = field.value
-          if (text.slice(mark.start, mark.end) !== from.slice(mark.start, mark.end)) {
+          if (signal.aborted || !DraftQuestions.canPress(field.composing, text.slice(mark.start, mark.end), from.slice(mark.start, mark.end))) {
             render()
             return
           }
@@ -202,8 +216,8 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
         actions.className = styles.row
         const detail = document.createElement('span')
         detail.className = styles.item
-        const row = ThreadGuesses.recent.current().find(item => item.id === thing.id)
-        detail.textContent = row ? 'Thread · ' + TextKit.age({ now: now, at: row.updatedAt, style: 'row' }) : thing.id
+        const at = thing.kind === 'thread' ? titles.get(thing.id) : undefined
+        detail.textContent = at === undefined ? thing.id : 'Thread · ' + TextKit.age({ now, at, style: 'row' })
         detail.title = thing.id
         actions.append(button('yes', 'Yes', press), button('no', 'No', press))
         if (thing.kind === 'file') question.append(detail)
@@ -223,7 +237,7 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
         if (index) return
         index = new DraftNameIndex({
           mode: manual ? 'press' : 'auto',
-          threads: () => ThreadGuesses.recent.current().filter(row => row.id !== thread),
+          threads: recent,
           files: async function* () {
             yield* await paths.promise
           },

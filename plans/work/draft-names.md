@@ -19,6 +19,10 @@ picture, and Yes turns the words into a reference. It replaces the direction of 
 - [x] Proof that an app's parts and values can be indexed: works for a React dev server with nothing changed in the app, and for our own UI; a production build loses files and most names; other frameworks unknown ^dnpx27kq
 - [x] The matcher and its precision sets as a test, no UI ^dnmt27kq
 - [x] Files and threads with the drawer and the setting. Fleet unit `92455961bb6fcc1e`, desktop and phone `4bc12fecc51f9691` ^dnft27kq
+- [x] Repair review findings for ask `p8ysdm5p` on top of `45407066892e`. Fleet red `d1ccad302f4f859e`, unit `1ce7104eab9f768e`, desktop and phone `742fa8a0d6fec50c` ^dnrv27kq
+
+The composer waits for preferences and only requests file names for a bound thread. A new draft without a thread ID can still name recent threads. The shared-word regression checks reuse of the ranked results across edits with 25 titles, without a timing claim.
+
 - [ ] Parts by name and file, read from the source of a React project or ours ^dnps27kq
 - [ ] A part's picture, padding and scale from the app's dev page, when it is open in a browser we control ^dnpv27kq
 

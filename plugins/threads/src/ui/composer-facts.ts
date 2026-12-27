@@ -72,7 +72,7 @@ const emptyFacts: ComposerFacts = {
   preparing: 0,
   arriving: [],
   busyEnter: 'queue',
-  draftNames: 'auto',
+  draftNames: 'off',
   sendsQueued: 0,
 }
 

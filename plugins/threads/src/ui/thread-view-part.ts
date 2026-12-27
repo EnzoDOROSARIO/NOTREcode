@@ -6226,7 +6226,7 @@ const emptyModel: ThreadViewModel = {
   queued: 0,
   foldsOpen: false,
   busyEnter: 'queue',
-  draftNames: 'auto',
+  draftNames: 'off',
   afterSend: 'go',
   threadMarks: null,
   modifierHeld: false,

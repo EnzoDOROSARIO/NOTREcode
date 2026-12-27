@@ -253,6 +253,7 @@ export class DraftNames {
   /** What the last reading found in each clause: a letter typed changes one of them, so only that one is read again. */
   private clauses: ReadonlyMap<string, ReadonlyArray<Found>> = new Map()
   private readonly partsByWord = new ByWord()
+  private readonly rankedThreads = new Map<string, ReadonlyArray<Found>>()
   private threadsByWord = new ByWord()
 
   constructor(catalogue: DraftCatalogue) {
@@ -264,6 +265,7 @@ export class DraftNames {
 
   /** A new page of titles or a rename leaves the expensive file index alone. */
   setThreads(threads: DraftCatalogue['threads']) {
+    this.rankedThreads.clear()
     this.threadsByWord = new ByWord()
     this.clauses = new Map()
     for (const { id, label } of threads) {
@@ -425,6 +427,19 @@ export class DraftNames {
     const named = threadWord.test(run.body.at(-1)?.raw.toLowerCase() ?? '')
     const typed = named ? run.body.slice(0, -1) : run.body
     if (typed.length < (named ? 1 : back ? 2 : 3)) return []
+    // Cache the ranked words independently of clause edits and offsets. A title update invalidates them.
+    if (named && typed.length === 1 && everyday.has(typed[0]?.raw.toLowerCase() ?? '')) return []
+    const key = JSON.stringify([named, back, typed.map(token => token.word)])
+    let matches = this.rankedThreads.get(key)
+    if (!matches) {
+      matches = this.rankThreads(run, typed, named, back)
+      if (this.rankedThreads.size >= mostKeptWords) this.rankedThreads.clear()
+      this.rankedThreads.set(key, matches)
+    }
+    return matches.map(({ mark, score }) => ({ mark: { ...mark, start: run.start, end: run.end }, score }))
+  }
+
+  private rankThreads(run: Run, typed: ReadonlyArray<Token>, named: boolean, back: boolean): ReadonlyArray<Found> {
     const hits: Array<Hit> = []
     for (const thread of this.threadsByWord.fitting(typed.map(token => token.word))) {
       const left = [...thread.words]
@@ -436,12 +451,15 @@ export class DraftNames {
         left.splice(at, 1)
       }
       if (left.length !== thread.words.length - typed.length) continue
-      const own = typed.some(token => !everyday.has(token.raw.toLowerCase()))
-      if (named ? own || typed.length >= 2 : back || left.length === 0) {
-        hits.push({ thing: thread, score: sum / typed.length + typed.length / thread.words.length + (named ? 0.6 : 0) })
+      if (named || back || left.length === 0) {
+        const hit = { thing: thread, score: sum / typed.length + typed.length / thread.words.length + (named ? 0.6 : 0) }
+        const at = hits.findIndex(other => other.score < hit.score)
+        if (at >= 0) hits.splice(at, 0, hit)
+        else if (hits.length < mostOptions) hits.push(hit)
+        if (hits.length > mostOptions) hits.pop()
       }
     }
-    const [top, next, ...rest] = hits.toSorted(byScore)
+    const [top, next, ...rest] = hits
     if (top === undefined) return []
     // Two titles the words fit equally well are a question only when the draft says "thread".
     if (next !== undefined && !named && top.score - next.score <= 0.05) return []

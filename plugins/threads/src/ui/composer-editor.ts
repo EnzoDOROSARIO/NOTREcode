@@ -1,3 +1,4 @@
+import { DraftQuestions } from './draft-questions.ts'
 /**
  * The thread composer's field: a plain-text editor whose picked references are atomic inline nodes, as DSH's composer
  * draws them (`@dshfiles/rich-composer`'s Lexical editor and its `ReferenceChipNode`, MIT): accent text with an icon, the
@@ -284,6 +285,7 @@ export class ComposerEditor extends HTMLElement {
    */
   set sentDrafts(sent: SentDrafts) {
     const front = inFront(sent, this.#gone).join('')
+    if (sent.count !== this.#gone) DraftQuestions.reset(this)
     this.#gone = sent.count
     const value = this.value
     if (front !== '' && value !== front && value.startsWith(front)) this.#dropSent(front, value.slice(front.length))
@@ -454,7 +456,9 @@ export class ComposerEditor extends HTMLElement {
   }
 
   #markEmpty() {
-    this.dataset.empty = this.value === '' ? 'true' : 'false'
+    const empty = this.value === ''
+    if (empty) DraftQuestions.reset(this)
+    this.dataset.empty = empty ? 'true' : 'false'
   }
 
   #faces(value: string, kept: ReadonlySet<string>, typingAt: number): ReadonlyArray<ReferenceFace> {
