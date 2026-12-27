@@ -184,7 +184,8 @@ export const processToolViews = [
 
 /**
  * The running processes as a status item: the count on a bar, one row each in `notre status` (`processes.statusLines`).
- * Offered hidden on a bar, where the ports chip already says what serves.
+ * Offered hidden on a bar, where the ports chip already says what serves. Its `rows` list what runs grouped by thread,
+ * with the Stop button declared once on the item.
  */
 export const processesStatusItem = {
   _tag: 'StatusItem',
@@ -192,8 +193,15 @@ export const processesStatusItem = {
   id: 'running',
   title: 'Processes',
   query: { operation: 'processes.statusLines', field: 'lines', watch: 'processes.watch' },
-  label: ['{count} processes'],
+  label: ['{words}'],
   lines: 'lines',
   hiddenByDefault: true,
+  rows: {
+    operation: 'processes.statusRows',
+    more: 'All processes',
+    reading: 'Reading what runs…',
+    empty: 'No process runs now.',
+    action: { operation: 'processes.stop', label: 'Stop', doing: 'Stopping…', icon: 'stop' },
+  },
   command: { command: 'page.panel.open', input: { kind: 'processes' } },
 } satisfies UiContribution

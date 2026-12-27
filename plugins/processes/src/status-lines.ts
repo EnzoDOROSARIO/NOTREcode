@@ -10,6 +10,12 @@ export const processLines = (processes: ReadonlyArray<Pick<Process, 'name' | 'st
     .filter(process => process.status === 'running')
     .map(process => `process ${process.name} ${process.status} · ${TextKit.age({ now, at: process.startedAt, style: 'detail' })} · notre ps`)
 
+/** The `processes.statusLines` answer: its lines, and how many it lists in words. */
+export const processLinesAnswer = (processes: ReadonlyArray<Pick<Process, 'name' | 'status' | 'startedAt'>>, now: number) => {
+  const lines = processLines(processes, now)
+  return { lines, words: lines.length === 1 ? '1 process' : `${String(lines.length)} processes` }
+}
+
 /** `processes.statusLines`: `processes.list`, through the kernel, as the rows `notre status` prints under Activity. */
 export const processStatusLines = contribute(processesStatusLines).impl({
   name: 'status-lines',
@@ -19,6 +25,6 @@ export const processStatusLines = contribute(processesStatusLines).impl({
       const processes = yield* kernel.invoke(processesList, {})
       const now = yield* Clock.currentTimeMillis
 
-      return { lines: processLines(processes, now) }
+      return processLinesAnswer(processes, now)
     }),
 })

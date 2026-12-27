@@ -29,6 +29,7 @@
     "./change-asks": "./src/change-asks.ts",
     "./seen": "./src/seen-contracts.ts",
     "./facts": "./src/facts-contracts.ts",
+    "./at-work": "./src/at-work-contracts.ts",
     "./thread-sections": "./src/thread-sections.ts",
     "./thread-counts": "./src/thread-counts.ts",
     "./page-merge": "./src/page-merge.ts",

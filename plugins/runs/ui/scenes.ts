@@ -1,5 +1,5 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
-import type { StatusRow, StatusRows } from '@notrecode/runtime-contracts/status-items'
+import type { StatusRow, StatusRows } from '@notrecode/runtime-contracts/status-rows'
 import type { RunSummary } from '../src/contracts.ts'
 
 /**

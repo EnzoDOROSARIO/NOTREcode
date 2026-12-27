@@ -110,6 +110,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'processes.statusRows',
+    reason: "the rows of the status bar's list; processes.list is the exposed read",
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'processes.scratchDeclare',
     reason: 'portal move seam: a managed process declares how its own state follows it to another machine',
   },

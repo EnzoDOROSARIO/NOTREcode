@@ -11,6 +11,7 @@ import type { CommandLimit } from './limits.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
 import { processStatusLines } from './status-lines.ts'
+import { processStatusRows } from './status-rows-read.ts'
 import {
   portsChip,
   previewCommands,
@@ -131,6 +132,7 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
           probe,
           processUi,
           processStatusLines,
+          processStatusRows,
         ]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
@@ -140,6 +142,7 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
         probe,
         processUi,
         processStatusLines,
+        processStatusRows,
       ]
     }),
   })

@@ -8,7 +8,7 @@ import { FieldPath, fieldOf, PanelBadges } from './ui.ts'
  * the rest of the UI contracts.
  */
 
-const JsonObject = Schema.Record(Schema.String, Schema.Json)
+export const JsonObject = Schema.Record(Schema.String, Schema.Json)
 
 /**
  * Whether a `field` names something a status item draws: a list with rows, or a number that rounds to one (a window share
@@ -32,7 +32,7 @@ const showsField = (value: Schema.Json | undefined): boolean => (Array.isArray(v
 const StatusTone = Schema.Literals(['accent', 'warning', 'danger'])
 
 /** A page command by id, with its input: what a press runs. */
-const PageCommandCall = Schema.Struct({ command: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)), input: JsonObject })
+export const PageCommandCall = Schema.Struct({ command: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)), input: JsonObject })
 
 export const StatusItem = Schema.TaggedStruct('StatusItem', {
   plugin: Schema.NonEmptyString,
@@ -59,7 +59,21 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
    * The query that answers the item's rows (`StatusRows`): a press on the item, or the pointer resting on it, then lists
    * them on the web bar, and `command` becomes the list's footer (`more` names it). Asked only while the list is open.
    */
-  rows: Schema.optionalKey(Schema.Struct({ operation: Schema.NonEmptyString, input: Schema.optionalKey(JsonObject), more: Schema.NonEmptyString })),
+  rows: Schema.optionalKey(
+    Schema.Struct({
+      operation: Schema.NonEmptyString,
+      input: Schema.optionalKey(JsonObject),
+      more: Schema.NonEmptyString,
+      /** The line the list draws while the first read runs. */
+      reading: Schema.optionalKey(Schema.NonEmptyString),
+      /** The line the list draws when it has no row. */
+      empty: Schema.optionalKey(Schema.NonEmptyString),
+      /** What a row's own button runs, with the row's `act` as input: declared here and never named by a row, so an answer cannot choose what a press runs. */
+      action: Schema.optionalKey(
+        Schema.Struct({ operation: Schema.NonEmptyString, label: Schema.NonEmptyString, doing: Schema.NonEmptyString, icon: Schema.NonEmptyString }),
+      ),
+    }),
+  ),
   /**
    * The plugin's own `statusbar.items` slot item that already draws this fact on the web bar: the bar then registers no
    * generic chip for this item, so its menu lists the fact once; the TUI and `notre status` still read it.
@@ -67,33 +81,6 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
   drawnBy: Schema.optionalKey(Schema.NonEmptyString),
 })
 export type StatusItem = typeof StatusItem.Type
-
-/** One row of an item's list: a thing by its name, what it does now, since when, and what a press on it opens. */
-export const StatusRow = Schema.Struct({
-  id: Schema.String,
-  title: Schema.String,
-  /** What it does now, or what it waits for, in a few words. */
-  detail: Schema.String,
-  /** The moment `detail` ends on (`Quota spent, resumes` 14:05): the client writes it in the reader's clock. `null` when it names none. */
-  at: Schema.NullOr(Schema.Number),
-  /** When this state began, epoch milliseconds; `null` while unknown. */
-  since: Schema.NullOr(Schema.Number),
-  state: Schema.Literals(['asks', 'working', 'inLine', 'waiting']),
-  /** The model at work, as `<provider>/<name>`, and its account's name; `''` when it has none. */
-  model: Schema.String,
-  account: Schema.String,
-  /** How deep it sits under the rows before it, and the name of what started it (`''` for none). */
-  depth: Schema.Number,
-  parent: Schema.String,
-  command: Schema.NullOr(PageCommandCall),
-})
-export type StatusRow = typeof StatusRow.Type
-
-/** An item's rows in named groups, in the order to draw them; a `folded` group draws as one line until a person opens it. */
-export const StatusRows = Schema.Struct({
-  groups: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, folded: Schema.Boolean, rows: Schema.Array(StatusRow) })),
-})
-export type StatusRows = typeof StatusRows.Type
 
 /** A field's text in a label: a string as it is, a number in digits; anything else (missing, a list) fills nothing. */
 const labelTextOf = (value: Schema.Json | undefined): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(Math.round(value)) : '')

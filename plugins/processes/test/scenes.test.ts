@@ -20,6 +20,11 @@ describe('the Processes panel scenes', () => {
       'processes-loading',
       'processes-phone',
       'processes-populated',
+      'processes-status-empty',
+      'processes-status-error',
+      'processes-status-few',
+      'processes-status-many',
+      'processes-status-phone',
     ])
   })
 

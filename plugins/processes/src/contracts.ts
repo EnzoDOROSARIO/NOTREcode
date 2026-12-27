@@ -1,4 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
+import { StatusRows } from '@notrecode/runtime-contracts/status-rows'
 import { Schema } from 'effect'
 import { SpawnLimits } from './limits.ts'
 
@@ -609,7 +610,22 @@ export const processesStatusLines = defineOperation({
   description:
     'One row per running process: its name, its state, how long ago it started and the command that shows more. The Activity rows of `notre status`. Read-only.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ lines: Schema.Array(Schema.String) }),
+  output: Schema.Struct({
+    lines: Schema.Array(Schema.String),
+    /** The count in words: `1 process`, `4 processes`. */
+    words: Schema.String,
+  }),
+  error: ProcessesError,
+})
+
+export const processesStatusRows = defineOperation({
+  id: 'processes.statusRows',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    "The running processes behind the status bar's Processes list, grouped by the thread that started them. `processes.list` is the full read. Read-only.",
+  input: Schema.Struct({}),
+  output: StatusRows,
   error: ProcessesError,
 })
 
@@ -634,6 +650,7 @@ export const processOperations = [
   processesGuardAcquire,
   processesGuardRelease,
   processesStatusLines,
+  processesStatusRows,
 ] as const
 
 /** What the `processes-supervisor` plugin owns, so the supervisor can be stopped while the `processes` plugin is disabled. */

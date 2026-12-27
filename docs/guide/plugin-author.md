@@ -360,6 +360,9 @@ button {
     line and `notre status` all draw it from that one declaration; while `field` counts zero, or the query fails, it draws
     nothing. `rows` names a second query, read only while the item is open, whose answer is drawn as a list: groups of
     rows with a title, a detail, an age and the page command a press runs (`StatusRows`; `threads.atWork` is the example).
+    `rows.reading` and `rows.empty` replace the list's opening and empty lines when set, `rows.action` declares the one
+    button a row draws with a row's `act` as its input (never chosen by an answer), and a group's `command` opens what
+    it is about; `processes.statusRows` is the example.
 14. **A panel's header actions are data**: `PanelKind.actions` (title, icon, page command, input, `primary`), as VS Code's
     view `menus`. The frame draws them where the panel sits now: the view's own title row in the main area and on a phone
     (Linear), the sidebar's title bar in a sidebar; `primary` actions show inline in declared order up to the bar's

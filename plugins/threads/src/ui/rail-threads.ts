@@ -1,7 +1,7 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { type StatusRow, StatusRows } from '@notrecode/runtime-contracts/status-items'
+import { type StatusRow, StatusRows } from '@notrecode/runtime-contracts/status-rows'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { queryAnswers } from '@notrecode/web-plugin/query-answers'
 import { Option, Schema, Stream } from 'effect'

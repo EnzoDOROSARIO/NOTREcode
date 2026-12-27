@@ -429,6 +429,7 @@ processes.scratchRestore
 processes.shutdown
 processes.start
 processes.statusLines
+processes.statusRows
 processes.stop
 processes.watch
 projects.clone

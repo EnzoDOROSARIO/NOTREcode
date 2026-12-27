@@ -3,11 +3,12 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
 import { describe, it } from '@effect/vitest'
-import type { StatusItem, StatusRow } from '@notrecode/runtime-contracts/status-items'
+import type { StatusItem } from '@notrecode/runtime-contracts/status-items'
+import type { StatusRow } from '@notrecode/runtime-contracts/status-rows'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect } from 'effect'
 import { IslandEvents } from '../src/island.ts'
-import { StatusRowsMessage, statusRowsComponent } from '../src/status-rows.ts'
+import { ActOnRow, StatusRowsMessage, statusRowsComponent } from '../src/status-rows.ts'
 
 /** The list behind the status bar's "N at work": threads by name, a press opens one (owner, 2026-12-26). */
 
@@ -56,6 +57,61 @@ const opened = Effect.map(HtmlScene.make(statusRowsComponent(item), {}), s =>
     .subscription('answers', StatusRowsMessage.Answered({ text: '2 at work' }))
     .childEmit(Popover, 'status-rows', PopoverEvents.RequestedOpen({ triggerId: 'status-item-runs-here', reason: 'trigger-press' }))
     .expect(Locator.attr('data-status-rows', 'runs.here'))
+    .toHaveAttribute('aria-busy', 'true'),
+)
+
+const processesItem = {
+  _tag: 'StatusItem',
+  plugin: 'processes',
+  id: 'running',
+  title: 'Processes',
+  query: { operation: 'processes.statusLines', field: 'lines' },
+  label: ['{words}'],
+  rows: {
+    operation: 'processes.statusRows',
+    more: 'All processes',
+    reading: 'Reading what runs…',
+    empty: 'No process runs now.',
+    action: { operation: 'processes.stop', label: 'Stop', doing: 'Stopping…', icon: 'stop' },
+  },
+  command: { command: 'page.panel.open', input: { kind: 'processes' } },
+} satisfies StatusItem
+
+const processRow = (id: string, title: string, over: Partial<StatusRow> = {}): StatusRow =>
+  row(id, title, {
+    state: 'running',
+    model: '',
+    account: '',
+    detail: 'localhost:5173 · pnpm run dev',
+    act: { name: id },
+    command: { command: 'page.panel.open', input: { kind: 'processes', params: { process: id } } },
+    ...over,
+  })
+
+const processRows = {
+  groups: [
+    {
+      id: 't-1',
+      title: 'Build the docs',
+      folded: false,
+      command: { command: 'page.thread.open', input: { threadId: 't-1', title: 'Build the docs' } },
+      rows: [processRow('p-1', 'Build the docs'), processRow('p-2', 'Watch the files')],
+    },
+    {
+      id: 't-2',
+      title: 'Trim the bundle',
+      folded: false,
+      command: { command: 'page.thread.open', input: { threadId: 't-2', title: 'Trim the bundle' } },
+      rows: [processRow('p-3', 'Dev server')],
+    },
+  ],
+}
+
+const openedProcesses = Effect.map(HtmlScene.make(statusRowsComponent(processesItem), {}), s =>
+  s
+    .subscription('answers', StatusRowsMessage.Answered({ text: '3 processes' }))
+    .childEmit(Popover, 'status-rows', PopoverEvents.RequestedOpen({ triggerId: 'status-item-processes-running', reason: 'trigger-press' }))
+    .expect(Locator.attr('data-status-rows', 'processes.running'))
     .toHaveAttribute('aria-busy', 'true'),
 )
 
@@ -126,6 +182,171 @@ describe('a status item that lists rows', () => {
         .toHaveCount(2)
         .click(Locator.attr('data-status-more'))
         .emitted(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'runs' } }))
+    }),
+  )
+})
+
+describe('a status item whose rows act and open a thread', () => {
+  it.effect('says the item’s own words while the first read runs and when there is no row', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(statusRowsComponent(processesItem), {})
+      s.subscription('answers', StatusRowsMessage.Answered({ text: '0 processes' }))
+        .childEmit(Popover, 'status-rows', PopoverEvents.RequestedOpen({ triggerId: 'status-item-processes-running', reason: 'trigger-press' }))
+        .expect(Locator.attr('role', 'status'))
+        .toHaveText('Reading what runs…')
+        .subscription('rows', StatusRowsMessage.Listed({ rows: { groups: [] }, now }))
+        .expect(Locator.attr('role', 'status'))
+        .toHaveText('No process runs now.')
+    }),
+  )
+
+  it.effect('keeps the list open with no chip text yet, showing the item title and its empty line', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(statusRowsComponent(processesItem), {})
+      s.subscription('answers', StatusRowsMessage.Answered({ text: '3 processes' }))
+        .childEmit(Popover, 'status-rows', PopoverEvents.RequestedOpen({ triggerId: 'status-item-processes-running', reason: 'trigger-press' }))
+        .expect(Locator.attr('data-status-rows', 'processes.running'))
+        .toExist()
+        .subscription('answers', StatusRowsMessage.Answered({ text: null }))
+        .expect(Locator.attr('id', 'status-item-processes-running'))
+        .toHaveText('Processes')
+        .expect(Locator.attr('data-status-rows', 'processes.running'))
+        .toExist()
+        .subscription('rows', StatusRowsMessage.Listed({ rows: { groups: [] }, now }))
+        .expect(Locator.attr('data-status-rows', 'processes.running'))
+        .toExist()
+        .expect(Locator.attr('role', 'status'))
+        .toHaveText('No process runs now.')
+    }),
+  )
+
+  it.effect('runs the declared action with the row’s act, says it stops, then removes the row and keeps the list open', () =>
+    Effect.gen(function* () {
+      const s = yield* openedProcesses
+      s.subscription('rows', StatusRowsMessage.Listed({ rows: processRows, now }))
+        .expect(Locator.attr('data-status-act', 'p-1'))
+        .toExist()
+        .click(Locator.attr('data-status-act', 'p-1'))
+        .expectExact(
+          ActOnRow.make({
+            row: 'p-1',
+            title: 'Build the docs',
+            operation: 'processes.stop',
+            input: { name: 'p-1' },
+            label: 'Stop',
+          }),
+        )
+        .expect(Locator.attr('data-status-act', 'p-1'))
+        .toBeDisabled()
+        .expect(Locator.text('Stopping…'))
+        .toExist()
+        .resolve(ActOnRow, StatusRowsMessage.Acted({ row: 'p-1' }))
+        .expect(Locator.attr('data-status-row', 'p-1'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-status-rows', 'processes.running'))
+        .toExist()
+    }),
+  )
+
+  it.effect('draws the action’s failure between the list and the footer, and the row reads its detail again', () =>
+    Effect.gen(function* () {
+      const s = yield* openedProcesses
+      s.subscription('rows', StatusRowsMessage.Listed({ rows: processRows, now }))
+        .click(Locator.attr('data-status-act', 'p-1'))
+        .resolve(ActOnRow, StatusRowsMessage.ActFailed({ row: 'p-1', message: 'Stop failed for Build the docs: process not found' }))
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText('Stop failed for Build the docs: process not found')
+        .expect(Locator.attr('data-status-row', 'p-1'))
+        .toExist()
+        .expect(Locator.text('localhost:5173 · pnpm run dev'))
+        .toExist()
+        .expect(Locator.attr('data-status-act', 'p-1'))
+        .toBeDisabled(false)
+    }),
+  )
+
+  it.effect('keeps a stopping row disabled and saying so across a new read, while other rows stay actionable', () =>
+    Effect.gen(function* () {
+      const s = yield* openedProcesses
+      const stop = ActOnRow.make({
+        row: 'p-1',
+        title: 'Build the docs',
+        operation: 'processes.stop',
+        input: { name: 'p-1' },
+        label: 'Stop',
+      })
+      s.subscription('rows', StatusRowsMessage.Listed({ rows: processRows, now }))
+        .click(Locator.attr('data-status-act', 'p-1'))
+        .expectExact(stop)
+        .keepPending(stop)
+        .subscription('rows', StatusRowsMessage.Listed({ rows: processRows, now: now + 1_000 }))
+        .expect(Locator.attr('data-status-act', 'p-1'))
+        .toBeDisabled()
+        .expect(Locator.text('Stopping…'))
+        .toExist()
+        .expect(Locator.attr('data-status-act', 'p-2'))
+        .toBeDisabled(false)
+        .expect(Locator.attr('data-status-act', 'p-3'))
+        .toBeDisabled(false)
+        .resolve(ActOnRow, StatusRowsMessage.Acted({ row: 'p-1' }))
+        .expect(Locator.attr('data-status-row', 'p-1'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('does not greet a later open with the error of a stop that failed after the list had closed', () =>
+    Effect.gen(function* () {
+      const s = yield* openedProcesses
+      const stop = ActOnRow.make({
+        row: 'p-1',
+        title: 'Build the docs',
+        operation: 'processes.stop',
+        input: { name: 'p-1' },
+        label: 'Stop',
+      })
+      s.subscription('rows', StatusRowsMessage.Listed({ rows: processRows, now }))
+        .click(Locator.attr('data-status-act', 'p-1'))
+        .expectExact(stop)
+        .keepPending(stop)
+        .childEmit(Popover, 'status-rows', PopoverEvents.RequestedClose({ reason: 'escape-key' }))
+        .expect(Locator.attr('data-status-rows', 'processes.running'))
+        .toBeAbsent()
+        .resolve(ActOnRow, StatusRowsMessage.ActFailed({ row: 'p-1', message: 'Stop failed for Build the docs: process not found' }))
+        .childEmit(Popover, 'status-rows', PopoverEvents.RequestedOpen({ triggerId: 'status-item-processes-running', reason: 'trigger-press' }))
+        .expect(Locator.attr('data-status-rows', 'processes.running'))
+        .toExist()
+        .expect(Locator.attr('role', 'alert'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('opens the group’s thread from its heading and closes the list', () =>
+    Effect.gen(function* () {
+      const s = yield* openedProcesses
+      s.subscription('rows', StatusRowsMessage.Listed({ rows: processRows, now }))
+        .expect(Locator.attr('data-status-group-open', 't-1'))
+        .toHaveAttribute('aria-label', 'Open Build the docs')
+        .expect(Locator.attr('data-status-group-open', 't-1'))
+        .toHaveAttribute('data-tip', 'Open thread')
+        .click(Locator.attr('data-status-group-open', 't-1'))
+        .emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 't-1', title: 'Build the docs' } }))
+        .expect(Locator.attr('data-status-rows'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('draws no action or group-open button for an item that declares neither', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.subscription('rows', StatusRowsMessage.Listed({ rows, now }))
+        .expect(Locator.attr('data-status-rows', 'runs.here'))
+        .toExist()
+        .expect(Locator.attr('data-actions'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-status-act'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-status-group-open'))
+        .toBeAbsent()
     }),
   )
 })

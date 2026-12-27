@@ -1,6 +1,6 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type RunSummary, runsList } from '@notrecode/runs/contracts'
-import type { StatusRow, StatusRows } from '@notrecode/runtime-contracts/status-items'
+import type { StatusRow, StatusRows } from '@notrecode/runtime-contracts/status-rows'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { uiContributionsId } from '@notrecode/runtime-contracts/ui'
 import { Array, Effect, Schema } from 'effect'
@@ -19,7 +19,7 @@ const pageSize = 100
 
 const goingStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
 
-type RowState = StatusRow['state']
+type RowState = Exclude<StatusRow['state'], 'running'>
 
 /** What this list reads of a declared `ToolView`; read by id, so the threads plugin does not load every contribution's Schema. */
 const Declared = Schema.TaggedStruct('ToolView', {

@@ -18,8 +18,9 @@ import {
   threadsRename,
   threadsSearch,
 } from '@notrecode/threads/contracts'
+import { threadsAtWork } from '@notrecode/threads/at-work'
 import { ThreadTitleChanged } from '@notrecode/threads/follow-contracts'
-import { threadsAtWork, threadsCounts, threadsPlacementFacts } from '@notrecode/threads/facts'
+import { threadsCounts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'

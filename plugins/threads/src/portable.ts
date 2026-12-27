@@ -94,10 +94,10 @@ import { threadsArchiveMessages, threadsMessagesAway } from './message-archive-c
 import { threadsAncestry } from './ancestry-contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
 import { AtWork } from './at-work.ts'
+import { threadsAtWork } from './at-work-contracts.ts'
 import {
   emptyFacts,
   type ThreadCounts,
-  threadsAtWork,
   threadsCounts,
   threadsCountsChanges,
   threadsCountsWatch,

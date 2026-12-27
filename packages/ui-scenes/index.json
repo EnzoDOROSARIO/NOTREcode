@@ -26722,6 +26722,884 @@
             }
           }
         ]
+      },
+      {
+        "id": "processes-status-empty",
+        "label": "The Processes status list with nothing running",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "processes.statusLines",
+            "reply": {
+              "ok": true,
+              "output": {
+                "lines": ["no running process · notre ps"],
+                "words": "0 processes"
+              }
+            }
+          },
+          {
+            "operation": "processes.statusRows",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "processes-status-error",
+        "label": "The Processes status list could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "processes.statusLines",
+            "reply": {
+              "ok": true,
+              "output": {
+                "lines": [
+                  "process web-dev running · notre ps",
+                  "process terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9 running · notre ps",
+                  "process terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228 running · notre ps",
+                  "process typecheck-watch running · notre ps",
+                  "process build running · notre ps"
+                ],
+                "words": "5 processes"
+              }
+            }
+          },
+          {
+            "operation": "processes.statusRows",
+            "reply": {
+              "ok": false,
+              "error": "SupervisorUnavailable: no supervisor answers — run `notre processes supervisor`"
+            }
+          }
+        ]
+      },
+      {
+        "id": "processes-status-few",
+        "label": "The Processes status list: two threads and one loose process",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "processes.statusLines",
+            "reply": {
+              "ok": true,
+              "output": {
+                "lines": [
+                  "process web-dev running · notre ps",
+                  "process terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9 running · notre ps",
+                  "process terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228 running · notre ps",
+                  "process typecheck-watch running · notre ps",
+                  "process build running · notre ps"
+                ],
+                "words": "5 processes"
+              }
+            }
+          },
+          {
+            "operation": "processes.statusRows",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": [
+                  {
+                    "id": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                    "title": "Fix the flaky login test",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "web-dev",
+                        "title": "web-dev",
+                        "detail": "localhost:5173 · pnpm --filter @notrecode/web run dev --port 5173",
+                        "at": null,
+                        "since": 1796487600000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "web-dev"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "web-dev"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228",
+                        "title": "Terminal 2",
+                        "detail": "zsh",
+                        "at": null,
+                        "since": 1796489640000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9",
+                        "title": "Terminal 1",
+                        "detail": "zsh",
+                        "at": null,
+                        "since": 1796489280000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "command": {
+                      "command": "page.thread.open",
+                      "input": {
+                        "threadId": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                        "title": "Fix the flaky login test"
+                      }
+                    }
+                  },
+                  {
+                    "id": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "typecheck-watch",
+                        "title": "typecheck-watch",
+                        "detail": "node --run typecheck -- --watch",
+                        "at": null,
+                        "since": 1796487960000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "typecheck-watch"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "typecheck-watch"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "command": {
+                      "command": "page.thread.open",
+                      "input": {
+                        "threadId": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                        "title": "dogfood d-web: what colour is the focus ring"
+                      }
+                    }
+                  },
+                  {
+                    "id": "none",
+                    "title": "Not in a thread",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "build",
+                        "title": "build",
+                        "detail": "pnpm run build",
+                        "at": null,
+                        "since": 1796488800000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "build"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "build"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "processes-status-many",
+        "label": "The Processes status list: fourteen rows in five groups, one long title and command",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "processes.statusLines",
+            "reply": {
+              "ok": true,
+              "output": {
+                "lines": [
+                  "process workspace-build running · notre ps",
+                  "process web-dev running · notre ps",
+                  "process lint-watch running · notre ps",
+                  "process terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9 running · notre ps",
+                  "process api-dev running · notre ps",
+                  "process db-watch running · notre ps",
+                  "process docs-watch running · notre ps",
+                  "process preview-dev running · notre ps",
+                  "process terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p12 running · notre ps",
+                  "process types-watch running · notre ps",
+                  "process bundle-check running · notre ps",
+                  "process bundle-dev running · notre ps",
+                  "process notes running · notre ps",
+                  "process index running · notre ps"
+                ],
+                "words": "14 processes"
+              }
+            }
+          },
+          {
+            "operation": "processes.statusRows",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": [
+                  {
+                    "id": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                    "title": "Make the release notes and the migration guide agree on every renamed command before the December cut",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "lint-watch",
+                        "title": "lint-watch",
+                        "detail": "node --run lint -- --watch",
+                        "at": null,
+                        "since": 1796488200000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "lint-watch"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "lint-watch"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "web-dev",
+                        "title": "web-dev",
+                        "detail": "localhost:5173 · pnpm --filter @notrecode/web run dev --port 5173",
+                        "at": null,
+                        "since": 1796487600000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "web-dev"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "web-dev"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "workspace-build",
+                        "title": "workspace-build",
+                        "detail": "pnpm --filter @notrecode/web run build -- --mode production --sourcemap hidden && node --run typecheck -- --watch --verbose --max-old-space-size=8192",
+                        "at": null,
+                        "since": 1796487000000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "workspace-build"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "workspace-build"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9",
+                        "title": "Terminal",
+                        "detail": "zsh",
+                        "at": null,
+                        "since": 1796489280000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "command": {
+                      "command": "page.thread.open",
+                      "input": {
+                        "threadId": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                        "title": "Make the release notes and the migration guide agree on every renamed command before the December cut"
+                      }
+                    }
+                  },
+                  {
+                    "id": "7b2f4c1d-3e5a-4f6b-9c8d-1a2b3c4d5e6f",
+                    "title": "Trim the web bundle under its budget",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "bundle-dev",
+                        "title": "bundle-dev",
+                        "detail": "localhost:5175 · pnpm run dev",
+                        "at": null,
+                        "since": 1796489160000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "bundle-dev"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "bundle-dev"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "bundle-check",
+                        "title": "bundle-check",
+                        "detail": "node --run bundle:budget",
+                        "at": null,
+                        "since": 1796488560000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "bundle-check"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "bundle-check"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "command": {
+                      "command": "page.thread.open",
+                      "input": {
+                        "threadId": "7b2f4c1d-3e5a-4f6b-9c8d-1a2b3c4d5e6f",
+                        "title": "Trim the web bundle under its budget"
+                      }
+                    }
+                  },
+                  {
+                    "id": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "types-watch",
+                        "title": "types-watch",
+                        "detail": "node --run typecheck -- --watch",
+                        "at": null,
+                        "since": 1796488440000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "types-watch"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "types-watch"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "preview-dev",
+                        "title": "preview-dev",
+                        "detail": "localhost:5174 · pnpm --filter @notrecode/preview run dev --port 5174",
+                        "at": null,
+                        "since": 1796487840000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "preview-dev"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "preview-dev"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p12",
+                        "title": "Terminal",
+                        "detail": "zsh",
+                        "at": null,
+                        "since": 1796489040000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p12"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p12"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "command": {
+                      "command": "page.thread.open",
+                      "input": {
+                        "threadId": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                        "title": "dogfood d-web: what colour is the focus ring"
+                      }
+                    }
+                  },
+                  {
+                    "id": "feacbe19-08f6-406e-b17e-1124f680b466",
+                    "title": "gq56 health hint width",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "docs-watch",
+                        "title": "docs-watch",
+                        "detail": "pnpm run docs -- --watch",
+                        "at": null,
+                        "since": 1796488920000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "docs-watch"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "docs-watch"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "db-watch",
+                        "title": "db-watch",
+                        "detail": "node --watch db/schema.js",
+                        "at": null,
+                        "since": 1796488320000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "db-watch"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "db-watch"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "api-dev",
+                        "title": "api-dev",
+                        "detail": "localhost:4100 · pnpm --filter @notrecode/api run dev",
+                        "at": null,
+                        "since": 1796487720000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "api-dev"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "api-dev"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "command": {
+                      "command": "page.thread.open",
+                      "input": {
+                        "threadId": "feacbe19-08f6-406e-b17e-1124f680b466",
+                        "title": "gq56 health hint width"
+                      }
+                    }
+                  },
+                  {
+                    "id": "none",
+                    "title": "Not in a thread",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "index",
+                        "title": "index",
+                        "detail": "node --run search:index",
+                        "at": null,
+                        "since": 1796489760000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "index"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "index"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "notes",
+                        "title": "notes",
+                        "detail": "pnpm run notes",
+                        "at": null,
+                        "since": 1796489400000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "notes"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "notes"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "processes-status-phone",
+        "label": "The Processes status list on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "processes.statusLines",
+            "reply": {
+              "ok": true,
+              "output": {
+                "lines": [
+                  "process web-dev running · notre ps",
+                  "process terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9 running · notre ps",
+                  "process terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228 running · notre ps",
+                  "process typecheck-watch running · notre ps",
+                  "process build running · notre ps"
+                ],
+                "words": "5 processes"
+              }
+            }
+          },
+          {
+            "operation": "processes.statusRows",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": [
+                  {
+                    "id": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                    "title": "Fix the flaky login test",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "web-dev",
+                        "title": "web-dev",
+                        "detail": "localhost:5173 · pnpm --filter @notrecode/web run dev --port 5173",
+                        "at": null,
+                        "since": 1796487600000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "web-dev"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "web-dev"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228",
+                        "title": "Terminal 2",
+                        "detail": "zsh",
+                        "at": null,
+                        "since": 1796489640000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9",
+                        "title": "Terminal 1",
+                        "detail": "zsh",
+                        "at": null,
+                        "since": 1796489280000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "command": {
+                      "command": "page.thread.open",
+                      "input": {
+                        "threadId": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
+                        "title": "Fix the flaky login test"
+                      }
+                    }
+                  },
+                  {
+                    "id": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "typecheck-watch",
+                        "title": "typecheck-watch",
+                        "detail": "node --run typecheck -- --watch",
+                        "at": null,
+                        "since": 1796487960000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "typecheck-watch"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "typecheck-watch"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "command": {
+                      "command": "page.thread.open",
+                      "input": {
+                        "threadId": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
+                        "title": "dogfood d-web: what colour is the focus ring"
+                      }
+                    }
+                  },
+                  {
+                    "id": "none",
+                    "title": "Not in a thread",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "build",
+                        "title": "build",
+                        "detail": "pnpm run build",
+                        "at": null,
+                        "since": 1796488800000,
+                        "state": "running",
+                        "model": "",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "act": {
+                          "name": "build"
+                        },
+                        "command": {
+                          "command": "page.panel.open",
+                          "input": {
+                            "kind": "processes",
+                            "params": {
+                              "process": "build"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
       }
     ]
   },

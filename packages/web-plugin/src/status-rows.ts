@@ -1,15 +1,17 @@
-import { Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { type StatusItem, type StatusRow, StatusRows } from '@notrecode/runtime-contracts/status-items'
+import { type StatusItem } from '@notrecode/runtime-contracts/status-items'
+import { type StatusRow, StatusRows } from '@notrecode/runtime-contracts/status-rows'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { anchoredPanel } from './anchored-panel.ts'
 import { KernelClient } from './client.ts'
 import { classes, truncate } from './design.ts'
+import { describeError } from './errors.ts'
 import { FocusedThread } from './focused-thread.ts'
-import { iconMasks } from './icons.ts'
+import { iconMasks, isMask } from './icons.ts'
 import { IslandEvents, type IslandModule } from './island.ts'
 import { routeIcons } from './provider-icon.ts'
 import { queryAnswers } from './query-answers.ts'
@@ -38,6 +40,9 @@ export const StatusRowsMessage = UiSchema.TaggedEnum({
   Closed: {},
   ToggledGroup: { group: Schema.String },
   PressedRow: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
+  PressedAct: { row: Schema.String },
+  Acted: { row: Schema.String },
+  ActFailed: { row: Schema.String, message: Schema.String },
   PressedMore: {},
 })
 
@@ -50,29 +55,64 @@ const Model = Schema.Struct({
   now: Schema.Number,
   /** The groups a person folded or unfolded against how they came. */
   toggled: Schema.Array(Schema.String),
+  /** The row ids whose action runs now. */
+  acting: Schema.Array(Schema.String),
+  /** The line a failed action leaves between the list and its footer; `''` when none. */
+  problem: Schema.String,
 })
 
 const decodeRows = Schema.decodeUnknownOption(StatusRows)
+
+/** Keeps the keyboard inside an open list when a row with the focus leaves after its action succeeded. */
+const keepFocus = () =>
+  Effect.sync(() => {
+    const focus = () => {
+      if (typeof document === 'undefined') return
+      const doc = globalThis.document
+      const panel = doc.querySelector('[data-status-rows]')
+      if (panel === null) return
+      const active = doc.activeElement
+      if (active !== null && active !== doc.body && panel.contains(active)) return
+      if (panel instanceof HTMLElement) panel.focus({ preventScroll: true })
+    }
+    if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(focus)
+    else focus()
+  })
+
+/** Runs a row's declared action with the row's `act`, and answers whether it stopped. */
+export class ActOnRow extends Command.Service<ActOnRow>()('status-rows/Act', {
+  args: {
+    row: Schema.String,
+    title: Schema.String,
+    operation: Schema.String,
+    input: Schema.Record(Schema.String, Schema.Json),
+    label: Schema.String,
+  },
+  success: StatusRowsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ row, title, operation, input, label }) =>
+        client.invokeById(operation, input).pipe(
+          Effect.tap(() => keepFocus()),
+          Effect.as(StatusRowsMessage.Acted({ row })),
+          Effect.catch(error => Effect.succeed(StatusRowsMessage.ActFailed({ row, message: `${label} failed for ${title}: ${describeError(error)}` }))),
+        )
+    }),
+  )
+}
 
 const styles = {
   item: css.class({ phone: { height: 'auto', minHeight: '44px' }, touch: { height: 'auto', minHeight: '44px' } }),
   popup: css.class({ width: 'min(400px, calc(100vw - 24px))', phone: { width: 'auto' } }),
   body: css.class({ minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', paddingBottom: 0.5 }),
   heading: css.class({
-    position: 'sticky',
-    top: 0,
-    zIndex: 1,
     display: 'flex',
     alignItems: 'center',
     gap: 0.75,
-    boxSizing: 'border-box',
-    width: '100%',
-    margin: 0,
-    paddingTop: 1,
-    paddingBottom: 0.5,
-    paddingInline: 1.5,
     borderWidth: 0,
-    backgroundColor: 'bg-raised',
     fontFamily: 'sans',
     fontSize: 'xs',
     fontWeight: 'medium',
@@ -80,11 +120,33 @@ const styles = {
     '&:is(button)': { cursor: 'pointer', phone: { minHeight: '44px' } },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
   }),
+  headingPlace: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    boxSizing: 'border-box',
+    width: '100%',
+    margin: 0,
+    paddingTop: 1,
+    paddingBottom: 0.5,
+    backgroundColor: 'bg-raised',
+  }),
+  headingAlone: css.class({ paddingInline: 1.5 }),
+  headingBox: css.class({ display: 'flex', alignItems: 'center', paddingInline: 0.5 }),
+  headingInner: css.class({
+    flex: '1 1 0',
+    minWidth: 0,
+    margin: 0,
+    paddingBlock: 0.5,
+    paddingInline: 1,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+  }),
   /** A heading's colour is apart from its shape: of two classes that set one property, the sheet's order decides, not the view's. */
   quietHeading: css.class({ color: 'fg-muted', '&:is(button)': { _hover: { color: 'fg' } } }),
   /** The one group a person has to act on. */
   asksHeading: css.class({ color: 'fg' }),
-  count: css.class({ fontWeight: 'normal', fontVariantNumeric: 'tabular-nums', color: 'fg-subtle' }),
+  count: css.class({ flex: 'none', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums', color: 'fg-subtle' }),
   chevron: css.class({ flex: 'none', width: '12px', height: '12px' }),
   row: css.class({
     position: 'relative',
@@ -94,9 +156,7 @@ const styles = {
     rowGap: 0.25,
     alignItems: 'center',
     boxSizing: 'border-box',
-    width: 'calc(100% - 8px)',
     minHeight: '40px',
-    marginInline: 0.5,
     marginBlock: 0,
     paddingBlock: 0.5,
     paddingInline: 1,
@@ -125,6 +185,37 @@ const styles = {
     },
     '&[data-depth="2"]::before': { left: '29px' },
   }),
+  rowAlone: css.class({ width: 'calc(100% - 8px)', marginInline: 0.5 }),
+  rowBeside: css.class({ flex: '1 1 0', minWidth: 0 }),
+  rowWrap: css.class({ position: 'relative', display: 'flex', alignItems: 'center', width: 'calc(100% - 8px)', marginInline: 0.5 }),
+  endSize: css.class({
+    flex: 'none',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    phone: { width: '44px', height: '44px' },
+    touch: { width: '44px', height: '44px' },
+  }),
+  actionButton: css.class({
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    _focusVisible: {
+      outlineWidth: '2px',
+      outlineStyle: 'solid',
+      outlineColor: 'focus',
+      outlineOffset: '-2px',
+      color: 'fg',
+      backgroundColor: 'bg-hover',
+    },
+  }),
+  headingTitle: css.class({ flex: '0 1 auto', minWidth: 0 }),
+  problem: css.class({ margin: 0, paddingInline: 1.5, paddingBlock: 0.5, fontSize: 'sm', color: 'danger-ink' }),
   title: css.class({ fontSize: 'sm', lineHeight: 'snug' }),
   age: css.class({ fontSize: 'xs', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
   second: css.class({ gridColumn: '2 / -1', display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, fontSize: 'xs', color: 'fg-muted' }),
@@ -147,7 +238,6 @@ const styles = {
     alignItems: 'center',
     gap: 1.5,
     minHeight: '32px',
-    paddingInline: 1.5,
     borderWidth: 0,
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
@@ -161,6 +251,15 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { minHeight: '44px', fontSize: 'sm' },
   }),
+  moreAlone: css.class({ paddingInline: 1.5 }),
+  moreColumn: css.class({
+    paddingLeft: 1.5,
+    paddingRight: 1.5,
+    // The chevron's icon mask sets 16 px; in the action column its box is the 12 px the right pad centres on.
+    '& > span:last-child': { width: '12px', height: '12px' },
+    phone: { paddingRight: 2.5 },
+    touch: { paddingRight: 2.5 },
+  }),
 }
 
 /** From this many rows on, every group folds from its heading and the groups are counted beside the way out of the list. */
@@ -169,7 +268,7 @@ const isLong = ({ groups }: typeof StatusRows.Type) => groups.reduce((sum, group
 
 /** A long list's groups by their number, so what lies below the fold is known without a scroll; what needs the person is on top anyway. */
 const totalsOf = (rows: typeof StatusRows.Type): string =>
-  isLong(rows)
+  isLong(rows) && !rows.groups.some(group => group.command !== undefined)
     ? rows.groups
         .filter(group => group.id !== 'asks' && !group.folded)
         .map(group => `${String(group.rows.length)} ${group.title.toLowerCase()}`)
@@ -181,7 +280,11 @@ const dots = {
   working: statusDot.accent,
   inLine: statusDot.unknown,
   waiting: styles.waits,
+  running: statusDot.success,
 } satisfies Record<StatusRow['state'], string>
+
+/** A declared icon name, or the generic dots mark when no mask has that name. */
+const maskOf = (name: string): string => (isMask(name) ? iconMasks[name] : iconMasks.dots)
 
 /** The rows of an open list: at once, on each event of the item's watch, and every few seconds while the page is shown. */
 const listed = (item: RowsItem) => {
@@ -218,8 +321,14 @@ const tipOf = (row: StatusRow, now: number): string =>
     ...(row.account === '' ? [] : [row.account]),
   ].join(' · ')
 
-const drawRow = (h: Html.H<typeof StatusRowsMessage.Type>, row: StatusRow, now: number) => {
+const drawRow = (
+  h: Html.H<typeof StatusRowsMessage.Type>,
+  row: StatusRow,
+  now: number,
+  options: { readonly action: RowsItem['rows']['action']; readonly acting: boolean; readonly column: boolean },
+) => {
   const { command } = row
+  const act = row.act === null || row.act === undefined ? undefined : options.action
   const box =
     command === null
       ? h.div
@@ -228,8 +337,8 @@ const drawRow = (h: Html.H<typeof StatusRowsMessage.Type>, row: StatusRow, now: 
           .attr('data-list-row', '')
           .on('click', StatusRowsMessage.PressedRow({ command: command.command, input: command.input }))
 
-  return box
-    .class(styles.row)
+  const line = box
+    .class(classes(styles.row, options.column ? styles.rowBeside : styles.rowAlone))
     .attr('data-status-row', row.id)
     .attr('data-state', row.state)
     .attr('data-depth', String(Math.min(row.depth, 2)))
@@ -241,9 +350,26 @@ const drawRow = (h: Html.H<typeof StatusRowsMessage.Type>, row: StatusRow, now: 
       h.span.class(styles.second).children(
         // One mark, the account's own: a route's second one would push the words of its row out of line.
         ...(row.model === '' ? [] : routeIcons(h, { model: row.model }).slice(0, 1)),
-        h.span.class(classes(styles.detail, truncate)).children(detailOf(row, now)),
+        h.span.class(classes(styles.detail, truncate)).children(options.acting && act !== undefined ? act.doing : detailOf(row, now)),
       ),
     )
+
+  if (!options.column) return line
+
+  return h.div.class(styles.rowWrap).children(
+    line,
+    act !== undefined
+      ? h.button
+          .attr('type', 'button')
+          .class(classes(styles.endSize, styles.actionButton))
+          .attr('data-status-act', row.id)
+          .attr('aria-label', `${act.label} ${row.title}`)
+          .attr('data-tip', act.label)
+          .attr('disabled', options.acting ? '' : undefined)
+          .on('click', StatusRowsMessage.PressedAct({ row: row.id }))
+          .children(h.span.class(maskOf(act.icon)).attr('aria-hidden', 'true'))
+      : h.span.class(styles.endSize).attr('aria-hidden', 'true'),
+  )
 }
 
 /** One item's chip and its list, without the page around it. */
@@ -252,7 +378,7 @@ export const statusRowsComponent = (item: RowsItem) => {
 
   return Html.component({ name: 'StatusRows', model: Model, message: StatusRowsMessage, events: IslandEvents })
     .make({
-      init: $ => $.set({ text: null, open: false, list: 'reading', rows: { groups: [] }, now: 0, toggled: [] }),
+      init: $ => $.set({ text: null, open: false, list: 'reading', rows: { groups: [] }, now: 0, toggled: [], acting: [], problem: '' }),
       subscriptions: $ => [
         Subscription.make(
           'answers',
@@ -267,27 +393,50 @@ export const statusRowsComponent = (item: RowsItem) => {
           rows === null
             ? $.evolve({ list: list => (list === 'ready' ? list : 'failed') })
             : $.evolve({ list: () => 'ready' as const, rows: () => rows, now: () => now }),
-        Opened: $ => $.evolve({ open: () => true }),
-        Closed: $ => $.evolve({ open: () => false, list: () => 'reading' as const, toggled: () => [] }),
+        Opened: $ => $.evolve({ open: () => true, problem: () => '' }),
+        Closed: $ => $.evolve({ open: () => false, list: () => 'reading' as const, toggled: () => [], acting: () => [], problem: () => '' }),
         ToggledGroup: ($, { group }) =>
           $.evolve({ toggled: toggled => (toggled.includes(group) ? toggled.filter(each => each !== group) : [...toggled, group]) }),
         PressedRow: ($, { command, input }) =>
-          $.evolve({ open: () => false, list: () => 'reading' as const }).emit(IslandEvents.RunCommand({ command: command.replace(/^page\./u, ''), input })),
+          $.evolve({ open: () => false, list: () => 'reading' as const, acting: () => [], problem: () => '' }).emit(
+            IslandEvents.RunCommand({ command: command.replace(/^page\./u, ''), input }),
+          ),
+        PressedAct: ($, { row }) => {
+          const action = item.rows.action
+          if (action === undefined || $.model.acting.includes(row)) return $
+          const found = $.model.rows.groups.flatMap(group => group.rows).find(each => each.id === row)
+          if (found === undefined || found.act === null || found.act === undefined) return $
+          return $.evolve({ acting: acting => [...acting, row], problem: () => '' }).run(
+            ActOnRow.make({ row, title: found.title, operation: action.operation, input: found.act, label: action.label }),
+          )
+        },
+        Acted: ($, { row }) =>
+          $.evolve({
+            acting: acting => acting.filter(each => each !== row),
+            rows: rows => ({
+              groups: rows.groups.map(group => ({ ...group, rows: group.rows.filter(each => each.id !== row) })).filter(group => group.rows.length > 0),
+            }),
+          }),
+        ActFailed: ($, { row, message }) => $.evolve({ acting: acting => acting.filter(each => each !== row), problem: () => message }),
         PressedMore: $ =>
           item.command === undefined
             ? $
-            : $.evolve({ open: () => false, list: () => 'reading' as const }).emit(
+            : $.evolve({ open: () => false, list: () => 'reading' as const, acting: () => [], problem: () => '' }).emit(
                 IslandEvents.RunCommand({ command: item.command.command.replace(/^page\./u, ''), input: item.command.input }),
               ),
       },
       view: (h, model) => {
-        if (model.text === null) return h.span([])
-        const text = model.text
+        if (model.text === null && !model.open) return h.span([])
+        const text = model.text ?? item.title
+        const action = item.rows.action
+        const column = action !== undefined || model.rows.groups.some(group => group.command !== undefined)
+        const reading = item.rows.reading ?? 'Reading what runs…'
+        const empty = item.rows.empty ?? 'Nothing works or waits now.'
         const body = () => {
-          if (model.list === 'reading' && model.rows.groups.length === 0) return h.p.class(styles.line).attr('role', 'status').children('Reading what runs…')
+          if (model.list === 'reading' && model.rows.groups.length === 0) return h.p.class(styles.line).attr('role', 'status').children(reading)
           if (model.list === 'failed')
             return h.p.class(styles.line).attr('role', 'status').children(`This list could not be read. Open ${item.rows.more} instead.`)
-          if (model.rows.groups.length === 0) return h.p.class(styles.line).attr('role', 'status').children('Nothing works or waits now.')
+          if (model.rows.groups.length === 0) return h.p.class(styles.line).attr('role', 'status').children(empty)
           const long = isLong(model.rows)
           return h.div
             .class(styles.body)
@@ -295,27 +444,50 @@ export const statusRowsComponent = (item: RowsItem) => {
             .children(
               ...model.rows.groups.map(group => {
                 const folded = group.folded !== model.toggled.includes(group.id)
-                const words = [group.title, h.span.class(styles.count).children(String(group.rows.length))]
+                const foldable = group.folded || long
+                const headingColor = group.id === 'asks' ? styles.asksHeading : styles.quietHeading
+                const count = h.span.class(styles.count).children(String(group.rows.length))
+                const words = column ? [h.span.class(classes(styles.headingTitle, truncate)).children(group.title), count] : [group.title, count]
+                const headingClass = column
+                  ? classes(styles.heading, styles.headingInner, headingColor)
+                  : classes(styles.heading, styles.headingPlace, styles.headingAlone, headingColor)
+                const heading = foldable
+                  ? h.button
+                      .attr('type', 'button')
+                      .attr('data-list-row', '')
+                      .class(headingClass)
+                      .attr('aria-expanded', String(!folded))
+                      .attr('data-status-fold', group.id)
+                      .on('click', StatusRowsMessage.ToggledGroup({ group: group.id }))
+                      .children(...words, h.span.class(classes(folded ? iconMasks.chevron : iconMasks.chevronDown, styles.chevron)).attr('aria-hidden', 'true'))
+                  : h.div.class(headingClass).children(...words)
+                const headingNode = column
+                  ? h.div.class(classes(styles.headingPlace, styles.headingBox)).children(
+                      heading,
+                      group.command === undefined
+                        ? h.span.class(styles.endSize).attr('aria-hidden', 'true')
+                        : h.button
+                            .attr('type', 'button')
+                            .class(classes(styles.endSize, styles.actionButton))
+                            .attr('data-status-group-open', group.id)
+                            .attr('aria-label', `Open ${group.title}`)
+                            .attr('data-tip', 'Open thread')
+                            .on('click', StatusRowsMessage.PressedRow({ command: group.command.command, input: group.command.input }))
+                            .children(h.span.class(iconMasks.arrowRight).attr('aria-hidden', 'true')),
+                    )
+                  : heading
                 return h.div
                   .key(group.id)
                   .attr('role', 'group')
                   .attr('aria-label', group.title)
                   .attr('data-status-group', group.id)
                   .children(
-                    group.folded || long
-                      ? h.button
-                          .attr('type', 'button')
-                          .attr('data-list-row', '')
-                          .class(classes(styles.heading, group.id === 'asks' ? styles.asksHeading : styles.quietHeading))
-                          .attr('aria-expanded', String(!folded))
-                          .attr('data-status-fold', group.id)
-                          .on('click', StatusRowsMessage.ToggledGroup({ group: group.id }))
-                          .children(
-                            ...words,
-                            h.span.class(classes(folded ? iconMasks.chevron : iconMasks.chevronDown, styles.chevron)).attr('aria-hidden', 'true'),
-                          )
-                      : h.div.class(classes(styles.heading, group.id === 'asks' ? styles.asksHeading : styles.quietHeading)).children(...words),
-                    ...(folded ? [] : group.rows.map(row => h.div.key(row.id).children(drawRow(h, row, model.now)))),
+                    headingNode,
+                    ...(folded
+                      ? []
+                      : group.rows.map(row =>
+                          h.div.key(row.id).children(drawRow(h, row, model.now, { action, acting: model.acting.includes(row.id), column })),
+                        )),
                   )
               }),
             )
@@ -355,15 +527,17 @@ export const statusRowsComponent = (item: RowsItem) => {
                     popover
                       .popup(h.div.class(classes(anchoredPanel.popup, styles.popup)))
                       .attr('data-status-rows', `${item.plugin}.${item.id}`)
+                      .attr('data-actions', column ? '' : undefined)
                       .attr('aria-label', item.title)
                       .attr('aria-busy', String(model.list === 'reading'))
                       .children(
                         h.span.class(anchoredPanel.handle).attr('aria-hidden', 'true'),
                         body(),
+                        model.problem === '' ? [] : h.p.class(styles.problem).attr('role', 'alert').attr('data-status-problem', '').children(model.problem),
                         item.command !== undefined &&
                           h.button
                             .attr('type', 'button')
-                            .class(styles.more)
+                            .class(classes(styles.more, column ? styles.moreColumn : styles.moreAlone))
                             .attr('data-status-more', '')
                             .on('click', StatusRowsMessage.PressedMore())
                             .children(
@@ -379,7 +553,7 @@ export const statusRowsComponent = (item: RowsItem) => {
         })
       },
     })
-    .pipe(Component.provide([FocusedThread.layer], { local: true }))
+    .pipe(Component.provide([FocusedThread.layer, ActOnRow.layer], { local: true }))
 }
 
 /** The island the page registers for one declared item that lists rows. */

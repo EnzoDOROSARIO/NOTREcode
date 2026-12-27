@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import type { StatusRow } from '@notrecode/runtime-contracts/status-items'
+import type { StatusRow } from '@notrecode/runtime-contracts/status-rows'
 import { emptyFacts, type ThreadFacts } from '../src/facts-contracts.ts'
 import { AtWork } from '../src/at-work.ts'
 

@@ -202,6 +202,7 @@
     "processes.list",
     "processes.probe",
     "processes.statusLines",
+    "processes.statusRows",
     "processes.watch",
     "projects.add",
     "projects.browse",

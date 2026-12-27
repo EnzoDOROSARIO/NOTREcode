@@ -5,6 +5,7 @@ import { Context, Effect, Layer, Schema, type Scope } from 'effect'
 import { IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
+import type { statusRowsIsland } from '@notrecode/web-plugin/status-rows'
 import { lendComposer } from '../src/web/views/composer-loan.ts'
 import type { CardFolds } from '../src/web/views/context-card-folds.ts'
 
@@ -145,6 +146,18 @@ const panelBox = (element: Element, height: string): HTMLElement => {
   element.append(box)
   return box
 }
+
+/** The status bar's chip with its list open, at the bottom of a page as the bar is. */
+const drawStatusList = (element: Element, client: Context.Service.Shape<typeof KernelClient>, item: Parameters<typeof statusRowsIsland>[0]) =>
+  Effect.gen(function* () {
+    const list = yield* loading(() => import('@notrecode/web-plugin/status-rows'))
+    const island = list.statusRowsIsland(item)
+    const box = panelBox(element, '640px')
+    box.style.display = 'flex'
+    box.style.alignItems = 'flex-end'
+    yield* mountIsland({ component: island.component, events: island.events, props: {}, element: box, layer: kernelLayer(client), onEvent: () => {} })
+    yield* pressUntilShown(element, { press: '[data-status-item]', shows: '[data-status-rows][aria-busy="false"]' })
+  })
 
 /** A `ContextCard` has no component of its own: the shell's context column draws it from `ui.contextCards`, as it draws every card. */
 const drawContextColumn = ({ element, client, state }: SceneDraw, folds: CardFolds = {}) =>
@@ -691,8 +704,13 @@ const drawn = {
       }),
   },
   processes: {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        if (scene.startsWith('processes-status-')) {
+          const declared = yield* loading(() => import('@notrecode/processes/ui-metadata'))
+          yield* drawStatusList(element, client, declared.processesStatusItem)
+          return
+        }
         const module = yield* loading(() => import('@notrecode/processes/ui/processes'))
         yield* mountIsland({
           component: module.Processes,
@@ -948,16 +966,8 @@ const drawn = {
       Effect.gen(function* () {
         // The status bar's chip with its list open, at the bottom of a page as the bar is.
         if (scene.startsWith('runs-at-work-')) {
-          const [list, declared] = yield* Effect.all([
-            loading(() => import('@notrecode/web-plugin/status-rows')),
-            loading(() => import('@notrecode/runs/ui-metadata')),
-          ])
-          const island = list.statusRowsIsland(declared.runsStatusItem)
-          const box = panelBox(element, '640px')
-          box.style.display = 'flex'
-          box.style.alignItems = 'flex-end'
-          yield* mountIsland({ component: island.component, events: island.events, props: {}, element: box, layer: kernelLayer(client), onEvent: () => {} })
-          yield* pressUntilShown(element, { press: '[data-status-item]', shows: '[data-status-rows][aria-busy="false"]' })
+          const declared = yield* loading(() => import('@notrecode/runs/ui-metadata'))
+          yield* drawStatusList(element, client, declared.runsStatusItem)
           return
         }
         const module = yield* loading(() => import('@notrecode/runs/ui/runs'))
