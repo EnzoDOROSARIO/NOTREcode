@@ -314,7 +314,11 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
   yield* Effect.sync(() => {
     for (const uuid of uuids) expectNow(uuid)
   })
+  /** The messages the CLI started, and those it completed, since its last result. */
+  const startedNow = new Set<string>()
   const completed = new Set<string>()
+  /** The messages the CLI started before a result that ended its turn normally without naming them. */
+  const leftOut = new Set<string>()
   /** The messages the turn itself sends; a steer is known as sent by the line it keeps. */
   const written = new Set(uuids)
   /** The line that sends each unread message again, should a person take it now. */
@@ -392,6 +396,12 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
     return Effect.succeed(true)
   })
 
+  /** Counts the messages the CLI read as answered, where no result will name them. */
+  const applyRead = (over: (uuid: string) => boolean) =>
+    Effect.sync(() => {
+      for (const [uuid, entry] of tracked) if (Deferred.isDoneUnsafe(entry.delivered) && over(uuid)) Deferred.doneUnsafe(entry.applied, Effect.void)
+    })
+
   /** Moves the messages a line names; true once every tracked message has its result. */
   const readLine = (text: string) =>
     Effect.gen(function* () {
@@ -435,7 +445,10 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
         if (request_id === stopId) stopAnswered = true
         // Answered with no turn running: no result follows, so the answer itself ends this turn. A message may also be given
         // back only after the interrupted turn's result, and is then the last thing this turn waits for.
-        return stopAnswered && !working ? yield* settles : false
+        if (!stopAnswered || working) return false
+        // Nor does a result follow for a message read before the last one: that result left it out.
+        yield* applyRead(uuid => !startedNow.has(uuid))
+        return yield* settles
       }
       if (line.value.type === 'command_lifecycle') {
         // A steer still posting is about to name its message: this may be it.
@@ -446,8 +459,18 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
         // turn's calls as its own, and stayed open for as long as messages came (runs …-10144 and …-10151, 2026-12-24).
         if (wake && entry === undefined && line.value.state === 'started') othersMessage = line.value.command_uuid
         if (line.value.state === 'completed' && line.value.command_uuid === othersMessage) othersMessage = undefined
-        if (line.value.state === 'started') lines.delete(line.value.command_uuid)
-        if (entry !== undefined && line.value.state === 'completed' && Deferred.isDoneUnsafe(entry.delivered)) completed.add(line.value.command_uuid)
+        if (line.value.state === 'started') {
+          lines.delete(line.value.command_uuid)
+          startedNow.add(line.value.command_uuid)
+        }
+        if (entry !== undefined && line.value.state === 'completed' && Deferred.isDoneUnsafe(entry.delivered)) {
+          completed.add(line.value.command_uuid)
+          // Completed only after the result that left it out: no other one names it.
+          if (leftOut.has(line.value.command_uuid) && !Deferred.isDoneUnsafe(entry.applied)) {
+            yield* Deferred.succeed(entry.applied, undefined)
+            return yield* settles
+          }
+        }
         if (entry !== undefined && line.value.state === 'started') yield* Deferred.succeed(entry.delivered, undefined)
         // A resumed claude completes a message its session already holds without a turn (resume-same-uuid.ndjson, claude
         // 2.1.332): twelve retried turns waited on it for hours (2026-12-19 18:17), their sessions held answering.
@@ -472,10 +495,13 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
       working = false
       // A wake turn ends at the result of the CLI's own next turn, which answers no message (claude 2.1.332, recorded).
       if (wake && line.value.user_message_uuids === undefined) woken = true
-      // Claude named only the first 64 of 73 messages in one result (fe91b992). Count the overflow
-      // only at that result, and only for commands the CLI both started and completed in this batch.
+      // Claude names at most 64 messages in one result (73 sent: fe91b992; 82 and 88: 345c2386, 65df8281). Whatever the
+      // count, a message it started and completed before the result was answered by it.
       const named = line.value.user_message_uuids ?? []
-      const answered = named.length === 64 && line.value.terminal_reason === 'completed' ? new Set([...named, ...completed]) : named
+      const finished = named.length > 0 && line.value.terminal_reason === 'completed'
+      const answered = new Set([...named, ...(finished ? completed : [])])
+      if (finished) for (const uuid of startedNow) if (!answered.has(uuid)) leftOut.add(uuid)
+      startedNow.clear()
       completed.clear()
       for (const uuid of answered) {
         if (uuid === othersMessage) othersMessage = undefined
@@ -485,8 +511,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
         yield* Deferred.succeed(entry.applied, undefined)
       }
       // The interrupted turn's result may name only the message that started it: one that joined it is over with it.
-      if (stopId !== undefined && SessionLines.aborted(line.value))
-        for (const entry of tracked.values()) if (Deferred.isDoneUnsafe(entry.delivered)) yield* Deferred.succeed(entry.applied, undefined)
+      if (stopId !== undefined && SessionLines.aborted(line.value)) yield* applyRead(() => true)
       if (wake && !woken && !foreign) return false
 
       return yield* settles
