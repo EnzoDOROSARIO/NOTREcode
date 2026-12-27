@@ -182,3 +182,13 @@ owner's installation.
    `plans/09-decisions.md:187` implies delete; the lead should confirm before S7.)
 2. Where do QA reports whose findings never get fixed go — `plans/17` only, or a per-surface file?
 3. Answered: `deploy-lander` reads the `host` lines of `landq.conf`, and the queue runs it before each landing (2026-12-24).
+
+## December 23 documentation hold
+
+- [ ] Finish request 3hmsy7xw when the changes under `1e0f62c51510` leave review. Remove the December 7 pointer and its index row together, point plans 09 and 17 at the new homes, and trim Tests in checkpoints, docklayout, leftovers, plugin-manager, pr-steward, reviews, webmcp, workspace and workstream-github. ^7kw4yn3r
+- [x] Checked the sample worklist for request 3hmsy7xw on CachyOS. The panel and menu tests passed in `96ad87d51e3b1858` and the board tests passed in `dbe80c0ea1dbd215`. ^q4td6s2p
+
+## Verification still open
+
+- [ ] Prove the browser search of the `search-swarm` skill (ask `9kcfkt24`; the owner, 2026-12-27: "using browser use that is just fine"): one searcher in Browser use answers with links, closes its tab, also after an error, and stops at a robot check; then two or three at once. Waits because Browser use is not live on the owner's server yet; starts when `chrome.status` there answers `ready`. The ask is not built before this ^s7wmb4rc
+- [ ] The search-swarm skill searches with web.search and its about field instead of a list of addresses; waits until that field is on main; starts when thread ae0854df mails that it landed. ^swrm9x2k

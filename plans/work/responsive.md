@@ -129,3 +129,15 @@ Sizes to seed, read from the owner's live file on 2026-12-24 by thread 7452629d 
 | A full copy of the data in the browser      | Much larger than the problem; the device copy covers opening a page                                        |
 | One process per plugin                      | Large change; the watchdog says first whether plugins cause the stops                                      |
 | Lower priority for agents by `taskpolicy`   | It slows the agents all day; not measured                                                                  |
+
+## Open work from the December 7 list
+
+- [ ] **NOT STARTED** Read the chat while typing on a small screen with a tall stack above the composer (r17.13) — ⚠ never checked on notrecode; no plan row (§4) ^bbyj6vah
+- [ ] **IN FLIGHT** Phone replay as a video transport with a settings sheet (r39.2 follow-up) — `wxnvvrxv`, `ssorqkun` in `agent-web-ux-r43-ui` — ⚠ not re-checked ^0gxmz0f6
+- [ ] **NOT STARTED** Look again at how the phone PIN is stored — agent follow-up 2026-12-23, not an owner ask; from the review of PR 113 ^pt6w40hr
+- [ ] **NOT STARTED** On a phone the thread card has a visible way in, not only a long press — left from the owner's ask of 2026-12-23 ("i guess we can get rid of the tooltip?"), [plans/17](../17-verification-debt.md) TL4; council rounds 2 and 7 removed the row's visible button as noise, round 2 of 2026-12-24 asks for one, so settle that first; owner of the work: thread:12556da8-8b5a-4bc5-a9ba-f6092e1c816d ^ph7cardk
+- [ ] **DEFERRED** On a phone, a page left over from an older build has no Threads button in its bottom bar until the reload. Waits because the reload brings it back (orchestrator, mail 42615014: record, do not build). Starts again when someone meets it, or with the next work on the phone's bottom bar ^phthrbtn
+
+### Earlier decisions
+
+- OW10. Read the chat while typing on a small screen — r17.13 (2026-12-04), `DECIDED` (check notrecode first)

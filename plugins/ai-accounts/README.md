@@ -496,51 +496,9 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
 
 ## Tests
 
-`pnpm exec vitest run plugins/ai-accounts` — no real CLI runs. `test/fixtures/fake-cli.mjs` answers the exact commands
-(auth status, login status, auth list, OpenCode's usage limits, `get_usage`, app-server rate limits, Vibe's setup) per
-profile, keyed by the profile directory it receives through the environment, so a correct answer proves the isolation.
+`pnpm exec vitest run plugins/ai-accounts`
 
-1. `test/drivers.test.ts`: profile environments and shell lines (Vibe unsets `MISTRAL_API_KEY`); status parsing for
-   each CLI (including the real claude 2.1.314 signed-out shape and OpenCode's `--format json` array, with the text
-   fallback an older OpenCode prints); `get_usage`, app-server and OpenCode usage-limits replies to windows, extra usage
-   and honest `unknown`/minimum-version hints; the four strategies.
-2. `test/accounts.test.ts`: 0700 profile creation, API-key validation (a pasted key is rejected and never echoed),
-   duplicates, an unknown kind refused by the widened enum, enable/disable, `confirm`-gated removal that deletes only
-   owned profiles, every strategy, quota refusal lifting with `TestClock`, sign-in refusal, labels/hosts, the
-   agent-runtimes lease and refusal, two OpenCode accounts answering per profile, Copilot's sign-in state from its last
-   recorded outcome, and no API key in any output, error or span. Freshness: a turn report becomes the reading and the
-   next select reads no CLI; merge by window; a rejected plan window exhausts until its reset (a model window never
-   does) and an admitted turn lifts a cool-down; select re-reads only never-read, past-TTL or past-reset accounts, never
-   exhausted ones; `probeOnSelect: false` and `accounts.refresh`; the background refresher is off by default and reads
-   on its interval. The harness points every CLI at a missing binary, so no test can start a real one.
-3. `test/detect.test.ts`: a temp `HOME` with fake `.claude`, `.codex`, `.local/share/opencode`, `.vibe` (each holding a
-   token file no output may echo) is detected, adopted once (`<kind>-default`), settled; the adopted Claude profile runs
-   without `CLAUDE_CONFIG_DIR` but still unsets `ANTHROPIC_API_KEY`; OpenCode's default gets no home override, Vibe pins
-   `VIBE_HOME` and enables OIDC, and an owned profile still moves its home. Removal never deletes an adopted CLI's
-   profile; `CLAUDE_CONFIG_DIR` moves detection; the `gh copilot` extension is reported and skipped; an empty `HOME` is
-   settled.
-4. `test/plan-guard-lease.test.ts`: an account whose provider would bill extra usage stops before a window is full, with an
-   old reading, with two entries of one login and while a turn runs; late events; the CLI saying it already bills;
-   one model's full week; a billed amount that grew.
-5. `test/models-routing.test.ts`: a provider refusing one key for quota falls back to the next and records the
-   exhaustion; all keys refused gives one `ModelError` with the way out; `models.list` availability; a pinned account.
-6. `test/cli.system.test.ts` (real processes): per-profile status for claude, codex, opencode (JSON and signed out),
-   copilot and vibe; quota for Claude, Codex and OpenCode Go (windows, a 404 answered with the minimum version); spent
-   windows and `allowExtraUsage`; `probeOnSelect`; one process per stale signed-in account and
-   none within the TTL; a usage read slower than the deadline (the select routes on the recorded reading, the read lands
-   later and a concurrent `accounts.refresh` joins it); login instructions and interactive login; a missing binary; a
-   remote account through a stand-in `fleet.run`.
-
-`test/accounts.test.ts` also covers remote turns: `remoteTurns` off (a remote-only account is not leased) and on (the
-lease names the account, its profile environment and `host: 'w1'`; a local account still wins), and a refusal that names
-every skipped account from every host.
-
-The other half of the seam is covered in `plugins/agent-runtimes/test/accounts.system.test.ts` (a real turn falls back
-from an exhausted profile to the next, resumes only within the same account, and each attempt's `rate_limit_event`
-reaches `agent.external.rateLimits` for its account), `plugins/agent-runtimes/test/protocols.test.ts` (the recorded
-event shape) and `plugins/models/test/models.test.ts` (`models.account`).
-
-Opt-in smoke against the real CLIs (no prompt is sent, no tokens spent), recorded in [evidence/smoke.txt](evidence/smoke.txt):
+The standard suite uses fixtures. Opt-in smoke against the real CLIs (no prompt is sent, no tokens spent), recorded in [evidence/smoke.txt](evidence/smoke.txt):
 
 ```sh
 NOTRECODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts

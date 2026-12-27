@@ -65,3 +65,9 @@ per slice, failing test first. Reuse `plugins/agent-loop/src/ui/question-card.ts
 
 All three slices built on 2026-12-21 (thread `26e64025`); Q3 and Q2 queued, Q1 requeued after folding its browser test into
 `apps/web/test/question-card.system.test.ts` (one session per file, G14).
+
+## Open work from the December 7 list
+
+- [ ] **NOT STARTED** The visual review page has two known weak points: the small pictures in its list are too small to read, and a wide picture is small on a phone when it is shown whole. The owner took the page as it is (26 Dec: "Land it as it is."), so there is no further design round now; it starts again when the owner asks for one or finds it in the way. ^vrsm4wdp
+- [ ] Look once at the Questions panel with invented asks on a scratch server, desktop and phone, and at the first five new titles on the live page, reading only (ask `rf8h94p3`). Waits on the same landing; the landing wake of thread 0b0e062e starts it. ^as7kqpnx
+- [ ] French questions without a question mark ("explique-moi pourquoi la liste est vide") are missing from "You asked", and French agreement is captured as an ask: `plugins/workstream/src/ask-language.ts` holds English words only (ask `rf8h94p3`). Recorded, not started, as the orchestrator decided on 2026-12-26; starts when French asks are seen to go missing. ^as7kfrnc

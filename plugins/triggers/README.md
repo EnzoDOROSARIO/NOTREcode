@@ -236,34 +236,9 @@ nothing), `quietLimitMillis` (86400000, a day: how long a one-time wait may see 
 
 ## Tests
 
-`pnpm exec vitest run plugins/triggers` (in-process, real SQLite):
+The pull request test uses a stand-in for `gh`. It does not verify a live GitHub account.
 
-1. `triggers.test.ts`: webhook generic HMAC (valid fires as the trigger with the templated payload, forged `401`
-   rejected, replayed delivery deduped, stale timestamp `409`, history), GitHub preset + event filter + `where`; poll
-   change detection (baseline, unselected change ignored, one event); script lines (JSON key/summary, plain line); MCP
-   event source signalling a run parked in `awaitEvent`; loop protection (own output → `loop`, a ping/pong chain stops at
-   `maxDepth`); dedup/dry run/rate limit/history; run source batched "all done" and `once`.
-2. `where-steps.test.ts`: compound `where` as unit tests on `Template.matchesAll` (`any` holds on one member and fails with
-   `none of: …`, `not: true` inverts, `any` ANDs with plain conditions), a stored compound `where` that decodes back out of
-   SQLite and fires only when it holds; `Steps` fires both steps in order with `{{steps.0.…}}` in the second and records
-   both outputs, a failing second step reports `step 2 (Invoke) failed` + `step 1 already ran` and keeps the first step's
-   effect, and a `Wake` step naming a missing thread is refused when the trigger is created.
-3. `wake.test.ts`: `wake.me` on a 30-minute timer survives a restart (new runtime on the same home, `TestClock`), wakes
-   the agent with the message and disables itself; every `wake … on …` expansion and its invalid forms.
-4. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact; an open REPL fires a due timer). Web: Settings › Triggers lists every trigger (`test/triggers-ui.effect.test.ts`); the thread's reminders part is planned (plans/work/web-thread-ux.md, slice 5).
-5. `plugin-source.test.ts`: `triggers.sources` lists the `plugin` source with its config JSON Schema, and `triggers.check` refuses an unknown or empty `on` and `plugin` beside `Kept` alone; a `Reverted` outcome fires once and a `Reloaded` one only when watched; an outcome older than the trigger's `createdAt` never fires it; a restart from the cursor skips what it handled while a newer history entry still fires across processes; `plugin` narrows to the outcomes that name it.
-6. `github-pr.test.ts`: `github.pr` driven by a fake `gh` in a temp dir (no real GitHub) — a new head whose checks already finished fires `checks` for that head beside `push`, a legacy `StatusContext` `state` lands in the same aggregate, and a head still running fires only `push` until its checks settle.
-7. `vcs-source.test.ts`: `vcs.ref` driven by a fake `jj`/`git` in a temp dir (no repository, no network) — a revision that
-   stands still fires nothing and each move fires once with the commit it came from; `tool: git` asks `rev-parse --verify
-   main@origin^{commit}`; an unreadable `every` is refused by `triggers.check`.
-8. `ended-wake.test.ts`: an archived thread and the same one restored, a spent timer, a cancelled run, an unknown run after its hour and a one-time poll with nothing new
-   for the quiet limit each end and tell their thread once; a standing poll beside it goes on and a moving one stays
-   armed.
-9. Arming a command: `plugins/agent-loop/test/armed-commands.test.ts` (asks by all three calls, a no, a yes that then
-   fires, a mode that does not ask, an unchanged command, kept approvals, a stored trigger).
-10. `archive-wakes.test.ts`: archiving turns a thread's wakes off and says how many, restoring offers them back.
-    `archived-wakes.system.test.ts` does the same in the page, desktop and phone
-    ([pictures](artifacts/archived-wakes/)).
+`pnpm exec vitest run plugins/triggers`
 
 ## Open
 

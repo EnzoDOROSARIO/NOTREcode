@@ -243,71 +243,7 @@ exist any more. It is `localOnly` for the same reason: no other installation can
 
 ## Tests
 
-- `test/planner.test.ts` — the cost model as pure functions: LPT packing, remote floor, slow links, eligibility, and the
-  early/compared decision vocabulary. No cluster.
-- `test/hosted-reload.test.ts` — the hosted plugin across kernel generations: a reload of the same plugin value keeps the
-  coordinator's url, its `fleet.workers` row and its running command with no second join, and a reload that drops the
-  plugin closes the listener (a fresh WebSocket connect is refused).
-- `test/fleet.test.ts` — in-process workers over real loopback WebSockets and real `node` test processes: enrollment and a
-  forged token, capabilities, tiny job stays local without hashing, forced remote gives the same results, a big job
-  shards across 3 workers, a slow link keeps it local after hashing, `workspace.root` resolution, delta sync,
-  `fleet.run` (chosen worker, auto-pick, subdirectory, local fallback, unknown worker, cwd escape, timeout), a run with
-  no workspace shipping nothing from a cwd that holds a database and `.env`, an explicit workspace dropping secrets
-  before the sync, the run directory gone after a successful and a failed run (or kept with `keepRunDirectories`), a
-  `tests.run`'s snapshot deleted on every synced worker (also when the run is interrupted, after its last shard ends, or
-  kept with `keepRunDirectories`), the hosted plugin owning its coordinator with `onJoined`/`onMessage` callbacks, and
-  labels: placement on a matching worker, no fallback here, a worker-bound token works once, a drained worker leaves.
-- `test/exec-secrets.test.ts` — `fleet.exec` with a granted secret on a real worker and the real secret-sharing plugin: the
-  value never reaches a frame, an output event or the worker's disk; a revoke cancels the program; an unbound join gets
-  `WorkerNotBound` and no envelope.
-- `test/exec.test.ts` — `fleet.exec` against a real worker: one `node -e` program's stdout/stderr chunks in order, stdin
-  echoed, an env name set and another removed with `null`, one `Exited` last; a run with no workspace streaming in an
-  empty run directory that is gone before `Exited`; then a hanging program whose stream is interrupted: the worker
-  handles `Cancel`, the child pid is gone (a process-group kill, probed with signal 0) and its run directory is deleted; a
-  program past its `timeoutMs` ends `Exited { timedOut: true }` with its group gone; a `setup` program creating
-  `node_modules/.ready` that the program then reads, with nothing of it sent back here, and a `setup` exiting 3 failing
-  the stream (`setup … exited 3`) before any output of the program; a `collect` list read from the run directory after the
-  program ends: one `Collected` before `Applied`, a missing path as `null`, and the collected directory absent from the
-  patch; and a hand-written WebSocket client sending a pre-streaming `Hello` is refused before any sync, with the upgrade
-  hint.
-- `test/drain-streams.test.ts` — a worker streaming a long-running `fleet.exec` program: `fleet.drain` answers 1 (the
-  live stream is outstanding) instead of 0, and with a program that exits by itself the drain holds until the stream ends,
-  answers 0 and lets the `Exited` frame through, so nothing is disconnected under a running program.
-- `test/drain-reconnect.test.ts` — a drain against a real daemon: a completed one makes `notre worker join` settle instead of
-  rejoining, leaves the coordinator with no live worker, prints the re-enroll step and makes the token its session held
-  refused (even to a second daemon presenting it); a drain that gave up on a live stream is a lost session instead, so the
-  daemon rejoins with its token still valid.
-- `test/worker-reconnect.test.ts` — a loopback coordinator fixture that closes the first connection on the ordinary `1001`
-  code: the daemon rejoins and presents the token its lost session was handed, and a rejoin the coordinator never issued
-  stops with the `notre fleet enroll --worker-id <id>` step.
-- `test/rejoin-persisted.test.ts` — a coordinator closed and replaced on its port with the same rejoin file (what `notre serve`
-  restarting looks like to a worker): the daemon rejoins it and prints `lost the coordinator` then `rejoined`, the file
-  never holds a token in clear, the spent one leaves it, and only its owner can read it (mode 0600).
-- `test/worker-cache-clear.test.ts` — the worker home default (`NOTRECODE_HOME`, then `$HOME/.notrecode`, then `$TMPDIR`), the
-  pid a joined daemon records in the home it serves and removes when it ends, `notre worker cache clear` refusing that live
-  home, its `--confirm` refusal touching nothing, and a confirmed run removing `blobs/` and `runs/` and reporting the bytes.
-- `test/snapshot.test.ts` — snapshots skip `node_modules`, VCS internals, SQLite databases, `.env*` and key/credential
-  files, refuse a root that is, contains or sits inside the NOTREcode home, and refuse a blob read when the file changed
-  after the snapshot.
-- `test/limits.test.ts` — the transfer caps: a 3 MB workspace over `maxSnapshotMb: 1` is refused naming its files largest
-  first and the setting to raise, one 2 MB file over `maxFileMb: 1` is refused naming that file, `fleet.run` refuses both
-  before the worker caches a single blob, and with no cap set a big workspace and a big file travel exactly as before.
-- `test/worker-loss.system.test.ts` — the one cross-process claim: a `worker-main.ts` OS process is `SIGKILL`ed mid-shard;
-  its lease (400 ms) expires, the shard is rescheduled to the live worker, and every result is still correct.
-- `test/durable-worker-replacement.system.test.ts` — the opt-in recovery lane: a durable run over two shards whose only
-  worker process is `SIGKILL`ed after its first shard committed; a worker that joins only afterwards resumes the lost
-  shard at attempt 2 (one run, the first receipt unchanged, its run directory released). A second case has no eligible
-  worker inside the 300 ms budget it was given: the run fails with the placement failure and the pending shard commits
-  nowhere, because a local run would commit it through the same step. A third cancels the wait, which leaves the shard
-  uncommitted and lets the next resume run it exactly once.
-- `test/stale-reply.system.test.ts` — the partitioned counterpart of that claim: a worker process is `SIGSTOP`ed mid-shard,
-  another worker finishes the shard after the lease expires, and on `SIGCONT` the frozen worker's late reply is rejected
-  (`StaleReplyRejected`) and the shard has exactly one result, committed by the live worker.
-
-Leases are long (10 s) in the fast tests so a loaded machine cannot expire a live worker; only the worker-loss and
-stale-reply tests run a short lease and a worker OS process of their own (15 s for the stale-reply test: the worker boots,
-the 400 ms lease expires, the 800 ms fixture runs twice and the resumed worker ends). Run `pnpm exec vitest run plugins/fleet`, or `node plugins/fleet/bench/wall-clock.ts`
-for the timings.
+`pnpm exec vitest run plugins/fleet`
 
 ## Platform
 

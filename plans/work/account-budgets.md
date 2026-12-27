@@ -85,3 +85,25 @@ Owner asks this plan covers (built, not live yet; ticked once they run on the se
 
 Resume here: the Settings › Budgets editor for the four shapes (the card and panel Budgets buttons open
 Settings › Budgets today); "then stop" after N windows needs a follow-up rule whose `from` is the computed `until`.
+
+## Open work from the December 7 list
+
+- [ ] **NOT STARTED** Find why some keep-warm calls write thousands of tokens instead of one short word ^k3wpt8mz
+  - Seen: five on 27 Dec 2026 between 19:27 and 20:28, with 8,426 to 43,832 output tokens, $4.73 together. Such a call normally writes 4.
+  - To check, reading only, on 28 Dec 2026: how many since 24 Dec wrote over 100 tokens, what they cost, and whether each came just before a compaction. A guess, not checked: the call itself sets off the compaction.
+- [ ] **NOT STARTED** Find why the Flash models send old prompt text again uncached within 5 minutes of the last request: 0.90 points of the prompt here against 0.38 in dshfiles, after 17 Dec 2026 (ask t13bqr5w) ^f5hk8rwe
+  - Known: account changes explain 0.03 points. Opus 5.6 does not have this (0.02 points).
+  - The stored records do not show the cause. One small record per request would: a hash of each part of the prompt (instructions, tools, messages) and the provider that answered, so a miss shows either a changed part or an unchanged prompt the provider did not find. Start after the compaction trial ends on 31 Dec 2026.
+- [ ] **PARTIAL** AI account cards ported from dshfiles — per-provider cards (`nlzuulxx`) and status-bar popover (`tpwoqnwu`) landed; queue C still lists it ⚠ what is missing is not written down ^n2cmjqx3
+- [ ] **PARTIAL** Usage tables sort by their headers; two Usage panels keep their own controls — sorting `2ce12d5afe`; the two-panel independence is ⚠ unverified ^qxjemdzh
+- [ ] **PARTIAL** Find what makes Opus 5.6 take in 3 to 4 times more new text per call than Opus 5.5 (ask rp9jqwpt): large tool outputs, repeated reads of the same file, or longer answers ^n8fr5mqd
+  - Known, 22 Dec 2026, both models on the same day, turns of 4 calls or more: 5,067 against 1,538 new tokens per call after a mail, and 5.13 against 1.33 compactions per 100 calls. Turns of 1 to 3 calls are nearly equal.
+  - Found, 27 Dec 2026, from stored records: the main source is long Bash results. They are 5,653 of the 7,462 characters added per call, with a mean of 7,429 characters against 1,600 on Opus 5.5, at the same number of Bash calls per request (0.76 and 0.77). In a sample of 222 sessions and 66,341 results, about 5 % of that text had been read before since the last compaction, so repeated reads are not the cause. Most of it comes from calls that print or search files, often several commands joined in one call.
+  - Opus 5.6 also writes more per call (887 against 459 tokens). Per written token it takes in 10 % more uncached text, not 3 to 4 times more. The two models did different work, so this is no proof that the model is the cause.
+  - Not known: how much of the printed text was needed. One small record per Bash call would show it: the length of the result, the kind of command, and whether a later step used the file or lines it printed. Start after the compaction trial ends on 31 Dec 2026. A cap on Bash output changes a default and needs its own decision.
+- [ ] The status bar's accounts are read to the end while the person changes threads. Read from the code, not reproduced: each change starts the read anew (`status.ts`, key `asked`), and after a write the one before it ends 2 s later, so a list that takes longer than the person stays on a thread never answers. Wanted: a thread change waits for the read under way, with a test. Found repairing the accounts panel (orchestrator's order 4f9056e0), not started. ^w4cr7nzb
+- [ ] The Spend API credit switch does not cover a Mistral key written straight into `models.accounts` with no AI account row: `mistral/*` calls on it are billed whatever the switch says (`plugins/ai-accounts/README.md`, rule 8). No such key is set on 2026-12-26, so nothing spends today. Waits until one is set or the lead starts it: refuse the key, or put it under the same switch (lead, mail 2a607d31) ^d8n3w6tk
+- [ ] The extra usage amount of an account is kept over time beside its quota readings (`ai_accounts_quota_readings` holds only the windows), so "when did it last grow, and which turns ran then" has an answer. Seen 26 December: 56 EUR on one login, day unknown, while calls had run with its 5-hour window at 100 % on 20 and 21 December. Lead mail bcbfaacc. Recorded, not started. ^r4k8w2nx
+- [ ] An account pin records who set it. Today `ai_accounts_sticky` keeps no author, so the sweep for stopped subagents (`personPicked` in delegation) reads every pin as a person's choice and leaves the child waiting, even when an agent set the pin: seen 26 December. A turn's own follow-up does move on. Left: store person or agent with the pin, and let only a person's pin hold a child. Waits for the lead to start it (mail af0282c6) ^p3n7v9kt
+
+- [x] Label old or missing account limits explicitly (bdf878b5cdba). ^0hbtdfrk

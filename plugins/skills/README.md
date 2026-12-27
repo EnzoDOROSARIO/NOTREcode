@@ -41,7 +41,7 @@ The first root holding a name wins: an installed skill shadows a project skill o
 
 ## Tests
 
-`pnpm exec vitest run plugins/skills`: front matter (scalars, lists, block text); project and installed skills listed, read on demand, added with a pack marker, refused on conflict, found through `tools.search`, removed (project skills stay); paths leaving the folder and a skill without SKILL.md refused; importable lists the skills of a fake Claude Code, Codex, opencode and pi home (`synced/<uuid>/<name>` included, `.trash` skipped, an invalid name and an oversized file reported); a copy installs with `pack: 'import:<source>'` and then reads `installed`; a link is read through (`skills.get` follows an edit in the source) and `skills.remove` deletes the link while the source folder survives.
+`pnpm exec vitest run plugins/skills`
 
 ## Open
 

@@ -437,3 +437,7 @@ ended session only, when no retry and no resend can read it. Before lines of an 
 - [x] Shown on a scratch server, with a stand-in CLI that leaves a message out of its result: the turn closes, and a Stop without force ends it when the CLI never says the message is done. Both time out without the repair; tests in claude-stop.system.test.ts ^stcvw4qh #internal
 - [ ] Look for a step after the result whose failure keeps a Claude turn open; none was found by reading, so nothing was changed. Starts when a turn sticks again although its result came ^stcvs6pn #internal
 - [ ] Compact the spool of a session that is still open (request 168f39d2). Stopped on purpose on 27 Dec (e6d0e722): a message sent twice is worse than a full disk. Only ended sessions are swept. Resume once the five conditions under "Compacting an open session" hold. ^sp7crs42
+
+## Open work from the December 7 list
+
+- [ ] **NOT STARTED** `claude-live.system.test.ts` leaves processes behind: a green run (84 of 84, emi, main 7bdb46c5f587, 2026-12-24) ended with two session keepers and two children still working, which the leak check stopped. Find the cases that start them and end them there (mail d44bbb2e) ^cv7kp3rn

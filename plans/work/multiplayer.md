@@ -1,3 +1,11 @@
+---
+work: plan
+id: 3t2f9z7k
+workstream: rcjhw814
+short: Team
+audience: internal
+---
+
 > Status (2026-12-18): M1–M3 built; M4 (guest-clean thread), M5 (approval receipt), M6 (approval binding), M7 (people
 > comments on a message, `plugins/comments`), M8 (commenter role, Comment bar, Share, guest-clean chrome) and M9 (the
 > shared composer's etiquette: one send per revision, Queue for the agent, the inline steer guard) built 2026-12-06, and
@@ -665,3 +673,9 @@ Review 3 (2026-12-22), M81:
   names someone else.
 - Whether a home shares is read from the installation's configuration alone, never from the open project's.
 - presence, drop and members read a presence key through one helper; the people commands have startup budgets.
+
+## Open work from the December 7 list
+
+- [ ] **NOT STARTED** Tailscale Funnel enable steps for the owner — queue C (funnel stays opt-in per r19 decision 2) ^1c8d5r3t
+- [ ] **PARTIAL** M11 coloured avatars and presence on thread rows — header avatars landed (`mrpvkltt`); rows open (multiplayer resume line) ^7e2345vb
+- [ ] **NOT STARTED** M12 Present (spotlight), M13 comment anchors on diff lines and tool calls — multiplayer §9 ^craeqpx3

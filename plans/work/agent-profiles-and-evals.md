@@ -1,3 +1,11 @@
+---
+work: plan
+id: v7f6qbpx
+workstream: rcjhw814
+short: Profiles
+audience: internal
+---
+
 > Status (2026-12-05): **Validated by the notrecode lead; steps 1–5 built** (presets with call rules, role templates, the
 > evals plugin with task files, weighted scorers, a budgeted judge, history and the Evals panel). Owner round 17 item 11.
 > Resume here: repeats for variance (§12, open items), then the role's brief reaching a CLI-backed agent (§8).
@@ -570,3 +578,11 @@ copied, moved or linked.
    folder where each CLI reads its skills would lift that.
 2. One real match has run (2026-12-21, `replicate-best` against `none`, three pairs, inline). No real match has used
    trigger cases. One real contest has run (2026-12-22, four players, inline): no skill beat every other beyond chance.
+
+## Open work from the December 7 list
+
+- [ ] **PARTIAL** Agents panel: harnesses apart from agent profiles, tool profiles become editable agent profiles, no "harness default model", the fallback picker, the popover hover shift — `f75ff1a433`, `13d36b9a64`; the hover shift is ⚠ unverified ^exw52gbh
+
+### Earlier decisions
+
+- OQ5. Agents model: harnesses apart from agent profiles, editable tool profiles, no harness default model, fallback picker — this row (in flight r51-agents), `DECIDED` (owner 23:50)

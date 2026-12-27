@@ -116,29 +116,7 @@ the default ([plugins/agent-loop/README.md](../agent-loop/README.md)).
 
 ## Tests
 
-`pnpm exec vitest run plugins/delegation`: a scripted coordinator delegates two scripted workers, its first turn
-completes without waiting, the batched trigger fires once (`all 2 runs finished (2 completed)`), the coordinator is
-woken and its summary contains both results; `agent.children` reports both as reported with their answers; fan-out is
-refused past `maxChildren`; with an `around` on `agent.run` that runs each child to completion inside `agent.delegate`,
-each child starts with its trigger already in place (fails when the trigger is created after the starts) and the
-coordinator is still woken with both results. `test/delegate-limits.test.ts`: a child whose turn works holds a place and
-one that waits for a person holds none, a child that ended with its result uncollected holds none either and fills the
-pile instead, a working child fills no pile, a thousand later runs in a child's thread do not make its settled run hold
-one, a count that cannot be read refuses the call and starts nothing, and two delegations at once never both pass a limit.
-`test/lock.test.ts`: two calls for one coordinator run one after the other while two coordinators never wait for each
-other, an interrupted waiter leaves no permit behind, and no entry stays behind once nobody holds the key. `test/spawn-cache.test.ts`: the real serialized `models.invoke` requests are
-diffed part by part (`test/shared-prefix.ts`), so a child repeats every byte of the coordinator's system prompt and tool
-schemas (its lineage is a later `<thread-lineage>` user turn, outside the prefix) while a deliberately different agent is
-reported as a real difference and the child's tools are checked to be a subset of the coordinator's (matching never
-widened it). `test/stagger.test.ts`, on a virtual clock (`TestClock`): a provider that answers 500 ms in makes three children start at
-0, 500 ms and 1 000 ms; a provider slower than the window releases the next sibling at `maxWaitMs` (3 s by default); with
-`stagger.enabled: false` every child starts at once; a singleton never waits even with a long window; and a parent
-cancelled inside the wait starts no further sibling while the child that did start stays recorded.
-`test/child-settled.test.ts`: one coordinator delegates one child and is woken; with `injectSettled` on, the first
-coordinator request after the child settled carries `<system-reminder>` naming `child-settled (<run id>)` with
-`apples — completed: apples: 3`, the system prompt and every earlier message are byte-identical (the entry lands outside
-the cached prefix), the entry is at most 300 characters, and the thread holds exactly one such reminder however many
-steps follow; with the plugin's defaults (the setting off) no request names the child at all.
+`pnpm exec vitest run plugins/delegation`
 
 ## Later briefs
 

@@ -214,23 +214,7 @@ and per-thread scope.
 
 ## Tests
 
-1. [test/server.test.ts](test/server.test.ts) (in-process, `McpTest`): `tools/list` serves marked operations with the
-   `ops describe` input schema; `tools/call` runs as the MCP caller, an `Ask` guard returns the approval hint; resource
-   subscribe gets `resources/updated` when the watch emits; a reload adds a tool with `tools/list_changed`, removing it
-   hides it and the call answers not found.
-2. [test/client.system.test.ts](test/client.system.test.ts) (spawns [fixtures/fake-mcp-server.ts](test/fixtures/fake-mcp-server.ts),
-   a real Effect `McpServer` over stdio): tools registered as `mcp.fake.*` operations, `tools/list_changed` re-registration
-   after `add_tool`, `resources/updated` as an event, removal; an unstartable server is reported with a hint.
-3. [test/http.system.test.ts](test/http.system.test.ts): one installation's HTTP endpoint consumed by another's MCP
-   client with the bearer token from a `secret:` reference; the token's participant runs the call; missing or unknown
-   tokens get 401.
-4. [test/render.test.ts](test/render.test.ts): placeholders and formats, optional groups, dropped empty lines, status
-   lines, `empty` with the input, tables, and every built-in entry decodes with no operation both a tool and internal.
-5. [test/surface.test.ts](test/surface.test.ts): the surface selection, and through an MCP client on a 120-tool catalog
-   a small `tools/list`, search → describe → `tools.call` of a hidden tool, guards kept, `claude-code` flat.
-   `apps/cli/test/tool-context.system.test.ts` proves the same with the real catalog over `notre mcp serve` and in a browser.
-6. CLI: `plugins/mcp/test/mcp-cli.test.ts` (`notre tools`, `notre tool`, `notre mcp add/list/refresh/remove`) and
-   `apps/cli/test/mcp.system.test.ts` (an MCP client spawns `notre mcp serve`, creates and lists a thread).
+`pnpm exec vitest run plugins/mcp/test`
 
 ## Open
 
