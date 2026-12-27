@@ -36,3 +36,20 @@ describe('optional providers', () => {
     }),
   )
 })
+
+for (const provider of ['drafts', 'artifacts']) {
+  live(`Spaces opens the page tree without ${provider}`, () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const builtin = { spaces: { enabled: true }, [provider]: { enabled: false } }
+      yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin } }))
+      const created = yield* notre(dirs, ['ops', 'run', 'spaces.create', '{"title":"Launch","scope":{"kind":"team"}}', '--json'])
+      assert.isTrue(created.success, created.output)
+      const tree = yield* notre(dirs, ['spaces', 'get', 'launch', '--json'])
+      assert.isTrue(tree.success, tree.output)
+      assert.include(tree.stdout, '"pages"')
+    }),
+  )
+}

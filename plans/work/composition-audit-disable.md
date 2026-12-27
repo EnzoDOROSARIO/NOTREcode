@@ -24,7 +24,7 @@ The largest measured single loss was Threads (435 of 1,085 registered operations
 | 2 | Turning off Decide removes Plans, including reading existing plans. `plugins/plans/src/builtin.ts:29` requires Decide globally even though `plugins/plans/src/condition-probes.ts:164` already returns Unavailable for a judge with no provider. Models off also drops Plans through this edge. | Move the requirement to the Judge condition. Preserve the refusal when no judge can answer. Test list, get and a non-judge step with Decide absent. | Flag hard edges whose only call already checks availability. A runtime test must verify that a missing judge never passes a gate. |
 | 3 | Spaces disappears with either Drafts or Artifacts off. `plugins/spaces/src/builtin.ts:7,20` promises tree browsing yet prevents loading it. `plugins/spaces/test/dependency.test.ts:13` proves tree reads work in isolation. `plugins/spaces/src/plugin.ts:291,307` already gates bodies and media separately. | Keep normal provider selection on enable, but honor an explicit off by using the existing per-operation checks. Preserve the refusal to remove pages whose media cannot be released (`plugins/spaces/test/media.test.ts:68`). | Pair tests of missing dependencies with a distribution boot. A source scan alone cannot prove the behavior. |
 
-These are proposals. No runtime switches changed.
+These measurements predate the repairs below. The scratch tables retain the original results.
 
 ## Other edges worth narrowing
 
@@ -97,7 +97,24 @@ The scratch driver, raw measurements, and report generator are in `.tmp/disable/
 
 - [ ] 2sm4rc77 · Handover open. Run with the orchestrator's combined pass after the three composition reports are collected. ^dsa7hnd2
 - [ ] 2sm4rc77 · Refresh the web, TUI and MCP evidence for the audited rows using the existing plugin-off harness when system checks resume. Include live disable and recovery. This pass was limited to the scratch server and CLI. ^dsa7srf2
-- [ ] 2sm4rc77 · Exercise the ranked repairs against both installed and missing providers after the audit is reviewed. Include command-only packages in a distribution test. Confirm conditional loading, refused writes and recovery on the affected surface before changing any requirements. ^dsa7next
+- [x] 2sm4rc77 · Exercise command switches, status with a typo, disabled Threads guidance, Plans without Decide and Spaces without Drafts or Artifacts. Emi unit runs 09406b65b6e792e3 → 6763d4d209136d22 (6830f04e), 42d38734e424fa3c → 7916221a667e73e4 (4493a4db), a9b4118725eea428 → f93dc76bd34cb638 (Spaces revision containing this record). ^dsa7next
+- [ ] 2sm4rc77 · Check generated catalogs and bundled CLI switch recovery when distribution checks resume. This pass used source commands only. ^dsabnd77
+
+- [ ] 2sm4rc77 · Check manual checkpoints with Runs off before separating automatic checkpoints. Start after the first three repairs, pending a focused provider-off test. ^dsedge01
+- [ ] 2sm4rc77 · Run a Watchtower scan without Runs before making weekly scheduling optional. Start after the first three repairs, pending a focused provider-off test. ^dsedge02
+- [ ] 2sm4rc77 · Run PR Steward manually without Triggers before relaxing its requirement. Start after the first three repairs, pending a focused provider-off test. ^dsedge03
+- [ ] 2sm4rc77 · Check guest names without Participants before changing Invites. Start after the first three repairs, pending a focused provider-off test. ^dsedge04
+- [ ] 2sm4rc77 · Verify Swarm coordination without Usage before removing the requirement. Start after the first three repairs, pending a focused provider-off test. ^dsedge05
+- [ ] 2sm4rc77 · Check the REPL tools-core identifier against the tools switch before correcting its manifest. Start after the first three repairs, pending a focused provider-off test. ^dsedge06
+- [ ] 2sm4rc77 · Test unscoped Artifacts storage without Threads before narrowing observers. Start after the first three repairs, pending a focused provider-off test. ^dsedge07
+- [ ] 2sm4rc77 · Test Codemode without Models before separating its model decorator. Start after the first three repairs, pending a focused provider-off test. ^dsedge08
+- [ ] 2sm4rc77 · Verify direct Agent Mail delivery without Runs before changing wake behavior. Start after the first three repairs, pending a focused provider-off test. ^dsedge09
+- [ ] 2sm4rc77 · Check Paired Servers without Threads before separating thread contributions. Start after the first three repairs, pending a focused provider-off test. ^dsedge10
+- [ ] 2sm4rc77 · Read notification preferences without Threads before relaxing routing dependencies. Start after the first three repairs, pending a focused provider-off test. ^dsedge11
+- [ ] 2sm4rc77 · Check budget reads without Usage while keeping enforcement fail-closed. Start after the first three repairs, pending a focused provider-off test. ^dsedge12
+- [ ] 2sm4rc77 · Verify invite listing and revocation without Web App or Web Auth while keeping grants protected. Start after the first three repairs, pending a focused provider-off test. ^dsedge13
+- [ ] 2sm4rc77 · Check Agent Browser and Browser Use without Threads before separating cleanup hooks. Start after the first three repairs, pending a focused provider-off test. ^dsedge14
+- [ ] 2sm4rc77 · Exercise workflows.run without agent.run and require a recovery hint before work starts. Start after the first three repairs, pending a focused provider-off test. ^dsedge15
 
 ## Scratch results
 
