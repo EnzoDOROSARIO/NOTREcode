@@ -4751,8 +4751,7 @@ const makeThreadList = (compact: boolean) =>
         const shown = (pending: PendingMark) => (step === 'guessed' ? withPendingMark(pending.before, pending) : pending.before)
         const facts = { ...$.model.facts, ...Object.fromEntries(moved.map(([threadId, pending]) => [threadId, shown(pending)])) }
         const counts = moved.reduce<Counts | null>(
-          (current, [threadId]) =>
-            adjustCounts(current, sectionOfModel($.model, threadId), sectionOfModel({ ...$.model, facts }, threadId)),
+          (current, [threadId]) => adjustCounts(current, sectionOfModel($.model, threadId), sectionOfModel({ ...$.model, facts }, threadId)),
           $.model.counts,
         )
         return $.evolve({

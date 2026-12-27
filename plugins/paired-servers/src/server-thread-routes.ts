@@ -166,10 +166,17 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
     )
 
   /** The operation's own error as that server answered it, such as a thread it no longer has. */
-  const failedThere = <I, O, E>(server: WebServer, contract: Contract<I, O, E>, failure: Option.Option<typeof Failed.Type>, keys: ReadonlySet<string> = idKeys): Option.Option<E> => {
+  const failedThere = <I, O, E>(
+    server: WebServer,
+    contract: Contract<I, O, E>,
+    failure: Option.Option<typeof Failed.Type>,
+    keys: ReadonlySet<string> = idKeys,
+  ): Option.Option<E> => {
     const { error: typed } = contract
     if (typed === undefined) return Option.none()
-    return Option.flatMap(failure, ({ error }) => Schema.decodeUnknownOption(Schema.toCodecJson(typed))(isJson(error) ? qualify(server.name, error, keys) : error))
+    return Option.flatMap(failure, ({ error }) =>
+      Schema.decodeUnknownOption(Schema.toCodecJson(typed))(isJson(error) ? qualify(server.name, error, keys) : error),
+    )
   }
 
   /** For what a person decides in that thread and no mark on the operation says so: refused here, before the call leaves. */
