@@ -120,13 +120,15 @@ const proofs = {
       const live = yield* LiveConfig
       const generation = (yield* kernel.generation).id
       // Never set, as on every new installation: the plugin's own default counts.
-      assert.include(yield* refusal(thread, 9), 'would exceed 8')
+      const past = yield* refusal(thread, 9)
+      assert.include(past, 'of 8 allowed')
+      assert.include(past, 'would exceed maxChildren')
 
       yield* configOf('delegation', { maxChildren: 2, maxDepth: 2, maxTasksPerCall: 28 })
       const applied = yield* live.apply()
       assert.deepStrictEqual([...applied.changed], ['plugins.builtin.delegation'])
       assert.isNull(applied.generation)
-      assert.include(yield* refusal(thread, 3), 'would exceed 2')
+      assert.include(yield* refusal(thread, 3), 'of 2 allowed')
       assert.strictEqual((yield* kernel.generation).id, generation)
 
       // The control: a setting the plugin copies at setup still rebuilds, and that is what restarts the stream.
@@ -135,6 +137,38 @@ const proofs = {
       yield* Queue.take(starts)
       assert.strictEqual(yield* Queue.size(starts), 0, 'the stream started again once, for the rebuild alone')
     }),
+  ),
+  /**
+   * `maxUncollected` refuses only results that already ended, so a call with nothing collected passes it: the proof
+   * needs a refusal that answers after the limit, and that is the load gate at 0, which no machine is under.
+   */
+  'delegation.maxUncollected': withOpenStream(
+    { plugin: 'delegation', config: { maxTasksPerCall: 28, loadBelow: 0 }, also: ['host-monitor'] },
+    ({ thread, starts }) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const live = yield* LiveConfig
+        const generation = (yield* kernel.generation).id
+        // Never set: the default 32 lets three more be asked for, and the load gate is what answers.
+        const underDefault = yield* refusal(thread, 3)
+        assert.include(underDefault, 'at or above 0')
+        assert.notInclude(underDefault, 'maxUncollected')
+
+        yield* configOf('delegation', { maxTasksPerCall: 28, loadBelow: 0, maxUncollected: 2 })
+        const applied = yield* live.apply()
+        assert.deepStrictEqual([...applied.changed], ['plugins.builtin.delegation'])
+        assert.isNull(applied.generation)
+        const lowered = yield* refusal(thread, 3)
+        assert.include(lowered, 'uncollected (of 2 allowed)')
+        assert.include(lowered, 'would exceed maxUncollected')
+        assert.strictEqual((yield* kernel.generation).id, generation)
+
+        // The control: a setting the plugin copies at setup still rebuilds, and that is what restarts the stream.
+        yield* configOf('delegation', { maxTasksPerCall: 2, loadBelow: 0, maxUncollected: 2 })
+        assert.strictEqual((yield* live.apply()).generation, generation + 1)
+        yield* Queue.take(starts)
+        assert.strictEqual(yield* Queue.size(starts), 0, 'the stream started again once, for the rebuild alone')
+      }),
   ),
   'side-chat.onlyReads': withOpenStream({ plugin: 'delegation', config: { maxDepth: 2, maxTasksPerCall: 28 }, also: ['side-chat'] }, ({ thread, starts }) =>
     Effect.gen(function* () {

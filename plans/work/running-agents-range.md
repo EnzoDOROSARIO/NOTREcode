@@ -1,3 +1,11 @@
+---
+work: plan
+id: rngpq4a7
+workstream: rcjhw814
+short: AgentPool
+audience: internal
+---
+
 # Running agents: a pool between a minimum and a maximum
 
 Owner ask (2026-12-26, `yd8exx5m`): "why only 4 agents working right now? we can have at least 10. btw shouldnt we have somth like a slider range to specify a min/max? & semi-deterministic checks to ensure we always have min that amount & max that amount running? somth like that idk. could be composed with the "running" & "waiting" state etc ofc".
