@@ -3,7 +3,7 @@
 Several people take work from one list without building the same thing twice
 ([plan](../../plans/work/workstream-backends.md)). This is the Worker, its rules, a test in local workerd with invented
 items, and the deploy stack. It is written to be hosted by anyone: the host name, the workspace name and the setup code
-come from the deployer's own configuration, and nothing here names them. It is not deployed yet.
+come from the deployer's own configuration, and nothing here names them.
 
 ## Layout
 
@@ -65,21 +65,35 @@ no host name and no secret is ever in a source file:
 | `LIVE_CLAIMS`         | optional: how many items one contributor may hold at once, 5 when it is not set        |
 
 Make the setup code with `openssl rand -hex 32`, straight into your secret store. The deploy refuses one under 32
-characters. It works until the first person has joined, so join right after the deploy, and make a new one for every
-deploy that starts from an empty object: another `WORKSPACE`, or after a destroy.
+characters. Make a new one for every deploy that starts from an empty object: another `WORKSPACE`, or after a destroy. A
+new code is live until it is used, and whoever holds it becomes the first maintainer: join with it at once after the
+deploy. The deploy's record holds it, encrypted; the token of the state store below reads it.
 
-With Alchemy's Cloudflare login (`pnpm exec alchemy profile` lists the profiles), from this directory. The first deploy
-may need Alchemy's state store set up or updated, and `alchemy plan` says so; then one person runs
-`pnpm exec alchemy state bootstrap --backend cloudflare --profile <profile>`. It re-uploads that store's Worker with the
-same object class and leaves the records of every deployed stack as they are. Do it before the deploy, on its own:
-`deploy -- --yes` makes the same update without asking.
+Alchemy keeps the records of a deploy in a state store, and NOTREcode has one of its own, `notrecode-state`:
+one Worker, with its token and its encryption key as two secrets named after it in the account's Secrets Store. The
+account's default store, which other projects may share, is never read, updated or given a new key. Make the store once,
+before the first plan, from this directory, with Alchemy's Cloudflare login (`pnpm exec alchemy profile` lists the
+profiles):
+
+```sh
+node --run state -- bootstrap notrecode-state --profile <profile>
+```
+
+Use this command, not Alchemy's own: `alchemy state bootstrap --backend cloudflare` and `alchemy state teardown` act on
+the default store when `--name` is missing. This one stops on a missing or misspelled name and on any other option.
+A plan makes the store when it is missing, and `deploy -- --yes` updates it without asking.
+
+To undo it, destroy the service first (`pnpm exec alchemy destroy --stage prod alchemy.run.ts`, which deletes the
+published list with it), and every other stack that uses the store: it holds the records a destroy needs. Then
+`node --run state -- teardown notrecode-state --profile <profile>` deletes that Worker and its two secrets, after one
+question. Every other secret stays.
 
 ```sh
 export WORK_SERVICE_DOMAIN="tasks.example.com"
 export WORKSPACE="<the workspace name>"
 export SETUP_CODE="<the code, from your secret store>"
 
-node --run plan            # read only: the stack, the record check, nothing written
+node --run plan            # the stack and the record check; with the store made, nothing is written
 node --run deploy -- --yes # the Worker, the object, the throttle and the one DNS record
 ```
 

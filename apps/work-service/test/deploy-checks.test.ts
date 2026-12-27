@@ -1,7 +1,10 @@
 // @vitest-environment node
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
 import { type Answer, domainCheck } from '../src/domain-check.ts'
 import { Settings } from '../src/settings.ts'
+import { StateStore } from '../src/state-store.ts'
 
 /** What the deploy decides before it writes anything, on invented answers. */
 
@@ -58,4 +61,51 @@ describe('the settings of a deploy', () => {
     for (const liveClaims of ['0', '-1', '2.5', 'many', '']) assert.include(Settings.problemOf({ setupCode: 'x'.repeat(64), liveClaims }) ?? '', 'LIVE_CLAIMS')
     assert.deepStrictEqual([undefined, 'many', '12'].map(Settings.liveClaimsOf), [5, 5, 12])
   })
+})
+
+describe('the state store of NOTREcode', () => {
+  const name = 'notrecode-state'
+
+  it('refuses a missing, misspelled or other name, and every option that could name another store', () => {
+    for (const typed of [
+      [],
+      [name],
+      ['bootstrap'],
+      ['teardown'],
+      ['bootstrap', ''],
+      ['bootstrap', 'notrecode-stat'],
+      ['teardown', 'alchemy-state-store'],
+      ['bootstrap', '--profile', 'mine'],
+      ['bootstrap', name, '--force'],
+      ['bootstrap', name, '--name', 'alchemy-state-store'],
+      ['bootstrap', name, '--profile'],
+      ['bootstrap', name, '--profile', '--force'],
+      ['teardown', name, '--profile', 'mine', '--name=alchemy-state-store'],
+    ]) {
+      const command = StateStore.commandOf(typed)
+      if (command._tag !== 'Refuse') return assert.fail(`ran: ${typed.join(' ')}`)
+      assert.include(command.said, 'Nothing was changed')
+      assert.include(command.said, `bootstrap ${name}`)
+    }
+  })
+
+  it('always hands Alchemy the name', () => {
+    assert.deepStrictEqual(StateStore.commandOf(['bootstrap', name]), {
+      _tag: 'Run',
+      args: ['state', 'bootstrap', '--backend', 'cloudflare', '--name', name],
+    })
+    assert.deepStrictEqual(StateStore.commandOf(['teardown', name, '--profile', 'mine']), {
+      _tag: 'Run',
+      args: ['state', 'teardown', '--backend', 'cloudflare', '--name', name, '--profile', 'mine'],
+    })
+  })
+
+  it.effect('is the one the stack deploys with', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const stack = yield* fs.readFileString(path.join(import.meta.dirname, '../alchemy.run.ts'))
+      assert.deepStrictEqual(stack.match(/Cloudflare\.state\(.*?\)/gu), ['Cloudflare.state({ workerName: StateStore.workerName })'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

@@ -4,6 +4,7 @@ import { Config, Effect, Redacted, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { type Answer, domainCheck } from './src/domain-check.ts'
 import { Settings } from './src/settings.ts'
+import { StateStore } from './src/state-store.ts'
 
 /**
  * The shared work list on Cloudflare: one Worker and the `WorkServiceObject` Durable Object (SQLite), one object per
@@ -11,8 +12,9 @@ import { Settings } from './src/settings.ts'
  * it: the one name is the only way in.
  *
  * The hostname, the workspace's name and the setup code come from the environment at deploy time, so no deployer's
- * host name lands in the repository — anybody else hosts this service too. The setup code is bound as `secret_text`: never
- * in the state, never in the repository. `wrangler.jsonc` stays the local workerd config (`wrangler dev`, the system
+ * host name lands in the repository — anybody else hosts this service too. The setup code is bound as `secret_text`
+ * and never in the repository; the state store keeps it in the deploy's record, encrypted, and it works for one join
+ * only. `wrangler.jsonc` stays the local workerd config (`wrangler dev`, the system
  * test), and the deploy steps are README.md › Deploy.
  *
  * A custom domain creates the one DNS record of that exact name and nothing else: a wildcard of the zone and every
@@ -148,7 +150,7 @@ const workService = Effect.gen(function* () {
 
 export default Alchemy.Stack(
   'notrecode-work-service',
-  { providers: Cloudflare.providers(), state: Cloudflare.state() },
+  { providers: Cloudflare.providers(), state: Cloudflare.state({ workerName: StateStore.workerName }) },
   Effect.gen(function* () {
     const { worker, recordCheck } = yield* workService
 

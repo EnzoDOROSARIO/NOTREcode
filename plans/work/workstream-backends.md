@@ -59,16 +59,17 @@ on the next batch instead of blocking (decision 7).
 
 ## Found beside this plan
 
-- [ ] The first deploy may need Alchemy's state store set up or updated, and `alchemy plan` says so: a person runs
-      `pnpm exec alchemy state bootstrap --backend cloudflare --profile <profile>` once and answers yes. Read in the
-      installed source: it re-uploads the store's Worker with the same object class, creates the auth token and the
-      encryption key only when they are absent, rewrites no row and takes no lock, and it cannot be undone or exported
-      from the CLI. It waits for that person and starts by re-running `node --run plan`. ^wst9bd2r
+- [x] The first deploy needs NOTREcode's own state store, `notrecode-state`: a person runs
+      `node --run state -- bootstrap notrecode-state --profile <profile>` in `apps/work-service` once, before the
+      first plan. Read in the installed source: with a name, Alchemy makes that Worker and two secrets named after it and
+      leaves the account's default store alone; without one it acts on the default store, so the command refuses a
+      missing or misspelled name. `teardown` with the same name undoes it. Done 2026-12-27: the bootstrap ran, the
+      default store read the same before and after, and a second `plan` after the first deploy changes nothing. ^wst9bd2r
 - [ ] Export the list and restore it once, before real work goes in (ask `0mt5rd42`): the whole list read out, written
       back into an empty workspace, and the rows compared. It waits for whoever takes the export. ^x3vqwk2m
 - [ ] Share picked work with contributors, through a small service of our own ^k4synca7
       They pick from the same work the owner uses (ask `ehmyszb2`; the first ask was `htg0mt0z`). Linear is rejected, see
-      below. The owner chose the service on 2026-12-26. Built and tested locally, not deployed:
+      below. The owner chose the service on 2026-12-26. Built and tested:
       `apps/work-service` is the Worker, tested in workerd with invented items. Its host name, its workspace name and
       its setup code are read from the deploy configuration, so no deployment's values are written here.
       Prepared: `apps/work-service/alchemy.run.ts` (the Worker, the object, a per-address throttle in front
@@ -78,8 +79,8 @@ on the next batch instead of blocking (decision 7).
       items and 8000 characters of text. A person adds and ends their own computers, a maintainer sees who is in, each
       refusal is said in words a person can act on, and the proofs are tests in `apps/work-service/test` and
       `packages/work-service-contract/test`. The first page that shows this list draws its text as a text node, with a
-      test, before anyone reads it there. It waits for the deploy's own steps (^wst9bd2r), an outside read of the Worker
-      and the go that runs it.
+      test, before anyone reads it there. The first deploy ran on 2026-12-27 (see `wst9bd2r`). An outside review of the Worker
+      is still pending.
 - [x] The backlog's Linear source reads one page of 250 issues and still calls the read complete, so a team with more
       issues gets wrong "no longer on Linear" flags (`plugins/backlog/src/trackers/linear.ts`; read in the code, not
       run). It waits because no Linear team is linked today; it starts before the first one is (ask `htg0mt0z`). Built 2026-12-26: every page is read, up to
