@@ -947,6 +947,10 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsRemove).impl({ name: 'manager', run: input => run(manager.remove(input)) }),
         contribute(pluginsEnable).impl({ name: 'manager', run: input => run(manager.enable(input)) }),
         contribute(pluginsDisable).impl({ name: 'manager', run: input => run(manager.disable(input)) }),
+        contribute(pluginsConfigure).admit({
+          name: 'person-settings',
+          guard: input => Effect.provideContext(manager.mayConfigure(input), services),
+        }),
         contribute(pluginsConfigure).impl({ name: 'manager', run: input => run(manager.configure(input)) }),
         contribute(sharingStatus).impl({ name: 'manager', run: () => run(manager.sharingStatus) }),
         contribute(sharingStart).impl({ name: 'manager', run: input => run(manager.sharingStart(input)) }),

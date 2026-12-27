@@ -1,5 +1,6 @@
 import type { PluginControlShape } from '@notrecode/runtime-contracts/services'
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
+import { Participants } from '@notrecode/kernel/invocation'
 import { type GenerationInfo, Kernel } from '@notrecode/kernel/kernel-service'
 import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { mcpServersAdd, mcpServersConfig, mcpServersRemove } from '@notrecode/mcp/contracts/servers'
@@ -354,6 +355,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           ),
         ),
     )
+
+  /** The pack's own action asked for its MCP servers; a trigger stays its caller's, who it later acts for. */
+  const asPack = Participants.asPartOf('plugin-manager')
 
   const recordFile = (path: Path.Path, name: string) => path.join(installedDirectory(path), `${name}.json`)
 
@@ -944,7 +948,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           item: items[items.length - 1] ?? skip('mcp', server.name, detail, ''),
           apply: Effect.gen(function* () {
             const before = (yield* call(mcpServersConfig, {})).find(each => each.server.name === server.name)
-            yield* call(mcpServersAdd, { server, replace: true })
+            yield* asPack(call(mcpServersAdd, { server, replace: true }))
 
             return {
               kind: 'mcp',
@@ -1134,7 +1138,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           const server = yield* Schema.decodeUnknownEffect(mcpServersAdd.input)({ server: item.previous, replace: true }).pipe(
             Effect.mapError(error => failed(`the previous MCP server ${item.id} cannot be restored: ${error.message}`, 'Add it again with notre mcp add.')),
           )
-          if (!dryRun) yield* call(mcpServersAdd, server)
+          if (!dryRun) yield* asPack(call(mcpServersAdd, server))
           return { outcome: 'restored' as const, reason: null }
         }
         case 'trigger': {

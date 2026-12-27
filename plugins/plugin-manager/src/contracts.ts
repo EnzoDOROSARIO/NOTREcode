@@ -236,6 +236,7 @@ export type InstallResult = typeof InstallResult.Type
 export const pluginsInstall = defineOperation({
   id: 'plugins.install',
   kind: 'mutation',
+  asksAs: 'installs a plugin',
   exposure: ['admin'],
   description:
     'Install a plugin from a local directory, a git URL or an npm package into the installation plugin directory, record it in plugins.lock.json, enable it and load it live. Runs only when the user asked.',
@@ -247,6 +248,7 @@ export const pluginsInstall = defineOperation({
 export const pluginsUpdate = defineOperation({
   id: 'plugins.update',
   kind: 'mutation',
+  asksAs: 'updates plugins',
   exposure: ['admin'],
   description:
     'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load the new content. A new version that requests more permissions fails with PluginPermissionsMissing until `grant` lists them. A git tag that now points at another commit is refused (PluginOperationFailed naming both commits) until `acceptMovedTag: true`; a moved branch updates. Runs only when the user asked.',
@@ -266,6 +268,7 @@ export const pluginsUpdate = defineOperation({
 export const pluginsSync = defineOperation({
   id: 'plugins.sync',
   kind: 'mutation',
+  asksAs: 'installs the locked plugins',
   exposure: ['admin'],
   description:
     'Make the installed plugins match plugins.lock.json: fetch each at its locked commit or version and verify its content hash. Use after copying a lockfile to another machine. Runs only when the user asked.',
@@ -290,6 +293,7 @@ export const pluginsFollowRevert = defineOperation({
 export const pluginsRemove = defineOperation({
   id: 'plugins.remove',
   kind: 'mutation',
+  asksAs: 'removes a plugin',
   exposure: ['admin'],
   description: 'Remove an installed plugin: its files, lock entry and settings. Destructive: requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
@@ -399,6 +403,7 @@ export const pluginsAsset = defineOperation({
 export const pluginsConfigure = defineOperation({
   id: 'plugins.configure',
   kind: 'mutation',
+  asksAs: 'changes the settings of a plugin',
   exposure: ['admin'],
   description:
     "Validate a plugin's config against its Schema, write it to the installation (default) or project config and reload. Invalid config fails with each issue's path. `config: null` restores the defaults. Runs only when the user asked.",
@@ -1132,6 +1137,7 @@ export type PackApplyResult = typeof PackApplyResult.Type
 export const packsInstall = defineOperation({
   id: 'packs.install',
   kind: 'mutation',
+  asksAs: 'installs a pack',
   exposure: ['admin'],
   description:
     'Install a pack by name, document or source (a pack directory, a Claude Code plugin folder or marketplace entry, a git URL): plugins and config presets in one reload, then agents, skills, MCP servers, triggers and prompts through their own operations, recording each item so packs.remove can undo it. packs.preview shows the same items first. Overwrites what it lists: requires confirm: true. Runs only when the user asked.',
@@ -1180,6 +1186,7 @@ export type PresetChoice = typeof PresetChoice.Type
 export const packsRemove = defineOperation({
   id: 'packs.remove',
   kind: 'mutation',
+  asksAs: 'removes a pack',
   exposure: ['admin'],
   description:
     "Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. `restore` says what puts an option back: `restored` writes the value from the installation record as it was before the pack (default, the whole option is the pack's); `patched` puts back only the option the pack changed and keeps what changed since, and a switch the pack turned on that the record shows was off is left as it is (`kept`: a preset never disables a plugin) unless `choices` names it as `restored`. Destructive: requires confirm: true. Runs only when the user asked.",
@@ -1207,6 +1214,7 @@ export const packsRemove = defineOperation({
 export const packsUpdate = defineOperation({
   id: 'packs.update',
   kind: 'mutation',
+  asksAs: 'updates a pack',
   exposure: ['admin'],
   description:
     'Bring an installed pack to a new version: read it again from where it was installed (or from `pack`/`source`), then add, change and remove items so the installation matches it; the result lists the diff (packs.preview shows it first). Requires confirm: true. Runs only when the user asked.',
@@ -1301,6 +1309,7 @@ export const presetsPreview = defineOperation({
 export const presetsApply = defineOperation({
   id: 'presets.apply',
   kind: 'mutation',
+  asksAs: 'applies a preset',
   exposure: ['admin'],
   description:
     'Apply a named preset (a pack: plugins, switches and config in one reload) after previewing it with presets.preview. A preset sets only the config keys it names: every other key a plugin has stays, and presets.leave puts back those keys alone. Refuses when what it previewed changed since (`token`): preview again. Idempotent: an unchanged preset applies nothing. Requires confirm: true. Runs only when the user asked.',
@@ -1341,6 +1350,7 @@ export const presetsActive = defineOperation({
 export const presetsLeave = defineOperation({
   id: 'presets.leave',
   kind: 'mutation',
+  asksAs: { does: 'leaves a preset', onlyWith: ['confirm'] },
   exposure: ['admin'],
   description:
     "Leave a preset by putting back what it changed: without `confirm` it answers the preview (every item, with what leaving does to it and any keys changed since in `edited`) and writes nothing; with `confirm: true` it removes the preset's installation record and undoes it as `packs.remove` does. `restore` defaults to `unedited`: each config key the preset set goes back to what was there before only while it still holds the value the preset applied, and a switch the preset set goes back only while it still holds that switch, so changes made since stay; `restored` puts every value and switch the preset changed back, edited ones too; `patched` keeps later edits to other keys and leaves a plugin the preset switched on. Runs only when the user asked.",
@@ -1386,6 +1396,7 @@ export const presetsInstallPreview = defineOperation({
 export const presetsInstall = defineOperation({
   id: 'presets.install',
   kind: 'mutation',
+  asksAs: 'installs a preset',
   description:
     'Install a preset as a pack named after it: every plugin it switches, with its lock entry and config, applied in one reload. The installation record makes `packs.remove <preset>` undo it from live state rather than restoring a stale snapshot, so other changes made since stay. Refuses when what it previewed changed since (`token`); an installation of the preset is replaced. Requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ name: Schema.String, ...Scope, token: Schema.optionalKey(Schema.String), confirm: Schema.Literal(true) }),
@@ -1492,6 +1503,7 @@ export const pluginsIsolation = defineOperation({
 export const pluginsAllowNetwork = defineOperation({
   id: 'plugins.allowNetwork',
   kind: 'mutation',
+  asksAs: 'lets a plugin use the network',
   exposure: ['admin'],
   description:
     'Lets a refused isolated plugin start without a network sandbox: `target` is a plugin id (grant it `net`, recorded in plugins.lock.json; plugins.enable with a narrower grant reverses it) or `allowUnenforced` (set plugins.isolationNetwork.allowUnenforced in the installation config, for every such plugin, until it is unset). Runs only when the user asked.',
@@ -1577,6 +1589,7 @@ export type CreateResult = typeof CreateResult.Type
 export const pluginsCreate = defineOperation({
   id: 'plugins.create',
   kind: 'mutation',
+  asksAs: 'writes a plugin and runs its tests',
   exposure: ['admin'],
   description:
     'Scaffold a new plugin (manifest, contract, implementation, plugin, a test through a real kernel, README) into the project plugin directory, run its tests, and with `activate: true` install and load it live once they pass (isolated with the permissions its manifest declares; `grant: ["trusted"]` runs it in-process). The way an agent extends notrecode: create, edit the files, `plugins.update`. Runs only when the user asked.',
@@ -1759,6 +1772,7 @@ export const pluginsCatalogSources = defineOperation({
 export const pluginsCatalogAddSource = defineOperation({
   id: 'plugins.catalog.addSource',
   kind: 'mutation',
+  asksAs: 'adds a plugin catalog',
   exposure: ['admin'],
   description:
     'Adds a plugin catalog source after the ones Discover reads (an https URL of a notrecode.catalog.json, or github:owner/repo[#ref][:path]) and reloads the plugin manager. Runs only when the user asked.',
@@ -1805,6 +1819,7 @@ export const pluginsRecommended = defineOperation({
 export const pluginsApplyRecommended = defineOperation({
   id: 'plugins.applyRecommended',
   kind: 'mutation',
+  asksAs: 'installs the picked plugins',
   exposure: ['admin'],
   description:
     'Answers the Recommended plugins setup step: turns on each picked built-in and installs each picked index plugin from its source, then records the step as answered, also when nothing was picked. A plugin that asks for permissions is not installed: the answer names the command that installs it with them. Runs only when the user asked.',
@@ -1871,6 +1886,7 @@ export type PublishPlan = typeof PublishPlan.Type
 export const pluginsPublish = defineOperation({
   id: 'plugins.publish',
   kind: 'mutation',
+  asksAs: { does: 'publishes a plugin', onlyWith: ['push', 'write'] },
   description:
     "Publish a plugin on GitHub, the source that needs no registry: checks its manifest, its GitHub remote, a clean tree and a `v<version>` tag, and answers the line others install it with (`notre plugins add github:owner/repo#v1.2.0`). Without `push: true` it changes nothing; with it, it tags the version and pushes the tag. With `index` it formats the release's registry entry (id, source, version and the content hash) and with `write: true` adds or updates it in that `notrecode.catalog.json`. Runs only when the user asked.",
   input: Schema.Struct({

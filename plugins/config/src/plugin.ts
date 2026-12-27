@@ -339,6 +339,10 @@ export const configPlugin = (options: ConfigPluginOptions) =>
               ),
             ),
         }),
+        contribute(configImport).admit({
+          name: 'person-settings',
+          guard: input => Effect.flatMap(settingsOf, config => config.mayImport(input)),
+        }),
         contribute(configImport).impl({
           name: 'store',
           run: input =>

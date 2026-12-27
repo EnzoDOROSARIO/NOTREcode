@@ -337,6 +337,13 @@ const commandWork = Effect.fn('command work')(function* (use: Extract<Use, { rea
   }
 })
 
+/** What stopped a leased call, in the words of the failure: a question or a refusal of the owner's rules says its reason. */
+const causeOf = (error: InvokeError | WireError | ModelError) => {
+  if ('message' in error && typeof error.message === 'string' && error.message !== '') return error.message
+
+  return 'reason' in error && typeof error.reason === 'string' ? error.reason : error._tag
+}
+
 const modelOf = (use: Use) => (use._tag === 'Model' ? use.request.model : undefined)
 
 /**
@@ -527,7 +534,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               error instanceof PoolRefused || error instanceof PoolsFailure
                 ? error
                 : new PoolsFailure({
-                    message: `the leased call failed on ${self}: ${'message' in error && typeof error.message === 'string' ? error.message : error._tag}`,
+                    message: `the leased call failed on ${self}: ${causeOf(error)}`,
                     hint:
                       use._tag === 'Model'
                         ? "Check the owner's model setup (`notre models list` there); the lease is not charged for a failed call."

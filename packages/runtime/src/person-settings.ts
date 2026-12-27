@@ -1,3 +1,4 @@
+import { Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { runtimeSettings } from '@notrecode/runtime-contracts/settings'
 import { ConfigStoreFailure, type ConfigStoreShape, type ConfigTarget, type JsonObject } from '@notrecode/runtime-contracts/services'
@@ -177,7 +178,14 @@ const guarded = (options: {
   }
 }
 
+/**
+ * A refusal as the verdict of a guard: said before anyone is asked, so nobody says yes to a call that is refused after it.
+ * The write itself still checks: a guard sees the call, the write sees the file.
+ */
+const verdict = (refused: PersonRefusal | undefined): Verdict => (refused === undefined ? Verdict.allow : Verdict.deny(`${refused.message}. ${refused.hint}`))
+
 export class PersonSettings {
+  static readonly verdict = verdict
   static readonly paths = paths
   static readonly changed = changed
   static readonly refusal = refusal

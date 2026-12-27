@@ -49,14 +49,32 @@ const publishNotes = defineOperation({
   input: Schema.Struct({ site: Schema.String }),
   output: Schema.Struct({ pages: Schema.Number }),
 })
+/** One that only shows what it would do until it is told to. */
+const cleanNotes = defineOperation({
+  id: 'notes.clean',
+  kind: 'mutation',
+  asksAs: { does: 'cleans notes', onlyWith: ['apply', 'force'] },
+  input: Schema.Struct({ apply: Schema.optionalKey(Schema.Boolean), force: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({ removed: Schema.Number }),
+})
+/** One that does it unless it is told only to show it. */
+const syncNotes = defineOperation({
+  id: 'notes.sync',
+  kind: 'mutation',
+  asksAs: { does: 'syncs notes', unless: 'dryRun' },
+  input: Schema.Struct({ dryRun: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({ synced: Schema.Number }),
+})
 const notes = definePlugin({
   id: 'fixture-notes',
   version: '1.0.0',
-  operations: [exportNotes, summarizeNotes, publishNotes],
+  operations: [exportNotes, summarizeNotes, publishNotes, cleanNotes, syncNotes],
   setup: Effect.succeed([
     contribute(exportNotes).impl({ name: 'fake', run: () => Effect.succeed({ files: 3 }) }),
     contribute(summarizeNotes).impl({ name: 'fake', run: () => Effect.succeed({ words: 9 }) }),
     contribute(publishNotes).impl({ name: 'fake', run: () => Effect.succeed({ pages: 2 }) }),
+    contribute(cleanNotes).impl({ name: 'fake', run: () => Effect.succeed({ removed: 1 }) }),
+    contribute(syncNotes).impl({ name: 'fake', run: () => Effect.succeed({ synced: 4 }) }),
   ]),
 })
 
@@ -123,6 +141,23 @@ describe('approvals', () => {
       assert.strictEqual((yield* Effect.flip(run(agentIn('t1', 'web'))))._tag, 'ApprovalRequired', 'auto-edit covers file edits only')
       assert.strictEqual((yield* run(agentIn('yolo'))).pages, 2, 'full access asks for nothing')
       assert.strictEqual((yield* run(alice)).pages, 2, 'a person is the approver')
+    }),
+  )
+
+  it.live('a call that shows what it would do asks nothing, the one that does it asks', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin(), notes])
+      const agent = withInvocation(agentIn('t1'))
+      assert.strictEqual((yield* kernel.invoke(cleanNotes, {}).pipe(agent)).removed, 1)
+      assert.strictEqual((yield* kernel.invoke(cleanNotes, { apply: false }).pipe(agent)).removed, 1)
+      assert.strictEqual((yield* kernel.invoke(syncNotes, { dryRun: true }).pipe(agent)).synced, 4)
+
+      for (const asked of [
+        yield* Effect.flip(kernel.invoke(cleanNotes, { force: true }).pipe(agent)),
+        yield* Effect.flip(kernel.invoke(syncNotes, {}).pipe(agent)),
+        yield* Effect.flip(kernel.invoke(syncNotes, { dryRun: false }).pipe(agent)),
+      ])
+        assert.strictEqual(asked._tag, 'ApprovalRequired')
     }),
   )
 

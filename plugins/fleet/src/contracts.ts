@@ -516,6 +516,7 @@ export type TestsRunOutput = typeof TestsRunOutput.Type
 export const testsRun = defineOperation({
   id: 'tests.run',
   kind: 'mutation',
+  asksAs: 'runs test files, here or on other machines',
   exposure: ['admin'],
   description:
     "Runs each test file as its own process, locally or sharded across workers, whichever tests.plan estimates is faster. A lost worker's lease expires and its shard is rescheduled; leftovers run here. Runs only when the user asked.",
@@ -629,6 +630,7 @@ export const fleetAcquire = defineOperation({
 export const fleetRun = defineOperation({
   id: 'fleet.run',
   kind: 'mutation',
+  asksAs: 'runs a command on another machine',
   exposure: ['admin'],
   description:
     'Runs one shell command on a chosen or auto-picked worker: the workspace is snapshotted, only the bytes the worker lacks are sent, and the command runs inside the materialized snapshot. Falls back to this machine when no worker is eligible and placement is auto. Runs only when the user asked.',

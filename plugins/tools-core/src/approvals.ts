@@ -239,10 +239,10 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
       /** What a guarded call says to the person; none for one that writes no file this time. */
       const saidCall = (operation: AnyOperation, call: CallDescription, fields: typeof CallFields.Type): SaidCall | undefined => {
         const place = GuardedCall.placeField(operation, fields)
-        if (operation.asksAs !== undefined && !operation.id.startsWith('processes.'))
-          return { call, described: `${operation.id} ${operation.asksAs}${givenValues(fields)}` }
+        const does = GuardedCall.asksAs(operation, fields)
+        if (does !== undefined && !operation.id.startsWith('processes.')) return { call, described: `${operation.id} ${does}${givenValues(fields)}` }
         if (place !== undefined) return declaredCall(operation.id, place, fields)
-        const listed = operation.asksAs !== undefined || edits.has(operation.id) || commands.has(operation.id)
+        const listed = does !== undefined || edits.has(operation.id) || commands.has(operation.id)
 
         return listed ? { call, described: describeCall(operation.id, call) } : undefined
       }

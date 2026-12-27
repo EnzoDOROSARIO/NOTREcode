@@ -768,6 +768,14 @@ export class GuardedCall {
     if (changesFiles === undefined || Predicate.isString(changesFiles)) return changesFiles
     return given[changesFiles.field] === undefined ? undefined : changesFiles.field
   }
+
+  /** What the call asks as; none for an operation that declares nothing and for a call that only shows what it would do. */
+  static asksAs({ asksAs }: AnyOperation, given: typeof CallFields.Type): string | undefined {
+    if (asksAs === undefined || Predicate.isString(asksAs)) return asksAs
+    const does = 'unless' in asksAs ? given[asksAs.unless] !== true : asksAs.onlyWith.some(field => given[field] === true)
+
+    return does ? asksAs.does : undefined
+  }
 }
 
 export const toolOperations = [

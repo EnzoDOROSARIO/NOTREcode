@@ -75,10 +75,13 @@ describe('what names a thread has a right on it', () => {
             return kernel.explain(operation).pipe(
               Effect.map(({ steps }) => ({
                 id,
+                // `members/agent-change-*` asks before an agent's change and says nothing about who has a right on the thread.
                 // A guard, or a filter that leaves out the rows a caller cannot read. Settings are filtered by key, not by thread.
                 guarded: steps.some(
                   ({ phase, contribution }) =>
-                    contribution.startsWith('members/') && (phase === 'admit' || (contribution.startsWith('members/filter-') && !id.startsWith('config.'))),
+                    contribution.startsWith('members/') &&
+                    !contribution.startsWith('members/agent-change-') &&
+                    (phase === 'admit' || (contribution.startsWith('members/filter-') && !id.startsWith('config.'))),
                 ),
               })),
               // Declared here and implemented by a plugin that is not part of this set.

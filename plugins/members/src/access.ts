@@ -37,9 +37,12 @@ import { Array, Clock, Effect, Option, Queue, Ref, Schema, Stream } from 'effect
 /** The fields of a `participants.resolve` answer the approval reason reads: a person's display name. */
 const decodeProfiles = Schema.decodeUnknownOption(Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) }))
 
+type CallGiven = Parameters<typeof GuardedCall.placeField>[1]
+
 /** What a guarded workspace change does, as the end of a sentence ("… agent changes files"). */
-const changeWords = (operation: AnyOperation): string => {
-  if (operation.asksAs !== undefined) return operation.asksAs
+const changeWords = (operation: AnyOperation, given: CallGiven): string => {
+  const asksAs = GuardedCall.asksAs(operation, given)
+  if (asksAs !== undefined) return asksAs
   if (operation.changesFiles !== undefined || operation.id.startsWith('fs.')) return 'changes files'
   if (operation.id.startsWith('processes.')) return 'starts or stops a process'
   return 'runs a command'
@@ -1532,7 +1535,7 @@ export const makeAccess = (options: AccessOptions) => {
    * thread's approval policy. A person calling the tool directly, a call outside a thread, or the sharer's own turn is
    * not this guard's business. A decision that cannot be made asks rather than lets the change run.
    */
-  const agentChange = (operation: AnyOperation) =>
+  const agentChange = (operation: AnyOperation, given: CallGiven) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const threadId = invocation.scope.thread
@@ -1556,13 +1559,13 @@ export const makeAccess = (options: AccessOptions) => {
       const name = Option.getOrElse(yield* personName(invocation.participant.onBehalfOf.id), () => 'Someone else')
 
       const who = policy === 'everyone' ? 'anyone else’s agent' : 'the agent of someone who cannot approve'
-      return Verdict.ask(`${name} started this turn. This thread asks before ${who} ${changeWords(operation)}.`)
+      return Verdict.ask(`${name} started this turn. This thread asks before ${who} ${changeWords(operation, given)}.`)
     }).pipe(Effect.catch(() => Effect.succeed(Verdict.ask('Who must approve this could not be read, so it asks first.'))))
 
   const agentChanges: ReadonlySet<string> = new Set(workspaceChangeIds)
   /** Whether this very call is one: a tool that writes only where it is told may write nothing this time. */
-  const changes = (operation: AnyOperation, given: Parameters<typeof GuardedCall.placeField>[1]) =>
-    operation.asksAs !== undefined || agentChanges.has(operation.id) || GuardedCall.placeField(operation, given) !== undefined
+  const changes = (operation: AnyOperation, given: CallGiven) =>
+    GuardedCall.asksAs(operation, given) !== undefined || agentChanges.has(operation.id) || GuardedCall.placeField(operation, given) !== undefined
 
   /** The display name of the person whose turn it is (`participants.resolve`); none without a profile or the plugin. */
   const personName = (participant: string) =>
@@ -1672,13 +1675,10 @@ export const makeAccess = (options: AccessOptions) => {
       build: operation => ({
         phase: 'admit',
         name: `agent-change-${operation.id}`,
-        guard: input =>
-          changes(
-            operation,
-            Option.getOrElse(GuardedCall.fields(input), () => ({})),
-          )
-            ? agentChange(operation)
-            : Effect.succeed(Verdict.allow),
+        guard: input => {
+          const given = Option.getOrElse(GuardedCall.fields(input), () => ({}))
+          return changes(operation, given) ? agentChange(operation, given) : Effect.succeed(Verdict.allow)
+        },
       }),
     }),
     contributeEach({

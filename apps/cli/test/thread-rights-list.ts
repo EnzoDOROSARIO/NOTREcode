@@ -67,7 +67,7 @@ export const exceptions = {
     'vcs.source.trust',
   ],
   'called from inside, by an operation that has passed its own right': ['fleet.readHost'],
-  'its address is a web address, never one of a thread or an agent': ['fabric.files', 'fabric.look'],
+  'its address is a web address, never one of a thread or an agent': ['fabric.copy', 'fabric.files', 'fabric.look'],
   'its field says yes or no and names no thread': ['fleet.hostSet'],
 } satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
@@ -88,4 +88,4 @@ export const reachesThrough: ReadonlyArray<string> = [
  * How many other operations name a thread, and the hash of their sorted ids. A new operation gets its right instead of a
  * place in this count; the count goes down when the members plugin gives one of them its right (^apm9rght).
  */
-export const counted = { operations: 100, hash: '3c1bd394712bd3a2' }
+export const counted = { operations: 102, hash: '9e5cf0f33468e465' }

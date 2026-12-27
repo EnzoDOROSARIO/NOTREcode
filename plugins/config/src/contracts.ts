@@ -561,6 +561,7 @@ export type ImportResult = typeof ImportResult.Type
 export const configImport = defineOperation({
   id: 'config.import',
   kind: 'mutation',
+  asksAs: { does: 'imports settings', onlyWith: ['apply'] },
   exposure: ['admin'],
   description:
     'Preview, then apply, a config export (document or share string). Without apply it changes nothing and returns the diff. `apply: true` needs `confirm: true` and runs only when the user asked. `merge` keeps local settings the document does not name; `replace` unsets them within the selected plugins.',

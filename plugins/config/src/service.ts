@@ -1,6 +1,7 @@
+import { Verdict } from '@notrecode/kernel/contribution'
 import { principalOf } from '@notrecode/kernel/delegation'
 import { following } from '@notrecode/kernel/following'
-import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { callerIsPerson, callerRootedAtOwner, CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@notrecode/runtime'
 import { PersonSettings } from '@notrecode/runtime/person-settings'
 import { Clock, Effect, Option, PubSub, Ref, Schema, Semaphore, Stream } from 'effect'
@@ -1363,6 +1364,21 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
 
   type ImportInput = Parameters<typeof planImport>[0]
 
+  /** What applying an import would refuse this caller, before it is asked for; a person's import is planned once, by the import. */
+  const mayImport = Effect.fn('config import check')(
+    function* (input: ImportInput) {
+      if (input.apply !== true || (yield* callerIsPerson)) return Verdict.allow
+      const plan = yield* planImport({ ...input, apply: false })
+      const refused = yield* Effect.forEach(
+        plan.changes.filter(item => item.action !== 'unchanged' && registry.find(item.key)?.person === true),
+        item => PersonSettings.refusalBeforeStore(item.key, registry.find(item.key)?.personAsk),
+      )
+
+      return PersonSettings.verdict(refused.find(each => each !== undefined))
+    },
+    Effect.orElseSucceed(() => Verdict.allow),
+  )
+
   /**
    * `install` first installs, through the plugin manager, the missing plugins the document names a source for, then
    * applies the import as if they had been there: their rows' settings land in the same run.
@@ -1385,6 +1401,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
         // A plugin that asks for permissions installs switched off: an import never grants them, a person does.
         .invoke('plugins.install', { source: plugin.source, enable: asks.get(plugin.id)?.permissions !== true })
         .pipe(
+          Participants.asPartOf('config'),
           Effect.flatMap(Schema.decodeUnknownEffect(Installed)),
           Effect.map((done): PluginInstall => ({ ...plugin, version: done.version, integrity: done.lock.integrity })),
           Effect.mapError(
@@ -1537,6 +1554,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     search,
     export: exportConfig,
     import: importConfig,
+    mayImport,
     write,
     location,
     changes: Stream.unwrap(

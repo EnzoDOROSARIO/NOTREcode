@@ -72,9 +72,10 @@ export interface OperationDef<I, O, E, K extends Kind> {
   /**
    * This call asks before an agent makes it, as a command does. The value is what it does, as the end of a sentence
    * ('publishes a branch'), and the question says it. The approval rules read it, and no rule lists the id. A server's
-   * own job and a trigger a person made do not ask.
+   * own job and a trigger a person made do not ask. A call that can also only show what it would do names the fields
+   * that tell: it asks `onlyWith` one of them true, or `unless` that one is true.
    */
-  readonly asksAs?: string
+  readonly asksAs?: string | { readonly does: string; readonly onlyWith: ReadonlyArray<string> } | { readonly does: string; readonly unless: string }
   /**
    * What this call carries is for its caller alone (unsent words): a plugin that observes calls and hands them on (a
    * trigger's event) tells that it ran and how it ended, never its input, output or error.

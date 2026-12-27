@@ -1,6 +1,6 @@
 import { PluginControl, type PluginControlShape } from '@notrecode/runtime-contracts/services'
 import type { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel, type GenerationInfo } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
@@ -176,6 +176,17 @@ const setEnabled = (control: PluginControlShape, input: { readonly id: string; r
     }
   }).pipe(Effect.mapError(error => (error._tag === 'PlatformError' ? ConfigFile.failed(error.message, 'Check that the config file is writable.') : error)))
 
+/** Whether the caller may turn `id` on or off, for a plugin whose switch only a person changes; one that is already so changes nothing. */
+const mayToggle = Effect.fn('plugin switch check')(function* (control: PluginControlShape, id: string, enabled: boolean) {
+  const key = `${id}.enabled`
+  const entry = control.catalog.find(each => each.id === id)
+  if (entry === undefined || !PersonSettings.paths(control.catalog).some(marked => marked.key === key)) return Verdict.allow
+  const config = yield* Effect.option(control.read)
+  if (Option.isSome(config) && isBuiltinEnabled(entry, config.value) === enabled) return Verdict.allow
+
+  return PersonSettings.verdict(yield* PersonSettings.refusal(key, PersonSettings.asks(control.catalog, key)))
+})
+
 export const pluginSwitch = Effect.gen(function* () {
   const control = yield* PluginControl
   const platform = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
@@ -197,6 +208,8 @@ export const pluginSwitch = Effect.gen(function* () {
             .map(entry => summaryOf(entry, loaded))
         }),
     }),
+    contribute(pluginsEnable).admit({ name: 'person-settings', guard: input => mayToggle(control, input.id, true) }),
+    contribute(pluginsDisable).admit({ name: 'person-settings', guard: input => mayToggle(control, input.id, false) }),
     contribute(pluginsEnable).impl({ name: 'core', strength: 'default', run: input => toggle(input, true) }),
     contribute(pluginsDisable).impl({ name: 'core', strength: 'default', run: input => toggle(input, false) }),
   ]
