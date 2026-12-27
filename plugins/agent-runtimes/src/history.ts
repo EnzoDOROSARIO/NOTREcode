@@ -317,20 +317,25 @@ export class ExternalThreadHistory {
       return messages.toReversed()
     })
 
-  /** The messages with these ids, read back from the thread's end until each is found: the ones asked for sit near it. */
+  /** A missing id is an empty page too. Keep the thread order even when ids arrived out of order. */
   static readonly named = (input: { readonly threadId: string; readonly ids: ReadonlyArray<string> }) =>
-    ExternalThreadHistory.newest({
-      threadId: input.threadId,
-      enough: read => {
-        const seen = new Set(read.map(message => message.id))
-        return input.ids.every(id => seen.has(id))
-      },
-    }).pipe(Effect.map(read => read.filter(message => input.ids.includes(message.id))))
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const pages = yield* Effect.forEach(
+        [...new Set(input.ids)].filter(id => id.length > 0),
+        around =>
+          kernel
+            .invoke(messagesList, { thread: input.threadId, around, limit: 1 })
+            .pipe(Effect.map(page => page.messages.filter(message => message.id === around))),
+      )
+
+      return pages.flat().sort((left, right) => left.seq - right.seq)
+    })
 
   /**
    * The thread's newest messages back to where its latest input begins (`lastInput`), for a retry or a fresh session that
    * sends it again. `live` drops input that no longer counts (a goal round of a goal that moved on): when it dropped the
-   * input the read ended on, an older one is the latest, and the whole thread is read for that rare case.
+   * input the read ended on, continue backwards from that page until a live input has its boundary.
    */
   static readonly toLastInput = <E, R>(input: {
     readonly threadId: string
@@ -345,7 +350,29 @@ export class ExternalThreadHistory {
       const read = yield* ExternalThreadHistory.newest({ threadId: input.threadId, enough: messages => holds(messages, messages[0]?.seq) })
       const messages = yield* input.live(read)
       if (messages.length === read.length || holds(messages, read[0]?.seq)) return messages
-      return yield* input.live(yield* ExternalThreadHistory.messages(input.threadId))
+      const oldest = read[0]?.seq
+      if (oldest === undefined || oldest <= 1) return messages
+      const kernel = yield* Kernel
+      let earlier = read
+      let live = messages
+      yield* MessagePages.each(page => kernel.invoke(messagesList, page), {
+        query: { thread: input.threadId, order: 'desc' },
+        after: oldest,
+        why: 'a retry needs the previous live request when newer ones were withdrawn',
+      }).pipe(
+        Stream.mapEffect(page =>
+          Effect.gen(function* () {
+            earlier = [...page.messages.toReversed(), ...earlier]
+            live = yield* input.live(earlier)
+
+            return holds(live, earlier[0]?.seq)
+          }),
+        ),
+        Stream.takeUntil(found => found),
+        Stream.runDrain,
+      )
+
+      return live
     })
 
   /**

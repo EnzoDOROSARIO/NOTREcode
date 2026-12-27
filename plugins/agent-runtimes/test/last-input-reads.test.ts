@@ -88,24 +88,26 @@ describe('what a retry and a message asked for by id read of a long thread', () 
   )
 
   it.live('a retry goes further back when the newest input no longer counts', () =>
-    longThread('answers', ({ thread, last }) =>
+    longThread('answers', ({ thread, last, rows }) =>
       Effect.gen(function* () {
         const live = (messages: ReadonlyArray<Message>) => Effect.succeed(messages.filter(message => message.id !== last.id && message.seq < 2_900))
         const read = yield* ExternalThreadHistory.toLastInput({ threadId: thread, agent, live })
+        assert.isBelow(yield* Ref.get(rows), 1_000)
         assert.deepStrictEqual(ExternalThreadHistory.lastInput(read, agent), { after: 2_897, through: 2_899 })
       }),
     ),
   )
 
-  it.live('a message asked for by id is found from the end, and an unknown one is not', () =>
+  it.live('a missing id reads no rows and a repeated id reads one', () =>
     longThread('answers', ({ thread, last, rows }) =>
       Effect.gen(function* () {
         assert.deepStrictEqual(
-          (yield* ExternalThreadHistory.linesNamed({ threadId: thread, ids: [last.id] })).map(line => line.text),
+          (yield* ExternalThreadHistory.linesNamed({ threadId: thread, ids: [last.id, last.id] })).map(line => line.text),
           ['the last request'],
         )
-        assert.strictEqual(yield* Ref.get(rows), 25, 'one short page, not the thread')
+        assert.strictEqual(yield* Ref.get(rows), 1)
         assert.deepStrictEqual(yield* ExternalThreadHistory.named({ threadId: thread, ids: ['no-such-message'] }), [])
+        assert.strictEqual(yield* Ref.get(rows), 1)
       }),
     ),
   )
