@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
 import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 import { CallerGrant } from '@notrecode/kernel/invocation'
 import { Effect, Tracer } from 'effect'
@@ -10,6 +11,37 @@ import { accountsKernel, recordingTracer, withStore } from './harness.ts'
 const minute = 60_000
 
 describe('accounts.next', () => {
+  it.effect('offers an account whose provider has a list of allowed models, and its turn runs a model of that list only', () =>
+    Effect.gen(function* () {
+      const only = ['claude-opus-5-6', 'claude-haiku-5-5']
+      const { kernel, database } = yield* accountsKernel({ accounts: { cli: { claude: { only } }, probeOnSelect: false } })
+      yield* kernel.invoke(accountsAdd, { id: 'listed', kind: 'claude', displayName: 'Listed' })
+      const read = () => withStore(database, store => store.list({}))
+      const before = yield* read()
+      const answer = yield* kernel.invoke(accountsNext, { thread: 't' })
+      assert.strictEqual(answer.next?.account, 'listed')
+      assert.deepStrictEqual(yield* read(), before, 'the offer changes no account, its extra usage included')
+
+      // What the limit card's button does: the thread is pinned to the account, and its next turn names no model.
+      yield* kernel.invoke(accountsUseForThread, { thread: 't', account: 'listed' })
+      const turn = { agent: 'claude-code', threadId: 't', exclude: [] }
+      for (const path of [{}, { strictQuota: true }, { strictQuota: true, requiredAccount: 'listed' }]) {
+        const lease = yield* kernel.invoke(agentExternalAccount, { ...turn, ...path })
+        assert.strictEqual(lease.account, 'listed')
+        assert.include(only, lease.model)
+        // A thread still set to a model outside the list is refused before any CLI starts, never run on it.
+        const refused = yield* Effect.flip(kernel.invoke(agentExternalAccount, { ...turn, ...path, model: 'claude-sonnet-5-6' }))
+        assert.strictEqual(refused._tag, 'ExternalAccountUnavailable')
+        assert.include(refused.message, 'claude-sonnet-5-6 is not one of the models')
+      }
+      assert.deepStrictEqual(
+        (yield* read()).map(stored => stored.account),
+        before.map(stored => stored.account),
+        'the turn changes no account, its extra usage included',
+      )
+    }),
+  )
+
   it.effect('names the pinned account and leaves the last-used and sticky values unchanged', () =>
     Effect.gen(function* () {
       const { kernel, database } = yield* accountsKernel()
