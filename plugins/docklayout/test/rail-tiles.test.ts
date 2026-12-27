@@ -76,7 +76,7 @@ const host = (options: { readonly look?: RailLook; readonly layout?: Layout } = 
           close: 'close',
         },
       }
-      return h.div.children(RailPopovers.phoneMore(inputs, { only: 'head', newTab: true, look: options.look ?? 'tiles' }))
+      return h.div.children(RailPopovers.phoneMore(inputs, { only: 'head', newTab: true, tiles: options.look === 'rows' ? undefined : {} }))
     },
   })
 }

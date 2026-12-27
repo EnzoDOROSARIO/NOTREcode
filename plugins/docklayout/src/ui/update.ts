@@ -767,21 +767,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
    * absent; `pinned: false` hides it from the rail. A pick from a view's sheet closes that sheet.
    */
   const pinnedView = (model: LayoutModel, message: Extract<LayoutMessage, { readonly _tag: 'PinnedView' }>): LayoutStep => {
-    const layout = model.layout
-    if (!message.pinned) {
-      const pinned = Rails.pinnedPanel(layout, message.kind)
-      const next = pinned === undefined ? layout : Rails.apply(layout, { _tag: 'SetHidden', panel: pinned.id, hidden: true })
-      return commit({ ...model, menu: null }, next)
-    }
-    const visible = Rails.pinnedPanel(layout, message.kind)
-    const existing = visible ?? Layouts.panelOrder(layout).find(panel => panel.kind === message.kind)
-    if (existing === undefined)
-      return open({ ...model, menu: null }, LayoutMessage.OpenedPanel({ kind: message.kind, params: {}, to: { _tag: 'Dock', side: 'left', index: 0 } }))
-    const unhidden = Rail.hiddenOf(Layouts.docksOf(layout).left).includes(existing.id)
-      ? Rails.apply(layout, { _tag: 'SetHidden', panel: existing.id, hidden: false })
-      : layout
-    const moved = Layouts.movePanel(unhidden, { panel: existing.id, to: { _tag: 'Dock', side: 'left', index: 0 } })
-    return commit({ ...model, menu: null }, moved)
+    const { kind, pinned } = message
+    const closed = { ...model, menu: null }
+    const to = { _tag: 'Dock', side: 'left', index: 0 } as const
+    const found = Rails.pinnedPanel(model.layout, kind) ?? (pinned ? Layouts.panelOrder(model.layout).find(panel => panel.kind === kind) : undefined)
+    if (found === undefined) return pinned ? open(closed, LayoutMessage.OpenedPanel({ kind, params: {}, to })) : step(closed)
+    const shown = Rails.apply(model.layout, { _tag: 'SetHidden', panel: found.id, hidden: !pinned })
+    return commit(closed, pinned ? Layouts.movePanel(shown, { panel: found.id, to }) : shown)
   }
 
   /** A panel `next` made, or gave other params: its body mounts on them, whatever it showed or the address bar says. */

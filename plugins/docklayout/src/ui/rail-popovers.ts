@@ -1114,11 +1114,12 @@ const phoneMore = <M, R>(
   options: {
     readonly only: 'head' | 'tail'
     readonly newTab: boolean
-    readonly look?: RailLook | undefined
-    readonly search?: boolean | undefined
+    /** The rail's views as tiles, with or without their search field; the `tail` is always rows. */
+    readonly tiles?: { readonly search?: boolean | undefined } | undefined
   },
 ) => {
   const { h, wrap, model, messages: LayoutMessage } = inputs
+  const tiles = options.only === 'head' ? options.tiles : undefined
   const dock = Layouts.docksOf(model.layout).left
   const tabs: ReadonlyArray<string> = dock.group === null ? [] : (model.layout.groups[dock.group]?.panels ?? [])
   const onRail = tabs.flatMap(id => model.layout.panels[id]?.kind ?? [])
@@ -1129,8 +1130,8 @@ const phoneMore = <M, R>(
         onRail,
         tabs,
         only: options.only,
-        ...(options.look === undefined ? {} : { look: options.look }),
-        ...(options.search === undefined ? {} : { search: options.search }),
+        look: tiles === undefined ? 'rows' : 'tiles',
+        search: tiles?.search,
       })
     : []
   if (options.only === 'tail')
@@ -1180,7 +1181,7 @@ const phoneMore = <M, R>(
       field ?? null,
       // One open page is the page under the sheet: a list of it alone reads as a stray row (visual council round 4).
       open.length > 1 &&
-        options.look === 'tiles' &&
+        tiles !== undefined &&
         h.details
           .key('open')
           .class(styles.folder)
@@ -1199,7 +1200,7 @@ const phoneMore = <M, R>(
               .children(...openRows),
           ),
       open.length > 1 &&
-        options.look !== 'tiles' &&
+        tiles === undefined &&
         h.div
           .attr('role', 'menu')
           .attr('aria-label', 'Open')

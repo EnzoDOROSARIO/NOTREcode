@@ -168,12 +168,10 @@ const pinnedPanel = (layout: Layout, kind: string): Panel | undefined => {
   const left = Layouts.docksOf(layout).left
   const hidden = Rail.hiddenOf(left)
   const foot = Rail.footOf(left)
-  for (const entry of entries(layout, { side: 'left', hidden: 'skip' })) {
-    const ids = entry._tag === 'Panel' ? [entry.panel] : entry.folder.panels.filter(id => !hidden.includes(id) && !foot.includes(id))
-    const found = ids.map(id => layout.panels[id]).find(panel => panel?.kind === kind)
-    if (found !== undefined) return found
-  }
-  return undefined
+  return entries(layout, { side: 'left', hidden: 'skip' })
+    .flatMap(entry => (entry._tag === 'Panel' ? entry.panel : entry.folder.panels.filter(id => !hidden.includes(id) && !foot.includes(id))))
+    .map(id => layout.panels[id])
+    .find(panel => panel?.kind === kind)
 }
 
 /** The rail edits and what a rail draws: pure, each returns a valid layout, the same object for a no-op. */

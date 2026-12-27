@@ -331,6 +331,8 @@ const pureCalls = [
 // 44 603 → 44 900 on 2026-12-26 for Pin to the top (`PinnedView`) and the tile groups the phone's Search screen names: the
 // layout's update is synchronous, so the pin cannot load with the tiles, which do load later. 44 388 → 44 783 B gz measured
 // on a Debian x64 host, after the menu's pin outline was dropped for the strip's own; ~100 B over that for the lander's host.
+// m1 (macOS), where the landing gate runs, packs the same code larger: 44 986 B gz, 44 882 once the pin's update, its
+// lookup and the tiles' options were written shorter (2026-12-27). The ceiling stays.
 export const layoutBudgets = { eagerGzipBytes: 44_900 } as const
 
 const gzipBytes = (text: string) =>

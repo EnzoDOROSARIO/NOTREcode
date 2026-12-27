@@ -2774,17 +2774,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .key(`phone-more-${only}-loading`)
           .attr('aria-busy', 'true')
           .onMount(ShowRailPopovers().pipe(Mount.map(wrap)))
-      const tiles = only === 'head' ? inputs.tiles : undefined
-      return popovers.phoneMore(popoverInputs, {
-        only,
-        newTab: inputs.newTab !== false,
-        ...(tiles === undefined
-          ? {}
-          : {
-              look: 'tiles' as const,
-              search: tiles.search ?? true,
-            }),
-      })
+      return popovers.phoneMore(popoverInputs, { only, newTab: inputs.newTab !== false, tiles: inputs.tiles })
     }
 
     /** Focus panel: one panel alone, the layout untouched behind it, a bar with a 44 px way out above it. */
