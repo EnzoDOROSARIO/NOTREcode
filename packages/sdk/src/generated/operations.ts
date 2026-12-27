@@ -306,6 +306,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "memory.reconcile",
   "memory.search",
   "memory.unarchive",
+  "messages.find",
   "messages.list",
   "messages.send",
   "models.catalog.refresh",
@@ -1470,6 +1471,7 @@ export interface ExposedOperations {
   readonly "memory.reconcile": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly archived: ReadonlyArray<string>; readonly returned: ReadonlyArray<string>; readonly moving: ReadonlyArray<string> } }
   readonly "memory.search": { readonly kind: "query"; readonly input: { readonly query: string; readonly scope?: "personal" | "project" | "team" | string; readonly role?: string; readonly limit?: number; readonly includeSuperseded?: boolean; readonly includeArchived?: boolean }; readonly output: ReadonlyArray<{ readonly note: MemoryArchiveOutputItem; readonly score: number | "Infinity" | "-Infinity" | "NaN" }> }
   readonly "memory.unarchive": { readonly kind: "mutation"; readonly input: { readonly ids: ReadonlyArray<string> }; readonly output: ReadonlyArray<MemoryArchiveOutputItem> }
+  readonly "messages.find": { readonly kind: "query"; readonly input: { readonly thread: string; readonly query: string; readonly kinds: ReadonlyArray<"user" | "agent" | "tools">; readonly asRedacted?: boolean; readonly before?: number; readonly after?: number }; readonly output: { readonly found: ReadonlyArray<{ readonly id: string; readonly seq: number; readonly callId: string; readonly count: number }>; readonly newest: number; readonly searchedTo: number | null; readonly toolsHidden: boolean } }
   readonly "messages.list": { readonly kind: "query"; readonly input: { readonly thread: string; readonly cursor?: number; readonly around?: string; readonly lines?: number; readonly order?: "asc" | "desc"; readonly limit?: number; readonly maxBytes?: number; readonly correlationId?: string; readonly runIds?: ReadonlyArray<string>; readonly extension?: string; readonly comment?: string; readonly author?: "human" | "agent" | "bot" | "service" | "webhook" | "mcp" | "automation" | "worker"; readonly notBy?: string; readonly within?: number; readonly view?: "full" | "text" | "page" | "brief" | "authors" }; readonly output: { readonly messages: ReadonlyArray<MessagesItem>; readonly next: number | null; readonly partial?: true } }
   readonly "messages.send": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly parts: ReadonlyArray<Text | ToolCall | ToolResult | AttachmentRef | Extension>; readonly attachments?: ReadonlyArray<{ readonly path?: string; readonly url?: string; readonly base64?: string; readonly text?: string; readonly name?: string; readonly mediaType?: string }>; readonly watch?: boolean; readonly annotations?: ReadonlyArray<string>; readonly once?: string; readonly idempotencyKey?: string }; readonly output: MessagesItem }
   readonly "models.catalog.refresh": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly models: number; readonly skipped: number; readonly fetchedAt: number; readonly source: string } }

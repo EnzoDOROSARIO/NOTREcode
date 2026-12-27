@@ -1,9 +1,13 @@
 import type { Command } from '@effect/ui'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
 import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
 import { timelinePage } from '@notrecode/threads/timeline'
 import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { MessageWindow, windowLimit } from '../src/ui/message-window.ts'
+
+// The find bar's code loads the way the bar's first open loads it, before any Find message is sent to `update`.
+beforeAll(() => Effect.runPromise(ThreadViewPart.loadFind))
 
 /**
  * The budget of a thread tab (`verification/bench/tab-memory`): however far a reader scrolls, the tab holds at most
@@ -346,10 +350,15 @@ describe('the pages a thread tab holds', () => {
     }
   })
 
-  it('are all read while Find is open, and let go once it closes', () => {
+  it('stay the ones on screen while Find searches, which reads no page of the thread', () => {
     const reader = new Reader(1_000)
-    reader.send(ThreadViewMessage.FindOpened({}))
-    assert.lengthOf(reader.model.messages, 1_000, 'Find matches over the whole thread')
+    const run = [...reader.send(ThreadViewMessage.FindOpened({})), ...reader.send(ThreadViewMessage.FindTyped({ value: 'nowhere' }))]
+    assert.deepStrictEqual(
+      run.filter(name => name.startsWith('Load')),
+      [],
+      'the server is asked for the matches, never for the messages',
+    )
+    assert.isAtMost(reader.model.messages.length, windowLimit)
     reader.send(ThreadViewMessage.FindClosed())
     assert.isAtMost(reader.model.messages.length, windowLimit)
   })

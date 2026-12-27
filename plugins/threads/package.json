@@ -55,6 +55,7 @@
     "./web/start-memory": "./src/ui/start-memory.ts",
     "./web/new-thread-route": "./src/ui/new-thread-route.ts",
     "./find-in-thread": "./src/ui/find-in-thread.ts",
+    "./find-kinds": "./src/ui/find-kinds.ts",
     "./list-url": "./src/ui/list-url.ts",
     "./thread-list-helpers": "./src/ui/thread-list-helpers.ts",
     "./project-picker": "./src/ui/project-picker.ts",

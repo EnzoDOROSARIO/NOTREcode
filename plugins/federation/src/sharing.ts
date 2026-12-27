@@ -80,6 +80,8 @@ const workerObserve = ['workers.remote.describe'] as const
 const builtinPeerOperations: ReadonlyArray<PeerOperation> = [
   ...federatedOperations.map(operation => ({ operation, resourceKind: 'thread', resourceField: 'thread' })),
   { operation: 'threads.get', resourceKind: 'thread', resourceField: 'thread', requires: 'messages.list' },
+  // Find in thread rides the read grant: sharing a thread for reading is enough, and grants nothing more by name.
+  { operation: 'messages.find', resourceKind: 'thread', resourceField: 'thread', requires: 'messages.list' },
   // Runs, approvals, steering and agent events of a shared thread: each rides the grant for the same thing on messages.*.
   { operation: 'peers.thread.read', resourceKind: 'thread', resourceField: 'thread', requires: 'messages.list' },
   { operation: 'peers.thread.watch', resourceKind: 'thread', resourceField: 'thread', requires: 'messages.watch' },

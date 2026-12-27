@@ -76,6 +76,7 @@ export const defaultOperationRights = {
   'threads.diff': 'read',
   'threads.access': 'read',
   'messages.list': 'read',
+  'messages.find': 'read',
   'messages.watch': 'read',
   'presence.get': 'read',
   'agent.context': 'read',

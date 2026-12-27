@@ -923,9 +923,28 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { ...step, commands: [ScrollToBottom.make({ elementId: scopedId('thread-scroll') }), ...step.commands] }
     },
     JumpedToComposer: (): ThreadPanelStep => ({ model, commands: [FocusDraft.make({ elementId: scopedId('message-draft') })] }),
-    GotThreadViewMessage: ({ message }): ThreadPanelStep =>
-      (message._tag === 'GotFiles' && message.byPerson === true ? answeredWith(model, message.files) : undefined) ??
-      threadViewStepped(model, ThreadViewPart.update(model.threadView, message)),
+    GotThreadViewMessage: ({ message }): ThreadPanelStep => {
+      // The find bar remembers where the reader stood when it opened, so closing puts them back there.
+      if (message._tag === 'FindOpened') {
+        const reading = model.reading
+        const place = reading === null || isFollowing(reading) ? null : reading
+        return threadViewStepped(
+          model,
+          ThreadViewPart.update(
+            model.threadView,
+            ThreadViewMessage.FindOpened({
+              ...(message.query === undefined ? {} : { query: message.query }),
+              ...(message.kinds === undefined ? {} : { kinds: message.kinds }),
+              place,
+            }),
+          ),
+        )
+      }
+      return (
+        (message._tag === 'GotFiles' && message.byPerson === true ? answeredWith(model, message.files) : undefined) ??
+        threadViewStepped(model, ThreadViewPart.update(model.threadView, message))
+      )
+    },
     DragEntered: (): ThreadPanelStep => ({ model: model.dropping ? model : { ...model, dropping: true }, commands: [] }),
     DragLeft: (): ThreadPanelStep => ({ model: model.dropping ? { ...model, dropping: false } : model, commands: [] }),
     HeaderFitted: (message): ThreadPanelStep => ({ model: model.headerFit === message.pinned ? model : { ...model, headerFit: message.pinned }, commands: [] }),

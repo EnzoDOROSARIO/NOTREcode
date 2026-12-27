@@ -21,6 +21,7 @@ import {
 } from '@notrecode/threads/follow-contracts'
 import { type ThreadFacts, threadsFacts } from '../facts-contracts.ts'
 import { ModelChanges } from '../model-changes.ts'
+import { ReadingPlace } from './reload-scroll.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { changeEvents, changeSignals } from '@notrecode/web-plugin/change-signals'
@@ -61,7 +62,8 @@ import {
   windowItems,
   type ToolRow,
 } from '@notrecode/threads/timeline'
-import { FindInThread, FindKind, FindMatch } from '@notrecode/threads/find-in-thread'
+import { FindKind, FindMatch, findDefaultKinds } from './find-kinds.ts'
+import type { FindSteps } from './find-steps.ts'
 import { addedFilesNotice, Arriving, Attachments, earlyDrops, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import type { ComposerEvents } from '@notrecode/threads/web/composer-component'
 import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-component'
@@ -349,11 +351,35 @@ const StartingMachine = Schema.Struct({
 /** A thread that started on a paired server: the link that opens it there, signed in. */
 const Elsewhere = Schema.Struct({ host: Schema.String, threadId: Schema.String, link: Schema.String })
 
+/** Which server question an answer belongs to: the messages' own text, or the tool calls and their output. */
+export const FindPart = Schema.Literals(['messages', 'tools'])
+export type FindPart = typeof FindPart.Type
+
+/** One message or tool call the server found the query in: `callId` is `''` for the message's own text. */
+const FindHit = Schema.Struct({ id: Schema.String, seq: Schema.Int, callId: Schema.String, count: Schema.Int })
+
+/** What the server answered for one part: its matches, where going older continues, and the thread's newest seq then. */
+export const FindSlice = Schema.Struct({
+  matches: Schema.Array(FindMatch),
+  /** The seq from which `before` goes on; null when everything asked for was searched (or no answer yet). */
+  searchedTo: Schema.NullOr(Schema.Number),
+  newest: Schema.Number,
+})
+export type FindSlice = typeof FindSlice.Type
+
+/** The request a failed ask ran, so Try again repeats it. */
+const FindRetry = Schema.Struct({
+  part: FindPart,
+  before: Schema.optionalKey(Schema.Number),
+  after: Schema.optionalKey(Schema.Number),
+})
+
 /**
- * Find in thread's state: the bar's fields, and the matches over the whole thread once its older pages are read. `index`
- * names the current match (newest-first stepping, `find-in-thread.ts`); `opens` bumps so the field focuses again.
+ * Find in thread's state: the bar's fields, and the matches the server found (`messages.find`), merged with the loaded
+ * messages' own. `index` names the current match (newest-first stepping, `find-in-thread.ts`); `opens` bumps so the
+ * field focuses again.
  */
-const FindState = Schema.Struct({
+export const FindState = Schema.Struct({
   open: Schema.Boolean,
   query: Schema.String,
   /** What the bar searches: the person's messages, the agent's, the tool calls and their output (the segmented control). */
@@ -361,12 +387,34 @@ const FindState = Schema.Struct({
   opens: Schema.Int,
   index: Schema.Int,
   matches: Schema.Array(FindMatch),
-  /** The thread holds more matches than the bar lists. */
+  /** The thread holds more matches than the bar lists (500 occurrences, or 500 reached). */
   truncated: Schema.Boolean,
-  /** The thread's older pages are still being read: the count is not final yet. */
+  /** A request runs or the messages still go on by themselves: the count is not final yet. */
   loading: Schema.Boolean,
+  /** What the server answered for the message texts; null before it answered, or on a replay (`find-in-thread.ts`). */
+  messageSlice: Schema.NullOr(FindSlice),
+  /** What the server answered for the tool calls; null before it answered. */
+  toolSlice: Schema.NullOr(FindSlice),
+  /** The caller asked for tools and may not read them (`messages.find` `toolsHidden`). */
+  toolsHidden: Schema.Boolean,
+  /** Which questions are still being asked. */
+  asking: Schema.Struct({ messages: Schema.Boolean, tools: Schema.Boolean }),
+  /** Why the last request failed; `''` when none. */
+  error: Schema.String,
+  /** The question a failure came from, so Try again asks it again. */
+  retry: Schema.NullOr(FindRetry),
+  /** Where the reader was when the bar opened; null at the newest message (they follow again on close when no match is current). */
+  returnPlace: Schema.NullOr(ReadingPlace),
+  /** The reader's place waiting for its page before the bar's close puts them back. */
+  restoreAfter: Schema.NullOr(ReadingPlace),
+  /** The bar moved the reader since it opened; closing with no current match then puts them back. */
+  moved: Schema.Boolean,
+  /** Bumps on each jump: the marks bring the current word into view once per jump. */
+  jumps: Schema.Int,
+  /** Enter on the oldest tool match asked for the next older slice and steps to its newest match when it lands. */
+  toolStep: Schema.Boolean,
 })
-type FindState = typeof FindState.Type
+export type FindState = typeof FindState.Type
 
 /** The page a reader waits for at one end of the loaded messages, by the cursor it is read from. */
 /** A page a reader waits for: the one before or after the loaded messages, or the newest one again (also below them). */
@@ -687,10 +735,14 @@ export const ThreadViewModel = Schema.Struct({
       seq: Schema.optionalKey(Schema.Number),
       /** The place a reader left: the pane puts it back at its own offset (`FollowTail`), so the row is drawn, not revealed. */
       restore: Schema.optionalKey(Schema.Boolean),
+      /** Find in thread: its marks bring the matched word into view once the row is placed, never a row reveal. */
+      find: Schema.optionalKey(Schema.Boolean),
       /** How often its page was asked for (`LoadAround`), 0 before the first: each ask is watched like a page's (`WatchPlace`). */
       tries: Schema.Number,
       /** What a page that is late waits for; absent while the first ask is young. */
       waitsFor: Schema.optionalKey(Schema.Literals(['server', 'connection'])),
+      /** Find in thread: the tool call whose row opens once the message around it is loaded. */
+      callId: Schema.optionalKey(Schema.String),
     }),
   ),
   /** The run waits out a rate limit or an outage (its run control counts down): the timeline draws no "Working" line. */
@@ -1218,8 +1270,15 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   RestoredPlace: { messageId: Schema.NullOr(Schema.String) },
   /** `page.timeline.turn.reveal` (the composer stack's subagent link): what plugins draw under a turn, scrolled into view. */
   RevealedTurn: { runId: Schema.String, root: Schema.String },
-  /** Find in thread: open it over this thread, searching its whole history (`query` and `tools` as the bar would start). */
-  FindOpened: { query: Schema.optionalKey(Schema.String), kinds: Schema.optionalKey(Schema.Array(FindKind)) },
+  /**
+   * Find in thread: open it over this thread (`query` and `tools` as the bar would start). `place` is where the reader
+   * stood when it opened (`null` at the newest message), so closing with no current match puts them back.
+   */
+  FindOpened: {
+    query: Schema.optionalKey(Schema.String),
+    kinds: Schema.optionalKey(Schema.Array(FindKind)),
+    place: Schema.optionalKey(Schema.NullOr(ReadingPlace)),
+  },
   FindClosed: {},
   /** The find field's text, searched as it is typed. */
   FindTyped: { value: Schema.String },
@@ -1227,6 +1286,37 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   FindStepped: { direction: Schema.Literals(['older', 'newer']) },
   /** The find bar's segmented scope: `all` selects every kind (`user`, `agent`, `tools`), a kind toggles itself. */
   FindScoped: { kind: Schema.Literals(['all', 'user', 'agent', 'tools']) },
+  /** `messages.find` answered one part of the bar's question: its hits, newest first, and where going on continues. */
+  FoundMessages: {
+    threadId: Schema.String,
+    opened: Schema.Number,
+    query: Schema.String,
+    kinds: Schema.Array(FindKind),
+    part: FindPart,
+    before: Schema.optionalKey(Schema.Number),
+    after: Schema.optionalKey(Schema.Number),
+    found: Schema.Array(FindHit),
+    newest: Schema.Number,
+    searchedTo: Schema.NullOr(Schema.Number),
+    toolsHidden: Schema.Boolean,
+  },
+  /** `messages.find` did not answer: the bar says so and keeps its local matches. */
+  FindMessagesFailed: {
+    threadId: Schema.String,
+    opened: Schema.Number,
+    query: Schema.String,
+    kinds: Schema.Array(FindKind),
+    part: FindPart,
+    before: Schema.optionalKey(Schema.Number),
+    after: Schema.optionalKey(Schema.Number),
+    message: Schema.String,
+  },
+  /** The bar's note pressed: ask the next older slice of tool calls. */
+  FindMoreTools: {},
+  /** Try again after a failed request. */
+  FindRetried: {},
+  /** The reader's place was put back (the bar closed). */
+  FindRestored: {},
   /** The revealed row was drawn, or it never was (the call left the window). */
   RevealSettled: { found: Schema.Boolean },
   /** Replay mode: open, load, seek, play, follow, close (`@notrecode/threads/web/thread-replay`). */
@@ -1466,6 +1556,49 @@ class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
   )
 }
 
+/** The find bar's code (`find-steps.ts`), set once `LoadFind` has loaded it: undefined until the bar is first opened. */
+let findCode: typeof FindSteps | undefined
+
+const findStepsCode = pageCode(() => import('./find-steps.ts'))
+const findBarCode = pageCode(() => import('./find-bar-component.ts'))
+
+/** The bar's rules and cases, and the bar's view: both load off the thread's first page, together, on the first open. */
+const loadFindCode = Effect.all([findStepsCode, findBarCode], { concurrency: 'unbounded' }).pipe(
+  Effect.map(([steps]) => {
+    findCode = steps.FindSteps
+  }),
+)
+
+/** Loads the bar's code, then hands back the message that asked for it, so the bar applies it once the code is there. */
+const LoadFind = Command.make('LoadFind', { args: { message: ThreadViewMessage } }, ({ message }) => loadFindCode.pipe(Effect.as(message)))
+
+/**
+ * One part of the bar's question to the server (`messages.find`): the messages' own text and the tool calls are two
+ * questions, so tool calls go older only on a press with their own cursor. The question and its answer are
+ * `find-steps.ts`'s; this command runs them. A new key, scope, close or thread interrupts it (`Command.interrupt(FindMessages)`).
+ */
+class FindMessages extends Command.Service<FindMessages>()('FindMessages', {
+  args: {
+    threadId: Schema.String,
+    opened: Schema.Number,
+    query: Schema.String,
+    kinds: Schema.Array(FindKind),
+    part: FindPart,
+    before: Schema.optionalKey(Schema.Number),
+    after: Schema.optionalKey(Schema.Number),
+  },
+  group: ['part'],
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return args => findStepsCode.pipe(Effect.flatMap(code => code.FindSteps.messages(client, args)))
+    }),
+  )
+}
+
 /**
  * Every turn of the thread, one light row each (`threads.turns`): a few hundred short rows whatever the thread's length,
  * without a message body. A rail built from this covers the thread's first turn while the page holds only its newest page,
@@ -1627,6 +1760,14 @@ const MeasureWindow = Command.make(
       if (box !== null && (edges.from !== null || edges.until !== null)) MessageWindow.releaseFocus(box)
       return ThreadViewMessage.MeasuredWindow({ threadId, opened, ...edges })
     }),
+)
+
+/**
+ * Puts the reader back at the place they had when the find bar opened: the newest message (following again), the saved
+ * offset in the pane, or the saved message and its offset once its row is drawn.
+ */
+const RestoreFindPlace = Command.make('RestoreFindPlace', { args: { root: Schema.String, place: Schema.NullOr(ReadingPlace) } }, ({ root, place }) =>
+  findStepsCode.pipe(Effect.flatMap(code => code.FindSteps.restorePlace({ root, place }))),
 )
 
 /** Runs the page command a sent `/<name> <words>` stands for, as a pick of its menu row does. */
@@ -2622,6 +2763,7 @@ const layer = Layer.mergeAll(
   ResolveNames.layer,
   LoadPicture.layer,
   LoadEarlier.layer,
+  FindMessages.layer,
   LoadMessage.layer,
   LoadTurns.layer,
   AwaitTurns.layer,
@@ -2658,7 +2800,7 @@ const layer = Layer.mergeAll(
   KeepThreadAgent.layer,
 )
 
-type ThreadViewServices =
+export type ThreadViewServices =
   | LoadContext
   | CheckNamedImages
   | LoadReplay
@@ -2667,6 +2809,7 @@ type ThreadViewServices =
   | ResolveNames
   | LoadPicture
   | LoadEarlier
+  | FindMessages
   | LoadMessage
   | LoadTurns
   | AwaitTurns
@@ -3934,12 +4077,13 @@ const reportSeen = (current: ThreadViewModel): ThreadViewStep => {
 
 /**
  * Lets go of the pages far from the reader once the window holds more than `limit` messages: the pane says which are far
- * (`MeasureWindow`). Not while a read walks the thread on purpose: Find matches over every message, a jump and an open's
- * unread line page back to theirs.
+ * (`MeasureWindow`). Not while a read walks the thread on purpose: a jump and an open's unread line page back to
+ * theirs, and a Find bar's restore waits for its row. The bar's own search asks the server, so trimming works while it is
+ * open (`MeasuredWindow` keeps its match and jump place).
  */
 const bounded = (step: ThreadViewStep, limit = windowLimit): ThreadViewStep => {
   const model = step.model
-  if (model.messages.length <= limit || model.replay || model.scrub !== null || model.find.open || model.seek !== null) return step
+  if (model.messages.length <= limit || model.replay || model.scrub !== null || model.seek !== null || model.find.restoreAfter !== null) return step
   if (step.commands.some(command => command.name === 'LoadEarlier' || command.name === 'RevealMessage' || command.name === 'MeasureWindow')) return step
   // The rows drawn may not change while the scroll moves: measure once it rests (`ScrollRested`).
   if (scrollMotion.isMoving())
@@ -3994,10 +4138,9 @@ const goingWords = ({ seek }: ThreadViewModel): string => {
 
 /**
  * Ends the reads of the pages beside the window, which a jump is about to replace: the server takes a thread's pages in
- * turn. They stay asked for (`asking`), so their watch asks again if the jump brings nothing. Find needs its pages.
+ * turn. They stay asked for (`asking`), so their watch asks again if the jump brings nothing.
  */
 const giveWay = (model: ThreadViewModel): ThreadViewStep['commands'] => {
-  if (model.find.open) return []
   const { earlier, later } = model.asking
   return [...(earlier === null ? [] : [Command.interrupt(LoadEarlier)]), ...(later === null ? [] : [Command.interrupt(LoadLater)])]
 }
@@ -4023,6 +4166,17 @@ const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
   const seek = model.seek
   if (seek === null || model.messages.length === 0) return step
   if (!holds(model, seek) && !model.replay) return seek.tries > 0 ? step : askPlace(step, seek)
+  // Find in thread, a match inside a tool call: open its row once the page around its message landed.
+  if (seek.callId !== undefined && seek.callId !== '' && !model.replay) {
+    const callId = seek.callId
+    const expanded = model.expanded.includes(callId) ? model.expanded : [...model.expanded, callId]
+    const next = { ...model, expanded, seek: null, stoppedAt: null, trimmed: true }
+    return {
+      ...step,
+      model: next,
+      commands: [...step.commands, RevealCall.make({ root: seek.root, callId }), ...wholeBodies(next)],
+    }
+  }
   // A message a side chat only shares with its thread was asked for by name: the shared ones are drawn, never a miss.
   const sought = model.messages.find(item => item.id === seek.messageId)?.seq ?? seek.seq ?? Infinity
   if (sought <= model.after) return seekMessage({ ...step, model: { ...model, after: 0 } })
@@ -4035,24 +4189,37 @@ const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
   // Only a row the reader's page already drew may be scrolled to: one read or drawn for this jump, or stepped to inside
   // the thread, is put at its place.
   const glide = seek.placed !== true && seek.tries === 0 && below <= model.shown
-  const jumpedTo = glide || seek.restore === true ? '' : messageId
+  // A find jump relies on its marks while the bar is open; closed while the page loaded, the row is revealed instead.
+  const findMarked = seek.find === true && model.find.open
+  const jumpedTo = glide || seek.restore === true || findMarked ? '' : messageId
+  const expanded = seek.find === true && findCode !== undefined ? findCode.unfoldedFor(model, messageId) : model.expanded
   return {
     ...step,
     // The reader went somewhere: an unread line read later must not pull the window away from it.
-    model: { ...model, seek: null, stoppedAt: null, trimmed: true, shown: Math.max(model.shown, below), jumpedTo },
-    commands: seek.restore === true ? step.commands : [...step.commands, RevealMessage.make({ root: seek.root, messageId, wash: seek.wash, glide })],
+    model: { ...model, seek: null, stoppedAt: null, trimmed: true, shown: Math.max(model.shown, below), jumpedTo, expanded },
+    commands:
+      seek.restore === true || findMarked ? step.commands : [...step.commands, RevealMessage.make({ root: seek.root, messageId, wash: seek.wash, glide })],
   }
 }
 
-/** The scopes the segmented control shows after one press: All selects every kind (again, back to the default two), a kind toggles. */
-const scopedKinds = (current: ReadonlyArray<FindKind>, kind: 'all' | FindKind): ReadonlyArray<FindKind> => {
-  if (kind === 'all') return current.length === 3 ? [...FindInThread.defaultKinds] : ['user', 'agent', 'tools']
-  if (current.includes(kind)) return current.filter(each => each !== kind)
-  return [...current, kind]
-}
+/**
+ * The find bar's helpers in this file. Each runs the bar's code (`find-steps.ts`) once `LoadFind` has loaded it; a closed
+ * bar needs none of it, so its step comes back as it is.
+ */
+const findLoading = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => ({ model, commands: [LoadFind.make({ message })] })
 
-/** One match's identity across a recomputed answer: a page read above the matches must not move the bar off its match. */
-const findKeyOf = (match: FindMatch): string => `${match.messageId}|${match.callId}|${String(match.occurrence)}`
+const refreshFind = (step: ThreadViewStep, arrivals = false): ThreadViewStep =>
+  step.model.find.open && findCode !== undefined ? findCode.refresh(step, arrivals) : step
+
+/** Puts the reader's saved place back once its row is loaded, after the bar closed. */
+const restoreFindIfReady = (step: ThreadViewStep): ThreadViewStep =>
+  step.model.find.restoreAfter === null || findCode === undefined ? step : findCode.restore(step)
+
+/**
+ * Whether the bar offers older tool calls: the bar is open on tool calls, more wait behind the slice, and the listed
+ * matches hold room under the limit. One rule for the button the bar draws and the press that asks the server.
+ */
+const olderToolsOffered = (find: FindState): boolean => findCode !== undefined && findCode.olderToolsOffered(find)
 
 const newestIn = (messages: ReadonlyArray<ThreadMessage>): number => messages.reduce((top, item) => Math.max(top, item.seq), 0)
 
@@ -4083,33 +4250,13 @@ const drawnAfter = (model: ThreadViewModel, seq: number) => ({
 /** The newest message this view holds: where a search starts, and dshfiles' "reader's place". */
 const newestSeq = (model: ThreadViewModel): number => model.messages.at(-1)?.seq ?? 0
 
-/**
- * The bar's matches over the messages this view holds now, with the current match kept when `anchor` names it (a page
- * read above the matches, a new message below) or, for a new query or toggle, the newest match at the reader's place.
- */
-const locatedFind = (model: ThreadViewModel, find: FindState, anchor: FindMatch | undefined): FindState => {
-  const answer = FindInThread.matches({ messages: messagesOf(model), query: find.query, kinds: find.kinds })
-  const kept = anchor === undefined ? -1 : answer.matches.findIndex(match => findKeyOf(match) === findKeyOf(anchor))
-  const index = kept === -1 ? FindInThread.initialIndex({ matches: answer.matches, readerSeq: newestSeq(model) }) : kept
-  return { ...find, matches: answer.matches, truncated: answer.truncated, index }
-}
-
-/** The bar's state as a page just landed: its matches recomputed, and the page before read while the thread has more. */
-const findAfterLoad = (step: ThreadViewStep): ThreadViewStep => {
-  const model = step.model
-  if (!model.find.open) return step
-  const anchor = model.find.matches[model.find.index]
-  const find = locatedFind(model, { ...model.find, loading: earlierOf(model) !== null }, anchor)
-  const refreshed = anchor === undefined && find.matches.length > 0 ? findJump({ ...model, find }, find) : only({ ...model, find })
-  return findRead({ ...refreshed, commands: [...step.commands, ...refreshed.commands] })
-}
-
 /** The page before the window joins it. */
 const joinedEarlier = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage>, next: number | null): ThreadViewStep => {
   const loaded = withThumbs({ ...answeredPage(model, 'earlier'), messages: upsertAll(model.messages, page), earlier: next, error: '' }, page)
   // A page read again after its rows were let go brings an opened call's body cut: it is read whole again.
   const commands = [...loaded.commands, ...wholeBodies(loaded.model)]
-  return bounded(findAfterLoad(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands })))
+  const joined = restoreFindIfReady(refreshFind(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands })))
+  return bounded(joined)
 }
 
 /** Takes the reader to the newest message; where the loaded messages stop before it, the way goes on with the next page. */
@@ -4127,7 +4274,7 @@ const joinedLater = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage>,
   const added = rowsOf(joined).length - rowsOf(model).length
   const loaded = withThumbs({ ...joined, shown: model.shown + Math.max(timelinePage, added) }, page)
   const seen = reportSeen(loaded.model)
-  const read = bounded({ ...seen, commands: [...loaded.commands, ...seen.commands, ...wholeBodies(loaded.model)] })
+  const read = bounded(restoreFindIfReady(refreshFind({ ...seen, commands: [...loaded.commands, ...seen.commands, ...wholeBodies(loaded.model)] })))
   const goesOn = model.stoppedAt !== null && model.stoppedAt === model.later && model.seek === null && !model.find.open
   return goesOn ? toNewest(read) : read
 }
@@ -4248,29 +4395,6 @@ const landKeptInMotion = (model: ThreadViewModel): ThreadViewStep | undefined =>
   const page = takeKept(model.kept, 'earlier', model.earlier, timelinePage)
   if (page === undefined || page.messages.length === 0) return undefined
   return landInMotion({ ...model, kept: page.kept }, page.messages, page.next)
-}
-
-/** Reads the whole thread for the bar: one page before the loaded window at a time, shared with a seek's read. */
-const findRead = (step: ThreadViewStep): ThreadViewStep => {
-  const model = step.model
-  if (!model.find.open || earlierOf(model) === null || model.replay) return step
-  if (step.commands.some(command => command.name === 'LoadEarlier')) return step
-  const read = readPage({ ...model, find: { ...model.find, loading: true } }, 'earlier')
-  return { ...step, model: read.model, commands: [...step.commands, ...read.commands] }
-}
-
-/** Moves the bar to its current match: a message is scrolled to and washed, a tool call's row opened and washed. */
-const findJump = (model: ThreadViewModel, find: FindState): ThreadViewStep => {
-  const match = find.matches[find.index]
-  if (match === undefined) return only({ ...model, find, seek: null })
-  if (match.callId !== '')
-    return {
-      model: { ...model, find, expanded: model.expanded.includes(match.callId) ? model.expanded : [...model.expanded, match.callId] },
-      commands: [RevealCall.make({ root: scopedId('thread-scroll'), callId: match.callId })],
-    }
-  // Only scrolled to: the find marks paint the match itself, and a wash over the whole message hid it for 1.6 s
-  // (owner 2026-12-11: "it highlights the whole source text, then after a while what's needed").
-  return seekMessage(only({ ...model, find, seek: { messageId: match.messageId, root: scopedId('thread-scroll'), wash: false, tries: 0 } }))
 }
 
 const reachUnread = (step: ThreadViewStep): ThreadViewStep => {
@@ -4605,7 +4729,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       ),
     StartedElsewhere: (message): ThreadViewStep =>
       only({ ...sentFrom(model), ownSend: null, busy: false, elsewhere: { host: message.host, threadId: message.threadId, link: message.link } }),
-    SharedHistory: (message): ThreadViewStep => (message.after === model.after ? only(model) : findAfterLoad(only({ ...model, after: message.after }))),
+    SharedHistory: (message): ThreadViewStep => {
+      if (message.after === model.after) return only(model)
+      const next = { ...model, after: message.after }
+      // Another part of the history is drawn: the answers held are about the part before, so the question is asked again.
+      return model.find.open && findCode !== undefined ? findCode.startFind(next, next.find, next.find.matches[next.find.index], true) : only(next)
+    },
     ShowedEarlier: (): ThreadViewStep => {
       // While the scroll moves the page is read ahead but no row changes: it joins when the scroll rests.
       if (scrollMotion.isMoving()) return heldPage(model, 'earlier')
@@ -5005,9 +5134,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         message.event._tag === 'Snapshot'
           ? reachLine(receivedMessages(reading, message.event))
           : receivedMessages(othersFrom(reading, message.event), message.event)
-      const settled = next.model.find.open
-        ? only({ ...next.model, find: locatedFind(next.model, next.model.find, next.model.find.matches[next.model.find.index]) })
-        : next
+      const settled = restoreFindIfReady(refreshFind(next, true))
       // Playback has no page cache. Even a no-op invalidation would emit an unrecorded InvalidatedMessages.
       if (model.replay) return settled
       // The thread changed: the pages this tab (or another view of it) holds are from before this event, so the next read
@@ -5120,8 +5247,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         commands: [...page.commands, ...wholeBodies(page.model)],
         model: { ...page.model, shown: Math.max(timelinePage, rowsOf(page.model).length) },
       })
-      const landing = landed.commands.some(command => command.name === 'RevealMessage')
-      const there = findAfterLoad({ ...landed, model: { ...landed.model, landing, seek: answered ? null : landed.model.seek } })
+      const landing = !model.find.open && landed.commands.some(command => command.name === 'RevealMessage' || command.name === 'RevealCall')
+      const there = restoreFindIfReady(refreshFind({ ...landed, model: { ...landed.model, landing, seek: answered ? null : landed.model.seek } }))
       return landing ? readBeside(there) : there
     },
     ReceivedTail: (message): ThreadViewStep => {
@@ -5140,7 +5267,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       )
       const settled = reportSeen(page.model)
       const step = { ...settled, commands: [...page.commands, ...settled.commands, ...wholeBodies(page.model)] }
-      return model.seek !== null || model.find.open ? findAfterLoad(seekMessage(step)) : toNewest(step)
+      return restoreFindIfReady(model.seek !== null || model.find.open ? refreshFind(seekMessage(step)) : toNewest(step))
     },
     // An answer that comes once they read elsewhere would take the text from under them (`ReceivedTail`).
     LeftLater: (): ThreadViewStep => {
@@ -5212,13 +5339,17 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return joinedLater(model, message.messages, message.next)
     },
     MeasuredWindow: (message): ThreadViewStep => {
-      if (message.threadId !== model.threadId || message.opened !== model.opened || model.find.open || model.seek !== null) return only(model)
+      if (message.threadId !== model.threadId || message.opened !== model.opened || model.seek !== null) return only(model)
       // The pane was measured before the jump scrolled it: what it shows is not where the reader is about to be.
       if (model.landing) return only(model)
       // Letting rows go changes the rows drawn: it waits for the scroll to rest.
       if (scrollMotion.isMoving()) return only({ ...model, due: { ...model.due, trim: model.due.trim ?? windowLimit } })
       const messages = MessageWindow.cut(model.messages, message)
       if (messages === model.messages) return only(model)
+      // The bar keeps its current match loaded.
+      const match = model.find.open ? model.find.matches[model.find.index] : undefined
+      if (match !== undefined && model.messages.some(item => item.id === match.messageId) && !messages.some(item => item.id === match.messageId))
+        return only(model)
       const [oldest, newest] = [messages[0]?.seq ?? 0, messages.at(-1)?.seq ?? 0]
       return only({
         ...model,
@@ -5250,7 +5381,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     ReceivedWhole: (message): ThreadViewStep =>
       message.threadId !== model.threadId || message.opened !== model.opened
         ? only(model)
-        : findAfterLoad(withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), error: '' }, message.messages)),
+        : restoreFindIfReady(refreshFind(withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), error: '' }, message.messages))),
     // The pages were already dropped by the call that asked; the watch's own commands carry on from here.
     InvalidatedMessages: (): ThreadViewStep => only(model),
     RestartedAgentEvents: (message): ThreadViewStep => only(readAgain(model, message.cursor)),
@@ -5473,34 +5604,16 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const seek = { messageId: message.messageId, root: scopedId('thread-scroll'), wash: false, restore: true, tries: 0 }
       return seekMessage(only({ ...model, trimmed: true, seek }))
     },
-    FindOpened: (message): ThreadViewStep => {
-      // A query or scope given with the open is a new search; a bare open keeps the bar's last query and its match.
-      const starting = {
-        ...model.find,
-        open: true,
-        opens: model.find.opens + 1,
-        query: message.query ?? model.find.query,
-        kinds: message.kinds ?? model.find.kinds,
-        loading: earlierOf(model) !== null,
-      }
-      const fresh = message.query !== undefined || message.kinds !== undefined
-      const anchor = fresh ? undefined : model.find.matches[model.find.index]
-      return findRead(findJump(model, locatedFind(model, starting, anchor)))
-    },
-    FindClosed: (): ThreadViewStep => bounded(only({ ...model, find: { ...model.find, open: false, loading: false } })),
-    FindTyped: (message): ThreadViewStep => {
-      const find = locatedFind(model, { ...model.find, open: true, query: message.value }, undefined)
-      return findRead(findJump(model, find))
-    },
-    FindStepped: (message): ThreadViewStep => {
-      if (!model.find.open) return only(model)
-      const index = FindInThread.step({ index: model.find.index, count: model.find.matches.length, direction: message.direction })
-      return index < 0 ? only(model) : findJump(model, { ...model.find, index })
-    },
-    FindScoped: (message): ThreadViewStep => {
-      const kinds = scopedKinds(model.find.kinds, message.kind)
-      return findRead(findJump(model, locatedFind(model, { ...model.find, open: true, kinds }, undefined)))
-    },
+    FindOpened: (message): ThreadViewStep => (findCode === undefined ? findLoading(model, message) : findCode.cases(model).FindOpened(message)),
+    FindClosed: (): ThreadViewStep => (findCode === undefined ? bounded(only(model)) : findCode.cases(model).FindClosed()),
+    FindTyped: (message): ThreadViewStep => (findCode === undefined ? findLoading(model, message) : findCode.cases(model).FindTyped(message)),
+    FindStepped: (message): ThreadViewStep => (findCode === undefined ? only(model) : findCode.cases(model).FindStepped(message)),
+    FindScoped: (message): ThreadViewStep => (findCode === undefined ? findLoading(model, message) : findCode.cases(model).FindScoped(message)),
+    FindMoreTools: (): ThreadViewStep => (findCode === undefined ? only(model) : findCode.cases(model).FindMoreTools()),
+    FindRetried: (): ThreadViewStep => (findCode === undefined ? only(model) : findCode.cases(model).FindRetried()),
+    FoundMessages: (message): ThreadViewStep => (findCode === undefined ? only(model) : findCode.cases(model).FoundMessages(message)),
+    FindMessagesFailed: (message): ThreadViewStep => (findCode === undefined ? only(model) : findCode.cases(model).FindMessagesFailed(message)),
+    FindRestored: (): ThreadViewStep => only(model),
     // A reader who scrolled past the page while the jump landed stands among grey rows whose ask was not taken
     // (`ShowedLater`), and nothing says it again: the page below is read as soon as the jump is over.
     RevealSettled: (): ThreadViewStep => {
@@ -6345,7 +6458,27 @@ const emptyModel: ThreadViewModel = {
   following: true,
   since: 0,
   watch: { tries: 0, restarts: 0, reason: '' },
-  find: { open: false, query: '', kinds: [...FindInThread.defaultKinds], opens: 0, index: -1, matches: [], truncated: false, loading: false },
+  find: {
+    open: false,
+    query: '',
+    kinds: [...findDefaultKinds],
+    opens: 0,
+    index: -1,
+    matches: [],
+    truncated: false,
+    loading: false,
+    messageSlice: null,
+    toolSlice: null,
+    toolsHidden: false,
+    asking: { messages: false, tools: false },
+    error: '',
+    retry: null,
+    returnPlace: null,
+    restoreAfter: null,
+    moved: false,
+    jumps: 0,
+    toolStep: false,
+  },
   replay: false,
   project: '',
   start: { mode: 'folder', base: '', host: '', vcs: null },
@@ -7165,6 +7298,10 @@ const findView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInp
       count: find.matches.length,
       truncated: find.truncated,
       loading: find.loading,
+      toolsMore: olderToolsOffered(find),
+      toolsHidden: find.toolsHidden,
+      error: find.error,
+      jumps: find.jumps,
       match: match === undefined || match.callId !== '' ? null : { messageId: match.messageId, occurrence: match.occurrence },
       drawn: `${String(model.messages.length)}:${String(model.shown)}`,
     },
@@ -7175,6 +7312,7 @@ const findView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInp
           Typed: ({ value }): ThreadViewMessage => ThreadViewMessage.FindTyped({ value }),
           Stepped: ({ direction }): ThreadViewMessage => ThreadViewMessage.FindStepped({ direction }),
           Scoped: ({ kind }): ThreadViewMessage => ThreadViewMessage.FindScoped({ kind }),
+          Asked: ({ what }): ThreadViewMessage => (what === 'tools' ? ThreadViewMessage.FindMoreTools() : ThreadViewMessage.FindRetried()),
         }),
       ),
   })
@@ -7210,6 +7348,12 @@ export class ThreadViewPart {
     decodeEffort,
     unconfirmedAfter,
   }
+  /** The find bar's code (`find-steps.ts`) loads through this: the first open of the bar, the replay player, the tests. */
+  static readonly loadFind = loadFindCode
+  /** The helpers `find-steps.ts` runs the bar with: the thread view's own, handed over once the bar's code is loaded. */
+  static readonly finding = { only, bounded, seekMessage, readPage, messagesOf, newestSeq, boxOf, RevealCall, FindMessages, RestoreFindPlace }
+  /** The bar's refresh after a step: with the bar closed it is the step itself, before any of the bar's code loads. */
+  static readonly refreshFind = refreshFind
   static readonly ownNewest = ownNewest
   static readonly goingWords = goingWords
   static readonly layer = layer

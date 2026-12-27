@@ -449,6 +449,7 @@ export const builtinContributors: Contributors = {
   "memory.reconcile": ["mcp","self-improve"],
   "memory.search": ["agent-loop"],
   "memory.unarchive": ["mcp","self-improve"],
+  "messages.find": ["members"],
   "messages.list": ["members"],
   "messages.send": ["agent-mail","annotations","artifacts","drafts","inbox","mcp","members","notreui","reviews","self-improve","side-chat","skills","thread-notify","thread-titles","workspace"],
   "messages.watch": ["members"],

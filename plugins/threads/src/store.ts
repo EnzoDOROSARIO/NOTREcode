@@ -468,6 +468,17 @@ const decodeMessageSizes = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct
 const decodeStoredParts = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ id: Schema.String, seq: Schema.Number, at: Schema.Number, parts: Schema.String })),
 )
+const decodeFindMessages = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      seq: Schema.Number,
+      text: Schema.NullOr(Schema.String),
+      parts: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      author: Schema.NullOr(Schema.String),
+    }),
+  ),
+)
 const decodeLinkedRows = Schema.decodeUnknownEffect(Schema.Array(LinkedRowDb))
 const decodeCountRows = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 const encodeParticipant = (participant: ParticipantRef) => Effect.mapError(Schema.encodeEffect(ParticipantJson)(participant), storageFailure)
@@ -1542,6 +1553,54 @@ const makeOwnStore = (options: StoreOptions) => {
       sql`SELECT seq, octet_length(parts) AS bytes FROM messages
           WHERE thread_id = ${input.thread} AND ${input.before === undefined ? sql`1 = 1` : sql`seq < ${input.before}`} ${amongKey(input.among, sql.literal('seq'))}
           ORDER BY seq DESC LIMIT ${input.limit}`.pipe(Effect.flatMap(decodeMessageSizes), Effect.mapError(storageFailure)),
+
+    /**
+     * One page of a thread's messages that hold searchable text, newest first by seq: `text` and `author` (its kind) only
+     * for the rows `pattern` matches, which is an escaped SQL LIKE over the entry's text. Without `pattern` every row of the
+     * page carries its text for a JavaScript comparison. `seq` is returned for every row so the cursor moves past
+     * non-matches.
+     */
+    findMessages: (input: {
+      readonly thread: string
+      readonly below: number | undefined
+      readonly above: number | undefined
+      readonly among?: SeqRange | undefined
+      readonly pattern?: string | undefined
+      readonly asRedacted?: boolean | undefined
+      readonly limit: number
+    }) => {
+      const below = input.below === undefined ? sql.literal('') : sql`AND m.seq < ${input.below}`
+      const above = input.above === undefined ? sql.literal('') : sql`AND m.seq > ${input.above}`
+      const among = amongKey(input.among, sql.literal('m.seq'))
+      const redacted = input.asRedacted === true
+      const pageParts = redacted ? sql`, m.parts AS parts, instr(m.parts, '"redacted"') > 0 AS has_redacted` : sql``
+      const partsColumn = redacted ? sql`, CASE WHEN page.has_redacted THEN page.parts END AS parts` : sql``
+      const textColumn = (pattern: string | undefined) =>
+        pattern === undefined
+          ? redacted
+            ? sql`CASE WHEN page.has_redacted THEN NULL ELSE e.text END`
+            : sql`e.text`
+          : redacted
+            ? sql`CASE WHEN page.has_redacted THEN NULL WHEN e.text LIKE ${pattern} ESCAPE '\\' THEN e.text END`
+            : sql`CASE WHEN e.text LIKE ${pattern} ESCAPE '\\' THEN e.text END`
+      const authorColumn = (pattern: string | undefined) =>
+        pattern === undefined
+          ? sql`page.author_kind`
+          : redacted
+            ? sql`CASE WHEN page.has_redacted THEN page.author_kind WHEN e.text LIKE ${pattern} ESCAPE '\\' THEN page.author_kind END`
+            : sql`CASE WHEN e.text LIKE ${pattern} ESCAPE '\\' THEN page.author_kind END`
+      const read = (pattern: string | undefined) => sql`WITH page AS (
+              SELECT m.id AS id, m.seq AS seq${pageParts}, json_extract(m.author, '$.kind') AS author_kind
+              FROM messages m
+              WHERE m.thread_id = ${input.thread} ${among} ${below} ${above}
+                AND EXISTS (SELECT 1 FROM thread_search_entries e WHERE e.id = m.id AND e.kind = 'message')
+              ORDER BY m.seq DESC LIMIT ${input.limit})
+            SELECT page.id AS id, page.seq AS seq, ${textColumn(pattern)} AS text${partsColumn}, ${authorColumn(pattern)} AS author
+            FROM page JOIN thread_search_entries e ON e.id = page.id AND e.kind = 'message'
+            ORDER BY page.seq DESC`
+
+      return read(input.pattern).pipe(Effect.flatMap(decodeFindMessages), Effect.mapError(storageFailure))
+    },
 
     /** The parts of these messages as they are stored, newest first: JSON the caller reads only where it has to. */
     storedParts: (input: { readonly thread: string; readonly seqs: ReadonlyArray<number> }) =>

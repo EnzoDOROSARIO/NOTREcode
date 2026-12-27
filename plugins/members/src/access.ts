@@ -9,6 +9,7 @@ import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { type RunTimeline, runsGet, runsList, runsTimeline } from '@notrecode/runs/contracts'
 import { type AllowedChange, approvalsAllowed, approvalsTakeBack, type StandingAnswer } from '@notrecode/runs/rights-contracts'
 import {
+  messagesFind,
   type messagesList,
   PromptRead,
   redactedResult,
@@ -488,6 +489,8 @@ const decodeProfilesAnswer = Schema.decodeUnknownOption(ProfilesAnswer)
 /** The creators a `threads.counts` call narrows to (multiplayer M77), read by id: the guard sits on the threads plugin's operation. */
 const CountsStartedBy = Schema.Struct({ startedBy: Schema.optionalKey(Schema.Array(StartedByCreator)) })
 const decodeCountsStartedBy = Schema.decodeUnknownOption(CountsStartedBy)
+/** `messages.find` input, read to drop `tools` before the search runs for a caller who may not approve them. */
+const decodeMessagesFind = Schema.decodeUnknownOption(messagesFind.input)
 
 /**
  * An agent asked by its identity (`agent:<handle>@<installation did>`, M33) is the agent its turns author as
@@ -1637,6 +1640,37 @@ export const makeAccess = (options: AccessOptions) => {
           Effect.map(approves({ target: { runId: input.runId }, element: undefined }), whole => (whole ? output : redactTimeline(output))),
       }),
     ),
+    // A caller without `approve` reads the words messages.list shows and no tool calls: `asRedacted` is set (never
+    // cleared), so the search matches the shown `Text` words, and `tools` leaves the kinds before the search runs, so
+    // neither matches, counts nor `searchedTo` can tell whether a tool call held the word. Tools alone answer nothing
+    // found (a query that searches nothing, keeping `newest`) and `toolsHidden` says so.
+    contributeEach({
+      select: operation => operation.id === 'messages.find',
+      build: () => ({
+        phase: 'around',
+        name: 'redact-tool-content-messages.find',
+        band: 'policy',
+        wrap: next => input => {
+          const decoded = Option.getOrUndefined(decodeMessagesFind(input))
+          if (decoded === undefined) return next(input)
+          return Effect.flatMap(approves({ target: { thread: decoded.thread }, element: undefined }), whole => {
+            const ask = (asked: typeof decoded) => {
+              const answer = next(asked)
+              return Effect.isEffect(answer) ? answer : Effect.die('messages.find is a query, not a stream')
+            }
+            if (whole) return ask(input)
+            const toolsAsked = decoded.kinds.includes('tools')
+            const withoutTools = decoded.kinds.filter(kind => kind !== 'tools')
+            // Tools alone search nothing: a kind that matches no message (before 0) keeps `newest` and refuses nothing.
+            const asked =
+              toolsAsked && withoutTools.length === 0
+                ? { ...decoded, kinds: ['user' as const], before: 0, asRedacted: true }
+                : { ...decoded, kinds: toolsAsked ? withoutTools : decoded.kinds, asRedacted: true }
+            return Effect.map(ask(asked), output => (toolsAsked ? { ...output, toolsHidden: true } : output))
+          })
+        },
+      }),
+    }),
     contributeEach({
       select: operation => isGuarded(operation.id),
       build: operation => ({

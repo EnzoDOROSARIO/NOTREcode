@@ -40,6 +40,7 @@ import {
   ForkSource,
   Message,
   MessageAttachmentFailed,
+  messagesFind,
   type MessagesEvent,
   messagesList,
   messagesSend,
@@ -121,6 +122,7 @@ import { ThreadModels } from './thread-model.ts'
 import { ReplayIndex } from './replay-index.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
 import { makePresence } from './presence.ts'
+import { MessageFind } from './message-find.ts'
 import { MessageSearch } from './message-search.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { readThreads } from './read-threads.ts'
@@ -1947,6 +1949,23 @@ export const makePortableThreadsPlugin = (
               yield* store.requireThread(input.thread)
 
               return { thread: input.thread, ...(yield* store.listTurns(input)) }
+            }),
+        }),
+        // Any part of a word, counted per message and tool call, newest first: one slice at a time, never the whole thread.
+        contribute(messagesFind).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              yield* store.requireThread(input.thread)
+              // An agent reads text redacted: a count over the stored text would confirm a secret piece by piece.
+              if ((yield* CurrentInvocation).participant.kind === 'agent')
+                return yield* new ThreadsStorageFailure({
+                  message: 'messages.find counts over the stored text, which an agent reads redacted',
+                  hint: 'Run messages.find as a person, or use threads.search, whose snippets are redacted for agents.',
+                })
+
+              return yield* MessageFind.run({ store, input })
             }),
         }),
         contribute(messagesWatch).impl({

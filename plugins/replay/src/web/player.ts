@@ -183,6 +183,8 @@ const play = Effect.fn('web play')(function* (input: {
     return VirtualTime.with({ clock, seed: input.manifest.seed, effect: Effect.provide(work, services) })
   }
 
+  // The find bar's code loads before the first message: a recorded Find message is applied by the code the page loads for it.
+  yield* ThreadViewPart.loadFind
   let model = Recording.open(ThreadViewPart.init().model, input.thread.threadId, input.thread.title, undefined)
   const produced: Array<string> = []
   const markers: Array<ReplayMarker> = []

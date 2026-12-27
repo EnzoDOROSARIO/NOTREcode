@@ -349,6 +349,24 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'messages.find',
+    cli: { capabilities: [], positional: [threadArgument('thread'), 'query'], flags: { kinds: 'kind' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'found',
+          lines: ['#{seq}\t{id}\t{count} match(es)[[\ttool call {callId}]]'],
+          empty: 'nothing matched.',
+        },
+        '[[{toolsHidden|guard}tool calls hidden: you may not approve them]]',
+        '[[more messages older than seq #{searchedTo}: pass --before {searchedTo}]]',
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'threads.diff',
     cli: { capabilities: [], flags: { threadId: 'thread', otherThreadId: 'other' }, positional: [threadArgument('threadId'), 'otherThreadId'] },
     render: {

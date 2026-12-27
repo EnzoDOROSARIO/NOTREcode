@@ -321,6 +321,7 @@ memory.purify
 memory.reconcile
 memory.search
 memory.unarchive
+messages.find
 messages.list
 messages.send
 messages.watch
