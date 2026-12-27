@@ -415,6 +415,26 @@ describe('thread view messages', () => {
     assert.deepInclude(argsOf(created.commands[0]), { settings: { 'approvals.mode': 'auto-edit' }, text: 'Review it', textOnly: true })
   })
 
+  it('a drafted approval mode stops the send when the new thread starts on another machine, which takes no drafted settings', () => {
+    // The paired start carries no settings and posts the text itself, so a picked mode would be dropped there and the thread
+    // would run under that machine's own mode, possibly full access: the send stops, the words stay, and the reason names the
+    // two ways out.
+    const elsewhere = { ...threadViewInitial('', ''), draft: 'Review it', start: { mode: 'folder' as const, base: '', host: 'build-box', vcs: null } }
+    const drafted = send(elsewhere, ThreadViewMessage.DraftedSetting({ key: 'approvals.mode', value: 'full-access' })).model
+    const refused = send(drafted, { _tag: 'Submitted' })
+    assert.lengthOf(refused.commands, 0, 'nothing starts on the other machine')
+    assert.strictEqual(refused.model.draft, 'Review it', 'the words stay in the composer')
+    assert.match(refused.model.error, /another machine/u)
+    assert.match(refused.model.error, /start the thread on this machine/u)
+    // The same start without a drafted mode sends as before, and so does a drafted mode on this machine.
+    assert.strictEqual(send(elsewhere, { _tag: 'Submitted' }).commands[0]?.name, 'CreateThread', 'no mode drafted, nothing to lose')
+    const home = send(
+      { ...threadViewInitial('', ''), draft: 'Review it' },
+      ThreadViewMessage.DraftedSetting({ key: 'approvals.mode', value: 'full-access' }),
+    ).model
+    assert.strictEqual(send(home, { _tag: 'Submitted' }).commands[0]?.name, 'CreateThread')
+  })
+
   it('the start bar picks where the new thread works and the machine it runs on; a thread that exists never moves', () => {
     const fresh = { ...threadViewInitial('', ''), draft: 'Fix it', project: '/srv/app' }
     // The folder's options name its repository and the pick remembered for it.

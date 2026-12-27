@@ -128,6 +128,15 @@ class ThreadRouteUnconfirmed extends Schema.TaggedError<ThreadRouteUnconfirmed>(
   hint: Schema.String,
 }) {}
 
+/**
+ * A drafted approval mode with a start on another machine: that machine's own server makes the thread and runs its first
+ * turn, and the paired start carries no drafted settings, so the mode would be dropped there. Nothing is sent.
+ */
+class DraftedModeElsewhere extends Schema.TaggedError<DraftedModeElsewhere>()('DraftedModeElsewhere', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** How long a route write may stay unanswered before the saved setting is read instead, and how long that read may take. */
 const routePatience = '5 seconds'
 /** Reads of the saved setting before the send gives up on a write that never answers: 15 to 30 seconds while connected. */
@@ -3857,6 +3866,19 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         ],
       }
     )
+  // A start on another machine takes no drafted settings: that machine's own server makes the thread and runs its first
+  // turn, so the mode would be dropped and the thread would run under its mode, possibly full access, while the menu named
+  // the one picked here. Nothing is sent: the words stay, and the reason names the two ways out.
+  const elsewhere = model.threadId === '' && model.start.host !== '' ? model.drafted[modeSetting] : undefined
+  if (elsewhere !== undefined) {
+    const said = explainError(
+      new DraftedModeElsewhere({
+        message: `The approval mode you picked cannot be written on another machine, and that machine would run the thread under its own`,
+        hint: 'Reset the approval mode to the one the thread inherits, or start the thread on this machine, then send',
+      }),
+    )
+    return only({ ...model, error: said.text, errorTag: said.tag })
+  }
   const named = namedPress(model, correlationId)
   // A replay sends nothing, and matches the copy by its author where the recording named no press.
   const key = model.replay ? correlationId : named.key
