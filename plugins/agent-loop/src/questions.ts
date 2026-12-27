@@ -768,7 +768,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       now >= due ? Effect.void : Effect.andThen(Effect.sleep(Duration.millis(Math.min(due - now, 60_000))), restUntil(due)),
     )
 
-  const wait = (questions: ReadonlyArray<Question>): Effect.Effect<AskOutcome, QuestionStorageFailure, Kernel> =>
+  const wait = (questions: ReadonlyArray<Question>, observeUntil?: number): Effect.Effect<AskOutcome, QuestionStorageFailure, Kernel> =>
     Effect.gen(function* () {
       const ids = questions.map(question => question.id)
       let current = questions
@@ -777,12 +777,14 @@ export const questionContributions = Effect.fn('question contributions')(functio
         const open = current.filter(question => question.status === 'open')
         if (open.length === 0) break
         const now = yield* Clock.currentTimeMillis
+        // A later caller observing a detached ask shares its wake, but the sweep still owns the stored deadlines.
+        const owned = observeUntil === undefined ? open : []
         yield* Effect.forEach(
-          open.filter(question => now >= deadline(question)),
+          owned.filter(question => now >= deadline(question)),
           question => expire(question, now),
           { discard: true },
         )
-        const unanswered = open.filter(question => now < deadline(question) && question.heldBy !== undefined && now >= question.heldBy.until)
+        const unanswered = owned.filter(question => now < deadline(question) && question.heldBy !== undefined && now >= question.heldBy.until)
         if (unanswered.length > 0) yield* passUp(unanswered, { by: 'agent-loop', reason: 'the agent holding it did not answer in time' })
         // A call that registered itself before asking (`ask`) keeps its own wake, so a sweep tick can never read it as
         // a question nobody waits on.
@@ -793,7 +795,12 @@ export const questionContributions = Effect.fn('question contributions')(functio
         current = yield* Effect.forEach(current, question => Effect.map(byId(question.id), found => Option.getOrElse(found, () => question)))
         const waiting = current.filter(question => question.status === 'open')
         if (waiting.length === 0) break
-        const due = Math.min(...waiting.map(question => Math.min(deadline(question), question.heldBy?.until ?? Number.POSITIVE_INFINITY)))
+        if (observeUntil !== undefined && now >= observeUntil) {
+          const outcome = outcomeOf(current.map(question => (question.status === 'open' ? { ...question, status: 'expired' } : question)))
+
+          return { ...outcome, note: 'This wait timed out. Unanswered questions are still open for the person.' }
+        }
+        const due = observeUntil ?? Math.min(...waiting.map(question => Math.min(deadline(question), question.heldBy?.until ?? Number.POSITIVE_INFINITY)))
         // Already due when this pass began and still open: its row is gone or could not be settled. It rests between tries.
         yield* Effect.raceFirst(Deferred.await(wake), due <= now ? Effect.sleep(lookEvery) : restUntil(due))
       }
@@ -1450,6 +1457,12 @@ export const questionContributions = Effect.fn('question contributions')(functio
         for (const question of known) yield* (yield* QuestionStored)(question)
         if (detached) return detachedOutcome(known)
         const first = known[0]!
+        // A detached ask already reached the person. Do not post another row or acknowledge its delivery.
+        if (first.detached === true) {
+          const now = yield* Clock.currentTimeMillis
+
+          return yield* wait(known, now + (input.timeoutSeconds ?? defaultTimeout) * 1_000)
+        }
         // A server that died right after it stored the questions never showed them in the thread.
         if (threadId !== null && first.relayThreadId === undefined && (yield* anchorCount(first.id)) === 0)
           yield* askedAt === null
@@ -1826,7 +1839,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     })
 
   /**
-   * The open questions no call in this process waits on (a `wait: false` ask, or one whose call is gone): one whose
+   * The sweep owns detached questions even when another call observes them, and waiting questions whose call is gone. One whose
    * asking thread was archived or is gone is withdrawn, since nobody reads its answer there, and so is one the judge
    * reads as moot (`staleAdvice`). At a deadline the asking thread gets the recommended option. Without one the
    * question expires unanswered. A hold whose window passed goes one level up. A waiting call keeps its own timers.
@@ -1836,7 +1849,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     yield* tellAgain(now)
     const open = (yield* rows(
       sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'open' ORDER BY created_at ASC, rowid ASC`,
-    )).filter(question => !pending.has(question.id))
+    )).filter(question => question.detached === true || !pending.has(question.id))
     const presence = new Map(
       yield* Effect.forEach(new Set(open.flatMap(question => (question.threadId === null ? [] : [question.threadId]))), thread =>
         Effect.map(threadPresence(thread), state => [thread, state] as const),
