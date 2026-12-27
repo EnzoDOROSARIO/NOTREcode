@@ -1,5 +1,5 @@
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { leftoversDisown, leftoversOwn, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { Clock, Effect, Exit, type FileSystem, Match, Option, type Path, Schema, Semaphore } from 'effect'
@@ -642,7 +642,7 @@ export const vcsSourceContributions = ({ jj, git, fs, path, locate, snapshotDire
           const commitId = ends.head.commitId
           if (ends.trusted) return { commitId, trusted: true }
           // Language servers run the head's build scripts on this machine: only a person decides that.
-          if (invocation.participant.kind !== 'human') return { commitId, trusted: false }
+          if (!Participants.actsAsPerson(invocation.participant)) return { commitId, trusted: false }
           const cache = yield* cacheDirectory
           if (cache === undefined || !isCommitId(commitId)) return { commitId, trusted: false }
           const at = yield* Clock.currentTimeMillis

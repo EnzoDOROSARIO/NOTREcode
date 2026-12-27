@@ -28,7 +28,18 @@ describe('a background job and the thread that started it', () => {
         assert.strictEqual(killed._tag, 'JobNotFound')
         assert.strictEqual(killed.hint, unknown.hint)
 
-        // Both refusals left the job alone: the thread that started it still reads a running job.
+        const byRelay = yield* Effect.flip(
+          kernel.invoke(shellKill, { jobId: started.jobId }).pipe(
+            withInvocation({
+              participant: { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } },
+              scope: { thread: 't2' },
+              correlationId: 'relayed',
+            }),
+          ),
+        )
+        assert.strictEqual(byRelay._tag, 'JobNotFound', 'someone acting for a person is not that person')
+
+        // The refusals left the job alone: the thread that started it still reads a running job.
         const running = yield* kernel.invoke(shellOutput, { jobId: started.jobId }).pipe(withInvocation(agentIn('t1')))
         assert.strictEqual(running.status, 'running')
 

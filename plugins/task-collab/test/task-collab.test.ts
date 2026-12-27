@@ -100,6 +100,10 @@ describe('task collaboration', () => {
           yield* kernel.invoke(tasksClaim, { task: item.id }).pipe(as(agent('beta')))
           const outsider = yield* Effect.flip(kernel.invoke(tasksClaim, { task: item.id }).pipe(as(agent('gamma'))))
           assert.deepInclude(outsider, { _tag: 'TaskRefused', reason: 'notInPool' })
+          const relayed = yield* Effect.flip(
+            kernel.invoke(tasksClaim, { task: item.id }).pipe(as({ id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } })),
+          )
+          assert.deepInclude(relayed, { _tag: 'TaskRefused', reason: 'notInPool' }, 'someone acting for a person is not that person')
           const third = yield* Effect.flip(kernel.invoke(tasksClaim, { task: item.id }))
           assert.deepInclude(third, { _tag: 'TaskRefused', reason: 'full' }, 'two active contributors is the maximum')
           const unclaimed = yield* Effect.flip(kernel.invoke(tasksContribute, { task: item.id, summary: 'drive-by' }).pipe(as(agent('gamma'))))

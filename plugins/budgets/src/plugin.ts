@@ -1,5 +1,5 @@
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -59,7 +59,7 @@ const quotaLists = new Set(['accounts.list', 'accounts.refresh'])
 
 const humansOnly = Effect.fn('humans only')(function* (what: string) {
   const invocation = yield* CurrentInvocation
-  if (invocation.participant.kind === 'human') return
+  if (Participants.actsAsPerson(invocation.participant)) return
   return yield* new BudgetsRefused({
     message: `only a person can ${what}; ${invocation.participant.id} is a ${invocation.participant.kind}`,
     hint: 'Ask the user to run `notre budgets …` or change it in the Budgets panel.',
@@ -130,7 +130,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
       const setBudget = (input: typeof budgetsSet.input.Type) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
-          if (invocation.participant.kind === 'human') return Verdict.allow
+          if (Participants.actsAsPerson(invocation.participant)) return Verdict.allow
           const who = `${invocation.participant.kind} ${invocation.participant.id}`
           if (!BudgetRaise.byProgram(invocation)) return Verdict.deny(`only a person can change a budget; ${who} is not one`)
           yield* engine.invalidateDefinitions

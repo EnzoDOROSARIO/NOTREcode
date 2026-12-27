@@ -15,7 +15,7 @@ import {
   ResourceIds,
 } from '@notrecode/federation/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation, type Participant, Participants, withInvocation } from '@notrecode/kernel/invocation'
 import { resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -1186,7 +1186,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           ]
           const outgoing: MailFilter['any'] = [{ column: 'from_id', value: participant.id }]
           // A person sees every message of the installation with `all`; an agent only its own.
-          const everything = participant.kind === 'human' && !(yield* isForeign(participant)) ? [] : [...incoming, ...outgoing]
+          const everything = Participants.actsAsPerson(participant) && !(yield* isForeign(participant)) ? [] : [...incoming, ...outgoing]
           const any = { in: incoming, out: outgoing, all: everything }[box]
           return yield* settle(yield* store.list({ any, thread: input.thread, state: input.state, limit: input.limit ?? 50 }))
         })

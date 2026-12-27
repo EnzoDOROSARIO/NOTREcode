@@ -160,6 +160,9 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
       assert.isTrue(Exit.isFailure(byGuest), 'a guest without manage is refused')
       const byAgent = yield* Effect.exit(kernel.invoke(threadsApprovalsSet, { thread, policy: 'nobody' }).pipe(withInvocation(agentFor(root, thread))))
       assert.isTrue(Exit.isFailure(byAgent), 'an agent acting for the sharer is refused: a person decides who approves')
+      const relayed = { ...root, participant: { ...root.participant, onBehalfOf: alice.participant } }
+      const forAlice = yield* Effect.exit(kernel.invoke(threadsApprovalsSet, { thread, policy: 'nobody' }).pipe(withInvocation(relayed)))
+      assert.isTrue(Exit.isFailure(forAlice), 'a person acting for another is refused as well')
       assert.strictEqual((yield* kernel.invoke(threadsAccess, { thread }).pipe(withInvocation(bob))).approvals, 'everyone')
     }).pipe(Effect.provide(database)),
   )

@@ -254,6 +254,14 @@ describe('pr-steward', () => {
               'merged',
               'stopped',
             ])
+            const relayed = yield* Effect.flip(
+              kernel
+                .invoke(prStewardMerge, { id: 'acme/app#12', approved: true })
+                .pipe(Effect.provideService(CurrentInvocation, human('bob', { onBehalfOf: { id: 'alice', kind: 'human' } }))),
+            )
+            assert.strictEqual(relayed._tag, 'MergeRefused')
+            assert.include(relayed.message, 'only a person merges')
+
             return Option.none()
           }),
         )

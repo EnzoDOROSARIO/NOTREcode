@@ -6,7 +6,7 @@ import { agentThreadRoute } from '@notrecode/agent-loop/contracts'
 import { todosGet } from '@notrecode/agent-plan/contracts'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
-import { CallerGrant, callerIsPerson, callerRootedAtOwner, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { CallerGrant, callerIsPerson, callerRootedAtOwner, CurrentInvocation, type Participant, Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -456,7 +456,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
-          if (invocation.participant.kind !== 'human')
+          if (!Participants.actsAsPerson(invocation.participant))
             return yield* refused(
               `only a person may resume a plan (${invocation.participant.id} is ${invocation.participant.kind})`,
               'Tell the user why the plan stopped and ask them to resume it (notre plans resume).',

@@ -1,7 +1,7 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { mcpServersCommand, mcpServersPopover, mcpServersSettingsSection } from './ui-metadata.ts'
 import { contribute, type Contribution, contributeEach, Verdict } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, Participants, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelHandleShape, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation } from '@notrecode/kernel/operation'
 import { type Plugin } from '@notrecode/kernel/plugin'
@@ -166,7 +166,9 @@ const personOnly = {
   name: 'person-only',
   guard: () =>
     Effect.map(Effect.service(CurrentInvocation), invocation =>
-      invocation.participant.kind === 'human' ? Verdict.allow : Verdict.deny('only a person signs in to an MCP server; ask the user to run notre mcp login'),
+      Participants.actsAsPerson(invocation.participant)
+        ? Verdict.allow
+        : Verdict.deny('only a person signs in to an MCP server; ask the user to run notre mcp login'),
     ),
 }
 

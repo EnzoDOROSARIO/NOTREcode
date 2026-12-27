@@ -7,7 +7,7 @@ import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { leftoversPlugin } from '../src/index.ts'
-import { leftoversDeclare, leftoversList, leftoversPreview, leftoversRemove, leftoversUndeclare } from '../src/contracts.ts'
+import { leftoversDeclare, leftoversList, leftoversPreview, leftoversReap, leftoversRemove, leftoversUndeclare } from '../src/contracts.ts'
 import { mcpPlugin } from '@notrecode/mcp/plugin'
 import { runsPlugin } from '@notrecode/runs'
 import { layerEnvSecrets } from '@notrecode/runtime'
@@ -243,6 +243,17 @@ describe('clean-up steps', () => {
       const step = yield* declareStep(kernel, 'undo', 'probe.note', { text: 'x' })
       const byAgent = yield* kernel.invoke(leftoversRemove, { ids: [step.id], confirm: true, thread: archived }).pipe(agent)
       assert.isFalse(byAgent.outcomes[0]?.removed)
+      const asRelayed = withInvocation({
+        participant: { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } },
+        scope: {},
+        correlationId: 'relayed',
+      })
+      const relayed = yield* kernel.invoke(leftoversRemove, { ids: [step.id], confirm: true, thread: archived }).pipe(asRelayed)
+      assert.isFalse(relayed.outcomes[0]?.removed)
+      assert.strictEqual(relayed.outcomes[0]?.message, byAgent.outcomes[0]?.message, 'refused for the same reason')
+      const reaped = yield* kernel.invoke(leftoversReap, { kind: 'owned', ids: [step.id], olderThanDays: 0, project: null, thread: archived }).pipe(asRelayed)
+      assert.isFalse(reaped[0]?.removed)
+      assert.include(reaped[0]?.message, 'Only a person’s leftovers.remove releases', 'the owner of the step asks again')
       const other = yield* kernel.invoke(leftoversUndeclare, { id: step.id }).pipe(agentOf('thread-other'), Effect.flip)
       assert.include(other.message, 'not declared by this thread')
 

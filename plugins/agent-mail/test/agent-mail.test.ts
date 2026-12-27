@@ -1090,6 +1090,16 @@ describe('agent mail', () => {
             [reply.id, sent.id, mail.id],
             'a refused address leaves no message behind',
           )
+          const relayed = {
+            participant: { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } },
+            scope: {},
+            correlationId: 'relayed',
+          } as const
+          assert.deepStrictEqual(
+            yield* kernel.invoke(agentsRead, { box: 'all', limit: 10 }).pipe(withInvocation(relayed)),
+            [],
+            'someone acting for a person reads only their own',
+          )
         }),
       ),
     // Boots the local runtime (SQLite).

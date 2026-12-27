@@ -1,4 +1,4 @@
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { lockedThreads } from '@notrecode/threads/ancestry'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Scope } from 'effect'
@@ -113,7 +113,7 @@ const folders = Effect.fn('reading folders')(function* () {
  */
 const heldThread = Effect.gen(function* () {
   const { participant, scope } = yield* CurrentInvocation
-  if (participant.kind === 'human' || scope.thread === undefined) return undefined
+  if (Participants.actsAsPerson(participant) || scope.thread === undefined) return undefined
 
   return (yield* OnlyReads.stateOf(scope.thread, lockedThreads)) === 'free' ? undefined : scope.thread
 })

@@ -532,6 +532,9 @@ describe('accounts.provision.list', () => {
       assert.notInclude(JSON.stringify(listed), 'secret:')
       const refused = yield* refusal(kernel.invoke(accountsProvisionList, {}).pipe(withInvocation(alice)))
       assert.strictEqual(refused.reason, 'not-owner')
+      const relayed = { ...owner, participant: { ...owner.participant, onBehalfOf: alice.participant } }
+      const byRelay = yield* refusal(kernel.invoke(accountsProvisionList, {}).pipe(withInvocation(relayed)))
+      assert.strictEqual(byRelay.reason, 'not-owner')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

@@ -1,6 +1,6 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { type WireError } from '@notrecode/kernel/errors'
-import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation, type Invocation, Participants, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
 import { callingAgent } from '@notrecode/runtime-contracts/calling-agent'
@@ -602,7 +602,8 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
   const findJob = (call: { readonly jobId: string; readonly invocation: Invocation }) =>
     Effect.suspend(() => {
       const job = registry.jobs.get(call.jobId)
-      const hidden = job !== undefined && job.thread !== null && call.invocation.participant.kind !== 'human' && call.invocation.scope.thread !== job.thread
+      const hidden =
+        job !== undefined && job.thread !== null && !Participants.actsAsPerson(call.invocation.participant) && call.invocation.scope.thread !== job.thread
       return job === undefined || hidden
         ? Effect.fail(
             new JobNotFound({ jobId: call.jobId, hint: 'No such background job in this installation: start one with shell.run and background: true.' }),

@@ -2,7 +2,7 @@ import { agentRun } from '@notrecode/agent-loop/contracts'
 import { backlogClaim, backlogComment, backlogDone, backlogGet, backlogList, backlogMove, backlogReady, backlogRelease } from '@notrecode/backlog/contracts'
 import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation, type Participant, Participants, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -234,7 +234,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
           const task = yield* loadNow(input.task)
           yield* requireOpen(task)
           const agent = participant.kind === 'agent' && participant.id.startsWith('agent:') ? participant.id.slice('agent:'.length) : undefined
-          if (task.pool.length > 0 && participant.kind !== 'human' && (agent === undefined || !task.pool.includes(agent)))
+          if (task.pool.length > 0 && !Participants.actsAsPerson(participant) && (agent === undefined || !task.pool.includes(agent)))
             return yield* new TaskRefused({
               reason: 'notInPool',
               message: `${participant.id} is not in the pool of b:${task.id} (${task.pool.join(', ')})`,

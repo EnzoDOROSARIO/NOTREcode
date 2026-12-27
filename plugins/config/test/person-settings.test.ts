@@ -21,6 +21,7 @@ const callers: ReadonlyArray<Participant> = [
   { id: 'agent:default', kind: 'agent', onBehalfOf: owner },
   { id: 'timer', kind: 'automation', onBehalfOf: owner },
   { id: 'service:worker', kind: 'service', onBehalfOf: owner },
+  { id: 'bob', kind: 'human', onBehalfOf: owner },
 ]
 
 const key = 'agent-presets.preset'

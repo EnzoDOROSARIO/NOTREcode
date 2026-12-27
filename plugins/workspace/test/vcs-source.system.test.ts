@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect, Exit, FileSystem, Path } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
 import { vcsGraphPlugin } from '../src/index.ts'
-import { vcsResolveSource, vcsSnapshot, vcsSnapshotRelease } from '../src/vcs-source-contracts.ts'
+import { vcsResolveSource, vcsSnapshot, vcsSnapshotRelease, vcsSourceTrust } from '../src/vcs-source-contracts.ts'
 import { asThread, executable, initGitRepo, initRepo, initRepoAt, services, workspaceKernel } from './harness.ts'
 
 /** The harness's child environment (not exported there): an identity for jj and git, no user config. */
@@ -227,6 +227,11 @@ describe('vcs sources', () => {
         // The base of a fork's head is the fork's first commit: the base side is no way around the gate.
         const base = yield* kernel.invoke(vcsSnapshot, { source: { _tag: 'Revision', root, revision: forkHead }, side: 'base' })
         assert.isFalse(base.trusted)
+        // Only a person says a fork's commit may run here; someone acting for a person is not that person.
+        const relayed = yield* kernel
+          .invoke(vcsSourceTrust, { source: { _tag: 'Revision', root, revision: forkHead }, confirm: true })
+          .pipe(withInvocation({ participant: { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } }, scope: {}, correlationId: 'relayed' }))
+        assert.isFalse(relayed.trusted)
         // Local work stays trusted: main's own commit, and the fork's head once a local branch holds it.
         const mine = yield* kernel.invoke(vcsResolveSource, { source: { _tag: 'Revision', root, revision: local } })
         assert.isTrue(mine.trusted)

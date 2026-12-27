@@ -2,7 +2,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { sideChatPanel } from './ui-metadata.ts'
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
@@ -132,7 +132,7 @@ export const sideChatPlugin = () =>
       const onlyReadsNow = Effect.gen(function* () {
         const config = yield* settings
         const { participant } = yield* CurrentInvocation
-        if (participant.kind !== 'human') return true
+        if (!Participants.actsAsPerson(participant)) return true
         const set = yield* config.resolve({ key: 'side-chat.onlyReads' }).pipe(Effect.mapError(readFailed))
 
         return set.value !== null && set.value !== false

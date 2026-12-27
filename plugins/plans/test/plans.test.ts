@@ -206,6 +206,13 @@ describe('plans', () => {
       const byAgent = yield* Effect.flip(kernel.invoke(plansResume, { id: started.id }).pipe(withInvocation(agentIn(thread.id))))
       assert.strictEqual(byAgent._tag, 'PlansRefused')
       assert.include(byAgent.message, 'only a person may resume')
+      const relayed = yield* Effect.flip(
+        kernel
+          .invoke(plansResume, { id: started.id })
+          .pipe(withInvocation({ participant: { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } }, scope: {}, correlationId: 'relayed' })),
+      )
+      assert.strictEqual(relayed._tag, 'PlansRefused')
+      assert.include(relayed.message, 'only a person may resume', 'someone acting for a person is not that person')
     }),
   )
 
@@ -320,6 +327,13 @@ describe('the approval rule', () => {
   it('refuses an agent, a stranger and whoever did the work', () => {
     const agent = PlanRules.mayApprove({ participant: { id: 'agent:default', kind: 'agent' }, owner: 'alice', approvers, workers: [] })
     assert.strictEqual(agent?.message, 'only a person may decide a plan gate (agent:default is agent)')
+    const relayed = PlanRules.mayApprove({
+      participant: { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } },
+      owner: 'alice',
+      approvers,
+      workers: [],
+    })
+    assert.include(relayed?.message, 'only a person may decide a plan gate')
     const stranger = PlanRules.mayApprove({ participant: { id: 'carol', kind: 'human' }, owner: 'alice', approvers, workers: [] })
     assert.include(stranger?.message, 'carol is not an approver')
     const worker = PlanRules.mayApprove({ participant: { id: 'bob', kind: 'human' }, owner: 'alice', approvers, workers: ['bob'] })

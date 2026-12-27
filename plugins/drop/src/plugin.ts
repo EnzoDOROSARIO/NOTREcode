@@ -1,6 +1,6 @@
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
-import { callerIsPerson, CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { callerIsPerson, CallerGrant, CallerOwner, CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
@@ -730,7 +730,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       ),
     )
     if (Option.isSome(me) && me.value.installationOwner) return
-    if (Option.isNone(me) && invocation.participant.id === 'local' && invocation.participant.kind === 'human') return
+    if (Option.isNone(me) && invocation.participant.id === 'local' && Participants.actsAsPerson(invocation.participant)) return
     return yield* forbidden(
       'only the installation owner may read the drop audit trail',
       'Ask the owner to run `notre drop audit`, or check it from their session.',

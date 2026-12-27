@@ -1296,7 +1296,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               Effect.gen(function* () {
                 const who = yield* caller
                 // Who must approve is a person's decision: an agent acting for the sharer may not loosen it (D48).
-                if (who.participant.kind !== 'human')
+                if (!Participants.actsAsPerson(who.participant))
                   return yield* failure(
                     'forbidden',
                     `${who.participant.id} is not a person, and only a person decides who approves agent changes on ${input.thread}`,

@@ -1,4 +1,4 @@
-import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CallerOwner, CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { callerDecides } from '@notrecode/runtime-contracts/person-only'
 import type { Secrets } from '@notrecode/runtime-contracts/secrets'
@@ -245,7 +245,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
       ),
     )
     if (Option.isSome(me) && me.value.installationOwner) return
-    if (Option.isNone(me) && invocation.participant.id === 'local' && invocation.participant.kind === 'human') return
+    if (Option.isNone(me) && invocation.participant.id === 'local' && Participants.actsAsPerson(invocation.participant)) return
     return yield* failure(
       'not-owner',
       'only the installation owner may approve or read provisionings',

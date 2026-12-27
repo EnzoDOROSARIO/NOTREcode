@@ -1,4 +1,4 @@
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { runtimeSettings } from '@notrecode/runtime-contracts/settings'
 import { ConfigStoreFailure, type ConfigStoreShape, type ConfigTarget, type JsonObject } from '@notrecode/runtime-contracts/services'
 import { Effect, Equal, Option, type Schema } from 'effect'
@@ -79,7 +79,7 @@ interface PersonRefusal {
 /** Why the caller may not change `key`, or `undefined` for a person (and the process itself). */
 const refusal = (key: string, ask?: string): Effect.Effect<PersonRefusal | undefined> =>
   Effect.map(Effect.service(CurrentInvocation), ({ participant }) =>
-    participant.kind === 'human'
+    Participants.actsAsPerson(participant)
       ? undefined
       : {
           message: `${participant.kind} "${participant.id}" cannot change ${key}`,

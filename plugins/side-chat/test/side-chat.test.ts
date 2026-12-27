@@ -55,6 +55,15 @@ describe('side chat', () => {
             const made = (yield* byAgent(own.id)).sideChat
             assert.isTrue(made.created)
             assert.strictEqual(yield* OnlyReads.stateOf(made.threadId, lockedThreads), 'held', 'no person asked for one that writes')
+            const third = yield* createThread(kernel, 'Asked for by someone acting for a person', dirs.folder)
+            const relayed = yield* sideOf(kernel, third.id).pipe(
+              withInvocation({
+                participant: { id: 'bob', kind: 'human', onBehalfOf: { id: 'alice', kind: 'human' } },
+                scope: { thread: third.id },
+                correlationId: 'relayed',
+              }),
+            )
+            assert.strictEqual(yield* OnlyReads.stateOf(relayed.sideChat.threadId, lockedThreads), 'held', 'someone acting for a person is not that person')
             const before = (yield* kernel.invoke(threadsList, {})).threads.length
             const refused = yield* Effect.flip(byAgent(other.id))
             if (refused._tag !== 'SideChatRefused') return assert.fail(`expected a refusal, got ${refused._tag}`)

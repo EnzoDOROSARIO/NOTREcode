@@ -1,5 +1,5 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -225,7 +225,7 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
           const row = yield* load(input.id)
           const refuse = (message: string) =>
             Effect.andThen(store.record(input.id, 'merge-refused', message), Effect.fail(new MergeRefused({ id: input.id, message })))
-          if (invocation.participant.kind !== 'human')
+          if (!Participants.actsAsPerson(invocation.participant))
             return yield* refuse(`${invocation.participant.kind} ${invocation.participant.id} may not merge ${input.id}: only a person merges a stewarded PR`)
           const gh = ghOf(row.config)
           const view = yield* gh.view

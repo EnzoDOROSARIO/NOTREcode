@@ -1,6 +1,6 @@
 import { type ReasoningEffort, reasoningEfforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { callerIsPerson, CurrentInvocation, type Invocation, type Participant, Participants, withInvocation } from '@notrecode/kernel/invocation'
 import { KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -1463,7 +1463,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             // (the members plugin answers access at all), and `mayFlipGuests`. Not `manage` among their rights: a
             // member's role carries it through renaming, yet shares only threads they created, and would see a switch
             // that always refuses. Anything else fails closed.
-            const guestsSwitch = (yield* CurrentInvocation).participant.kind === 'human' && (yield* mayFlipGuests(input.thread))
+            const guestsSwitch = (yield* callerIsPerson) && (yield* mayFlipGuests(input.thread))
 
             return {
               pause,
@@ -1536,7 +1536,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         name: 'person-only',
         guard: () =>
           Effect.map(Effect.service(CurrentInvocation), invocation =>
-            invocation.participant.kind === 'human'
+            Participants.actsAsPerson(invocation.participant)
               ? Verdict.allow
               : Verdict.deny('only a person moves the chat bot to another server; ask the user to run `notre chat-bridge takeover --confirm`'),
           ),
@@ -1546,7 +1546,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         name: 'person-only',
         guard: () =>
           Effect.map(Effect.service(CurrentInvocation), invocation =>
-            invocation.participant.kind === 'human'
+            Participants.actsAsPerson(invocation.participant)
               ? Verdict.allow
               : Verdict.deny('only a person lets chat guests into a thread; ask the user to run `notre chat-bridge guests --thread <id> --rights queue`'),
           ),

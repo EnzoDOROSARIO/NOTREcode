@@ -8,7 +8,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { agent } from '@notrecode/kernel-test/invocation'
+import { agent, human } from '@notrecode/kernel-test/invocation'
 import { envSecrets } from '@notrecode/models'
 import { memoryUsageStore } from '@notrecode/usage/store'
 import { usagePlugin } from '@notrecode/usage'
@@ -223,6 +223,11 @@ describe('budget definitions', () => {
         assert.strictEqual(refused._tag, 'OperationDenied', 'an automation cannot ask')
         const removed = yield* Effect.flip(kernel.invoke(budgetsRemove, { id: 'daily', confirm: true }).pipe(asAgent))
         assert.strictEqual(removed._tag, 'BudgetsRefused', 'removing stays with a person')
+        const asRelayed = withInvocation(human('bob', { onBehalfOf: { id: 'alice', kind: 'human' } }))
+        const relayedSet = yield* Effect.flip(kernel.invoke(budgetsSet, { budget: { ...daily, limit: 20 } }).pipe(asRelayed))
+        assert.strictEqual(relayedSet._tag, 'OperationDenied', 'someone acting for a person is not that person')
+        const relayedRemove = yield* Effect.flip(kernel.invoke(budgetsRemove, { id: 'daily', confirm: true }).pipe(asRelayed))
+        assert.strictEqual(relayedRemove._tag, 'BudgetsRefused')
       }).pipe(Effect.scoped),
     5_000,
   )
