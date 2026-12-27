@@ -17,7 +17,7 @@ picture, and Yes turns the words into a reference. It replaces the direction of 
 
 - [x] A clickable prototype on invented data, desktop, phone and dark ^dnpr27kq
 - [x] Proof that an app's parts and values can be indexed: works for a React dev server with nothing changed in the app, and for our own UI; a production build loses files and most names; other frameworks unknown ^dnpx27kq
-- [ ] The matcher and its precision sets as a test, no UI ^dnmt27kq
+- [x] The matcher and its precision sets as a test, no UI ^dnmt27kq
 - [ ] Files and threads with the drawer and the setting, after zen (PR 151) is on main ^dnft27kq
 - [ ] Parts by name and file, read from the source of a React project or ours ^dnps27kq
 - [ ] A part's picture, padding and scale from the app's dev page, when it is open in a browser we control ^dnpv27kq
@@ -32,6 +32,21 @@ The three asks stay open until parts and values work.
 4. One setting with three values: ask by itself (default), only when I press, off. Off loads no list.
 5. The drawer and the matcher load only when the message box is used. Budgets are not raised.
 6. The time per letter is measured in a phone-sized browser on the fleet with 200 threads and 20,000 files.
+7. When a picture is missing because no dev page is open, the drawer says so in plain words.
+
+## What the matcher does today
+
+`plugins/threads/src/ui/draft-names.ts`, no UI yet. The test sets are invented by two models, so they show the rules
+hold, not how the owner writes.
+
+| | Result |
+| --- | --- |
+| 200 drafts that name something | 184 right, 1 wrong, 44 missed (a draft can name several) |
+| 598 ordinary drafts | 3 marked: "date range", "search bar", "date picker" |
+| The same 598 with this repository's 18,757 files | 4 marked |
+| One letter, phone-sized browser slowed four times, 200 threads, 20,000 files | 0.4 ms in the middle, 1.2 ms at p95; the first letter 29 ms |
+
+Numbers and command: [verification/bench/draft-names](../../verification/bench/draft-names/README.md).
 
 ## What the proof found
 
