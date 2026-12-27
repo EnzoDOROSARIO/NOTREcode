@@ -177,7 +177,7 @@ answer. A keeper started before this change sends no `asks`, so its session gain
 Still open (read in the code, not tested): a session whose own turn asked while no turn is attached counts as unused, so
 its idle time or a server making room can close it, and the request goes with it.
 
-- [ ] Live proof of D5a: once this runs on the owner's server, look (read only) at the next real request that waits, in a session started after the deploy: the inbox and the count show it, and both clear after the person's answer. ^prf7askd
+- [x] Live proof of D5a: once this runs on the owner's server, look (read only) at the next real request that waits, in a session started after the deploy: the inbox and the count show it, and both clear after the person's answer. Seen on 2026-12-28 with run 5e7360e6: open and counted from 00:02:40, answered 00:03:16, then resolved and counted 0; it was a question, not a tool permission ^prf7askd
 
 ### D5b A message to a run that reads nothing (DECIDED, orchestrator, 2026-12-23)
 
