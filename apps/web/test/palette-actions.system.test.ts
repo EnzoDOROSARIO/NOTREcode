@@ -51,6 +51,8 @@ const activeKey = (page: Page) => Effect.promise(() => page.locator('#palette-li
 
 const fieldValue = (page: Page) => Effect.promise(() => page.locator('#palette-input').inputValue())
 
+const placeholderOf = (page: Page) => Effect.promise(() => page.locator('#palette-input').getAttribute('placeholder'))
+
 const footerText = (page: Page) => Effect.promise(() => page.locator('#palette-footer').textContent())
 
 /** Moves the highlight down until `key` holds it: the arrows are the only way (a press runs the row). */
@@ -132,6 +134,8 @@ describe('a palette result’s actions', () => {
           yield* wait(page, '#palette-row-actions-head')
           yield* wait(page, '[data-value="row-action:quickactions.add"]')
           assert.deepStrictEqual(yield* optionKeys(page), ['row-action:quickactions.add'])
+          // The page holds one row's actions, so its field asks for them and not for the whole palette's list.
+          assert.strictEqual(yield* placeholderOf(page), 'Search actions…')
           yield* paths.shoot(page, 'palette-actions/desktop-light-03-one-action.png')
           yield* press(page, 'Escape')
           yield* wait(page, '#palette-row-actions-head', 'detached')

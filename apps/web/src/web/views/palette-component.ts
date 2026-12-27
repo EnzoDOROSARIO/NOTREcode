@@ -1472,9 +1472,9 @@ export const PaletteNoDeps = PaletteDef.make({
       return 'Everything'
     }
     const chipTitle = chipTitleOf()
-    /** What the field asks for: the actions page's actions, a capture's title, a scope's own words, or the whole palette. */
+    /** What the field asks for: a page of one row's actions, a capture's title, a scope's own words, or the whole palette. */
     const placeholderOf = () => {
-      if (onObject) return 'Search actions…'
+      if (onObject || onRowActions) return 'Search actions…'
       if (capture !== undefined) return capture.hint
       if (chosenScope !== undefined) return `Search ${chosenScope.title.toLowerCase()}…`
       return h.props.sheet ? 'Search…' : 'Search threads, messages and commands…'
