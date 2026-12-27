@@ -422,6 +422,16 @@ const styles = {
     composerPaneSends: { minWidth: '32px', width: '32px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
     composerPaneBare: { minWidth: '32px', width: '32px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
   }),
+  // Keep the active model readable beside Send. The provider mark already identifies the picker.
+  runningChip: css.class({
+    paneCompact: {
+      '&:not([data-part="composer-bar"][data-every-send] *):not([data-part="composer-bar"]:has([data-mode="plan"]) *)': { minWidth: '110px !important' },
+      paddingInline: 0.5,
+      gap: 0.5,
+      '& > i:last-child': { display: 'none' },
+      '& [data-part="chip-label"]': { fontSize: 'xs' },
+    },
+  }),
   fullSeatChip: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -1340,7 +1350,7 @@ export const PickerNoDeps = PickerDef.make({
     const chip = h.button
       .attr('id', `model-chip${scope}`)
       .attr('type', 'button')
-      .class(customEmpty ? styles.emptySeatChip : fullRoute ? styles.fullSeatChip : styles.seatChip)
+      .class(classes(customEmpty ? styles.emptySeatChip : fullRoute ? styles.fullSeatChip : styles.seatChip, different && styles.runningChip))
       .attr('data-tip', customEmpty ? label : [chipFacts.accountName, label, effortName(effort)].filter(Boolean).join(' · '))
       .attr('aria-expanded', String(model.open))
       .attr('aria-haspopup', 'dialog')
