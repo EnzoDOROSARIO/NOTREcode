@@ -71,6 +71,7 @@ const withReach = {
     'chat-bridge',
     'federation',
     'ai-accounts',
+    'annotations',
     'agent-runtimes',
     'pr-steward',
     'thread-notify',
@@ -113,6 +114,24 @@ describe('what a thread reaches outside itself follows the rights in that thread
           false,
           'job',
         )
+      }),
+      withReach,
+    ),
+  )
+
+  it.live('the account of its next turn and what the caller annotated in it are read by whoever reads the thread', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* scene
+        const reading = (id: string): ReadonlyArray<Call> => [
+          ['accounts.next', { thread: id }],
+          ['annotations.sent', { threadId: id }],
+        ]
+        for (const [name, who] of strangers) yield* refused(made, who, reading(made.secret.id), true, name)
+        for (const [name, who] of [...readers, ['member', dave]] as const) yield* refused(made, who, reading(made.shared.id), false, name)
+        yield* refused(made, alice, reading(made.secret.id), false, 'creator')
+        // The account ring of the page names no thread.
+        yield* refused(made, dave, [['accounts.next', {}]], false, 'member')
       }),
       withReach,
     ),

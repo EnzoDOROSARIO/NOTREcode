@@ -167,6 +167,9 @@ export const defaultOperationRights = {
   'annotations.reveal': 'comment',
   'annotations.send': 'queue',
   'annotations.discuss': 'comment',
+  // Read from the thread's messages, so whoever reads those reads its own among them.
+  'annotations.sent': 'read',
+  'accounts.next': 'read',
   'messages.send': 'queue',
   // The thread's message queue (multiplayer M9): a queued message is a send that waits for the turn, and sending one now
   // is a steer or a new turn.
