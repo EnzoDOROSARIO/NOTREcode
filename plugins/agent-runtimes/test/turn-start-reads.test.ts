@@ -10,6 +10,7 @@ import { threadsPlugin } from '@notrecode/threads'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Layer, Ref } from 'effect'
 import { ExternalThreadHistory, steeredPartKind } from '../src/history.ts'
+import { UnreadMail } from '../src/unread-mail.ts'
 
 const agent = 'claude-code'
 const who = (id: string, kind: Invocation['participant']['kind']): Invocation => ({ participant: { id, kind }, scope: {}, correlationId: `corr-${id}` })
@@ -22,6 +23,7 @@ interface Line {
   readonly by: Invocation
   readonly readThrough?: number
   readonly steered?: boolean
+  readonly quiet?: boolean
 }
 const person: Line = { by: alice }
 const answers = (count: number, readThrough?: number): ReadonlyArray<Line> =>
@@ -31,6 +33,7 @@ const extrasOf = (line: Line): Message['parts'] => [
   ...(line.readThrough === undefined
     ? []
     : [{ _tag: 'Extension' as const, kind: 'agent.step', data: { runId: 'run', step: 1, promptThrough: line.readThrough } }]),
+  ...(line.quiet === true ? [{ _tag: 'Extension' as const, kind: 'agent-mail', data: { wake: false } }] : []),
   ...(line.steered === true ? [{ _tag: 'Extension' as const, kind: steeredPartKind, data: { runId: 'run' } }] : []),
 ]
 
@@ -94,6 +97,15 @@ const threads: ReadonlyArray<{ readonly name: string; readonly lines: ReadonlyAr
 ]
 
 describe('what the start of a turn reads', () => {
+  it.effect('another turn’s output alone cannot wake a turn, but mail and a person can', () =>
+    threadOf([{ by: codex, readThrough: 0 }, { by: who('mail:quiet', 'agent'), quiet: true }, { by: who('mail:sender', 'agent') }, person], ({ thread }) =>
+      Effect.gen(function* () {
+        const messages = yield* ExternalThreadHistory.messages(thread)
+        assert.deepStrictEqual(messages.map(message => UnreadMail.wakes(message, 'agent:claude-code')), [false, false, true, true])
+      }),
+    ),
+  )
+
   it.effect('finds the messages the whole thread would', () =>
     Effect.forEach(threads, ({ name, lines, waiting }) =>
       threadOf(lines, ({ thread }) =>

@@ -8,8 +8,6 @@ import { StaleEpoch } from '@notrecode/runs/contracts'
 import { Deferred, Effect, Logger } from 'effect'
 import { firstBootInSetup, live, spawns, threadWith, withSession } from './harness.ts'
 
-const turnKind = 'agent.external.claude-code'
-
 /** The turn's drive ends as it does when another server claims the run: its next write is refused. */
 const takenOver = definePlugin({
   id: 'test-taken-over',
@@ -18,7 +16,7 @@ const takenOver = definePlugin({
     contribute(runsStart).around({
       name: 'taken-over',
       wrap: next => input =>
-        input.deferDrive === true || input.runId === undefined || input.kind !== turnKind
+        input.deferDrive === true || input.runId === undefined || !input.kind.startsWith('agent.external.')
           ? next(input)
           : Effect.fail(new StaleEpoch({ runId: input.runId, epoch: 1, message: 'claimed by a newer driver' })),
     }),
@@ -39,6 +37,26 @@ const endLine = Effect.gen(function* () {
 firstBootInSetup()
 
 describe('a turn another server took over', () => {
+  live(
+    'another provider joins the journaled turn on the same thread',
+    () =>
+      withSession(
+        'both',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('first task')
+            const first = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+            const second = yield* kernel.invoke(agentRun, { threadId, agent: 'codex' })
+            assert.isTrue(first.started)
+            assert.isFalse(second.started)
+            assert.strictEqual(second.runId, first.runId)
+          }),
+        { plugins: [takenOver] },
+      ),
+    spawns(0),
+  )
+
   live(
     'leaves one plain line that names the run, not a failure',
     () =>

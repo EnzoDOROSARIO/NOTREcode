@@ -277,9 +277,6 @@ const startForOthers = Effect.fn('agent-loop start turn for others')(function* (
   }
 })
 
-/** Held by the one native turn a thread runs at a time, whichever server of the home started it. */
-const turnKeyOf = (threadId: string) => `${turnRunKind}:${threadId}`
-
 const invokeRunsStart = (input: MutableRunStart) => Effect.flatMap(Kernel, kernel => kernel.invoke(runsStart, input))
 
 /**
@@ -305,7 +302,7 @@ const follow = (
     const kernel = yield* Kernel
     let turn = input.turn
     while (true) {
-      const startInput: MutableRunStart = { kind: turnRunKind, input: turn, threadId: turn.threadId, runId, exclusiveKey: turnKeyOf(turn.threadId) }
+      const startInput: MutableRunStart = { kind: turnRunKind, input: turn, threadId: turn.threadId, runId, exclusiveKey: TurnMessages.turnKeyOf(turn.threadId) }
       if (input.parentRunId !== undefined) startInput.parentRunId = input.parentRunId
       const run = yield* kernel.invoke(runsStart, startInput)
       const next = yield* continueOrRelease(sources, turn, run, input.agent)
@@ -640,7 +637,7 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
       deferDrive: true,
     }
     if (input.parentRunId !== undefined) created.parentRunId = input.parentRunId
-    const journaled = yield* journalTurn(sources, created, turnKeyOf(thread.id))
+    const journaled = yield* journalTurn(sources, created, TurnMessages.turnKeyOf(thread.id))
     if (journaled.runId !== claimed.runId) {
       giveBack(sources, held)
       return { runId: journaled.runId, started: false, state: journaled.state, eventsFrom, ...claimed.posted }

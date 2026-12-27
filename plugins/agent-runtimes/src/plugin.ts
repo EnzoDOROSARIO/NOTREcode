@@ -9,7 +9,7 @@ import {
   postOnce,
   publishAgentEvent,
 } from '@notrecode/agent-loop'
-import { liveGoalRounds, nothingToRunHint, ThreadModelRoute, turnRunKind } from '@notrecode/agent-loop/contracts'
+import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { TurnMessages } from '@notrecode/agent-loop/turn-messages'
 import { EventBus } from '@notrecode/events-bus'
@@ -1153,9 +1153,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         return yield* probe
       })
       const kind = externalTurnKindOf(definition.id)
+      const wakesTurn = (message: Message) => UnreadMail.wakes(message, ExternalThreadHistory.participantIdOf(definition.id))
       const backgroundKind = `${kind}.background`
-      /** All runtimes claim the same thread key, including the native loop and another server. */
-      const turnKeyOf = (threadId: string) => `${turnRunKind}:${threadId}`
       /** Held by the one wake run that reads a warm session at a time, whichever server started it: two would post its lines twice. */
       const wakeKeyOf = (keeperId: string) => `${kind}.wake:${keeperId}`
       /**
@@ -1459,8 +1458,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               ? messages.findLast(message => message.at <= settled.at)
               : messages.findLast(message => message.author.id === `agent:${definition.id}`)
           const unread = ExternalThreadHistory.pending(messages, { after: turn.through, through: last?.seq ?? 0, agent: definition.id })
-          if (pending === null || !unread.some(UnreadMail.wakes)) return
-          if (yield* UnreadNotice.readElsewhere({ threadId: turn.threadId, kind, unread })) return
+          const waking = unread.filter(wakesTurn)
+          if (pending === null || waking.length === 0) return
+          if (yield* UnreadNotice.readElsewhere({ threadId: turn.threadId, kind, unread: waking })) return
           if (settled.state === 'cancelled' && (yield* waitsForRoom(turn.threadId))) return
           yield* startReading(unread, {
             threadId: turn.threadId,
@@ -1534,7 +1534,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // A goal round left out counts again once its goal is live, which moves nothing on the thread: such a thread is read each time.
           if (through === null) return yield* messages.length === read.length ? nothingUnread : settled
           const unread = ExternalThreadHistory.pending(messages, { after, through, agent: definition.id })
-          if (!unread.some(UnreadMail.wakes)) return yield* settled
+          const waking = unread.filter(wakesTurn)
+          if (waking.length === 0) return yield* settled
           const mailOnly = unread.every(UnreadMail.isMail)
           const old =
             latest.endedAt !== undefined &&
@@ -1545,7 +1546,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             })
           if (mailOnly && old) return yield* settled
           // Recovery visits the last turn of each runtime. Only the one still serving this thread may wake it.
-          if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread })) return yield* settled
+          if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread: waking })) return yield* settled
           const continuation: Pick<typeof agentRun.input.Type, 'route'> = mailOnly ? UnreadMail.continuation(turn.value) : {}
           const model = continuation.route?.model ?? (yield* threadModel(latest.threadId))
           if (model !== undefined && (yield* modelVerdict({ threadId: latest.threadId, model }))._tag === 'Deny') {
@@ -1954,7 +1955,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               input: turn,
               threadId: thread.id,
               runId: claimed.runId,
-              exclusiveKey: turnKeyOf(thread.id),
+              exclusiveKey: TurnMessages.turnKeyOf(thread.id),
               deferDrive: true,
               ...parent,
             })

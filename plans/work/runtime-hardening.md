@@ -412,3 +412,7 @@ every line is applied again as before, each message still posted once.
 - [ ] Explain why claude-lm won ten fallback starts (pnlmft27, mail de0034ac). The delegation sweep admits each child independently and priority can reuse one account without a cap. Only 35519510 has confirmed input without an account. Resume with per-start eligibility or a selection trace showing why claude-work-1 was skipped. ^pn6ft27a
 - [x] Verify receipt of mail 6c174125 (rtkeep27, mail de0034ac). Codex recorded through 1515, before mail 1530. No steer or manual read was recorded. Follow-up c553929d marked it read. Fleet 580ec0da1a777a17 passed answered-frontier and limit-resume, including read and steered messages. ^rm6c174a
 - [x] A live CLI session on another account yields to a usable thread pin (pnlmft27). Fleet run 8272343febc0e41d kept the old keeper, 155e27e1c4841012 switched to the selected account and dde1df6492949dc5 verified the account ranking ^pn6ft27b
+
+## One turn per thread
+
+- [x] Share the thread claim across native and external agents. Another turn's output alone no longer starts a follow-up. Emi de0f47ac52531b00 passed the provider join, input and guest tests after both regressions failed in 08879f07d3402a65. ^twagt27k

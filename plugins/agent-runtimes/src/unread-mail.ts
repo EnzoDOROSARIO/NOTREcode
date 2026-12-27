@@ -1,3 +1,4 @@
+import { TurnMessages } from '@notrecode/agent-loop/turn-messages'
 import type { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import type { Message } from '@notrecode/threads/contracts'
 
@@ -21,7 +22,8 @@ export class UnreadMail {
     turn.model === undefined ? {} : { route: { model: turn.model, account: turn.account ?? null, effort: turn.reasoningEffort ?? null } }
 
   /** A quiet post belongs in the next prompt, but cannot request that prompt itself. */
-  static readonly wakes = (message: Message) =>
+  static readonly wakes = (message: Message, selfId: string) =>
+    TurnMessages.isInput(message, selfId) &&
     !message.parts.some(
       part =>
         part._tag === 'Extension' &&
