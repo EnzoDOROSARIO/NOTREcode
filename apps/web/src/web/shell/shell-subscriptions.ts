@@ -13,6 +13,7 @@ import {
   layoutAppsAttribute,
   layoutProjectsAttribute,
   layoutProjectScopeAttribute,
+  phoneNavAttribute,
   scopedProjectAttribute,
   shownPanelKindsAttribute,
 } from '@notrecode/web-plugin/page-focus'
@@ -583,6 +584,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     document.documentElement.setAttribute(shownPanelKindsAttribute, ShellLayout.shownKinds(model.panels.layout).join(' '))
     // Who the page follows, for the watching chip's avatars (owner round 40): the followed one is marked, a press stops.
     document.documentElement.setAttribute(followingAttribute, model.follow?.participant ?? '')
+    // The bottom bar is on screen (the condition `core:phone-nav` draws it under), for the blur behind a phone's open menu.
+    document.documentElement.toggleAttribute(phoneNavAttribute, model.panels.phone && model.panels.focused === null)
     const connected = model.status === 'connected'
     const place = ShellRead.placeOf(model)
     const webmcpOn = model.enabledPlugins.includes('webmcp') && connected

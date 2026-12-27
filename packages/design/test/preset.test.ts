@@ -275,6 +275,15 @@ describe('@notrecode/design preset', () => {
     expect(sheet).toMatch(/:where\(input\[type="checkbox"\]\)\{[^}]*border-radius:var\(--notre-radius-sm\)/u)
   })
 
+  // `:root:has(#phone-nav) :popover-open::backdrop` made a browser restyle the whole page for each node put anywhere:
+  // a jump in a long thread took over a second. A global rule that needs to know what the page shows keys on an
+  // attribute the shell writes on `<html>`.
+  it('asks nothing of the whole document in a global rule: no :has() on the page itself', () => {
+    const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([])
+    expect(sheet).toMatch(/:root\[data-phone-nav\] :popover-open[^{]*::backdrop\{[^}]*blur\(6px\)/u)
+    expect(sheet).not.toMatch(/(?::root|html|body)[^\s{},]*:has\(/u)
+  })
+
   // codex-ask16: a transcript record's `borderInlineStartColor: 'border-strong'` painted the text's own ink.
   it('a logical border side takes a colour token, as a physical one does', () => {
     const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([
