@@ -16,6 +16,9 @@ defect in the code it would sit on ([ask-council](../ask-council/SKILL.md), whic
 
 ## 1. Write the prompts
 
+To repeat the five newcomer reviews, use [the prompts and evidence checklist](references/outside-reads/README.md).
+Pass that directory as the prompts directory below. Keep the checklist out of the snapshot.
+
 One file per question, `p1.txt` … `pN.txt`, each self-contained and with the same frame:
 
 ```text
