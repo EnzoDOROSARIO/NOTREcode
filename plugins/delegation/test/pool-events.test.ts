@@ -71,6 +71,7 @@ const readyIds = ['aaaa', 'aaab', 'aaac', 'aaad', 'aaae'] as const
 
 const itemOf = (id: string): Item => ({
   id,
+  project: null,
   title: `Item ${id}`,
   body: '',
   status: 'todo',

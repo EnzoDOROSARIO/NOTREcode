@@ -614,7 +614,7 @@ const RunLifecycle = Schema.Struct({ event: Schema.Struct({ _tag: Schema.String,
 const decodeRunLifecycle = Schema.decodeUnknownOption(RunLifecycle)
 type RunEvent = typeof RunLifecycle.Type
 /** One item change as the board's watcher carries it. */
-const BacklogChanged = Schema.Struct({ _tag: Schema.String, removed: Schema.Boolean })
+const BacklogChanged = Schema.Struct({ _tag: Schema.String, removed: Schema.optionalKey(Schema.Boolean) })
 const decodeBacklogChanged = Schema.decodeUnknownOption(BacklogChanged)
 type BoardChange = typeof BacklogChanged.Type
 
@@ -636,7 +636,7 @@ export class PoolRules {
   }
   /** An item change that can make one ready: a removal takes a ready item away, and the watch's own ping is no change. */
   static readiesItem(change: BoardChange) {
-    return change._tag === 'Changed' && !change.removed
+    return change._tag === 'Changed' && change.removed !== true
   }
   /** Whether a failed start blames the item itself rather than everything at once: anything else (a tracker, a budget, routing) hit every start. */
   static itemFault(error: { readonly _tag: string; readonly error?: unknown }) {
