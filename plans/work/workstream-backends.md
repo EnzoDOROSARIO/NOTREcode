@@ -61,8 +61,8 @@ on the next batch instead of blocking (decision 7).
 
 - [ ] Share picked work with contributors, through a small service of our own ^k4synca7
       They pick from the same work the owner uses (ask `ehmyszb2`; the first ask was `htg0mt0z`). Linear is rejected, see
-      below. The owner chose the service on 2026-12-26. The first slice is the Worker and its test in
-      workerd, with invented items. Going online needs a further yes.
+      below. The owner chose the service on 2026-12-26. Built and tested locally 2026-12-27, not deployed:
+      `apps/work-service` is the Worker, tested in workerd with invented items. It waits for the owner's yes to go online.
 - [x] The backlog's Linear source reads one page of 250 issues and still calls the read complete, so a team with more
       issues gets wrong "no longer on Linear" flags (`plugins/backlog/src/trackers/linear.ts`; read in the code, not
       run). It waits because no Linear team is linked today; it starts before the first one is (ask `htg0mt0z`). Built 2026-12-26: every page is read, up to
