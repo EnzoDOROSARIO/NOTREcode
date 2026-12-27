@@ -72,6 +72,7 @@ export const commandBuiltin = (id: string, description: string) => ({
   id,
   description,
   enabledByDefault: true,
+  manifest: { area: 'general' as const, tags: ['agents'] as const },
   config: Schema.Struct({}),
   plugins: (): ReadonlyArray<CliPlugin> => [{ id, version: '0.1.0', setup: Effect.succeed([]) }],
 })
