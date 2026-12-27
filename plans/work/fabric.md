@@ -16,13 +16,20 @@ a proof in [`poc/worker-plugin-host`](../../poc/worker-plugin-host/README.md), t
 No licence was found for Fabric's source, so none of its code, names or comments is copied.
 
 - [ ] Find out what Fabric does better than NOTREcode, prove the useful part small, then bring it in through our plugins. Closes when the proof and slice A are on main and the lines below are decided (the owner, 2026-12-27 00:43) ^fabrc4sk
-- [ ] Slice A: a `fabric` plugin, off by default, that only reads: find a Fabric app from its address, show its versions, download its source and the data it shares into a new folder, never run any of it. Starts when the proof is handed over. Fabric's row in COMPARISON.md goes with it, through watchtower's list, which generates that file (from fabrc4sk) ^fabrread
-- [ ] Slice B: an optional plugin host on Workers as a part of `deploy/`. Waits for the orchestrator's reading of the proof's numbers; plugins would have to publish the ids of their database steps first (from fabrc4sk) ^fabrh0st
+- [x] Slice A: the [`fabric`](../../plugins/fabric/README.md) plugin, off by default, only reads: finds a Fabric app from its address, lists its files, copies its source and shared data into a new folder, never runs any of it. Proof: `plugins/fabric/test`, red without its checks and green with them. Not yet tried on someone else's app (from fabrc4sk) ^fabrread
+- [ ] Slice B: an optional plugin host on Workers as a part of `deploy/`. Not now (the orchestrator, 2026-12-27; the owner may veto); the three reasons are in "Slice B: why not now" below. Reopens with a documented way to check on real data and a measurement of what a neighbour plugin feels during a copy; plugins would also publish the ids of their database steps first (from fabrc4sk) ^fabrh0st
 - [ ] For slice B, the check on real data without `facets.clone`, which Cloudflare does not document. Found so far in "Fabric: a way back without `facets.clone`" below; choosing one waits for slice B (from fabrc4sk) ^fabrw4yb
 - [ ] For slice B, old code on a newer database is refused without a hand-written list. Our storage already holds both halves, see "Database steps" below; building it waits for slice B (from fabrc4sk) ^fabrstep
 - [ ] Slice C: send a change or a question to someone else's Fabric app, with a yes for each send. Waits for the owner, because it sends to an outside service (from fabrc4sk) ^fabrsend
 - [ ] Slice D: publish a small app made in NOTREcode so it works while the laptop is off. Waits for the owner, because it deploys to an outside account (from fabrc4sk) ^fabrpvb4
 - [ ] Answer `/_fabric` ourselves for chosen resources, so other Fabric tools can read them. Waits for slice A and the owner, because it makes something public (from fabrc4sk) ^fabrserv
+- [ ] Services outside no longer get the ids of our own traces from any plugin; the list is in "Trace ids sent outside" below. Kept out of the Fabric line because it changes every one of these plugins; starts when the orchestrator gives it to someone (from fabrc4sk) ^fabrtrc3
+
+## Slice B: why not now
+
+1. The check on real data has no documented base yet.
+2. Callers wait while the copy is made: about half a second to a second at 200 MB.
+3. Nothing protects the other plugins in the same host.
 
 ## Fabric: a way back without `facets.clone`
 
@@ -46,3 +53,21 @@ Smallest change: `migrate` remembers, per database, the ids each plugin handed i
 of those plugins that nobody handed in. The plugins themselves change nothing. It has to look after all plugins are set up,
 because a plugin may migrate in several lists; a list that runs only on first use would still look unknown, and so would a
 step we deleted from the code on purpose. Neither case was counted yet.
+
+## Trace ids sent outside
+
+Effect's HTTP client adds `b3` and `traceparent` to every request. `web.fetch` and `web.request` turn that off. These still send them (read in the code on 2026-12-27, not run):
+
+- web-tools: the search providers
+- ai-accounts: Mistral billing, OpenCode Go usage, version lookup
+- artifacts: S3 and sources
+- backlog: Linear
+- chat-discord, chat-slack, compute-hetzner, tweet-context, watchtower
+- decide: jev
+- inbox: web push
+- mcp: sign-in and forwarding
+- models: the catalog and OpenAI-compatible providers
+- plugin-manager: the plugin index
+- workspace: GitHub and GitLab
+
+Our own servers and the trace exporter keep them. One default for outside addresses is better than a line in each plugin.

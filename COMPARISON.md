@@ -44,6 +44,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 | Clove              | Workbenches                 | `cba43b33e6` | 2026-11-30 |
 | Kody               | Workbenches                 | `eeef9496f9` | 2026-11-30 |
 | jj-musubi          | VCS tooling                 | `4176fd2d67` | 2026-11-30 |
+| Fabric             | App platforms               | —            | 2026-12-27 |
 
 ## Capability matrix: Harnesses
 
@@ -429,6 +430,15 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 | accounts/subscriptions | Subscription / OAuth login (ChatGPT, Claude, Copilot)         | ✓         | ◐         |
 | deploy                 | Per-thread worktree / JJ workspace isolation                  | ✓         | ✓         |
 |                        | Sync VCS history (op log, commits, bookmarks) across machines | ✗         | ✓         |
+
+## Capability matrix: App platforms
+
+| Group                 | Feature                                                                   | notrecode | Fabric |
+| --------------------- | ------------------------------------------------------------------------- | --------- | ------ |
+| multiplayer           | Discover what another installation offers: signed entries, search, revoke | ✓         | ◐      |
+| plugins/extensibility | Plugin system                                                             | ✓         | ◐      |
+|                       | Hot reload with versioned history and revert                              | ✓         | ✓      |
+| deploy                | Self-hosted server / cloud deploy                                         | ◐         | ✓      |
 
 ## They have, we don’t (prioritized)
 

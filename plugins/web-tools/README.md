@@ -18,12 +18,13 @@ Recorded output: [web-fetch](../../plugins/web-tools/artifacts/web-fetch.txt),
 
 ## Operations
 
-| Operation           | What it does                                                                                                                                 |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `web.fetch`         | One http(s) URL → `markdown` (default), `text` or `raw`, with `title`, `finalUrl`, `redirects`, `cache` and `untrusted: true`                |
-| `web.search`        | Normalized hits (`title`, `url`, `snippet`, `publishedAt`) from the first configured provider that answers; `skipped` says why others failed |
-| `web.providers`     | The provider registry, in the order `web.search` tries it; also the seam providers register through                                          |
-| `web.provider.<id>` | One per configured built-in provider; internal (exposed as `Internal`), called by `web.search` through the kernel                            |
+| Operation           | What it does                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web.fetch`         | One http(s) URL → `markdown` (default), `text` or `raw`, with `title`, `finalUrl`, `redirects`, `cache` and `untrusted: true`                                 |
+| `web.search`        | Normalized hits (`title`, `url`, `snippet`, `publishedAt`) from the first configured provider that answers; `skipped` says why others failed                  |
+| `web.providers`     | The provider registry, in the order `web.search` tries it; also the seam providers register through                                                           |
+| `web.request`       | One guarded GET for other plugins: status, address, `Link` header and bytes as they came, nothing cached or sent beside `accept` and the user agent; internal |
+| `web.provider.<id>` | One per configured built-in provider; internal (exposed as `Internal`), called by `web.search` through the kernel                                             |
 
 ## Configuration (`plugins.builtin.web-tools.config`)
 

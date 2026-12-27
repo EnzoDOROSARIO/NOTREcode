@@ -60,6 +60,7 @@
     "@notrecode/dsh-compat",
     "@notrecode/evals",
     "@notrecode/external-hooks",
+    "@notrecode/fabric",
     "@notrecode/federation",
     "@notrecode/federation-discovery",
     "@notrecode/fleet",

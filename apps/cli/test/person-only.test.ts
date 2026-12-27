@@ -146,6 +146,7 @@ const open = {
     'accounts.provision.revoke',
     'harness.install',
     'harness.fleetUpdate',
+    'fabric.copy',
   ],
 } satisfies Readonly<Record<string, ReadonlyArray<string>>>
 const listed = new Set<string>(Object.values(open).flat())

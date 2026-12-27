@@ -6,7 +6,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, Exit, Layer, Redacted, type Scope } from 'effect'
 import { Dns } from 'effect/net'
 import { allowListOf, checkUrl } from '../src/address-guard.ts'
-import { defineSearchProvider, registerSearchProvider, WebSearchFailed, webFetch, webProviders, webSearch } from '../src/contracts.ts'
+import { defineSearchProvider, registerSearchProvider, WebSearchFailed, webFetch, webProviders, webRequest, webSearch } from '../src/contracts.ts'
 import { htmlToMarkdown } from '../src/html-markdown.ts'
 import type { WebToolsConfig } from '../src/config.ts'
 import { webToolsPlugin, type WebToolsOptions } from '../src/plugin.ts'
@@ -256,6 +256,39 @@ describe('web.fetch against a local server', () => {
       assert(slow._tag === 'WebFetchFailed')
       assert.strictEqual(slow.reason, 'timeout')
       yield* server.release
+    }),
+  )
+})
+
+describe('web.request, for other plugins', () => {
+  live('answers status, address and bytes as they came, and sends only what it accepts and who asks', () =>
+    Effect.gen(function* () {
+      const server = yield* site
+      const kernel = yield* kernelWith({ config: local() })
+      const moved = yield* kernel.invoke(webRequest, { url: `${server.baseUrl}/redirect`, accept: 'text/html' })
+      assert.strictEqual(moved.finalUrl, `${server.baseUrl}/article`)
+      assert.strictEqual(new TextDecoder().decode(moved.body), articleHtml)
+      const headers = server.hits('/article').at(-1)?.headers ?? {}
+      assert.strictEqual(headers['accept'], 'text/html')
+      for (const name of ['authorization', 'cookie', 'referer', 'origin', 'traceparent', 'b3']) assert.isUndefined(headers[name], name)
+      const missing = yield* kernel.invoke(webRequest, { url: `${server.baseUrl}/missing`, accept: '*/*' })
+      assert.strictEqual(missing.status, 404, 'a refusal is an answer, not a failure')
+      const big = yield* kernel.invoke(webRequest, { url: `${server.baseUrl}/big`, accept: '*/*', maxBytes: 10 })
+      assert.strictEqual(big.body.byteLength, 10)
+      assert.isTrue(big.truncated)
+    }),
+  )
+
+  live('passes the same address guard, redirects included', () =>
+    Effect.gen(function* () {
+      const server = yield* site
+      const closed = yield* kernelWith({})
+      const refused = failureOf(yield* Effect.exit(closed.invoke(webRequest, { url: `${server.baseUrl}/article`, accept: '*/*' })))
+      assert.strictEqual(refused._tag === 'WebFetchFailed' ? refused.reason : refused._tag, 'blocked')
+      assert.lengthOf(server.requests, 0, 'nothing reached the server')
+      const open = yield* kernelWith({ config: local() })
+      const hop = failureOf(yield* Effect.exit(open.invoke(webRequest, { url: `${server.baseUrl}/to-metadata`, accept: '*/*' })))
+      assert.strictEqual(hop._tag === 'WebFetchFailed' ? hop.reason : hop._tag, 'blocked')
     }),
   )
 })
