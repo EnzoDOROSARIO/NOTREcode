@@ -809,6 +809,29 @@ describe('a visual review on the question card', () => {
     }),
   )
 
+  it.effect('scene: a phone takes no caret once the review is answered, and stays on the thread', () => {
+    // The page's phone condition (`docklayout`'s `phoneQuery`), the one the shell reads to keep a phone's keyboard shut.
+    Reflect.set(globalThis, 'matchMedia', (query: string) => ({ matches: query === '(max-width: 767px)', media: query }))
+    const answeredReview = question({ ...review, status: 'answered', answer: { selected: ['Good'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } })
+    return Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review], thread: 't-1' }))
+        .click(Locator.attr('data-question-look', 'q-9'))
+        .subscription(reading, QuestionCardMessage.Read({ questions: [answeredReview], thread: 't-1' }))
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Closed())
+        // Nothing takes the focus: the thread is left as it stands, and the keyboard waits for the person.
+        .expectNone()
+        .expect(Locator.attr('data-question-look'))
+        .toBeAbsent()
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          Reflect.deleteProperty(globalThis, 'matchMedia')
+        }),
+      ),
+    )
+  })
+
   it.effect('scene: the next review waiting in this thread opens in the same window, and Back closes it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})

@@ -127,6 +127,17 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   yield* openStatus(page, '', look)
   yield* Effect.promise(() => page.locator(look).first().click())
   yield* Effect.promise(() => page.locator(review).waitFor({ state: 'attached', timeout: 20_000 }))
+  // The pictures are fetched after the review opens: the shot is the review as the person reads it, not the wait for it.
+  yield* Effect.promise(() =>
+    page.waitForFunction(
+      () => {
+        const pictures = [...document.querySelectorAll<HTMLImageElement>('[data-review-stage] img')]
+        return pictures.length > 0 && pictures.every(picture => picture.complete && picture.naturalWidth > 0)
+      },
+      undefined,
+      { timeout: 20_000 },
+    ),
+  )
   yield* shoot('00-look')
   // Over the thread it was opened from, not in a panel: the card draws it, and the whole window is its room wherever the
   // card sits (the docked stack above the composer here).
@@ -301,7 +312,14 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   yield* shoot('10-thread')
   assert.strictEqual(yield* Effect.promise(() => page.locator('[data-questions-panel]').count()), 0, 'the thread is what is left')
   assert.strictEqual(yield* Effect.sync(() => new URL(page.url()).searchParams.get('p.agent-loop.review')), null, 'the address no longer names it')
-  yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id === 'message-draft', undefined, { timeout: 15_000 }))
+  if (viewport === phone) {
+    // A phone keeps its keyboard shut, as the shell's own focus moves do: no caret in the message box, and its bottom bar
+    // stays where the person left it (it steps aside while a field in the thread holds the caret).
+    yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id !== 'message-draft', undefined, { timeout: 15_000 }))
+    yield* Effect.promise(() => page.locator('#phone-nav').waitFor({ state: 'visible', timeout: 15_000 }))
+  } else {
+    yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id === 'message-draft', undefined, { timeout: 15_000 }))
+  }
 
   const answered = yield* call('questions.get', { id: asked.questionId }, Answered)
   const words = '2. Rows are closer together on a phone: Keep a little more room'

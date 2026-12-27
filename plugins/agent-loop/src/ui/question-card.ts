@@ -21,7 +21,7 @@ import { AnswerOverlay, type PressedAnswer } from './answer-overlay.ts'
 import { QuestionCall } from './question-call.ts'
 import { questionChanges } from './question-changes.ts'
 import { QuestionCallRow } from './question-row.ts'
-import { reviewProps, VisualReview } from './visual-review.ts'
+import { onPhone, reviewProps, VisualReview } from './visual-review.ts'
 
 /**
  * The questions of a call that asks the user. In the messages it is the call's own row (`timeline.card:questions.ask`,
@@ -231,9 +231,10 @@ const pressedOf = (options: { readonly params: Readonly<Record<string, string>>;
  */
 const backOnThread = (model: { readonly looking: string; readonly questions: ReadonlyArray<Question> }) => {
   const question = findQuestion(model, model.looking)
-  return question !== undefined && openReview(question)
-    ? [HtmlCommand.focus(reviewLook(question.id), () => QuestionCardMessage.Focused())]
-    : [FocusMessageBox.make({})]
+  if (question !== undefined && openReview(question)) return [HtmlCommand.focus(reviewLook(question.id), () => QuestionCardMessage.Focused())]
+  // A phone keeps its keyboard down, as the shell's own focus moves do (`composerFallback`: a phone takes none): the
+  // thread is what a review finished on leaves behind there, and the person writes when they choose to.
+  return onPhone() ? [] : [FocusMessageBox.make({})]
 }
 
 /**

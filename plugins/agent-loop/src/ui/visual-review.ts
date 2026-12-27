@@ -261,8 +261,11 @@ const readUnsaved = (id: string, changes: ReadonlyArray<ReviewChange>): VisualRe
     }),
   )
 
-/** A phone shows one picture at a time: side by side each would be a thumbnail. */
-const onPhone = () => globalThis.matchMedia?.('(max-width: 767px)').matches ?? false
+/**
+ * The preset's phone condition, as the layout reads it (`docklayout`'s `phoneQuery`): one panel at a time, and the
+ * keyboard stays down unless the person asks for it. A phone shows one picture at a time, side by side being thumbnails.
+ */
+export const onPhone = () => globalThis.matchMedia?.('(max-width: 767px)').matches ?? false
 
 /** What `artifacts.get` answers for a stored picture: read by id, so this needs no contract of the store's plugin. */
 const StoredPicture = Schema.Struct({ artifact: Schema.Struct({ mediaType: Schema.String }), base64: Schema.NullOr(Schema.String) })
