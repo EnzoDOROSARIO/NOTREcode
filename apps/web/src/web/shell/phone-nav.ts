@@ -15,6 +15,23 @@ import type { CommandItem } from './chrome.ts'
 import { resolvePhonePlaces, type PhonePlaceView } from './phone-places.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 
+/** A bar leaves the bottom of the screen to the software keyboard. */
+const stepsAside = {
+  // The software keyboard takes the bottom of the screen while a field has the caret: the bar steps aside so the
+  // composer keeps its room (Slack, Linear). It stays aside while the focus moves on inside the thread (the field's
+  // form's Send or Add button): a bar coming back on that blur would move the button from under the press. The
+  // thread's other controls keep the caret in the draft on a press (`composerHold`), for the same reason.
+  // A new page keeps a bar that holds New: its composer starts with the caret, so the bar would never be seen there.
+  'body:not(:has(#phone-nav[data-new-page])):has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus) &':
+    {
+      display: 'none',
+    },
+  // The Search screen's field takes the same room from the keyboard: the bar steps aside for it too.
+  'body:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus) &': {
+    display: 'none',
+  },
+} as const
+
 /**
  * The phone's bottom bar (research/mobile-nav-2026-12-15.md): Threads, Inbox, Search and More, the shape
  * Slack's, Linear's and GitHub's phone apps share, and New as a round button over it. Its places are the items of
@@ -106,19 +123,7 @@ const styles = {
         '& > *': { transitionProperty: 'none' },
         '&::before, &::after': { transitionProperty: 'none' },
       },
-      // The software keyboard takes the bottom of the screen while a field has the caret: the bar steps aside so the
-      // composer keeps its room (Slack, Linear). It stays aside while the focus moves on inside the thread (the field's
-      // form's Send or Add button): a bar coming back on that blur would move the button from under the press. The
-      // thread's other controls keep the caret in the draft on a press (`composerHold`), for the same reason.
-      // A new page keeps a bar that holds New: its composer starts with the caret, so the bar would never be seen there.
-      'body:not(:has(#phone-nav[data-new-page])):has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus) &':
-        {
-          display: 'none',
-        },
-      // The Search screen's field takes the same room from the keyboard: the bar steps aside for it too.
-      'body:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus) &': {
-        display: 'none',
-      },
+      ...stepsAside,
       // A panel that brings its own bar along the bottom (`data-panel-bottom-bar`, as a `nav`) covers the phone's bar
       // while `web.phoneBar` is set: the app's bar steps aside while its keys show, and returns when the panel closes.
       // Only a bar that has content counts, so a panel whose own phone bar setting is empty keeps the configured bar.
@@ -126,6 +131,52 @@ const styles = {
         '&[data-phone-bar-set]': { display: 'none' },
       },
     },
+  }),
+  /**
+   * The declared bar, unless it folds: a floating dock with New detached beside it. A bar set by `web.phoneBar`, or one that
+   * hides on scroll, keeps `bar`, whose rows the fold is drawn with.
+   */
+  dockBar: css.class({
+    display: 'none',
+    phone: {
+      position: 'relative',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 0.75,
+      width: '100%',
+      maxWidth: '480px',
+      marginInline: 'auto',
+      boxSizing: 'border-box',
+      paddingInline: 1.5,
+      paddingTop: 0.75,
+      $raw: { paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 6px)' },
+      // A home-screen window shorter than the screen already ends above the home indicator (`theme-boot.js`).
+      ':root[data-ios-short] &': { paddingBottom: 0.75 },
+      ':root[data-keyboard] &': { display: 'none' },
+      backgroundColor: 'bg',
+      ...stepsAside,
+    },
+  }),
+  /** The dock restyles the bar's places from outside: the slot draws them without knowing which bar holds them. */
+  dock: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.25,
+    flex: '1 1 auto',
+    minWidth: 0,
+    padding: 0.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'xl',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    '& [data-phone-nav-item]': { flex: '1 1 0', minHeight: '44px', padding: 0.25, borderRadius: 'lg', fontSize: '3xs', lineHeight: 'snug' },
+    '& [data-phone-nav-item]:is([aria-current="page"], [aria-expanded="true"])': { backgroundColor: 'bg-muted', color: 'fg', fontWeight: 'medium' },
+    '& [data-phone-nav-item]:active': { backgroundColor: 'bg-active' },
+    '& [data-phone-nav-item] > span:first-child > span:first-child': { width: '18px', height: '18px' },
+    '& [data-phone-nav-item] [data-tone]': { top: '-6px', left: '10px' },
   }),
   item: css.class({
     position: 'relative',
@@ -212,6 +263,27 @@ const styles = {
     // A panel with its own bar along the bottom (`data-panel-bottom-bar`: the code viewer's keys) owns that corner:
     // New would cover its last keys, and the bar's Threads place still opens one.
     'body:has([data-panel-bottom-bar]) &': { display: 'none' },
+  }),
+  /** New beside the dock: a round button in the bar's own row, with the same hold-and-slide fan. */
+  fabDocked: css.class({
+    position: 'relative',
+    flex: 'none',
+    '& > #phone-nav-new': {
+      position: 'relative',
+      right: 'auto',
+      bottom: 'auto',
+      marginBottom: 0,
+      width: '46px',
+      height: '46px',
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border-strong',
+      backgroundColor: 'bg-raised',
+      color: 'fg',
+    },
+    '& > #phone-nav-new:active': { backgroundColor: 'bg-active' },
+    '& > #phone-nav-new > span:first-child': { width: '20px', height: '20px' },
+    '& > #phone-quick-menu': { right: 0, bottom: 0, marginBottom: 0, width: '46px', height: '46px' },
   }),
   monogram: css.class({
     display: 'inline-flex',
@@ -362,13 +434,14 @@ const menuKeys =
 /**
  * The corner button: the action this device picked last, a press-and-hold fan of the bound actions (up to four, west
  * to north), and the keyboard menu that opens it (`ArrowUp`, the menu key, Shift+F10). With one bound action it is a
- * plain button. `surface: 'item'` draws the same control as an ordinary bar item (when `web.phoneBar` holds `new`).
+ * plain button. `surface: 'item'` draws the same control as an ordinary bar item (when `web.phoneBar` holds `new`), and
+ * `'dock'` beside the dock instead of over the bar.
  */
 const quick = (
   h: Html.H<ShellMessage>,
   model: ShellModel,
   shellActions: { readonly loaded: () => { readonly actions: () => ReadonlyArray<QuickActionCommand> } | undefined },
-  surface: 'fab' | 'item' = 'fab',
+  surface: 'fab' | 'dock' | 'item' = 'fab',
   current = false,
   iconName?: string | undefined,
 ) => {
@@ -398,7 +471,7 @@ const quick = (
       ? h.span.attr('aria-hidden', 'true').class(iconClass).children(shown.monogram)
       : h.span.attr('aria-hidden', 'true').class(iconClass)
   const button =
-    surface === 'fab'
+    surface !== 'item'
       ? h.button
           .key('phone-nav-new')
           .attr('type', 'button')
@@ -442,7 +515,7 @@ const quick = (
       .attr('aria-label', 'Quick actions')
       .attr('data-open', String(open))
       .attr('data-hovering', String(hovered >= 0))
-      .class(surface === 'fab' ? styles.menu : classes(styles.menu, styles.menuItem))
+      .class(surface === 'item' ? classes(styles.menu, styles.menuItem) : styles.menu)
       .children(
         ...items.map((item, index) => {
           const offset = offsets[index] ?? { x: 0, y: 0 }
@@ -488,7 +561,8 @@ const quick = (
           .children('Edit quick actions…'),
       )
   const scrim = more && open && h.div.key('phone-quick-scrim').class(styles.scrim).attr('aria-hidden', 'true').on('click', ShellMessage.ClosedQuickActions())
-  return surface === 'fab' ? h.div.style({ display: 'contents' }).children(scrim, button, menu) : h.div.class(styles.newItem).children(scrim, button, menu)
+  if (surface === 'fab') return h.div.style({ display: 'contents' }).children(scrim, button, menu)
+  return h.div.class(surface === 'dock' ? styles.fabDocked : styles.newItem).children(scrim, button, menu)
 }
 
 const item = (
@@ -632,6 +706,7 @@ const view = (
   // Only a bar with New among its items has a place for the page; the corner button draws none on a thread.
   const onNewPage = options.newPage && holdsNew
   const hidesScroll = bar?.hides === 'scroll'
+  const docked = chosen.length === 0 && !hidesScroll
   // A folding bar on an open thread keeps the folded strip's place in the layout and draws over the page while open
   // (`styles.bar`, `data-phone-bar-over`): a new page keeps the bar it had, as does every other view.
   const overPage = hidesScroll && options.active === threadKind && !options.newPage
@@ -696,18 +771,22 @@ const view = (
   }
   const nav = h.nav
     .attr('id', 'phone-nav')
-    .class(styles.bar)
+    .class(docked ? styles.dockBar : styles.bar)
     .attr('aria-label', 'App')
     .attr('data-phone-bar-set', chosen.length === 0 ? undefined : '')
     .attr('data-phone-bar-hides', hidesScroll ? 'scroll' : undefined)
     .attr('data-phone-bar-over', overPage ? '' : undefined)
     .attr('data-new-page', onNewPage ? '' : undefined)
     .children(
-      ...(chosen.length === 0 ? [options.places] : chosen.map(place => draw(place))),
+      ...(docked
+        ? [h.div.class(styles.dock).children(options.places, more({ icon: iconMasks.dots }))]
+        : chosen.length === 0
+          ? [options.places]
+          : chosen.map(place => draw(place))),
       // A thread's page has its own composer: the floating New draws over the lists and views only. A bar that holds
       // New itself draws it as an ordinary item and no corner button.
-      !guest && options.active !== threadKind && !holdsNew && quick(h, model, options.shellActions, 'fab', false, bar?.icons?.new),
-      chosen.length === 0 && more({ icon: iconMasks.dots }),
+      !guest && options.active !== threadKind && !holdsNew && quick(h, model, options.shellActions, docked ? 'dock' : 'fab', false, bar?.icons?.new),
+      chosen.length === 0 && !docked && more({ icon: iconMasks.dots }),
       hidesScroll &&
         h.button
           .key('phone-nav-show')

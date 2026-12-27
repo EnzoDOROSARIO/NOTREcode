@@ -177,6 +177,7 @@ export const panelClasses = {
     '[data-wb-title-room="3"] &': { maxWidth: 'calc(100% - 98px)', touch: { maxWidth: 'calc(100% - 146px)' }, phone: { maxWidth: 'calc(100% - 146px)' } },
     '[data-wb-title-room="4"] &': { maxWidth: 'calc(100% - 128px)', touch: { maxWidth: 'calc(100% - 192px)' }, phone: { maxWidth: 'calc(100% - 192px)' } },
     backgroundColor: 'bg',
+    phone: { alignItems: 'center', gap: 1, paddingTop: 0.5, paddingBottom: 0.5 },
     // A side dock paints the sidebar's surface, so a header stuck there wears it too.
     '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
     // The drag grip shows under the pointer or the keyboard (PP1).
@@ -209,7 +210,7 @@ export const panelClasses = {
     // `!important`: the body selector above is more specific than the phone condition, and a phone draws no grip.
     phone: { display: 'none !important' },
   }),
-  heading: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 320px' }),
+  heading: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 320px', phone: { flex: '1 1 auto' } }),
   /** The heading beside actions that fit next to it at any width (`HeaderOptions.oneRow`). */
   headingOneRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 100px', alignSelf: 'center' }),
   titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),

@@ -7,6 +7,7 @@ import { Clock, Effect, Schema } from 'effect'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { hoverIntent, HoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
+import { isPhoneViewport, sheetBackdrop, sheetHandle, swipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -792,6 +793,7 @@ export const StartBarNoDeps = StartBarDef.make({
               filteredItems: rows.map(row => ({ value: row.value, label: row.label, group: row.section })),
               multiple: true,
               value: [],
+              modal: isPhoneViewport(),
               inputInPopup: true,
               autoHighlight: true,
               id: `${props.id}-where`,
@@ -826,11 +828,16 @@ export const StartBarNoDeps = StartBarDef.make({
                     h.span.class(truncate).children(whereLabel),
                     h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
                   ),
+                combobox.backdrop(h.div.class(sheetBackdrop)),
                 combobox.positioner(h.div.class(styles.positioner)).children(
                   combobox
                     .popup(h.div.class(classes(styles.popup, styles.wide)))
                     .attr('id', `${props.id}-where-popup`)
                     .children(
+                      h.div
+                        .class(sheetHandle)
+                        .attr('aria-hidden', 'true')
+                        .onMount(swipeDismiss(() => StartBarMessage.ToggledWhere({ open: false }))),
                       h.div.class(styles.searchRow).children(
                         combobox
                           .input(h.input)
@@ -884,6 +891,7 @@ export const StartBarNoDeps = StartBarDef.make({
         key: 'start-host',
         props: {
           open: true,
+          modal: isPhoneViewport(),
           id: `${props.id}-host-menu`,
           triggerId: `${props.id}-host`,
           anchor: `${props.id}-host`,
@@ -910,56 +918,63 @@ export const StartBarNoDeps = StartBarDef.make({
           RequestedClose: ({ reason }) => (reason === 'trigger-press' ? undefined : StartBarMessage.ToggledHost({ open: false })),
         },
         view: menu =>
-          menu.positioner(h.div.class(styles.positioner)).children(
-            menu
-              .popup(h.div.class(classes(styles.popup, styles.hosts)))
-              .attr('id', `${props.id}-host-popup`)
-              .attr('aria-label', 'Runs on')
-              .children(
-                h.div.class(styles.heading).attr('aria-hidden', 'true').children('Runs on'),
-                menu.radioGroup({ element: h.div.class(styles.list), value: `host:${props.host}` }).children(
-                  ...hosts.map(row => {
-                    const rowId = hostRowId(props.id, row.value)
-                    const details = row.details ?? ''
-                    return (
-                      menu
-                        .radioItem({ element: h.div, value: row.value, closeOnClick: true })
-                        .class(styles.entry)
-                        .attr('id', rowId)
-                        .attr('data-host-option', row.value)
-                        // The row's own words are its description too: a screen reader hears what the card shows.
-                        .attr('aria-describedby', details === '' ? undefined : `${rowId}-details`)
-                        .on('mouseenter', StartBarMessage.PointedHost({ host: row.value }))
-                        .on('mouseleave', payload => StartBarMessage.LeftHost({ host: row.value, at: hoverIntent.at(payload) }))
-                        .children(
-                          row.selected ? h.span.class(classes(iconMasks.check, styles.check)).attr('aria-hidden', 'true') : h.span.class(styles.spacer),
-                          h.span.class(styles.lines).children(
-                            h.span.class(truncate).children(row.label),
-                            // A phone keeps the second line; on a desktop the same words are in the row's card.
-                            details !== '' &&
-                              h.span
-                                .class(classes(row.disabled === true ? styles.meta : styles.effect, styles.phoneLine))
-                                .attr('id', `${rowId}-details`)
-                                .attr('data-host-details', '')
-                                .children(details),
-                          ),
-                          row.state !== undefined &&
-                            row.state !== '' &&
-                            h.span.class(classes(styles.endWord, truncate)).attr('data-host-word', row.state).children(row.state),
-                        )
-                    )
-                  }),
-                ),
-                menu.separator(h.div.class(styles.separator)),
-                menu
-                  .item({ element: h.div, value: addMachineValue })
-                  .class(styles.entry)
-                  .attr('data-host-option', addMachineValue)
-                  .children(
-                    h.span.class(classes(iconMasks.plus, styles.check)).attr('aria-hidden', 'true'),
-                    h.span.class(classes(styles.label, truncate)).children('Add a machine…'),
+          h.span.children(
+            menu.backdrop(h.div.class(sheetBackdrop)),
+            menu.positioner(h.div.class(styles.positioner)).children(
+              menu
+                .popup(h.div.class(classes(styles.popup, styles.hosts)))
+                .attr('id', `${props.id}-host-popup`)
+                .attr('aria-label', 'Runs on')
+                .children(
+                  h.div
+                    .class(sheetHandle)
+                    .attr('aria-hidden', 'true')
+                    .onMount(swipeDismiss(() => StartBarMessage.ToggledHost({ open: false }))),
+                  h.div.class(styles.heading).attr('aria-hidden', 'true').children('Runs on'),
+                  menu.radioGroup({ element: h.div.class(styles.list), value: `host:${props.host}` }).children(
+                    ...hosts.map(row => {
+                      const rowId = hostRowId(props.id, row.value)
+                      const details = row.details ?? ''
+                      return (
+                        menu
+                          .radioItem({ element: h.div, value: row.value, closeOnClick: true })
+                          .class(styles.entry)
+                          .attr('id', rowId)
+                          .attr('data-host-option', row.value)
+                          // The row's own words are its description too: a screen reader hears what the card shows.
+                          .attr('aria-describedby', details === '' ? undefined : `${rowId}-details`)
+                          .on('mouseenter', StartBarMessage.PointedHost({ host: row.value }))
+                          .on('mouseleave', payload => StartBarMessage.LeftHost({ host: row.value, at: hoverIntent.at(payload) }))
+                          .children(
+                            row.selected ? h.span.class(classes(iconMasks.check, styles.check)).attr('aria-hidden', 'true') : h.span.class(styles.spacer),
+                            h.span.class(styles.lines).children(
+                              h.span.class(truncate).children(row.label),
+                              // A phone keeps the second line; on a desktop the same words are in the row's card.
+                              details !== '' &&
+                                h.span
+                                  .class(classes(row.disabled === true ? styles.meta : styles.effect, styles.phoneLine))
+                                  .attr('id', `${rowId}-details`)
+                                  .attr('data-host-details', '')
+                                  .children(details),
+                            ),
+                            row.state !== undefined &&
+                              row.state !== '' &&
+                              h.span.class(classes(styles.endWord, truncate)).attr('data-host-word', row.state).children(row.state),
+                          )
+                      )
+                    }),
                   ),
-              ),
+                  menu.separator(h.div.class(styles.separator)),
+                  menu
+                    .item({ element: h.div, value: addMachineValue })
+                    .class(styles.entry)
+                    .attr('data-host-option', addMachineValue)
+                    .children(
+                      h.span.class(classes(iconMasks.plus, styles.check)).attr('aria-hidden', 'true'),
+                      h.span.class(classes(styles.label, truncate)).children('Add a machine…'),
+                    ),
+                ),
+            ),
           ),
       })
     /**

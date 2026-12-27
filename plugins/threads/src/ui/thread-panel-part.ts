@@ -1331,6 +1331,7 @@ const styles = {
     flexDirection: 'column',
     minWidth: 0,
     minHeight: 0,
+    phone: { overflowX: 'clip' },
   }),
   /** What the marks take of the conversation while they show (`web.threadMarks`). */
   gutter: css.class({
@@ -1486,12 +1487,16 @@ const styles = {
     // fit and the rest move into the thread's ⋯; the 44 px row still clips a frame drawn before that measure. A module chip's words
     // (`data-header-chip-label`, as `headerChip.label` for an island) fold to its mark.
     phone: {
-      minHeight: '52px',
+      minHeight: '48px',
       // The title starts the row (the bottom bar is the way around), on the page's 16 px edge; the ⋯ keeps 8 px.
       paddingLeft: 2,
       paddingRight: 1,
       flexWrap: 'nowrap',
       gap: 0.5,
+      borderBottomWidth: '1px',
+      borderBottomStyle: 'solid',
+      borderBottomColor: 'border',
+      backgroundColor: 'bg',
       '& [data-wb-slot="thread.header.actions"]': {
         display: 'flex',
         flex: '0 1 auto',
@@ -1834,6 +1839,7 @@ const styles = {
     borderRadius: 'xl',
     backgroundColor: 'bg-raised',
     boxShadow: 'raised',
+    phone: { borderRadius: 'lg', boxShadow: 'none' },
     _focusWithin: { borderColor: 'fg-subtle', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
     // While the run card asks a question, its choices are the field that counts: the composer steps back (flat, hairline)
     // until the person reaches for it.
