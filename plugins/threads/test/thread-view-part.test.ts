@@ -406,6 +406,15 @@ describe('thread view messages', () => {
     assert.deepStrictEqual(send(existing, ThreadViewMessage.DraftedSetting({ key: 'agent-presets.preset', value: 'careful' })).model.drafted, {})
   })
 
+  it('a new thread’s drafted approval mode reaches the create, which holds the text back for it', () => {
+    // The mode is written with its own operation before the message is posted, so a refusal leaves the text in the composer
+    // and starts no turn: the create therefore carries the mode and no text, and the message goes after it.
+    const fresh = { ...threadViewInitial('', ''), draft: 'Review it' }
+    const drafted = send(fresh, ThreadViewMessage.DraftedSetting({ key: 'approvals.mode', value: 'auto-edit' })).model
+    const created = send(drafted, { _tag: 'Submitted' })
+    assert.deepInclude(argsOf(created.commands[0]), { settings: { 'approvals.mode': 'auto-edit' }, text: 'Review it', textOnly: true })
+  })
+
   it('the start bar picks where the new thread works and the machine it runs on; a thread that exists never moves', () => {
     const fresh = { ...threadViewInitial('', ''), draft: 'Fix it', project: '/srv/app' }
     // The folder's options name its repository and the pick remembered for it.

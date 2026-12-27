@@ -22,7 +22,7 @@ describe('web: the composer’s approval mode chip', () => {
           const path = yield* Path.Path
           const shoot = shootInto({ directory: path.join(import.meta.dirname, '..', 'artifacts', 'approval-mode') })
           const project = yield* fs.makeTempDirectoryScoped({ prefix: 'approval-mode-chip-' })
-          const session = yield* openSession(JSON.stringify([]), { devArgs: ['--project', project], env: { NOTRECODE_WEB_OWNER: '1' } })
+          const session = yield* openSession(JSON.stringify([{ text: ['Answered.'] }]), { devArgs: ['--project', project], env: { NOTRECODE_WEB_OWNER: '1' } })
           const { id } = yield* Schema.decodeUnknownEffect(Created)(yield* session.invoke('threads.create', { title: 'Port the settings page' }))
           const mode = session.invoke('approvals.getMode', { thread: id }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Mode)))
           const at = `/?view=thread&thread=${encodeURIComponent(id)}`
@@ -66,6 +66,29 @@ describe('web: the composer’s approval mode chip', () => {
           yield* shoot(phone, 'chip-phone.png')
           yield* Effect.promise(() => entry.click())
           yield* seeVisible(phone, '[data-approval-mode-choices]', 30_000)
+
+          // A new thread: the chip names the mode the thread it is about to create will run under, a pick there is a draft,
+          // and the person's own send has it written before the first turn starts, so the turn runs on the drafted mode.
+          const fresh = yield* session.openAt({ name: 'new-thread', width: 1280, height: 800 }, '/')
+          yield* Effect.promise(() => fresh.locator('[data-approval-mode-chip="Ask"]').waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* shoot(fresh, 'chip-new-thread-desktop.png')
+          yield* Effect.promise(() => fresh.locator('[data-approval-mode-chip]').click())
+          yield* Effect.promise(() => fresh.locator('[data-approval-mode-option="auto-edit"]').click())
+          yield* Effect.promise(() => fresh.locator('[data-approval-mode-chip="Auto-edit"]').waitFor({ state: 'visible', timeout: 10_000 }))
+          yield* shoot(fresh, 'chip-new-thread-drafted.png')
+          yield* Effect.promise(() => fresh.locator('#message-draft').fill('Port the settings page'))
+          yield* Effect.promise(() => fresh.locator('#message-draft').press('Enter'))
+          // The turn's own row is posted after the mode is written: what the thread runs under is the draft, not the default.
+          yield* seeVisible(fresh, '#messages [data-turn="user"]', 30_000)
+          // The tab names the thread it now shows: the send made it, and the mode was written on it before the turn.
+          const made =
+            (yield* Effect.promise(() => fresh.locator('[data-thread-panel]:not([data-thread-panel=""])').first().getAttribute('data-thread-panel'))) ?? ''
+          assert.isNotEmpty(made, 'the send made the thread')
+          assert.deepStrictEqual(yield* session.invoke('approvals.getMode', { thread: made }), { mode: 'auto-edit', source: 'thread' })
+
+          const freshPhone = yield* session.openAt({ name: 'new-thread-phone', width: 390, height: 844, touch: true }, '/')
+          yield* Effect.promise(() => freshPhone.locator('[data-approval-mode-chip]').waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* shoot(freshPhone, 'chip-new-thread-phone.png')
           assert.deepStrictEqual(session.pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       // One dev process and one Chromium, opened at two widths.

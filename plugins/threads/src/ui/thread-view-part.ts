@@ -120,6 +120,9 @@ const routeOperation = 'models.route.get'
 /** The setting a thread's agent profile lives in (`agents.ofThread` reads it; `''` runs the installation's default one). */
 const roleSetting = 'agent-loop.agent'
 
+/** The setting a thread's approval mode lives in: `approvals.setMode` is its one writer, drafted here for a new thread. */
+const modeSetting = 'approvals.mode'
+
 class ThreadRouteUnconfirmed extends Schema.TaggedError<ThreadRouteUnconfirmed>()('ThreadRouteUnconfirmed', {
   message: Schema.String,
   hint: Schema.String,
@@ -2095,11 +2098,19 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ text, title, project, start, correlationId, textOnly }) => {
+      return ({ text, title, project, start, correlationId, textOnly, settings }) => {
         const named = ThreadTitles.fromMessage(title)
         const isolated = start.mode === 'workspace' && start.vcs !== null && project !== ''
-        const posted = textOnly && text !== '' && !isolated
+        // A drafted approval mode is written before the text is posted, so the create holds the text back for `SendMessage`:
+        // a refused write then finds the message still in the composer, never posted and never run.
+        const mode = settings[modeSetting]
+        const posted = textOnly && text !== '' && !isolated && mode === undefined
         const setup = isolated ? { project, base: start.base } : undefined
+        // Asked by id: approvals' own contracts would make this plugin and tools-core import each other.
+        const writeMode = (threadId: string, drafted: string) =>
+          client
+            .invokeById('approvals.setMode', { level: 'thread', id: threadId, mode: drafted }, correlationId === '' ? undefined : { correlationId })
+            .pipe(Effect.asVoid)
         // No folder is a plain chat: its tools ask for one instead of using the server's own folder. A new workspace
         // is made by `SendMessage` before the first turn, so the thread switches at once.
         if (start.host === '') {
@@ -2108,6 +2119,7 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
           if (project !== '') created.project = project
           if (posted) created.message = text
           return client.invoke(threadsCreate, created, correlated(correlationId)).pipe(
+            Effect.tap(thread => (mode === undefined ? Effect.void : writeMode(thread.id, mode))),
             Effect.map(thread =>
               ThreadViewMessage.CreatedThread({
                 threadId: thread.id,

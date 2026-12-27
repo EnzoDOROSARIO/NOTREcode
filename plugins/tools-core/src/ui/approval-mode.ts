@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { ApprovalMode as ModeSchema, approvalsGetMode, approvalsSetMode } from '../contracts.ts'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
@@ -52,11 +52,26 @@ export const ApprovalModeMessage = UiSchema.TaggedEnum({
 const ThreadParams = Schema.Struct({ threadId: ThreadId })
 
 /**
+ * The scope a read asks for: one thread's mode, or the mode a thread that does not exist yet would get (its project's,
+ * else the installation's). Absent, the read is the panel's own thread, from its params.
+ */
+export const ReadScope = Schema.Struct({ thread: Schema.optionalKey(Schema.String), project: Schema.optionalKey(Schema.String) })
+
+/** `approvals.getMode` for one scope, as the message the reading view handles next. */
+const asked = (client: typeof KernelClient.Service, scope: typeof ReadScope.Type, threadId: string) =>
+  client.invoke(approvalsGetMode, scope).pipe(
+    Effect.match({
+      onSuccess: read => ApprovalModeMessage.Loaded({ threadId, mode: read.mode, source: read.source }),
+      onFailure: error => ApprovalModeMessage.Failed({ message: describeError(error) }),
+    }),
+  )
+
+/**
  * `approvals.getMode` for the panel's thread. A panel built without that param has nothing to read, so it answers at
  * once and the view draws the refusal's one line: no call, and no default claimed.
  */
 export class LoadMode extends Command.Service<LoadMode>()('approval-mode-island/LoadMode', {
-  args: {},
+  args: { scope: Schema.optionalKey(ReadScope) },
   success: ApprovalModeMessage,
   mode: 'switch',
 }) {
@@ -66,19 +81,43 @@ export class LoadMode extends Command.Service<LoadMode>()('approval-mode-island/
       // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
 
-      return () =>
-        islandParams(ThreadParams).pipe(
-          Effect.provideService(IslandParams, params),
-          Effect.flatMap(({ threadId }) =>
-            client.invoke(approvalsGetMode, { thread: threadId }).pipe(
-              Effect.match({
-                onSuccess: read => ApprovalModeMessage.Loaded({ threadId, mode: read.mode, source: read.source }),
-                onFailure: error => ApprovalModeMessage.Failed({ message: describeError(error) }),
-              }),
-            ),
-          ),
-          Effect.catchTag('notrecode/web/IslandParamsInvalid', error => Effect.succeed(ApprovalModeMessage.Refused({ hint: error.hint }))),
-        )
+      return ({ scope }: { readonly scope?: typeof ReadScope.Type | undefined }) =>
+        scope === undefined
+          ? islandParams(ThreadParams).pipe(
+              Effect.provideService(IslandParams, params),
+              Effect.flatMap(({ threadId }) => asked(client, { thread: threadId }, threadId)),
+              Effect.catchTag('notrecode/web/IslandParamsInvalid', error => Effect.succeed(ApprovalModeMessage.Refused({ hint: error.hint }))),
+            )
+          : asked(client, scope, scope.thread ?? '')
+    }),
+  )
+}
+
+/** What a composer hands its approval mode chip: the thread it writes in (`''` before the first send) and its folder. */
+const ComposerParams = Schema.Struct({ threadId: Schema.String, project: Schema.optionalKey(Schema.String) })
+
+/**
+ * The mode a composer holds: its thread's, or the one a thread that does not exist yet would get — its project's, else the
+ * installation's — so the chip names the mode a new thread will run in before the person has sent anything.
+ */
+export class LoadComposerMode extends Command.Service<LoadComposerMode>()('approval-mode-island/LoadComposerMode', {
+  args: {},
+  success: ApprovalModeMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const params = yield* IslandParams
+
+      return () => {
+        const held = Option.getOrUndefined(Schema.decodeUnknownOption(ComposerParams)(params))
+        const threadId = held?.threadId ?? ''
+        const project = held?.project ?? ''
+        const scope = threadId !== '' ? { thread: threadId } : project === '' ? {} : { project }
+
+        return asked(client, scope, threadId)
+      }
     }),
   )
 }

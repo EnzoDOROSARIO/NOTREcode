@@ -24,6 +24,8 @@ export const approvalModeChip = {
   id: 'tools-core.approval-mode',
   title: 'Approval mode',
   after: ['core:attach'],
+  // Both halves are the approvals plugin's: with it off the row keeps what it had instead of an empty chip.
+  requires: ['approvals.getMode', 'approvals.setMode'],
   source: { _tag: 'Island', module: '@notrecode/tools-core/ui/approval-mode-chip' },
 } satisfies UiContribution
 

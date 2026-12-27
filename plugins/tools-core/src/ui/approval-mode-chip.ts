@@ -10,14 +10,18 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { Layer, Match, Schema, Stream } from 'effect'
 import { ApprovalMode as ModeSchema } from '../contracts.ts'
-import { ApprovalModeMessage, AskConfirm, choiceOf, choices, fullAccessQuestion, LoadMode, ModeSource, SetMode, sourceText } from './approval-mode.ts'
+import { ApprovalModeMessage, AskConfirm, choiceOf, choices, fullAccessQuestion, LoadComposerMode, ModeSource, SetMode, sourceText } from './approval-mode.ts'
 
 /**
  * The composer's approval mode chip (`thread.composer.start`): the mode the thread's next tool call runs under, where the
  * message is written, as Codex and Claude Code show theirs. Its menu changes the mode of this thread through the panel's
- * own Commands: Ask and Auto-edit at once, full access after the panel's confirmation. A new thread has no mode of its own
- * yet and a viewer who may not read one has none to change, so neither draws it. A phone's row has no room for it: the
- * composer's ⋯ names the mode there and opens the panel (`composer-more-component.ts`).
+ * own Commands: Ask and Auto-edit at once, full access after the panel's confirmation.
+ *
+ * A thread that does not exist yet has no setting of its own, so the chip names the mode it will get — its folder's
+ * project, else the installation's — and a pick there is a draft kept by the composer: it goes to the panel through
+ * `ThreadSettingDrafted` and is written on the thread the first message creates, before its first turn runs, so a refused
+ * write leaves the text where it is. A viewer who may not read the mode has none to change and the chip draws nothing. A
+ * phone's row has no room for it: the composer's ⋯ names the mode there and opens the panel (`composer-more-component.ts`).
  */
 
 export const ChipMessage = UiSchema.TaggedEnum({
@@ -30,10 +34,13 @@ export const ChipMessage = UiSchema.TaggedEnum({
 })
 
 const ChipModel = Schema.Struct({
+  /** `''` on a new thread, whose composer drafts the mode instead of writing it. */
   threadId: Schema.String,
-  /** `null` until a read for a thread succeeded: nothing is drawn before. */
+  /** `null` until a read succeeded: nothing is drawn before. */
   mode: Schema.NullOr(ModeSchema),
   source: Schema.NullOr(ModeSource),
+  /** The mode picked on a new thread, kept by its composer until the first send writes it. */
+  draft: Schema.NullOr(ModeSchema),
   open: Schema.Boolean,
   /** A pick waits for the person's confirmation or for its write. */
   saving: Schema.Boolean,
@@ -43,11 +50,17 @@ const ChipModel = Schema.Struct({
 const ChipDef = Html.component({ name: 'ApprovalModeChip', model: ChipModel, message: ChipMessage, events: IslandEvents })
 
 const answered = (answer: typeof ApprovalModeMessage.Type) => ChipMessage.Answered({ answer })
-const read = () => Command.map(LoadMode.make(), answered)
+const read = () => Command.map(LoadComposerMode.make(), answered)
 const write = (id: string, mode: typeof ModeSchema.Type | null) => Command.map(SetMode.make({ level: 'thread', id, mode }), answered)
 
 /** The menu's last row: this thread's own mode is cleared and the inherited one applies again. */
 const inherit = 'inherit'
+
+/**
+ * A mark per mode, so a chip whose words the row had to give up still says which mode it is: a bare shield never tells Ask
+ * from Auto-edit, and full access keeps the warning ink as well.
+ */
+const markOf = { ask: iconMasks.shield, 'auto-edit': iconMasks.pencil, 'full-access': iconMasks.alert } as const
 
 const styles = {
   chip: css.class({
@@ -70,11 +83,28 @@ const styles = {
     // Nothing asks any more: the one mode that says so at a glance.
     '&[data-full-access]': { color: 'warning-ink' },
     touch: { height: '44px' },
+  }),
+  /**
+   * A thread that exists folds its chip into the composer's ⋯ on a phone and in a narrow pane, where the row has no room
+   * for it. A new thread keeps it: its menu is the only way to pick the mode its first message will be written with.
+   */
+  folded: css.class({
     phoneLayout: { display: 'none' },
     composerPane: { display: 'none' },
   }),
-  // A pane as narrow as a phone keeps the icon, as the agent menu beside it does; the mode stays the button's name and tip.
-  words: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, '@container (inline-size < 30rem)': { display: 'none' } }),
+  /** On a phone a new thread's chip is its mark alone, a 44 px target. */
+  phoneMark: css.class({ phoneLayout: { justifyContent: 'center', minWidth: '44px', paddingInline: 0 } }),
+  /** The mode's name: drawn wherever the row has room for it, and never in a pane that folds it into the mark alone. */
+  words: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    overflow: 'hidden',
+    phoneLayout: { display: 'none' },
+    composerPane: { display: 'none' },
+  }),
+  label: css.class({ overflow: 'hidden', textOverflow: 'ellipsis' }),
   row: css.class({ alignItems: 'flex-start', paddingBlock: 0.75 }),
   text: css.class({ display: 'flex', flex: 1, flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   hint: css.class({ color: 'fg-muted', fontSize: 'sm' }),
@@ -83,32 +113,48 @@ const styles = {
   error: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'danger-ink', fontSize: 'sm' }),
 }
 
+/** A pick on a new thread: the composer keeps it for the thread its first message creates (`ThreadSettingDrafted`). */
+const draftedSetting = (value: typeof ModeSchema.Type | null) =>
+  IslandEvents.ThreadSettingDrafted({ key: 'approvals.mode', value: value === null ? null : choiceOf(value) })
+
 export const ApprovalModeChipNoDeps = ChipDef.make({
-  init: $ => $.set({ threadId: '', mode: null, source: null, open: false, saving: false, error: '' }).run(read()),
+  init: $ => $.set({ threadId: '', mode: null, source: null, draft: null, open: false, saving: false, error: '' }).run(read()),
   update: {
     Changed: $ => $.run(read()),
     // A project's mode is no setting the chip hears about: an opening menu reads again.
     Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(read()) : $.evolve({ open })),
     Picked: ($, { value }) => {
-      const { threadId, mode, saving } = $.model
+      const { threadId, mode, draft, saving } = $.model
       const closed = $.evolve({ open: false })
-      if (mode === null || saving || value === choiceOf(mode)) return closed
+      if (mode === null || saving) return closed
+      const showing = choiceOf(draft ?? mode)
+      if (value === showing) return closed
       const waiting = closed.evolve({ saving: true, error: '' })
-      if (value === inherit) return waiting.run(write(threadId, null))
+      if (value === inherit)
+        return threadId === '' ? waiting.evolve({ saving: false, draft: null }).emit(draftedSetting(null)) : waiting.run(write(threadId, null))
       const choice = choices.find(each => each.mode === value)
       if (choice === undefined) return closed
-      return waiting.run(choice.mode === 'full-access' ? Command.map(AskConfirm.make(fullAccessQuestion), answered) : write(threadId, choice.mode))
+      // Full access asks whoever picks it, before the thread exists as well.
+      if (choice.mode === 'full-access') return waiting.run(Command.map(AskConfirm.make(fullAccessQuestion), answered))
+      return threadId === ''
+        ? waiting.evolve({ saving: false, draft: choice.mode }).emit(draftedSetting(choice.mode))
+        : waiting.run(write(threadId, choice.mode))
     },
     Answered: ($, { answer }) =>
       Match.valueTags(answer, {
         Loaded: ({ threadId, mode, source }) => $.evolve({ threadId, mode, source }),
-        Confirmed: () => $.run(write($.model.threadId, 'full-access')),
+        Confirmed: () =>
+          $.model.threadId === ''
+            ? $.evolve({ saving: false, draft: 'full-access' }).emit(draftedSetting('full-access'))
+            : $.run(write($.model.threadId, 'full-access')),
+        // Cancel, Escape or a closed dialog: the draft it had is the one it keeps.
         Cancelled: () => $.evolve({ saving: false }),
         // The chip shows the mode the server answers, never the one it asked for.
         Applied: () => $.evolve({ saving: false }).run(read()),
-        // A refused write says why where it was picked; a read that failed leaves the mode last read.
-        Failed: ({ message }) => ($.model.saving ? $.evolve({ saving: false, open: true, error: message }) : $),
-        // A new thread has no mode to show, and the panel's own presses never come from a Command.
+        // A refused write says why where it was picked, and the chip reads again so both it and its source line are the
+        // server's: the mode it showed may be older than the one that refused the write. A read that failed keeps the last one.
+        Failed: ({ message }) => ($.model.saving ? $.evolve({ saving: false, open: true, error: message }).run(read()) : $),
+        // The panel's own presses never come from a Command, and a composer refuses neither of its params.
         Refused: () => $,
         ClickedMode: () => $,
         ClickedApply: () => $,
@@ -120,8 +166,10 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
   ],
   view: (h, model) => {
     if (model.mode === null || model.source === null) return h.span.children()
-    const { mode, source } = model
-    const current = choices.find(choice => choice.mode === choiceOf(mode)) ?? choices[0]
+    const { source, draft } = model
+    const showing = draft ?? model.mode
+    const current = choices.find(choice => choice.mode === choiceOf(showing)) ?? choices[0]
+    const drafted = draft !== null
     return Menu(h, {
       key: 'approval-mode',
       props: {
@@ -130,7 +178,7 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
         id: `approval-mode-menu-${model.threadId}`,
         items: [
           ...choices.map(choice => ({ value: choice.mode, label: choice.label })),
-          ...(source === 'thread' ? [{ value: inherit, label: 'Reset to the inherited mode' }] : []),
+          ...(drafted || source === 'thread' ? [{ value: inherit, label: 'Reset to the inherited mode' }] : []),
         ],
         side: 'top',
         align: 'start',
@@ -154,12 +202,14 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
             .attr('data-approval-mode-chip', current.label)
             .attr('data-full-access', current.mode === 'full-access' ? '' : undefined)
             .attr('aria-label', `Approval mode: ${current.label}`)
-            .attr('data-tip', `Approval mode: ${current.label}`)
+            .attr('data-tip', `Approval mode: ${current.label}${drafted ? ', drafted for this thread' : ''}`)
             .attr('data-tip-side', 'top')
-            .class(styles.chip)
+            .class(model.threadId === '' ? classes(styles.chip, styles.phoneMark) : classes(styles.chip, styles.folded))
             .children(
-              h.span.class(iconMasks.shield).attr('aria-hidden', 'true'),
-              h.span.class(styles.words).children(current.label, h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
+              h.span.class(markOf[current.mode]).attr('aria-hidden', 'true'),
+              h.span
+                .class(styles.words)
+                .children(h.span.class(styles.label).children(current.label), h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
             ),
           menu.positioner(h.div.class(headerChip.positioner)).children(
             menu
@@ -179,8 +229,11 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
                   ),
                 ),
                 h.div.class(headerChip.separator),
-                h.p.class(styles.source).attr('data-approval-mode-source', source).children(`${current.label}: ${sourceText[source]}.`),
-                ...(source === 'thread'
+                h.p
+                  .class(styles.source)
+                  .attr('data-approval-mode-source', drafted ? 'draft' : source)
+                  .children(drafted ? `${current.label}: written on the thread your first message creates.` : `${current.label}: ${sourceText[source]}.`),
+                ...(drafted || source === 'thread'
                   ? [
                       menu
                         .item({ element: h.div, value: inherit })
@@ -197,9 +250,9 @@ export const ApprovalModeChipNoDeps = ChipDef.make({
   },
 })
 
-/** The chip with the panel's Commands, on this instance's thread. */
+/** The chip with the panel's Commands, in this composer. */
 export const ApprovalModeChip = ApprovalModeChipNoDeps.pipe(
-  Component.provide([LoadMode.layer, SetMode.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))], { local: true }),
+  Component.provide([LoadComposerMode.layer, SetMode.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))], { local: true }),
 )
 
 export default { component: ApprovalModeChip, events: IslandEvents } satisfies IslandModule

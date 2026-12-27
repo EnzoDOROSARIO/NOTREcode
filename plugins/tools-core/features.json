@@ -67,7 +67,7 @@
     {
       "id": "composer-mode",
       "title": "The approval mode, read and changed where the message is written",
-      "summary": "A chip in the composer names the mode this thread runs in; its menu holds the three modes with what each lets run, where the mode comes from, and the way back to the inherited one. Full access asks once more before it is written. On a phone or in a half pane it is a row of the composer's ⋯ menu, which opens the Approval mode panel. A turn that already runs in a CLI keeps the mode it started with.",
+      "summary": "A chip in the composer names the mode this thread runs in; its menu holds the three modes with what each lets run, where the mode comes from, and the way back to the inherited one. Full access asks once more before it is written. A new thread names the mode it will get and a pick there is a draft, written on the thread its first message creates before that turn starts. On a phone or in a half pane an open thread folds the chip into the composer's ⋯ menu, which opens the Approval mode panel. A turn that already runs in a CLI keeps the mode it started with.",
       "surfaces": ["web"],
       "operations": ["approvals.getMode", "approvals.setMode"],
       "proof": [
@@ -90,6 +90,11 @@
           "kind": "screenshot",
           "desktop": "plugins/tools-core/artifacts/approval-mode/chip-menu-desktop.webp",
           "phone": "plugins/tools-core/artifacts/approval-mode/chip-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/tools-core/artifacts/approval-mode/chip-new-thread-desktop.webp",
+          "phone": "plugins/tools-core/artifacts/approval-mode/chip-new-thread-phone.webp"
         }
       ]
     },
