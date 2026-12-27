@@ -15,15 +15,15 @@ a proof in [`poc/worker-plugin-host`](../../poc/worker-plugin-host/README.md), t
 
 No licence was found for Fabric's source, so none of its code, names or comments is copied.
 
-- [ ] Find out what Fabric does better than NOTREcode, prove the useful part small, then bring it in through our plugins. Closes when the proof and slice A are on main and the lines below are decided (the owner, 2026-12-27 00:43) ^fabrc4sk
+- [ ] Find out what Fabric does better than NOTREcode, prove the useful part small, then bring it in through our plugins. Since 2026-12-27 this means the ideas, not compatibility (the owner, ask gyqgb17b): one design for them and for plugins that ship as source, led by thread e6bb9066. Closes when slice A is on main and that design has its own work lines (the owner, 2026-12-27 00:43) ^fabrc4sk
 - [x] Slice A: the [`fabric`](../../plugins/fabric/README.md) plugin, off by default, only reads: finds a Fabric app from its address, lists its files, copies its source and shared data into a new folder, never runs any of it. Proof: `plugins/fabric/test`, red without its checks and green with them. Not yet tried on someone else's app (from fabrc4sk) ^fabrread
 - [x] `fabric.copy` asks before it writes, like `fs.write`, in the approval mode `ask` and in a shared thread: one press for the whole copy, and the question says "changes files". The operation declares it (`changesFiles`) and both rules read that. The two other operations of the plugin only read. Proof: a test per rule and one with the real copy, red before (5fec490af05eee50) (orchestrator, mail cc49e0c4) ^fabrask7
-- [ ] Slice B: an optional plugin host on Workers as a part of `deploy/`. It needs a paid Workers plan, which no longer blocks it. Not now (the orchestrator, 2026-12-27; the owner may veto); why, and what is missing, is in "Slice B: why not now" below (from fabrc4sk) ^fabrh0st
-- [ ] For slice B, the check on real data without `facets.clone`, which Cloudflare does not document. Found so far in "Fabric: a way back without `facets.clone`" below; choosing one waits for slice B (from fabrc4sk) ^fabrw4yb
-- [ ] For slice B, old code on a newer database is refused without a hand-written list. Our storage already holds both halves, see "Database steps" below; building it waits for slice B (from fabrc4sk) ^fabrstep
-- [ ] Slice C: send a change or a question to someone else's Fabric app, with a yes for each send. Waits for the owner, because it sends to an outside service (from fabrc4sk) ^fabrsend
-- [ ] Slice D: publish a small app made in NOTREcode so it works while the laptop is off. The plan is no longer what blocks it. Missing: the owner's yes for each publication, and a sign-in through Cloudflare's own CLI, never a token we store (from fabrc4sk) ^fabrpvb4
-- [ ] Answer `/_fabric` ourselves for chosen resources, so other Fabric tools can read them. Waits for slice A and the owner, because it makes something public (from fabrc4sk) ^fabrserv
+- [x] Decided 2026-12-27, not built: Slice B, an optional plugin host on Workers as a part of `deploy/`. The ideas matter more than compatibility (the owner, ask gyqgb17b). What was found stays in "Slice B: why not now" below (from fabrc4sk) ^fabrh0st
+- [x] Decided 2026-12-27, not built: the check on real data without `facets.clone`, which only slice B needed. What was found stays in "Fabric: a way back without `facets.clone`" below (from fabrc4sk) ^fabrw4yb
+- [x] Decided 2026-12-27, not built: refusing old code on a newer database, as a part of slice B. The new design may need it for going back to an older plugin; what our storage already holds is in "Database steps" below (from fabrc4sk) ^fabrstep
+- [x] Decided 2026-12-27, not built: Slice C, sending a change or a question to someone else's Fabric app. Offering a change to a plugin's author is part of the new design instead (the owner, ask gyqgb17b) (from fabrc4sk) ^fabrsend
+- [x] Decided 2026-12-27, not built: Slice D, publishing a small app so it works while the laptop is off, as compatibility work. It may come back with the new design; the first test is in "A first test on a real account" below (the owner, ask gyqgb17b) (from fabrc4sk) ^fabrpvb4
+- [x] Decided 2026-12-27, not built: answering `/_fabric` ourselves, because it only serves compatibility (the owner, ask gyqgb17b) (from fabrc4sk) ^fabrserv
 - [ ] Services outside no longer get the ids of our own traces from any plugin; the list is in "Trace ids sent outside" below. Kept out of the Fabric line because it changes every one of these plugins; starts when the orchestrator gives it to someone (from fabrc4sk) ^fabrtrc3
 
 ## Slice B: why not now
@@ -36,6 +36,23 @@ It also needs a paid Workers plan, for [Dynamic Workers](https://developers.clou
 before it starts again: a documented way to check on real data, a measurement on a real account of what a neighbour plugin feels
 during a copy, the ids of each plugin's database steps published with it, and the owner's yes for the first deployment, signed in
 through Cloudflare's own CLI.
+
+## A first test on a real account
+
+Not started and not planned. It would show that [`poc/worker-plugin-host`](../../poc/worker-plugin-host/README.md) works on a real
+Cloudflare account: load a small app, update it, go back, keep its data.
+
+1. Write the deploy file and the script, and test both locally.
+2. The account's owner signs in with `wrangler login --use-keyring`, which encrypts the sign-in it keeps.
+3. Deploy one Worker with a random name and a password made for this test.
+4. Add a few invented issues, update, go back and measure, in a few hundred requests.
+5. Delete the Worker the same day, check that its database is gone, and sign out with `wrangler logout`.
+
+Cost: it needs a [paid Workers plan](https://developers.cloudflare.com/workers/platform/pricing/) and should add nothing to it: 10
+million requests and [1,000 Dynamic Workers](https://developers.cloudflare.com/dynamic-workers/pricing/) a month are included, then
+$0.002 per Dynamic Worker per day. Public until it is deleted: one workers.dev address, which holds the account's workers.dev
+name, and the empty page of the small app. It would not answer the check on real data, nor what a neighbour plugin feels during a
+copy.
 
 ## Fabric: a way back without `facets.clone`
 
