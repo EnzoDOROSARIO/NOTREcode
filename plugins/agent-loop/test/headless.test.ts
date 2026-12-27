@@ -118,6 +118,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'runs.run-code',
         // The models plugin's Settings section (moved from apps/web, round 12 B1).
         'models',
+        // Its shared effort and context limits, in the same section.
+        'models.shared-defaults',
         // Its model seat on the composer (the picker popover), the thread header's model chip and the verdict line.
         'models.picker',
         // The models plugin's effort command the chip's popover runs (4c-seams).
