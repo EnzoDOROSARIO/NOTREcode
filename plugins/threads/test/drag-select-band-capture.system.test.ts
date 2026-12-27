@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { listOption, openSession, platform, type Viewport } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
+import { listOption, liveTimeout, openSession, platform, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The round-2 evidence of ask00076's band: six rows of two state sections (two pinned, four earlier) with the mouse
