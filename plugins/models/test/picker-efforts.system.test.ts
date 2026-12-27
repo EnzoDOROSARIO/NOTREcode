@@ -17,6 +17,7 @@ const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultr
 
 const cached = (slug: string, efforts: ReadonlyArray<string>) => ({
   slug,
+  ...(slug === 'deep-model' ? { description: 'For multi-step coding tasks' } : {}),
   visibility: 'list',
   // Codex spells no thinking `none`.
   supported_reasoning_levels: efforts.map(effort => ({ effort: effort === 'off' ? 'none' : effort })),
@@ -26,6 +27,18 @@ const row = (model: string) => `#picker-list [data-value="choice:codex:${model}"
 
 const efforts = (page: Page) =>
   Effect.promise(() => page.locator('#picker-efforts [data-effort]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-effort') ?? '')))
+
+const checkDescription = (page: Page) =>
+  Effect.promise(async () => {
+    const selected = page.locator(row('deep-model'))
+    const name = await selected.locator('[data-part="model-name"]').boundingBox()
+    const description = selected.locator('[data-part="model-description"]')
+    const bounds = await description.boundingBox()
+    assert.isNotNull(name)
+    assert.isNotNull(bounds)
+    assert.strictEqual(bounds?.x, name?.x)
+    assert.isTrue(await description.evaluate(element => element.scrollWidth <= element.clientWidth))
+  })
 
 const openPicker = (page: Page) =>
   Effect.gen(function* () {
@@ -67,6 +80,13 @@ describe('web: the efforts the model picker offers', () => {
           yield* Effect.promise(() => large.locator(row('deep-model')).hover())
           yield* seeAttached(large, '#picker-efforts [data-effort="persistent"]')
           assert.deepStrictEqual(yield* efforts(large), ['default', ...levels])
+          assert.strictEqual(
+            yield* Effect.promise(() => large.locator(row('deep-model') + ' [data-part="model-description"]').textContent()),
+            'For multi-step coding tasks',
+          )
+          assert.strictEqual(yield* Effect.promise(() => large.locator(row('plain-model') + ' [data-part="model-description"]').count()), 0)
+          yield* checkDescription(large)
+          yield* Effect.promise(() => large.getByText('No threads yet', { exact: true }).first().waitFor({ state: 'visible' }))
           yield* paths.shoot(large, 'picker-efforts/desktop.png')
 
           const small = yield* open(phone)
@@ -79,6 +99,7 @@ describe('web: the efforts the model picker offers', () => {
           assert.deepStrictEqual(yield* efforts(small), ['default', ...levels])
           yield* Effect.promise(() => small.locator('#picker-efforts [data-effort="ultra"]').click())
           yield* seeAttached(small, '#picker-efforts [data-effort="ultra"][aria-checked="true"]')
+          yield* checkDescription(small)
           yield* paths.shoot(small, 'picker-efforts/phone.png')
           // Ultra is above what the next model takes: it runs at its highest, and the picker says so.
           yield* Effect.promise(() => small.locator(row('small-model')).click())

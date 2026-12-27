@@ -294,6 +294,7 @@ export const ModelLimits = /* @__PURE__ */ Schema.Struct({
 export type ModelLimits = typeof ModelLimits.Type
 
 export const ModelInfo = /* @__PURE__ */ Schema.Struct({
+  description: Schema.optionalKey(Schema.String),
   id: Schema.String,
   provider: Schema.String,
   /** True when an account for the provider is configured, so the model can be called. */

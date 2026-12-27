@@ -689,6 +689,9 @@ const styles = {
   }),
   name: css.class({ flex: 1, minWidth: 0, fontWeight: 'medium' }),
   // The model's name gives way last: the account tag shrinks first.
+  rowContent: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, width: '100%', paddingBlock: 0.5 }),
+  rowLine: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }),
+  rowDescription: css.class({ fontSize: 'xs', color: 'fg-muted', lineHeight: 'tight' }),
   rowName: css.class({ flex: '1 0 auto', minWidth: 0, maxWidth: '60%', fontWeight: 'medium' }),
   // DSH's row tag: the account it would run on, then what is left. It takes the room the name leaves, so a short model
   // name shows the whole account ("Claude Pro · Personal", council r3) and a long one cuts the tag, never the name.
@@ -1333,6 +1336,19 @@ export const PickerNoDeps = PickerDef.make({
     const rowView = (row: PickerRow) => {
       const isSelected = selectedRow(row, model.facts)
       const payer = payerOf(row, model.facts, model.query)
+      const line = [
+        h.span.class(styles.mark).children(providerIcon(h, { agent: row.agentId, provider: row.provider, model: row.model })),
+        h.span.class(classes(styles.rowName, truncate)).attr('data-part', 'model-name').children(row.label),
+        ...(payer === undefined || row.listModels
+          ? []
+          : [h.span.class(classes(styles.rowAccount, truncate)).attr('data-part', 'row-account').children(payer.name)]),
+        ...(row.listModels ? [] : [h.span.class(styles.quota).attr('data-part', 'row-left').children(rowQuota(row, payer))]),
+        h.span
+          .class(classes(iconMasks.check, styles.mark))
+          .style({ visibility: isSelected ? 'visible' : 'hidden' })
+          .attr('aria-hidden', 'true'),
+      ]
+      const label = payer === undefined ? row.label : `${row.label}, ${payer.name}`
       return h.button
         .key(row.key)
         .attr('id', rowId(row.key))
@@ -1340,27 +1356,32 @@ export const PickerNoDeps = PickerDef.make({
         .attr('role', 'option')
         .attr('tabindex', '-1')
         .attr('aria-selected', String(isSelected))
-        .attr('aria-label', payer === undefined ? row.label : `${row.label}, ${payer.name}`)
+        .attr('aria-label', row.description === undefined ? label : `${label}, ${row.description}`)
         .class(styles.row)
         .attr('data-value', row.key)
         .attr('data-active', String(row.key === active))
         .attr('data-selected', String(isSelected))
-        .attr('data-tip', row.model)
+        .attr('data-tip', row.description === undefined ? row.model : `${row.model} · ${row.description}`)
         .disabled(!row.available)
         .on('click', PickerMessage.Picked({ key: row.key }))
         .on('mouseenter', PickerMessage.Hovered({ key: row.key }))
         .on('mouseleave', payload => PickerMessage.LeftRow({ key: row.key, at: hoverIntent.at(payload) }))
         .children(
-          h.span.class(styles.mark).children(providerIcon(h, { agent: row.agentId, provider: row.provider, model: row.model })),
-          h.span.class(classes(styles.rowName, truncate)).children(row.label),
-          ...(payer === undefined || row.listModels
-            ? []
-            : [h.span.class(classes(styles.rowAccount, truncate)).attr('data-part', 'row-account').children(payer.name)]),
-          ...(row.listModels ? [] : [h.span.class(styles.quota).attr('data-part', 'row-left').children(rowQuota(row, payer))]),
-          h.span
-            .class(classes(iconMasks.check, styles.mark))
-            .style({ visibility: isSelected ? 'visible' : 'hidden' })
-            .attr('aria-hidden', 'true'),
+          ...(row.description === undefined
+            ? line
+            : [
+                h.span
+                  .class(styles.rowContent)
+                  .children(
+                    h.span.class(styles.rowLine).children(line),
+                    h.span
+                      .class(styles.rowLine)
+                      .children(
+                        h.span.class(styles.mark).attr('aria-hidden', 'true'),
+                        h.span.class(classes(styles.rowDescription, truncate)).attr('data-part', 'model-description').children(row.description),
+                      ),
+                  ),
+              ]),
         )
     }
     const shown = rows.find(row => row.key === active)

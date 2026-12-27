@@ -1679,6 +1679,9 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               })
             })
           // An alias resolves to what the first reading that names it says: one CLI build per machine answers the same.
+          const descriptions = new Map<string, string>()
+          for (const { reading } of read)
+            for (const [id, text] of Object.entries(reading.descriptions ?? {})) if (!descriptions.has(id)) descriptions.set(id, text)
           const resolved = new Map<string, string>()
           for (const { reading } of read) for (const [alias, id] of Object.entries(reading.aliases ?? {})) if (!resolved.has(alias)) resolved.set(alias, id)
           const states = read.map(entry => entry.reading.state)
@@ -1690,7 +1693,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               .toSorted(([, left], [, right]) => Number(right.favorite) - Number(left.favorite) || left.position - right.position)
               .map(([id, { source, accounts, available, efforts }]) => {
                 const resolves = resolved.get(id)
-                return { id, source, accounts, available, efforts, ...(resolves === undefined ? {} : { resolves }) }
+                const description = descriptions.get(id) ?? (resolves === undefined ? undefined : descriptions.get(resolves))
+                return {
+                  id,
+                  source,
+                  accounts,
+                  available,
+                  efforts,
+                  ...(description === undefined ? {} : { description }),
+                  ...(resolves === undefined ? {} : { resolves }),
+                }
               }),
             state,
             detail: details.slice(0, 2).join(' '),
