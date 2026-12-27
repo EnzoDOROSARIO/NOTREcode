@@ -1355,3 +1355,10 @@ not make:
 | -------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | A single indented line of a hand-written report keeps its line       | DEFERRED | Two indented lines or more are fenced and drawn as code; one is left where it stands, and it reads as the short line it is                                                         | 2026-12-26 |
 | A heading whose first word is under three letters stays a plain line | DEFERRED | `IS THE backlog.start LINE … IMPLICATED?` is such a line in the report this fixes; a two-letter first word is also how `OK`, `NO` and `ID` are written, so the rule asks for three | 2026-12-26 |
+
+## Workstream sync engine
+
+**S11 · DEFERRED (2026-12-07, design revision 5).** The first sync writer runs on Node. The threads Worker has
+an alarm scheduler but no consumer for sync wakes (`deploy/src/worker.ts`). Revisit a Durable Object writer
+when a Worker can reach a consumer's local state and deliver its wakes. The current adapter and storage decisions
+are in [Workstream backends](work/workstream-backends.md).
