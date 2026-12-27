@@ -477,6 +477,18 @@ const readBack = {
   caret: Schema.optionalKey(DraftSelection),
 }
 
+const SteerInput = Schema.Struct({
+  runId: Schema.String,
+  threadId: Schema.String,
+  text: Schema.String,
+  files: Schema.Array(Pending),
+  /** The draft annotations the composer shows: the only ones the message carries. */
+  annotations: Schema.optionalKey(Schema.Array(Schema.String)),
+  mode: SteerMode,
+  correlationId: Schema.String,
+  claim: Schema.optionalKey(DraftClaim),
+})
+
 export const ThreadViewModel = Schema.Struct({
   draftKey: Schema.optionalKey(Schema.String),
   threadId: Schema.String,
@@ -489,6 +501,7 @@ export const ThreadViewModel = Schema.Struct({
   draftReplaces: Schema.Number,
   /** The draft the last of those took to send or queue it, null when it was no send: the field gives up that text only. */
   taken: Schema.NullOr(Schema.String),
+  waitingSteers: Schema.Array(SteerInput),
   /** The draft awaiting an acknowledgement; new typing is not part of this send. `queuing`: the entry it went to the queue as, `''` for a send or a steer. */
   sending: Schema.NullOr(Schema.Struct({ queuing: Schema.String, draft: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) })),
   /**
@@ -2581,17 +2594,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
 
 /** A message sent while a turn runs joins that turn at its next model call; it never starts a second run. */
 class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
-  args: {
-    runId: Schema.String,
-    threadId: Schema.String,
-    text: Schema.String,
-    files: Schema.Array(Pending),
-    /** The draft annotations the composer shows: the only ones the message carries. */
-    annotations: Schema.optionalKey(Schema.Array(Schema.String)),
-    mode: SteerMode,
-    correlationId: Schema.String,
-    claim: Schema.optionalKey(DraftClaim),
-  },
+  args: SteerInput.fields,
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -3762,45 +3765,44 @@ const emptyOverTurn = (model: ThreadViewModel) =>
 const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   if (model.busy && annotationsAlone(model)) return queuedDraft(model, correlationId)
   const text = model.draft.trim()
-  if (model.busy && model.pending.length > 0 && model.runId !== '' && model.sending === null)
-    return (
-      guarded(model, 'now') ?? {
-        model: sendingFrom(model, model.pending),
-        commands: [
-          SteerTurn.make({
-            runId: model.runId,
-            threadId: model.threadId,
-            text,
-            files: model.pending,
-            mode: 'now',
-            correlationId,
-            ...annotationsOf(model),
-            ...claimOf(model, text),
-          }),
-        ],
-      }
-    )
   if (emptyOverTurn(model)) return sendWholeQueue(model)
-  // No turn to steer yet, or a send without its answer: it waits in the queue, on screen, instead of being dropped.
-  if (model.sending !== null || (model.busy && model.runId === '')) return queuedDraft(model, correlationId)
-  if (text === '' || !model.busy) return only(model)
-  return (
-    guarded(model, 'now') ?? {
-      model: sendingFrom(model),
-      commands: [
-        SteerTurn.make({
-          runId: model.runId,
-          threadId: model.threadId,
-          text,
-          files: [],
-          mode: 'now',
-          correlationId,
-          ...annotationsOf(model),
-          ...claimOf(model, text),
-        }),
-      ],
-    }
-  )
+  if (!model.busy || (text === '' && model.pending.length === 0)) return only(model)
+  if (model.runId === '' && model.sending === null) return queuedDraft(model, correlationId)
+  const guard = guarded(model, 'now')
+  if (guard !== undefined) return guard
+  const steer: typeof SteerInput.Type = {
+    runId: model.runId,
+    threadId: model.threadId,
+    text,
+    files: model.pending,
+    mode: 'now',
+    correlationId,
+    ...annotationsOf(model),
+    ...claimOf(model, text),
+  }
+  const cleared = sendingFrom(model, model.pending)
+  if (model.sending === null) return { model: cleared, commands: [SteerTurn.make(steer)] }
+  return only({ ...cleared, sending: model.sending, waitingSteers: [...model.waitingSteers, steer] })
+}
+
+/** Both the queue read and the write reply can acknowledge a press. Take the next steer only once. */
+const withWaitingSteer = (step: ThreadViewStep): ThreadViewStep => {
+  const { model } = step
+  if (model.waitingSteers.length === 0 || model.sending !== null) return step
+  const [next, ...rest] = model.waitingSteers
+  if (next === undefined) return step
+  if (!model.busy || (next.runId !== '' && model.runId !== next.runId)) {
+    const drafts = model.waitingSteers.map(steer => ({ text: steer.text, items: steer.files }))
+    const restored = ImageDraft.join([...drafts, { text: model.draft, items: model.pending }])
+    return { ...step, model: { ...model, ...restored, waitingSteers: [] } }
+  }
+  if (model.runId === '') return step
+  const sending = { queuing: '', draft: next.text, files: next.files, place: null }
+  return {
+    ...step,
+    model: { ...model, waitingSteers: rest, sending },
+    commands: [...step.commands, SteerTurn.make({ ...next, runId: model.runId })],
+  }
 }
 
 /**
@@ -5860,7 +5862,8 @@ const withoutImageFailure = (model: ThreadViewModel): ThreadViewModel =>
  */
 const afterPress = (before: ThreadViewModel, step: ThreadViewStep): ThreadViewStep => {
   const { afterSend, later, sending } = step.model
-  if (afterSend === 'stay' || sending?.queuing !== '' || before.sending?.queuing === '') return step
+  const held = step.model.waitingSteers.length > before.waitingSteers.length
+  if (afterSend === 'stay' || (!held && (sending?.queuing !== '' || before.sending?.queuing === ''))) return step
   // `following` is no guide here: a busy page hears of a scroll after the press. At the newest message the landing moves nothing.
   if (later === null) return { ...step, commands: [...step.commands, landOnNewest(later)] }
   const read = readPage(step.model, 'newest')
@@ -5869,7 +5872,9 @@ const afterPress = (before: ThreadViewModel, step: ThreadViewStep): ThreadViewSt
 
 /** A file that left the draft and went with no message: the server lets go of the bytes that went ahead. */
 const dropRemoved = (before: ThreadViewModel, after: ThreadViewModel) => {
-  const kept = [after.pending, after.sending?.files ?? [], ...after.queuing.map(entry => entry.files)].flat().map(file => file.upload)
+  const kept = [after.pending, after.sending?.files ?? [], ...after.queuing.map(entry => entry.files), ...after.waitingSteers.map(steer => steer.files)]
+    .flat()
+    .map(file => file.upload)
   for (const { upload } of before.pending) if (upload !== undefined && !kept.includes(upload)) earlyDrops.get(upload)?.()
 }
 
@@ -5915,11 +5920,13 @@ const draftFrom = (kept: ReturnType<typeof Drafts.read>): Partial<ThreadViewMode
 
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
-  const stepped = withEarlyStop(withHeldSent(landed(model, afterPress(model, update(model, message)))))
+  const stepped = withEarlyStop(withHeldSent(landed(model, withWaitingSteer(afterPress(model, update(model, message))))))
   const placed = message._tag === 'ComposerTyped' || message._tag === 'UpdatedDraft' ? withoutStalePlace(stepped) : stepped
   const updated = { ...placed, model: placedSend(model, placed.model) }
   const replaced = updated.model.threadId === model.threadId && updated.model.draft !== model.draft && message._tag !== 'ComposerTyped'
-  const sends = updated.model.draft === '' && (updated.model.sending !== model.sending || updated.model.queuing !== model.queuing)
+  const sends =
+    updated.model.draft === '' &&
+    (updated.model.sending !== model.sending || updated.model.queuing !== model.queuing || updated.model.waitingSteers !== model.waitingSteers)
   const counted = replaced ? { ...updated.model, draftReplaces: updated.model.draftReplaces + 1, taken: sends ? model.draft : null } : updated.model
   // The page's edits are over once the draft moves on, and a sent draft's removed pictures belong to nothing any more.
   const drawnEdits = counted.draftEdits ?? null
@@ -6476,6 +6483,7 @@ const emptyModel: ThreadViewModel = {
   composerTyped: false,
   draftReplaces: 0,
   taken: null,
+  waitingSteers: [],
   sending: null,
   queuePlace: null,
   sendingAll: null,

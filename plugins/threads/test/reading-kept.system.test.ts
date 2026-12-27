@@ -1,7 +1,7 @@
 import { assert, describe, it, vi } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
-import { Config, Console, Deferred, Effect, Fiber, Schema } from 'effect'
-import { onCalls, openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { Config, Console, Deferred, Effect, Fiber, Schedule, Schema } from 'effect'
+import { fill, onCalls, openSession, platform, press, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Text on screen is never replaced by the grey rows that stand for messages not read yet, whatever happens to the
@@ -222,8 +222,11 @@ const aside = (page: Page) =>
   })
 
 /** The thread open on its newest message, its socket proxied. */
-const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport, layout = evenRows(0)) {
-  const session = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
+const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport, layout = evenRows(0), stay = false) {
+  const session = yield* openSession(stay ? '[{"text":["Restart answer"]}]' : '[]', {
+    artifacts: new URL('../artifacts', import.meta.url).pathname,
+  })
+  if (stay) yield* session.invoke('config.set', { key: 'web.afterSend', value: 'stay' })
   const { id } = Schema.decodeUnknownSync(WithId)(
     yield* session.invoke('threads.import', { document: exported(Date.UTC(2026, 11, 24, 6), layout), asNew: true }),
   )
@@ -505,10 +508,10 @@ describe('web: reading older messages', () => {
     )
 
     it.effect(
-      'keeps the text on screen when the server restarted',
+      'keeps the text on screen when the server restarted and Stay is selected for a send',
       () =>
         Effect.gen(function* () {
-          const { page, link, pageErrors } = yield* opened
+          const { page, link, pageErrors, invoke, id } = yield* openedOn(desktop, evenRows(0), true)
           const before = yield* readingFarUp(page)
           yield* watched(page, before.rows)
           link.restarted = true
@@ -521,6 +524,15 @@ describe('web: reading older messages', () => {
           assert.isAbove(watch.frames, 20)
           assert.strictEqual(watch.bare, 0, 'every row the reader saw was there in every frame')
           assert.isFalse(after.grey, 'no grey row')
+          yield* fill(page, '#message-draft', 'Continue after restart')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* invoke('messages.list', { thread: id, order: 'desc', limit: 10 }).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: found => JSON.stringify(found).includes('Restart answer') }),
+            Effect.timeout('30 seconds'),
+          )
+          yield* frames(page, 2)
+          assert.deepStrictEqual((yield* seen(page)).rows, before.rows)
+          assert.strictEqual((yield* looked(page)).bare, 0)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       240_000,

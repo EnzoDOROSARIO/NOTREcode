@@ -172,6 +172,39 @@ describe('thread view messages', () => {
     assert.strictEqual(next.model.busy, true)
   })
 
+  const expectedSteer = { text: 'Also name the authors', mode: 'now', runId: 'run-1', threadId: 't1', files: [], correlationId: '' }
+
+  it('delivers an early steer to the run the first send starts', () => {
+    const start = { ...threadViewInitial('t1', 'Fix login'), draft: 'First' }
+    const waiting = send(start, ThreadViewMessage.Submitted({})).model
+    const held = send({ ...waiting, draft: 'Also name the authors' }, ThreadViewMessage.SubmittedNow())
+    assert.isFalse(held.commands.some(command => command.name === 'QueueTurn' || command.name === 'SteerTurn'))
+    const started = send(held.model, ThreadViewMessage.StartedRun({ runId: 'run-1' }))
+    const steers = started.commands.filter(command => command.name === 'SteerTurn')
+    assert.lengthOf(steers, 1)
+    assert.deepStrictEqual(argsOf(steers[0]), expectedSteer)
+    assert.isEmpty(started.model.waitingSteers)
+  })
+
+  it('steers once after a delayed queue acknowledgement, in either reply order', () => {
+    const start = { ...threadViewInitial('t1', 'Fix login'), draft: 'Later', busy: true, runId: 'run-1', afterSend: 'stay' as const }
+    const waiting = send(start, ThreadViewMessage.SubmittedQueue()).model
+    const id = waiting.sending?.queuing ?? ''
+    assert.isNotEmpty(id)
+    const ack = ThreadViewMessage.QueuedMessage({ threadId: 't1', id })
+    const read = ThreadViewMessage.ReadQueue({ ids: [id], sendable: 1 })
+    for (const [first, second] of [[ack, read], [read, ack]] as const) {
+      const held = send({ ...waiting, draft: 'Also name the authors' }, ThreadViewMessage.SubmittedNow())
+      assert.deepStrictEqual(held.commands, [])
+      assert.equal(held.model.draft, '')
+      const result = send({ ...held.model, draft: 'Next draft' }, first)
+      assert.deepStrictEqual(result.commands.map(command => command.name), ['SteerTurn'])
+      assert.deepStrictEqual(argsOf(result.commands[0]), expectedSteer)
+      assert.equal(result.model.draft, 'Next draft')
+      assert.deepStrictEqual(send(result.model, second).commands, [])
+    }
+  })
+
   it('the second action steers now, and does nothing while no turn runs', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Stop, use pnpm', busy: true, runId: 'run-1' }
     const next = send(model, { _tag: 'SubmittedNow' })
