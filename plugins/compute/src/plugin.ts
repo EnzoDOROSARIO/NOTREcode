@@ -17,6 +17,7 @@ import {
   testsRun,
 } from '@notrecode/fleet/contracts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { StartedKind } from '@notrecode/runtime-contracts/started-kind'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { activity, runKind, runsCancel, runsStart } from '@notrecode/runs'
 import { Clock, Duration, Effect, Option, Random, Redacted, Schema } from 'effect'
@@ -255,6 +256,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           input: { machineId, provider: input.provider, spec, ...(input.from === undefined ? {} : { from: input.from }) },
           runId,
         }).pipe(
+          StartedKind.startedBy(computeProvision.id),
           Effect.mapError(
             error =>
               new ComputeFailure({

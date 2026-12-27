@@ -5,6 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools, toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { StartedKind } from '@notrecode/runtime-contracts/started-kind'
 import { callersBesides } from '@notrecode/kernel-test/invocation'
 import { Effect, Option, Schema } from 'effect'
 import {
@@ -109,6 +110,40 @@ const notes = definePlugin({
     contribute(cleanNotes).impl({ name: 'fake', run: () => Effect.succeed({ removed: 1 }) }),
     contribute(syncNotes).impl({ name: 'fake', run: () => Effect.succeed({ synced: 4 }) }),
     contribute(shareNotes).impl({ name: 'fake', run: () => Effect.succeed({ shared: 5 }) }),
+  ]),
+})
+
+/** Stands in for the runs plugin: kinds of runs, each with the operation that normally starts it. */
+const runsStart = defineOperation({
+  id: 'runs.start',
+  kind: 'mutation',
+  input: Schema.Struct({ kind: Schema.String }),
+  output: Schema.Struct({ started: Schema.Boolean }),
+})
+const runsKinds = defineOperation({
+  id: 'runs.kinds',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ kind: Schema.String, startOperation: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+})
+const runs = definePlugin({
+  id: 'fixture-runs',
+  version: '1.0.0',
+  operations: [runsStart, runsKinds],
+  setup: Effect.succeed([
+    contribute(runsStart).impl({ name: 'fake', run: () => Effect.succeed({ started: true }) }),
+    contribute(runsKinds).impl({
+      name: 'fake',
+      run: () =>
+        Effect.succeed([
+          { kind: 'publishing', startOperation: 'notes.publish' },
+          { kind: 'cleaning', startOperation: 'notes.clean' },
+          { kind: 'labelling', startOperation: 'labels.add' },
+          { kind: 'planning', startOperation: 'todos.write' },
+          { kind: 'waiting', startOperation: null },
+          { kind: 'unsaid' },
+        ]),
+    }),
   ]),
 })
 
@@ -328,6 +363,25 @@ describe('approvals', () => {
       const alone = yield* makeKernel([approvalsPlugin(), notes])
       const unknown = yield* Effect.flip(alone.invoke(shareNotes, { to: 'notre://zHere/agent/beta' }).pipe(withInvocation(agentIn('t1'))))
       assert.strictEqual(unknown._tag, 'ApprovalRequired')
+    }),
+  )
+
+  it.live('a run an agent starts asks like the operation that starts its kind', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin({ threads: { yolo: 'full-access' } }), notes, labels, runs])
+      const start = (kind: string, who: typeof alice) => kernel.invoke(runsStart, { kind }).pipe(withInvocation(who))
+      for (const kind of ['publishing', 'cleaning', 'labelling', 'unsaid']) {
+        const asked = yield* Effect.flip(start(kind, agentIn('t1')))
+        assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes(`(kind: ${kind})`), kind)
+        assert.isTrue((yield* start(kind, agentIn('yolo'))).started, `${kind} with full access`)
+        assert.isTrue((yield* start(kind, alice)).started, `${kind} by a person`)
+      }
+      for (const kind of ['planning', 'waiting', 'nobody-registered']) assert.isTrue((yield* start(kind, agentIn('t1'))).started, kind)
+
+      const within = yield* start('publishing', agentIn('t1')).pipe(StartedKind.startedBy('notes.publish'))
+      assert.isTrue(within.started, 'the operation that starts the kind asked already')
+      const other = yield* Effect.flip(start('publishing', agentIn('t1')).pipe(StartedKind.startedBy('todos.write')))
+      assert.strictEqual(other._tag, 'ApprovalRequired', 'another operation asked for something else')
     }),
   )
 

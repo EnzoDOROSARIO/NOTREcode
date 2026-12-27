@@ -346,6 +346,11 @@ artifact while a full-copy fork holds it, pruning that deletes it). Checked to f
    `tests.run` → `tests.run`, `integrations.entry` → `integrations.enqueue`, `federation.spread` → `federation.spread`,
    `watchtower.weekly` → `watchtower.scan` (the scan is what it spends).
 
+   An agent that calls `runs.start` itself is asked by the same declaration: where `startOperation` is an operation that
+   asks an agent first, so does the start, and an undeclared kind asks in general words. An operation that asks and then
+   starts its own run wraps that call in `StartedKind.startedBy('<its id>')` (`@notrecode/runtime-contracts/started-kind`),
+   so one yes covers both.
+
    A kind that declares `ownerOnly: true` goes one step further: no grant covers it. Only a caller whose chain is rooted
    at the installation owner starts, forks, resumes, retries or spawns it as a child: the person at the keyboard, the
    owner's own session (`CallerOwner`), or what the owner started — a trigger, an agent, a delegated subagent, a

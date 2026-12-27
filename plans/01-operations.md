@@ -53,7 +53,9 @@ asked about in general words, in the same cases and whoever wrote it; one offere
 built-in tools that ask nobody (an agent's own plan, notes, messages and helpers, what refuses an agent itself) stand in one list
 with the reason, `plugins/tools-core/src/unasked.ts`, and a test keeps it complete (D195). A plugin's switch, its settings, a settings
 import, a changed setting, a profile and a saved agent refuse what only a person changes before anyone is asked
-(`PersonSettings.verdict`). The kernel only carries the fields.
+(`PersonSettings.verdict`). A run an agent starts itself (`runs.start`) asks where the operation its kind names as the one that
+starts it (`startOperation`) asks, and the question says what that one does; the start that operation makes says so
+(`StartedKind.startedBy`) and asks nothing more. The kernel only carries the fields.
 
 ## Prior art (research summary)
 

@@ -2377,7 +2377,7 @@
     "runs.signal": ["mcp","members","policies","relay","self-improve","tracing"],
     "runs.simulate": ["policies","tracing"],
     "runs.skip": ["mcp","members","policies","relay","self-improve","tracing"],
-    "runs.start": ["agent-runtimes","budgets","checkpoints","inbox","mcp","members","policies","relay","self-improve","thread-titles","tracing"],
+    "runs.start": ["agent-runtimes","budgets","checkpoints","inbox","mcp","members","policies","relay","self-improve","thread-titles","tools","tracing"],
     "runs.statusLines": ["agent-loop","policies","relay","tracing"],
     "runs.storage": ["artifacts","policies","relay","tracing"],
     "runs.storeLists": ["mcp","policies","relay","self-improve","tracing"],

@@ -23,7 +23,7 @@ import {
   processCommandIds,
   shellMutations,
 } from './contracts.ts'
-import { OwnAddress, UndeclaredTools } from './unasked.ts'
+import { OwnAddress, StartedRun, UndeclaredTools } from './unasked.ts'
 
 /** Where a thread's own mode is kept. `null` clears it, so the thread inherits again. */
 export interface ThreadModes {
@@ -248,6 +248,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
       const commands = new Set(options.commands ?? [...shellMutations.map(operation => operation.id), ...processCommandIds])
 
       const isChangingTool = UndeclaredTools.reader()
+      const startedRun = StartedRun.reader()
 
       const changesFiles = (operation: AnyOperation) => edits.has(operation.id) || operation.changesFiles !== undefined
 
@@ -360,7 +361,12 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
         })
 
       const guard = contributeEach({
-        select: operation => operation.asksAs !== undefined || changesFiles(operation) || commands.has(operation.id) || UndeclaredTools.possible(operation),
+        select: operation =>
+          operation.asksAs !== undefined ||
+          changesFiles(operation) ||
+          commands.has(operation.id) ||
+          StartedRun.names(operation) ||
+          UndeclaredTools.possible(operation),
         build: operation => ({
           phase: 'admit',
           name: `mode:${operation.id}`,
@@ -368,6 +374,12 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
             Effect.gen(function* () {
               const invocation = yield* Effect.service(CurrentInvocation)
               const fields = Option.getOrElse(GuardedCall.fields(input), () => ({}))
+              if (StartedRun.names(operation)) {
+                const does = isAgentMade(invocation.participant) ? yield* startedRun(fields) : undefined
+                if (does === undefined) return Verdict.allow
+
+                return yield* verdictFor(operation, { call: {}, described: `${operation.id} ${does}${givenValues(fields)}`, loads: false }, invocation)
+              }
               const said = saidCall(
                 operation,
                 Option.getOrElse(decodeCall(input), () => ({})),

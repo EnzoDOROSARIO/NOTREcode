@@ -62,6 +62,7 @@ import {
 } from './sharing-contracts.ts'
 import type { FederationStore } from './store.ts'
 import { RunStates } from '@notrecode/runs/contracts'
+import { StartedKind } from '@notrecode/runtime-contracts/started-kind'
 
 const day = 24 * 60 * 60 * 1_000
 const threadGrantTtlMs = 60 * 60 * 1_000
@@ -1005,11 +1006,10 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
       run: input =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const started = yield* kernel
-            .invoke(runsStart, { kind: spreadRunKind, input: encodeSpreadInput(input) })
-            .pipe(
-              Effect.mapError(error => new ShareTargetMissing({ target: spreadRunKind, reason: error._tag, hint: 'federation.spread needs the runs plugin' })),
-            )
+          const started = yield* kernel.invoke(runsStart, { kind: spreadRunKind, input: encodeSpreadInput(input) }).pipe(
+            StartedKind.startedBy(federationSpread.id),
+            Effect.mapError(error => new ShareTargetMissing({ target: spreadRunKind, reason: error._tag, hint: 'federation.spread needs the runs plugin' })),
+          )
           const detail = yield* kernel.invoke(runsGet, { runId: started.runId }).pipe(Effect.option)
 
           const output = Option.flatMap(detail, value => decodeSpreadOutput(value.output))

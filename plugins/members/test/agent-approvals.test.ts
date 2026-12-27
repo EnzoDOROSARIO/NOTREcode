@@ -68,6 +68,36 @@ const notes = definePlugin({
   ]),
 })
 
+/** Stands in for the runs plugin: kinds of runs, each with the operation that normally starts it. */
+const runsStart = defineOperation({
+  id: 'runs.start',
+  kind: 'mutation',
+  input: Schema.Struct({ kind: Schema.String, threadId: Schema.String }),
+  output: Schema.Struct({ started: Schema.Boolean }),
+})
+const runsKinds = defineOperation({
+  id: 'runs.kinds',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ kind: Schema.String, startOperation: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+})
+const runs = definePlugin({
+  id: 'fixture-runs',
+  version: '1.0.0',
+  operations: [runsStart, runsKinds],
+  setup: Effect.succeed([
+    contribute(runsStart).impl({ name: 'fixture', run: () => Effect.succeed({ started: true }) }),
+    contribute(runsKinds).impl({
+      name: 'fixture',
+      run: () =>
+        Effect.succeed([
+          { kind: 'publishing', startOperation: 'notes.publish' },
+          { kind: 'waiting', startOperation: null },
+        ]),
+    }),
+  ]),
+})
+
 /** A tool of a plugin that says nothing of what it changes, and one the list of what asks nobody names. */
 const labelTool = <const Id extends string>(id: Id) =>
   defineOperation({ id, kind: 'mutation', input: Schema.Struct({ name: Schema.String }), output: Schema.Struct({ done: Schema.Boolean }) })
@@ -219,6 +249,21 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
         Effect.exit(kernel.invoke(summarizeNotes, input).pipe(withInvocation(agentFor(pair, thread))))
       assert.isTrue(Exit.isSuccess(yield* summarize({})), 'it writes no file')
       assert.strictEqual(reasonOf(yield* summarize({ writeTo: 'out.md' })), 'Lee started this turn. This thread asks before anyone else’s agent changes files.')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a run an agent starts in another person’s turn asks like the operation that starts its kind', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin, notes, runs, namedGuests, makeMembersPlugin({ owners: ['root'] })])
+      const thread = (yield* createThread(kernel, root, 'Retries')).id
+      yield* share(kernel, thread, ['read', 'queue', 'steer'], 'guest:inv_m:*')
+      const start = (kind: string, who: Invocation) => Effect.exit(kernel.invoke(runsStart, { kind, threadId: thread }).pipe(withInvocation(who)))
+      assert.strictEqual(
+        reasonOf(yield* start('publishing', agentFor(pair, thread))),
+        'Lee started this turn. This thread asks before anyone else’s agent starts a run that publishes notes.',
+      )
+      assert.isTrue(Exit.isSuccess(yield* start('waiting', agentFor(pair, thread))), 'nothing asks before this kind')
+      assert.isTrue(Exit.isSuccess(yield* start('publishing', agentFor(root, thread))), 'the sharer keeps full access')
     }).pipe(Effect.provide(database)),
   )
 

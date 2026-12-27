@@ -87,6 +87,7 @@
     "./team-join": "./src/team-join.ts",
     "./slot-catalog": "./src/slot-catalog.ts",
     "./slot-when": "./src/slot-when.ts",
+    "./started-kind": "./src/started-kind.ts",
     "./status-items": "./src/status-items.ts",
     "./text": "./src/text.ts",
     "./thread-bands": "./src/thread-bands.ts",

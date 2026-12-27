@@ -14,6 +14,7 @@ import { type Exposure, exposeTools } from '@notrecode/runtime-contracts/exposur
 import { activity, type RunScope, runKind } from '@notrecode/runs/authoring'
 import { runsGet, runsStart } from '@notrecode/runs/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { StartedKind } from '@notrecode/runtime-contracts/started-kind'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
@@ -860,9 +861,10 @@ export const fleetPlugin = (options: FleetOptions) =>
         const encoded = yield* Effect.orDie(encodeTestsInput(input))
         // A run a thread's agent started belongs to that thread, so its Working row can show the remote test run.
         const thread = (yield* CurrentInvocation).scope.thread
-        const summary = yield* kernel
-          .invoke(runsStart, { kind: testsRunKind, input: encoded, ...(thread === undefined ? {} : { threadId: thread }) })
-          .pipe(Effect.mapError(error => failed(`the durable tests.run could not start: ${error.message}`)))
+        const summary = yield* kernel.invoke(runsStart, { kind: testsRunKind, input: encoded, ...(thread === undefined ? {} : { threadId: thread }) }).pipe(
+          StartedKind.startedBy(testsRun.id),
+          Effect.mapError(error => failed(`the durable tests.run could not start: ${error.message}`)),
+        )
         if (summary.state !== 'completed') return yield* failed(`run ${summary.runId} is ${summary.state}: ${summary.reason ?? 'not finished'}`, summary.runId)
         const detail = yield* kernel.invoke(runsGet, { runId: summary.runId }).pipe(Effect.mapError(error => failed(error.message, summary.runId)))
         return yield* decodeTestsRunOutput(detail.output).pipe(
