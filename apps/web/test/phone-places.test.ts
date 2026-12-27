@@ -237,7 +237,7 @@ describe('the phone bar drawn from web.phoneBar', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('folds after a real scroll either way, again after each return, and comes back by its handle, a swipe to the right, the end and another view', () =>
+  it.effect('folds after a real scroll up, and comes back on a scroll down, by its handle, a swipe to the right, the end and another view', () =>
     Effect.gen(function* () {
       const page = yield* bootConfigured({ places: ['threads', 'new', 'projects', 'search'], hides: 'scroll' })
       const nav = yield* appeared(page.element, '#phone-nav')
@@ -261,31 +261,30 @@ describe('the phone bar drawn from web.phoneBar', () => {
       scrollBy(0)
       drag(-100)
       assert.isFalse(folded(), 'a nudge keeps it')
-      drag(20)
-      assert.isFalse(folded(), 'so does turning back')
+      drag(5)
       drag(-100)
-      assert.isTrue(folded(), 'a real scroll up folds it, small turns back included')
+      assert.isTrue(folded(), 'a real scroll up folds it, a finger’s tremble included')
       scrollBy(-100)
       scrollBy(60)
       assert.isTrue(folded(), 'the thread moving its own offset is no scroll of the reader’s')
       drag(-600)
-      drag(60)
-      assert.isTrue(folded(), 'scrolling down keeps it folded')
+      drag(5)
+      assert.isTrue(folded(), 'a tremble on the way up keeps it folded')
+      drag(5)
+      assert.isFalse(folded(), 'scrolling down brings it back at once, far from the end')
+      drag(200)
+      assert.isFalse(folded(), 'and it stays all the way down')
+      drag(-100)
+      assert.isFalse(folded(), 'a nudge up keeps it')
+      drag(-100)
+      assert.isTrue(folded(), 'the next real scroll up folds it again')
 
       const press = () => nav.querySelector<HTMLElement>('[data-phone-bar-show]')?.click()
       press()
       assert.isFalse(folded(), 'one press of the handle brings it back')
-      drag(100)
-      assert.isFalse(folded(), 'a nudge down keeps it')
-      drag(100)
-      assert.isTrue(folded(), 'after a press, a real scroll down folds it again')
-      press()
       drag(-200)
-      assert.isTrue(folded(), 'and so does one up')
-      scrollBy(-200 - top)
+      assert.isTrue(folded(), 'after a press, a real scroll up folds it again')
       press()
-      drag(180)
-      assert.isFalse(folded(), 'close to the end, where it returns anyway, it stays')
 
       const touch = (type: string, clientX: number, clientY: number, from: Element = list) => {
         const event = new Event(type, { bubbles: true })
