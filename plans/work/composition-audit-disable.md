@@ -93,12 +93,51 @@ The CLI packages also declare dependencies outside the runtime graph. `plugins/c
 
 The scratch driver, raw measurements, and report generator are in `.tmp/disable/2026-12-27/` in the audit workspace. The initial calibration was discarded because the empty server token list prevented even the baseline from starting. No live installation was used.
 
+## Surface checks after the repairs
+
+Measured on emi at `81e912af1ec5`. The first ten switches are the largest measured drops in registered operation IDs in the original singles table (435 through 52). The remaining six cover all three repairs. For Drafts and Artifacts the probe explicitly enabled Spaces. Every cold row used a fresh scratch home, one explicit off switch and the existing plugin-off probes. The baseline had no off switch.
+
+Chromium loaded the bundled server on a loopback ephemeral port. A pass required connection, no page exception and a visible palette after the keyboard shortcut. The terminal probe started the source TUI in a PTY and waited for `● idle`. MCP counts are from the bundled stdio server's `tools/list`. These checks do not exercise every command or invoke the listed tools.
+
+Cold run `417aa8f2d02b8063` recorded every row and every enable command succeeded. The driver later failed by parsing plain text from an extra Threads command as JSON after the CLI refused to disable Threads with dependents. Run `c3f46c1dc9cf476b` checked Threads with an explicit switch and repeated AI Accounts in three new homes. With AI Accounts off the page connected four times, but the palette opened only twice. Cause unknown.
+
+Live run `cd8dc3e9a27b84bc` asked each running scratch server to disable the switch with dependents before opening a fresh page. Plugin Manager refused self-disable, so its live page cannot establish behavior with it off. All other disable requests returned HTTP 200. The harness did not independently read back the running switch. Recovery used the CLI after shutdown. All enable commands returned success.
+
+| Switch | Web cold / live | Terminal cold | MCP tools cold |
+| --- | --- | --- | ---: |
+| baseline | pass / — | idle | 11 |
+| threads | pass / pass | idle | 5 |
+| runs | pass / pass | idle | 9 |
+| tools | pass / pass | idle | 11 |
+| models | pass / pass | idle | 11 |
+| workspace | pass / pass | idle | 11 |
+| agent-loop | pass / pass | idle | 11 |
+| ai-accounts | palette 2/4 / pass | idle | 11 |
+| members | pass / pass | idle | 11 |
+| plugin-manager | pass / refused | idle | 11 |
+| web-auth | pass / pass | idle | 11 |
+| acp | pass / palette missed | idle | 11 |
+| cli-chat | pass / palette missed | idle | 11 |
+| cli-headless | pass / pass | idle | 11 |
+| decide | pass / pass | idle | 11 |
+| drafts | pass / pass | idle | 11 |
+| artifacts | pass / palette missed | idle | 11 |
+
+All pages connected without a reported page exception. No surface needed an opening repair. A missed shortcut leaves usability uncertain. The probe did not test a second shortcut in the same page.
+
+### Bundle and catalog
+
+In `417aa8f2d02b8063`, bundled ACP, Chat and Headless each disabled successfully, left status readable, refused the command with exit 2 and the correct enable command, then appeared enabled after recovery. In `c3f46c1dc9cf476b`, disabled `threads list` named `notre plugins enable threads`. A misspelled switch left status readable and failed enable with exit 1.
+
+The test boot index matched in `12db3617ce50173c` but the CLI placement snapshot was stale. Generator comparison `532fb6b800232f46` showed only Drafts moving after Federation Discovery. Both generators passed `--check` in `de7732fde17b06ad` with that ordering (`6ed50185`). The browser and bundle runs preceded this generated reorder. Scratch drivers and logs are in `.tmp/surfaces/2026-12-27/`.
+
 ## Open verification
 
 - [ ] 2sm4rc77 · Handover open. Run with the orchestrator's combined pass after the three composition reports are collected. ^dsa7hnd2
-- [ ] 2sm4rc77 · Refresh the web, TUI and MCP evidence for the audited rows using the existing plugin-off harness when system checks resume. Include live disable and recovery. This pass was limited to the scratch server and CLI. ^dsa7srf2
+- [x] 2sm4rc77 · Refresh the selected surface checks and recovery. Cold 417aa8f2d02b8063, repeat c3f46c1dc9cf476b and live cd8dc3e9a27b84bc above. ^dsa7srf2
 - [x] 2sm4rc77 · Exercise command switches, status with a typo, disabled Threads guidance, Plans without Decide and Spaces without Drafts or Artifacts. Emi unit runs 09406b65b6e792e3 → 6763d4d209136d22 (6830f04e), 42d38734e424fa3c → 7916221a667e73e4 (4493a4db), a9b4118725eea428 → f93dc76bd34cb638 (Spaces revision containing this record). ^dsa7next
-- [ ] 2sm4rc77 · Check generated catalogs and bundled CLI switch recovery when distribution checks resume. This pass used source commands only. ^dsabnd77
+- [x] 2sm4rc77 · Verify bundle switches and generated tables. See bundle evidence above and 6ed50185, green de7732fde17b06ad. ^dsabnd77
+- [ ] 2sm4rc77 · Trace the first palette shortcut after connection with AI Accounts off and after live ACP, Chat or Artifacts disable. Pages opened, so this waits for a usability pass. Compare listener readiness and focus with baseline before changing the shell. ^dsapkt77
 
 - [ ] 2sm4rc77 · Check manual checkpoints with Runs off before separating automatic checkpoints. Start after the first three repairs, pending a focused provider-off test. ^dsedge01
 - [ ] 2sm4rc77 · Run a Watchtower scan without Runs before making weekly scheduling optional. Start after the first three repairs, pending a focused provider-off test. ^dsedge02
