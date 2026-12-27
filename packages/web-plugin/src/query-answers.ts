@@ -30,8 +30,6 @@ const concerns = (only: Readonly<Record<string, string>>, event: Schema.Json) =>
     onSome: fields => Object.entries(only).every(([field, value]) => fields[field] === undefined || fields[field] === value),
   })
 
-const visible = () => globalThis.document?.visibilityState !== 'hidden'
-
 export const queryAnswers = (query: {
   readonly operation: string
   readonly input?: Readonly<Record<string, Schema.Json>> | undefined
@@ -44,7 +42,7 @@ export const queryAnswers = (query: {
       // A declared query is a read: marking it read-only lets the transport share one in-flight request between every
       // badge and status item asking the same operation and input, and stops each read from clearing the page's cache.
       const read = client.invokeById(query.operation, query.input ?? {}, { readOnly: true }).pipe(Effect.orElseSucceed(() => null))
-      const poll = Stream.tick(pollEvery).pipe(Stream.filter(visible))
+      const poll = PageVisibility.tick(pollEvery)
       if (query.watch === undefined) return Effect.succeed(poll.pipe(Stream.mapEffect(() => read)))
       const watch = query.watch
       const only = query.watchOnly ?? {}

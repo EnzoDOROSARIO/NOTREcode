@@ -11,6 +11,7 @@ import { classes, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { lineViews } from './line-views.ts'
 
@@ -227,10 +228,7 @@ const watched = (threadId: string) =>
   )
 
 /** What changed elsewhere and no band watches (an automation another page armed). */
-const every30s = Stream.tick('30 seconds').pipe(
-  Stream.drop(1),
-  Stream.map(() => ThreadLineMessage.Refresh()),
-)
+const every30s = PageVisibility.rereads('30 seconds').pipe(Stream.map(() => ThreadLineMessage.Refresh()))
 
 /**
  * An answer just pressed takes its band away, and a refused one brings it back: only what stays empty is told. Told again

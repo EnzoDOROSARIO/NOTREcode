@@ -20,6 +20,7 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackBanner, stackCard, stackIcons, stackRow } from '@notrecode/web-plugin/stack-card'
 import { StripFold, type StripPlace } from '@notrecode/web-plugin/strip-fold'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Layer, Option, Schema, Stream, SubscriptionRef } from 'effect'
 import { delegationPageTurnChildren, delegationRunning, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
@@ -278,7 +279,7 @@ export class CopyFailure extends Command.Service<CopyFailure>()('turn-subagents/
 
 const ticks = wallSeconds.pipe(Stream.map(now => TurnSubagentsMessage.Ticked({ now })))
 /** A subagent no run journals and no message of the thread announces still settles within this. */
-const polls = Stream.tick('30 seconds').pipe(Stream.drop(1))
+const polls = PageVisibility.rereads('30 seconds')
 
 const groupWord = { failed: 'Failed', running: 'Running', waiting: 'Waiting', finished: 'Finished', redone: 'Redone' } as const
 const stateOrder = ['failed', 'running', 'waiting', 'finished', 'redone'] as const

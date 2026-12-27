@@ -53,6 +53,12 @@ const pageVisibility: Stream.Stream<boolean> = Stream.callback<boolean>(queue =>
 const whileVisible = <A, E, R>(source: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
   pageVisibility.pipe(Stream.switchMap(visible => (visible ? source : Stream.empty)))
 
+/**
+ * When a view reads the server again: now and every `every` while its tab is shown, never while it is hidden, and at once
+ * when the person is back, so what they find is fresh.
+ */
+const visiblePoll = (every: Duration.Input): Stream.Stream<void> => whileVisible(Stream.tick(every))
+
 /** Done at once while the page is shown, else when the person is back. */
 const shown: Effect.Effect<void> = Effect.suspend(() =>
   pageVisible() ? Effect.void : pageVisibility.pipe(Stream.filter(Boolean), Stream.take(1), Stream.runDrain),
@@ -157,6 +163,7 @@ const whileInUse = <A, E, R>(
 export class PageVisibility {
   static readonly now = pageVisible
   static readonly tick = visibleTick
+  static readonly poll = visiblePoll
   static readonly followInUse = whileInUse
   static readonly follow = whileVisible
   static readonly shown = shown

@@ -7,6 +7,7 @@ import { cardTabs } from '@notrecode/web-plugin/card-tabs'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { ThreadSubagent } from '../contracts.ts'
 import { SubagentList } from './subagent-list.ts'
@@ -74,7 +75,7 @@ const shared = (threadId: string) =>
   )
 
 /** A subagent no run journals and no message of the thread announces still settles within this. */
-const polls = Stream.tick('15 seconds').pipe(Stream.drop(1))
+const polls = PageVisibility.rereads('15 seconds')
 
 /** The card's own reads. One that fails for a while is told by the row above the composer, for every place at once. */
 const cardReads = Stream.unwrap(

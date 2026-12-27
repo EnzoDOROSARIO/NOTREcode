@@ -10,6 +10,7 @@ import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design
 import { describeError } from '@notrecode/web-plugin/errors'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { threadStarts } from '@notrecode/web-plugin/thread-starts'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Effect, Schema, Stream } from 'effect'
 import { type BoardRow, workstreamAsksClose, workstreamBoard } from '../contracts.ts'
 
@@ -118,11 +119,7 @@ export const threadWorkChanges = (threadId: string) =>
     Stream.map(() => ThreadWorkBannerMessage.Refresh()),
   )
 
-const every30s = Stream.tick('30 seconds').pipe(
-  Stream.drop(1),
-  Stream.filter(() => globalThis.document?.visibilityState !== 'hidden'),
-  Stream.map(() => ThreadWorkBannerMessage.Refresh()),
-)
+const every30s = PageVisibility.rereads('30 seconds').pipe(Stream.map(() => ThreadWorkBannerMessage.Refresh()))
 
 /** The owner's one-click decline of an ask captured by mistake, then the thread's rows again. */
 export class DeclineAsk extends Command.Service<DeclineAsk>()('thread-work-banner/Decline', {

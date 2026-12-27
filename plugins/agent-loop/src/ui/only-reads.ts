@@ -12,6 +12,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { Notice } from '@notrecode/web-plugin/notice'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { agentInterrupt } from '../contracts.ts'
 import { agentOnlyReads, OnlyReadsReport } from '../only-reads-contracts.ts'
@@ -56,7 +57,7 @@ const reportRead = (options: { readonly held: boolean; readonly pending: boolean
                   settings: key => key === OnlyReads.key || key === OnlyReads.planKey,
                 }),
                 // A CLI ends after its run did, which nothing announces.
-                ...(options.pending ? [Stream.tick('2 seconds')] : []),
+                ...(options.pending ? [PageVisibility.rereads('2 seconds')] : []),
               ]),
               read: Effect.gen(function* () {
                 const report = yield* client.invoke(agentOnlyReads, { threadId })

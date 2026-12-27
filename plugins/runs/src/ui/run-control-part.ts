@@ -1,6 +1,7 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { HeldRun, PendingApproval, PendingWait, RunEvent, runsApprove, runsGet, runsReject, runsRetry, runsSignal, runsWatch } from '../follow-contracts.ts'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -570,7 +571,7 @@ const watchRun = (runId: string): Stream.Stream<RunControlMessage, never, Kernel
 
 /** Why the queued run waits, at once and then every 3 s. A read that fails keeps the last answer: the run's own stream reports a lost server. */
 const queuedReads = (runId: string): Stream.Stream<RunControlMessage, never, KernelClient> =>
-  Stream.tick('3 seconds').pipe(
+  PageVisibility.poll('3 seconds').pipe(
     Stream.mapEffect(() => KernelClient.use(client => client.invoke(runsGet, { runId })).pipe(Effect.option)),
     Stream.filter(Option.isSome),
     Stream.map(({ value }) =>

@@ -285,9 +285,6 @@ const threadWork =
       Stream.filter(delivery => isAgentProgress(delivery) && (delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished')),
     )
 
-/** Each `every` from now on, but not now. */
-const later = (every: Duration.Input) => Stream.drop(Stream.tick(every), 1)
-
 interface CardsRead {
   readonly panel: string
   readonly threadId: string
@@ -309,9 +306,9 @@ const cardsRead = ({ panel, threadId, since, alreadyRead }: CardsRead) =>
       watch: [
         threadWork(threadId),
         watchOf(uiContextCardsChanges, { input: { threadId }, retried: true }),
-        () => later('30 seconds'),
+        () => PageVisibility.rereads('30 seconds'),
         () =>
-          later('10 seconds').pipe(
+          PageVisibility.rereads('10 seconds').pipe(
             Stream.filter(
               () =>
                 cardChannels
@@ -349,10 +346,7 @@ const unanswered = PageVisibility.follow(
 
 /** An action at work reads its card every second, this many times; then the action is offered again. */
 const workingReads = 10
-const workingTick = Stream.tick('1 second').pipe(
-  Stream.drop(1),
-  Stream.map(() => ContextColumnMessage.WaitedOnAction()),
-)
+const workingTick = PageVisibility.rereads('1 second').pipe(Stream.map(() => ContextColumnMessage.WaitedOnAction()))
 
 /** Escape closes the open sheet wherever the focus is: it may still be on the strip, before the sheet takes it a frame later. */
 const escapes = Stream.suspend(() =>

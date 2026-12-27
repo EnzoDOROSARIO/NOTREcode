@@ -19,6 +19,7 @@ import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, agentInterrupt, isAgentProgress } from '../contracts.ts'
 import { RunningWork } from './running-work.ts'
@@ -399,7 +400,7 @@ const workChanges = (client: KernelClient['Service'], threadId: string) =>
         Stream.as(undefined),
         Stream.catch(() => Stream.empty),
       ),
-      Stream.tick(hostProcessesEvery).pipe(Stream.drop(1)),
+      PageVisibility.rereads(hostProcessesEvery),
     ],
     { concurrency: 'unbounded' },
   )

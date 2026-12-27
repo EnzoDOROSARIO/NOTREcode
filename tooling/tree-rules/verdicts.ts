@@ -18,6 +18,7 @@ import { islandParams, sharedReaders } from './rules/island-params.ts'
 import { migrations } from './rules/migrations.ts'
 import { nodeImports } from './rules/node-imports.ts'
 import { notices } from './rules/notices.ts'
+import { pagePolls } from './rules/page-polls.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
 import { readMarks, unmarkedReads } from './rules/read-marks.ts'
@@ -72,6 +73,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [notices, 50],
   [oldProductName, 8000],
   [ownerNames, 1000],
+  [pagePolls, 300],
   [paneRecipes, 1],
   [scrollWrites, 50],
   [serveOwner, 100],
