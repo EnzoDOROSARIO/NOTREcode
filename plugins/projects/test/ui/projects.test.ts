@@ -1441,6 +1441,26 @@ describe('the Overview tab', () => {
         now,
       } satisfies typeof OverviewMessage.Type)
       failing.expect(Locator.attr('data-projects-review-meta')).toHaveText('1 file, checks fail')
+
+      const unknownState = yield* openedOverview('/projects/potager')
+      unknownState.subscription(summaryKey('reviews', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'reviews',
+        rows: [
+          {
+            project: '/projects/potager',
+            value: reviews(1, { reviewId: 'r1', threadId: 't1', title: 'Unknown checks', files: 2, commits: ['c-head'] }, false, ['t1']),
+          },
+        ],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      unknownState.subscription(summaryKey('checks', ['/projects/potager']), {
+        _tag: 'Loaded',
+        part: 'checks',
+        rows: [{ project: '/projects/potager', value: checksPart([{ headCommit: 'c-head', checks: 'unknown' }]) }],
+        now,
+      } satisfies typeof OverviewMessage.Type)
+      unknownState.expect(Locator.attr('data-projects-review-meta')).toHaveText('2 files')
     }),
   )
 
