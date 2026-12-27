@@ -45,6 +45,7 @@
     "./ui/turn-footer": "./src/ui/turn-footer.ts",
     "./question-board": "./src/question-board.ts",
     "./ui/questions": "./src/ui/questions.ts",
+    "./ui/reviews": "./src/ui/reviews.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./tui/questions": "./src/tui/questions.ts",
     "./tui/context": "./src/tui/context.ts"
@@ -52,6 +53,7 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@notrecode/artifacts": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/drafts": "workspace:*",

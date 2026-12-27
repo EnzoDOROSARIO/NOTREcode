@@ -2,6 +2,7 @@ import { Option, Schema } from 'effect'
 import type { MessagePart } from '@notrecode/threads/contracts'
 import { AnswerFiles } from '@notrecode/threads/contracts/answer-files'
 import type { Question } from './question-contracts.ts'
+import { Refusal } from './refusal.ts'
 
 /**
  * The answers a person gave together, as the message their asking thread gets: one `Extension` part the page draws, and
@@ -49,9 +50,11 @@ const of = (question: Question, turnOverAt?: number): GivenAnswer => ({
 })
 
 const said = (answer: GivenAnswer) =>
-  [...answer.selected, ...(answer.attachments ?? []).map(file => file.name ?? file.uri), ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(
+  Refusal.said(answer) ??
+  ([...answer.selected, ...(answer.attachments ?? []).map(file => file.name ?? file.uri), ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(
     ', ',
-  ) || 'skipped it'
+  ) ||
+    'skipped it')
 
 const line = (answer: GivenAnswer) => {
   const named = `Question ${answer.questionId} (“${answer.question.split('\n')[0] ?? ''}”)`

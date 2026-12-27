@@ -1,17 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
-import {
-  closeStatus,
-  openSession,
-  openStatus,
-  platform,
-  runPageCommand,
-  servedSession,
-  type seeText,
-  type seeVisible,
-  type Viewport,
-} from '@notrecode/web-plugin/testing'
+import { closeStatus, openSession, openStatus, platform, runPageCommand, servedSession, type seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { Asked, Created, desktop, machinesMock, ownerOf, type Page, phone, pictureOf, tall, wide } from './review-pages.ts'
 
 /**
  * A visual review on the real dev app and on the built one: three changes, opened from the thread's own card, looked at
@@ -22,53 +13,10 @@ import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
  * own thread and leaves the person there.
  */
 
-type Page = Parameters<typeof seeText>[0]
-
-const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
-const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
-
-const Created = Schema.Struct({ id: Schema.String })
-const Asked = Schema.Struct({ questionId: Schema.String })
 const Answered = Schema.Struct({
   status: Schema.String,
   answer: Schema.Struct({ selected: Schema.Array(Schema.String), custom: Schema.NullOr(Schema.String) }),
 })
-
-const accounts = [
-  ['Work laptop', 'macOS, this machine', 'Connected'],
-  ['Home server', 'Linux, 192.168.1.20', 'Offline'],
-  ['Phone', 'Paired in March', 'Connected'],
-  ['Build machine', 'Linux, 24 cores', 'Connected'],
-  ['Studio', 'macOS, shared with two people', 'Connected'],
-] as const
-
-/** The machines page as a screenshot of it reads: `gap` is one change, `since` another; `heading` and `from` make another page of it. */
-const machinesMock = (input: { readonly gap: number; readonly since: boolean; readonly wide: boolean; readonly heading?: string; readonly from?: number }) =>
-  `<body style="margin:0;background:#fff;color:#1c1c1f;font:15px/1.4 system-ui,sans-serif;display:flex">
-${input.wide ? `<nav style="width:220px;padding:24px 16px;border-right:1px solid #e4e4e7;min-height:100vh;box-sizing:border-box;color:#52525b">${['Threads', 'Questions', 'Machines', 'Plugins', 'Settings'].map(name => `<p style="margin:0 0 14px${name === 'Machines' ? ';color:#1c1c1f;font-weight:600' : ''}">${name}</p>`).join('')}</nav>` : ''}
-<main style="flex:1;padding:24px"><h1 style="margin:0 0 4px;font-size:20px">${input.heading ?? 'Machines'}</h1><p style="margin:0 0 16px;color:#666">Where your agents run.</p>
-${accounts
-  .slice(input.from ?? 0)
-  .map(
-    ([name, about, state]) =>
-      `<div style="display:flex;justify-content:space-between;align-items:center;padding:${input.gap}px 0;border-top:1px solid #ddd"><span>${name}<br><small style="color:#666">${about}</small></span><span style="color:#666">${state === 'Offline' && input.since ? '<b style="color:#a13d00">Offline since 09:12</b>' : state}</span></div>`,
-  )
-  .join('')}</main></body>`
-
-const wide = { width: 1280, height: 800 }
-const tall = { width: 390, height: 844 }
-
-const pictureOf = (page: Page, html: string, size: { readonly width: number; readonly height: number }) =>
-  Effect.promise(async () => {
-    const browser = page.context().browser()
-    if (browser === null) throw new Error('the session has no browser to draw the pictures with')
-    const tab = await browser.newPage({ viewport: size })
-    await tab.setContent(html)
-    const bytes = await tab.screenshot()
-    await tab.close()
-
-    return bytes.toString('base64')
-  })
 
 const Marked = Schema.Struct({
   review: Schema.Struct({ changes: Schema.Array(Schema.Struct({ mark: Schema.NullOr(Schema.Struct({ words: Schema.String })) })) }),
@@ -133,11 +81,14 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   const box = (tab: Page, side: string) => Effect.promise(() => shown(tab, side).boundingBox())
   const press = (tab: Page, selector: string) => Effect.promise(() => (viewport.touch === true ? part(tab, selector).tap() : part(tab, selector).click()))
   /**
-   * Whether the page still says a question waits: `1 waiting` in the context card, `1 question to answer` in the thread's
-   * one line, as a person reads it (`innerText` is rendered text only, so a copy inside a folded card counts for
-   * nothing). The walk reads it before the answer is sent too, so a page that says nothing fails instead of passing.
+   * Whether the page still says the review waits: its own row in Status, or `1 visual review to answer` in the thread's one
+   * line while Status is folded (`innerText` is rendered text only, so a copy inside a folded card counts for nothing).
+   * Counted as a question anywhere, it is wrong. The walk reads it before the answer is sent too, so a page that says nothing fails instead of passing.
    */
-  const waiting = () => Effect.promise(() => page.evaluate(() => /\b\d+ waiting\b|\b\d+ questions? to answer\b/u.test(document.body.innerText)))
+  const waiting = () =>
+    Effect.promise(() =>
+      page.evaluate(() => document.querySelector('[data-question-look]') !== null || /\b\d+ visual reviews? to answer\b/u.test(document.body.innerText)),
+    )
 
   // As a person does: the thread by its link, Status above its composer, then Look on the review's row.
   yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${encodeURIComponent(thread.id)}`))
@@ -223,6 +174,11 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   yield* press(page, '[data-review-zoom]')
   yield* Effect.promise(() => page.locator('[data-review-picture][data-zoomed="true"]').waitFor({ state: 'visible', timeout: 10_000 }))
   assert.isAtLeast((yield* box(page, 'after'))?.width ?? 0, wide.width, 'zoomed, it is at least its real size')
+  const drawn = yield* Effect.promise(() => page.locator('[data-review-drawn]').evaluateAll(notes => notes.map(note => note.getBoundingClientRect().height)))
+  assert.isTrue(
+    drawn.every(height => height < 24),
+    `how far it is enlarged stays on one line: ${drawn.join(', ')} px`,
+  )
   // The pictures scroll there once they are drawn at the new size, a frame after the size itself.
   yield* Effect.promise(() =>
     page.waitForFunction(
@@ -358,8 +314,11 @@ const walk = Effect.fn('visual review walk')(function* (options: {
     }),
   )
   assert.strictEqual(yield* Effect.promise(() => page.locator('[data-review-sent]').count()), 0, 'a held key sends nothing')
-  // One comment for the whole review, next to Send review: it came with the last answer, without taking the focus.
+  // One comment for the whole review, behind its button in the bar: it opens under the bar with the caret in it.
   const comment = page.locator('[data-review-comment]')
+  assert.strictEqual(yield* Effect.promise(() => comment.count()), 0, 'nothing asks for a comment before the button is pressed')
+  yield* press(page, '[data-review-comment-open]')
+  yield* Effect.promise(() => page.locator('[data-review-comment]:focus').waitFor({ state: 'visible', timeout: 15_000 }))
   assert.isAtLeast((yield* Effect.promise(() => comment.boundingBox()))?.height ?? 0, 44, 'a finger’s height')
   yield* press(page, '[data-review-comment]')
   yield* Effect.promise(() => page.keyboard.type('Good as it is.'))
@@ -368,6 +327,11 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   const written = 'Good as it is.\nDoes it work offline too?'
   assert.strictEqual(yield* Effect.promise(() => comment.inputValue()), written, 'Enter and Space write in the field')
   assert.strictEqual(yield* Effect.promise(() => page.locator('[data-review-sent]').count()), 0, 'and send nothing')
+  assert.match(
+    yield* Effect.promise(() => page.locator('[data-review-strip-says]').innerText()),
+    viewport === desktop ? /^Goes with your answers\. (?:⌘|Ctrl) Enter sends the review\.$/u : /^Goes with your answers\.$/u,
+    'the line under the field names a key only where there is one',
+  )
   yield* shoot('06-comment')
   // Not sent yet, it is still there after a reload.
   yield* Effect.promise(() => page.reload())
@@ -424,7 +388,13 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   // once that burst is quiet (150 ms, 2 s at most). Waiting for the words to go is what makes the picture below the one
   // the person sees, and it fails when the page keeps saying it.
   yield* Effect.promise(() =>
-    page.waitForFunction(() => !/\b\d+ waiting\b|\b\d+ questions? to answer\b/u.test(document.body.innerText), undefined, { timeout: 20_000 }),
+    page.waitForFunction(
+      () =>
+        document.querySelector('[data-question-look]') === null &&
+        !/\b\d+ (?:waiting|(?:questions?|visual reviews?) to answer)\b/u.test(document.body.innerText),
+      undefined,
+      { timeout: 20_000 },
+    ),
   )
   assert.isFalse(yield* waiting(), 'the page says nothing waits once the answer is sent')
   yield* shoot('10-thread')
@@ -579,17 +549,7 @@ describe('web: a visual review', () => {
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           const page = yield* open(desktop)
-          const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
-          const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
-          assert.isNotNull(server, 'the page carries its transport URL')
-          assert.isNotNull(token, 'the page carries its token')
-          const invoke = (operation: string, input: Schema.Json) => Effect.orDie(invokeOperation({ server, token, operation, input }))
-          const call = <S extends Schema.Codec<unknown, unknown>>(operation: string, input: Schema.Json, answer: S) =>
-            Effect.flatMap(invoke(operation, input), body => Schema.decodeUnknownEffect(Schema.fromJsonString(answer))(body))
-          const stored = (name: string, mock: Omit<Parameters<typeof machinesMock>[0], 'wide'>) =>
-            Effect.flatMap(pictureOf(page, machinesMock({ ...mock, wide: true }), wide), base64 =>
-              call('artifacts.put', { base64, name: `${name}.png` }, Created),
-            )
+          const { call, stored } = yield* ownerOf(page)
 
           const before = yield* stored('open-before', { gap: 16, since: false })
           const after = yield* stored('open-after', { gap: 9, since: true })
@@ -638,8 +598,7 @@ describe('web: a visual review', () => {
           yield* opens
           yield* Effect.promise(() => page.locator(review).waitFor({ state: 'attached', timeout: 30_000 }))
           yield* Effect.promise(() => page.locator('[data-review-answer="good"]').first().click())
-          // Nothing written in the comment that came with the last answer: Enter sends at once.
-          yield* Effect.promise(() => page.locator('[data-review-comment]').waitFor({ state: 'visible', timeout: 20_000 }))
+          // The last answer puts the focus on Send review: Enter sends at once.
           yield* Effect.promise(() => page.locator('[data-review-send]:focus').waitFor({ state: 'visible', timeout: 20_000 }))
           yield* Effect.promise(() => page.keyboard.press('Enter'))
           yield* Effect.promise(() => page.locator('[data-review-sent]').first().waitFor({ state: 'visible', timeout: 20_000 }))

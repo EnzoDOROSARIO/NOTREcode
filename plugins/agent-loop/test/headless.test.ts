@@ -146,6 +146,7 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'agent-loop.review-opener',
         // The Questions panel and the thread's Questions card (thread-questions, slice 3), the row of a question in the messages.
         'questions.questions',
+        'questions.reviews',
         'questions',
         'agent-loop.view.questions.ask',
         'agent-loop.view.ask-user-question',
@@ -156,6 +157,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         // The questions of finished runs, in Status, and what they say while folded into the thread's one line.
         'questions.status',
         'questions',
+        // The waiting visual reviews, counted on their own.
+        'reviews',
         // The answers a person gave, drawn as one record.
         'questions.answers',
         'questions.subagent',

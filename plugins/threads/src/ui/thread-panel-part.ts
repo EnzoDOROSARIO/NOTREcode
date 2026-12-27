@@ -86,6 +86,9 @@ const FollowLine = Mount.makeStream('FollowLine', { args: {} }, (status: HTMLEle
   ),
 )
 
+/** A dialog a band of Status opened (a visual review) lies inside the box in the page: its Escape closes the dialog alone. */
+const dialogOver = () => globalThis.document?.querySelector('dialog:popover-open') != null
+
 /**
  * One live thread as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): its view and run, composed in one Model the shell keeps per thread tab (keyed by the layout's panel id), so two tabs on two
  * threads stream, run and keep their drafts independently. The children's cross-talk (a started turn resets the run
@@ -2554,7 +2557,9 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                             .attr('aria-label', 'Status')
                             .onMount(FollowLine({}).pipe(Mount.map(() => Component.noop)))
                             .attr('tabindex', '-1')
-                            .on('keydown', ({ key, editable }) => (key === 'Escape' && !editable ? inputs.wrap(ThreadPanelMessage.ClosedStatus()) : undefined))
+                            .on('keydown', ({ key, editable }) =>
+                              key === 'Escape' && !editable && !dialogOver() ? inputs.wrap(ThreadPanelMessage.ClosedStatus()) : undefined,
+                            )
                             .children(
                               StatusHead(h, {
                                 key: `status-head:${inputs.panel}`,

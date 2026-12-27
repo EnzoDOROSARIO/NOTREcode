@@ -21,13 +21,27 @@ const change = (name: string, over: Partial<ReviewChange> = {}): ReviewChange =>
   ...over,
 })
 const three = [change('a'), change('b'), change('c')]
-const props = { id: 'q-1', title: 'Is it good?', threadId: 't-1', callId: null, changes: three, comment: '', open: true, next: '' }
+const props = {
+  id: 'q-1',
+  title: 'Is it good?',
+  threadId: 't-1',
+  callId: null,
+  changes: three,
+  comment: '',
+  open: true,
+  next: '',
+  refused: false,
+  shell: 'window' as const,
+  place: null,
+}
 const pictures = (name: string) => ({ after: `after-${name}`, before: `before-${name}` })
 const key = (name: string) => `after-${name}|before-${name}`
 /** The running read of one change's pictures, as the scene names it. */
 const reading = (name: string) => `pictures:"after-${name}","before-${name}"`
 
-const opened = (over: Partial<typeof props> = {}) =>
+type Over = Partial<Omit<typeof props, 'shell'>> & { readonly shell?: 'window' | 'tab' }
+
+const opened = (over: Over = {}) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(VisualReviewNoDeps, { ...props, ...over })
     const first = (over.changes ?? three).find(each => each.mark === null) ?? three[0]
@@ -150,25 +164,31 @@ describe('the visual review window', () => {
         // The last answer leaves the focus on Send review: the press that follows is on that button.
         .resolve(HtmlCommand.Focus, { found: true })
         .click(send)
-        .expectHas(SendReview.make({ id: 'q-1', threadId: 't-1', callId: null, seen: [13, 14, 12], selected: 'Good', custom: null, comment: '' }))
+        .expectHas(
+          SendReview.make({ id: 'q-1', threadId: 't-1', callId: null, seen: [13, 14, 12], selected: 'Good', custom: null, comment: '', refuse: false }),
+        )
         .resolve(SendReview, VisualReviewMessage.Sent())
-        .emitted(VisualReviewEvents.Changed())
+        .emitted(VisualReviewEvents.Changed({ sent: true }))
         .expect(Locator.attr('data-review-sent'))
         .toHaveText(/3 changes are good/u)
     }),
   )
 
-  it.effect('a comment on the whole review is offered with the last answer, never asked for, and leaves all Good as Good', () =>
+  it.effect('a comment on the whole review is one press away, never asked for, and leaves all Good as Good', () =>
     Effect.gen(function* () {
       yield* browserStorage
       const marked = (name: string, at: number) => change(name, { mark: { verdict: 'good', words: '', ...pictures(name), by: 'me', at } })
-      const sending = { id: 'q-1', threadId: 't-1', callId: null, seen: [11, 12, 13], selected: 'Good' }
+      const sending = { id: 'q-1', threadId: 't-1', callId: null, seen: [11, 12, 13], selected: 'Good', refuse: false }
       const s = yield* opened({ changes: [marked('a', 11), marked('b', 12), change('c')] })
       s.expect(comment)
         .toBeAbsent()
         .click(good)
         .resolve(HtmlCommand.Focus, { found: true })
         .resolve(SaveMark, saved(2, 'c', 'good', '', 13))
+        .expect(comment)
+        .toBeAbsent()
+        .click(Locator.attr('data-review-comment-open'))
+        .resolve(HtmlCommand.Focus, { found: true })
         .expect(comment)
         .toHaveValue('')
         .fire(comment, 'input', { value: 'Does it work offline too?' })
@@ -181,12 +201,12 @@ describe('the visual review window', () => {
         .expectHas(SendReview.make({ ...sending, custom: 'Comment on the whole review: Does it work offline too?', comment: 'Does it work offline too?' }))
         // Not sent: what was written is still there, and the next press sends it.
         .resolve(SendReview, VisualReviewMessage.SendFailed({ message: 'offline' }))
-        .emitted(VisualReviewEvents.Changed())
+        .emitted(VisualReviewEvents.Changed({ sent: false }))
         .expect(comment)
         .toHaveValue('Does it work offline too?')
         .fire(comment, 'keydown', { key: 'Enter', meta: true })
         .resolve(SendReview, VisualReviewMessage.Sent())
-        .emitted(VisualReviewEvents.Changed())
+        .emitted(VisualReviewEvents.Changed({ sent: true }))
         .expect(Locator.attr('data-review-sent'))
         .toHaveText(/3 changes are good\. Your comment went with them\./u)
     }),
@@ -210,7 +230,12 @@ describe('the visual review window', () => {
       emptied.fire(comment, 'input', { value: 'Good as it is' })
       const marked = ['a', 'b', 'c'].map((name, index) => change(name, { mark: { verdict: 'good', words: '', ...pictures(name), by: 'me', at: index } }))
       const again = yield* opened({ changes: marked })
-      again.expect(comment).toHaveValue('Good as it is').click(send).resolve(SendReview, VisualReviewMessage.Sent()).emitted(VisualReviewEvents.Changed())
+      again
+        .expect(comment)
+        .toHaveValue('Good as it is')
+        .click(send)
+        .resolve(SendReview, VisualReviewMessage.Sent())
+        .emitted(VisualReviewEvents.Changed({ sent: true }))
       assert.strictEqual(kept.size, 0, 'nothing is kept once it is sent')
     }),
   )
@@ -268,7 +293,7 @@ describe('the visual review window', () => {
       s.click(wrong)
         .resolve(HtmlCommand.Focus, { found: true })
         .resolve(SaveMark, VisualReviewMessage.Refused({ index: 0, verdict: 'change', words: 'Mine', ...pictures('a'), message: 'another window saved.' }))
-        .emitted(VisualReviewEvents.Changed())
+        .emitted(VisualReviewEvents.Changed({ sent: false }))
         .expect(Locator.attr('data-review-refused'))
         .toHaveText(/another window saved\. Your answer was “Change this”: Mine/u)
         .props({ ...props, changes: [change('a', { mark: { verdict: 'good', words: '', ...pictures('a'), by: 'me', at: 20 } }), ...three.slice(1)] })
@@ -287,7 +312,7 @@ describe('the visual review window', () => {
       })
       s.click(good)
         .resolve(SaveMark, VisualReviewMessage.Refused({ index: 0, verdict: 'good', words: '', ...pictures('a'), message: 'replaced.' }))
-        .emitted(VisualReviewEvents.Changed())
+        .emitted(VisualReviewEvents.Changed({ sent: false }))
         .props({ ...props, changes: [next, ...three.slice(1)] })
         .expect(progress)
         .toHaveText('0 of 3 answered')
@@ -402,6 +427,86 @@ describe('the visual review window', () => {
         .toHaveAttribute('autofocus', '')
         .expect(progress)
         .toHaveText('3 of 3 answered')
+    }),
+  )
+
+  it.effect('Refuse takes the whole review from the first picture, with a reason and the answers already given', () =>
+    Effect.gen(function* () {
+      const kept = yield* browserStorage
+      const s = yield* opened()
+      s.click(good)
+        .resolve(SaveMark, saved(0, 'a', 'good', '', 10))
+        .click(Locator.attr('data-review-refuse-open'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-review-strip-says'))
+        .toHaveText('Refuses all 3 pictures. Your answer goes with it.')
+        // One way out at a time: while refusing, nothing offers to send.
+        .expect(send)
+        .toBeAbsent()
+        .expect(Locator.attr('data-review-refuse'))
+        .toBeDisabled()
+        // Without words it stays where the words go.
+        .fire(comment, 'keydown', { key: 'Enter', ctrl: true })
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectNone()
+        .fire(comment, 'input', { value: 'Wrong page' })
+        .click(Locator.attr('data-review-refuse'))
+        .expectHas(
+          SendReview.make({
+            id: 'q-1',
+            threadId: 't-1',
+            callId: null,
+            seen: [10, null, null],
+            selected: 'Refused',
+            custom: 'Wrong page\nAnswered before that:\n1. Change a: good',
+            comment: 'Wrong page',
+            refuse: true,
+          }),
+        )
+        .resolve(SendReview, VisualReviewMessage.Sent())
+        .emitted(VisualReviewEvents.Changed({ sent: true }))
+        .expect(Locator.attr('data-review-sent'))
+        .toHaveText(/^Review refused\s*The agent reads why, with what you had answered\./u)
+      assert.strictEqual(kept.size, 0, 'nothing is kept once it is sent')
+    }),
+  )
+
+  it.effect('Refuse pressed again, or Escape, puts the strip away and refuses nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ shell: 'tab' })
+      const refuse = Locator.attr('data-review-refuse-open')
+      const strip = Locator.attr('data-review-strip')
+      s.resolve(HtmlCommand.Focus, { found: true })
+        .click(refuse)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .click(refuse)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(strip)
+        .toBeAbsent()
+        .click(refuse)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .fire(Locator.attr('data-visual-review'), 'keydown', { key: 'Escape' })
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(strip)
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('in a tab it says which review of how many, apart from the pictures, and Escape does not close it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(VisualReviewNoDeps, { ...props, shell: 'tab', place: { at: 3, of: 10 } })
+      s.expectMount(Stage({ view: `${key('a')} reading fit`, spot: null, centre: false }))
+        .expect(Locator.attr('data-review-all'))
+        .toHaveText('Review 3 of 10')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .fire(Locator.attr('data-visual-review'), 'keydown', { key: 'g' })
+        .resolve(SaveMark, saved(0, 'a', 'good', '', 10))
+        .expect(progress)
+        .toHaveText('1 of 3 answered')
+        .fire(Locator.attr('data-visual-review'), 'keydown', { key: 'Escape' })
+        .resolve(HtmlCommand.Focus, { found: true })
+        .click(Locator.attr('data-review-all'))
+        .emitted(VisualReviewEvents.Listed())
     }),
   )
 

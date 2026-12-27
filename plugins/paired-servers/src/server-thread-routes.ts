@@ -422,6 +422,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
         ...board,
         rows: board.rows.map(here),
         card: board.card.map(here),
+        listed: board.listed.map(here),
         unanswered: board.unanswered.map(here),
         answered: board.answered.map(here),
       }

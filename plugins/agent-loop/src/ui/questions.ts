@@ -991,6 +991,8 @@ export const QuestionsNoDeps = QuestionsDef.make({
           Closed: () => QuestionsMessage.Reviewing({ id: '' }),
           Changed: () => QuestionsMessage.ReviewChanged(),
           Next: ({ id }) => QuestionsMessage.Reviewing({ id }),
+          // Only a tab lists the thread's reviews.
+          Listed: () => undefined,
         },
       })
     }

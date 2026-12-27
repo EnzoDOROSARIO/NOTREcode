@@ -170,6 +170,7 @@
       "./thread-sections",
       "./timeline",
       "./web/answer-files",
+      "./web/image-gallery-component",
       "./web/mention-chips",
       "./web/mention-labels",
       "./web/queue-change",

@@ -8,7 +8,9 @@ import { SqlClient } from 'effect/sql'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { agentThreadRoute } from '../src/contracts.ts'
+import { QuestionAnswers } from '../src/question-answers.ts'
 import {
+  PictureSizes,
   questionsAnswer,
   questionsAsk,
   questionsGet,
@@ -415,6 +417,75 @@ describe('a visual review', () => {
         // Nothing written, or only spaces: no line and no field.
         for (const nothing of [undefined, '  \n'])
           assert.deepStrictEqual(yield* sentWith('good', nothing), { selected: ['Good'], custom: null, comment: undefined })
+      }),
+    ),
+  )
+
+  it.live('is refused as a whole with words, from the first picture, and what was answered goes with it', () =>
+    withRuntime(() =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const { id } = yield* reviewOf(kernel, 3)
+        const refuse = (review: string, comment?: string) =>
+          kernel.invoke(questionsSendReview, { id: review, seen: [], refuse: true, ...(comment === undefined ? {} : { comment }) })
+        for (const nothing of [undefined, '  \n']) assert.include(JSON.stringify(yield* Effect.flip(refuse(id, nothing))), 'refused with words')
+        const caller = agent('agent:coder', { scope: {}, correlationId: 'refuse' })
+        assert.include(JSON.stringify(yield* Effect.flip(refuse(id, 'just no').pipe(withInvocation(caller)))), 'a person’s decision')
+        assert.strictEqual((yield* kernel.invoke(questionsGet, { id })).status, 'open')
+
+        yield* refuse(id, ' just no ')
+        const bare = yield* kernel.invoke(questionsGet, { id })
+        assert.deepNestedInclude(bare, { status: 'answered', 'answer.selected': ['Refused'], 'answer.custom': 'just no' })
+        assert.deepNestedInclude(bare, { 'review.refused': true, 'review.comment': 'just no' })
+        assert.include(QuestionAnswers.text([QuestionAnswers.of(bare)]), ': Refused: just no.')
+
+        const half = yield* reviewOf(kernel, 3)
+        yield* mark(kernel, half.id, 0, { verdict: 'good' })
+        yield* mark(kernel, half.id, 1, { verdict: 'change', words: 'More room' })
+        yield* refuse(half.id, 'just no')
+        const kept = yield* kernel.invoke(questionsGet, { id: half.id })
+        assert.strictEqual(kept.answer?.custom, 'just no\nAnswered before that:\n1. Change 0: good\n2. Change 1: More room')
+        assert.deepStrictEqual(
+          kept.review?.changes.map(change => change.mark?.verdict ?? null),
+          ['good', 'change', null],
+        )
+      }),
+    ),
+  )
+
+  it.live('tells the asking agent the size of each picture, and which are too small to judge', () =>
+    withRuntime(() =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'Sizes' })
+        const { id: after } = yield* shot(kernel, 'tiny')
+        const asked = yield* kernel.invoke(questionsAsk, {
+          questions: [{ question: 'Good?', review: { changes: [{ title: 'Header', after }] } }],
+          threadId: thread.id,
+        })
+        assert.deepStrictEqual(asked.pictures, [{ title: 'Header', width: 1, height: 1, small: true }])
+        assert.include(asked.note, 'Header (1 × 1 px)')
+        const option = { label: 'Tabs', preview: `<img src="data:image/png;base64,${picture}">` }
+        const plain = yield* kernel.invoke(questionsAsk, {
+          questions: [{ question: 'Which?', options: [option, { label: 'List' }] }],
+          threadId: thread.id,
+          wait: false,
+        })
+        assert.deepStrictEqual(plain.pictures, [{ title: 'Tabs', width: 1, height: 1, small: true }])
+        const words = yield* kernel.invoke(questionsAsk, { questions: [{ question: 'Why?' }], threadId: thread.id, wait: false })
+        assert.strictEqual(words.pictures, undefined)
+        assert.notInclude(words.note, 'Small')
+        // A phone's own width and a desktop's are fine; a narrow cut of a desktop is not.
+        const sizes = [
+          [390, 844],
+          [1280, 800],
+          [320, 700],
+          [900, 500],
+        ] as const
+        assert.deepStrictEqual(
+          sizes.map(([width, height]) => PictureSizes.small({ width, height })),
+          [false, false, true, true],
+        )
       }),
     ),
   )

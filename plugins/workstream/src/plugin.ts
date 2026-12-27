@@ -1652,7 +1652,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const rows = input.direction === 'me-asked' ? asks : asks.length === 0 ? output.rows : [...output.rows, ...asks]
                 const board = questionBoardOf(rows, { now: yield* Clock.currentTimeMillis, viewer: output.viewer })
 
-                return { ...board, rows: board.rows.slice(0, input.limit ?? 100) }
+                const kept = board.rows.slice(0, input.limit ?? 100)
+
+                // Only rows of the list: the guard on who may read a thread looks at the list alone (`readable-threads`).
+                return { ...board, rows: kept, listed: board.listed.filter(row => kept.includes(row)) }
               }).pipe(Effect.withSpan('questions board asks')),
           }),
         ),
