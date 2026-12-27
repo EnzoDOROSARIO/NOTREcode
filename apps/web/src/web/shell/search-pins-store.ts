@@ -1,9 +1,7 @@
 import { Command } from '@effect/ui'
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
-import { pageSettings } from '@notrecode/web-plugin/page-settings'
-import { toasts } from '@notrecode/web-plugin/toast'
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Effect, Schema } from 'effect'
-import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { ShellMessage } from './shell-model.ts'
 
@@ -20,20 +18,13 @@ export class SaveSearchPins extends Command.Service<SaveSearchPins>()('shell/Sav
       const client = yield* KernelClient
 
       return ({ pins, before }) =>
-        pageSettings
-          .of()
-          .setInstallation({ key: 'web.searchPins', value: [...pins] })
-          .pipe(
-            Effect.provideService(KernelClient, client),
-            // The page follows the setting back: an answer that put these pins again would undo a press made meanwhile.
-            Effect.as(ShellMessage.MovedFocus()),
-            Effect.catch(error =>
-              Effect.sync(() => {
-                toasts.show({ message: `The pinned results were not saved: ${describeError(error)} Pin it again once the server answers.` })
-                return ShellMessage.ReceivedSearchPins({ pins: before })
-              }),
-            ),
-          )
+        pageCode(() => import('./save-setting.ts')).pipe(
+          Effect.flatMap(({ saveSetting }) =>
+            saveSetting({ client, key: 'web.searchPins', value: [...pins], lost: 'The pinned results were not saved', next: 'Pin it again' }),
+          ),
+          // The page follows the setting back: an answer that put these pins again would undo a press made meanwhile.
+          Effect.map(saved => (saved ? ShellMessage.MovedFocus() : ShellMessage.ReceivedSearchPins({ pins: before }))),
+        )
     }),
   )
 }

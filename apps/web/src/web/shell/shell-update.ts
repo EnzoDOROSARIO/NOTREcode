@@ -8,7 +8,6 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
 import { describeError } from '../errors.ts'
-import { isNotExposed } from '@notrecode/web-plugin/client'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import type { Registry } from '@notrecode/docklayout/ui/body'
 import { LayoutMessage, LayoutModel, needsReload } from '@notrecode/docklayout/ui/model'
@@ -58,8 +57,6 @@ import { railToOffer, readRailOffered, RememberRailOffered } from '@notrecode/we
 import { SettingsSectionsMessage, SettingsSectionsPart } from '@notrecode/web-plugin/settings-sections-part'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
 import { askedOf, RunAsked, RunAskedEvent, ShellMessage, type ShellModel } from './shell-model.ts'
-import { type AskedOperation, type AskedOperations, askedOperationOf } from '@notrecode/web-plugin/asked-operations'
-import { askedOperationModules } from '../asked-operations.gen.ts'
 import { ShellToast } from './shell-toast.ts'
 import { ShellRead } from './shell-read.ts'
 import { pageRegistry as registry } from './page-registry.ts'
@@ -142,27 +139,9 @@ class RunHint extends Command.Service<RunHint>()('RunHint', {
 }
 
 /**
- * What a question may run (`IslandEvents.RunAsked.operation`): the operations the plugins declared for one
- * (`./asked-operations` exports, `asked-operations.gen.ts`), loaded once, when the first question is answered — never with
- * the page. The page names no plugin and holds no operation of one, and a name no module declares runs nothing.
- */
-let askedModuleLoad: Promise<ReadonlyArray<AskedOperations>> | undefined
-
-const askedDeclarations = () =>
-  (askedModuleLoad ??= Promise.all(Object.values(askedOperationModules).map(load => load())).then(modules =>
-    modules.map(module => module.askedOperations),
-  )).catch(() => {
-    // A chunk that failed to load is asked for again by the next question.
-    askedModuleLoad = undefined
-
-    return []
-  })
-
-/**
  * The operation a question named, run once the person confirmed it: the page holds the run, not the control that asked
  * and not the subscription that asked it, so a second question arriving meanwhile reports itself and lets this one finish.
- * The words are the declaring plugin's (`said` once it answered, `refused` for the one refusal a person fixes in
- * Settings); every other reason says itself. A name no plugin declared runs nothing, and says that instead.
+ * A name no plugin declared runs nothing, and says that instead (`asked-run.ts`, loaded with the first answer).
  */
 class RunAnsweredAsk extends Command.Service<RunAnsweredAsk>()('RunAnsweredAsk', {
   args: { asked: RunAsked },
@@ -173,18 +152,8 @@ class RunAnsweredAsk extends Command.Service<RunAnsweredAsk>()('RunAnsweredAsk',
       const client = yield* KernelClient
 
       return ({ asked }) =>
-        Effect.promise(askedDeclarations).pipe(
-          Effect.flatMap(modules => {
-            const target: AskedOperation | undefined = askedOperationOf(modules, asked.operation)
-            // No plugin declared it: nothing is invoked with the page's own rights, and the page says so.
-            if (target === undefined) return Effect.sync(() => toasts.show({ message: 'Nothing ran: no plugin declares that operation.' }))
-            return target.run(client, asked.input).pipe(
-              Effect.match({
-                onSuccess: () => toasts.show({ message: target.said }),
-                onFailure: error => toasts.show({ message: isNotExposed(error) ? target.refused : describeError(error) }),
-              }),
-            )
-          }),
+        pageCode(() => import('./asked-run.ts')).pipe(
+          Effect.flatMap(module => module.runAsked(client, asked)),
           Effect.as(Component.noop),
         )
     }),

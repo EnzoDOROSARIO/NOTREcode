@@ -22,8 +22,6 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { TimelineRead } from '@notrecode/threads/timeline'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { composerRequest } from '@notrecode/web-plugin/composer-requests'
-import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import { QueueChange, sendsQueued } from '@notrecode/threads/web/queue-change'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -658,22 +656,12 @@ const OpenStrip = Command.make('OpenStrip', { args: { strip: Schema.String, pane
   ),
 )
 
-/**
- * The phone header's Back: the shell's own Back (`page.history.back`) when the page has a place behind it (the project's
- * page, the thread list, another thread); with none, as a thread opened from a link starts, the Threads place
- * (`page.panel.open`), where the phone bar's Threads item goes.
- */
+/** The phone header's Back (`PageHeads.back`), whose code came with the header that draws it. */
 const RunBack = Command.make('RunBack', { args: {} }, () =>
-  Effect.sync(() => {
-    // `canGoBack` counts this app's own entries only; `history.length` also counts the page a shared link was opened from.
-    const canStepBack = globalThis.navigation?.canGoBack ?? (globalThis.history?.length ?? 1) > 1
-    composerRequest({
-      _tag: 'RunPage',
-      command: canStepBack ? { id: pageCommandId('history.back'), input: {} } : { id: pageCommandId('panel.open'), input: { kind: 'threads' } },
-    })
-
-    return ThreadPanelMessage.BackSent()
-  }),
+  pageHeads.pipe(
+    Effect.flatMap(module => module.PageHeads.back),
+    Effect.as(ThreadPanelMessage.BackSent()),
+  ),
 )
 
 const closedMessages = { open: false, at: 0 }
