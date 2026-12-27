@@ -103,7 +103,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Run serve --hot on the remote hosts too ^5qktndj4 state:open seen:#1797470769000 reason:"built: a server run from a source checkout is hot by default, --profile included; what is left is running the hosts from a checkout, which the owner decides"
 - [ ] Right floating cards for the workstream and the questions, and decide which other plugins should contribute one ^va68gz7d state:open seen:#1797508163000
 - [ ] Make sure the serve OOM and CPU churn from whole-tree reads can never happen again ^rsp719ch state:open seen:#1797528030000
-- [ ] Export the notre package types, in a dedicated package or from package.json, with isolated declarations, without publishing ^eg4c8fz9 state:open seen:#1797529578000
+- [ ] Export the notre package types, in a dedicated package or from package.json, with isolated declarations, without publishing ^eg4c8fz9 state:built seen:#1797529578000
 - [ ] The branch map parks everything even while threads and subagents are active ^vfhqzw67 state:open seen:#1797529578000
 - [ ] Opening the subagent of a subthread does not work ^qqr0hvsg state:open seen:#1797529578000
 - [ ] Branch map: explain the unclear display option, and show where main and main@origin sit ^2q31sjn6 state:open seen:#1797529578000
