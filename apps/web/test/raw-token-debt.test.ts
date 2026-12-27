@@ -466,7 +466,15 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/shell/settings-dialog.ts', recipe: 'styles.sheet.phone', property: 'paddingTop', value: 'max(16px, env(safe-area-inset-top))', count: 1 },
   // The phone's bottom bar and its More sheet sit on the home bar (research/mobile-nav-2026-12-15.md): no token
   // reads the device's inset.
-  { file: 'src/web/shell/phone-nav.ts', recipe: 'styles.bar.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom, 0px)', count: 1 },
+  // The bar reaches the screen's bottom edge and keeps its row just over the home indicator.
+  { file: 'src/web/shell/phone-nav.ts', recipe: 'styles.bar.phone', property: 'marginBottom', value: 'calc(-1 * env(safe-area-inset-bottom, 0px))', count: 1 },
+  {
+    file: 'src/web/shell/phone-nav.ts',
+    recipe: 'styles.bar.phone',
+    property: 'paddingBottom',
+    value: 'max(0px, calc(env(safe-area-inset-bottom, 0px) - 18px))',
+    count: 1,
+  },
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.sidebar.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom, 0px)', count: 1 },
   // The picker's phone sheet sits on the home bar: its last row keeps clear of it (no token spells an env() inset).
   {

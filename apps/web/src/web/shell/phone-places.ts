@@ -25,7 +25,7 @@ export const PhoneBar = Schema.Struct({
   icons: Schema.optionalKey(Schema.Record(PhonePlace, Schema.String)),
   /** Place → extra panel kinds that keep the place marked current (a thread keeps Threads current). */
   current: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Array(Schema.String))),
-  /** What hides the bar: under the keyboard (the default), or on scrolling a thread up to older messages too. */
+  /** What hides the bar: under the keyboard (the default), or on scrolling a thread too. */
   hides: Schema.optionalKey(Schema.Literals(['keyboard', 'scroll'])),
 })
 export type PhoneBar = typeof PhoneBar.Type
