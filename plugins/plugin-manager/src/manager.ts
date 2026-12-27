@@ -1543,7 +1543,12 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     yield* fs.rename(saved, target)
   })
 
-  const put = Effect.fn('plugin content place')(function* (candidate: StagedContent, previous: LockEntry | undefined, displaced: Array<Displaced>, syncOnly: boolean) {
+  const put = Effect.fn('plugin content place')(function* (
+    candidate: StagedContent,
+    previous: LockEntry | undefined,
+    displaced: Array<Displaced>,
+    syncOnly: boolean,
+  ) {
     const { id, entry, ready } = candidate
     const target = contentRoot(id, entry)
     const kept: Array<FileChange> = []

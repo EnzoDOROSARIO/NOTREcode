@@ -206,7 +206,11 @@ describe('the Workspaces landing board on the real app', () => {
                 Effect.repeat({ until: rows => rows.length === 2 && rows.every(row => isSettled(row.status)), schedule: Schedule.spaced('250 millis') }),
                 Effect.timeout('60 seconds'),
               )
-              assert.deepStrictEqual(entries.map(row => row.status), ['landed', 'landed'], entries.map(row => row.note).join(' '))
+              assert.deepStrictEqual(
+                entries.map(row => row.status),
+                ['landed', 'landed'],
+                entries.map(row => row.note).join(' '),
+              )
               yield* clickSelector(page, '#workspaces-filters [data-action="refresh"]')
               yield* seeText(page, `${section(notrecode)} [data-project-counts]`, '3 done')
             }
