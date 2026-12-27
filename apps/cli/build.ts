@@ -209,6 +209,8 @@ const buildCli = Effect.fn('cli build')(function* () {
 
   // The command's stable name only imports the build's entry. Chunks import what they share with the entry back from it,
   // so an entry named `notre.mjs` handed a running server's chunks the next build's modules, and booted twice under a copy.
+  // The skills plugin reads the shipped pack beside the bundle, including in an out-of-tree distribution.
+  yield* fs.copy(path.resolve(root, '../../packs/notrecode-skills/skills'), path.join(stage, 'skills'))
   const entryFile = path.join(stage, ownEntry)
   const [shebang] = (yield* fs.readFileString(entryFile)).split('\n', 1)
   yield* fs.writeFileString(path.join(stage, 'notre.mjs'), `${shebang?.startsWith('#!') === true ? `${shebang}\n` : ''}import './${ownEntry}'\n`)

@@ -300,7 +300,7 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
   const shadows = Effect.gen(function* () {
     if (options.bundled === undefined) return []
     const bundled = options.bundled
-    if (!(yield* fs.exists(bundled))) return []
+    if (!(yield* fs.exists(bundled))) return null
     const shipped = new Set((yield* fs.readDirectory(bundled)).filter(name => !name.startsWith('.')))
     const perRoot = yield* Effect.forEach(
       roots.filter(each => each.root !== bundled),
@@ -374,7 +374,7 @@ interface DoctorReportView {
  * has a shipped pack name and hides it, or is hidden by an installed one, is named with its folder.
  */
 const doctorFinding = (
-  shadows: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly folder: string; readonly hides: 'bundled' | 'project' }>, unknown>,
+  shadows: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly folder: string; readonly hides: 'bundled' | 'project' }> | null, unknown>,
 ) =>
   contributeEach({
     select: operation => operation.id === 'installation.doctor',
@@ -384,6 +384,8 @@ const doctorFinding = (
       map: (report: DoctorReportView) =>
         shadows.pipe(
           Effect.map((found): DoctorFindingView => {
+            if (found === null)
+              return { check: 'skills', status: 'warn', summary: 'The shipped skills folder is missing.', hint: 'Reinstall NOTREcode to restore the skills pack.' }
             const first = found[0]
             return first === undefined
               ? { check: 'skills', status: 'ok', summary: 'every skill of the notrecode pack is the shipped one', hint: null }
@@ -464,7 +466,11 @@ export const installedSkillsPlugin = (settings: SkillsSettings) =>
           hint: 'Boot it through @notrecode/runtime, or load skillsPlugin with its folders.',
         })
       const project = locations.project
-      const bundled = yield* path.fromFileUrl(new URL('../../../packs/notrecode-skills/skills', import.meta.url))
+      const modulePath = yield* path.fromFileUrl(new URL(import.meta.url))
+      const directory = path.dirname(modulePath)
+      const bundled = modulePath.endsWith('.mjs')
+        ? path.join(path.basename(directory) === 'chunks' ? path.dirname(directory) : directory, 'skills')
+        : path.resolve(directory, '../../../packs/notrecode-skills/skills')
       return yield* skillsPlugin({
         bundled,
         installed: path.join(locations.home, 'skills'),
