@@ -10,7 +10,7 @@ audience: internal
 
 Owner ask (2026-12-26, `yd8exx5m`): "why only 4 agents working right now? we can have at least 10. btw shouldnt we have somth like a slider range to specify a min/max? & semi-deterministic checks to ensure we always have min that amount & max that amount running? somth like that idk. could be composed with the "running" & "waiting" state etc ofc".
 
-Status: `PREFERRED`, 2026-12-26, main `b1b082e2`. **S0 is built** (the count and `maxUncollected`); S1 to S5 are design and were read by a council: Opus 7, Astra 8, Flash 6, median 7, and §12 folds in what they found. It extends [deterministic-guards](deterministic-guards.md) R1/A6/S4 — the band already installed here as `timer 5m → delegation.fill` — with the two numbers a person sets, the band kept on events, and a control that shows it. Related: [09](../09-decisions.md) (a slot counts the whole installation), [15](../15-inspiration.md) GC6/TW3, [runs](../../plugins/runs/README.md), [delegation](../../plugins/delegation/README.md), [backlog](../../plugins/backlog/README.md).
+Status: `PREFERRED`, 2026-12-26, main `b1b082e2`. **S0 to S4 are built and land as one line of the engine alone** (§13): the count and `maxUncollected`, `runs.pool`, the two settings, the guards, and the loop that starts on events. S5's control was built, reviewed and drawn, and the owner asked for a new look on 2026-12-27: that is redrawn elsewhere from `keep/running-limits-all`, and this line keeps the engine so it can land first. The design was read by a council: Opus 7, Astra 8, Flash 6, median 7, and §12 folds in what they found. It extends [deterministic-guards](deterministic-guards.md) R1/A6/S4 — the band already installed here as `timer 5m → delegation.fill` — with the two numbers a person sets, the band kept on events, and a control that shows it. Related: [09](../09-decisions.md) (a slot counts the whole installation), [15](../15-inspiration.md) GC6/TW3, [runs](../../plugins/runs/README.md), [delegation](../../plugins/delegation/README.md), [backlog](../../plugins/backlog/README.md).
 
 ## 0. What main does today (read in source, 2026-12-26)
 
@@ -138,7 +138,7 @@ Order: S0 first (built) — it needs no pool and answers the half of the ask the
 
 ## 11. What the council settled, and what is left
 
-- [ ] Build S1, then S2 before S3, then S4 and S5 of §9; the five points are answered below and nothing before S5 is blocked, and S5 waits on the council's control points and a `replicate-best` round ^yd8exx5m
+- [x] Built S0 to S4, in the order the slices asked for, as one engine line for `yd8exx5m`: S3 `671a057d`, S2 `13b1de1d`, S4 `ec278bfd`, the pool's plain words `48b6f8c7`, the plan `§13`. S5's control is drawn elsewhere (owner's new look, §13). ^yd8exx5m
 
 The five points, as the seats left them: (1) a floor that starts work is worth its tokens **only as an opt-in scheduler over work a person already authorized**, never a search for work — all three seats, against the five references that decline a floor, so it stays off and spends only inside the brake; (2) D3's rule starves a lead whose decomposition loses the ask, so the ask is **inherited** to the item at creation and an unlinked item is manual with one press; (3) two failures for item faults, but a **shared** fault pauses the pool and charges no item, and a permanent one blocks at once; (4) 32 is a storage bound, so the **report pages** what it delivers instead of raising the count; (5) both homes, one value — Settings owns it, the popover is the shortcut.
 
@@ -157,3 +157,32 @@ Median 7 of three providers; `council:check` counted the round (`.tmp/running-ra
 - [ ] **NOT STARTED** A subagent that waits on a person's approval no longer shows above its parent thread's composer (main 0d30cfa43399 dropped that row): decide where the parent thread shows it, and test that place (VISION item 67) ^d0ckappr
 - [ ] **WAITS FOR THE OWNER** The Subagents card's tab says "Running 1" over a subagent that only waits. Yes or no: call that tab "Active"? The owner chose the names "Running" and "All" on 2026-12-18, so nothing changes before their answer; the orchestrator puts it on the morning list with `plugins/delegation/artifacts/row-subagents/wide-09-subagents-card.webp` (ask 7ckyd2b4) ^tbrn7q4w
 - [ ] **NOT STARTED** A subagent that waits for a fleet test job names the job, not its place in the test queue (ask 7ckyd2b4). Nothing reads a running Claude command's output today: its file is named only in the call's first result, and its last line is often empty (`| tail`). Surer: ask the test queue by run id; its host script already works out the place (`queued-before`). No new operation before both are weighed. Starts after the marker check, step B and the readable wait line ^hvyq3rnm
+
+## 13. The line that lands is the engine (2026-12-27)
+
+The owner read the control and wants a new look, redrawn from 13:36 by another model (ask `yd8exx5m`); what a person taps is that line's, and the engine lands alone first so the scheduler stops waiting on a screen. The whole stack as it stood, drawing included, is kept on the bookmark `keep/running-limits-all` at `f232adf76889`.
+
+What this line is, read against that stack:
+
+| Revision | What it is | Why it is here |
+| --- | --- | --- |
+| `671a057d` | S3: `runs.minRunningTurns` as the floor of the band, `delegation.fill` reading it when no `target` is named | the setting the owner set to 10 |
+| `13b1de1d` | S2: `runs.pool` reading the open ask behind an item, the pause, the disk floor, the per-item failure bound | a floor that starts no unasked work, and stops against a wall |
+| `ec278bfd` | S4: the loop that decides on a settled turn, a readied item and the safety tick, armed by the live setting | nothing called `fill`, so a minimum of 10 did nothing |
+| `48b6f8c7` | the pool's own sentences in a person's words, from the reviewer's point 4 | one line every surface shows, in words a person reads |
+| this revision | the plan, the index row and VISION line 35 | what landed, what is left |
+
+Already on main from the same stack, so copied from it rather than carried: `a2e9be0c1dab` (the plan), `154fce1a6c1b` (S0), `88ccb7780b90` (council verdict), `35a2bcc80c66` (the count read by state), `178c48aa42b8` (the paged report), `fb1f0fe01635` (S1, `runs.pool`) and `cae0b576dc02` (the uncollected limit's live proof). Left out on purpose: the slider `c7409d92`, the `here` popover `57f37f2f`, the same control in Settings `ef5c86a7`, their tests and captures `1a65423f` and `852611fd`, and `8f9715e3` (landed as `cae0b576`). From `f232adf7` only the engine part was taken: with the control gone, its other fixes (`status: null` meaning "not read yet" as well as "failed", the draft cleared before `saved` moves, the heading, the indentation, the joined style classes) belong to the drawing and stay with it.
+
+The two settings work with no control at all: they are ordinary settings of the `runs` plugin, so `notre config set runs.minRunningTurns 10` writes them, `notre runs pool` says what the pool decided and why, and Settings › Runs draws them as the plain number fields every number setting gets (`packages/web-plugin/src/settings-form/shape.ts` turns an `Int` with bounds, and a nullable one, into a number row). Unset stays off: no minimum and no maximum on a new installation.
+
+The two `Effect.sleep('500 millis')` S4's early-stop cases used are gone, and so is a third: each waits on a read the test can see — a change published while the held pass runs wakes one pass that can only begin after that one ended, and its read of the queue is the signal (`plugins/delegation/test/pool-events.test.ts`).
+
+Checks on the engine line: the seven named files green on `emi` and `cachyos` (`b6a19fd87757b3a0`, 7 files, 75 tests, on `emi`, `cachyos` and `m1`), the same files red with three of the pool's old sentences put back (`b22c5800b8a7709e`, 4 red), and one preflight on the final version, whose id the handover mail carries.
+
+- [ ] Land this engine line for `yd8exx5m`: it waits on the owner reading these shas and on the landing lead's queue, and the six earlier commits of the feature are already on main, so nothing else blocks it. Then this plan moves to `docs`/the plugin READMEs and the file goes. ^end7x4qb
+
+- [ ] The control beside the running count is drawn again to the owner's taste (2026-12-27, another model, from 13:36). The version the owner read is kept on `keep/running-limits-all` at `f232adf76889`, with its pictures in `.tmp/running-range/2026-12-27/r2/`, and its commits `1a65423f`, `57f37f2f`, `ef5c86a7` and `852611fd` are replaced by the new drawing, which lands after this engine line. ^kr7x3m2p
+
+- [ ] The drawn control owes the pictures the owner reviews: 1280 and 390, light and dark, off, room for more, at the maximum and paused, one real drag and one keyboard change in the browser, and both thumbs reachable on a phone at the same number. The earlier numbers (420,777 B gzip, median 8) belonged to the removed version: the redraw measures its own. ^pg6t4n8z
+>
