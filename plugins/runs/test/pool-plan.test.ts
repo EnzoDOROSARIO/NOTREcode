@@ -10,7 +10,12 @@ import { type PoolInput, planPool, type PoolItem } from '../src/pool.ts'
  * first N of the caller's list, and a caller that sliced its own list started one nobody asked for.
  */
 
-const item = (id: string, createdBy: PoolItem['createdBy'] = 'human', ask: string | null = null): PoolItem => ({ id, createdBy, ask })
+const item = (id: string, createdBy: PoolItem['createdBy'] = 'human', ask: string | null = null): PoolItem => ({
+  id,
+  createdBy,
+  ask,
+  waiting: false,
+})
 
 const queue = (count: number, createdBy: PoolItem['createdBy'] = 'human'): ReadonlyArray<PoolItem> =>
   Array.from({ length: count }, (_, index) => item(`item-${index}`, createdBy))
@@ -25,6 +30,10 @@ const request = (overrides: Partial<PoolInput> = {}): PoolInput => ({
   cap: 6,
   load: 1,
   loadBelow: 14,
+  paused: false,
+  diskFreeBytes: 90_000_000_000,
+  lowDiskBytes: 5_000_000_000,
+  accountRoom: null,
   items: queue(10),
   ...overrides,
 })

@@ -173,15 +173,15 @@ export const delegationLineage = defineOperation({
 
 /**
  * Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced
- * ones, and never past the host load gate or `max`: reads active turns, host load and the ready queue itself, then
- * claims each item with `backlog.start`. Refuses (starting nothing) at the band, on load at or past `loadBelow`, on
- * unknown load or an empty queue, with the arithmetic and the words `runs.pool` answers.
+ * ones, and never past the host load gate or `max`: reads active turns, host load, the ready queue and the open asks its
+ * threads work on, then claims each item with `backlog.start`. Refuses (starting nothing) at the band, on load at or past
+ * `loadBelow`, on unknown load or an empty queue, with the arithmetic and the words `runs.pool` answers.
  */
 export const delegationFill = defineOperation({
   id: 'delegation.fill',
   kind: 'mutation',
   description:
-    'Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced ones, and never past the host load gate or `max`: reads active turns, host load and the ready queue itself, then claims each item with `backlog.start`. Refuses (starting nothing) at target, on load at or past `loadBelow`, on unknown load or an empty queue. Runs only when the user or an automation asked.',
+    'Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced ones, and never past the host load gate or `max`: reads active turns, host load, the ready queue and the open asks its threads work on, then claims each item with `backlog.start`. Refuses (starting nothing) at the band, on load at or past `loadBelow`, on unknown load or an empty queue. An item an agent made starts on its own only while a thread it links works on an ask that is still open and that no agent owes; with the workstream plugin off or that read failed, only the items a person made start and the answer says why. Runs only when the user or an automation asked.',
   input: Schema.Struct({
     target: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
       description:
@@ -201,7 +201,9 @@ export const delegationFill = defineOperation({
     load: Schema.NullOr(Schema.Number),
     ready: Schema.Int,
     started: Schema.Array(Schema.Struct({ itemId: Schema.String, threadId: Schema.String })),
-    refused: Schema.Literals(['none', 'off', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked']),
+    refused: Schema.Literals(['none', 'off', 'paused', 'disk', 'accounts', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked']),
+    /** The pool's reason line, plus why nothing an agent made could start when the open asks could not be read. */
+    words: Schema.String,
     failed: Schema.Array(Schema.Struct({ itemId: Schema.String, message: Schema.String })),
   }),
   error: DelegationFailure,

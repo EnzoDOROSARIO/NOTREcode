@@ -25,6 +25,31 @@ export const RunsConfig = Schema.Struct({
     description:
       'How many agent turns this installation keeps running: while fewer work, `delegation.fill` starts ready backlog items a person asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the default) turns it off: nothing starts on its own. A start it makes is an ordinary turn, cancelled with `runs.cancel`. `runs.pool` is the decision it follows, and its answer names why nothing started.',
   }),
+  pool: Schema.optionalKey(
+    Schema.Struct({
+      lowDiskBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+        description:
+          'Free space on the installation home’s volume under which the automatic pool starts nothing. Default 5000000000 (5 GB). A disk nobody could read is no gate: the load gate still holds.',
+      }),
+      every: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 86_400 }))).annotate({
+        description:
+          'Seconds between the automatic pool’s safety decisions, beside the ones an event brings (a turn settled, an item readied). 0 turns the timer and the listener off: nothing starts on its own. Default 300.',
+      }),
+      retryAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1440 }))).annotate({
+        description: 'How long one item whose own start failed waits before the pool may try it again. Default 10.',
+      }),
+      maxFailures: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 }))).annotate({
+        description:
+          'Failed starts after which the pool leaves one item alone until a person starts it by hand. Default 2. A fault that hits everything (an unreachable board, a full disk) charges no item: it pauses the pool instead.',
+      }),
+      paused: Schema.optionalKey(Schema.Boolean).annotate({
+        description: 'A person’s pause: while true the pool starts nothing on its own, and its answer says it is the pause. Default false.',
+      }),
+    }),
+  ).annotate({
+    description:
+      'The guards of the automatic pool (`runs.minRunningTurns`): the disk floor, a person’s pause, and how a failed start is remembered per item.',
+  }),
   goesFirst: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       "This thread's turns go first in the line for a run slot (`runs.maxRunningTurns`), for a thread that others wait on, like a landing lead or a coordinator. It stops no running turn. Set per thread only (`--thread <id>`), and it counts within a second for a turn already in line. Default false.",

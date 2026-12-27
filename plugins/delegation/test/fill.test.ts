@@ -7,11 +7,12 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
-import { ConfigProvider, Effect, FileSystem, Layer, type Scope } from 'effect'
-import { backlogList, backlogStart, BacklogFailure, type Item, type StartResult } from '../../backlog/src/contracts.ts'
+import { ConfigProvider, Effect, FileSystem, Layer, Schema, type Scope } from 'effect'
+import { backlogList, backlogStart, BacklogFailure, type Item, type StartResult, TrackerFailure } from '../../backlog/src/contracts.ts'
 import { hostMetrics, type HostMetrics } from '../../host-monitor/src/contracts.ts'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { runsList, type RunSummary } from '../../runs/src/contracts.ts'
+import { workstreamAsksGet, workstreamThread, WorkstreamFailure } from '../../workstream/src/contracts.ts'
 import { delegationFill } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
@@ -20,21 +21,45 @@ interface FillRun {
   readonly parked?: 'wait' | 'approval'
 }
 
+/** One ask the workstream holds: its state, who owes it, and the threads that work on it. */
+interface FillAsk {
+  readonly state: 'open' | 'answered' | 'decided' | 'built' | 'landed' | 'closed-by-owner' | 'declined'
+  readonly owner: 'agent' | 'person' | 'stakeholder' | null
+  readonly threads: ReadonlyArray<string>
+}
+
 interface FillState {
   readonly runs: Array<FillRun>
-  /** What `config.resolve` answers for the two settings the band is built from: `runs.minRunningTurns`, `runs.maxRunningTurns`. */
-  readonly settings?: Readonly<Record<string, number | null>>
+  /**
+   * What `config.resolve` answers: `runs.minRunningTurns`, `runs.maxRunningTurns`, and the `runs.pool` object a decision
+   * reads its guards from.
+   */
+  readonly settings?: Readonly<Record<string, Schema.Json | null>>
   load: number | null
-  readonly ready: ReadonlyArray<{ readonly id: string; readonly tag?: string; readonly createdBy?: { readonly id: string; readonly kind: string } }>
+  /** Free space on the home volume, as `host.metrics` reports it; left out, no disk is read. */
+  readonly diskFreeBytes?: number
+  /** An item whose start fails with a fault that hit everything, rather than the item's own error. */
+  failSharedOn?: string | undefined
+  ready: Array<{
+    readonly id: string
+    readonly tag?: string
+    readonly createdBy?: { readonly id: string; readonly kind: string }
+    /** A thread the item links (`links`, type `thread`): what its ask is read through. */
+    readonly thread?: string
+  }>
   readonly starts: Array<string>
-  readonly failOn?: string
+  failOn?: string | undefined
+  /** The asks the workstream holds, by id. */
+  readonly asks?: Readonly<Record<string, FillAsk>>
+  /** `off` leaves the workstream operations out, as an installation without that plugin; `fail` makes their reads break. */
+  readonly workstream?: 'off' | 'fail'
 }
 
 const readyIds = ['aaaa', 'aaab', 'aaac', 'aaad', 'aaae', 'aaaf', 'aaag', 'aaah', 'aaaj', 'aaak'] as const
 
 const activeRuns = (count: number): Array<FillRun> => Array.from({ length: count }, (_, index) => ({ threadId: `thread-${index}` }))
 
-const itemOf = (id: string, tag?: string, createdBy: Item['createdBy'] = { id: 'local', kind: 'human' }): Item => ({
+const itemOf = (id: string, tag?: string, createdBy: Item['createdBy'] = { id: 'local', kind: 'human' }, thread?: string): Item => ({
   id,
   title: `Item ${id}`,
   body: '',
@@ -46,7 +71,7 @@ const itemOf = (id: string, tag?: string, createdBy: Item['createdBy'] = { id: '
   project: null,
   attention: 'none',
   attentionNote: null,
-  links: [],
+  links: thread === undefined ? [] : [{ type: 'thread', target: thread, relation: 'attempt', at: 0 }],
   claim: null,
   external: null,
   budgetMicros: null,
@@ -71,11 +96,34 @@ const runOf = (entry: FillRun, index: number): RunSummary => ({
   updatedAt: 0,
 })
 
+/** One ask as `workstream.asks.get` answers it: the fields the pool reads, and the empties the file's line leaves. */
+const askView = (id: string, ask: FillAsk): Schema.Schema.Type<typeof workstreamAsksGet.output> => ({
+  id,
+  text: `the person asked for ${id}`,
+  title: `ask ${id}`,
+  subject: null,
+  state: ask.state,
+  seen: '#1',
+  answer: null,
+  revs: [],
+  owner: ask.owner,
+  dupe: null,
+  reason: null,
+  questions: [],
+  claimed: false,
+  path: 'plans/work/asks.md',
+  line: 1,
+  canonical: null,
+  answerMessage: null,
+  commits: [],
+  threads: [...ask.threads],
+})
+
 const fixture = (state: FillState) =>
   definePlugin({
     id: 'fixture-fill',
     version: '1.0.0',
-    operations: [backlogList, backlogStart],
+    operations: [backlogList, backlogStart, ...(state.workstream === 'off' ? [] : [workstreamThread, workstreamAsksGet])],
     setup: Effect.succeed([
       contribute(runsList).impl({
         name: 'fixture-fill',
@@ -107,7 +155,10 @@ const fixture = (state: FillState) =>
             cpuPercent: 0,
             load: state.load === null ? null : { one: state.load, five: state.load, fifteen: state.load },
             memory: null,
-            disk: null,
+            disk:
+              state.diskFreeBytes === undefined
+                ? null
+                : { path: '/home', totalBytes: 500_000_000_000, availableBytes: state.diskFreeBytes },
             network: null,
             history: [],
             notrecode: [],
@@ -124,13 +175,18 @@ const fixture = (state: FillState) =>
             // A started item is claimed, so it is no longer ready: the next fill offers the one after it.
             items: state.ready
               .filter(entry => (input.tag === undefined || entry.tag === input.tag) && !state.starts.includes(entry.id))
-              .map(entry => itemOf(entry.id, entry.tag, entry.createdBy)),
+              .map(entry => itemOf(entry.id, entry.tag, entry.createdBy, entry.thread)),
           }),
       }),
       contribute(backlogStart).impl({
         name: 'fixture-fill',
         strength: 'force',
         run: input => {
+          // A fault that hit everything: the tracker behind the board does not answer, which is no item's own refusal.
+          if (state.failSharedOn === input.id)
+            return Effect.fail(
+              new TrackerFailure({ source: 'github', message: 'the tracker could not be reached', hint: 'Retry once the tracker answers.' }),
+            )
           if (state.failOn === input.id) return Effect.fail(new BacklogFailure({ message: 'the item cannot start', hint: 'Fix the item, then retry.' }))
           state.starts.push(input.id)
           state.runs.push({ threadId: `thread-${input.id}` })
@@ -143,8 +199,37 @@ const fixture = (state: FillState) =>
           } satisfies StartResult)
         },
       }),
+      // The workstream's two reads: the ask nodes a thread works on, and each ask's own state and owner.
+      ...(state.workstream === 'off' ? [] : workstreamStub(state)),
     ]),
   })
+
+/** The workstream's two reads as a plugin contributes them; `fail` answers their failures instead. */
+const workstreamStub = (state: FillState) => [
+  contribute(workstreamThread).impl({
+    name: 'fixture-fill',
+    strength: 'force',
+    run: ({ threadId }) =>
+      state.workstream === 'fail'
+        ? Effect.fail(new WorkstreamFailure({ message: 'the work files could not be read', hint: 'Retry once the files are back.' }))
+        : Effect.succeed({
+            threadId: threadId ?? '',
+            nodes: Object.entries(state.asks ?? {})
+              .filter(([, ask]) => ask.threads.includes(threadId ?? ''))
+              .map(([id]) => ({ id, kind: 'ask' as const, title: `ask ${id}`, path: 'plans/work/asks.md', linkedAt: 0 })),
+          }),
+  }),
+  contribute(workstreamAsksGet).impl({
+    name: 'fixture-fill',
+    strength: 'force',
+    run: ({ id }) => {
+      const ask = state.asks?.[id]
+      return state.workstream === 'fail' || ask === undefined
+        ? Effect.fail(new WorkstreamFailure({ message: `the ask ^${id} could not be read`, hint: 'Retry once the files are back.' }))
+        : Effect.succeed(askView(id, ask))
+    },
+  }),
+]
 
 const fillInput = (overrides: Partial<typeof delegationFill.input.Type> = {}): typeof delegationFill.input.Type => ({
   target: 12,
@@ -201,6 +286,7 @@ describe('delegation.fill', () => {
             ready: 10,
             started: readyIds.slice(0, 4).map(id => ({ itemId: id, threadId: `thread-${id}` })),
             refused: 'none',
+            words: 'Starting 4 of 10 ready items (8 working, minimum 12).',
             failed: [],
           })
         }),
@@ -382,6 +468,271 @@ describe('delegation.fill', () => {
           )
           assert.include(answer.failed[0]?.message, 'the item cannot start')
           assert.deepStrictEqual(state.starts, ['aaab'])
+        }),
+      )
+    }),
+  )
+
+  live('the minimum starts an agent’s item behind an open ask, and leaves one whose ask has closed', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(1),
+        load: 1,
+        settings: { 'runs.minRunningTurns': 3 },
+        asks: {
+          napenr21: { state: 'open', owner: 'person', threads: ['thread-open'] },
+          nkxsd221: { state: 'decided', owner: 'person', threads: ['thread-closed'] },
+        },
+        ready: [
+          { id: 'aaaa', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-open' },
+          { id: 'aaab', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-closed' },
+          { id: 'aaac', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-unlinked' },
+          { id: 'aaad' },
+        ],
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-ask' })))
+
+          // Two places are free: a person's own item and the one an open ask stands behind start; the item whose ask
+          // decided to be built, and the one no ask stands behind, wait for a start by hand.
+          assert.deepStrictEqual(answer.started, [
+            { itemId: 'aaaa', threadId: 'thread-aaaa' },
+            { itemId: 'aaad', threadId: 'thread-aaad' },
+          ])
+          assert.strictEqual(answer.refused, 'none')
+          assert.include(answer.words, 'asked-for items')
+        }),
+      )
+    }),
+  )
+
+  live('an ask an agent’s own text brought makes no item a person’s, and the answer names what waits', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(1),
+        load: 1,
+        settings: { 'runs.minRunningTurns': 3 },
+        asks: { nagnt321: { state: 'open', owner: 'agent', threads: ['thread-agents'] } },
+        ready: [{ id: 'aaab', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-agents' }],
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-agent-ask' })))
+
+          assert.deepStrictEqual(answer.started, [])
+          assert.strictEqual(answer.refused, 'blocked')
+          assert.include(answer.words, 'none asked for by a person')
+          assert.deepStrictEqual(state.starts, [])
+        }),
+      )
+    }),
+  )
+
+  live('with the workstream plugin off, only a person’s own item starts, and the answer says why', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(1),
+        load: 1,
+        settings: { 'runs.minRunningTurns': 3 },
+        workstream: 'off',
+        ready: [
+          { id: 'aaaa', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-open' },
+          { id: 'aaab' },
+        ],
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-no-workstream' })))
+
+          // The person's item starts, and the plugin being off is said in the line rather than read as "nobody asked".
+          assert.deepStrictEqual(answer.started, [{ itemId: 'aaab', threadId: 'thread-aaab' }])
+          assert.strictEqual(answer.refused, 'none')
+          assert.include(answer.words, 'workstream plugin is off')
+        }),
+      )
+    }),
+  )
+
+  live('an open ask that could not be read starts nothing on its own, and the answer says why', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(1),
+        load: 1,
+        settings: { 'runs.minRunningTurns': 3 },
+        workstream: 'fail',
+        asks: { napenr21: { state: 'open', owner: 'person', threads: ['thread-open'] } },
+        ready: [{ id: 'aaaa', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-open' }],
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-ask-unreadable' })))
+
+          assert.deepStrictEqual(answer.started, [])
+          assert.strictEqual(answer.refused, 'blocked')
+          assert.include(answer.words, 'open asks could not be read')
+          assert.deepStrictEqual(state.starts, [])
+        }),
+      )
+    }),
+  )
+
+  live('an item whose own start failed twice is left alone, and its count is forgotten once it leaves the queue', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(8),
+        load: 1,
+        // The wait between tries is 0 here, so the two failures fit in one test.
+        settings: { 'runs.minRunningTurns': 12, 'runs.pool': { retryAfterMinutes: 0, maxFailures: 2 } },
+        ready: [{ id: 'aaaa' }, { id: 'aaab' }],
+        starts: [],
+        failOn: 'aaaa',
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const call = (correlationId: string, overrides: Partial<typeof delegationFill.input.Type> = {}) =>
+            kernel
+              .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor', ...overrides })
+              .pipe(withInvocation(agent('executor', { correlationId })))
+          const first = yield* call('test-fill-item-fault-1')
+          // The item that cannot start is charged and reported; the item beside it starts.
+          assert.deepStrictEqual(first.started, [{ itemId: 'aaab', threadId: 'thread-aaab' }])
+          assert.deepStrictEqual(
+            first.failed.map(entry => entry.itemId),
+            ['aaaa'],
+          )
+
+          const second = yield* call('test-fill-item-fault-2')
+          assert.deepStrictEqual(second.started, [])
+          assert.deepStrictEqual(
+            second.failed.map(entry => entry.itemId),
+            ['aaaa'],
+          )
+
+          // Two failures are the bound: the pool leaves the item alone and says what waits.
+          const third = yield* call('test-fill-item-fault-3')
+          assert.strictEqual(third.refused, 'blocked')
+          assert.include(third.words, 'wait after a failed start')
+          assert.deepStrictEqual(state.starts, ['aaab'])
+
+          // A person starts it by hand: it leaves the ready queue, and the failed starts after it are forgotten.
+          state.ready.splice(state.ready.findIndex(entry => entry.id === 'aaaa'), 1)
+          yield* call('test-fill-item-fault-left')
+          assert.deepStrictEqual(state.starts, ['aaab'], 'the pool starts nothing while the queue holds only the failed item')
+
+          state.failOn = undefined
+          state.ready.push({ id: 'aaaa' })
+          const after = yield* call('test-fill-item-fault-cleared')
+          assert.deepStrictEqual(after.started, [{ itemId: 'aaaa', threadId: 'thread-aaaa' }])
+        }),
+      )
+    }),
+  )
+
+  live('a fault that hit every start pauses the pool without charging an item, and a call somebody made lifts it', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(8),
+        load: 1,
+        settings: { 'runs.minRunningTurns': 12, 'runs.pool': { retryAfterMinutes: 0 } },
+        ready: [{ id: 'aaaa' }],
+        starts: [],
+        failSharedOn: 'aaaa',
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const call = (correlationId: string, overrides: Partial<typeof delegationFill.input.Type> = {}) =>
+            kernel
+              .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor', ...overrides })
+              .pipe(withInvocation(agent('executor', { correlationId })))
+          const first = yield* call('test-fill-shared-1')
+          assert.deepStrictEqual(first.started, [])
+          assert.include(first.words, 'The pool is paused now')
+
+          // The fault passed, but the pause it left holds: the item was not charged, so nothing about it changed.
+          state.failSharedOn = undefined
+          const held = yield* call('test-fill-shared-2')
+          assert.deepStrictEqual(held.started, [])
+          assert.strictEqual(held.refused, 'paused')
+
+          // A call somebody made is the way back.
+          const asked = yield* call('test-fill-shared-3', { target: 12 })
+          assert.deepStrictEqual(asked.started, [{ itemId: 'aaaa', threadId: 'thread-aaaa' }])
+        }),
+      )
+    }),
+  )
+
+  live('a pause a person set refuses and says it is the pause', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(8),
+        load: 1,
+        settings: { 'runs.minRunningTurns': 12, 'runs.pool': { paused: true } },
+        ready: [{ id: 'aaaa' }],
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-paused' })))
+
+          assert.deepStrictEqual(answer.started, [])
+          assert.strictEqual(answer.refused, 'paused')
+          assert.strictEqual(answer.words, 'The pool is paused: nothing starts on its own.')
+        }),
+      )
+    }),
+  )
+
+  live('a disk under the floor the pool keeps refuses, in the gigabytes a person reads', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(8),
+        load: 1,
+        settings: { 'runs.minRunningTurns': 12 },
+        diskFreeBytes: 3_000_000_000,
+        ready: [{ id: 'aaaa' }],
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-disk' })))
+
+          assert.deepStrictEqual(answer.started, [])
+          assert.strictEqual(answer.refused, 'disk')
+          assert.strictEqual(answer.words, '3 GB free of the 5 GB the pool keeps: nothing starts.')
         }),
       )
     }),

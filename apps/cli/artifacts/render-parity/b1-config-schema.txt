@@ -33,6 +33,14 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     nothing starts on its own. A start it makes is an ordinary turn, cancelled
     with `runs.cancel`. `runs.pool` is the decision it follows, and its answer
     names why nothing started.
+  runs.pool                    object, installation/project, live, no default
+    The guards of the automatic pool (`runs.minRunningTurns`): the disk floor, a
+    person’s pause, and how a failed start is remembered per item.
+    lowDiskBytes: integer (optional)
+    every: integer (optional)
+    retryAfterMinutes: integer (optional)
+    maxFailures: integer (optional)
+    paused: boolean (optional)
   runs.goesFirst               boolean, thread, live, no default
     This thread's turns go first in the line for a run slot
     (`runs.maxRunningTurns`), for a thread that others wait on, like a landing

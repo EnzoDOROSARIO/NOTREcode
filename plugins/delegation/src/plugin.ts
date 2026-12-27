@@ -10,7 +10,7 @@ import { firstModelResponse, makeStagger, type StaggerOptions, UndoneWorkspace }
 import { contribute } from '@notrecode/kernel/contribution'
 import { InvalidInput } from '@notrecode/kernel/errors'
 import { callerIsPerson, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { isLoaded, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -337,6 +337,17 @@ const migrations: ReadonlyArray<Migration> = [
     ),
   },
   {
+    // The two small tables the pool keeps: one row per item whose start failed, and the one pause a fault left behind.
+    // migration-guard-allow: two new tables of a handful of rows each; nothing existing is rewritten
+    id: '016-delegation-pool',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE delegation_pool_items (item_id TEXT PRIMARY KEY, failures INTEGER NOT NULL, last_kind TEXT NOT NULL, last_at INTEGER NOT NULL)`,
+        sql`CREATE TABLE delegation_pool_pause (id INTEGER PRIMARY KEY CHECK (id = 1), reason TEXT NOT NULL, at INTEGER NOT NULL)`,
+      ),
+    ),
+  },
+  {
     // A coordinator's message handed to a running turn: that turn, when it put the message back in the queue unread, and
     // the turn that read it then.
     id: '018-delegation-steered-briefs',
@@ -559,10 +570,45 @@ const FillRun = Schema.Struct({
   pendingApproval: Schema.optionalKey(Schema.Unknown),
 })
 const decodeFillRuns = Schema.decodeUnknownEffect(Schema.Array(FillRun))
-const decodeFillLoad = Schema.decodeUnknownOption(Schema.Struct({ load: Schema.optionalKey(Schema.NullOr(Schema.Struct({ one: Schema.Number }))) }))
-const FillItem = Schema.Struct({ id: Schema.String, createdBy: Schema.Struct({ id: Schema.String, kind: Schema.String }) })
+const decodeFillLoad = Schema.decodeUnknownOption(
+  Schema.Struct({
+    load: Schema.optionalKey(Schema.NullOr(Schema.Struct({ one: Schema.Number }))),
+    disk: Schema.optionalKey(Schema.NullOr(Schema.Struct({ availableBytes: Schema.Number }))),
+  }),
+)
+const FillItem = Schema.Struct({
+  id: Schema.String,
+  createdBy: Schema.Struct({ id: Schema.String, kind: Schema.String }),
+  links: Schema.Array(Schema.Struct({ type: Schema.String, target: Schema.String })),
+})
 const decodeFillItems = Schema.decodeUnknownEffect(Schema.Struct({ items: Schema.Array(FillItem) }))
 const decodeFillStart = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))
+/** The `runs.pool` settings one decision reads: the disk floor, the wait after a failed start, and the pause. */
+const FillPoolSettings = Schema.Struct({
+  lowDiskBytes: Schema.optionalKey(Schema.Int),
+  retryAfterMinutes: Schema.optionalKey(Schema.Int),
+  maxFailures: Schema.optionalKey(Schema.Int),
+  paused: Schema.optionalKey(Schema.Boolean),
+})
+/** The ask nodes one thread works on (`workstream.thread`): the ids a person's ask has in the work files. */
+const decodeFillThreadNodes = Schema.decodeUnknownEffect(Schema.Struct({ nodes: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })) }))
+/** One ask read back (`workstream.asks.get`): its state, who owes it, and the threads that work on it. */
+const decodeFillAsk = Schema.decodeUnknownEffect(
+  Schema.Struct({ id: Schema.String, state: Schema.String, owner: Schema.NullOr(Schema.String), threads: Schema.Array(Schema.String) }),
+)
+/** Why the open asks behind the queue could not be read: `read` when they were, so nothing is said about them. */
+/** The open ask behind each thread, and how the read went. */
+interface AskAnswer {
+  readonly byThread: Map<string, string>
+  readonly read: AskRead
+}
+type AskRead = 'read' | 'off' | 'failed'
+/** Whether a failed start blames the item itself, by the backlog's own error, rather than everything at once. */
+const itemFault = (error: { readonly _tag: string; readonly error?: unknown }) => {
+  const inner = decodeInner(error.error)
+
+  return inner._tag === 'Some' && inner.value._tag === 'BacklogFailure'
+}
 
 /** The run states a run never leaves: a child in one of them is done working. */
 
@@ -3461,6 +3507,50 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       /** Which of the pool's three creators a backlog principal is: a person, an agent of this board, or an imported service. */
       const creatorOf = (kind: string): 'human' | 'agent' | 'service' => (kind === 'human' ? 'human' : kind === 'service' ? 'service' : 'agent')
       /**
+       * The open asks behind the ready items, by thread: an item's `thread` links lead to the ask nodes the workstream
+       * holds for that thread (`workstream.thread`), and each ask is read for its own state and owner
+       * (`workstream.asks.get`). An ask counts only while it is `open` and no agent owes it: an ask the fleet owes is
+       * the agent's own plan, not a person's authorization. Nothing is read when no item needs one.
+       */
+      const openAsksOf = (ready: ReadonlyArray<typeof FillItem.Type>) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threads = [...new Set(ready.flatMap(item => item.links.filter(link => link.type === 'thread').map(link => link.target)))]
+          /** Nothing stands behind the queue, and this is why: the answer carries the reason word, never a cast. */
+          const noAsks = (read: AskRead): AskAnswer => ({ byThread: new Map<string, string>(), read })
+          if (threads.length === 0) return noAsks('read')
+          // No workstream plugin: no ask is known, and the line says so rather than reading as "nobody asked".
+          if (!(yield* isLoaded(kernel, 'workstream.thread'))) return noAsks('off')
+          const nodes = yield* Effect.forEach(
+            threads,
+            thread =>
+              kernel.invokeEncoded('workstream.thread', { threadId: thread }).pipe(
+                Effect.flatMap(decodeFillThreadNodes),
+                Effect.map(view => view.nodes.filter(node => node.kind === 'ask').map(node => node.id)),
+                Effect.orElseSucceed(() => null),
+              ),
+            { concurrency: 4 },
+          )
+          if (nodes.some(list => list === null)) return noAsks('failed')
+          const asks = yield* Effect.forEach(
+            [...new Set(nodes.flatMap(list => list ?? []))],
+            id =>
+              kernel.invokeEncoded('workstream.asks.get', { id }).pipe(
+                Effect.flatMap(decodeFillAsk),
+                Effect.orElseSucceed(() => null),
+              ),
+            { concurrency: 4 },
+          )
+          if (asks.some(ask => ask === null)) return noAsks('failed')
+          const byThread = new Map<string, string>()
+          for (const ask of asks)
+            if (ask !== null && ask.state === 'open' && ask.owner !== 'agent')
+              for (const thread of ask.threads) if (!byThread.has(thread)) byThread.set(thread, ask.id)
+          const answered: AskAnswer = { byThread, read: 'read' }
+
+          return answered
+        })
+      /**
        * Serialized process-wide: two fills never see the same deficit, and active turns are read again after the lock
        * is held. A load reading that failed or answered no load is unknown and starts nothing.
        */
@@ -3492,25 +3582,74 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               )
             }).length
             const occupied = turns.length
-            const load = yield* kernel.invokeEncoded('host.metrics', {}).pipe(
-              Effect.map(encoded => Option.getOrNull(Option.map(decodeFillLoad(encoded), view => view.load?.one ?? null))),
-              Effect.orElseSucceed(() => null),
-            )
+            // One machine read answers both guards: the load average a busy host crosses, and the free space a full one
+            // leaves. A read nobody answered is no gate at all; the load gate still refuses its own unknown.
+            const metrics = Option.getOrNull(Option.flatMap(yield* kernel.invokeEncoded('host.metrics', {}).pipe(Effect.option), decodeFillLoad))
+            const load = metrics?.load?.one ?? null
+            const diskFreeBytes = metrics?.disk?.availableBytes ?? null
             const items = yield* kernel.invokeEncoded('backlog.list', { ready: true, ...(input.tag === undefined ? {} : { tag: input.tag }) }).pipe(
               Effect.flatMap(decodeFillItems),
               Effect.map(list => list.items),
               Effect.mapError(failure('reading the ready queue')),
             )
             const ready = items.filter(item => item.createdBy.kind !== 'service')
+            // A target somebody named is a person's call, so it may start an agent's own item; a minimum that runs on its
+            // own starts only what a person asked for.
+            const trigger = input.target === undefined ? 'minimum' : 'request'
+            const pool: typeof FillPoolSettings.Type = Option.getOrElse(yield* resolveSetting({ key: 'runs.pool', schema: FillPoolSettings }), () => ({}))
+            const lowDiskBytes = pool.lowDiskBytes ?? 5_000_000_000
+            const retryAfterMs = (pool.retryAfterMinutes ?? 10) * 60_000
+            const maxFailures = pool.maxFailures ?? 2
+            const now = yield* Clock.currentTimeMillis
+            // whole-table-read: one row per item whose start failed, a handful on any installation, read once per decision.
+            const failedBefore = yield* sql<{
+              readonly item_id: string
+              readonly failures: number
+              readonly last_at: number
+            }>`SELECT item_id, failures, last_at FROM delegation_pool_items`.pipe(Effect.mapError(storage('read failed starts')))
+            // An item that left the ready queue forgets its failed starts: a start that worked, or a person's own, is the
+            // whole of what clears the count. By key, so a decision never scans the table.
+            const stillReady = new Set(ready.map(item => item.id))
+            yield* Effect.forEach(
+              failedBefore.filter(row => !stillReady.has(row.item_id)).map(row => row.item_id),
+              itemId =>
+                sql`DELETE FROM delegation_pool_items WHERE item_id = ${itemId}`.pipe(
+                  Effect.mapError(storage('forget the failed starts of an item that left the queue')),
+                ),
+            )
+            const held = new Map(failedBefore.filter(row => stillReady.has(row.item_id)).map(row => [row.item_id, row]))
+            // An item waits while its last failure is inside the window, and for ever once it failed too often: a person's
+            // own start is what takes it out of that.
+            const waitingOf = (id: string) => {
+              const row = held.get(id)
+              if (row === undefined) return false
+
+              return row.failures >= maxFailures || now - row.last_at < retryAfterMs
+            }
+            // A call somebody made is the way back from a pause a fault left: the person asking now outranks it.
+            if (trigger === 'request')
+              yield* sql`DELETE FROM delegation_pool_pause WHERE id = 1`.pipe(Effect.mapError(storage('clear the pool pause a person overrode')))
+            const leftPaused = yield* sql<{ readonly reason: string }>`SELECT reason FROM delegation_pool_pause WHERE id = 1`.pipe(
+              Effect.mapError(storage('read the pool pause')),
+            )
+            const paused = (pool.paused ?? false) || leftPaused.length > 0
+            // Only an item no person made needs an ask read, and only through a thread it links: a queue of a person's own
+            // items asks the workstream nothing.
+            const needsAsk =
+              trigger === 'minimum' && ready.some(item => creatorOf(item.createdBy.kind) !== 'human' && item.links.some(link => link.type === 'thread'))
+            const asks: AskAnswer = needsAsk ? yield* openAsksOf(ready) : { byThread: new Map<string, string>(), read: 'read' }
+            const askOf = (item: typeof FillItem.Type) =>
+              item.links
+                .filter(link => link.type === 'thread')
+                .map(link => asks.byThread.get(link.target))
+                .find(id => id !== undefined) ?? null
             // The band is the installation's own when nobody named a target: `runs.minRunningTurns` keeps that many turns
             // working, and `runs.maxRunningTurns` is the ceiling the runs journal already enforces where a turn starts.
             const minimum = input.target ?? Option.getOrElse(yield* resolveSetting({ key: 'runs.minRunningTurns', schema: Schema.Int }), () => 0)
             const maximum = Option.getOrElse(yield* resolveSetting({ key: 'runs.maxRunningTurns', schema: Schema.NullOr(Schema.Int) }), () => null)
             const plan = yield* kernel
               .invoke(runsPool, {
-                // A target somebody named is a person's call, so it may start an agent's own item; a minimum that runs on
-                // its own starts only what a person asked for.
-                trigger: input.target === undefined ? 'minimum' : 'request',
+                trigger,
                 minimum,
                 maximum,
                 occupied,
@@ -3518,10 +3657,31 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 cap: input.max,
                 load,
                 loadBelow: input.loadBelow,
-                items: ready.map(item => ({ id: item.id, createdBy: creatorOf(item.createdBy.kind), ask: null })),
+                paused,
+                diskFreeBytes,
+                lowDiskBytes,
+                // Nothing cheap answers whether an account has room across the installation: the accounts plugin reads one
+                // account at a time through its CLI, and already stops routing one near full. Left unread, the guard is off.
+                accountRoom: null,
+                items: ready.map(item => ({
+                  id: item.id,
+                  createdBy: creatorOf(item.createdBy.kind),
+                  ask: askOf(item),
+                  waiting: waitingOf(item.id),
+                })),
               })
               .pipe(Effect.mapError(failure('reading the pool decision')))
             const refused = plan.idle
+            // Why nothing an agent made can start on its own, in the same line a person reads: a plugin that is off and a
+            // read that failed both leave only the items a person made.
+            /** Why nothing an agent made can start, when the open asks could not answer: one sentence per case. */
+            const whyNotRead = (read: AskRead) => {
+              if (read === 'off') return ' The workstream plugin is off, so no open ask could stand behind an item this board may start.'
+              if (read === 'failed') return ' The open asks could not be read, so no item an agent made starts on its own this time.'
+
+              return ''
+            }
+            const opening = `${plan.words}${whyNotRead(asks.read)}`
             // Exactly the ids the pool answered, in the queue's order: no caller slices a list any more, so the items a
             // minimum may start are the items that start.
             const wanted = new Set(plan.start)
@@ -3542,12 +3702,24 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             )
             const started: Array<{ readonly itemId: string; readonly threadId: string }> = []
             const failed: Array<{ readonly itemId: string; readonly message: string }> = []
+            /** The fault that hit everything, if one did: it pauses the pool instead of charging the items it touched. */
+            let pausedBy: string | null = null
             for (const { item, outcome } of outcomes) {
               if (Result.isFailure(outcome)) {
-                failed.push({
-                  itemId: item.id,
-                  message: describeFailure('backlog.start', outcome.failure, 'Check the item and the backlog plugin, then retry.').message,
-                })
+                const fault = describeFailure('backlog.start', outcome.failure, 'Check the item and the backlog plugin, then retry.')
+                if (itemFault(outcome.failure))
+                  yield* sql`INSERT INTO delegation_pool_items (item_id, failures, last_kind, last_at) VALUES (${item.id}, 1, 'start', ${now})
+                    ON CONFLICT (item_id) DO UPDATE SET failures = failures + 1, last_kind = 'start', last_at = ${now}`.pipe(
+                    Effect.mapError(storage('record a failed start')),
+                  )
+                else {
+                  pausedBy = fault.message
+                  yield* sql`INSERT INTO delegation_pool_pause (id, reason, at) VALUES (1, ${fault.message}, ${now})
+                    ON CONFLICT (id) DO UPDATE SET reason = excluded.reason, at = excluded.at`.pipe(
+                    Effect.mapError(storage('record the pool pause')),
+                  )
+                }
+                failed.push({ itemId: item.id, message: fault.message })
                 continue
               }
               const read = decodeFillStart(outcome.success)
@@ -3555,10 +3727,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 failed.push({ itemId: item.id, message: 'backlog.start answered without a thread id' })
                 continue
               }
+              // A start that worked is the item's own answer: it forgets every failed one before it.
+              yield* sql`DELETE FROM delegation_pool_items WHERE item_id = ${item.id}`.pipe(Effect.mapError(storage('clear a failed start')))
               started.push({ itemId: item.id, threadId: read.value.threadId })
             }
 
-            return { active: working, load, ready: ready.length, started, refused, failed }
+            // A fault that hit every start is said in the same line, after the reason the decision itself gave.
+            const words = pausedBy === null ? opening : `${opening} The pool is paused now: a fault hit every start (${pausedBy}).`
+
+            return { active: working, load, ready: ready.length, started, refused, words, failed }
           }),
         )
       yield* Effect.forkScoped(

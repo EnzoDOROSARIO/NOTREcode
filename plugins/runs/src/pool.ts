@@ -15,11 +15,15 @@ export const PoolItem = Schema.Struct({
   ask: Schema.NullOr(Schema.String).annotate({
     description: 'The ask this item carries, or the open ask of the thread it links; null when nothing a person asked for is behind it.',
   }),
+  waiting: Schema.Boolean.annotate({
+    description:
+      'Held back by an earlier failed start, inside `runs.pool.retryAfter` or past `runs.pool.maxFailures`: it starts nothing and is left alone until a person starts it by hand.',
+  }),
 })
 export type PoolItem = typeof PoolItem.Type
 
 /** Why nothing started, or `none` when something does: the one word every surface shows beside the count. */
-const PoolIdle = Schema.Literals(['none', 'off', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked'])
+const PoolIdle = Schema.Literals(['none', 'off', 'paused', 'disk', 'accounts', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked'])
 type PoolIdle = typeof PoolIdle.Type
 
 export const PoolInput = Schema.Struct({
@@ -45,6 +49,15 @@ export const PoolInput = Schema.Struct({
   loadBelow: Schema.NullOr(Schema.Number).annotate({
     description: 'Load at or above which nothing starts; null leaves this call without a load gate.',
   }),
+  paused: Schema.Boolean.annotate({ description: 'A person paused the pool: nothing starts on its own while true.' }),
+  diskFreeBytes: Schema.NullOr(Schema.Number).annotate({ description: 'Free space on the installation home’s volume; null when it could not be read.' }),
+  lowDiskBytes: Schema.NullOr(Schema.Number).annotate({
+    description: 'Free space under which nothing starts; null leaves this call without a disk gate.',
+  }),
+  accountRoom: Schema.NullOr(Schema.Boolean).annotate({
+    description:
+      'Whether an account has room left before it fills: false refuses, and null means no account read answered (the plugin is off).',
+  }),
   items: Schema.Array(PoolItem).annotate({ description: 'The ready queue, in the order it should be started.' }),
 })
 export type PoolInput = typeof PoolInput.Type
@@ -66,19 +79,36 @@ const askedFor = (item: PoolItem) => item.createdBy === 'human' || item.ask !== 
 /** What this board may start at all, asked or not: never an imported or tracker-synced item. */
 const onBoard = (item: PoolItem) => item.createdBy !== 'service'
 
+/** Whole gigabytes, as a person reads a disk figure (`9 GB free`): the exact bytes are in the answer, not in the line. */
+const gigabytes = (bytes: number) => Math.round(bytes / 1_000_000_000)
+
 /**
  * The pool's one decision: how many ready items to start so the working turns stay between a minimum and a maximum, and
- * the reason line when none start. Read-only and pure — the caller reads the counts, the load and the queue, and starts
- * what this answers.
+ * the reason line when none start. Read-only and pure — the caller reads the counts, the guards, the load and the queue,
+ * and starts what this answers.
  *
  * A count that could not be read stops everything and says so: an unknown load is no gate to pass, and a maximum nobody
  * could count is no ceiling to stand under. The minimum only starts what a person asked for; a call somebody made starts
  * any item this board may start.
  */
 export const planPool = (input: PoolInput): PoolPlan => {
-  const startable = input.items.filter(item => (input.trigger === 'minimum' ? onBoard(item) && askedFor(item) : onBoard(item)))
+  // An item whose start failed inside the window, or one that failed too often, takes no place and no count: the queue is
+  // read again for it once the wait is over or a person starts it by hand.
+  const startable = input.items.filter(
+    item => !item.waiting && (input.trigger === 'minimum' ? onBoard(item) && askedFor(item) : onBoard(item)),
+  )
   const band = `${input.working} working, minimum ${input.minimum}${input.maximum === null ? '' : `, maximum ${input.maximum}`}`
   if (input.trigger === 'minimum' && input.minimum <= 0) return { start: [], idle: 'off', words: 'The minimum is 0: nothing starts on its own.' }
+  // The guards a person can see and work on, before the arithmetic: a paused pool, a full disk and an account that has no
+  // room left all start nothing, and each says which one it was.
+  if (input.paused) return { start: [], idle: 'paused', words: 'The pool is paused: nothing starts on its own.' }
+  if (input.lowDiskBytes !== null && input.diskFreeBytes !== null && input.diskFreeBytes < input.lowDiskBytes)
+    return {
+      start: [],
+      idle: 'disk',
+      words: `${gigabytes(input.diskFreeBytes)} GB free of the ${gigabytes(input.lowDiskBytes)} GB the pool keeps: nothing starts.`,
+    }
+  if (input.accountRoom === false) return { start: [], idle: 'accounts', words: 'No account has room left before it fills: nothing starts.' }
   if (input.loadBelow !== null && input.load === null) return { start: [], idle: 'loadUnknown', words: 'The host load could not be read, so nothing starts.' }
   if (input.loadBelow !== null && input.load !== null && input.load >= input.loadBelow)
     return { start: [], idle: 'load', words: `Host load ${input.load} is at or above ${input.loadBelow}: nothing starts.` }
@@ -87,11 +117,17 @@ export const planPool = (input: PoolInput): PoolPlan => {
   if (input.minimum - input.working <= 0) return { start: [], idle: 'atMinimum', words: `${band}: nothing to start.` }
   if (startable.length === 0) {
     // An item this board may start but no person asked for waits on somebody, and says so; one this board may never start
-    // (an imported or tracker-synced item) is not waiting on a person at all.
-    const askable = input.items.filter(item => onBoard(item) && !askedFor(item)).length
+    // (an imported or tracker-synced item) is not waiting on a person at all. An item held back by a failed start waits on
+    // that failure, which is said apart from it.
+    const askable = input.items.filter(item => onBoard(item) && !askedFor(item) && !item.waiting).length
+    const held = input.items.filter(item => item.waiting && onBoard(item)).length
+    const parts = [
+      ...(askable > 0 ? [`${askable} ready items, none asked for by a person: they wait for a start by hand.`] : []),
+      ...(held > 0 ? [`${held} ready items wait after a failed start: they are left alone until a person starts one.`] : []),
+    ]
 
-    return askable > 0
-      ? { start: [], idle: 'blocked', words: `${askable} ready items, none asked for by a person: they wait for a start by hand.` }
+    return parts.length > 0
+      ? { start: [], idle: 'blocked', words: parts.join(' ') }
       : { start: [], idle: 'emptyQueue', words: 'No ready item this board may start: nothing starts.' }
   }
 
