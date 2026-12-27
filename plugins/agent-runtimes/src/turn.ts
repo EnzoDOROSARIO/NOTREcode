@@ -1,3 +1,4 @@
+import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { Host } from '@notrecode/host'
 import { type AgentEvent, AskedHavingRead, postOnce } from '@notrecode/agent-loop'
 import { AskedForCall, AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
@@ -1455,7 +1456,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           Effect.provideService(Kernel, kernel),
           Effect.map(posted => posted.correlationId !== TurnMessageId.make(runId, key)),
         )
-      return Effect.as(kernel.invoke(messagesSend, { thread: input.threadId, parts: nonEmpty }).pipe(withInvocation(as)), false)
+      return Effect.as(
+        kernel.invoke(messagesSend, { thread: input.threadId, parts: nonEmpty }).pipe(AskedAddress.partOf(messagesSend.id, input.threadId), withInvocation(as)),
+        false,
+      )
     }
 
     /**

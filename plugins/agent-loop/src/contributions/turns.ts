@@ -1,3 +1,4 @@
+import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Participants, CurrentInvocation, callerIsPerson, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -266,6 +267,7 @@ const startForOthers = Effect.fn('agent-loop start turn for others')(function* (
   const current = yield* CurrentInvocation
   for (const participant of yield* TurnMessages.startersOf(left.messages, threadId)) {
     const started = yield* kernel.invoke(agentRun, nextTurnOf(threadId, undefined)).pipe(
+      AskedAddress.partOf(agentRun.id, threadId),
       Effect.provideService(FollowsTurn, { readsAfter: left.readsAfter }),
       withInvocation({ ...current, participant }),
       Effect.as(true),
@@ -279,7 +281,9 @@ const startForOthers = Effect.fn('agent-loop start turn for others')(function* (
   }
 })
 
-const invokeRunsStart = (input: MutableRunStart) => Effect.flatMap(Kernel, kernel => kernel.invoke(runsStart, input))
+/** The turn's own run: `agent.run` asked about its thread where that is another installation's. */
+const invokeRunsStart = (input: MutableRunStart & { readonly threadId: string }) =>
+  Effect.flatMap(Kernel, kernel => kernel.invoke(runsStart, input)).pipe(AskedAddress.partOf(runsStart.id, input.threadId))
 
 /**
  * Writes a turn to the journal, or answers the run that holds the thread. A turn whose body returned holds its key until
@@ -287,7 +291,7 @@ const invokeRunsStart = (input: MutableRunStart) => Effect.flatMap(Kernel, kerne
  */
 const journalTurn = (
   sources: AgentLoopSources,
-  turn: MutableRunStart,
+  turn: MutableRunStart & { readonly threadId: string },
   exclusiveKey: string,
 ): Effect.Effect<RunSummary, Effect.Error<ReturnType<typeof invokeRunsStart>>, Kernel> =>
   Effect.flatMap(invokeRunsStart({ ...turn, exclusiveKey }), run =>
@@ -301,7 +305,6 @@ const follow = (
 ) => {
   let runId = input.runId
   return Effect.gen(function* () {
-    const kernel = yield* Kernel
     let turn = input.turn
     while (true) {
       const startInput: MutableRunStart = {
@@ -312,7 +315,7 @@ const follow = (
         exclusiveKey: TurnMessages.turnKeyOf(turn.threadId),
       }
       if (input.parentRunId !== undefined) startInput.parentRunId = input.parentRunId
-      const run = yield* kernel.invoke(runsStart, startInput)
+      const run = yield* invokeRunsStart({ ...startInput, threadId: turn.threadId })
       const next = yield* continueOrRelease(sources, turn, run, input.agent)
       if (next._tag === 'Others') yield* startForOthers(turn.threadId, next)
       if (next._tag !== 'Next') return
@@ -430,7 +433,8 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     const kernel = yield* Kernel
     // The outer agent.run owns the composer's key. Reusing it for the same operation
     // under the same caller makes the routed invocation wait for its own result.
-    const handoff = ({ idempotencyKey: _key, ...turn }: typeof agentRun.input.Type) => kernel.invoke(agentRun, turn)
+    const handoff = ({ idempotencyKey: _key, ...turn }: typeof agentRun.input.Type) =>
+      kernel.invoke(agentRun, turn).pipe(AskedAddress.partOf(agentRun.id, turn.threadId))
     const caller = yield* CurrentInvocation
     // A model id names its runtime: an unnamed turn that asks for `claude-code/…` runs on claude-code, whatever the
     // thread's own agent is. So does a turn naming a role of this loop's own (the composer's agent select), whose model
@@ -585,7 +589,10 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
     // The caller's message is posted under the claim, once nothing refuses the turn: a refused run leaves no message.
     const post = (message: NonNullable<typeof input.message>) =>
-      Effect.map(kernel.invoke(messagesSend, { thread: thread.id, parts: message.parts }), posted => ({ messageId: posted.id }))
+      kernel.invoke(messagesSend, { thread: thread.id, parts: message.parts }).pipe(
+        AskedAddress.partOf(messagesSend.id, thread.id),
+        Effect.map(posted => ({ messageId: posted.id })),
+      )
     const follows = yield* FollowsTurn
     const claimed = yield* turnState.lockFor(thread.id).withPermit(
       Effect.gen(function* () {
@@ -637,7 +644,7 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     // `runs.children` in the same breath as this call, and a row only the forked drive creates was missing there
     // (plans/work/swarm.md G12). The claim above is this process's own, so the key settles a tie with another server of
     // this home: the journal takes one turn, and the other caller joins it.
-    const created: MutableRunStart = {
+    const created: MutableRunStart & { readonly threadId: string } = {
       kind: turnRunKind,
       input: turn,
       threadId: thread.id,
@@ -658,7 +665,7 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     }
     const waitInput: MutableRunStart = { kind: turnRunKind, input: turn, threadId: thread.id, runId: claimed.runId }
     if (input.parentRunId !== undefined) waitInput.parentRunId = input.parentRunId
-    const run = yield* kernel.invoke(runsStart, waitInput).pipe(
+    const run = yield* invokeRunsStart({ ...waitInput, threadId: thread.id }).pipe(
       Effect.ensuring(
         Effect.sync(() => {
           turnState.ended.delete(claimed.runId)

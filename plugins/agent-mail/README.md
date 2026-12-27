@@ -68,7 +68,8 @@ An agent's message to another installation asks a person first, in the cases whe
 `to` beside `replyTo`: the text of the mail names it, and a send without it is refused with the address to add. The same
 holds for `run:<id>` of a turn that runs here in a peer's thread. A thread of a paired server (`thread:server:<name>/<id>`)
 is another installation's too. Mail within this installation, and an answer without `to` from a turn that runs in the peer's
-own thread, is not asked about; such a turn's answer that names another recipient is refused.
+own thread, is not asked about; such a turn's answer that names another recipient or a reply address is refused.
+`messages.send`, `agent.run` and `agent.steer` on a thread of another installation follow the same rule.
 
 ## Read tracking without a live event
 

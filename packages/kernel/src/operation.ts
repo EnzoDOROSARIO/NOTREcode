@@ -75,7 +75,8 @@ export interface OperationDef<I, O, E, K extends Kind> {
    * own job and a trigger a person made do not ask. A call that can also only show what it would do names the fields
    * that tell: it asks `onlyWith` one of them true, or `unless` that one is true. A call that can reach another
    * installation names the field with the address: it asks where `elsewhere` holds a `notre://`
-   * one that is not ours, or a thread or run of a paired server (`server:<name>/…`).
+   * one that is not ours, or a thread or run of a paired server (`server:<name>/…`). A field named `runId` stands for the
+   * thread its run works in. Plain text of a turn into the very thread it works in does not ask.
    */
   readonly asksAs?:
     | string

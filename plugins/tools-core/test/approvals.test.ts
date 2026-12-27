@@ -5,9 +5,10 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools, toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { StartedKind } from '@notrecode/runtime-contracts/started-kind'
 import { callersBesides } from '@notrecode/kernel-test/invocation'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Result, Schema } from 'effect'
 import {
   type ApprovalMode,
   approvalsGetMode,
@@ -86,6 +87,44 @@ const shareNotes = defineOperation({
   input: Schema.Struct({ to: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({ shared: Schema.Number }),
 })
+/** Two that write into a thread: one names the thread, one a run that works in it. */
+const postNote = defineOperation({
+  id: 'notes.post',
+  kind: 'mutation',
+  asksAs: { does: 'posts a note in another installation', elsewhere: 'thread' },
+  input: Schema.Struct({
+    thread: Schema.String,
+    parts: Schema.Array(Schema.Struct({ _tag: Schema.String })),
+    attachments: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String }))),
+    annotations: Schema.optionalKey(Schema.Array(Schema.String)),
+    agent: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({ posted: Schema.Number }),
+})
+const nudgeRun = defineOperation({
+  id: 'notes.nudge',
+  kind: 'mutation',
+  asksAs: { does: 'writes to a run in another installation', elsewhere: 'runId' },
+  input: Schema.Struct({ runId: Schema.String, text: Schema.String }),
+  output: Schema.Struct({ posted: Schema.Number }),
+})
+/** Stands in for the runs plugin's operation, which says in which thread a run works. */
+const runsGet = defineOperation({
+  id: 'runs.get',
+  kind: 'query',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: Schema.Struct({ threadId: Schema.NullOr(Schema.String) }),
+})
+const posts = definePlugin({
+  id: 'fixture-posts',
+  version: '1.0.0',
+  operations: [postNote, nudgeRun, runsGet],
+  setup: Effect.succeed([
+    contribute(postNote).impl({ name: 'fake', run: () => Effect.succeed({ posted: 1 }) }),
+    contribute(nudgeRun).impl({ name: 'fake', run: () => Effect.succeed({ posted: 1 }) }),
+    contribute(runsGet).impl({ name: 'fake', run: ({ runId }) => Effect.succeed({ threadId: runId === 'run_there' ? 'notre://zThere/thread/t9' : 't2' }) }),
+  ]),
+})
 /** Stands in for the federation plugin's operation, which says who this installation is. */
 const installationInfo = defineOperation({
   id: 'federation.installation.info',
@@ -117,7 +156,11 @@ const notes = definePlugin({
 const runsStart = defineOperation({
   id: 'runs.start',
   kind: 'mutation',
-  input: Schema.Struct({ kind: Schema.String }),
+  input: Schema.Struct({
+    kind: Schema.String,
+    threadId: Schema.optionalKey(Schema.String),
+    input: Schema.optionalKey(Schema.Struct({ thread: Schema.String })),
+  }),
   output: Schema.Struct({ started: Schema.Boolean }),
 })
 const runsKinds = defineOperation({
@@ -140,6 +183,7 @@ const runs = definePlugin({
           { kind: 'cleaning', startOperation: 'notes.clean' },
           { kind: 'labelling', startOperation: 'labels.add' },
           { kind: 'planning', startOperation: 'todos.write' },
+          { kind: 'posting', startOperation: 'notes.post' },
           { kind: 'waiting', startOperation: null },
           { kind: 'unsaid' },
         ]),
@@ -366,6 +410,52 @@ describe('approvals', () => {
     }),
   )
 
+  it.live('a message into the thread of another installation asks, but for the plain text of a turn that works in it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin({ projects: { full: 'full-access' } }), posts, here])
+      const there = 'notre://zThere/thread/t9'
+      const text = [{ _tag: 'Text' }]
+      const post = (input: Partial<typeof postNote.input.Type>, who: typeof alice) =>
+        kernel.invoke(postNote, { thread: there, parts: text, ...input }).pipe(withInvocation(who), Effect.result, Effect.map(Result.isSuccess))
+      const nudge = (runId: string, who: typeof alice) => kernel.invoke(nudgeRun, { runId, text: 'go on' }).pipe(withInvocation(who))
+
+      assert.isFalse(yield* post({}, agentIn('t1')))
+      assert.isTrue(yield* post({}, agentIn('t1', 'full')), 'full access asks nothing')
+      assert.isTrue(yield* post({}, alice), 'a person is the approver')
+      assert.isTrue(yield* post({ thread: 't2', attachments: [{ path: 'a.png' }] }, agentIn('t1')), 'a thread of this installation')
+
+      const within = agentIn(there)
+      assert.isTrue(yield* post({}, within), 'its own thread, and only text')
+      assert.isFalse(yield* post({ thread: 'notre://zThere/thread/t8' }, within), 'another thread there')
+      for (const more of [
+        { attachments: [{ path: 'a.png' }] },
+        { annotations: ['note_1'] },
+        { parts: [...text, { _tag: 'AttachmentRef' }] },
+        { agent: 'notre://zThird/agent/reviewer' },
+      ])
+        assert.isFalse(yield* post(more, within), JSON.stringify(more))
+
+      // Part of an operation that asked about this thread: this one operation, on this one thread.
+      const part = (operation: string, thread: string) =>
+        kernel
+          .invoke(postNote, { thread: there, parts: text })
+          .pipe(AskedAddress.partOf(operation, thread), withInvocation(agentIn('t1')), Effect.result, Effect.map(Result.isSuccess))
+      assert.deepEqual(
+        [yield* part(postNote.id, there), yield* part(nudgeRun.id, there), yield* part(postNote.id, 'notre://zThere/thread/t8')],
+        [true, false, false],
+      )
+
+      // A run says itself where it works, or is looked up; the question shows the thread either way.
+      for (const run of [`${there}/run/r1`, 'run_there']) {
+        const asked = yield* Effect.flip(nudge(run, agentIn('t1')))
+        assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes(there), run)
+        assert.strictEqual((yield* nudge(run, within)).posted, 1, run)
+      }
+      assert.strictEqual((yield* nudge('run_here', agentIn('t1'))).posted, 1, 'a run of a thread here')
+      assert.strictEqual((yield* Effect.flip(nudge('server:work/r1', agentIn('t1'))))._tag, 'ApprovalRequired', 'a run of a paired server')
+    }),
+  )
+
   it.live('a run an agent starts asks like the operation that starts its kind', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([approvalsPlugin({ threads: { yolo: 'full-access' } }), notes, labels, runs])
@@ -382,6 +472,23 @@ describe('approvals', () => {
       assert.isTrue(within.started, 'the operation that starts the kind asked already')
       const other = yield* Effect.flip(start('publishing', agentIn('t1')).pipe(StartedKind.startedBy('todos.write')))
       assert.strictEqual(other._tag, 'ApprovalRequired', 'another operation asked for something else')
+    }),
+  )
+
+  it.live('a run whose kind asks only for another installation asks by the thread it works in', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin(), posts, here, runs])
+      const start = (input: Omit<typeof runsStart.input.Type, 'kind'>) =>
+        kernel.invoke(runsStart, { kind: 'posting', ...input }).pipe(withInvocation(agentIn('t1')))
+      const there = 'notre://zThere/thread/t9'
+      for (const input of [{}, { threadId: 't2' }, { threadId: 'notre://zHere/thread/t2', input: { thread: 't2' } }])
+        assert.isTrue((yield* start(input)).started, JSON.stringify(input))
+      for (const input of [{ threadId: there }, { threadId: 't2', input: { thread: there } }])
+        assert.strictEqual((yield* Effect.flip(start(input)))._tag, 'ApprovalRequired', JSON.stringify(input))
+
+      const part = (thread: string) => start({ threadId: there }).pipe(AskedAddress.partOf(runsStart.id, thread))
+      assert.isTrue((yield* part(there)).started, 'the operation that starts the kind asked about this thread')
+      assert.strictEqual((yield* Effect.flip(part('notre://zThere/thread/t8')))._tag, 'ApprovalRequired')
     }),
   )
 

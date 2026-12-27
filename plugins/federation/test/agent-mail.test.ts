@@ -107,9 +107,24 @@ describe('agent mail across installations', () => {
             (request: ModelRequest) => ({
               toolCalls: [{ name: 'agents_send', params: { to: 'agent:default', replyTo: mailIdIn(request), body: 'to someone else' } }],
             }),
+            // So is one that names a reply address: that is a peer's to give.
+            (request: ModelRequest) => ({
+              toolCalls: [
+                {
+                  name: 'agents_send',
+                  params: {
+                    replyTo: mailIdIn(request),
+                    body: 'answer me elsewhere',
+                    reply: { thread: 'notre://zThird/thread/t1', invitation: {}, depth: 1 },
+                  },
+                },
+              ],
+            }),
             (request: ModelRequest) => ({ toolCalls: [{ name: 'agents_send', params: { replyTo: mailIdIn(request), body: '4, from B' } }] }),
             { text: ['answered as asked'] },
           ],
+          // Each action asks here: a turn's own posts and its plain answer into the thread it works in do not.
+          approvals: { defaultMode: 'ask' },
         })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path

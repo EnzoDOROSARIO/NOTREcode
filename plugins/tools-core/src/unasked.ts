@@ -1,9 +1,10 @@
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { StartedKind } from '@notrecode/runtime-contracts/started-kind'
-import { Effect, Predicate, Schema } from 'effect'
+import { Effect, Option, Predicate, Schema } from 'effect'
 import { GuardedCall, workspaceChangeIds } from './contracts.ts'
 
 /**
@@ -176,7 +177,6 @@ export const unasked = {
     'agent.queue.send',
     'agent.queue.sendAll',
     'agent.queue.transfer',
-    'agent.steer',
     'agent.steer.deliver',
     'agent.threadRoute',
     'annotations.add',
@@ -254,7 +254,6 @@ export const unasked = {
     'memory.purify',
     'memory.reconcile',
     'memory.unarchive',
-    'messages.send',
     'models.route.set',
     'plans.extend',
     'prSteward.check',
@@ -500,7 +499,8 @@ const decodeKinds = Schema.decodeUnknownEffect(
 
 /**
  * A run an agent starts itself (`runs.start`): it asks where the operation its kind names as the one that starts it
- * (`startOperation`) asks an agent, whatever that one is given. Both approval rules read it.
+ * (`startOperation`) asks an agent, whatever that one is given; where that one asks only for another installation, by the
+ * thread the run works in. Both approval rules read it.
  */
 export class StartedRun {
   static readonly names = ({ id }: AnyOperation): boolean => id === 'runs.start'
@@ -522,6 +522,13 @@ export class StartedRun {
         if (named.startOperation === (yield* StartedKind.current)) return undefined
         const operation = yield* kernel.operation(named.startOperation)
         const { asksAs, changesFiles, id } = operation
+        if (
+          asksAs !== undefined &&
+          !Predicate.isString(asksAs) &&
+          'elsewhere' in asksAs &&
+          !(yield* StartedRun.#worksElsewhere(operation, asksAs.elsewhere, given))
+        )
+          return undefined
         if (asksAs !== undefined) return `starts a run that ${Predicate.isString(asksAs) ? asksAs : asksAs.does}`
         const asks = changesFiles !== undefined || workspaceChangeIds.includes(id) || (UndeclaredTools.possible(operation) && (yield* isChangingTool(id)))
 
@@ -529,22 +536,71 @@ export class StartedRun {
         // What cannot be read asks.
       }).pipe(Effect.orElseSucceed(() => 'starts a run that changes something'))
   }
+
+  /** Whether the run works in another installation: by the thread it is started on, or the one its input names in `field`. */
+  static readonly #worksElsewhere = (operation: AnyOperation, field: string, given: Parameters<typeof GuardedCall.asksAs>[1]) =>
+    Effect.gen(function* () {
+      const input = Option.getOrElse(GuardedCall.fields(given['input']), (): typeof given => ({}))
+      const asks = yield* Effect.forEach([given['threadId'], input[field]], address =>
+        Effect.gen(function* () {
+          const owner = GuardedCall.ownerNamed(operation, { [field]: address })
+          if (owner === undefined || (Predicate.isString(address) && (yield* AskedAddress.covers('runs.start', address)))) return false
+
+          return !(yield* OwnAddress.isOurs(owner))
+        }),
+      )
+
+      return asks.includes(true)
+    })
 }
 
 const decodeInstallation = Schema.decodeUnknownEffect(Schema.Struct({ did: Schema.String }))
 
-/** Whether the address a call names is this installation's own: what a peer sends to an agent here names it so. */
+/** Whether the address a call names asks nobody: this installation's own, which is how a peer names an agent here, or one settled already. */
 export class OwnAddress {
   /** `false` for a call that names no address, and where this installation can not say who it is, so the call asks. */
-  static readonly namedBy = (operation: AnyOperation, given: Parameters<typeof GuardedCall.ownerNamed>[1]): Effect.Effect<boolean, never, Kernel> => {
-    const owner = GuardedCall.ownerNamed(operation, given)
-    if (owner === undefined) return Effect.succeed(false)
+  static readonly namedBy = (operation: AnyOperation, given: Parameters<typeof GuardedCall.ownerNamed>[1]): Effect.Effect<boolean, never, Kernel> =>
+    Effect.gen(function* () {
+      const owner = GuardedCall.ownerNamed(operation, given)
+      if (owner === undefined) return false
+      const thread = GuardedCall.threadNamed(operation, given)
+      if (thread !== undefined) {
+        if (yield* AskedAddress.covers(operation.id, thread)) return true
+        // A turn that works in the thread of another installation writes there anyway: its text needs no question.
+        if (thread === (yield* CurrentInvocation).scope.thread && GuardedCall.onlySays(given)) return true
+      }
 
-    return Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('federation.installation.info', {})).pipe(
+      return yield* OwnAddress.isOurs(owner)
+    })
+
+  /** Whether an address's key is this installation's. */
+  static readonly isOurs = (owner: string): Effect.Effect<boolean, never, Kernel> =>
+    Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('federation.installation.info', {})).pipe(
       readsAsServer,
       Effect.flatMap(decodeInstallation),
       Effect.map(({ did }) => did === `did:key:${owner}`),
       Effect.orElseSucceed(() => false),
     )
-  }
+}
+
+const decodeRunThread = Schema.decodeUnknownEffect(Schema.Struct({ threadId: Schema.NullOr(Schema.String) }))
+
+/** A run named by its id alone: the thread it works in may be another installation's, which only its row says. */
+export class ThreadOfRun {
+  static readonly names = ({ asksAs }: AnyOperation): boolean =>
+    asksAs !== undefined && !Predicate.isString(asksAs) && 'elsewhere' in asksAs && asksAs.elsewhere === 'runId'
+
+  /** What the call was given, with the `thread` of its run where the id does not say it. A person's call is not looked up. */
+  static readonly added = (operation: AnyOperation, given: Parameters<typeof GuardedCall.ownerNamed>[1]): Effect.Effect<typeof given, never, Kernel> =>
+    Effect.gen(function* () {
+      if (!ThreadOfRun.names(operation) || GuardedCall.ownerNamed(operation, given) !== undefined) return given
+      if ((yield* CurrentInvocation).participant.kind === 'human') return given
+      const kernel = yield* Kernel
+      const { threadId } = yield* kernel
+        .invokeEncoded('runs.get', { runId: Schema.encodeUnknownSync(Schema.String)(given['runId']) })
+        .pipe(readsAsServer, Effect.flatMap(decodeRunThread))
+
+      return threadId === null ? given : { ...given, thread: threadId }
+      // A run nobody knows writes nowhere: the operation says so itself.
+    }).pipe(Effect.orElseSucceed(() => given))
 }

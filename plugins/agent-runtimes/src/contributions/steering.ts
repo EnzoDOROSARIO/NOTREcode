@@ -1,3 +1,4 @@
+import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { AgentLoopFailure, agentRun, agentSteer, agentSteerDeliver, NothingToRun, steerParts } from '@notrecode/agent-loop/contracts'
 import { ThreadSettings } from '@notrecode/agent-loop/thread-settings'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
@@ -142,7 +143,7 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
             ...(input.once === undefined ? {} : { once: input.once }),
             ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
           })
-          .pipe(effect =>
+          .pipe(AskedAddress.partOf(messagesSend.id, threadId), effect =>
             input.idempotencyKey === undefined
               ? effect
               : Effect.provideService(effect, CurrentInvocation, { ...invocation, correlationId: input.idempotencyKey }),

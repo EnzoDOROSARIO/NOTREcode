@@ -1,5 +1,5 @@
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
-import { Effect, Predicate, Schema } from 'effect'
+import { Effect, Option, Predicate, Schema } from 'effect'
 
 const mutates = 'Mutates the workspace: runs only when the user asked for this change.'
 
@@ -785,11 +785,46 @@ export class GuardedCall {
   /** The installation in the address a call names: the key of `notre://<key>/…`, or a paired server's `server:<name>`; none where it names neither. */
   static ownerNamed({ asksAs }: AnyOperation, given: typeof CallFields.Type): string | undefined {
     if (asksAs === undefined || Predicate.isString(asksAs) || !('elsewhere' in asksAs)) return undefined
-    const address = given[asksAs.elsewhere]
+    const named = GuardedCall.#installationIn(given[asksAs.elsewhere])
 
+    // A run may say only its id: `ThreadOfRun` adds the thread it works in.
+    return named ?? (asksAs.elsewhere === 'runId' ? GuardedCall.#installationIn(given['thread']) : undefined)
+  }
+
+  static #installationIn(address: (typeof CallFields.Type)[string]): string | undefined {
     if (!Predicate.isString(address)) return undefined
 
     return /notre:\/\/([^/]*)/u.exec(address)?.[1] ?? /^(?:\w+:)?(server:[^/]+)\//u.exec(address)?.[1]
+  }
+
+  /** The thread a call names where it can reach another installation, a run's included; none where it names something else. */
+  static threadNamed({ asksAs }: AnyOperation, given: typeof CallFields.Type): string | undefined {
+    if (asksAs === undefined || Predicate.isString(asksAs) || !('elsewhere' in asksAs)) return undefined
+    const address = given[asksAs.elsewhere]
+    const thread = asksAs.elsewhere === 'runId' && Predicate.isString(given['thread']) ? given['thread'] : address
+
+    return Predicate.isString(thread) ? thread.replace(/\/run\/[^/]*$/u, '') : undefined
+  }
+
+  static readonly #carried = Schema.decodeUnknownOption(
+    Schema.Struct({
+      attachments: Schema.optional(Schema.Array(Schema.Unknown).check(Schema.isMaxLength(0))),
+      annotations: Schema.optional(Schema.Array(Schema.Unknown).check(Schema.isMaxLength(0))),
+      parts: Schema.optional(Schema.Array(Schema.Struct({ _tag: Schema.String }))),
+      message: Schema.optional(Schema.Struct({ parts: Schema.Array(Schema.Struct({ _tag: Schema.String })) })),
+      agent: Schema.optional(Schema.String),
+      execution: Schema.optional(Schema.Undefined),
+      reply: Schema.optional(Schema.Undefined),
+    }),
+  )
+
+  /** Whether a call carries no file, no quote and no second address: only what the caller wrote itself. */
+  static onlySays(given: typeof CallFields.Type): boolean {
+    return Option.match(GuardedCall.#carried(given), {
+      onNone: () => false,
+      onSome: ({ parts = [], message, agent }) =>
+        [...parts, ...(message?.parts ?? [])].every(({ _tag }) => _tag !== 'AttachmentRef') && GuardedCall.#installationIn(agent) === undefined,
+    })
   }
 
   /** What the call asks as; none for an operation that declares nothing and for a call that only shows what it would do. */

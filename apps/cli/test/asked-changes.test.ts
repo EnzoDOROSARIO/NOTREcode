@@ -62,6 +62,10 @@ const previewed: ReadonlyArray<{ readonly id: string; readonly shows: Given; rea
   { id: 'backlog.sync', shows: {}, does: { push: true } },
   { id: 'agents.send', shows: { to: 'thread:a', body: 'done' }, does: { to: 'notre://zThere/agent/reviewer', body: 'done' } },
   { id: 'agents.send', shows: { to: 'run:a', body: 'done' }, does: { to: 'thread:server:work/a', body: 'done' } },
+  { id: 'messages.send', shows: { thread: 'a', parts: [] }, does: { thread: 'notre://zThere/thread/a', parts: [] } },
+  { id: 'agent.steer', shows: { runId: 'a', text: 'go on' }, does: { runId: 'notre://zThere/thread/a/run/b', text: 'go on' } },
+  { id: 'agent.steer', shows: { runId: 'a', text: 'go on' }, does: { runId: 'server:work/b', text: 'go on' } },
+  { id: 'agent.run', shows: { threadId: 'a' }, does: { threadId: 'server:work/a' } },
 ]
 
 describe('what changes the code that runs here, or runs on another machine', () => {

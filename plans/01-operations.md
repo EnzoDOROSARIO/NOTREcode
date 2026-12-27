@@ -44,7 +44,9 @@ it asks like a command, so `auto-edit` asks and full access does not, and the qu
 own job (a service) and a trigger a person made go on, and an automation that names nobody counts as an agent's. A call that can also only show what it would do names the fields that tell: `onlyWith` lists
 the ones that make it act, `unless` the one that keeps it a preview, and a preview asks nothing. A call that can reach another
 installation names the field with its address (`elsewhere`): it asks where that is a `notre://` address of an installation other than
-this one, or a thread or run of a paired server (`server:<name>/…`), and the question shows the address. What changes the code that runs here
+this one, or a thread or run of a paired server (`server:<name>/…`), and the question shows the address. A run stands for the
+thread it works in. A turn that works in a thread of another installation writes plain text there unasked; a file, a quote or a
+second address asks. What changes the code that runs here
 (plugins, packs, presets, MCP servers) or runs on another machine declares it. An action asks once: the operations it calls to do its
 work run in its plugin's own name for the same person (`Participants.asPartOf`), so the one yes covers them, and every right still
 follows that person. A service's own call stays its own, so a server's job keeps acting for whom it acted for. A command or text the
@@ -55,7 +57,8 @@ with the reason, `plugins/tools-core/src/unasked.ts`, and a test keeps it comple
 import, a changed setting, a profile and a saved agent refuse what only a person changes before anyone is asked
 (`PersonSettings.verdict`). A run an agent starts itself (`runs.start`) asks where the operation its kind names as the one that
 starts it (`startOperation`) asks, and the question says what that one does; the start that operation makes says so
-(`StartedKind.startedBy`) and asks nothing more. The kernel only carries the fields.
+(`StartedKind.startedBy`) and asks nothing more. Where that operation asks only for another installation, the thread the run works in
+decides, and a turn's own calls into its thread say so with `AskedAddress.partOf`. The kernel only carries the fields.
 
 ## Prior art (research summary)
 

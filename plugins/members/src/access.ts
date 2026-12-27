@@ -32,7 +32,7 @@ import { type PlacementFacts, threadsCountsChanges, threadsFacts, threadsPersonW
 import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
 import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { GuardedCall, workspaceChangeIds } from '@notrecode/tools-core/contracts'
-import { OwnAddress, StartedRun, UndeclaredTools } from '@notrecode/tools-core/unasked'
+import { OwnAddress, StartedRun, ThreadOfRun, UndeclaredTools } from '@notrecode/tools-core/unasked'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Clock, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
 
@@ -1747,10 +1747,14 @@ export const makeAccess = (options: AccessOptions) => {
       build: operation => ({
         phase: 'admit',
         name: `agent-change-${operation.id}`,
-        guard: input => {
-          const given = Option.getOrElse(GuardedCall.fields(input), () => ({}))
-          return changes(operation, given) ? agentChange(operation, given) : Effect.succeed(Verdict.allow)
-        },
+        guard: input =>
+          Effect.flatMap(
+            ThreadOfRun.added(
+              operation,
+              Option.getOrElse(GuardedCall.fields(input), () => ({})),
+            ),
+            given => (changes(operation, given) ? agentChange(operation, given) : Effect.succeed(Verdict.allow)),
+          ),
       }),
     }),
     contributeEach({

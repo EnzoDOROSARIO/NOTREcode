@@ -212,6 +212,7 @@ export type ThreadModelRoute = typeof ThreadModelRoute.Type
 export const agentRun = defineOperation({
   id: 'agent.run',
   kind: 'mutation',
+  asksAs: { does: 'starts a turn in a thread of another installation', elsewhere: 'threadId' },
   exposure: ['ui', 'guest'],
   description:
     "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. An active turn returns its own run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked.",
@@ -315,6 +316,7 @@ type SteerState = typeof SteerState.Type
 export const agentSteer = defineOperation({
   id: 'agent.steer',
   kind: 'mutation',
+  asksAs: { does: 'sends a message to a turn of another installation', elsewhere: 'runId' },
   exposure: ['ui', 'guest'],
   description:
     'Posts a user message to the thread of a turn. `mode: "next-step"` (default): a running turn reads it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) and starts the next step with it. If the turn ended, a new one starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read mid-turn queues it for the next turn (`delivered: "queued"`, `queuedId`; see agent.queue.list). agent.events reports its delivery (queued, delivered, applied). Runs only when the user asked. `attachments` (pictures, files, annotations, as in agent.queue.add) go with the text.',

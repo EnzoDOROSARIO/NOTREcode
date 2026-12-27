@@ -1,3 +1,4 @@
+import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { type AgentEvent, agentEvents, agentRun, agentsGet, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { agentChildren } from '@notrecode/delegation/contracts'
@@ -548,6 +549,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const outcome = yield* Effect.gen(function* () {
             if (input.wake && Option.isSome(previous) && (input.agent === undefined || input.agent === previous.value.agent)) {
               const steered = yield* kernel.invoke(agentSteer, { runId: previous.value.runId, text, mode: 'next-step', once: input.mail.id }).pipe(
+                AskedAddress.partOf(agentSteer.id, input.threadId),
                 as,
                 Effect.catchTag('OperationDenied', denied => (denied.by === drainGateContribution ? Effect.succeed(null) : Effect.fail(denied))),
                 Effect.mapError(failure('agent.steer', 'Check the agent loop, then send again.')),
@@ -556,7 +558,11 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 // The steer posted it before its turn was refused: the same `once` answers that message.
                 const message = yield* kernel
                   .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text }], once: input.mail.id })
-                  .pipe(as, Effect.mapError(failure('messages.send', 'Check that the recipient thread exists and is not archived.')))
+                  .pipe(
+                    AskedAddress.partOf(messagesSend.id, input.threadId),
+                    as,
+                    Effect.mapError(failure('messages.send', 'Check that the recipient thread exists and is not archived.')),
+                  )
 
                 return yield* afterRestart(message, undefined)
               }
@@ -582,13 +588,18 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                   },
                 ],
               })
-              .pipe(as, Effect.mapError(failure('messages.send', 'Check that the recipient thread exists and is not archived.')))
+              .pipe(
+                AskedAddress.partOf(messagesSend.id, input.threadId),
+                as,
+                Effect.mapError(failure('messages.send', 'Check that the recipient thread exists and is not archived.')),
+              )
             // A thread no agent ever worked in (a person's thread a reply goes back to) only gets the post.
             if (!input.wake || (agent === undefined && Option.isNone(previous)))
               return { messageId: message.id, messageSeq: message.seq, runId: null, wake: { _tag: 'Posted', messageId: message.id } satisfies Wake }
             const runId = WallClock.randomId()
             const turn = agent === undefined ? { threadId: input.threadId, runId } : { threadId: input.threadId, runId, agent }
             const started = yield* kernel.invoke(agentRun, turn).pipe(
+              AskedAddress.partOf(agentRun.id, input.threadId),
               as,
               Effect.catchTag('OperationDenied', denied => (denied.by === drainGateContribution ? Effect.succeed(null) : Effect.fail(denied))),
               Effect.mapError(failure('agent.run', 'Check agents.list and the agent loop, then send again.')),
@@ -647,8 +658,14 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             input.mail.body,
           ].join('\n')
           const previous = input.wake ? yield* lastTurn(input.threadId) : Option.none()
-          if (Option.isSome(previous)) yield* kernel.invoke(agentSteer, { runId: previous.value.runId, text, mode: 'next-step' }).pipe(as)
-          else yield* kernel.invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text }] }).pipe(as)
+          if (Option.isSome(previous))
+            yield* kernel
+              .invoke(agentSteer, { runId: previous.value.runId, text, mode: 'next-step' })
+              .pipe(AskedAddress.partOf(agentSteer.id, input.threadId), as)
+          else
+            yield* kernel
+              .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text }] })
+              .pipe(AskedAddress.partOf(messagesSend.id, input.threadId), as)
 
           return true
         }).pipe(Effect.orElseSucceed(() => false))
@@ -971,6 +988,9 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const at = yield* Clock.currentTimeMillis
+          // A reply address is the sender's: refused for a local caller whatever the message answers, and its claimed depth
+          // is bounded here too.
+          const replyAddress = yield* replyAddressOf(input, from)
           const original = input.replyTo === undefined ? Option.none<Mail>() : yield* store.get(input.replyTo)
           if (input.replyTo !== undefined && Option.isNone(original)) {
             const peer = yield* peerThreadOf(invocation)
@@ -1032,9 +1052,6 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
 
           if (input.to === undefined && ownedThread !== undefined && ownedThread.owner !== self)
             yield* saysWhere({ to: undefined, thread: target.ref, from, invocation })
-
-          // A reply address is the sender's: refused for a local caller, and its claimed depth is bounded here too.
-          const replyAddress = yield* replyAddressOf(input, from)
 
           // Loop guard: a reply is one hop deeper than what it answers; a mail sent from a turn a mail woke, one deeper than that mail.
           // A peer's mail also carries the depth of the mail it answers, and the deeper of the two is the one counted.

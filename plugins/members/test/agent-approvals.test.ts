@@ -56,15 +56,24 @@ const shareNotes = defineOperation({
   input: Schema.Struct({ to: Schema.String }),
   output: Schema.Struct({ shared: Schema.Number }),
 })
+/** Names a run: the thread it works in may be another installation's. */
+const nudgeRun = defineOperation({
+  id: 'notes.nudge',
+  kind: 'mutation',
+  asksAs: { does: 'writes to a run of another installation', elsewhere: 'runId' },
+  input: Schema.Struct({ runId: Schema.String }),
+  output: Schema.Struct({ nudged: Schema.Boolean }),
+})
 const notes = definePlugin({
   id: 'fixture-notes',
   version: '1.0.0',
-  operations: [exportNotes, summarizeNotes, publishNotes, shareNotes],
+  operations: [exportNotes, summarizeNotes, publishNotes, shareNotes, nudgeRun],
   setup: Effect.succeed([
     contribute(exportNotes).impl({ name: 'fixture', run: () => Effect.succeed({ files: 3 }) }),
     contribute(summarizeNotes).impl({ name: 'fixture', run: () => Effect.succeed({ words: 9 }) }),
     contribute(publishNotes).impl({ name: 'fixture', run: () => Effect.succeed({ pages: 2 }) }),
     contribute(shareNotes).impl({ name: 'fixture', run: () => Effect.succeed({ shared: 5 }) }),
+    contribute(nudgeRun).impl({ name: 'fixture', run: () => Effect.succeed({ nudged: true }) }),
   ]),
 })
 
@@ -81,12 +90,22 @@ const runsKinds = defineOperation({
   input: Schema.Struct({}),
   output: Schema.Array(Schema.Struct({ kind: Schema.String, startOperation: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
 })
+const runsGet = defineOperation({
+  id: 'runs.get',
+  kind: 'query',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: Schema.Struct({ threadId: Schema.String }),
+})
 const runs = definePlugin({
   id: 'fixture-runs',
   version: '1.0.0',
-  operations: [runsStart, runsKinds],
+  operations: [runsStart, runsKinds, runsGet],
   setup: Effect.succeed([
     contribute(runsStart).impl({ name: 'fixture', run: () => Effect.succeed({ started: true }) }),
+    contribute(runsGet).impl({
+      name: 'fixture',
+      run: ({ runId }) => Effect.succeed({ threadId: runId === 'run_there' ? 'notre://zThere/thread/t9' : 't2' }),
+    }),
     contribute(runsKinds).impl({
       name: 'fixture',
       run: () =>
@@ -249,6 +268,21 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
         Effect.exit(kernel.invoke(summarizeNotes, input).pipe(withInvocation(agentFor(pair, thread))))
       assert.isTrue(Exit.isSuccess(yield* summarize({})), 'it writes no file')
       assert.strictEqual(reasonOf(yield* summarize({ writeTo: 'out.md' })), 'Lee started this turn. This thread asks before anyone else’s agent changes files.')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a run that works in a thread of another installation asks in another person’s turn, a run here does not', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin, notes, runs, namedGuests, makeMembersPlugin({ owners: ['root'] })])
+      const thread = (yield* createThread(kernel, root, 'Retries')).id
+      yield* share(kernel, thread, ['read', 'queue', 'steer'], 'guest:inv_m:*')
+      const nudge = (runId: string, who: Invocation) => Effect.exit(kernel.invoke(nudgeRun, { runId }).pipe(withInvocation(who)))
+      assert.strictEqual(
+        reasonOf(yield* nudge('run_there', agentFor(pair, thread))),
+        'Lee started this turn. This thread asks before anyone else’s agent writes to a run of another installation.',
+      )
+      assert.isTrue(Exit.isSuccess(yield* nudge('run_here', agentFor(pair, thread))))
+      assert.isTrue(Exit.isSuccess(yield* nudge('run_there', agentFor(root, thread))), 'the sharer keeps full access')
     }).pipe(Effect.provide(database)),
   )
 

@@ -398,6 +398,7 @@ export const maxAttachmentsPerMessage = 100
 export const messagesSend = defineOperation({
   id: 'messages.send',
   kind: 'mutation',
+  asksAs: { does: 'posts a message in a thread of another installation', elsewhere: 'thread' },
   exposure: ['default', 'guest'],
   description:
     'Post as caller to a thread. Optional attachments (paths, URLs, base64 or text) become artifacts. Text parts: [{ "_tag": "Text", "text": "…" }]. Text shows thread:<id> and run:<id> as chips, bare ids only if resolved. Runs only when the participant asked to post.',
