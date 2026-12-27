@@ -35,6 +35,12 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '002-starter',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE plans ADD COLUMN starter TEXT`)),
   },
+  {
+    // A budget on a run finds its plan, and with it the thread, by that run.
+    // migration-guard-allow: one row per plan; a busy installation keeps none so far (2026-12-27), once
+    id: '003-plans-by-run',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`CREATE INDEX plans_by_run ON plans (run_id)`)),
+  },
 ]
 
 /**

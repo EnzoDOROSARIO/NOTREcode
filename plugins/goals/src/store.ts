@@ -86,6 +86,12 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '006-goal-disputes',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE goals ADD COLUMN disputes INTEGER NOT NULL DEFAULT 0`)),
   },
+  {
+    // A budget on a trigger finds its goal, and with it the thread, by that trigger.
+    // migration-guard-allow: one row per goal; a busy installation keeps 4 of them (2026-12-27), once
+    id: '007-goals-by-trigger',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`CREATE INDEX goals_by_trigger ON goals (trigger_id)`)),
+  },
 ]
 
 const Row = Schema.Struct({
