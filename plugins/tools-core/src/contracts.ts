@@ -770,6 +770,18 @@ export class GuardedCall {
     return given[changesFiles.field] === undefined ? undefined : changesFiles.field
   }
 
+  /**
+   * Whether a call asks under `mode` whatever it was given: one answer can then stand for several calls a person sees
+   * together. Where only some calls of an operation ask, each one keeps a card of its own.
+   */
+  static asksEach({ asksAs, changesFiles, id }: AnyOperation, mode: ApprovalMode | undefined): boolean {
+    if (Predicate.isString(asksAs)) return true
+    const command = shellMutations.some(operation => operation.id === id) || processCommandIds.some(each => each === id)
+    if (mode === 'ask') return command || Predicate.isString(changesFiles) || workspaceChangeIds.includes(id)
+
+    return mode === 'auto-edit' && command
+  }
+
   /** What the call asks as; none for an operation that declares nothing and for a call that only shows what it would do. */
   static asksAs({ asksAs }: AnyOperation, given: typeof CallFields.Type): string | undefined {
     if (asksAs === undefined || Predicate.isString(asksAs)) return asksAs

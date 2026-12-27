@@ -83,6 +83,7 @@ import { holdsLastLine, type LastStored, lastStoredLine } from './finished-lines
 import { ExternalThreadHistory } from './history.ts'
 import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
+import { callsAhead } from './calls-ahead.ts'
 import { gatewayCalls } from './gateway-calls.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { cannotHold, planningNote } from './reading-hold.ts'
@@ -159,11 +160,16 @@ const askedReason = (input: { readonly agent: string; readonly request: Permissi
 const shownCallInput = 2000
 
 /** What the card says of a NOTREcode call: who wants it, the operation, its input and the guard's reason. */
-const parkedCallReason = (input: { readonly agent: string; readonly call: ParkedCall }) => {
-  const json = JSON.stringify(input.call.shown)
-  const shown = json.length <= shownCallInput ? json : `${json.slice(0, shownCallInput)}… (${json.length - shownCallInput} more characters)`
+const parkedCallReason = (input: { readonly agent: string; readonly call: ParkedCall; readonly later: ReadonlyArray<{ readonly input: Schema.Json }> }) => {
+  const shown = [input.call.shown, ...input.later.map(call => call.input)].map(each => {
+    const json = JSON.stringify(each)
+    return json.length <= shownCallInput ? json : `${json.slice(0, shownCallInput)}… (${json.length - shownCallInput} more characters)`
+  })
+  const asks = `${input.agent} wants to run ${input.call.operationId}`
+  if (shown.length === 1) return `${asks} — ${shown.join('')} · ${input.call.reason}`
 
-  return `${input.agent} wants to run ${input.call.operationId} — ${shown} · ${input.call.reason}`
+  // The calls follow on lines of their own: the web card keeps the first line and draws each call itself.
+  return [`${asks} — ${input.call.reason} · one answer for ${shown.length} calls`, ...shown].join('\n')
 }
 
 /**
@@ -802,6 +808,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * the call as the server decoded it. The yes mints a grant for that call with that input, never one for the thread.
      */
     const { approvals } = deps
+    const ahead = callsAhead()
     const askCall =
       approvals === undefined || !approvalsLoaded || isolation !== undefined
         ? undefined
@@ -822,12 +829,25 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 const { change } = call
                 if (change !== undefined && (yield* ChangeAsks.refusal({ refusals: deps.remembered, threadId: input.threadId, change })) !== undefined)
                   return false
-                const reason = parkedCallReason({ agent: input.agent, call })
+                const grantBy = (by: string) =>
+                  CardApprovals.settle({ ...at, grant: approvals.issue({ operationId: call.operationId, input: call.input, change, by, person: true }) })
+                const wrote = { operation: call.operationId, input: call.shown }
+                const earlier = change === undefined ? ahead.take(wrote) : undefined
+                if (earlier !== undefined) {
+                  if (earlier.by === null) return false
+                  yield* grantBy(earlier.by)
+
+                  return true
+                }
+                const group = change === undefined ? yield* ahead.together(wrote, approvalMode ?? undefined) : undefined
+                const later = group?.later ?? []
+                const callId = group?.callId ?? id
+                const reason = parkedCallReason({ agent: input.agent, call, later })
                 const decision = yield* Effect.andThen(
-                  announceApproval(id, reason),
+                  announceApproval(callId, reason),
                   awaitApproval(reason, {
                     key: `call:${id}`,
-                    request: { ...asked, callId: id, once: true, change },
+                    request: { ...asked, callId, once: true, change, alike: later },
                     live: true,
                     settledElsewhere:
                       gone === undefined
@@ -843,11 +863,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 )
                 if (change !== undefined && decision?._tag === 'Rejected' && decision.by !== WaitRequests.lapsed.by && decision.by !== 'agent-runtimes')
                   yield* ChangeAsks.refused({ refusals: deps.remembered, threadId: input.threadId, change })
+                ahead.answer(later, decision?._tag === 'Approved' ? decision.by : null)
                 if (decision?._tag !== 'Approved') return false
-                yield* CardApprovals.settle({
-                  ...at,
-                  grant: approvals.issue({ operationId: call.operationId, input: call.input, change, by: decision.by, person: true }),
-                })
+                yield* grantBy(decision.by)
 
                 return true
               }).pipe(Effect.provideService(Kernel, kernel)),
@@ -1711,6 +1729,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           const base = { runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 }
           if (event._tag === 'ToolCall') {
             unansweredCalls.add(event.callId)
+            ahead.wrote(event)
             if (live) openCalls.add(event.callId)
             yield* effect(scope.progress({ key: event.callId, label: event.tool, phase: 'started', ...callBound(event.input) }))
             yield* effect(deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input }))
@@ -1718,6 +1737,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'ToolResult') {
             const interrupted = isInterruptedOutput(event.output)
             unansweredCalls.delete(event.callId)
+            ahead.ended(event.callId)
             if (openCalls.delete(event.callId) || live)
               yield* scope.progress({ key: event.callId, label: null, phase: event.isError && !interrupted ? 'failed' : 'succeeded' })
             yield* effect(

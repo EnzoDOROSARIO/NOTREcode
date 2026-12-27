@@ -6774,11 +6774,11 @@ export const Recording = {
  */
 export const pendingCall = (
   model: ThreadViewModel,
+  /** Another call the same approval decides. */
+  callId = model.approvalCallId,
 ): { readonly tool: string; readonly summary: string; readonly target: string; readonly operation: string; readonly input: typeof Schema.Json.Type } | null => {
-  if (model.approvalCallId === '') return null
-  const row = rowsOf(model).find(
-    (item): item is ToolRow & { readonly key: string; readonly at: number } => item._tag === 'Tool' && item.callId === model.approvalCallId,
-  )
+  if (callId === '') return null
+  const row = rowsOf(model).find((item): item is ToolRow & { readonly key: string; readonly at: number } => item._tag === 'Tool' && item.callId === callId)
   if (row === undefined) return null
   const view = pageRegistry.of().toolView(TimelineRead.kernelTool(row.tool))
   return {

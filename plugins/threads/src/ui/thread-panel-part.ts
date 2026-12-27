@@ -730,7 +730,14 @@ const onThreadViewOut = (model: ThreadPanelModel, out: ThreadViewOut): ThreadPan
 const approvalFollowed = (view: ThreadPanelModel['threadView'], before: RunControlModel, after: RunControlModel): ThreadPanelModel['threadView'] => {
   const asked = after.pendingApproval?.request?.callId
   if (asked !== undefined && after.pendingApproval?.key !== before.pendingApproval?.key)
-    return { ...view, toolStatus: { ...view.toolStatus, [asked]: 'approval' }, approvalCallId: asked }
+    return {
+      ...view,
+      toolStatus: {
+        ...view.toolStatus,
+        ...Record.fromIterableWith([asked, ...(after.pendingApproval?.request?.alike ?? [])], callId => [callId, 'approval' as const]),
+      },
+      approvalCallId: asked,
+    }
   const resumed = before.state === 'waitingApproval' && after.state === 'running' && after.pendingApproval === null
   if (!resumed || !Object.values(view.toolStatus).includes('approval')) return view
   return {
@@ -1989,6 +1996,8 @@ const styles = {
   request: css.class({
     flex: 'none',
     maxHeight: '40dvh',
+    // One answer for several calls: a little over half, so the calls read before anything scrolls.
+    '&:has([id$="approval-calls"])': { maxHeight: '52dvh' },
     marginBottom: 1,
     overflowY: 'auto',
     overscrollBehavior: 'contain',
@@ -2455,6 +2464,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     const held = DraftFiles.heldBy(draft)
     const card = RunControlPart.view(h, model.runControl, {
       call: pendingCall(model.threadView),
+      alike: (model.runControl.pendingApproval?.request?.alike ?? []).map(callId => pendingCall(model.threadView, callId)),
       panel: inputs.panel,
       mayDecide: ThreadAccess.may(model.threadView.rights, 'approve'),
       answerWaits: held,

@@ -7,7 +7,18 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { callersBesides } from '@notrecode/kernel-test/invocation'
 import { Effect, Option, Schema } from 'effect'
-import { type ApprovalMode, approvalsGetMode, approvalsSetMode, fsEdit, fsRead, fsWrite, shellKill, shellRun, workspaceRoot } from '../src/contracts.ts'
+import {
+  type ApprovalMode,
+  approvalsGetMode,
+  approvalsSetMode,
+  fsEdit,
+  fsRead,
+  fsWrite,
+  GuardedCall,
+  shellKill,
+  shellRun,
+  workspaceRoot,
+} from '../src/contracts.ts'
 import { approvalsPlugin } from '../src/index.ts'
 import { ModeNotSaved } from '../src/mode-not-saved.ts'
 import { agentIn, alice, workspace as scratch } from './harness.ts'
@@ -365,4 +376,19 @@ describe('approvals', () => {
         assert.include(operation.description ?? '', 'only when the user asked', operation.id)
     }),
   )
+})
+
+describe('one answer for several calls of an operation', () => {
+  it('is offered where the mode, or the operation itself, makes every call ask', () => {
+    const asks = { ...fsRead, asksAs: 'adds a note' }
+    const sometimes = { ...fsRead, asksAs: { does: 'removes a note', onlyWith: ['confirm'] } }
+    const table = (['ask', 'auto-edit', 'full-access'] as const).map(mode =>
+      [shellRun, fsWrite, fsRead, asks, sometimes].map(operation => GuardedCall.asksEach(operation, mode)),
+    )
+    assert.deepStrictEqual(table, [
+      [true, true, false, true, false],
+      [true, false, false, true, false],
+      [false, false, false, true, false],
+    ])
+  })
 })
