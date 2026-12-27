@@ -5142,7 +5142,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     ReceivedContext: (message): ThreadViewStep =>
       only({
         ...model,
-        agentNames: message.agents,
+        // A page that may not list the agents (an invited guest) names none, and that answer may come after
+        // `agents.ofThread` named the thread's own agent: an empty list keeps the names the page has, so the seat never
+        // falls back to an agent's id.
+        agentNames: Object.keys(message.agents).length === 0 ? model.agentNames : message.agents,
         profiles: message.profiles,
         me: message.me,
         defaultAgent: { id: message.agentId, model: message.model },
