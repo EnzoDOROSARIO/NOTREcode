@@ -17,11 +17,12 @@ No licence was found for Fabric's source, so none of its code, names or comments
 
 - [ ] Find out what Fabric does better than NOTREcode, prove the useful part small, then bring it in through our plugins. Closes when the proof and slice A are on main and the lines below are decided (the owner, 2026-12-27 00:43) ^fabrc4sk
 - [x] Slice A: the [`fabric`](../../plugins/fabric/README.md) plugin, off by default, only reads: finds a Fabric app from its address, lists its files, copies its source and shared data into a new folder, never runs any of it. Proof: `plugins/fabric/test`, red without its checks and green with them. Not yet tried on someone else's app (from fabrc4sk) ^fabrread
-- [ ] Slice B: an optional plugin host on Workers as a part of `deploy/`. Not now (the orchestrator, 2026-12-27; the owner may veto); the three reasons are in "Slice B: why not now" below. Reopens with a documented way to check on real data and a measurement of what a neighbour plugin feels during a copy; plugins would also publish the ids of their database steps first (from fabrc4sk) ^fabrh0st
+- [x] `fabric.copy` asks before it writes, like `fs.write`, in the approval mode `ask` and in a shared thread: one press for the whole copy, and the question says "changes files". The operation declares it (`changesFiles`) and both rules read that. The two other operations of the plugin only read. Proof: a test per rule and one with the real copy, red before (5fec490af05eee50) (orchestrator, mail cc49e0c4) ^fabrask7
+- [ ] Slice B: an optional plugin host on Workers as a part of `deploy/`. It needs a paid Workers plan, which no longer blocks it. Not now (the orchestrator, 2026-12-27; the owner may veto); why, and what is missing, is in "Slice B: why not now" below (from fabrc4sk) ^fabrh0st
 - [ ] For slice B, the check on real data without `facets.clone`, which Cloudflare does not document. Found so far in "Fabric: a way back without `facets.clone`" below; choosing one waits for slice B (from fabrc4sk) ^fabrw4yb
 - [ ] For slice B, old code on a newer database is refused without a hand-written list. Our storage already holds both halves, see "Database steps" below; building it waits for slice B (from fabrc4sk) ^fabrstep
 - [ ] Slice C: send a change or a question to someone else's Fabric app, with a yes for each send. Waits for the owner, because it sends to an outside service (from fabrc4sk) ^fabrsend
-- [ ] Slice D: publish a small app made in NOTREcode so it works while the laptop is off. Waits for the owner, because it deploys to an outside account (from fabrc4sk) ^fabrpvb4
+- [ ] Slice D: publish a small app made in NOTREcode so it works while the laptop is off. The plan is no longer what blocks it. Missing: the owner's yes for each publication, and a sign-in through Cloudflare's own CLI, never a token we store (from fabrc4sk) ^fabrpvb4
 - [ ] Answer `/_fabric` ourselves for chosen resources, so other Fabric tools can read them. Waits for slice A and the owner, because it makes something public (from fabrc4sk) ^fabrserv
 - [ ] Services outside no longer get the ids of our own traces from any plugin; the list is in "Trace ids sent outside" below. Kept out of the Fabric line because it changes every one of these plugins; starts when the orchestrator gives it to someone (from fabrc4sk) ^fabrtrc3
 
@@ -30,6 +31,11 @@ No licence was found for Fabric's source, so none of its code, names or comments
 1. The check on real data has no documented base yet.
 2. Callers wait while the copy is made: about half a second to a second at 200 MB.
 3. Nothing protects the other plugins in the same host.
+
+It also needs a paid Workers plan, for [Dynamic Workers](https://developers.cloudflare.com/dynamic-workers/pricing/). Still missing
+before it starts again: a documented way to check on real data, a measurement on a real account of what a neighbour plugin feels
+during a copy, the ids of each plugin's database steps published with it, and the owner's yes for the first deployment, signed in
+through Cloudflare's own CLI.
 
 ## Fabric: a way back without `facets.clone`
 

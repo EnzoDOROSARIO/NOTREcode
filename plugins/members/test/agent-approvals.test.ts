@@ -26,6 +26,21 @@ const fsWrite = defineOperation({
   output: Schema.Struct({ written: Schema.Boolean }),
 })
 
+/** Another plugin's tool, known only by what it declares. */
+const exportNotes = defineOperation({
+  id: 'notes.export',
+  kind: 'mutation',
+  changesFiles: 'folder',
+  input: Schema.Struct({ folder: Schema.String }),
+  output: Schema.Struct({ files: Schema.Number }),
+})
+const notes = definePlugin({
+  id: 'fixture-notes',
+  version: '1.0.0',
+  operations: [exportNotes],
+  setup: Effect.succeed([contribute(exportNotes).impl({ name: 'fixture', run: () => Effect.succeed({ files: 3 }) })]),
+})
+
 const fixtureTools = definePlugin({
   id: 'fixture-fs',
   version: '1.0.0',
@@ -106,6 +121,17 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
       assert.isTrue(asked(yield* write(kernel, agentFor(pair, thread))))
       assert.isTrue(asked(yield* write(kernel, agentFor(reviewer, thread))), 'an approver’s own turn asks too')
       assert.isTrue(Exit.isSuccess(yield* write(kernel, agentFor(root, thread))), 'the sharer keeps full access')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a tool of another plugin that declares it changes files asks too, and the question says so', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin, notes, namedGuests, makeMembersPlugin({ owners: ['root'] })])
+      const thread = (yield* createThread(kernel, root, 'Retries')).id
+      yield* share(kernel, thread, ['read', 'queue', 'steer'], 'guest:inv_m:*')
+      const run = (who: Invocation) => Effect.exit(kernel.invoke(exportNotes, { folder: 'out' }).pipe(withInvocation(who)))
+      assert.strictEqual(reasonOf(yield* run(agentFor(pair, thread))), 'Lee started this turn. This thread asks before anyone else’s agent changes files.')
+      assert.isTrue(Exit.isSuccess(yield* run(agentFor(root, thread))), 'the sharer keeps full access')
     }).pipe(Effect.provide(database)),
   )
 

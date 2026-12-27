@@ -1,8 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { approvalsPlugin } from '@notrecode/tools-core'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { webToolsPlugin } from '@notrecode/web-tools'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
@@ -29,6 +31,7 @@ const setup = Effect.fn('fabric test setup')(function* (options: { readonly conf
   const kernel = yield* makeKernel([
     workspace,
     webToolsPlugin({ expose: false, config: { fetch: { allowHosts: options.reach ?? ['127.0.0.1'] } } }),
+    approvalsPlugin({ threads: { free: 'full-access' } }),
     fabricPlugin({ expose: false, ...(options.config === undefined ? {} : { config: options.config }) }),
   ])
 
@@ -116,6 +119,25 @@ describe('fabric.look', () => {
         answers: { '/notes/': () => HttpServerResponse.text(`<link rel="fabric" href="${other.base}/notes/_fabric">`) },
       })
       assert.strictEqual(yield* refusal(kernel.invoke(fabricLook, { address: linked.address })), 'not-the-protocol')
+    }),
+  )
+})
+
+describe('an agent that copies', () => {
+  const agent = (thread: string) => withInvocation({ participant: { id: 'agent:builder', kind: 'agent' }, scope: { thread }, correlationId: `turn-${thread}` })
+
+  live('is asked for once, before anything is sent or written; looking asks nothing', () =>
+    Effect.gen(function* () {
+      const app = yield* fabricApp({ files: licensed })
+      const { kernel, left } = yield* setup()
+      const asked = yield* Effect.flip(kernel.invoke(fabricCopy, { address: app.address, to: 'copy' }).pipe(agent('asks')))
+      assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes(`fabric.copy writes files in copy (address: ${app.address})`))
+      assert.strictEqual(app.seen.length, 0, 'the app was never asked')
+      assert.deepStrictEqual(yield* left, [])
+      yield* kernel.invoke(fabricLook, { address: app.address }).pipe(agent('asks'))
+      yield* kernel.invoke(fabricFiles, { address: app.address }).pipe(agent('asks'))
+      yield* kernel.invoke(fabricCopy, { address: app.address, to: 'copy' }).pipe(agent('free'))
+      assert.deepStrictEqual(yield* left, ['copy'])
     }),
   )
 })

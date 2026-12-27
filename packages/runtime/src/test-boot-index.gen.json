@@ -1772,7 +1772,7 @@
     "events.publish": ["policies","self-improve","tracing"],
     "events.recent": ["policies","relay","tracing"],
     "events.watch": ["policies","relay","tracing"],
-    "fabric.copy": ["mcp","policies","self-improve","tracing"],
+    "fabric.copy": ["mcp","members","policies","self-improve","tools","tracing"],
     "fabric.files": ["policies","tracing"],
     "fabric.look": ["policies","tracing"],
     "federation.agents.remote.describe": ["policies","tracing"],

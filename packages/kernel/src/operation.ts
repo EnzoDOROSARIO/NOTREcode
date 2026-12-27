@@ -64,6 +64,11 @@ export interface OperationDef<I, O, E, K extends Kind> {
    */
   readonly personOnly?: string
   /**
+   * This call writes files a person would review, as an edit does. The value is the input field that names the place.
+   * The approval rules read it, so a plugin's own tool asks like a file edit and no rule lists its id.
+   */
+  readonly changesFiles?: string
+  /**
    * What this call carries is for its caller alone (unsent words): a plugin that observes calls and hands them on (a
    * trigger's event) tells that it ran and how it ended, never its input, output or error.
    */

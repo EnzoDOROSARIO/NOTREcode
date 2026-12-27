@@ -24,6 +24,21 @@ const processes = definePlugin({
   setup: Effect.succeed([contribute(processesStart).impl({ name: 'fake', run: () => Effect.succeed({ started: true }) })]),
 })
 
+/** A tool of another plugin that says itself that it writes files, and which input field names the place. */
+const exportNotes = defineOperation({
+  id: 'notes.export',
+  kind: 'mutation',
+  changesFiles: 'folder',
+  input: Schema.Struct({ from: Schema.String, folder: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ files: Schema.Number }),
+})
+const notes = definePlugin({
+  id: 'fixture-notes',
+  version: '1.0.0',
+  operations: [exportNotes],
+  setup: Effect.succeed([contribute(exportNotes).impl({ name: 'fake', run: () => Effect.succeed({ files: 3 }) })]),
+})
+
 // The policy tests use project labels. Give those threads a real workspace independently of their approval mode.
 const workspace = (options: Parameters<typeof scratch>[0]) =>
   Effect.gen(function* () {
@@ -46,6 +61,23 @@ describe('approvals', () => {
       assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('approval mode ask'))
       assert.strictEqual((yield* kernel.invoke(fsRead, { path: 'a.txt' }).pipe(withInvocation(agent))).content, '1: a')
       assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'b.txt', content: 'b' }).pipe(withInvocation(alice))).created)
+    }),
+  )
+
+  it.live('a tool of another plugin that declares it changes files is asked for like a file edit', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin({ projects: { web: 'auto-edit' } }), notes])
+      const run = (input: typeof exportNotes.input.Type, who: typeof alice) => kernel.invoke(exportNotes, input).pipe(withInvocation(who))
+      const asked = yield* Effect.flip(run({ from: 'a', folder: 'out' }, agentIn('t1')))
+      assert.isTrue(asked._tag === 'ApprovalRequired')
+      if (asked._tag === 'ApprovalRequired') assert.strictEqual(asked.reason, 'notes.export writes files in out (from: a) (approval mode ask)')
+      const unnamed = yield* Effect.flip(run({ from: 'a' }, agentIn('t1')))
+      if (unnamed._tag === 'ApprovalRequired') assert.include(unnamed.reason, 'notes.export writes files in the workspace (from: a)')
+      const editor = agentIn('t1', 'web')
+      assert.strictEqual((yield* run({ from: 'a', folder: 'out' }, editor)).files, 3, 'auto-edit lets it run')
+      const settings = yield* Effect.flip(run({ from: 'a', folder: '.notrecode/plugins/a' }, editor))
+      assert.strictEqual(settings._tag, 'ApprovalRequired', 'the project settings folder still asks')
+      assert.strictEqual((yield* run({ from: 'a' }, alice)).files, 3, 'a person is the approver')
     }),
   )
 

@@ -749,7 +749,8 @@ export const shellMutations = [shellRun, shellKill] as const
 export const processCommandIds = ['processes.start', 'processes.stop', 'processes.restart'] as const
 /**
  * Every tool call that changes the workspace by default: what the approval mode guards and what a shared thread's
- * approval policy asks for in another person's turn (members). Ids that are not loaded guard nothing.
+ * approval policy asks for in another person's turn (members). Ids that are not loaded guard nothing. Another plugin's
+ * tool is not named here: it declares `changesFiles`, and both rules read that.
  */
 export const workspaceChangeIds: ReadonlyArray<string> = [...fileMutations, ...shellMutations].map(operation => operation.id).concat(processCommandIds)
 

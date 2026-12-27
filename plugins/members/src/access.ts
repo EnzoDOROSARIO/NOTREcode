@@ -2,6 +2,7 @@ import { contribute, contributeEach, type EachContribution, Verdict } from '@not
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { callerRootedAtOwner, CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import { isStreamingOperation } from '@notrecode/kernel/operation-kind'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
@@ -37,9 +38,9 @@ import { Array, Clock, Effect, Option, Queue, Ref, Schema, Stream } from 'effect
 const decodeProfiles = Schema.decodeUnknownOption(Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) }))
 
 /** What a guarded workspace change does, as the end of a sentence ("… agent changes files"). */
-const changeWords = (operation: string): string => {
-  if (operation.startsWith('fs.')) return 'changes files'
-  if (operation.startsWith('processes.')) return 'starts or stops a process'
+const changeWords = (operation: AnyOperation): string => {
+  if (operation.changesFiles !== undefined || operation.id.startsWith('fs.')) return 'changes files'
+  if (operation.id.startsWith('processes.')) return 'starts or stops a process'
   return 'runs a command'
 }
 import { type ApprovalPolicy, MembersFailure, type Right, type Visibility } from './contracts.ts'
@@ -1524,7 +1525,7 @@ export const makeAccess = (options: AccessOptions) => {
    * thread's approval policy. A person calling the tool directly, a call outside a thread, or the sharer's own turn is
    * not this guard's business. A decision that cannot be made asks rather than lets the change run.
    */
-  const agentChange = (operation: string) =>
+  const agentChange = (operation: AnyOperation) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const threadId = invocation.scope.thread
@@ -1657,8 +1658,8 @@ export const makeAccess = (options: AccessOptions) => {
       build: operation => ({ phase: 'prepare', name: `guest-${operation.id}`, band: 'policy', map: guestWatched }),
     }),
     contributeEach({
-      select: operation => agentChanges.has(operation.id),
-      build: operation => ({ phase: 'admit', name: `agent-change-${operation.id}`, guard: () => agentChange(operation.id) }),
+      select: operation => operation.changesFiles !== undefined || agentChanges.has(operation.id),
+      build: operation => ({ phase: 'admit', name: `agent-change-${operation.id}`, guard: () => agentChange(operation) }),
     }),
     contributeEach({
       select: operation => isGuarded(operation.id) && isStreamingOperation(operation),
