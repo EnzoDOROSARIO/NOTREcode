@@ -57,5 +57,6 @@ it.live('without a project folder, the git guard refuses to arm a command it can
     assert.match(answer, /^refused: /)
     assert.include(answer, 'the git guard could not check where this command runs')
     assert.include(answer, 'nothing ran')
+    assert.include(answer, 'Run the jj equivalent instead (jj restore, jj abandon, jj new)')
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 )
