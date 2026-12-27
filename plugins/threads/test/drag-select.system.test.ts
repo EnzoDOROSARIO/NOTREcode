@@ -77,7 +77,8 @@ describe('the rows a mouse drag passes', () => {
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession('[]')
           const page = yield* open(desktop)
-          yield* Effect.promise(() => page.locator('#threads').waitFor({ state: 'attached', timeout: 45_000 }))
+          // An installation without a thread draws "No threads yet" instead of the list, once its first read answers.
+          yield* Effect.promise(() => page.locator('[data-thread-list-empty]').waitFor({ state: 'attached', timeout: 45_000 }))
           for (const title of titles) yield* seed(page, title)
           // A pin is the one section the list draws without a turn to run: two state sections, then, on one screen.
           const { server, token } = yield* call(page)
