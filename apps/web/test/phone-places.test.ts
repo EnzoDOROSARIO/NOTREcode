@@ -237,7 +237,7 @@ describe('the phone bar drawn from web.phoneBar', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('folds after a real scroll up, and comes back by its handle, scrolling down, the end and another view', () =>
+  it.effect('folds after a real scroll up, and comes back by its handle, a swipe to the right, scrolling down, the end and another view', () =>
     Effect.gen(function* () {
       const page = yield* bootConfigured({ places: ['threads', 'new', 'projects', 'search'], hides: 'scroll' })
       const nav = yield* appeared(page.element, '#phone-nav')
@@ -279,8 +279,27 @@ describe('the phone bar drawn from web.phoneBar', () => {
       nav.querySelector<HTMLElement>('[data-phone-bar-show]')?.click()
       assert.isFalse(folded(), 'one press of the handle brings it back')
 
+      const touch = (type: string, clientX: number, clientY: number, from: Element = list) => {
+        const event = new Event(type, { bubbles: true })
+        Object.defineProperty(event, 'touches', { value: [{ clientX, clientY }] })
+        from.dispatchEvent(event)
+      }
       drag(-200)
-      assert.isTrue(folded())
+      touch('touchstart', 100, 300)
+      touch('touchmove', 130, 302)
+      assert.isTrue(folded(), 'a short move to the right keeps it folded')
+      touch('touchmove', 170, 360)
+      assert.isTrue(folded(), 'a slanted move is a scroll')
+      touch('touchmove', 200, 310)
+      assert.isFalse(folded(), 'a swipe to the right brings it back')
+
+      const code = document.createElement('pre')
+      Object.defineProperty(code, 'scrollLeft', { value: 80 })
+      list.append(code)
+      drag(-200)
+      touch('touchstart', 100, 300, code)
+      touch('touchmove', 220, 300, code)
+      assert.isTrue(folded(), 'a scrolled code block keeps the swipe for itself')
       scrollBy(-top)
       assert.isFalse(folded(), 'the end of the thread brings it back')
 
