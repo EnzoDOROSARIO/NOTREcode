@@ -33,6 +33,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/page-panels': 'a service',
     '@notrecode/web-plugin/focused-thread': 'a service',
     '@notrecode/web-plugin/scoped-project': 'a service',
+    '@notrecode/web-plugin/shared-panel': 'the live values of a shared panel; the view draws them',
     '@notrecode/web-plugin/project-drag': 'the project drag contract, as data',
     '@notrecode/web-plugin/page-focus': 'a DOM attribute name',
     '@notrecode/web-plugin/page-address': 'the origin a copied link names',

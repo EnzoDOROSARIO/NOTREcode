@@ -116,6 +116,7 @@
     "@notrecode/server-clients",
     "@notrecode/sessions",
     "@notrecode/share-links",
+    "@notrecode/shared-panels",
     "@notrecode/side-chat",
     "@notrecode/skill-bench",
     "@notrecode/skills",

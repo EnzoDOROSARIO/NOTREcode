@@ -17,6 +17,14 @@
       "spawns": 119,
       "bytes": 5862
     },
+    "shared-panels get": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "shared-panels kinds": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "tools": {
       "spawns": 0,
       "bytes": 0

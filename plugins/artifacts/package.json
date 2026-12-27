@@ -40,6 +40,7 @@
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/web-tools": "workspace:*",
     "effect": "catalog:",
+    "parse5": "catalog:",
     "sharp": "0.35.6"
   },
   "devDependencies": {

@@ -68,6 +68,7 @@ describe.concurrent('W1 wiring', () => {
           'secrets',
           'secret-stores',
           'drafts',
+          'shared-panels',
           'participants',
           'server-clients',
           'ui-host',

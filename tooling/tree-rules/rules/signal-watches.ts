@@ -31,6 +31,7 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     serveHot: 'state',
     serverActivity: 'state',
     sessionsDshWatch: 'state',
+    sharedPanelsWatch: 'state',
     skillbenchLive: 'state',
     terminalFollow: 'state',
     threadsCountsWatch: 'state',

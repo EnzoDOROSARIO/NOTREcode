@@ -145,6 +145,7 @@ describe('local profile', () => {
               'secrets',
               'secret-stores',
               'drafts',
+              'shared-panels',
               'participants',
               'server-clients',
               'ui-host',

@@ -109,6 +109,10 @@ export const defaultOperationRights = {
   'handoff.brief': 'read',
   'notreui.closed.watch': 'read',
   'notreui.state.get': 'read',
+  // What people set together in a thread is read with the thread. The kinds are what plugins declared, of no thread.
+  'sharedPanels.get': 'read',
+  'sharedPanels.watch': 'read',
+  'sharedPanels.kinds': 'read',
   'thread.pullRequest.list': 'read',
   'turns.summary': 'read',
   'ui.contextCards': 'read',
@@ -256,6 +260,7 @@ export const defaultOperationRights = {
   'drafts.create': 'queue',
   'drafts.append': 'queue',
   'notreui.state.put': 'queue',
+  'sharedPanels.set': 'queue',
   'questions.ask': 'steer',
   'questions.escalate': 'steer',
   'questions.link': 'steer',

@@ -2,7 +2,7 @@
 work: plan
 id: rempages
 workstream: rcjhw814
-short: Shared panels
+short: SharedPanels
 audience: internal
 ---
 
@@ -39,14 +39,16 @@ will want that too".
 - [ ] Find what Pi Roam has that we lack, decide what to take, and build it. Closes when slices 1 to 6 are on main or refused (ask 6aazpwzb) ^pagekeep
 - [x] Step 0: ten pages by agents, before any code. Shows whether agents keep names and keys stable when they change a page. Proof: nine of ten with fresh agents on 2026-12-27, see "What step 0 showed" (from pagekeep) ^pgtest0a
 - [ ] Slice 1: the shared part for any panel, and its first user: a page keeps what people set, on every device, and the agent can read it (asks n0evg2bb, cc4vy4f5) ^pgkeep1a
-- [ ] Slice 2: the whiteboard is saved per shape and followed live, the second user. Starts when slice 1 is on main and a council has read its design (ask n0evg2bb) ^pgdraw5e
-- [ ] Slice 3: NOTREui cards use it and their own state tables go; one value per person, so a page can say "your vote", which it must not promise before. Starts when slice 2 is on main (ask n0evg2bb) ^pgcards2
+- [ ] Slice 2: the whiteboard is saved per shape and followed live, the second user. Also here: a call with which an installed plugin's server code sets values, for a panel with `writers: 'anyone'`. Starts when slice 1 is on main and a council has read its design (ask n0evg2bb) ^pgdraw5e
+- [ ] Slice 3: NOTREui cards use it and their own state tables go; one value per person, so a page can say "your vote", which it must not promise before. The owner is then asked inside the write itself: today `check` runs just before it, which is harmless for a page and wrong for a lock. Starts when slice 2 is on main (ask n0evg2bb) ^pgcards2
 - [ ] Slice 4: who has a panel open, live cursors, and following somebody's view, for any shared panel; guests. Starts when slice 2 is on main and a council has read its design (ask gmcz6735) ^pgface4d
 - [ ] Slice 5: the agent hears about changes, can change values, and learns of a page's script errors; a page prepares a message that the person sends. Starts when slice 3 is on main and a council has read its design (ask gmcz6735) ^pghear3b
 - [ ] Slice 6: a plugin's sandboxed panel gets the same functions as a page. Starts when slice 4 is on main (ask n0evg2bb) ^pgmv8rst
 - [ ] A change made without a connection survives a reload of the browser tab (`packages/web-plugin/src/outbox.ts` with `keep: 'tab'` could hold it). Left out to keep slice 1 small; until then the panel says to keep it open. Starts with slice 2 (from pagekeep) ^pgkeept5
+- [ ] An installed plugin that imports a module the host does not provide is told which one: today `notre plugins add` says only "Fix counter's setup" (`packages/plugin-host/src/isolation/isolated-plugin.ts`), and the guide's example view (`plugins/reviews/src/ui/review.ts`) imports parts that are not lent. Found with the counter; left out to keep slice 1 small. Starts when slice 1 is on main (from pagekeep) ^pgerrs7x
+- [ ] Check whether one wrong panel entry of an installed plugin keeps the whole page from opening, and if so skip that entry and name it. Seen while the counter was built: with an `instanceKey` that was not in `params`, sign-in did not finish; the cause is likely, not proven. Starts when slice 1 is on main (from pagekeep) ^pgbadent
 - [ ] A plugin says beside its own operation which right on the thread it needs, so the list has one home per plugin; starts with slice 4 (from pagekeep) ^pgrght6f
-- [ ] In an organization, somebody who may read a thread but not approve its tool calls does not see a page the agent made: the card is drawn from the tool's result, and D24 (`plans/work/multiplayer.md`) hides that from them. Members see it; viewers, guests and people with the default share do not. Left out of slice 1 because it changes a security rule. Proposal: the answer of `artifacts.put` (id, name, type) stays readable for whoever may read the thread, its arguments stay hidden. Starts with a decision on that rule, at the latest with slice 4, which is about guests (from pagekeep) ^pgseen7a
+- [ ] In an organization, who may read a thread but not approve its tool calls does not see an agent's page: the card is drawn from the tool's result, which D24 (`plans/work/multiplayer.md`) hides from them: viewers, guests and the default share. Not in slice 1: it changes a security rule. Proposal: the answer of `artifacts.put` (id, name, type) stays readable for whoever reads the thread, its arguments hidden. Starts with a decision on that rule, by slice 4 (guests) at the latest (from pagekeep) ^pgseen7a
 
 ## The comparison
 
@@ -474,4 +476,14 @@ contract, 5 and 5 for the later slices. What they found, checked in the code:
 | Carets of drafts and "is typing" do not fit | both | They stay where they are |
 | The name `shared-state` | both | `shared-panels` (Opus); Flash proposed `shared-values`. A person sees a panel, and showing who is there is not a value |
 
-That text has not been scored again.
+The same two then read the corrected contract with the built code (2026-12-28): 7 and 7 out of 10. No earlier finding was
+closed wrongly. What they found new, checked in the code:
+
+| Finding | Raised by | What became of it |
+| --- | --- | --- |
+| The warning of a refused value goes when another key is saved | Opus | Repaired in slice 1: the warning belongs to the change |
+| "Changed elsewhere" goes with the next saved change | Opus | Repaired in slice 1: it stays until the person changes something |
+| A page's own conversion can overwrite a newer value the page has not seen yet | Opus | Repaired in slice 1: the page says which values it knew |
+| A call refused as late would be sent again in pieces | Flash | Repaired in slice 1; the view cannot reach it |
+| The owner is asked before the write, not inside it | Flash | Harmless for pages; with slice 3, where a lock needs it |
+| An installed plugin's server code cannot set a value | both | Written in the README; built with slice 2 |

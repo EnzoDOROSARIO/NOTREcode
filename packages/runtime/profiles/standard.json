@@ -256,6 +256,9 @@
         "drafts": {
           "source": "notrecode:standard"
         },
+        "shared-panels": {
+          "source": "notrecode:standard"
+        },
         "spaces": {
           "source": "notrecode:standard"
         },

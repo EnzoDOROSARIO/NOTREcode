@@ -227,6 +227,7 @@ describe('built-in plugins', () => {
               'secrets',
               'secret-stores',
               'drafts',
+              'shared-panels',
               'participants',
               'server-clients',
               'ui-host',

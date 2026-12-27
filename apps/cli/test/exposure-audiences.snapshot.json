@@ -334,7 +334,9 @@
     "workspaces.list",
     "workspaces.startDefault",
     "workspaces.startOptions",
-    "workspaces.status"
+    "workspaces.status",
+    "sharedPanels.get",
+    "sharedPanels.kinds"
   ],
   "ui": [
     "accounts.list",
@@ -572,7 +574,9 @@
     "workspaces.get",
     "drafts.keep",
     "drafts.kept",
-    "drafts.keptWatch"
+    "drafts.keptWatch",
+    "sharedPanels.set",
+    "sharedPanels.watch"
   ],
   "admin": [
     "accounts.add",
