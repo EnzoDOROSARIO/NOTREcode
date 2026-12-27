@@ -69,15 +69,15 @@ collection and read Runtime.getHeapUsage.usedSize. These are JavaScript heap rea
 The original run stopped after two passes. The longer runs checked whether the growth continued.
 
 | Visit | PR 151 | Panel and slot fixes | All fixes |
-| ---: | ---: | ---: | ---: |
-| 1 | 32766 | 33979 | 31713 |
-| 10 | 43483 | 43696 | 43766 |
-| 30 | 51701 | 48201 | 47225 |
-| 60 | 61046 | 53995 | 49385 |
-| 90 | — | 58958 | 49759 |
-| 120 | — | 63411 | 49916 |
-| 150 | — | 67757 | 50486 |
-| 180 | — | 71803 | 50593 |
+| ----: | -----: | -------------------: | --------: |
+|     1 |  32766 |                33979 |     31713 |
+|    10 |  43483 |                43696 |     43766 |
+|    30 |  51701 |                48201 |     47225 |
+|    60 |  61046 |                53995 |     49385 |
+|    90 |      — |                58958 |     49759 |
+|   120 |      — |                63411 |     49916 |
+|   150 |      — |                67757 |     50486 |
+|   180 |      — |                71803 |     50593 |
 
 The second pass added 312 KiB per visit originally and 72 KiB after the fixes. From visit 60 to 180 the final run
 added 10 KiB per visit, including 3.6 KiB per visit over the last pass. This measures a finite run, with some

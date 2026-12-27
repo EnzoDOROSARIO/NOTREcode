@@ -181,7 +181,10 @@ describe('annotations', () => {
 
           assert.notDeepInclude(other.parts, file)
           const sent = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'See my notes' }], annotations })
-          assert.deepStrictEqual(sent.parts.filter(part => part._tag === 'AttachmentRef'), [file])
+          assert.deepStrictEqual(
+            sent.parts.filter(part => part._tag === 'AttachmentRef'),
+            [file],
+          )
           assert.deepStrictEqual(Quotes.of(sent.parts), [
             { text: 'We retry three times.', comment, messageId: 'm7', fileUris: [file.uri] },
             { text: 'Ship on Friday', comment: '', messageId: '' },
@@ -689,7 +692,10 @@ describe('annotations', () => {
           assert.deepStrictEqual(yield* drafts(), ['Use a queue', 'Ship on Friday'])
           const again = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at these', annotations: yield* listed() })
           assert.lengthOf(Quotes.of(again.queued?.attachments ?? []), 2)
-          assert.deepStrictEqual(again.queued.attachments.filter(part => part._tag === 'AttachmentRef'), [upload])
+          assert.deepStrictEqual(
+            again.queued.attachments.filter(part => part._tag === 'AttachmentRef'),
+            [upload],
+          )
           assert.deepStrictEqual(Quotes.split(again.queued.attachments).remaining, [])
 
           // The queued message's turn answers once the running one completed.

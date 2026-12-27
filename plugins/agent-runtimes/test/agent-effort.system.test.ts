@@ -307,7 +307,10 @@ describe.concurrent('the effort of a saved agent on an external CLI', () => {
               assert.strictEqual((yield* settled(runId)).state, 'completed')
             }
             const history = ModelChanges.changesOf(yield* messagesOf(threadId))
-            assert.deepStrictEqual(history.map(change => change.to.effort), ['high', 'low'])
+            assert.deepStrictEqual(
+              history.map(change => change.to.effort),
+              ['high', 'low'],
+            )
             const { routes } = yield* kernel.invoke(usageThreadRoutes, { threadId })
             assert.deepStrictEqual(
               routes.map(entry => [entry.model, entry.effort]),

@@ -172,7 +172,8 @@ export const annotationsUpdate = defineOperation({
   id: 'annotations.update',
   kind: 'mutation',
   exposure: ['default', 'guest'],
-  description: 'Change a draft annotation’s comment. Omit attachments to keep its files or pass an empty list to remove them. Runs only when the user asked. Returns the thread’s drafts.',
+  description:
+    'Change a draft annotation’s comment. Omit attachments to keep its files or pass an empty list to remove them. Runs only when the user asked. Returns the thread’s drafts.',
   input: Schema.Struct({ threadId: ThreadId, id: AnnotationId, comment: Comment, attachments: AnswerFiles }),
   output: AnnotationDrafts,
   error: Schema.Union([AnnotationNotFound, AnnotationStorageFailure]),

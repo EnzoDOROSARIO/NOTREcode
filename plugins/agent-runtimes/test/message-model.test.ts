@@ -78,7 +78,9 @@ const pinnedAccount = (reached: Ref.Ref<boolean>) =>
         name: 'pinned',
         run: () =>
           Effect.map(Ref.get(reached), moved =>
-            moved ? { account: 'next', environment: {}, pinNotice: 'own reached its limit. This thread continues on next.' } : { account: 'own', environment: {} },
+            moved
+              ? { account: 'next', environment: {}, pinNotice: 'own reached its limit. This thread continues on next.' }
+              : { account: 'own', environment: {} },
           ),
       }),
     ]),

@@ -5339,9 +5339,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const known = {
         ...model,
         turnKnown: true,
-        ...(message.active && message.model !== ''
-          ? { runningPick: { runId: message.runId, provider: message.agent, model: message.model } }
-          : {}),
+        ...(message.active && message.model !== '' ? { runningPick: { runId: message.runId, provider: message.agent, model: message.model } } : {}),
       }
       const resumed = message.agent === '' || model.agentPicked ? known : { ...known, agent: { id: message.agent, model: message.model } }
       // The opening read may trail live events. Only a terminal snapshot of the same turn can advance them.

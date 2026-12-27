@@ -135,7 +135,10 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', {
                   )
                 // CLI accounts identify their provider by kind. A previous provider cannot name this answer.
                 const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === entry.account))
-                const chosen = Load.accountFor(current.provider, views.map(view => view.account))
+                const chosen = Load.accountFor(
+                  current.provider,
+                  views.map(view => view.account),
+                )
                 const models = new Set(model.changes.map(change => change.to.model))
                 models.delete(current.model)
                 return Effect.succeed(
@@ -321,10 +324,15 @@ const rowContent = (h: ChipH, row: RouteRow, index: number) => [
   h.span.class(styles.rowMark).children(providerIcon(h, { agent: '', provider: row.provider, model: row.model })),
   h.span
     .class(styles.rowText)
-    .children(h.span.class(styles.rowTitle).children(
-      routeWords({ ...row, effort: null }),
-      row.effort !== null && h.span.class(styles.rowMeta).attr('data-row-effort', row.effort).children(` · ${row.effort}`),
-    ), h.span.class(styles.rowMeta).children(`${countWords(row)} · ${spanWords(row)}`)),
+    .children(
+      h.span
+        .class(styles.rowTitle)
+        .children(
+          routeWords({ ...row, effort: null }),
+          row.effort !== null && h.span.class(styles.rowMeta).attr('data-row-effort', row.effort).children(` · ${row.effort}`),
+        ),
+      h.span.class(styles.rowMeta).children(`${countWords(row)} · ${spanWords(row)}`),
+    ),
   index === 0 ? h.span.class(styles.now).children('Now') : null,
 ]
 
@@ -376,7 +384,9 @@ export const RouteChipNoDeps = Def.make({
       const route = $.model.route
       const [first, ...rest] = rows
       const named =
-        first === undefined || first.accountId !== null || route === null || first.provider !== route.provider ? rows : [{ ...first, accountId: route.accountId, account: route.account }, ...rest]
+        first === undefined || first.accountId !== null || route === null || first.provider !== route.provider
+          ? rows
+          : [{ ...first, accountId: route.accountId, account: route.account }, ...rest]
       return $.evolve({ rows: named, error: '' })
     },
     RoutesFailed: ($, { message }) => $.evolve({ error: message }),

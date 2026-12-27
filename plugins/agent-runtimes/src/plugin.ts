@@ -1839,12 +1839,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(definition.id, asked))
               const runningModel = requested ?? stored?.model ?? definition.model ?? protocol.defaultModel
               const routeId = runningModel.includes('/') ? runningModel : `${definition.id}/${runningModel}`
-              const defaults = yield* (yield* Kernel).invoke(resolveModelDefaults, {
-                model: routeId,
-                provider: definition.id,
-                ...(route?.account ? { account: route.account } : {}),
-                ...(askedEffort ? { effort: askedEffort } : {}),
-              }).pipe(Effect.orElseSucceed(() => null))
+              const defaults = yield* (yield* Kernel)
+                .invoke(resolveModelDefaults, {
+                  model: routeId,
+                  provider: definition.id,
+                  ...(route?.account ? { account: route.account } : {}),
+                  ...(askedEffort ? { effort: askedEffort } : {}),
+                })
+                .pipe(Effect.orElseSucceed(() => null))
               const effort = yield* effortFor(askedEffort ?? defaults?.effort ?? undefined, runningModel)
               const switched = stored !== null && ((requested !== undefined && stored.model !== requested) || stored.effort !== (effort ?? null))
               // A copied thread holds its source's marker: only a copy of that session may continue here. An import may come

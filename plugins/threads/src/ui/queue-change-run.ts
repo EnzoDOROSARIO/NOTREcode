@@ -81,10 +81,16 @@ const runQueueChange = (
       if (removed === null) return Effect.succeed(done)
       const parts = Quotes.queueFiles(removed.attachments, restoredQuotes, action)
       if (action === 'Remove' && parts.length === 0) return Effect.succeed(done)
-      return Effect.map(filesOf(client, parts.filter((part): part is QueuedAttachment => part._tag === 'AttachmentRef')), (files): Changed => ({
-        ...done,
-        edited: action === 'Edit' ? { text: removed.text, files, place } : { text: '', files, place: null },
-      }))
+      return Effect.map(
+        filesOf(
+          client,
+          parts.filter((part): part is QueuedAttachment => part._tag === 'AttachmentRef'),
+        ),
+        (files): Changed => ({
+          ...done,
+          edited: action === 'Edit' ? { text: removed.text, files, place } : { text: '', files, place: null },
+        }),
+      )
     })
   const change = input.change
   const run: Effect.Effect<Changed, unknown> = Match.valueTags(change, {

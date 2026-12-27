@@ -532,10 +532,19 @@ it.effect('explicit model groups share effort and cap only on listed routes, wit
   Effect.gen(function* () {
     const seen: Array<string | undefined> = []
     const kernel = yield* modelsKernel(
-      ['primary', 'backup', 'other'].map(provider => scriptedModels({
-        provider, models: ['m'], repeat: true,
-        turns: [(request: ModelRequest) => { seen.push(request.reasoningEffort); return { text: ['ok'] } }],
-      })),
+      ['primary', 'backup', 'other'].map(provider =>
+        scriptedModels({
+          provider,
+          models: ['m'],
+          repeat: true,
+          turns: [
+            (request: ModelRequest) => {
+              seen.push(request.reasoningEffort)
+              return { text: ['ok'] }
+            },
+          ],
+        }),
+      ),
       { defaults: { writer: { routes: ['primary/m', 'backup/m'], effort: 'medium', contextCap: 64000, providers: { backup: { contextCap: 32000 } } } } },
     )
     for (const model of ['primary/m', 'backup/m', 'other/m']) yield* collect(kernel, ask(model, 'hi'))
@@ -559,7 +568,10 @@ it.effect('a provider can override only effort and the shared cap cannot raise t
       defaults: { writer: { routes: [model], effort: 'low', contextCap: 300000, providers: { anthropic: { effort: 'high' } } } },
     })
     assert.deepStrictEqual(yield* kernel.invoke(resolveModelDefaults, { model }), {
-      effort: 'high', effortSource: 'anthropic', contextCap: 200000, contextSource: 'Model limit',
+      effort: 'high',
+      effortSource: 'anthropic',
+      contextCap: 200000,
+      contextSource: 'Model limit',
     })
     assert.strictEqual((yield* kernel.invoke(resolveModelDefaults, { model, effort: 'medium' })).effortSource, 'Turn')
   }),

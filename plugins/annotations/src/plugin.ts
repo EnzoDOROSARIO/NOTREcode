@@ -232,9 +232,7 @@ export const annotationsPlugin = () =>
             map: output =>
               output.removed === null
                 ? Effect.succeed(output)
-                : drafts.restore(output.removed.threadId, output.removed.attachments).pipe(
-                    Effect.map(restoredQuotes => ({ ...output, restoredQuotes })),
-                  ),
+                : drafts.restore(output.removed.threadId, output.removed.attachments).pipe(Effect.map(restoredQuotes => ({ ...output, restoredQuotes }))),
           }),
         ),
         exposures,

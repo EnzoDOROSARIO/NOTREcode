@@ -255,7 +255,13 @@ export const ComposerTray = TrayDef.make({
   },
 })
 
-const AnswerTrayProps = Schema.Struct({ compact: Schema.optionalKey(Schema.Boolean), scope: Schema.String, pending: Schema.Array(Pending), arriving: Schema.Array(Arriving), draft: Schema.String })
+const AnswerTrayProps = Schema.Struct({
+  compact: Schema.optionalKey(Schema.Boolean),
+  scope: Schema.String,
+  pending: Schema.Array(Pending),
+  arriving: Schema.Array(Arriving),
+  draft: Schema.String,
+})
 
 const AnswerTrayDef = Html.component({
   name: 'AnswerTray',

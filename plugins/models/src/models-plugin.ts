@@ -509,15 +509,17 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         band: 'innermost',
         wrap: next => request => {
           if (request.reasoningEffort !== undefined) return next(request)
-          return Stream.unwrap(Effect.gen(function* () {
-            const kernel = yield* Kernel
-            const { effort } = yield* kernel.invoke(resolveModelDefaults, {
-              model: request.model,
-              ...(request.account === undefined ? {} : { account: request.account }),
-            })
+          return Stream.unwrap(
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const { effort } = yield* kernel.invoke(resolveModelDefaults, {
+                model: request.model,
+                ...(request.account === undefined ? {} : { account: request.account }),
+              })
 
-            return next(effort === null ? request : { ...request, reasoningEffort: effort })
-          }))
+              return next(effort === null ? request : { ...request, reasoningEffort: effort })
+            }),
+          )
         },
       })
 
@@ -685,13 +687,14 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         contribute(modelsLimits).impl({
           name: 'catalog',
           strength: 'default',
-          run: input => Effect.gen(function* () {
-            const row = (yield* catalogRows).get(input.model)?.limits ?? null
-            if (!settings.defaults) return row
-            const { contextCap } = yield* invoke(resolveModelDefaults, { model: input.model }).pipe(Effect.orDie)
+          run: input =>
+            Effect.gen(function* () {
+              const row = (yield* catalogRows).get(input.model)?.limits ?? null
+              if (!settings.defaults) return row
+              const { contextCap } = yield* invoke(resolveModelDefaults, { model: input.model }).pipe(Effect.orDie)
 
-            return contextCap === null ? row : { contextWindow: contextCap, maxOutputTokens: row?.maxOutputTokens ?? null }
-          }),
+              return contextCap === null ? row : { contextWindow: contextCap, maxOutputTokens: row?.maxOutputTokens ?? null }
+            }),
         }),
         contribute(modelsCatalogRefresh).impl({
           name: 'refresh',

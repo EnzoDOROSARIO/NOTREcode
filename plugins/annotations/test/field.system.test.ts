@@ -18,20 +18,20 @@ const passage = 'runs three times before it gives up'
 
 const selectPassage = (page: Page) =>
   Effect.promise(() =>
-      page.evaluate(needle => {
-        const holder = [...document.querySelectorAll('[data-turn="agent"][data-message-id]')].find(each => each.textContent?.includes(needle))
-        const walker = holder === undefined ? undefined : document.createTreeWalker(holder, NodeFilter.SHOW_TEXT)
-        let node: Node | null | undefined = walker?.nextNode()
-        while (node !== null && node !== undefined && node.textContent?.includes(needle) !== true) node = walker?.nextNode()
-        if (node === null || node === undefined) return
-        const start = node.textContent?.indexOf(needle) ?? -1
-        const range = document.createRange()
-        range.setStart(node, start)
-        range.setEnd(node, start + needle.length)
-        window.getSelection()?.removeAllRanges()
-        window.getSelection()?.addRange(range)
-      }, passage),
-    )
+    page.evaluate(needle => {
+      const holder = [...document.querySelectorAll('[data-turn="agent"][data-message-id]')].find(each => each.textContent?.includes(needle))
+      const walker = holder === undefined ? undefined : document.createTreeWalker(holder, NodeFilter.SHOW_TEXT)
+      let node: Node | null | undefined = walker?.nextNode()
+      while (node !== null && node !== undefined && node.textContent?.includes(needle) !== true) node = walker?.nextNode()
+      if (node === null || node === undefined) return
+      const start = node.textContent?.indexOf(needle) ?? -1
+      const range = document.createRange()
+      range.setStart(node, start)
+      range.setEnd(node, start + needle.length)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+    }, passage),
+  )
 
 describe('web: annotations', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -65,22 +65,26 @@ describe('web: annotations', () => {
             yield* fill(page, '[data-annotations="comment-field"]', 'Match @file:retry.ts please')
             const field = page.locator('[data-annotations="comment-field"]')
             yield* seeVisible(page, '[data-annotations="comment-field"] [data-token="@file:retry.ts"]')
-            yield* Effect.promise(() => field.evaluate(node => {
-              const data = new DataTransfer()
-              data.items.add(new File(['retry count = 3'], 'trace.txt', { type: 'text/plain' }))
-              node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
-            }))
+            yield* Effect.promise(() =>
+              field.evaluate(node => {
+                const data = new DataTransfer()
+                data.items.add(new File(['retry count = 3'], 'trace.txt', { type: 'text/plain' }))
+                node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+              }),
+            )
             yield* seeVisible(page, '[data-annotations="comment"] [data-part="pending-file"]', 30_000)
             yield* Effect.promise(() => page.locator('[data-annotations="save"]:enabled').waitFor())
             const card = page.locator('[data-annotations="comment"]')
             const attach = card.getByRole('button', { name: 'Attach files' })
             assert.strictEqual(yield* Effect.promise(() => attach.getAttribute('data-tip')), 'Attach files')
             const row = card.locator('[data-part="pending-file"]')
-            const layout = yield* Effect.promise(() => row.evaluate(node => {
-              const bounds = node.getBoundingClientRect()
-              const remove = node.querySelector('[data-part="tray-remove"]')?.getBoundingClientRect()
-              return { border: getComputedStyle(node).borderTopWidth, left: bounds.left, target: Math.min(remove?.width ?? 0, remove?.height ?? 0) }
-            }))
+            const layout = yield* Effect.promise(() =>
+              row.evaluate(node => {
+                const bounds = node.getBoundingClientRect()
+                const remove = node.querySelector('[data-part="tray-remove"]')?.getBoundingClientRect()
+                return { border: getComputedStyle(node).borderTopWidth, left: bounds.left, target: Math.min(remove?.width ?? 0, remove?.height ?? 0) }
+              }),
+            )
             assert.strictEqual(layout.border, '0px')
             assert.strictEqual(layout.left, (yield* Effect.promise(() => field.boundingBox()))?.x)
             if (viewport.touch) assert.isAtLeast(layout.target, 44)
@@ -95,7 +99,10 @@ describe('web: annotations', () => {
             )
             const annotation = saved.annotations[0]
             assert.strictEqual(annotation?.comment, 'Match @file:retry.ts please')
-            assert.deepStrictEqual(annotation?.attachments?.map(file => [file.name, file.mediaType, file.size]), [['trace.txt', 'text/plain', 15]])
+            assert.deepStrictEqual(
+              annotation?.attachments?.map(file => [file.name, file.mediaType, file.size]),
+              [['trace.txt', 'text/plain', 15]],
+            )
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

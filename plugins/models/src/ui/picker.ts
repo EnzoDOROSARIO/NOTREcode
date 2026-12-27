@@ -1648,7 +1648,12 @@ export const PickerNoDeps = PickerDef.make({
     const panes = () => [
       h.div.class(styles.left).children(
         ...(different && model.facts.model !== ''
-          ? [h.div.class(styles.searchRow).attr('data-next-model', '').children(['Next turn', chipModelLabel(model.facts), nextEffort].filter(Boolean).join(' · '))]
+          ? [
+              h.div
+                .class(styles.searchRow)
+                .attr('data-next-model', '')
+                .children(['Next turn', chipModelLabel(model.facts), nextEffort].filter(Boolean).join(' · ')),
+            ]
           : []),
         h.div.class(styles.searchRow).children(
           h.span.class(styles.searchBox).children(

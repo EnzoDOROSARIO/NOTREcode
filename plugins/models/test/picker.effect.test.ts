@@ -87,7 +87,9 @@ const revealOf = (catalog: PickerCatalog, facts: typeof thread): string => {
 }
 
 /** The picker the chip opened on `facts` with `catalog`: its reads answered in the order it asks them. */
-const opened = (input: { readonly catalog?: PickerCatalog; readonly facts?: Partial<Parameters<typeof placed>[0]>; readonly fix?: typeof accountsFix | null } = {}) =>
+const opened = (
+  input: { readonly catalog?: PickerCatalog; readonly facts?: Partial<Parameters<typeof placed>[0]>; readonly fix?: typeof accountsFix | null } = {},
+) =>
   Effect.gen(function* () {
     const catalog = input.catalog ?? baseCatalog
     const facts = { ...thread, ...input.facts }

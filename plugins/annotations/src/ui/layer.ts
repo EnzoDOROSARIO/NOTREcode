@@ -108,7 +108,14 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
               // This runs a moment after the comment box closed: a passage the person began to select since then stays.
               const selection = window.getSelection()
               if (selection?.toString().trim() === write.text) selection.removeAllRanges()
-              return LocalDrafts.save(client, { key: Intent.fresh(), threadId, ...(write.attachments ? { attachments: write.attachments } : {}), text: write.text, comment: write.comment, messageId: write.messageId })
+              return LocalDrafts.save(client, {
+                key: Intent.fresh(),
+                threadId,
+                ...(write.attachments ? { attachments: write.attachments } : {}),
+                text: write.text,
+                comment: write.comment,
+                messageId: write.messageId,
+              })
             }),
           Retry: write => LocalDrafts.retry(client, write.id),
           Update: write => LocalDrafts.edit(client, threadId, write.id, write.comment),
@@ -507,8 +514,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
         Dismissed: () => $.evolve({ active: null, sentOpen: null }),
       })
     },
-    Annotated: $ =>
-      $.model.selection === null || $.model.threadId === '' || $.model.closed ? $.evolve({}) : $.evolve({ composing: true, error: '' }),
+    Annotated: $ => ($.model.selection === null || $.model.threadId === '' || $.model.closed ? $.evolve({}) : $.evolve({ composing: true, error: '' })),
     Files: ($, event) => {
       const current = $.model.drafts[event.id] ?? emptyDraft
       const { draft, command } = DraftFiles.change(current, event, LayerMessage.Files)
@@ -532,7 +538,13 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       return $.evolve({ composing: false, drafts, selection: null, error: '' }).run(
         WriteDraft.make({
           threadId: $.model.threadId,
-          write: { _tag: 'Add', text: passage.text, comment: draft.custom.trim(), ...(draft.attachments?.length ? { attachments: draft.attachments } : {}), messageId: passage.messageId },
+          write: {
+            _tag: 'Add',
+            text: passage.text,
+            comment: draft.custom.trim(),
+            ...(draft.attachments?.length ? { attachments: draft.attachments } : {}),
+            messageId: passage.messageId,
+          },
         }),
       )
     },
@@ -636,53 +648,53 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
         .style(cardPlace(passage))
         .children(
           h.div.class(styles.composer).children(
-            h.div.attr('data-thread', model.threadId).attr('data-menu-id', scope)
+            h.div
+              .attr('data-thread', model.threadId)
+              .attr('data-menu-id', scope)
               .onMount(PluginComposer.Completion({}).pipe(Mount.map(() => Component.noop))),
             h.form.on('submit', LayerMessage.Saved(), { preventDefault: true }).children(
-                PluginComposer.Editor(h)
-                  .class(classes(commentField, PluginComposer.field, styles.editor))
-                  .attr('role', 'textbox')
-                  .attr('aria-multiline', 'true')
-                  .attr('aria-label', 'Comment')
-                  .attr('placeholder', 'Add a comment, Enter to save')
-                  .attr('data-annotations', 'comment-field')
-                  .value(draft.custom)
-                  .onMount(FocusField({}))
-                  .on(composerDrafted, ({ value }) => LayerMessage.Typed({ value }))
-                  .on(
-                    'keydown',
-                    ({ key, shift, composing }) => {
-                      if (composing) return undefined
-                      if (key === 'Enter' && !shift) return LayerMessage.Saved()
-                      if (key === 'Escape') return LayerMessage.Cancelled()
-                      return undefined
-                    },
-                    { preventDefault: true },
-                  ),
+              PluginComposer.Editor(h)
+                .class(classes(commentField, PluginComposer.field, styles.editor))
+                .attr('role', 'textbox')
+                .attr('aria-multiline', 'true')
+                .attr('aria-label', 'Comment')
+                .attr('placeholder', 'Add a comment, Enter to save')
+                .attr('data-annotations', 'comment-field')
+                .value(draft.custom)
+                .onMount(FocusField({}))
+                .on(composerDrafted, ({ value }) => LayerMessage.Typed({ value }))
+                .on(
+                  'keydown',
+                  ({ key, shift, composing }) => {
+                    if (composing) return undefined
+                    if (key === 'Enter' && !shift) return LayerMessage.Saved()
+                    if (key === 'Escape') return LayerMessage.Cancelled()
+                    return undefined
+                  },
+                  { preventDefault: true },
+                ),
             ),
           ),
           (!!draft.previews?.length || !!draft.arriving?.length || !!draft.failed?.length || !!draft.notice) &&
             filesView(h, draft, file, buttonClasses.secondarySm, false, scope, 'compact'),
           model.error !== '' && h.p.attr('role', 'alert').class(inlineError).children(model.error),
-          h.div
-            .class(styles.actions)
-            .children(
-              h.button
-                .attr('type', 'button')
-                .attr('aria-label', 'Attach files')
-                .attr('data-tip', 'Attach files')
-                .class(classes(styles.attach, buttonClasses.composerPlus, phoneTargets))
-                .on('click', file({ _tag: 'Pick' }))
-                .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true')),
-              h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', LayerMessage.Cancelled()).children('Cancel'),
-              h.button
-                .attr('type', 'button')
-                .class(buttonClasses.primarySm)
-                .attr('data-annotations', 'save')
-                .disabled(DraftFiles.heldBy(draft) !== '')
-                .on('click', LayerMessage.Saved())
-                .children('Annotate'),
-            ),
+          h.div.class(styles.actions).children(
+            h.button
+              .attr('type', 'button')
+              .attr('aria-label', 'Attach files')
+              .attr('data-tip', 'Attach files')
+              .class(classes(styles.attach, buttonClasses.composerPlus, phoneTargets))
+              .on('click', file({ _tag: 'Pick' }))
+              .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true')),
+            h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', LayerMessage.Cancelled()).children('Cancel'),
+            h.button
+              .attr('type', 'button')
+              .class(buttonClasses.primarySm)
+              .attr('data-annotations', 'save')
+              .disabled(DraftFiles.heldBy(draft) !== '')
+              .on('click', LayerMessage.Saved())
+              .children('Annotate'),
+          ),
         )
     }
 

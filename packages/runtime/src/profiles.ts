@@ -441,7 +441,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           : undefined
       const only = scoped === undefined ? options.onlyBuiltins : scoped.only
       const narrowing = load === 'off' && only !== undefined ? { only } : {}
-      const builtins = yield* BootTrace.phase('plugin resolution', resolveBuiltins({ builtins: catalog, config, profile, ...narrowing, readOnly: options.readOnly === true }))
+      const builtins = yield* BootTrace.phase(
+        'plugin resolution',
+        resolveBuiltins({ builtins: catalog, config, profile, ...narrowing, readOnly: options.readOnly === true }),
+      )
       // What the enabled entries serve to clients beyond `server.expose` (`BuiltinPlugin.exposes`: fleet's worker calls).
       const exposedBy = (ids: ReadonlyArray<string>) => {
         const enabled = new Set(ids)

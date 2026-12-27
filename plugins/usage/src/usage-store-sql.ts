@@ -231,7 +231,13 @@ const entryColumns = `provider, model, participant, thread, account, project, in
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(EntryRow))
 
-const UsageCallRow = Schema.Struct({ run: Schema.NullOr(Schema.String), account: Schema.NullOr(Schema.String), provider: Schema.String, model: Schema.String, at: Schema.Number })
+const UsageCallRow = Schema.Struct({
+  run: Schema.NullOr(Schema.String),
+  account: Schema.NullOr(Schema.String),
+  provider: Schema.String,
+  model: Schema.String,
+  at: Schema.Number,
+})
 
 const groupColumns = {
   participant: 'participant',

@@ -101,7 +101,7 @@ describe('the route chip', () => {
   it.effect('the same model can have two recorded efforts', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
-      const rows = routes.rows.flatMap(row => row.effort === null ? [] : [row, { ...row, effort: 'low' }])
+      const rows = routes.rows.flatMap(row => (row.effort === null ? [] : [row, { ...row, effort: 'low' }]))
       s.subscription('answers', Message.Refreshed())
         .resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
         .childEmit(Menu, 'route-menu', opened)

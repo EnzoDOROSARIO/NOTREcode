@@ -1283,7 +1283,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         stopped === null ? Effect.map(Ref.get(model), reported => reported ?? runModel) : Effect.succeed(runModel),
       )
     /** The model a message answers on: the reported or configured one, else the protocol's default. */
-    const modelRefOf = (reported: string | null): ModelRef => ({ model: reported ?? deps.protocol.defaultModel, provider: input.agent, effort: input.reasoningEffort ?? null })
+    const modelRefOf = (reported: string | null): ModelRef => ({
+      model: reported ?? deps.protocol.defaultModel,
+      provider: input.agent,
+      effort: input.reasoningEffort ?? null,
+    })
     /**
      * The change the CLI's model makes against the thread's, carried by the first message that answers on it: the model
      * the CLI reported, else the one this runtime was configured with, else its default (said so in `detail`).
@@ -1305,7 +1309,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       // naming the alias first flipped every turn's model to the alias and back (owner 2026-12-11). The effort is this
       // turn's own either way, so another effort is a change on the model on record, not one to the CLI's default.
       const named = yield* Ref.get(model)
-      const keepsModel = from !== null && from.provider === answering.provider && (reported === null || (named === null && sameModel(from.model, answering.model)))
+      const keepsModel =
+        from !== null && from.provider === answering.provider && (reported === null || (named === null && sameModel(from.model, answering.model)))
       const to = keepsModel ? { ...answering, model: from.model } : answering
       yield* Ref.set(recorded, to)
       if (pinNotice !== undefined) {
@@ -1546,11 +1551,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'Context') {
             const { _tag, call, ...size } = event
             const cap = input.contextCap
-            yield* Ref.set(context, cap === undefined ? size : {
-              ...size,
-              window: Math.min(size.window ?? cap, cap),
-              ...(size.compactAt === undefined ? {} : { compactAt: Math.min(size.compactAt, cap) }),
-            })
+            yield* Ref.set(
+              context,
+              cap === undefined
+                ? size
+                : {
+                    ...size,
+                    window: Math.min(size.window ?? cap, cap),
+                    ...(size.compactAt === undefined ? {} : { compactAt: Math.min(size.compactAt, cap) }),
+                  },
+            )
             if (call !== undefined)
               misses.add(call.id, call.cached, {
                 tokens: event.tokens,

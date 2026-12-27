@@ -97,9 +97,12 @@ describe('the drafts a view follows', () => {
       const { client, added } = server({ watches: [Stream.never], adds: [Effect.never] })
       const attachments = [{ _tag: 'AttachmentRef', uri: 'artifact:trace', mediaType: 'text/plain' }] as const
       const { until } = yield* following(client, page)
-      yield* Effect.forkScoped(LocalDrafts.save(client, { key: 'key-1', threadId: 't1', text: 'passage key-1', comment: '@file:retry.ts', messageId: 'm1', attachments }, page), {
-        startImmediately: true,
-      })
+      yield* Effect.forkScoped(
+        LocalDrafts.save(client, { key: 'key-1', threadId: 't1', text: 'passage key-1', comment: '@file:retry.ts', messageId: 'm1', attachments }, page),
+        {
+          startImmediately: true,
+        },
+      )
       yield* until('passage key-1:saving')
       assert.deepInclude(added[0], { comment: '@file:retry.ts', attachments })
       yield* Effect.forkScoped(page.carry({ ids: ['local:key-1'], send: () => Effect.never, carried: () => true }), { startImmediately: true })
