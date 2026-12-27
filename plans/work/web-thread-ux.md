@@ -983,5 +983,5 @@ reads every frame of the opening and holds that.
 ## Rich annotation field (xqt17kpa)
 
 - [x] Store uploaded references with each draft and deliver them alongside its quote. The model resolves the comment’s thread mention. Emi annotations.test.ts red 9f266503b0073237, green 3d1287ac22a23e7e. ^a7n3f2kw
-- [ ] xqt17kpa — Wire PluginComposer.Editor and Completion (@ and /), FileDraft and filesView into the annotation field, including local drafts. This pass covers the server and drawing only. Start from .tmp/annotations/2026-12-27/field.html in thread 189f962d, check desktop and 390 px and submit visual review when wired. ^a7n3f3kw
+- [x] xqt17kpa — The annotation field uses PluginComposer, completion and the shared file tray. Escape keeps the passage’s draft. CachyOS unit 3ae1e0fa2b603d25 and field.system.test.ts efe1c8137431272c passed. Before and after at 1280 and 390 in thread 189f962d under .tmp/annotations/2026-12-27/review/. ^a7n3f3kw
 - [ ] xqt17kpa — Handover open. The orchestrator deferred static checks and handover to the combined fleet pass. Run them when assembling that line. ^a7n3f4kw

@@ -156,7 +156,7 @@ export const fileInput = Mount.makeStream('AnswerFileInput', { args: { id: Schem
 /** The answer takes files itself, as the thread panel around it does for a message. */
 export const fileDrop: Html.DropTargetOptions = { accepts: ['Files'], dropEffect: 'copy' }
 const fileArea = css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, minWidth: 0 })
-export const filesView = <M>(h: Html.H<M>, draft: Draft, send: (action: typeof Action.Type) => M, style: string, busy: boolean, scope: string) => {
+export const filesView = <M>(h: Html.H<M>, draft: Draft, send: (action: typeof Action.Type) => M, style: string, busy: boolean, scope: string, inlinePicker = true) => {
   const failed = draft.failed ?? []
   const arriving = draft.arriving ?? []
   const expanded = draft.previews?.[draft.expanded ?? -1]
@@ -179,7 +179,7 @@ export const filesView = <M>(h: Html.H<M>, draft: Draft, send: (action: typeof A
         }),
     ),
     expanded !== undefined && h.img.attr('src', expanded.dataUrl).attr('alt', expanded.name).attr('width', '100%'),
-    h.button
+    inlinePicker && h.button
       .attr('type', 'button')
       .class(style)
       .disabled(busy)

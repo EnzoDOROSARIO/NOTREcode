@@ -77,6 +77,10 @@ export const FocusField = Mount.make('AnnotationsFocusField', { args: {} }, (ele
     if (element instanceof HTMLTextAreaElement) {
       element.focus()
       element.setSelectionRange(element.value.length, element.value.length)
+    } else if (element instanceof HTMLElement) {
+      void customElements.whenDefined(element.localName).then(() => {
+        if (element.isConnected) element.focus()
+      })
     }
     return Component.noop
   }),
