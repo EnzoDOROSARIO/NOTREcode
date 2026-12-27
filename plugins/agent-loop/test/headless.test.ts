@@ -135,6 +135,9 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'page.agentloop.remember',
         'page.agentloop.reject',
         'page.agentloop.interrupt',
+        // Opens a visual review over its own thread, and the part that hears it asked for from elsewhere.
+        'page.agentloop.review.open',
+        'agent-loop.review-opener',
         // The Questions panel and the thread's Questions card (thread-questions, slice 3), the row of a question in the messages.
         'questions.questions',
         'questions',
