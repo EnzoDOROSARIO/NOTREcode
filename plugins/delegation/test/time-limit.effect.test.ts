@@ -185,7 +185,7 @@ describe('a time limit on one subagent', () => {
           from: parent,
           tasks: [{ title: 'works one hour', limit: 60 }, { title: 'works for days' }],
         })
-        yield* minutes(180)
+        yield* minutes(180, 5)
         assert.deepStrictEqual(yield* states(kernel, limited), ['cancelled'])
         assert.deepStrictEqual(yield* states(kernel, free), ['running'])
         assert.notInclude((yield* told(kernel, free)).join('\n'), 'Time limit')
@@ -205,7 +205,7 @@ describe('a time limit on one subagent', () => {
           (yield* told(kernel, child)).at(-1),
           'Time limit: this work is now stopped at 2026-12-27 17:00 UTC, 1h 30m from now, waiting included.',
         )
-        yield* minutes(88)
+        yield* minutes(88, 4)
         assert.deepStrictEqual(yield* states(kernel, child), ['running'], 'the first limit is gone')
         assert.deepStrictEqual(turns, [child])
         yield* minutes(5)
@@ -221,7 +221,7 @@ describe('a time limit on one subagent', () => {
         const child = only(yield* delegate({ kernel, from: yield* coordinator(kernel), tasks: [{ title: 'works on the report', limit: 60 }] }))
         yield* minutes(10)
         assert.isNull((yield* kernel.invoke(agentTimeLimit, { childThreadId: child, minutes: null })).endsAt)
-        yield* minutes(120)
+        yield* minutes(120, 5)
         assert.deepStrictEqual(yield* states(kernel, child), ['running'])
       }),
     ),
@@ -290,7 +290,7 @@ describe('a time limit on one subagent', () => {
         const parent = yield* coordinator(kernel)
         const child = only(yield* delegate({ kernel, from: parent, tasks: [{ title: 'works on the report', limit: 60 }] }))
         const helper = only(yield* delegate({ kernel, from: child, tasks: [{ title: 'works on a chapter' }] }))
-        yield* minutes(90)
+        yield* minutes(90, 5)
         assert.deepStrictEqual(yield* states(kernel, helper), ['cancelled'])
         assert.deepStrictEqual(yield* states(kernel, child), ['cancelled'], 'the end of its subagent starts it no new turn')
         assert.lengthOf(yield* told(kernel, parent), 1)
