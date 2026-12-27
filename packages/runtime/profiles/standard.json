@@ -365,6 +365,15 @@
         "annotations": {
           "source": "notrecode:standard"
         },
+        "acp": {
+          "source": "notrecode:standard"
+        },
+        "cli-chat": {
+          "source": "notrecode:standard"
+        },
+        "cli-headless": {
+          "source": "notrecode:standard"
+        },
         "cli-repl": {
           "source": "notrecode:standard"
         },

@@ -316,6 +316,7 @@ export const resolveBuiltins = Effect.fn('builtins resolve')(function* (options:
    * leaves off stays off; the catalog itself is unchanged, so config validation and the settings registry see every entry.
    */
   readonly only?: ReadonlyArray<string>
+  readonly readOnly?: boolean
   /** The profile booting: an entry whose `profiles` leave it out stays declared and never loads. Absent: every entry. */
   readonly profile?: BuiltinProfile
 }) {
@@ -324,7 +325,7 @@ export const resolveBuiltins = Effect.fn('builtins resolve')(function* (options:
   const hosted = options.builtins.filter(entry => profile === undefined || entry.profiles === undefined || entry.profiles.includes(profile))
   const fromProfile = new Set(options.config.profile?.builtinIds ?? [])
   const unknown = Object.keys(options.config.plugins.builtin).filter(id => !known.has(id) && !fromProfile.has(id))
-  if (unknown.length > 0)
+  if (unknown.length > 0 && !(profile === 'local' && options.readOnly === true))
     return yield* invalidConfig({
       file: null,
       problem: `plugins.builtin names unknown plugins: ${unknown.join(', ')}`,

@@ -1224,11 +1224,14 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
     // refusal names the group (`refuseMistypedCommand` leaves it to that group's parser).
     const handWrittenBelow = handWrittenPaths.some(path => path.length > 1 && path[0] === word)
     const owner = words.length > 1 && !handWrittenBelow ? yield* offOwnerOf(words) : undefined
+    const declared = handWrittenBelow && words.length > 1 &&
+      (yield* Effect.flatMap(Effect.promise(() => import('./exposed/plugin-state.ts')), module => module.ownsGeneratedVerb(word, words)))
     const whenOff = yield* whenOffOf(word, words)
 
     return {
       id: word,
-      command: `notre ${owner?.plugin === word ? words.join(' ') : word}`,
+      ...(declared ? { declared: true } : {}),
+      command: `notre ${declared || owner?.plugin === word ? words.join(' ') : word}`,
       state: named,
       ...(status.reason === undefined ? {} : { reason: status.reason }),
       ...(whenOff === undefined ? {} : { whenOff }),
