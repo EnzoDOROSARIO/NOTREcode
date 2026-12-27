@@ -358,20 +358,27 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
     )
   })
 
-  /** Cancel a queued entry by sequence or branch; a running one is withdrawn: no later gate takes it, and on `hold` the lane stops the one that runs. */
+  /**
+   * Cancel a queued entry by sequence or branch; a running one is withdrawn: no later gate takes it, and on `hold` the
+   * lane stops the one that runs. Under the lock the consumer marks a batch running with, so neither misses the other.
+   */
   const cancel = Effect.fn('landing ledger cancel')(function* (key: string, by: string, word: WithdrawWord = 'hold') {
-    const found = Array.findFirst(yield* latest, row => (String(row.seq) === key || row.branch === key) && open.has(row.state))
-    if (Option.isNone(found)) return { _tag: 'NotQueued', key } satisfies CancelResult
-    if (found.value.state === 'running') {
-      const { seq, branch } = found.value
-      if ((yield* withdrawn).get(seq)?.word !== word) yield* note({ seq, branch, detail: LedgerFormat.withdrawal({ by, word }) })
-      // Its gate may have ended between the read and the note: a line queued again by then is a queued one.
-      const now = Array.findFirst(yield* latest, row => row.seq === seq && (row.state === 'queued' || row.state === 'held'))
-      if (Option.isNone(now)) return { _tag: 'Withdrawn', row: found.value, word } satisfies CancelResult
-    }
-    const row = yield* append(found.value.seq, found.value.branch, 'cancelled', `by ${by}`)
+    return yield* withSeqLock(
+      Effect.gen(function* () {
+        const found = Array.findFirst(yield* latest, row => (String(row.seq) === key || row.branch === key) && open.has(row.state))
+        if (Option.isNone(found)) return { _tag: 'NotQueued', key } satisfies CancelResult
+        if (found.value.state === 'running') {
+          const { seq, branch } = found.value
+          if ((yield* withdrawn).get(seq)?.word !== word) yield* note({ seq, branch, detail: LedgerFormat.withdrawal({ by, word }) })
+          // Its gate may have ended between the read and the note: a line queued again by then is a queued one.
+          const now = Array.findFirst(yield* latest, row => row.seq === seq && (row.state === 'queued' || row.state === 'held'))
+          if (Option.isNone(now)) return { _tag: 'Withdrawn', row: found.value, word } satisfies CancelResult
+        }
+        const row = yield* append(found.value.seq, found.value.branch, 'cancelled', `by ${by}`)
 
-    return { _tag: 'Cancelled', row } satisfies CancelResult
+        return { _tag: 'Cancelled', row } satisfies CancelResult
+      }),
+    )
   })
 
   /**
