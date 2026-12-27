@@ -86,6 +86,7 @@ describe('toolsCoreFsPlugin', () => {
           './grep-main': './src/grep-main.ts',
           './notification': './src/notification.ts',
           './ui/approval-mode': './src/ui/approval-mode.ts',
+          './ui/approval-mode-chip': './src/ui/approval-mode-chip.ts',
           './ui/files': './src/ui/files.ts',
           './ui/tool-body': './src/ui/tool-body.ts',
           './ui/folder-ask': './src/ui/folder-ask.ts',
