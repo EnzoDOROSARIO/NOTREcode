@@ -2,6 +2,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { PullPage, Plan, Written, WriteRequest } from '@notrecode/outside-sync/contracts'
 import { Effect, Schema } from 'effect'
 import { FilterFields, WorkstreamFilters } from './filters.ts'
+import { workstreamRows, workstreamSources } from './sources.ts'
 import { Audience, AskOwner, AskQuestion, AskState, WorkId, WorkKind } from './markdown.ts'
 
 /**
@@ -1094,6 +1095,8 @@ export const workstreamIntake = defineOperation({
 
 export const operations = [
   workstreamBoard,
+  workstreamSources,
+  workstreamRows,
   workstreamBackends,
   workstreamSync,
   workstreamBackendPull,

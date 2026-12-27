@@ -76305,6 +76305,13 @@
         "viewport": "desktop",
         "fixtures": [
           {
+            "operation": "workstream.sources",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
             "operation": "workstream.board",
             "reply": {
               "ok": true,
@@ -76340,7 +76347,15 @@
         "label": "The board is still being read",
         "state": "loading",
         "viewport": "desktop",
-        "fixtures": []
+        "fixtures": [
+          {
+            "operation": "workstream.sources",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
       },
       {
         "id": "workstream-work-error",
@@ -76348,6 +76363,13 @@
         "state": "error",
         "viewport": "desktop",
         "fixtures": [
+          {
+            "operation": "workstream.sources",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
           {
             "operation": "workstream.board",
             "reply": {
@@ -76363,6 +76385,13 @@
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
+          {
+            "operation": "workstream.sources",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
           {
             "operation": "workstream.board",
             "reply": {
@@ -76989,6 +77018,1499 @@
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
+          {
+            "operation": "workstream.sources",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "workstream.board",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "root": "/dev/notrecode",
+                    "name": "NOTREcode",
+                    "repository": "acme/NOTREcode",
+                    "error": null
+                  },
+                  {
+                    "root": "/dev/site",
+                    "name": "site",
+                    "repository": null,
+                    "error": null
+                  }
+                ],
+                "threads": [],
+                "rows": [
+                  {
+                    "key": "/dev/notrecode:tm000003",
+                    "project": "/dev/notrecode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "A minimap beside the scrollbar",
+                    "label": null,
+                    "note": "A minimap beside the scrollbar",
+                    "id": "tm000003",
+                    "text": "A minimap beside the scrollbar",
+                    "stage": "queued",
+                    "stageText": "Queued",
+                    "mark": "idle"
+                  },
+                  {
+                    "key": "/dev/notrecode:tm000004",
+                    "project": "/dev/notrecode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [
+                      {
+                        "id": "t-1",
+                        "title": "Sticky scroll headers"
+                      }
+                    ],
+                    "commits": [],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Sticky scroll headers",
+                    "label": null,
+                    "note": "Sticky scroll headers",
+                    "id": "tm000004",
+                    "text": "Sticky scroll headers",
+                    "stage": "in-progress",
+                    "stageText": "In progress",
+                    "mark": "running"
+                  },
+                  {
+                    "key": "/dev/notrecode:ak000002",
+                    "project": "/dev/notrecode",
+                    "kind": "ask",
+                    "state": "answered",
+                    "workstream": {
+                      "id": "ws000003",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [],
+                    "writtenAt": null,
+                    "attention": {
+                      "action": "decide"
+                    },
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": "decide",
+                    "command": "notre workstream asks decide ak000002 --words \"…\" --apply",
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Diffs: a folder tree or a flat list",
+                    "label": null,
+                    "note": "Diffs: a folder tree or a flat list",
+                    "id": "ak000002",
+                    "text": "Diffs: a folder tree or a flat list",
+                    "stage": "in-progress",
+                    "stageText": "In progress · needs your decision",
+                    "mark": "running"
+                  },
+                  {
+                    "key": "/dev/notrecode:tm000002",
+                    "project": "/dev/notrecode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "bbbbbbbb1111",
+                        "onTrunk": false,
+                        "at": 1796382000000
+                      }
+                    ],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": {
+                      "kind": "built-not-landed",
+                      "since": 1796382000000
+                    },
+                    "queue": {
+                      "position": 2,
+                      "status": "queued"
+                    },
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Wrap long lines",
+                    "label": null,
+                    "note": "Wrap long lines",
+                    "id": "tm000002",
+                    "text": "Wrap long lines",
+                    "stage": "built",
+                    "stageText": "Built · #2 to land",
+                    "mark": "waiting"
+                  },
+                  {
+                    "key": "/dev/notrecode:ak000001",
+                    "project": "/dev/notrecode",
+                    "kind": "ask",
+                    "state": "landed",
+                    "workstream": {
+                      "id": "ws000003",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "cccccccc1111",
+                        "onTrunk": true,
+                        "at": 1796310000000
+                      }
+                    ],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Reveal a file in Finder from its row",
+                    "label": null,
+                    "note": "Reveal a file in Finder from its row",
+                    "id": "ak000001",
+                    "text": "Reveal a file in Finder from its row",
+                    "stage": "landed",
+                    "stageText": "Landed",
+                    "mark": "done"
+                  },
+                  {
+                    "key": "/dev/notrecode:tm000001",
+                    "project": "/dev/notrecode",
+                    "kind": "item",
+                    "state": "done",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "aaaaaaaa1111",
+                        "onTrunk": true,
+                        "at": 1796202000000
+                      }
+                    ],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Highlighted lines stay lit while you scroll",
+                    "label": null,
+                    "note": "Highlighted lines stay lit while you scroll",
+                    "id": "tm000001",
+                    "text": "Highlighted lines stay lit while you scroll",
+                    "stage": "landed",
+                    "stageText": "Landed",
+                    "mark": "done"
+                  },
+                  {
+                    "key": "/dev/site:ak000005",
+                    "project": "/dev/site",
+                    "kind": "ask",
+                    "state": "declined",
+                    "workstream": {
+                      "id": "ws000009",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Remove the sound when a run finishes",
+                    "label": null,
+                    "note": "Remove the sound when a run finishes",
+                    "id": "ak000005",
+                    "text": "Remove the sound when a run finishes",
+                    "stage": "closed",
+                    "stageText": "Closed",
+                    "mark": "idle"
+                  }
+                ],
+                "groups": [
+                  {
+                    "id": "needs-you",
+                    "title": "Needs you",
+                    "rows": [
+                      {
+                        "key": "/dev/notrecode:ak000002",
+                        "project": "/dev/notrecode",
+                        "kind": "ask",
+                        "state": "answered",
+                        "workstream": {
+                          "id": "ws000003",
+                          "title": "Asks"
+                        },
+                        "plan": null,
+                        "threads": [],
+                        "commits": [],
+                        "writtenAt": null,
+                        "attention": {
+                          "action": "decide"
+                        },
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": "decide",
+                        "command": "notre workstream asks decide ak000002 --words \"…\" --apply",
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Diffs: a folder tree or a flat list",
+                        "label": null,
+                        "note": "Diffs: a folder tree or a flat list",
+                        "id": "ak000002",
+                        "text": "Diffs: a folder tree or a flat list",
+                        "stage": "in-progress",
+                        "stageText": "In progress · needs your decision",
+                        "mark": "running"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "queued",
+                    "title": "Queued",
+                    "rows": [
+                      {
+                        "key": "/dev/notrecode:tm000003",
+                        "project": "/dev/notrecode",
+                        "kind": "item",
+                        "state": "open",
+                        "workstream": {
+                          "id": "ws000001",
+                          "title": "Files panel"
+                        },
+                        "plan": {
+                          "id": "pn000001",
+                          "title": "Highlighting"
+                        },
+                        "threads": [],
+                        "commits": [],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "A minimap beside the scrollbar",
+                        "label": null,
+                        "note": "A minimap beside the scrollbar",
+                        "id": "tm000003",
+                        "text": "A minimap beside the scrollbar",
+                        "stage": "queued",
+                        "stageText": "Queued",
+                        "mark": "idle"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "in-progress",
+                    "title": "In progress",
+                    "rows": [
+                      {
+                        "key": "/dev/notrecode:tm000004",
+                        "project": "/dev/notrecode",
+                        "kind": "item",
+                        "state": "open",
+                        "workstream": {
+                          "id": "ws000001",
+                          "title": "Files panel"
+                        },
+                        "plan": {
+                          "id": "pn000001",
+                          "title": "Highlighting"
+                        },
+                        "threads": [
+                          {
+                            "id": "t-1",
+                            "title": "Sticky scroll headers"
+                          }
+                        ],
+                        "commits": [],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Sticky scroll headers",
+                        "label": null,
+                        "note": "Sticky scroll headers",
+                        "id": "tm000004",
+                        "text": "Sticky scroll headers",
+                        "stage": "in-progress",
+                        "stageText": "In progress",
+                        "mark": "running"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "built",
+                    "title": "Built",
+                    "rows": [
+                      {
+                        "key": "/dev/notrecode:tm000002",
+                        "project": "/dev/notrecode",
+                        "kind": "item",
+                        "state": "open",
+                        "workstream": {
+                          "id": "ws000001",
+                          "title": "Files panel"
+                        },
+                        "plan": {
+                          "id": "pn000001",
+                          "title": "Highlighting"
+                        },
+                        "threads": [],
+                        "commits": [
+                          {
+                            "id": "bbbbbbbb1111",
+                            "onTrunk": false,
+                            "at": 1796382000000
+                          }
+                        ],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": {
+                          "kind": "built-not-landed",
+                          "since": 1796382000000
+                        },
+                        "queue": {
+                          "position": 2,
+                          "status": "queued"
+                        },
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Wrap long lines",
+                        "label": null,
+                        "note": "Wrap long lines",
+                        "id": "tm000002",
+                        "text": "Wrap long lines",
+                        "stage": "built",
+                        "stageText": "Built · #2 to land",
+                        "mark": "waiting"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "landed",
+                    "title": "Landed",
+                    "rows": [
+                      {
+                        "key": "/dev/notrecode:ak000001",
+                        "project": "/dev/notrecode",
+                        "kind": "ask",
+                        "state": "landed",
+                        "workstream": {
+                          "id": "ws000003",
+                          "title": "Asks"
+                        },
+                        "plan": null,
+                        "threads": [],
+                        "commits": [
+                          {
+                            "id": "cccccccc1111",
+                            "onTrunk": true,
+                            "at": 1796310000000
+                          }
+                        ],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Reveal a file in Finder from its row",
+                        "label": null,
+                        "note": "Reveal a file in Finder from its row",
+                        "id": "ak000001",
+                        "text": "Reveal a file in Finder from its row",
+                        "stage": "landed",
+                        "stageText": "Landed",
+                        "mark": "done"
+                      },
+                      {
+                        "key": "/dev/notrecode:tm000001",
+                        "project": "/dev/notrecode",
+                        "kind": "item",
+                        "state": "done",
+                        "workstream": {
+                          "id": "ws000001",
+                          "title": "Files panel"
+                        },
+                        "plan": {
+                          "id": "pn000001",
+                          "title": "Highlighting"
+                        },
+                        "threads": [],
+                        "commits": [
+                          {
+                            "id": "aaaaaaaa1111",
+                            "onTrunk": true,
+                            "at": 1796202000000
+                          }
+                        ],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Highlighted lines stay lit while you scroll",
+                        "label": null,
+                        "note": "Highlighted lines stay lit while you scroll",
+                        "id": "tm000001",
+                        "text": "Highlighted lines stay lit while you scroll",
+                        "stage": "landed",
+                        "stageText": "Landed",
+                        "mark": "done"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "closed",
+                    "title": "Closed",
+                    "rows": [
+                      {
+                        "key": "/dev/site:ak000005",
+                        "project": "/dev/site",
+                        "kind": "ask",
+                        "state": "declined",
+                        "workstream": {
+                          "id": "ws000009",
+                          "title": "Asks"
+                        },
+                        "plan": null,
+                        "threads": [],
+                        "commits": [],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Remove the sound when a run finishes",
+                        "label": null,
+                        "note": "Remove the sound when a run finishes",
+                        "id": "ak000005",
+                        "text": "Remove the sound when a run finishes",
+                        "stage": "closed",
+                        "stageText": "Closed",
+                        "mark": "idle"
+                      }
+                    ]
+                  }
+                ],
+                "changelog": [
+                  {
+                    "project": "/dev/notrecode",
+                    "commit": "aaaaaaaa1111",
+                    "title": "feat(files): keep highlighted lines lit",
+                    "area": "Files",
+                    "at": 1796382000000,
+                    "lines": ["Highlighted lines stay lit while you scroll"]
+                  },
+                  {
+                    "project": "/dev/notrecode",
+                    "commit": "cccccccc1111",
+                    "title": "feat(files): reveal a file in Finder",
+                    "area": "Files",
+                    "at": 1796381999999,
+                    "lines": ["Reveal a file in Finder from its row", "Copy a file's path"]
+                  },
+                  {
+                    "project": "/dev/notrecode",
+                    "commit": "eeeeeeee1111",
+                    "title": "feat(composer): keep pictures with the draft",
+                    "area": "Composer",
+                    "at": 1796381999998,
+                    "lines": ["Paste pictures into a prompt, then send the words and pictures together."]
+                  }
+                ],
+                "counts": {
+                  "queued": 1,
+                  "inProgress": 2,
+                  "built": 1,
+                  "landed": 2,
+                  "closed": 1,
+                  "needsYou": 2
+                },
+                "since": 1795885200000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workstream-work-joined",
+        "label": "The backlog’s items among the work files’ and asks, by state; shared tasks could not be read",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "workstream.sources",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "backlog",
+                  "title": "Backlog",
+                  "icon": "kanban",
+                  "watch": null
+                },
+                {
+                  "id": "task-collab",
+                  "title": "Shared tasks",
+                  "icon": "users",
+                  "watch": null
+                }
+              ]
+            }
+          },
+          {
+            "operation": "workstream.rows",
+            "input": {
+              "source": "backlog"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "sources": [
+                  {
+                    "id": "backlog",
+                    "title": "Backlog",
+                    "state": "complete",
+                    "reason": ""
+                  }
+                ],
+                "rows": [
+                  {
+                    "ref": "b:k3f9",
+                    "attention": null,
+                    "owner": "Mona",
+                    "open": {
+                      "kind": "backlog.board",
+                      "params": {
+                        "item": "k3f9"
+                      }
+                    },
+                    "id": "k3f9",
+                    "title": "Pasted pictures lose their order",
+                    "state": "active",
+                    "word": "Doing",
+                    "at": 1796486400000,
+                    "source": "backlog",
+                    "lines": []
+                  },
+                  {
+                    "ref": "b:p2x1",
+                    "attention": "Needs your review",
+                    "owner": null,
+                    "open": {
+                      "kind": "backlog.board",
+                      "params": {
+                        "item": "p2x1"
+                      }
+                    },
+                    "id": "p2x1",
+                    "title": "Rename the export button",
+                    "state": "review",
+                    "word": "Review",
+                    "at": 1796479200000,
+                    "source": "backlog",
+                    "lines": []
+                  },
+                  {
+                    "ref": "b:w7d4",
+                    "attention": null,
+                    "owner": null,
+                    "open": {
+                      "kind": "backlog.board",
+                      "params": {
+                        "item": "w7d4"
+                      }
+                    },
+                    "id": "w7d4",
+                    "title": "Draw the empty search state",
+                    "state": "to-do",
+                    "word": "To do",
+                    "at": 1796396400000,
+                    "source": "backlog",
+                    "lines": []
+                  }
+                ],
+                "unplaced": []
+              }
+            }
+          },
+          {
+            "operation": "workstream.rows",
+            "input": {
+              "source": "task-collab"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "sources": [
+                  {
+                    "id": "task-collab",
+                    "title": "Shared tasks",
+                    "state": "failed",
+                    "reason": "Could not read Shared tasks. Try again."
+                  }
+                ],
+                "rows": [],
+                "unplaced": []
+              }
+            }
+          },
+          {
+            "operation": "workstream.board",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "root": "/dev/notrecode",
+                    "name": "NOTREcode",
+                    "repository": "acme/NOTREcode",
+                    "error": null
+                  },
+                  {
+                    "root": "/dev/site",
+                    "name": "site",
+                    "repository": null,
+                    "error": null
+                  }
+                ],
+                "threads": [],
+                "rows": [
+                  {
+                    "key": "/dev/notrecode:tm000003",
+                    "project": "/dev/notrecode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "A minimap beside the scrollbar",
+                    "label": null,
+                    "note": "A minimap beside the scrollbar",
+                    "id": "tm000003",
+                    "text": "A minimap beside the scrollbar",
+                    "stage": "queued",
+                    "stageText": "Queued",
+                    "mark": "idle"
+                  },
+                  {
+                    "key": "/dev/notrecode:tm000004",
+                    "project": "/dev/notrecode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [
+                      {
+                        "id": "t-1",
+                        "title": "Sticky scroll headers"
+                      }
+                    ],
+                    "commits": [],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Sticky scroll headers",
+                    "label": null,
+                    "note": "Sticky scroll headers",
+                    "id": "tm000004",
+                    "text": "Sticky scroll headers",
+                    "stage": "in-progress",
+                    "stageText": "In progress",
+                    "mark": "running"
+                  },
+                  {
+                    "key": "/dev/notrecode:ak000002",
+                    "project": "/dev/notrecode",
+                    "kind": "ask",
+                    "state": "answered",
+                    "workstream": {
+                      "id": "ws000003",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [],
+                    "writtenAt": null,
+                    "attention": {
+                      "action": "decide"
+                    },
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": "decide",
+                    "command": "notre workstream asks decide ak000002 --words \"…\" --apply",
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Diffs: a folder tree or a flat list",
+                    "label": null,
+                    "note": "Diffs: a folder tree or a flat list",
+                    "id": "ak000002",
+                    "text": "Diffs: a folder tree or a flat list",
+                    "stage": "in-progress",
+                    "stageText": "In progress · needs your decision",
+                    "mark": "running"
+                  },
+                  {
+                    "key": "/dev/notrecode:tm000002",
+                    "project": "/dev/notrecode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "bbbbbbbb1111",
+                        "onTrunk": false,
+                        "at": 1796382000000
+                      }
+                    ],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": {
+                      "kind": "built-not-landed",
+                      "since": 1796382000000
+                    },
+                    "queue": {
+                      "position": 2,
+                      "status": "queued"
+                    },
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Wrap long lines",
+                    "label": null,
+                    "note": "Wrap long lines",
+                    "id": "tm000002",
+                    "text": "Wrap long lines",
+                    "stage": "built",
+                    "stageText": "Built · #2 to land",
+                    "mark": "waiting"
+                  },
+                  {
+                    "key": "/dev/notrecode:ak000001",
+                    "project": "/dev/notrecode",
+                    "kind": "ask",
+                    "state": "landed",
+                    "workstream": {
+                      "id": "ws000003",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "cccccccc1111",
+                        "onTrunk": true,
+                        "at": 1796310000000
+                      }
+                    ],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Reveal a file in Finder from its row",
+                    "label": null,
+                    "note": "Reveal a file in Finder from its row",
+                    "id": "ak000001",
+                    "text": "Reveal a file in Finder from its row",
+                    "stage": "landed",
+                    "stageText": "Landed",
+                    "mark": "done"
+                  },
+                  {
+                    "key": "/dev/notrecode:tm000001",
+                    "project": "/dev/notrecode",
+                    "kind": "item",
+                    "state": "done",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "aaaaaaaa1111",
+                        "onTrunk": true,
+                        "at": 1796202000000
+                      }
+                    ],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Highlighted lines stay lit while you scroll",
+                    "label": null,
+                    "note": "Highlighted lines stay lit while you scroll",
+                    "id": "tm000001",
+                    "text": "Highlighted lines stay lit while you scroll",
+                    "stage": "landed",
+                    "stageText": "Landed",
+                    "mark": "done"
+                  },
+                  {
+                    "key": "/dev/site:ak000005",
+                    "project": "/dev/site",
+                    "kind": "ask",
+                    "state": "declined",
+                    "workstream": {
+                      "id": "ws000009",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [],
+                    "writtenAt": null,
+                    "attention": null,
+                    "questions": [],
+                    "waitingQuestions": [],
+                    "next": null,
+                    "command": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "title": "Remove the sound when a run finishes",
+                    "label": null,
+                    "note": "Remove the sound when a run finishes",
+                    "id": "ak000005",
+                    "text": "Remove the sound when a run finishes",
+                    "stage": "closed",
+                    "stageText": "Closed",
+                    "mark": "idle"
+                  }
+                ],
+                "groups": [
+                  {
+                    "id": "needs-you",
+                    "title": "Needs you",
+                    "rows": [
+                      {
+                        "key": "/dev/notrecode:ak000002",
+                        "project": "/dev/notrecode",
+                        "kind": "ask",
+                        "state": "answered",
+                        "workstream": {
+                          "id": "ws000003",
+                          "title": "Asks"
+                        },
+                        "plan": null,
+                        "threads": [],
+                        "commits": [],
+                        "writtenAt": null,
+                        "attention": {
+                          "action": "decide"
+                        },
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": "decide",
+                        "command": "notre workstream asks decide ak000002 --words \"…\" --apply",
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Diffs: a folder tree or a flat list",
+                        "label": null,
+                        "note": "Diffs: a folder tree or a flat list",
+                        "id": "ak000002",
+                        "text": "Diffs: a folder tree or a flat list",
+                        "stage": "in-progress",
+                        "stageText": "In progress · needs your decision",
+                        "mark": "running"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "queued",
+                    "title": "Queued",
+                    "rows": [
+                      {
+                        "key": "/dev/notrecode:tm000003",
+                        "project": "/dev/notrecode",
+                        "kind": "item",
+                        "state": "open",
+                        "workstream": {
+                          "id": "ws000001",
+                          "title": "Files panel"
+                        },
+                        "plan": {
+                          "id": "pn000001",
+                          "title": "Highlighting"
+                        },
+                        "threads": [],
+                        "commits": [],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "A minimap beside the scrollbar",
+                        "label": null,
+                        "note": "A minimap beside the scrollbar",
+                        "id": "tm000003",
+                        "text": "A minimap beside the scrollbar",
+                        "stage": "queued",
+                        "stageText": "Queued",
+                        "mark": "idle"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "in-progress",
+                    "title": "In progress",
+                    "rows": [
+                      {
+                        "key": "/dev/notrecode:tm000004",
+                        "project": "/dev/notrecode",
+                        "kind": "item",
+                        "state": "open",
+                        "workstream": {
+                          "id": "ws000001",
+                          "title": "Files panel"
+                        },
+                        "plan": {
+                          "id": "pn000001",
+                          "title": "Highlighting"
+                        },
+                        "threads": [
+                          {
+                            "id": "t-1",
+                            "title": "Sticky scroll headers"
+                          }
+                        ],
+                        "commits": [],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Sticky scroll headers",
+                        "label": null,
+                        "note": "Sticky scroll headers",
+                        "id": "tm000004",
+                        "text": "Sticky scroll headers",
+                        "stage": "in-progress",
+                        "stageText": "In progress",
+                        "mark": "running"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "built",
+                    "title": "Built",
+                    "rows": [
+                      {
+                        "key": "/dev/notrecode:tm000002",
+                        "project": "/dev/notrecode",
+                        "kind": "item",
+                        "state": "open",
+                        "workstream": {
+                          "id": "ws000001",
+                          "title": "Files panel"
+                        },
+                        "plan": {
+                          "id": "pn000001",
+                          "title": "Highlighting"
+                        },
+                        "threads": [],
+                        "commits": [
+                          {
+                            "id": "bbbbbbbb1111",
+                            "onTrunk": false,
+                            "at": 1796382000000
+                          }
+                        ],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": {
+                          "kind": "built-not-landed",
+                          "since": 1796382000000
+                        },
+                        "queue": {
+                          "position": 2,
+                          "status": "queued"
+                        },
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Wrap long lines",
+                        "label": null,
+                        "note": "Wrap long lines",
+                        "id": "tm000002",
+                        "text": "Wrap long lines",
+                        "stage": "built",
+                        "stageText": "Built · #2 to land",
+                        "mark": "waiting"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "landed",
+                    "title": "Landed",
+                    "rows": [
+                      {
+                        "key": "/dev/notrecode:ak000001",
+                        "project": "/dev/notrecode",
+                        "kind": "ask",
+                        "state": "landed",
+                        "workstream": {
+                          "id": "ws000003",
+                          "title": "Asks"
+                        },
+                        "plan": null,
+                        "threads": [],
+                        "commits": [
+                          {
+                            "id": "cccccccc1111",
+                            "onTrunk": true,
+                            "at": 1796310000000
+                          }
+                        ],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Reveal a file in Finder from its row",
+                        "label": null,
+                        "note": "Reveal a file in Finder from its row",
+                        "id": "ak000001",
+                        "text": "Reveal a file in Finder from its row",
+                        "stage": "landed",
+                        "stageText": "Landed",
+                        "mark": "done"
+                      },
+                      {
+                        "key": "/dev/notrecode:tm000001",
+                        "project": "/dev/notrecode",
+                        "kind": "item",
+                        "state": "done",
+                        "workstream": {
+                          "id": "ws000001",
+                          "title": "Files panel"
+                        },
+                        "plan": {
+                          "id": "pn000001",
+                          "title": "Highlighting"
+                        },
+                        "threads": [],
+                        "commits": [
+                          {
+                            "id": "aaaaaaaa1111",
+                            "onTrunk": true,
+                            "at": 1796202000000
+                          }
+                        ],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Highlighted lines stay lit while you scroll",
+                        "label": null,
+                        "note": "Highlighted lines stay lit while you scroll",
+                        "id": "tm000001",
+                        "text": "Highlighted lines stay lit while you scroll",
+                        "stage": "landed",
+                        "stageText": "Landed",
+                        "mark": "done"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "closed",
+                    "title": "Closed",
+                    "rows": [
+                      {
+                        "key": "/dev/site:ak000005",
+                        "project": "/dev/site",
+                        "kind": "ask",
+                        "state": "declined",
+                        "workstream": {
+                          "id": "ws000009",
+                          "title": "Asks"
+                        },
+                        "plan": null,
+                        "threads": [],
+                        "commits": [],
+                        "writtenAt": null,
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Remove the sound when a run finishes",
+                        "label": null,
+                        "note": "Remove the sound when a run finishes",
+                        "id": "ak000005",
+                        "text": "Remove the sound when a run finishes",
+                        "stage": "closed",
+                        "stageText": "Closed",
+                        "mark": "idle"
+                      }
+                    ]
+                  }
+                ],
+                "changelog": [
+                  {
+                    "project": "/dev/notrecode",
+                    "commit": "aaaaaaaa1111",
+                    "title": "feat(files): keep highlighted lines lit",
+                    "area": "Files",
+                    "at": 1796382000000,
+                    "lines": ["Highlighted lines stay lit while you scroll"]
+                  },
+                  {
+                    "project": "/dev/notrecode",
+                    "commit": "cccccccc1111",
+                    "title": "feat(files): reveal a file in Finder",
+                    "area": "Files",
+                    "at": 1796381999999,
+                    "lines": ["Reveal a file in Finder from its row", "Copy a file's path"]
+                  },
+                  {
+                    "project": "/dev/notrecode",
+                    "commit": "eeeeeeee1111",
+                    "title": "feat(composer): keep pictures with the draft",
+                    "area": "Composer",
+                    "at": 1796381999998,
+                    "lines": ["Paste pictures into a prompt, then send the words and pictures together."]
+                  }
+                ],
+                "counts": {
+                  "queued": 1,
+                  "inProgress": 2,
+                  "built": 1,
+                  "landed": 2,
+                  "closed": 1,
+                  "needsYou": 2
+                },
+                "since": 1795885200000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workstream-work-joined-phone",
+        "label": "The joined list on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "workstream.sources",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "backlog",
+                  "title": "Backlog",
+                  "icon": "kanban",
+                  "watch": null
+                },
+                {
+                  "id": "task-collab",
+                  "title": "Shared tasks",
+                  "icon": "users",
+                  "watch": null
+                }
+              ]
+            }
+          },
+          {
+            "operation": "workstream.rows",
+            "input": {
+              "source": "backlog"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "sources": [
+                  {
+                    "id": "backlog",
+                    "title": "Backlog",
+                    "state": "complete",
+                    "reason": ""
+                  }
+                ],
+                "rows": [
+                  {
+                    "ref": "b:k3f9",
+                    "attention": null,
+                    "owner": "Mona",
+                    "open": {
+                      "kind": "backlog.board",
+                      "params": {
+                        "item": "k3f9"
+                      }
+                    },
+                    "id": "k3f9",
+                    "title": "Pasted pictures lose their order",
+                    "state": "active",
+                    "word": "Doing",
+                    "at": 1796486400000,
+                    "source": "backlog",
+                    "lines": []
+                  },
+                  {
+                    "ref": "b:p2x1",
+                    "attention": "Needs your review",
+                    "owner": null,
+                    "open": {
+                      "kind": "backlog.board",
+                      "params": {
+                        "item": "p2x1"
+                      }
+                    },
+                    "id": "p2x1",
+                    "title": "Rename the export button",
+                    "state": "review",
+                    "word": "Review",
+                    "at": 1796479200000,
+                    "source": "backlog",
+                    "lines": []
+                  },
+                  {
+                    "ref": "b:w7d4",
+                    "attention": null,
+                    "owner": null,
+                    "open": {
+                      "kind": "backlog.board",
+                      "params": {
+                        "item": "w7d4"
+                      }
+                    },
+                    "id": "w7d4",
+                    "title": "Draw the empty search state",
+                    "state": "to-do",
+                    "word": "To do",
+                    "at": 1796396400000,
+                    "source": "backlog",
+                    "lines": []
+                  }
+                ],
+                "unplaced": []
+              }
+            }
+          },
+          {
+            "operation": "workstream.rows",
+            "input": {
+              "source": "task-collab"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "sources": [
+                  {
+                    "id": "task-collab",
+                    "title": "Shared tasks",
+                    "state": "failed",
+                    "reason": "Could not read Shared tasks. Try again."
+                  }
+                ],
+                "rows": [],
+                "unplaced": []
+              }
+            }
+          },
           {
             "operation": "workstream.board",
             "reply": {

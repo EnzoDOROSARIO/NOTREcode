@@ -3553,6 +3553,9 @@ importers:
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../workspace
+      '@notrecode/workstream':
+        specifier: workspace:*
+        version: link:../workstream
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -3614,6 +3617,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@notrecode/workstream':
+        specifier: workspace:*
+        version: link:../../workstream
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -10769,6 +10775,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
+      '@notrecode/workstream':
+        specifier: workspace:*
+        version: link:../workstream
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -10812,6 +10821,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
+      '@notrecode/workstream':
+        specifier: workspace:*
+        version: link:../../workstream
       effect:
         specifier: 'catalog:'
         version: 4.2.1

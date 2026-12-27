@@ -61,6 +61,8 @@ import {
   workstreamUnlink,
 } from './contracts.ts'
 import { projectionsOf } from './backend.ts'
+import { ownRow, ownSources } from './own-rows.ts'
+import { WorkSources, workstreamRows, workstreamSources, WorkSourceUnknown } from './sources.ts'
 import { internalNodesOf, localEntitiesOf, workstreamNormalizers, workstreamOwnership } from './sync-entities.ts'
 import { migrationsWithSyncState, openSyncState } from './sync-state.ts'
 import { workstreamInstructions } from './instructions.ts'
@@ -83,7 +85,7 @@ import { WorkstreamRecap } from './recap.ts'
 import { WorkstreamRepo } from './repo.ts'
 import { makeBoardCacheStore, readCachedBoardRevisions } from './board-cache.ts'
 import { makeLinkStore, migrations } from './store.ts'
-import { askChip, askCodeChip, askIdChip, threadWorkChip, threadWorkEntries, workOpenCommand, workPanel } from './ui-metadata.ts'
+import { askChip, askCodeChip, askIdChip, threadWorkChip, threadWorkEntries, workLauncher, workOpenCommand, workPanel } from './ui-metadata.ts'
 
 const itemLines = {
   each: 'items',
@@ -119,6 +121,17 @@ const boardLines = [
   'narrow: --stage <stage> --needs-you --kind ask|item --query <text> --limit N',
 ]
 
+/** The joined list: one line per row with its source and that source's word, its lines under it, then what is missing. */
+const joinedLines = [
+  {
+    each: 'rows',
+    group: '{state}',
+    lines: ['  {ref|pad:12}{title|brief:56|pad:58}{word}[[  {attention}]]', { each: 'lines', lines: ['              {}'] }],
+    empty: 'no work: no source has a row.',
+  },
+  { each: 'sources', lines: [{ when: 'reason', lines: ['{reason}'] }] },
+]
+
 /** What the board and the asks listing read: the project selection, the thread's rows, and the filters every channel sets. */
 type BoardInput = {
   readonly roots?: ReadonlyArray<string> | undefined
@@ -136,6 +149,17 @@ const exposures = exposeTools({
       operation: workstreamBoard.id,
       cli: { flags: { threadId: 'thread', roots: { name: 'root', aliases: ['roots'] } } },
       render: { _tag: 'Text', lines: boardLines },
+    },
+    {
+      _tag: 'Tool',
+      operation: workstreamRows.id,
+      cli: { flags: { waitMs: 'wait-ms' } },
+      render: { _tag: 'Text', lines: joinedLines },
+    },
+    {
+      _tag: 'Tool',
+      operation: workstreamSources.id,
+      render: { _tag: 'Text', lines: [{ each: '', lines: ['{id|pad:14}{title}'], empty: 'no plugin puts work in the list.' }] },
     },
     {
       _tag: 'Tool',
@@ -1623,8 +1647,44 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           }
         }).pipe(Effect.withSpan('workstream sync after landing'))
 
+      /** `workstream.rows` with no source: every registered one side by side, each under its own time limit. */
+      const everySource = (input: typeof workstreamRows.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const sources = yield* kernel.invoke(workstreamSources, {})
+          // A named source has its own implementation, so a name that arrives here belongs to nobody.
+          if (input.source !== undefined)
+            return yield* new WorkSourceUnknown({
+              message: `No plugin that is on puts "${input.source}" in the list.`,
+              hint: `Use one of ${sources.map(source => source.id).join(', ')}, or turn that plugin on.`,
+            })
+          const answers = yield* Effect.forEach(
+            sources,
+            source =>
+              kernel.invoke(workstreamRows, { source: source.id, ...(input.waitMs === undefined ? {} : { waitMs: input.waitMs }) }).pipe(
+                // Its plugin went off between the two reads, or a guard refused it: the others still answer.
+                Effect.catch(() => Effect.succeed(WorkSources.failedSource(source, `Could not read ${source.title}. Try again.`))),
+              ),
+            { concurrency: 'unbounded' },
+          )
+
+          return WorkSources.joinWork(answers)
+        }).pipe(Effect.withSpan('workstream rows'))
+
       return [
         contribute(workstreamBoard).impl({ name: 'jj', strength: 'default', run: readBoard }),
+        contribute(workstreamSources).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed([]) }),
+        contribute(workstreamRows).impl({ name: 'every', strength: 'default', run: everySource }),
+        ...(['item', 'ask'] as const).flatMap(kind =>
+          WorkSources.defineWorkSource({
+            source: ownSources[kind],
+            read: Effect.gen(function* () {
+              const board = yield* (yield* Kernel).invoke(workstreamBoard, { kind, changelog: false })
+
+              return { rows: board.rows.map(ownRow) }
+            }),
+          }),
+        ),
         contribute(workstreamSyncAfterLanding).impl({ name: 'jj', strength: 'default', run: afterLanding }),
         contribute(workstreamProposals).impl({ name: 'jj', strength: 'default', run: proposals }),
         contribute(workstreamIntake).impl({ name: 'jj', strength: 'default', run: intake }),
@@ -2504,7 +2564,16 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         ...(options.instructions === false ? [] : [whenLoaded(workstreamInstructions)]),
         contributeUi({
           plugin: 'workstream',
-          entries: [workPanel, ...threadWorkEntries(options.threadWork ?? 'both'), workOpenCommand, threadWorkChip, askChip, askIdChip, askCodeChip],
+          entries: [
+            workPanel,
+            workLauncher,
+            ...threadWorkEntries(options.threadWork ?? 'both'),
+            workOpenCommand,
+            threadWorkChip,
+            askChip,
+            askIdChip,
+            askCodeChip,
+          ],
         }),
       ]
     }),

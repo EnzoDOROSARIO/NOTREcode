@@ -444,8 +444,9 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         .filter(item => search === undefined || `b:${item.id}\n${item.title}\n${item.body}`.toLowerCase().includes(search))
         .filter(item => input.thread === undefined || item.links.some(link => link.type === 'thread' && link.target === input.thread))
         .toSorted(byPriority)
-        .slice(0, input.limit ?? 1000)
-      return { columns: board.columns, items }
+      const limit = input.limit ?? 1000
+
+      return { columns: board.columns, items: items.slice(0, limit), ...(items.length > limit ? { more: true } : {}) }
     })
 
   /** Readiness with its reasons, for one item or every open one; ready items first, then highest priority. */

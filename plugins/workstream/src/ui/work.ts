@@ -10,13 +10,14 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { Link } from '@notrecode/web-plugin/link'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { closeButton, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 import { DragPreview, DragPreviews, DropEdge, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
-import { iconMasks } from '@notrecode/web-plugin/icons'
+import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { watchInView } from '@notrecode/web-plugin/in-view'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
@@ -37,6 +38,9 @@ import {
   workstreamItemsMove,
 } from '../contracts.ts'
 import { WorkstreamFilters } from '../filters.ts'
+import { WorkSources, type WorkRow, WorkRows as RowsRead, WorkSource, WorkState, workStateWords, workstreamRows, workstreamSources } from '../sources.ts'
+import { rankGroupOf } from '../own-rows.ts'
+import { Joined, joinedFields, joinedStart } from './joined.ts'
 import { WorkThreads } from './work-threads.ts'
 
 /**
@@ -57,6 +61,9 @@ import { WorkThreads } from './work-threads.ts'
  * owner strip, the description, the questions an item waits on, up to three Related rows of the same plan or file in the
  * same project, the activity, and the plumbing (Source, File, Id, Note) folded under Details; an ask closes or declines
  * in the person's own words.
+ * While another plugin adds rows (`workstream.sources`), the list is the joined one (`joined.ts`): every source's rows by
+ * state, newest first but a plan's queue in its own order, each naming its source and the source's own word; another plugin's row opens in its own panel.
+ *
  * On a focused row or card j/k step and Enter opens; j/k also work outside a text field while no sheet or menu covers the
  * rows, and Escape closes what is open (Linear). An open sheet follows the caret.
  *
@@ -83,13 +90,16 @@ const workUrlFields = {
   window: Window,
   /** The changelog's revision lines under each entry: off by default, so the view groups the landed lines by area. */
   revs: Schema.Literals(['', 'yes']),
+  /** The joined list's own two filters: a state every source's word maps to, and a source's id. */
+  state: Schema.Literals(['all', ...WorkState.literals]),
+  source: Schema.String,
 }
 const WorkUrlValues = Schema.Struct(workUrlFields)
 
 export const workUrl = PanelUrl.make({
   plugin: 'workstream',
   fields: workUrlFields,
-  defaults: { view: 'list', q: '', stage: 'all', project: '', kind: 'all', needs: '', thread: '', item: '', window: '7d', revs: '' },
+  defaults: { view: 'list', q: '', stage: 'all', project: '', kind: 'all', needs: '', thread: '', item: '', window: '7d', revs: '', state: 'all', source: '' },
 })
 
 type WorkUrl = typeof workUrl.defaults
@@ -175,6 +185,19 @@ export const WorkMessage = UiSchema.TaggedEnum({
   DroppedRow: { key: Schema.String, target: Schema.String, edge: DropEdge },
   Moved: {},
   MoveFailed: { message: Schema.String },
+  /** Which other plugins add rows to the list. */
+  SourcesLoaded: { sources: Schema.Array(WorkSource) },
+  SourcesFailed: { message: Schema.String },
+  /** One source said it changed, or its plugins were replaced: its rows, or the sources, are read again. */
+  SourceMoved: { id: Schema.String },
+  /** Another plugin's row was put elsewhere in its order, or `error` says why not. */
+  RowMoved: { source: Schema.String, error: Schema.String },
+  SourcesMoved: {},
+  RowsLoaded: { source: Schema.String, read: RowsRead, now: Schema.Int },
+  /** Another plugin's row, pressed: it opens in that plugin's own panel. */
+  OpenedRow: { key: Schema.String },
+  FoldedState: { state: WorkState, open: Schema.Boolean },
+  ShowedState: { state: WorkState },
 })
 
 /** The params the panel was opened with, read once. */
@@ -227,6 +250,50 @@ export class LoadBoard extends Command.Service<LoadBoard>()('work-island/LoadBoa
   )
 }
 
+/** Which other plugins add rows (`workstream.sources`); the panel's own two are the board's. */
+export class LoadSources extends Command.Service<LoadSources>()('work-island/LoadSources', {
+  args: {},
+  success: WorkMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(workstreamSources, {}).pipe(
+          Effect.match({
+            onSuccess: sources => WorkMessage.SourcesLoaded({ sources: Joined.foreign(sources) }),
+            onFailure: error => WorkMessage.SourcesFailed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** One source's rows: each source has its own read, so a slow one never holds the others back. */
+export class LoadRows extends Command.Service<LoadRows>()('work-island/LoadRows', {
+  args: { source: Schema.String, title: Schema.String },
+  success: WorkMessage,
+  mode: 'switch',
+  group: ['source'],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ source, title }: { readonly source: string; readonly title: string }) =>
+        Effect.gen(function* () {
+          const read = yield* client
+            .invoke(workstreamRows, { source })
+            .pipe(Effect.catch(error => Effect.succeed(WorkSources.failedSource({ id: source, title }, `Could not read ${title}. ${describeError(error)}`))))
+
+          return WorkMessage.RowsLoaded({ source, read, now: yield* Clock.currentTimeMillis })
+        })
+    }),
+  )
+}
+
 /** The person's close or decline of one ask, with their words: `workstream.asks.close` refuses any agent caller. */
 export class ResolveAsk extends Command.Service<ResolveAsk>()('work-island/ResolveAsk', {
   args: { root: Schema.String, id: Schema.String, state: Schema.Literals(['closed-by-owner', 'declined']), words: Schema.String },
@@ -241,6 +308,26 @@ export class ResolveAsk extends Command.Service<ResolveAsk>()('work-island/Resol
           Effect.match({
             onSuccess: answer => WorkMessage.Resolved({ id: answer.ask.id, state: answer.ask.state }),
             onFailure: error => WorkMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Another plugin's row put after a second one, through the order operation its source names; the source is read again either way. */
+export class MoveRow extends Command.Service<MoveRow>()('work-island/MoveRow', {
+  args: { source: Schema.String, operation: Schema.String, id: Schema.String, after: Schema.NullOr(Schema.String) },
+  success: WorkMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ source, operation, id, after }: { readonly source: string; readonly operation: string; readonly id: string; readonly after: string | null }) =>
+        client.invokeById(operation, { ids: [id], after }).pipe(
+          Effect.match({
+            onSuccess: () => WorkMessage.RowMoved({ source, error: '' }),
+            onFailure: error => WorkMessage.RowMoved({ source, error: describeError(error) }),
           }),
         )
     }),
@@ -364,6 +451,7 @@ const WorkModel = Schema.Struct({
   history: Schema.Array(HistoryEntry),
   /** The queued row being dragged and the row half it would drop on. Transient. */
   drag: DragPreview,
+  ...joinedFields,
   /** The board before a drop reordered it, put back if the write fails; null when no move is in flight. */
   unmoved: Schema.NullOr(BoardView),
 })
@@ -443,6 +531,24 @@ const visible = (board: Pick<BoardView, 'rows' | 'threads'> | null, filters: Wor
   )
 }
 
+/** The board's rows the panel's filters keep; while other plugins add rows, its state and source stand for stage and kind. */
+const kept = (model: WorkModel): ReadonlyArray<BoardRow> =>
+  Joined.on(model) ? visible(model.board, { ...model, stage: 'all', kind: 'all' }).filter(Joined.keepsOwn(model)) : visible(model.board, model)
+
+/** Whether the panel draws the joined list now: the board and the changelog show the board's own rows alone. */
+const joins = (model: WorkModel) => model.view === 'list' && Joined.on(model)
+
+/** What waits on the person, whatever the filters. */
+const needsYouOf = (model: WorkModel) => (model.board?.counts.needsYou ?? 0) + Joined.needsYou(model)
+
+/** The row a step lands on in whichever list is drawn. */
+const stepped = (model: WorkModel, from: string, step: 1 | -1) => {
+  if (!joins(model)) return steppedFrom({ rows: kept(model), view: model, from, step })
+  // An open sheet walks the board's rows, so a caret on another plugin's row goes on from the sheet's own.
+  const start = model.item !== '' && Joined.foreignRow(model, from) !== undefined ? model.item : from
+  return steppedAmong({ ...Joined.walk(model, Joined.groups(model, Joined.read(model, kept(model)).rows)), from: start, step })
+}
+
 /**
  * A stage draws this many rows until the person asks for the rest, then a `Show N more` row (council round 10); twelve
  * end the first group with its Show N more row above a laptop panel's fold instead of a row cut by the edge (round 16).
@@ -455,9 +561,6 @@ const drawnIn = (input: { readonly rows: ReadonlyArray<BoardRow>; readonly expan
   const open = input.rows.findIndex(row => keyOf(row) === input.item)
   return input.rows.slice(0, Math.max(groupCap, open + 1))
 }
-
-/** A row's plan, else its ledger file, within its project (two projects share paths): what its rank and Related count in. */
-const rankGroupOf = (row: BoardRow) => `${row.project}:${row.plan?.id ?? row.path}`
 
 /**
  * One stage's rows in drawn order: the board's order, except Queued, which reads plan by plan (by name, so a small plan is
@@ -502,9 +605,17 @@ const steppedFrom = (input: {
   readonly view: Parameters<typeof drawnOrder>[1]
   readonly from: string
   readonly step: 1 | -1
-}) => {
-  const drawn = drawnOrder(input.rows, input.view).map(keyOf)
-  const all = drawnOrder(input.rows, { ...input.view, expanded: BoardStage.literals, collapsed: [] }).map(keyOf)
+}) =>
+  steppedAmong({
+    drawn: drawnOrder(input.rows, input.view).map(keyOf),
+    all: drawnOrder(input.rows, { ...input.view, expanded: BoardStage.literals, collapsed: [] }).map(keyOf),
+    from: input.from,
+    step: input.step,
+  })
+
+/** The same walk over row keys: the drawn ones, among all of them. */
+const steppedAmong = (input: { readonly drawn: ReadonlyArray<string>; readonly all: ReadonlyArray<string>; readonly from: string; readonly step: 1 | -1 }) => {
+  const { drawn, all } = input
   const shown = new Set(drawn)
   const at = all.indexOf(input.from)
   if (at === -1) return (input.step === 1 ? drawn[0] : drawn.at(-1)) ?? ''
@@ -651,6 +762,14 @@ const stageGlyphs = {
   }),
 } as const satisfies Record<BoardStage, string>
 
+const stateGlyphs = {
+  active: stageGlyphs['in-progress'],
+  review: stageGlyphs.built,
+  'to-do': stageGlyphs.queued,
+  done: stageGlyphs.landed,
+  dropped: stageGlyphs.closed,
+} as const satisfies Record<WorkState, string>
+
 const focusRing = { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' } as const
 
 /** Everything one list row is, except its column widths. */
@@ -726,6 +845,12 @@ const styles = {
     maxWidth: '320px',
     phone: { maxWidth: 'none', flex: '1 1 0' },
   }),
+  /** The joined list's Filter field takes the row's free space after it, so the filters end where the list ends. */
+  searchJoined: css.class({
+    marginInlineEnd: 'auto',
+    // Beside Needs you the phone's field is narrow: its text runs up to the filter glyph, not to the glyph's 44 px target.
+    phone: { marginInlineEnd: 0, '& input[data-work-search]': { paddingInlineEnd: '30px' } },
+  }),
   searchGlyph: css.class({ position: 'absolute', left: '8px', width: '14px', height: '14px', color: 'fg-subtle', pointerEvents: 'none' }),
   searchInput: css.class({
     maxWidth: 'none',
@@ -738,6 +863,8 @@ const styles = {
     // A phone draws the field's edge (council round 14), so the search reads as a field and not as a second button; its
     // end keeps room for the filter button inside it (council round 16).
     phone: { height: '44px', paddingInlineEnd: '48px', borderColor: 'border', backgroundColor: 'bg-raised' },
+    // An empty field keeps the browser's hidden clear button's room, which cuts the placeholder in a narrow field.
+    '&:placeholder-shown::-webkit-search-cancel-button': { display: 'none' },
   }),
   /** The label around the glyph and the input: the field's own box, so the filter button beside it stays a sibling. */
   searchLabel: css.class({ display: 'contents' }),
@@ -883,6 +1010,75 @@ const styles = {
     position: 'relative',
     hoverable: { '&:not(:hover):not(:focus-within) > [data-work-row-more]:not([aria-expanded="true"])': { opacity: 0 } },
   }),
+  /**
+   * A joined row: its glyph under the group's, the title, its source and that source's word, who has it, its age; other
+   * sources' lines under the title. A narrow pane puts the source under the title and drops the owner.
+   */
+  joinedRow: css.class(rowFrame, {
+    gridTemplateColumns: '14px minmax(0, 1fr) 200px 32px 40px',
+    height: 'auto',
+    minHeight: '36px',
+    paddingInlineStart: '38px',
+    $raw: { paddingBlock: '7px', lineHeight: '20px' },
+    paneCompact: { gridTemplateColumns: '14px minmax(0, 1fr) auto', height: 'auto', minHeight: '56px', paddingInlineStart: '34px', paddingInlineEnd: '4px' },
+    phone: { gridTemplateColumns: '14px minmax(0, 1fr) auto', height: 'auto', minHeight: '56px', paddingInlineStart: '34px', paddingInlineEnd: '4px' },
+  }),
+  joinedGlyph: css.class({ display: 'inline-flex', gridColumn: '1', gridRow: '1', paneCompact: { gridRow: '1 / 3' }, phone: { gridRow: '1 / 3' } }),
+  /** A row a person can drag: its grip takes the state circle's place under a pointer or the keyboard; a touch screen, with no hover, keeps the grip. */
+  joinedDrag: css.class({
+    '& [data-work-dot]': { display: 'none' },
+    hoverable: {
+      '&:not(:hover, :has(:focus-visible), [data-dragging]) [data-work-dot]': { display: 'inline-flex' },
+      '&:not(:hover, :has(:focus-visible), [data-dragging]) [data-work-grip]': { display: 'none' },
+    },
+  }),
+  joinedTitle: css.class({ display: 'flex', alignItems: 'center', gap: 1, gridColumn: '2', gridRow: '1', minWidth: 0 }),
+  joinedNeedsWide: css.class({ flex: 'none', paneCompact: { display: 'none' }, phone: { display: 'none' } }),
+  joinedNeedsNarrow: css.class({ display: 'none', flex: 'none', paneCompact: { display: 'inline-flex' }, phone: { display: 'inline-flex' } }),
+  joinedFrom: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    gridColumn: '3',
+    gridRow: '1',
+    minWidth: 0,
+    color: 'fg-muted',
+    fontSize: 'xs',
+    whiteSpace: 'nowrap',
+    paneCompact: { gridColumn: '2', gridRow: '2' },
+    phone: { gridColumn: '2', gridRow: '2' },
+  }),
+  joinedIcon: css.class({ flex: 'none', width: '14px', height: '14px', paneCompact: { display: 'none' }, phone: { display: 'none' } }),
+  joinedWords: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }),
+  joinedWord: css.class({ color: 'fg', paneCompact: { color: 'inherit' }, phone: { color: 'inherit' } }),
+  joinedOwner: css.class({ display: 'inline-flex', gridColumn: '4', gridRow: '1', paneCompact: { display: 'none' }, phone: { display: 'none' } }),
+  joinedAge: css.class({
+    gridColumn: '5',
+    gridRow: '1',
+    justifySelf: 'end',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+    paneCompact: { gridColumn: '3', gridRow: '1 / 3' },
+    phone: { gridColumn: '3', gridRow: '1 / 3' },
+  }),
+  joinedLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, gridColumn: '2 / -1', minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
+  joinedLineIcon: css.class({ flex: 'none', width: '14px', height: '14px' }),
+  joinedNotes: css.class({ margin: 0, padding: 0, listStyle: 'none' }),
+  joinedNote: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '36px',
+    paddingInline: 2,
+    color: 'fg-muted',
+    fontSize: 'xs',
+    phone: { minHeight: '44px', paddingInline: 1.5 },
+  }),
+  /** The phone's Needs you beside the Filter field, while the list is the joined one. */
+  needsBeside: css.class({ display: 'none', phone: { display: 'inline-flex', height: '44px', flex: 'none', paddingInline: 1 } }),
   /** The row's overflow `…`: shown on hover or focus, at the row's right end; a narrow pane or a phone opens the sheet instead. */
   rowMore: css.class({
     position: 'absolute',
@@ -1835,6 +2031,8 @@ const styles = {
 }
 
 const rowRef = (key: string) => Html.ref(`WorkRow-${key}`, 'button')
+/** A joined group's header: where the focus goes when its row is not drawn any more. */
+const stateRef = (state: WorkState) => Html.ref(`WorkState-${state}`, 'button')
 /** A list group's way to its hidden rows: its Show N more, or its folded Show. */
 const groupRestRef = (stage: BoardStage) => Html.ref(`WorkGroupRest-${stage}`, 'button')
 
@@ -1925,11 +2123,12 @@ const placeOf = (rows: ReadonlyArray<BoardRow>, row: BoardRow): { readonly posit
   return { position, label }
 }
 
-/** Two queued rows of one plan (else one file), the dragged one and another: the only drop a move can write. */
+/** Two queued rows of one plan (else one file), or two of another plugin's rows in one order: the only drops a move can write. */
 const droppable = (model: WorkModel, dragged: string, target: string) => {
   const rows = model.board?.rows ?? []
   const from = rows.find(each => keyOf(each) === dragged)
   const onto = rows.find(each => keyOf(each) === target)
+  if (from === undefined && Joined.moved(model, { key: dragged, target, edge: 'before' }) !== null) return true
   return from !== undefined && onto !== undefined && from.key !== onto.key && onto.stage === 'queued' && rankGroupOf(from) === rankGroupOf(onto)
 }
 
@@ -1946,6 +2145,29 @@ const reordered = (input: { readonly rows: ReadonlyArray<BoardRow>; readonly mov
 
 /** The HTML drag data type a queued row carries: its row key. */
 const itemDrag = 'application/x-notrecode-work-item'
+
+/** A list row a person can drag among the rows of its own order, and drop another of them on. */
+const dragItem = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, input: { readonly key: string; readonly id: string; readonly look: string }) => {
+  const { key } = input
+  return h.li
+    .key(key)
+    .class(classes(input.look, dragPreviewRow))
+    .attr('data-work-drag', input.id)
+    .attr('data-dragging', DragPreviews.draggingAttr(model.drag, key))
+    .attr('data-drop-edge', DragPreviews.dropEdgeAttr(model.drag, key))
+    .draggable({ [itemDrag]: key }, { effectAllowed: 'move' })
+    .on('dragstart', () => WorkMessage.DraggedRow({ key }))
+    .on('dragend', () => WorkMessage.DragEnded())
+    .dropTarget({ accepts: [itemDrag], dropEffect: 'move' })
+    .on('dragover', ({ y, height }) => WorkMessage.DraggedOver({ key, edge: DragPreviews.edgeAt({ y, height }) }))
+    .on('dragleave', () => WorkMessage.DragLeft({ key }))
+    .on('drop', ({ data, y, height }) => {
+      const dragged = data[itemDrag] ?? ''
+      return dragged === '' || dragged === key ? undefined : WorkMessage.DroppedRow({ key: dragged, target: key, edge: DragPreviews.edgeAt({ y, height }) })
+    })
+}
+
+const gripOf = (h: Html.H<typeof WorkMessage.Type>) => h.span.attr('data-work-grip', '').attr('aria-hidden', 'true').class(classes(gripGlyph, grabHandle))
 
 /** One property of the sheet's strip, drawn only when it has a value (council rounds 6 and 16). */
 interface SheetFact {
@@ -2382,27 +2604,7 @@ const rowView = WorkDef.fragment((h, model: WorkModel, row: BoardRow, columns: M
   const menuOpen = model.rowMenu === key
   const threadId = row.threads[0]?.id
   const queued = row.stage === 'queued'
-  const item = h.li.key(key).class(queued ? classes(styles.rowItem, dragPreviewRow) : styles.rowItem)
-  return (
-    queued
-      ? item
-          .attr('data-work-drag', row.id)
-          .attr('data-dragging', DragPreviews.draggingAttr(model.drag, key))
-          .attr('data-drop-edge', DragPreviews.dropEdgeAttr(model.drag, key))
-          .draggable({ [itemDrag]: key }, { effectAllowed: 'move' })
-          .on('dragstart', () => WorkMessage.DraggedRow({ key }))
-          .on('dragend', () => WorkMessage.DragEnded())
-          .dropTarget({ accepts: [itemDrag], dropEffect: 'move' })
-          .on('dragover', ({ y, height }) => WorkMessage.DraggedOver({ key, edge: DragPreviews.edgeAt({ y, height }) }))
-          .on('dragleave', () => WorkMessage.DragLeft({ key }))
-          .on('drop', ({ data, y, height }) => {
-            const dragged = data[itemDrag] ?? ''
-            return dragged === '' || dragged === key
-              ? undefined
-              : WorkMessage.DroppedRow({ key: dragged, target: key, edge: DragPreviews.edgeAt({ y, height }) })
-          })
-      : item
-  ).children(
+  return (queued ? dragItem(h, model, { key, id: row.id, look: styles.rowItem }) : h.li.key(key).class(styles.rowItem)).children(
     h.button
       .attr('type', 'button')
       .attr('data-work-row', row.id)
@@ -2421,11 +2623,7 @@ const rowView = WorkDef.fragment((h, model: WorkModel, row: BoardRow, columns: M
         h.span
           .attr('data-work-status', statusOf(row))
           .class(styles.status)
-          .children(
-            queued
-              ? h.span.attr('data-work-grip', '').attr('aria-hidden', 'true').class(classes(gripGlyph, grabHandle))
-              : h.span.attr('aria-hidden', 'true').class(stageGlyphs[row.stage]),
-          ),
+          .children(queued ? gripOf(h) : h.span.attr('aria-hidden', 'true').class(stageGlyphs[row.stage])),
         h.span.attr('data-work-row-id', row.id).attr('data-tip', `Id ${row.id}`).class(styles.rowId).children(row.id),
         h.span.class(styles.title).children(
           h.span.class(styles.titleLine).children(
@@ -2557,6 +2755,191 @@ const listView = WorkDef.fragment((h, model: WorkModel, rows: ReadonlyArray<Boar
     )
 })
 
+const maskOf = (icon: string) => (isMask(icon) ? iconMasks[icon] : iconMasks.file)
+
+const joinedRowView = WorkDef.fragment((h, model: WorkModel, row: WorkRow) => {
+  const key = Joined.keyOf(row)
+  const mine = Joined.isOwnRow(row)
+  const source = Joined.sourceOf(model, row.source)
+  const menuOpen = model.rowMenu === key
+  const threadId = mine ? model.board?.rows.find(each => keyOf(each) === key)?.threads[0]?.id : undefined
+  const needs = (className: string) =>
+    row.attention === null ? [] : h.span.attr('data-tip', row.attention).class(`${panelClasses.chipWarning} ${className}`).children('Needs you')
+  const movable = Joined.movable(model, row)
+  return (movable ? dragItem(h, model, { key, id: key, look: classes(styles.rowItem, styles.joinedDrag) }) : h.li.key(key).class(styles.rowItem)).children(
+    h.button
+      .attr('type', 'button')
+      .attr('data-work-joined-row', key)
+      .attr('data-work-source', row.source)
+      .attr('data-caret', String(model.caret === key))
+      .attr('aria-current', String(model.item === key))
+      .attr('aria-controls', model.item === key ? domId(model, 'work-detail') : undefined)
+      .ref(rowRef(key))
+      .class(styles.joinedRow)
+      .on('click', mine ? WorkMessage.Selected({ key }) : WorkMessage.OpenedRow({ key }))
+      .on('focus', WorkMessage.FocusedRow({ key }))
+      .on('keydown', rowKeyHandler(model, key), { preventDefault: true })
+      .children(
+        h.span
+          .attr('aria-hidden', 'true')
+          .class(styles.joinedGlyph)
+          .children(h.span.attr('data-work-dot', '').class(stateGlyphs[row.state]), movable ? gripOf(h) : []),
+        h.span
+          .class(styles.joinedTitle)
+          .children(
+            h.span.class(srOnly).children(`${workStateWords[row.state]}:`),
+            h.span.attr('data-work-text', '').attr('data-tip', row.title).class(styles.titleText).children(row.title),
+            needs(styles.joinedNeedsWide),
+          ),
+        h.span.class(styles.joinedFrom).children(
+          h.span.attr('aria-hidden', 'true').class(`${maskOf(source?.icon ?? '')} ${styles.joinedIcon}`),
+          h.span
+            .attr('data-work-from', '')
+            .class(styles.joinedWords)
+            .children(`${source?.title ?? row.source} · `, h.span.class(styles.joinedWord).children(row.word)),
+          needs(styles.joinedNeedsNarrow),
+        ),
+        row.owner === null
+          ? []
+          : h.span
+              .attr('data-work-owner', row.owner)
+              .attr('data-tip', row.owner)
+              .class(styles.joinedOwner)
+              .children(avatarOf(h, row.owner), h.span.class(srOnly).children(row.owner)),
+        h.span.attr('data-work-age', '').class(styles.joinedAge).children(ageOf(model, row.at)),
+        ...row.lines.map(line =>
+          h.span
+            .attr('data-work-line', line.by)
+            .class(styles.joinedLine)
+            .children(
+              h.span.attr('aria-hidden', 'true').class(`${maskOf(Joined.sourceOf(model, line.by)?.icon ?? '')} ${styles.joinedLineIcon}`),
+              h.span.class(styles.joinedWords).children(line.text),
+            ),
+        ),
+      ),
+    MenuTrigger(h, {
+      element: h.button
+        .attr('type', 'button')
+        .attr('id', domId(model, `work-row-more-${idPart(key)}`))
+        .attr('data-work-row-more', key)
+        .attr('aria-label', `More for ${row.title}`)
+        .attr('data-tip', 'More')
+        .class(`${buttonClasses.iconSm} ${styles.rowMore}`),
+      props: { open: menuOpen, popupId: 'work-row-menu' },
+      onPress: WorkMessage.ToggledRowMenu({ key }),
+    }).children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
+    menuOpen
+      ? workMenu(h, {
+          triggerId: domId(model, `work-row-more-${idPart(key)}`),
+          popupId: 'work-row-menu',
+          label: `${row.title} menu`,
+          mark: ['data-work-row-menu', key],
+          items: [
+            { value: 'copy-id', label: 'Copy id', onPress: WorkMessage.ClickedCopy({ text: row.ref, what: 'id' }) },
+            ...(threadId === undefined ? [] : [{ value: 'open-thread', label: 'Open in thread', onPress: WorkMessage.OpenedThread({ threadId }) }]),
+            ...(mine || row.open === null
+              ? []
+              : [{ value: 'open', label: `Open in ${source?.title ?? 'its panel'}`, onPress: WorkMessage.OpenedRow({ key }) }]),
+          ],
+        })
+      : [],
+  )
+})
+
+/** The joined list, then what it still waits for, could not read or leaves out. */
+const joinedView = WorkDef.fragment((h, model: WorkModel) => {
+  const read = Joined.read(model, kept(model))
+  const notes = Joined.notes(model, read, model.now)
+  const waits = notes.some(note => note.key === 'reading')
+  const empty = () => {
+    if (waits) return PanelParts.loading(h, { label: 'Reading work', marker: 'data-work-loading' })
+    if (read.total === 0)
+      return PanelParts.empty(h, {
+        marker: 'data-work-empty',
+        icon: panelIcons.list,
+        title: 'No work yet',
+        text: 'A checklist line with an id in a work file under plans/ shows here, and so does what other plugins keep.',
+      })
+    return PanelParts.empty(h, {
+      marker: 'data-work-filtered',
+      icon: panelIcons.search,
+      title: Joined.nothing(model, threadTitle(model.board, model.thread)),
+      action: { label: 'Show all work', onPress: WorkMessage.Picked({ patch: clearedFilters }) },
+    })
+  }
+  return h.div.attr('data-work-joined', '').children(
+    ...(read.rows.length === 0 ? [empty()] : []),
+    ...Joined.groups(model, read.rows).map(group =>
+      h.section
+        .key(group.state)
+        .attr('data-work-state', group.state)
+        .class(styles.groupSection)
+        .children(
+          h.h2.class(styles.groupHead).children(
+            h.button
+              .attr('type', 'button')
+              .attr('data-work-fold', group.state)
+              .attr('aria-expanded', String(group.open))
+              .attr(
+                'aria-label',
+                `${group.open ? 'Fold' : 'Unfold'} ${workStateWords[group.state]}, ${TextKit.plural({ count: group.rows.length, one: 'row' })}`,
+              )
+              .ref(stateRef(group.state))
+              .class(styles.groupToggle)
+              .on('click', WorkMessage.FoldedState({ state: group.state, open: !group.open }))
+              .children(
+                h.span.attr('aria-hidden', 'true').attr('data-work-chevron', '').class(`${iconMasks.chevronDown} ${styles.groupChevron}`),
+                h.span.attr('aria-hidden', 'true').class(stateGlyphs[group.state]),
+                workStateWords[group.state],
+                h.span.attr('data-work-group-count', String(group.rows.length)).class(styles.groupCount).children(String(group.rows.length)),
+              ),
+          ),
+          group.open
+            ? h.ul.class(styles.group).children(
+                ...group.drawn.map(row => joinedRowView(h, model, row)),
+                group.rows.length > group.drawn.length
+                  ? h.li.key('more').children(
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-work-more', group.state)
+                        .class(styles.more)
+                        .on('click', WorkMessage.ShowedState({ state: group.state }))
+                        .children(`Show ${String(group.rows.length - group.drawn.length)} more`),
+                    )
+                  : [],
+              )
+            : [],
+        ),
+    ),
+    notes.length === 0
+      ? []
+      : h.ul
+          .key('notes')
+          .attr('data-work-notes', '')
+          .attr('role', 'status')
+          .class(styles.joinedNotes)
+          .children(
+            ...notes.map(note =>
+              h.li
+                .key(note.key)
+                .attr('data-work-note', note.key)
+                .class(styles.joinedNote)
+                .children(
+                  note.text,
+                  note.action === null
+                    ? []
+                    : h.button
+                        .attr('type', 'button')
+                        .attr('data-work-note-action', note.action._tag)
+                        .class(`${buttonClasses.ghostSm} ${phoneTargets}`)
+                        .on('click', note.action._tag === 'Retry' ? WorkMessage.ClickedRefresh() : WorkMessage.Picked({ patch: { project: '', thread: '' } }))
+                        .children(note.action._tag === 'Retry' ? 'Try again' : 'Show every project'),
+                ),
+            ),
+          ),
+  )
+})
+
 /** A lane's menu: what the lane waits on (the hint its subtitle used to say), its rest, and the stage on its own. */
 const laneMenuView = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, stage: BoardStage) =>
   model.laneMenu !== stage
@@ -2571,7 +2954,7 @@ const laneMenuView = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, stag
           {
             value: 'only',
             label: `List ${stageWords[stage]} only`,
-            onPress: WorkMessage.Picked({ patch: { stage, view: 'list' } }),
+            onPress: WorkMessage.Picked({ patch: { stage, state: 'all', view: 'list' } }),
             attr: 'data-work-lane-action',
           },
         ],
@@ -3256,9 +3639,8 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
   const facts = sheetFacts(row)
   const keyFacts = facts.filter(fact => stripKeys.has(fact.key))
   const details = facts.filter(fact => !stripKeys.has(fact.key))
-  const shown = visible(model.board, model)
-  const previous = steppedFrom({ rows: shown, view: model, from: keyOf(row), step: -1 })
-  const next = steppedFrom({ rows: shown, view: model, from: keyOf(row), step: 1 })
+  const previous = stepped(model, keyOf(row), -1)
+  const next = stepped(model, keyOf(row), 1)
   const related = relatedOf(model.board?.rows ?? [], row)
   const resolveActions = () =>
     resolvable && model.resolving === ''
@@ -3575,11 +3957,17 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
 })
 
 /** How many of the sheet's filters differ from their defaults: the phone's Filters button says it (`Filters 2`). */
-const filtersSet = (model: Pick<WorkModel, 'stage' | 'kind' | 'needs' | 'project' | 'thread'>) =>
-  [model.stage !== 'all', model.kind !== 'all', model.needs !== '', model.project !== '', model.thread !== ''].filter(Boolean).length
+const filtersSet = (model: Pick<WorkModel, 'stage' | 'kind' | 'needs' | 'project' | 'thread' | 'state' | 'source'>) =>
+  [
+    model.stage !== 'all' || model.state !== 'all',
+    model.kind !== 'all' || model.source !== '',
+    model.needs !== '',
+    model.project !== '',
+    model.thread !== '',
+  ].filter(Boolean).length
 
 /** The filters Reset clears: every one the Filters sheet holds, and the query. */
-const clearedFilters = { q: '', stage: 'all', kind: 'all', needs: '', thread: '', project: '' }
+const clearedFilters = { q: '', stage: 'all', kind: 'all', state: 'all', source: '', needs: '', thread: '', project: '' }
 
 const threadTitle = (board: BoardView | null, id: string) => board?.threads.find(thread => thread.id === id)?.title
 
@@ -3642,7 +4030,68 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
           .children(h.span.attr('aria-hidden', 'true').class(viewIcons[view]))
       }),
     )
-  const needsYou = board?.counts.needsYou ?? 0
+  const needsYou = needsYouOf(model)
+  const joined = Joined.on(model)
+  const needsButton = (className: string) =>
+    h.button
+      .attr('type', 'button')
+      .attr('aria-pressed', String(model.needs === 'yes'))
+      .class(`${buttonClasses.secondarySm} ${styles.needsToggle} ${className}`)
+      .on('click', WorkMessage.Picked({ patch: { needs: model.needs === 'yes' ? '' : 'yes' } }))
+      .children(
+        'Needs you',
+        needsYou === 0 ? [] : h.span.attr('data-work-needs-count', String(needsYou)).class(CountBadge.pill).children(CountBadge.text(needsYou)),
+      )
+  // The list by stage filters by its own stage and kind; the joined list by the state and source every row has.
+  const ownFilters = (wide: boolean) => [
+    SelectField(h, {
+      key: 'stage',
+      props: {
+        id: 'work-stage',
+        label: 'Stage',
+        value: model.stage,
+        wide,
+        options: [{ value: 'all', label: 'Every stage' }, ...BoardStage.literals.map(stage => ({ value: stage, label: stageWords[stage] }))],
+      },
+      onEmit: ({ value }) => WorkMessage.Picked({ patch: { stage: value } }),
+    }),
+    SelectField(h, {
+      key: 'kind',
+      props: {
+        id: 'work-kind',
+        label: 'Kind',
+        value: model.kind,
+        wide,
+        options: kindOptions,
+      },
+      onEmit: ({ value }) => WorkMessage.Picked({ patch: { kind: value } }),
+    }),
+  ]
+  const { state, source } = Joined.filters(model)
+  const joinedFilters = (wide: boolean) => [
+    SelectField(h, {
+      key: 'state',
+      props: {
+        id: 'work-state',
+        label: 'State',
+        value: state,
+        wide,
+        options: [{ value: 'all', label: 'Every state' }, ...WorkState.literals.map(each => ({ value: each, label: workStateWords[each] }))],
+      },
+      onEmit: ({ value }) => WorkMessage.Picked({ patch: { state: value, stage: 'all' } }),
+    }),
+    SelectField(h, {
+      key: 'source',
+      props: {
+        id: 'work-source',
+        label: 'Source',
+        value: source,
+        wide,
+        options: [{ value: '', label: 'Every source' }, ...Joined.sourcesOf(model).map(each => ({ value: each.id, label: each.title }))],
+      },
+      onEmit: ({ value }) => WorkMessage.Picked({ patch: { source: value, kind: 'all' } }),
+    }),
+  ]
   // The filters, desktop toolbar or phone sheet (`wide`: full width, every control the same height).
   const filters = (wide: boolean) =>
     model.view === 'changelog'
@@ -3689,38 +4138,8 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
                     onToggle: WorkMessage.Picked({ patch: { needs: model.needs === 'yes' ? '' : 'yes' } }),
                   }).attr('data-work-needs-filter', ''),
                 )
-            : h.button
-                .attr('type', 'button')
-                .attr('data-work-needs-filter', '')
-                .attr('aria-pressed', String(model.needs === 'yes'))
-                .class(`${buttonClasses.secondarySm} ${styles.needsToggle}`)
-                .on('click', WorkMessage.Picked({ patch: { needs: model.needs === 'yes' ? '' : 'yes' } }))
-                .children(
-                  'Needs you',
-                  needsYou === 0 ? [] : h.span.attr('data-work-needs-count', String(needsYou)).class(CountBadge.pill).children(CountBadge.text(needsYou)),
-                ),
-          SelectField(h, {
-            key: 'stage',
-            props: {
-              id: 'work-stage',
-              label: 'Stage',
-              value: model.stage,
-              wide,
-              options: [{ value: 'all', label: 'Every stage' }, ...BoardStage.literals.map(stage => ({ value: stage, label: stageWords[stage] }))],
-            },
-            onEmit: ({ value }) => WorkMessage.Picked({ patch: { stage: value } }),
-          }),
-          SelectField(h, {
-            key: 'kind',
-            props: {
-              id: 'work-kind',
-              label: 'Kind',
-              value: model.kind,
-              wide,
-              options: kindOptions,
-            },
-            onEmit: ({ value }) => WorkMessage.Picked({ patch: { kind: value } }),
-          }),
+            : needsButton('').attr('data-work-needs-filter', ''),
+          ...(joined ? joinedFilters(wide) : ownFilters(wide)),
         ]
   const set = filtersSet(model)
   const filtersToggle = (className: string, words: boolean) =>
@@ -3746,7 +4165,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
   const search =
     model.view === 'changelog'
       ? []
-      : h.div.class(styles.searchBox).children(
+      : h.div.class(joined ? `${styles.searchBox} ${styles.searchJoined}` : styles.searchBox).children(
           h.label.class(styles.searchLabel).children(
             h.span.class(srOnly).children('Filter work'),
             h.span.attr('aria-hidden', 'true').class(`${panelIcons.search} ${styles.searchGlyph}`),
@@ -3794,6 +4213,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
     .children(
       viewSwitch,
       search,
+      joined && model.view !== 'changelog' ? needsButton(styles.needsBeside).attr('data-work-needs-beside', '') : [],
       // A phone keeps one row of controls: the view switch and the Filter field with its filter button inside (council
       // round 16); the changelog, which has no Filter field, keeps a Filters button. The filters open in a bottom sheet.
       model.view === 'changelog' ? filtersToggle(`${buttonClasses.secondarySm} ${styles.filtersButton}`, true) : [],
@@ -3870,7 +4290,19 @@ const refreshButton = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel) =>
     .on('click', WorkMessage.ClickedRefresh())
     .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh))
 
+/** The sheet of the open row, over the list's right: it is out of the list's flow, so opening an item never moves a row. */
+const peekSlot = WorkDef.fragment((h, model: WorkModel) => {
+  const selected = model.board?.rows.find(row => keyOf(row) === model.item)
+  return h.div.key('peek-slot').children(...(selected === undefined ? [] : [detailView(h, model, selected)]))
+})
+
 const bodyView = WorkDef.fragment((h, model: WorkModel) => {
+  // Every source answers on its own: the joined list draws what has come, without waiting for the board.
+  if (joins(model))
+    return h.div
+      .attr('data-work-body', 'list')
+      .class(styles.body)
+      .children(h.div.key('list').class(styles.scroller).children(joinedView(h, model)), peekSlot(h, model))
   if (model.error !== '' && model.board === null)
     return PanelParts.error(h, {
       id: domId(model, 'work-error'),
@@ -3878,7 +4310,7 @@ const bodyView = WorkDef.fragment((h, model: WorkModel) => {
       recovery: 'Check that jj can read the repository, then retry.',
       action: { label: 'Retry', onPress: WorkMessage.ClickedRefresh() },
     })
-  if (!model.loaded || model.board === null) return PanelParts.loading(h, { label: 'Reading work', marker: 'data-work-loading' })
+  if (!model.loaded || !model.sourcesRead || model.board === null) return PanelParts.loading(h, { label: 'Reading work', marker: 'data-work-loading' })
   if (model.view === 'changelog')
     return h.div
       .class(styles.body)
@@ -3898,12 +4330,20 @@ const bodyView = WorkDef.fragment((h, model: WorkModel) => {
       title: 'No work items or asks yet',
       text: 'A checklist line with an id in a work file under plans/ shows here.',
     })
-  const rows = visible(model.board, model)
+  const rows = kept(model)
+  if (rows.length === 0 && Joined.on(model))
+    return PanelParts.empty(h, {
+      marker: 'data-work-filtered',
+      icon: panelIcons.search,
+      title: Joined.nothing(model, threadTitle(model.board, model.thread)),
+      text: 'The board shows work files and asks; the list shows every source.',
+      action: { label: 'Show the list', onPress: WorkMessage.Picked({ patch: { view: 'list' } }) },
+      other: { label: 'Show all work', onPress: WorkMessage.Picked({ patch: clearedFilters }) },
+    })
   if (rows.length === 0) {
     const { title, label, patch } = nothingLeft(model.board, model)
     return PanelParts.empty(h, { marker: 'data-work-filtered', icon: panelIcons.search, title, action: { label, onPress: WorkMessage.Picked({ patch }) } })
   }
-  const selected = model.board.rows.find(row => keyOf(row) === model.item)
   const shared = majoritySource(model.board.rows)
   return h.div
     .attr('data-work-body', model.view)
@@ -3922,8 +4362,7 @@ const bodyView = WorkDef.fragment((h, model: WorkModel) => {
             .key('list')
             .class(styles.scroller)
             .children(listView(h, model, rows, shared)),
-      // The peek floats over the list's right: it is out of the list's flow, so opening an item never moves a row.
-      h.div.key('peek-slot').children(...(selected === undefined ? [] : [detailView(h, model, selected)])),
+      peekSlot(h, model),
     )
 })
 
@@ -3968,7 +4407,14 @@ const focusRow = (key: string) => HtmlCommand.focus(rowRef(key), () => WorkMessa
  * (past the cap) or is folded, the group's Show N more or Show, so the keyboard never lands on nothing.
  */
 const focusBack = (model: WorkModel, back: string) => {
-  const rows = visible(model.board, model)
+  if (joins(model)) {
+    const groups = Joined.groups({ ...model, item: '' }, Joined.read(model, kept(model)).rows)
+    const group = groups.find(each => each.rows.some(row => Joined.keyOf(row) === back))
+    return group === undefined || group.drawn.some(row => Joined.keyOf(row) === back)
+      ? focusRow(back)
+      : HtmlCommand.focus(stateRef(group.state), () => WorkMessage.Focused())
+  }
+  const rows = kept(model)
   if (drawnOrder(rows, { ...model, item: '' }).some(row => keyOf(row) === back)) return focusRow(back)
   const stage = rows.find(row => keyOf(row) === back)?.stage
   return stage === undefined ? focusRow(back) : HtmlCommand.focus(groupRestRef(stage), () => WorkMessage.Focused())
@@ -3984,7 +4430,7 @@ const laneMeasured = (stage: BoardStage, top: number, rect: Option.Option<{ read
  */
 const laneMeasures = (model: WorkModel) => {
   if (model.view !== 'board') return []
-  const rows = visible(model.board, model)
+  const rows = kept(model)
   return BoardStage.literals
     .filter(stage => rows.some(row => row.stage === stage))
     .map(stage => {
@@ -3998,7 +4444,7 @@ const laneMeasures = (model: WorkModel) => {
  * tall, plus one to find the first card past it; none once its measured cards already reach past its end.
  */
 const cardMeasures = (model: WorkModel, stage: BoardStage, end: number) => {
-  const inStage = stageRows(visible(model.board, model), stage)
+  const inStage = stageRows(kept(model), stage)
   const heights = measuredHeights(inStage, model.cards)
   const reached = heights.reduce((offset, height) => offset + height + cardGap, 0)
   if (heights.length >= inStage.length || reached >= end) return []
@@ -4022,6 +4468,27 @@ const followHistory = (model: WorkModel) => {
     fields: { historyKey: model.item, historyState: 'loading' as const, history: [] },
     commands: [LoadHistory.make({ root: row.project, item: row.id, key: model.item, window: model.window })],
   }
+}
+
+/** The sources as just answered: a plugin that is off now takes its rows with it, and every other one is read. */
+const readSources = (model: WorkModel, sources: ReadonlyArray<WorkSource>) => {
+  const ids = new Set(sources.map(source => source.id))
+  return {
+    fields: {
+      sources,
+      sourcesRead: true,
+      sourcesError: '',
+      parts: model.parts.filter(part => ids.has(part.source)),
+      reading: [...ids],
+    },
+    commands: sources.map(source => LoadRows.make({ source: source.id, title: source.title })),
+  }
+}
+
+/** Another plugin's row, opened in that plugin's own panel. */
+const openedElsewhere = (model: WorkModel, key: string) => {
+  const open = Joined.foreignRow(model, key)?.open ?? null
+  return open === null ? [] : [IslandEvents.OpenPanel({ kind: open.kind, params: open.params })]
 }
 
 export const WorkNoDeps = WorkDef.make({
@@ -4056,9 +4523,11 @@ export const WorkNoDeps = WorkDef.make({
       history: [],
       drag: DragPreviews.idle,
       unmoved: null,
+      ...joinedStart,
     }).run(
       workUrl.load(values => WorkMessage.ReadUrl({ values })),
       ReadOpening.make({}),
+      LoadSources.make({}),
     ),
   update: {
     ReadUrl: ($, { values }) => {
@@ -4108,7 +4577,7 @@ export const WorkNoDeps = WorkDef.make({
         .run(workUrl.save(values), ...laneMeasures({ ...$.model, ...values }), ...follow.commands)
       return values.window === $.model.window ? next : next.evolve({ busy: true }).run(LoadBoard.make({ window: values.window }))
     },
-    ClickedRefresh: $ => $.evolve({ busy: true, error: '', headerMenu: false }).run(LoadBoard.make({ window: $.model.window })),
+    ClickedRefresh: $ => $.evolve({ busy: true, error: '', headerMenu: false }).run(LoadBoard.make({ window: $.model.window }), LoadSources.make({})),
     ToggledHeaderMenu: $ => $.evolve({ headerMenu: !$.model.headerMenu }),
     ClosedMenus: $ => $.evolve({ laneMenu: '', rowMenu: '', headerMenu: false }),
     Selected: ($, { key }) => {
@@ -4162,18 +4631,15 @@ export const WorkNoDeps = WorkDef.make({
         return back === '' ? closed : closed.run(focusBack($.model, back))
       }
       if (key === 'Enter') {
+        if (Joined.foreignRow($.model, row) !== undefined) return $.emit(...openedElsewhere($.model, row))
         const follow = followHistory({ ...$.model, item: row })
         return $.evolve({ item: row, resolving: '', words: '', ...follow.fields }).run(
           workUrl.save({ ...workUrlValues($.model), item: row }),
           ...follow.commands,
         )
       }
-      const caret = steppedFrom({
-        rows: visible($.model.board, $.model),
-        view: $.model,
-        from: row === '' ? ($.model.caret === '' ? $.model.item : $.model.caret) : row,
-        step: key === 'j' || key === 'ArrowDown' ? 1 : -1,
-      })
+      const from = row === '' ? ($.model.caret === '' ? $.model.item : $.model.caret) : row
+      const caret = stepped($.model, from, key === 'j' || key === 'ArrowDown' ? 1 : -1)
       if (caret === '') return $
       // An open peek follows the caret (Linear's peek under j/k): the next item opens in its place.
       if ($.model.item === '') return $.evolve({ caret }).run(...KeyboardList.focusRow(rowRef(caret)))
@@ -4244,6 +4710,11 @@ export const WorkNoDeps = WorkDef.make({
     DragLeft: ($, { key }) => $.evolve({ drag: DragPreviews.left($.model.drag, key) }),
     DragEnded: $ => $.evolve({ drag: DragPreviews.idle }),
     DroppedRow: ($, { key, target, edge }) => {
+      const other = Joined.moved($.model, { key, target, edge })
+      if (other !== null)
+        return $.evolve({ drag: { ...$.model.drag, over: null }, error: '', parts: other.parts }).run(
+          MoveRow.make({ source: other.source, operation: other.operation, id: other.id, after: other.after }),
+        )
       const rows = $.model.board?.rows ?? []
       const moved = rows.find(each => keyOf(each) === key)
       const onto = rows.find(each => keyOf(each) === target)
@@ -4257,12 +4728,36 @@ export const WorkNoDeps = WorkDef.make({
       }).run(MoveItem.make({ root: moved.project, id: moved.id, target: onto.id, edge }))
     },
     Moved: $ => $.evolve({ unmoved: null }).run(LoadBoard.make({ window: $.model.window })),
+    RowMoved: ($, { source, error }) => $.evolve({ error }).run(LoadRows.make({ source, title: Joined.sourceOf($.model, source)?.title ?? source })),
+    SourcesLoaded: ($, { sources }) => {
+      const next = readSources($.model, sources)
+      return $.evolve(next.fields).run(...next.commands)
+    },
+    SourcesFailed: ($, { message }) => $.evolve({ sourcesRead: true, sourcesError: message }),
+    SourcesMoved: $ => $.run(LoadSources.make({})),
+    SourceMoved: ($, { id }) => {
+      const source = $.model.sources.find(each => each.id === id)
+      if (source === undefined) return $
+      return $.evolve({ reading: [...$.model.reading.filter(each => each !== id), id] }).run(LoadRows.make({ source: id, title: source.title }))
+    },
+    RowsLoaded: ($, { source, read, now }) =>
+      $.model.sources.some(each => each.id === source)
+        ? $.evolve({
+            parts: Joined.received($.model.parts, { source, at: now, read }),
+            reading: $.model.reading.filter(each => each !== source),
+            now: Math.max($.model.now, now),
+          })
+        : $,
+    OpenedRow: ($, { key }) => $.evolve({ caret: key, rowMenu: '' }).emit(...openedElsewhere($.model, key)),
+    FoldedState: ($, { state, open }) => $.evolve({ folds: [...$.model.folds.filter(fold => fold.state !== state), { state, open }] }),
+    ShowedState: ($, { state }) => $.evolve({ shownAll: [...$.model.shownAll.filter(each => each !== state), state] }),
     MoveFailed: ($, { message }) => $.evolve({ board: $.model.unmoved ?? $.model.board, unmoved: null, error: message }),
   },
   view: (h, model) => {
-    const shown = model.board === null || model.view === 'changelog' ? [] : visible(model.board, model)
+    const shown = joins(model) ? Joined.read(model, kept(model)).rows.length : kept(model).length
+    const counted = joins(model) ? model.board !== null || model.parts.length > 0 : model.board !== null && model.sourcesRead
     // The subtitle names the plan most of the panel's rows share, so a filter never rewrites it (council round 13).
-    const shared = model.view === 'changelog' ? null : majoritySource(model.board?.rows ?? [])
+    const shared = model.view === 'changelog' || joins(model) ? null : majoritySource(model.board?.rows ?? [])
     // The phone header's menu is drawn at the page's own level, not beside its button: a popup mounted inside the
     // header's relative box anchors against it and lands at the page's corner.
     const headerMenu = !model.headerMenu
@@ -4293,7 +4788,7 @@ export const WorkNoDeps = WorkDef.make({
         h.div.class(`${styles.headerFrame} ${model.item === '' ? '' : styles.hideOnPhone}`).children(
           PanelParts.header(h, {
             title: 'Workstreams',
-            count: model.board === null || model.view === 'changelog' ? undefined : shown.length,
+            count: counted && model.view !== 'changelog' ? shown : undefined,
             // The plan most rows share is named here once, instead of on every row (council round 6).
             subtitle: shared === null ? undefined : shared,
             actions: [
@@ -4333,10 +4828,30 @@ export const WorkNoDeps = WorkDef.make({
         h.div.class(model.item === '' ? '' : styles.hideOnPhone).children(toolbarView(h, model)),
         model.notice === '' ? [] : h.p.attr('role', 'status').attr('data-work-notice', '').class(panelClasses.notice).children(model.notice),
         model.error !== '' && model.board !== null ? h.p.attr('role', 'alert').class(panelClasses.notice).children(model.error) : [],
+        model.sourcesError !== '' && !joins(model)
+          ? h.p
+              .attr('role', 'status')
+              .attr('data-work-sources-failed', '')
+              .class(panelClasses.notice)
+              .children(`Could not read which plugins add rows. ${model.sourcesError} Refresh tries again.`)
+          : [],
         bodyView(h, model),
       )
   },
-  subscriptions: () => [Subscription.make('workUrl', workUrl.changes.pipe(Stream.map(values => WorkMessage.ReadUrl({ values }))))],
+  subscriptions: ({ model }) => [
+    Subscription.make('workUrl', workUrl.changes.pipe(Stream.map(values => WorkMessage.ReadUrl({ values })))),
+    // A plugin turned on or off adds or takes its source; each source says itself when its rows changed.
+    Subscription.make('work-sources', changeSignals({ reloads: true }).pipe(Stream.map(() => WorkMessage.SourcesMoved()))),
+    ...model.sources.flatMap(({ id, watch }) =>
+      watch === null
+        ? []
+        : [
+            Subscription.make(`work-source-${id}`, [id, watch] as const, ([source, operation]) =>
+              changeSignals({ watch: [operation] }).pipe(Stream.map(() => WorkMessage.SourceMoved({ id: source }))),
+            ),
+          ],
+    ),
+  ],
 })
 
 const workUrlValues = (model: WorkModel): WorkUrl => ({
@@ -4350,6 +4865,8 @@ const workUrlValues = (model: WorkModel): WorkUrl => ({
   item: model.item,
   window: model.window,
   revs: model.revs,
+  state: model.state,
+  source: model.source,
 })
 
 /** The panel's pure reads of a board, for its tests: the rows the filters keep, their order, the changelog by day and the sheet's parts. */
@@ -4371,9 +4888,23 @@ export class WorkRows {
 export const WorkEvents = IslandEvents
 
 export const Work = WorkNoDeps.pipe(
-  Component.provide([ReadOpening.layer, LoadBoard.layer, LoadHistory.layer, ResolveAsk.layer, MoveItem.layer, CopyValue.layer, CopyLink.layer], {
-    local: true,
-  }),
+  Component.provide(
+    [
+      ReadOpening.layer,
+      LoadBoard.layer,
+      LoadSources.layer,
+      LoadRows.layer,
+      MoveRow.layer,
+      LoadHistory.layer,
+      ResolveAsk.layer,
+      MoveItem.layer,
+      CopyValue.layer,
+      CopyLink.layer,
+    ],
+    {
+      local: true,
+    },
+  ),
 )
 
 export default { component: Work, events: WorkEvents } satisfies IslandModule

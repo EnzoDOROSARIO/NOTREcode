@@ -16,6 +16,7 @@ import workIsland, {
   CopyValue,
   LoadBoard,
   LoadHistory,
+  LoadSources,
   MoveItem,
   ReadOpening,
   ResolveAsk,
@@ -181,8 +182,11 @@ const focusing = (pending: ReadonlyArray<{ readonly command: { readonly args: un
 const workScene = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(WorkNoDeps, {})
+    // No other plugin adds rows here: the list by stage. work-joined.effect.test.ts has the joined list.
+    s.resolve(LoadSources, WorkMessage.SourcesLoaded({ sources: [] }))
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
+        while (s.pending.some(entry => entry.command.name === 'work-island/LoadSources')) s.resolve(LoadSources, WorkMessage.SourcesLoaded({ sources: [] }))
         while (s.pending.some(entry => entry.command.name === 'work-island/LoadHistory'))
           s.resolve(LoadHistory, WorkMessage.HistoryLoaded({ key: '', entries: [] }))
       }),
@@ -974,6 +978,7 @@ describe('Workstreams panel', () => {
         // The lane's DOM keeps its scrollTop through a read and a keystroke: so does its count.
         .click(Locator.attr('data-work-action', 'refresh'))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
+        .resolve(LoadSources, WorkMessage.SourcesLoaded({ sources: [] }))
       measured(s, 1, 10)
         .expect(Locator.attr('data-work-lane-rest'))
         .toBeAbsent()

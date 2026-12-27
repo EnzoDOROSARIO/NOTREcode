@@ -35,6 +35,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workspace": "workspace:*",
+    "@notrecode/workstream": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

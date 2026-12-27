@@ -71,6 +71,8 @@ const couldAnswerAtOnce = [
   'workstream.check',
   'workstream.history',
   'workstream.recap',
+  // `workstream.asks.list` and `workstream.rows` read the same board, which waits for jj; both leave this list with kt8421e9 (plans/work/fleet-repeats.md).
+  'workstream.rows',
 ]
 
 /** They start a program on one machine and none on another: the Mac's keychain and `sysctl`, a set-up land queue. */
