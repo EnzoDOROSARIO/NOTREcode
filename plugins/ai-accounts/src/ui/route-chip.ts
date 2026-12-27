@@ -87,8 +87,8 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', {
   mode: 'switch',
 }) {
   static readonly accountFor = <A extends { readonly provider: string | null; readonly kind: string }>(provider: string, accounts: ReadonlyArray<A>) => {
-    const kinds: Readonly<Record<string, string>> = defaultAgents
-    return accounts.find(account => account.provider === provider || (account.provider === null && account.kind === (kinds[provider] ?? provider))) ?? null
+    const kind = Object.entries(defaultAgents).find(([agent]) => agent === provider)?.[1] ?? provider
+    return accounts.find(account => account.provider === provider || (account.provider === null && account.kind === kind)) ?? null
   }
 
   /**
@@ -323,7 +323,7 @@ const rowContent = (h: ChipH, row: RouteRow, index: number) => [
     .class(styles.rowText)
     .children(h.span.class(styles.rowTitle).children(
       routeWords({ ...row, effort: null }),
-      row.effort === null ? null : h.span.class(styles.rowMeta).attr('data-row-effort', row.effort).children(` · ${row.effort}`),
+      row.effort !== null && h.span.class(styles.rowMeta).attr('data-row-effort', row.effort).children(` · ${row.effort}`),
     ), h.span.class(styles.rowMeta).children(`${countWords(row)} · ${spanWords(row)}`)),
   index === 0 ? h.span.class(styles.now).children('Now') : null,
 ]
