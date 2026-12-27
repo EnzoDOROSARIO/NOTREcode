@@ -35,6 +35,12 @@ describe('thread view preferences', () => {
     assert.strictEqual(model.fontSize, 14, 'the default before the setting is read')
     assert.strictEqual(send(model, ThreadViewPart.preferencesOf({ toolCalls: 'open', busyEnter: 'steer', fontSize: 17 })).model.fontSize, 17)
   })
+
+  it('goes to the message after a send, unless the setting says to stay', () => {
+    const chosen = (afterSend: Schema.Json | undefined) =>
+      ThreadViewPart.preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize: undefined, afterSend }).afterSend
+    assert.deepStrictEqual(['stay', 'go', undefined, 'other'].map(chosen), ['stay', 'go', 'go', 'go'])
+  })
 })
 
 describe('thread view recall', () => {

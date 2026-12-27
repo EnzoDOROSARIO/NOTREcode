@@ -526,7 +526,7 @@
     {
       "id": "long-threads",
       "title": "Read a long thread: folded briefs and older pages that load as you scroll",
-      "summary": "A person's message longer than 12 lines folds to them with a fade and \"Show all N lines\", opening to \"Show less\" (page.timeline.message.lines, keyboard reachable). A thread opens on its last page with no \"Show earlier messages\" button (owner round 52, Slack and Telegram): an unseen mark two screens above the oldest row reads the page before while the reader still scrolls, the first message on screen keeping its offset as the page lands (0 px drift on a 400-message thread). Jump to message (page.timeline.message.reveal) reads the page around an older message and shows it; \"Your last message\" on the composer's edge (page.timeline.message.own) does so for the newest message you sent, however far back, and a jump whose answer is lost says what it waits for and asks again; page.timeline.earlier stays the command path.",
+      "summary": "A person's message longer than 12 lines folds to them with a fade and \"Show all N lines\", opening to \"Show less\" (page.timeline.message.lines, keyboard reachable). A thread opens on its last page with no \"Show earlier messages\" button (owner round 52, Slack and Telegram): an unseen mark two screens above the oldest row reads the page before while the reader still scrolls, the first message on screen keeping its offset as the page lands (0 px drift on a 400-message thread). Jump to message (page.timeline.message.reveal) reads the page around an older message and shows it; \"Your last message\" on the composer's edge (page.timeline.message.own) does so for the newest message you sent, however far back, and a jump whose answer is lost says what it waits for and asks again; page.timeline.earlier stays the command path. After a send you stay on the line you read or go to your message, as Settings says.",
       "surfaces": ["web"],
       "operations": [],
       "proof": [
@@ -569,6 +569,16 @@
           "kind": "screenshot",
           "desktop": "plugins/threads/artifacts/jump-fills-desktop.webp",
           "phone": "plugins/threads/artifacts/jump-fills-phone.webp"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/message-window.test.ts",
+          "test": "stay on the line being read after a send when `web.afterSend` says so, near the newest message or far from it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/after-send.system.test.ts",
+          "test": "$name: stays on the line being read, or goes to the message, as the setting says"
         }
       ]
     },

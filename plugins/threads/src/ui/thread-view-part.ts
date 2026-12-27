@@ -347,6 +347,9 @@ const DraftClaim = Schema.Struct({ draftId: Schema.String, seq: Schema.Number, t
 /** `web.threadMarks`: the marks beside a thread, the Your messages button above the message box, or both; null is the marks. */
 const ThreadMarks = Schema.NullOr(Schema.Literals(['rail', 'list', 'both']))
 
+/** `web.afterSend`: a reader further up stays on the line they read after a send, or goes to their message. */
+const AfterSend = Schema.Literals(['stay', 'go'])
+
 /** Another person's input since this page last sent: a message they posted, or an edit of the shared draft. */
 const OthersInput = Schema.Struct({ participant: Schema.String, kind: Schema.Literals(['sent', 'edited']), at: Schema.Number })
 
@@ -577,6 +580,8 @@ export const ThreadViewModel = Schema.Struct({
   foldsOpen: Schema.Boolean,
   /** What Enter does while a turn runs (`web.busyEnter`). */
   busyEnter: Schema.Literals(['queue', 'steer']),
+  /** Where a send leaves a reader who is further up (`web.afterSend`). */
+  afterSend: AfterSend,
   /** What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. */
   threadMarks: ThreadMarks,
   /** Cmd/Ctrl is held over the composer: its seat previews steering instead of queueing. */
@@ -1060,6 +1065,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedPreferences: {
     foldsOpen: Schema.Boolean,
     busyEnter: Schema.Literals(['queue', 'steer']),
+    afterSend: AfterSend,
     fontSize: Schema.Number,
     forceStopAfterMillis: Schema.Number,
     threadMarks: ThreadMarks,
@@ -4800,6 +4806,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ...model,
         foldsOpen: message.foldsOpen,
         busyEnter: message.busyEnter,
+        afterSend: message.afterSend,
         fontSize: message.fontSize,
         forceStopAfterMillis: message.forceStopAfterMillis,
         threadMarks: message.threadMarks,
@@ -5435,10 +5442,15 @@ const stopPressed = (model: ThreadViewModel, force: boolean): ThreadViewStep => 
 const withoutImageFailure = (model: ThreadViewModel): ThreadViewModel =>
   model.imageFailure === '' ? model : { ...model, imageFailure: '', error: model.error === model.imageFailure ? '' : model.error }
 
-/** A message sent from far above the newest one shows where it lands: the newest page is read, and drawn under the reader. */
-const sentFromAbove = (before: ThreadViewModel, step: ThreadViewStep): ThreadViewStep => {
-  const { later, ownSend } = step.model
-  if (later === null || ownSend === null || ownSend === before.ownSend || step.commands.some(command => command.name === 'LoadTail')) return step
+/**
+ * A send or a steer pressed further up (`web.afterSend`): the reader stays on the line they read, or goes to their message,
+ * for which the newest page is read when it is not loaded. Only the press moves them, never the server's answer to it. A
+ * queued message shows above the message box, so it moves nobody.
+ */
+const afterPress = (before: ThreadViewModel, step: ThreadViewStep): ThreadViewStep => {
+  const { afterSend, following, later, sending } = step.model
+  if (afterSend === 'stay' || sending?.queuing !== '' || before.sending?.queuing === '') return step
+  if (later === null) return following ? step : { ...step, commands: [...step.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
   const read = readPage(step.model, 'newest')
   return { ...step, model: read.model, commands: [...step.commands, ...read.commands] }
 }
@@ -5491,7 +5503,7 @@ const draftFrom = (kept: ReturnType<typeof Drafts.read>): Partial<ThreadViewMode
 
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
-  const stepped = withEarlyStop(withHeldSent(landed(model, sentFromAbove(model, update(model, message)))))
+  const stepped = withEarlyStop(withHeldSent(landed(model, afterPress(model, update(model, message)))))
   const placed = message._tag === 'ComposerTyped' || message._tag === 'UpdatedDraft' ? withoutStalePlace(stepped) : stepped
   const updated = { ...placed, model: placedSend(model, placed.model) }
   const replaced = updated.model.threadId === model.threadId && updated.model.draft !== model.draft && message._tag !== 'ComposerTyped'
@@ -5794,6 +5806,7 @@ type SettingValue = Schema.Json | undefined
 const preferencesOf = (values: {
   readonly toolCalls: SettingValue
   readonly busyEnter: SettingValue
+  readonly afterSend?: SettingValue
   readonly fontSize: SettingValue
   readonly forceStopAfter?: SettingValue
   readonly threadMarks?: SettingValue
@@ -5801,6 +5814,7 @@ const preferencesOf = (values: {
   ThreadViewMessage.ReceivedPreferences({
     foldsOpen: values.toolCalls === 'open',
     busyEnter: values.busyEnter === 'steer' ? 'steer' : 'queue',
+    afterSend: values.afterSend === 'stay' ? 'stay' : 'go',
     fontSize:
       typeof values.fontSize === 'number' && Number.isInteger(values.fontSize) && values.fontSize >= 13 && values.fontSize <= 18
         ? values.fontSize
@@ -5814,16 +5828,16 @@ const preferencesOf = (values: {
 
 /**
  * The web settings the view follows, now and after each change: `web.toolCalls` (folded or open), `web.busyEnter` (what
- * Enter does while a turn runs), `web.fontSize` (the conversation's text size), `web.forceStopAfter` (when Stop becomes
+ * Enter does while a turn runs), `web.afterSend` (stay, or go to the message sent), `web.fontSize` (the conversation's text size), `web.forceStopAfter` (when Stop becomes
  * Force stop) and `web.threadMarks` (the marks beside the thread, the Your messages button, or both). A page without the config
  * plugin keeps the defaults.
  */
 const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = pageSettings
   .of()
-  .follow(['web.toolCalls', 'web.busyEnter', 'web.fontSize', 'web.forceStopAfter', 'web.threadMarks'])
+  .follow(['web.toolCalls', 'web.busyEnter', 'web.afterSend', 'web.fontSize', 'web.forceStopAfter', 'web.threadMarks'])
   .pipe(
-    Stream.map(([toolCalls, busyEnter, fontSize, forceStopAfter, threadMarks]) =>
-      preferencesOf({ toolCalls, busyEnter, fontSize, forceStopAfter, threadMarks }),
+    Stream.map(([toolCalls, busyEnter, afterSend, fontSize, forceStopAfter, threadMarks]) =>
+      preferencesOf({ toolCalls, busyEnter, afterSend, fontSize, forceStopAfter, threadMarks }),
     ),
   )
 
@@ -6079,6 +6093,7 @@ const emptyModel: ThreadViewModel = {
   queued: 0,
   foldsOpen: false,
   busyEnter: 'queue',
+  afterSend: 'go',
   threadMarks: null,
   modifierHeld: false,
   forceStopAfterMillis: defaultForceStopAfterMillis,

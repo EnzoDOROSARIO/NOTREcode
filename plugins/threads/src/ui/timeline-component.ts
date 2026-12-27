@@ -382,6 +382,9 @@ interface Anchor {
   readonly under: number
 }
 
+/** The height the page has to draw in: a phone's keyboard takes from it. */
+const pageHeight = () => globalThis.visualViewport?.height ?? globalThis.innerHeight
+
 /** How long the scroll rests before the space below is cut to its limit, in milliseconds: writing the offset ends a phone's glide. */
 const restAfter = 200
 
@@ -414,17 +417,31 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             let offset = box.scrollTop
             let asked = ''
             const gap = () => Number.parseFloat(getComputedStyle(column).rowGap) || 0
-            const settle = () => {
+            /** The pane's and the page's height the offset was read at. */
+            let pane = box.clientHeight
+            let page = pageHeight()
+            const read = () => {
               offset = box.scrollTop
-              const pane = box.getBoundingClientRect()
+              pane = box.clientHeight
+              page = pageHeight()
+            }
+            /**
+             * What the message box gave the pane since, as it shrinks once a long draft is sent: the offset counts from the
+             * pane's foot, so the text would move by as much. A page that itself changed, as when a phone's keyboard opens,
+             * moves its text with its foot.
+             */
+            const grown = () => (page === pageHeight() ? box.clientHeight - pane : 0)
+            const settle = () => {
+              read()
+              const shown = box.getBoundingClientRect()
               // The column's end, not the last row's: the thread's one line stands under the rows, or comes with the change.
               const end = column.getBoundingClientRect().bottom
-              const starting = end - pane.top
+              const starting = end - shown.top
               // A row that crosses the pane's top edge may gain or lose height out of sight, as a turn does once its start
               // is read: held by its top, it would move all the reader sees. Rows that start in the pane come first.
               anchors = [0, 0.5, 1]
                 .flatMap(share => {
-                  const row = MessageWindow.rowAt(column, pane.top + share * pane.height)
+                  const row = MessageWindow.rowAt(column, shown.top + share * shown.height)
                   if (row === undefined) return []
                   const { top, bottom } = row.getBoundingClientRect()
                   return [{ row, above: end - top, under: end - bottom }]
@@ -438,7 +455,8 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
              * not a move: writing the offset would cut a phone's momentum.
              */
             const keep = (by: number) => {
-              if (Math.abs(offset + by - box.scrollTop) > 1) box.scrollTop = offset + by
+              const to = offset + by + grown()
+              if (Math.abs(to - box.scrollTop) > 1) box.scrollTop = to
             }
             /**
              * What the rows under the reader gained or lost as a page landed above: that page tells more of the turns
@@ -459,7 +477,8 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             const follow = () => {
               offset = box.scrollTop
               const anchor = getComputedStyle(box).overflowAnchor === 'auto' || offset > -1 ? undefined : anchors.find(({ row }) => column.contains(row))
-              if (anchor !== undefined) keep(anchor.above - (column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top))
+              if (anchor === undefined) read()
+              else keep(anchor.above - (column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top))
             }
             const limit = () => (node.dataset.later === undefined ? 0 : Math.max(greyRoom(box, node.dataset.below), gap() + 1))
             /** The block takes `wanted`, or no more than its limit (`cut`); the scroll offset takes what the block does not. */
@@ -488,7 +507,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             let moving = false
             const cut = () => {
               if (space <= limit() + 1) return
-              offset = box.scrollTop
+              read()
               unanchored(box, () => resize(space, true))
             }
             const near = () => node.getBoundingClientRect().top < box.getBoundingClientRect().bottom + cutWithin * box.clientHeight
@@ -505,7 +524,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               // with the real height.
               unanchored(box, () => {
                 if (anchor === undefined) {
-                  offset = box.scrollTop
+                  read()
                   resize(0, true)
                 } else {
                   node.style.display = ''
@@ -573,6 +592,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               settle()
             })
             resized.observe(column)
+            resized.observe(box)
             box.addEventListener('scroll', scrolled, { passive: true })
             box.addEventListener('keydown', pressed)
             // A thread opened again on an older window: the messages after it are still to read.

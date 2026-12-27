@@ -625,6 +625,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 204. ◐ A list keeps one column of details beside it: the first item opens in a split at its right, each further one as a tab of that column, one already open comes to the front (out of the list's own column when it sat there), and a column the person moved elsewhere is followed there. missing: a view opts in per opening and no built-in list does yet, and a sandboxed frame cannot ask for it.
 205. ✓ A phone's bottom bar holds five places: Threads, Inbox, PRs, Search and More. Usage is a row of More. Any plugin can offer its page as a place, and I hide, show and reorder the places in Settings, where I can add Usage too.
 206. ◐ A Pull requests page lists the project's open or closed pull requests with who wrote them, their review and age, one tap away on a phone. A row opens it on GitHub, or starts a thread's draft about it that I send myself. missing: check results on the rows, and opening one in the code viewer from its row.
+207. ✓ When I send or steer while I read further up in a thread, one setting says whether I stay on the line I read or go to my message; at the newest message I follow the answer either way, and a queued message never moves me.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

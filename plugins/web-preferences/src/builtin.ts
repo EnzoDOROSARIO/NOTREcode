@@ -63,6 +63,13 @@ const WebConfig = Schema.Struct({
       default: 'queue',
     }),
   ),
+  afterSend: Schema.optionalKey(
+    Schema.Union([Schema.Literal('stay').annotate({ title: 'Stay where I am' }), Schema.Literal('go').annotate({ title: 'Go to my message' })]).annotate({
+      description:
+        'What a thread does when you send or steer while you read further up: stay on the line you read, or go to your message. At the newest message it follows the answer either way. Every open page follows a change.',
+      default: 'go',
+    }),
+  ),
   forceStopAfter: Schema.optionalKey(
     Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 600 }))).annotate({
       description:
