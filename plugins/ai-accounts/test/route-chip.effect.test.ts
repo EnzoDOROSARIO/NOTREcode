@@ -155,6 +155,19 @@ describe('the route chip', () => {
     }),
   )
 
+  it.effect('a list nobody opened is not busy; an opened one is until its routes are read', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RouteChipNoDeps, {})
+      s.subscription('answers', Message.Refreshed()).resolve(Load, Message.Loaded({ thread: 't1', route: null }))
+      s.expect(Locator.attr('aria-busy', 'true')).toBeAbsent()
+      s.childEmit(Menu, 'route-menu', opened)
+      s.expect(Locator.attr('aria-busy', 'true')).toExist()
+      s.expect(Locator.attr('aria-busy', 'true')).toHaveText('Reading the thread’s routes…')
+      s.resolve(LoadRoutes, routes)
+      s.expect(Locator.attr('aria-busy', 'true')).toBeAbsent()
+    }),
+  )
+
   // Owner round 38: the model stays in the header, and a thread that switched says so: "+N" other models, from its history.
   it.effect('marks a thread that ran on other models with +N, and the list offers the model picker', () =>
     Effect.gen(function* () {

@@ -322,7 +322,11 @@ const rowContent = (h: ChipH, row: RouteRow, index: number) => [
 /** What the list holds once read: its rows, the failure that stopped the read, or the read in flight. */
 const listBody = <A>(h: ChipH, model: typeof Model.Type, row: (row: RouteRow, index: number) => A) => {
   if (model.error !== '') return [h.div.class(styles.note).attr('role', 'alert').children(model.error)]
-  if (model.rows === null) return [h.div.class(styles.note).attr('aria-busy', 'true').children('Reading the thread’s routes…')]
+  if (model.rows === null) {
+    // The kit draws the closed list too, and a closed list reads nothing.
+    if (!model.open && !model.sheetOpen) return []
+    return [h.div.class(styles.note).attr('aria-busy', 'true').children('Reading the thread’s routes…')]
+  }
   if (model.rows.length === 0) return [h.div.class(styles.note).children('No recorded calls yet.')]
   return model.rows.map(row)
 }
