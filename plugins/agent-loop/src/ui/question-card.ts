@@ -3,6 +3,7 @@ import { Command, Component, Mount, Subscription, UiSchema, type View } from '@e
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { addressMoves } from '@notrecode/web-plugin/address-changes'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { askCard, askChoice, AskNumbers } from '@notrecode/web-plugin/ask-card'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -12,7 +13,6 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { stackCard, stackIcons } from '@notrecode/web-plugin/stack-card'
-import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Context, Effect, Option, Predicate, Result, Schema, Stream } from 'effect'
 import { QuestionLine } from '../question-board.ts'
 import { Question, QuestionRefused, questionsAnswer, questionsAnswerMany, questionsBatch, questionsPending } from '../question-contracts.ts'
@@ -21,6 +21,7 @@ import { AnswerOverlay, type PressedAnswer } from './answer-overlay.ts'
 import { QuestionCall } from './question-call.ts'
 import { questionChanges } from './question-changes.ts'
 import { QuestionCallRow } from './question-row.ts'
+import { openReview, reviewUrl } from './review-open.ts'
 import { onPhone, reviewProps, VisualReview } from './visual-review.ts'
 
 /**
@@ -37,7 +38,9 @@ import { onPhone, reviewProps, VisualReview } from './visual-review.ts'
  *
  * A visual review is looked at where it is asked: the card draws the same window the Questions panel does (`visual-review.ts`)
  * over the whole page, from the question it holds, and closing it or finishing it puts the person back on the thread they
- * pressed Look in — on that Look while the review still waits, on the message box once it is answered.
+ * pressed Look in — on that Look while the review still waits, on the message box once it is answered. Asked for from
+ * elsewhere (an inbox row's Open, a notification: `page.agentloop.review.open`), the page's opener names it in the address
+ * bar and this card opens it here, so the same closing leaves the person on that thread (`review-open.ts`).
  */
 
 const EMPTY_DRAFT: Draft = { selected: [], custom: '' }
@@ -69,23 +72,8 @@ const Place = Schema.Literals(['timeline', 'composer', 'status'])
 /** Which questions a card with no call holds; `question-status.ts` provides the other one. */
 export const QuestionPlace = Context.Reference<'composer' | 'status'>('notrecode/agent-loop/QuestionPlace', { defaultValue: () => 'composer' })
 
-/**
- * The review open over the thread, in the address bar (`p.agent-loop.review`, its question's id): the browser's or the
- * phone's Back closes it and stays on the thread instead of leaving the page. Nothing opens a review from the address —
- * a review is looked at where it is asked, on its own card — so a link that names one leaves a name this card clears.
- */
-export const reviewUrl = PanelUrl.make({ plugin: 'agent-loop', fields: { review: Schema.String }, defaults: { review: '' } })
-
-/**
- * The browser's and the phone's Back and Forward: the address bar moved under the page. A view's own parameters put back
- * as it shows again (`addressChanges`) is not this, so a review waits through another view writing the address. Empty
- * outside a browser (a test, a worker).
- */
-const historyMoves: Stream.Stream<void> = Stream.suspend(() =>
-  typeof globalThis.window === 'undefined'
-    ? Stream.empty
-    : Stream.fromEventListener<PopStateEvent>(globalThis.window, 'popstate').pipe(Stream.map(() => undefined)),
-)
+/** The review open over the thread, in the address bar, its own state (`review-open.ts`): Back and a link read it. */
+export { reviewUrl } from './review-open.ts'
 
 /** A review's Look: the focus comes back onto it when the review closes while its question still waits. */
 const reviewLook = (id: string) => Html.ref(`QuestionCardReview-${id}`, 'button')
@@ -177,8 +165,13 @@ export const QuestionCardMessage = UiSchema.TaggedEnum({
   ReviewChanged: {},
   /** The next review waiting in this thread, by its question id, in the same window. */
   ReviewNext: { id: Schema.String },
-  /** The address bar, read again after Back or Forward: the review it no longer names is the one that closes. */
-  ReviewUrl: { review: Schema.String },
+  /**
+   * The address bar, read again: after Back or Forward, and after the page told its views to read their parameters again
+   * (a review asked for from elsewhere names one there). A review this card draws that the address now names opens; one
+   * Back no longer names closes. A view restoring its own parameters writes an address it stashed, which may predate the
+   * review: that never closes it, the card writes the name back instead.
+   */
+  ReviewUrl: { review: Schema.String, restored: Schema.Boolean },
   /** The focus a command moved. */
   Focused: {},
 })
@@ -477,9 +470,6 @@ const mergedQuestions = (existing: ReadonlyArray<Question>, incoming: ReadonlyAr
 
 const draftOf = (model: { readonly drafts: Readonly<Record<string, Draft>> }, id: string): Draft => model.drafts[id] ?? EMPTY_DRAFT
 
-/** A visual review nobody answered: a card only points at it, since its pictures need the room of the whole window. */
-const openReview = (question: Question) => question.review !== undefined && question.status === 'open'
-
 /**
  * What a review's last screen offers next: another one still waiting on the person in the same thread, which opens in the
  * same window. Never another thread's, which is opened where it was asked.
@@ -560,7 +550,10 @@ const settledForm = (
   const questions =
     place === 'timeline'
       ? mergedQuestions(model.questions, loaded.questions)
-      : mergedQuestions(loaded.questions, drawn.filter(question => !fresh.has(question.id)))
+      : mergedQuestions(
+          loaded.questions,
+          drawn.filter(question => !fresh.has(question.id)),
+        )
   const drafts: Record<string, Draft> = {}
   const skipped: Record<string, boolean> = {}
   for (const question of questions) {
@@ -700,12 +693,11 @@ export const QuestionCardNoDeps = Def.make({
         (!$.model.loaded || $.model.place !== 'timeline' || $.model.questions.some(question => question.status === 'open')) &&
         Subscription.make('questions', [$.model.reviewAsked] as const, readCard),
       $.model.thread !== '' && Subscription.make('form', [$.model.thread, $.model.place] as const, watchForm),
-      // The browser's or the phone's Back: the review it closes ends on this card and its thread, never on another page.
-      // Another view writing the address is not Back, so the review waits there through it.
-      Subscription.make(
-        'reviewUrl',
-        [] as const,
-        () => historyMoves.pipe(Stream.map(() => QuestionCardMessage.ReviewUrl({ review: reviewUrl.readShared().review }))),
+      // The address bar under this card: Back or Forward on the thread, and the page telling its views to read their
+      // parameters again (a review asked for elsewhere, `review-opener.ts`). A review it names opens here, and one Back
+      // no longer names closes here, so either ends on this card's thread and never on another page.
+      Subscription.make('review', [] as const, () =>
+        addressMoves.pipe(Stream.map(move => QuestionCardMessage.ReviewUrl({ review: reviewUrl.readShared().review, restored: move === 'restored' }))),
       ),
     ]
   },
@@ -854,9 +846,19 @@ export const QuestionCardNoDeps = Def.make({
       reviewUrl.writeShared({ review: id })
       return $.evolve({ looking: id })
     },
-    // The address bar, read again: the review it no longer names is the one Back closed, so this card stays on its thread.
-    ReviewUrl: ($, { review }) => {
-      if ($.model.looking === '' || review === $.model.looking) return $
+    // The address bar, read again: a review it names that this card draws opens here (an inbox row's Open, a
+    // notification), and the one Back no longer names is the one the person went back from, so this card stays on its
+    // thread. Another view restoring a stashed address is no press of Back: the review stays open, untouched, with what
+    // was typed or marked, and the name goes back into the address it left out.
+    ReviewUrl: ($, { review, restored }) => {
+      if (review === $.model.looking) return $
+      const asked = review === '' || $.model.looking !== '' ? undefined : findQuestion($.model, review)
+      if (asked !== undefined && openReview(asked)) return $.evolve({ looking: review })
+      if ($.model.looking === '') return $
+      if (restored) {
+        reviewUrl.writeShared({ review: $.model.looking })
+        return $
+      }
       reviewUrl.writeShared({ review: '' })
       return $.evolve({ looking: '' }).run(...backOnThread($.model))
     },

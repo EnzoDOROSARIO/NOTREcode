@@ -1390,7 +1390,9 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
                 : `${plural(changes.length - wanted, 'change is', 'changes are')} good, ${String(wanted)} to change.`,
             ),
           next !== '' && press('primary', VisualReviewMessage.Next()).attr('data-review-next', '').children('Next review'),
-          press(next === '' ? 'primary' : 'secondary', VisualReviewMessage.Closed()).attr('data-review-close', '').children('Close'),
+          press(next === '' ? 'primary' : 'secondary', VisualReviewMessage.Closed())
+            .attr('data-review-close', '')
+            .children('Close'),
         )
     }
 

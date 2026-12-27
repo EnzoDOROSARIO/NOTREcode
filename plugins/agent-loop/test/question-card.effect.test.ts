@@ -33,8 +33,8 @@ import { VisualReview, VisualReviewEvents } from '../src/ui/visual-review.ts'
 
 /** The card's own live read, as a scene feeds it: the count of reviews that asked for it again starts at none. */
 const reading = Subscription.keyOf('questions', [0])
-/** The address bar under the card: Back closes the review it opened, and the card hears it here. */
-const reviewUrlChanges = Subscription.keyOf('reviewUrl', [])
+/** The address bar under the card, read again: Back closes the review it opened, and a review asked for elsewhere opens. */
+const reviews = Subscription.keyOf('review', [])
 
 const question = (over: Partial<Question> = {}): Question => ({
   id: 'q-1',
@@ -794,7 +794,11 @@ describe('a visual review on the question card', () => {
 
   it.effect('scene: finishing the review leaves the person on the thread, on the message box the card leaves behind', () =>
     Effect.gen(function* () {
-      const answeredReview = question({ ...review, status: 'answered', answer: { selected: ['Good'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } })
+      const answeredReview = question({
+        ...review,
+        status: 'answered',
+        answer: { selected: ['Good'], custom: null, by: 'person:alice', at: 1_796_490_060_000 },
+      })
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
       s.subscription(reading, QuestionCardMessage.Read({ questions: [review], thread: 't-1' }))
         .click(Locator.attr('data-question-look', 'q-9'))
@@ -852,10 +856,86 @@ describe('a visual review on the question card', () => {
         .click(Locator.attr('data-question-look', 'q-9'))
         .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Changed())
         // The address no longer names the review: the review closes, the card stays.
-        .subscription(reviewUrlChanges, QuestionCardMessage.ReviewUrl({ review: '' }))
+        .subscription(reviews, QuestionCardMessage.ReviewUrl({ review: '', restored: false }))
         .expectHas(HtmlCommand.Focus)
         .resolve(HtmlCommand.Focus, { found: true })
         .expectNone()
+    }),
+  )
+
+  it.effect('scene: another view putting its own parameters back is no press of Back, so the review stays open', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review], thread: 't-1' }))
+        .click(Locator.attr('data-question-look', 'q-9'))
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Changed())
+        // A panel closing writes the address it stashed before the review opened, and the page says so: the name is gone
+        // from what it put back. Only Back closes a review, so no focus moves and nothing closes — the window keeps what
+        // was typed or marked on it (a review drawn by the card outlives the message: it is drawn from `looking`).
+        .subscription(reviews, QuestionCardMessage.ReviewUrl({ review: '', restored: true }))
+        .expectNone()
+      assert.deepStrictEqual(s.current.emitted, [], 'the review is not closed, and nothing opens elsewhere')
+    }),
+  )
+
+  it.effect('scene: a review asked for from an inbox row opens over its own thread, in no panel', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review], thread: 't-1' }))
+        // The row's Open runs `page.agentloop.review.open`: the page's opener names the review there and tells its views to
+        // read the address again, and this card draws it, the same window its Look opens.
+        .subscription(reviews, QuestionCardMessage.ReviewUrl({ review: 'q-9', restored: false }))
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Changed())
+        .expect(Locator.attr('data-question-look', 'q-9'))
+        .toExist()
+      assert.deepStrictEqual(s.current.emitted, [], 'the review opens over the thread, in no panel')
+      assert.deepStrictEqual(s.current.pending, [], 'and needs no round trip to open it')
+    }),
+  )
+
+  it.effect('scene: a review the address bar names closes onto its card, as Back does', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review], thread: 't-1' }))
+        .subscription(reviews, QuestionCardMessage.ReviewUrl({ review: 'q-9', restored: false }))
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Closed())
+        .expectHas(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-question', 'waiting'))
+        .toHaveText(/Look$/u)
+        .expectNone()
+      assert.deepStrictEqual(s.current.emitted, [], 'closing opens no panel either')
+    }),
+  )
+
+  it.effect("scene: another thread's review named in the address opens nothing, and leaves the card on its own", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review], thread: 't-1' }))
+        .subscription(reviews, QuestionCardMessage.ReviewUrl({ review: 'q-11', restored: false }))
+        .expect(Locator.attr('data-question-look', 'q-9'))
+        .toExist()
+        // Nothing is taken from the review this card does draw: its own ask still opens it.
+        .subscription(reviews, QuestionCardMessage.ReviewUrl({ review: 'q-9', restored: false }))
+        .childEmit(VisualReview, 'visual-review:q-9', VisualReviewEvents.Changed())
+      assert.deepStrictEqual(s.current.emitted, [], 'nothing opens a review of another thread by itself')
+    }),
+  )
+
+  it.effect('scene: a review already answered opens nothing, and its thread is what is left', () =>
+    Effect.gen(function* () {
+      const answeredReview = question({
+        ...review,
+        status: 'answered',
+        answer: { selected: ['Good'], custom: null, by: 'person:alice', at: 1_796_490_060_000 },
+      })
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [answeredReview], thread: 't-1' }))
+        .subscription(reviews, QuestionCardMessage.ReviewUrl({ review: 'q-9', restored: false }))
+        .expect(Locator.attr('data-question-look'))
+        .toBeAbsent()
+      assert.deepStrictEqual(s.current.emitted, [], 'an answered review opens nothing')
+      assert.deepStrictEqual(s.current.pending, [], 'and asks the page for nothing')
     }),
   )
 

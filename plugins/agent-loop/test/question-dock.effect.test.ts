@@ -18,7 +18,7 @@ import { answerPlace, AnswerQuestion, QuestionCardMessage, QuestionCardNoDeps } 
  */
 
 /** The card's own live read, as a scene feeds it. */
-const reading = Subscription.keyOf('questions', [])
+const reading = Subscription.keyOf('questions', [0])
 
 const question = (over: Partial<Question> = {}): Question => ({
   id: 'q-1',
