@@ -13,29 +13,9 @@ const everyone = () => true
 const bar = (places: ReadonlyArray<string>, extra: Partial<PhoneBar> = {}): PhoneBar => ({ places: [...places], ...extra })
 
 describe('the phone bar’s resolved places', () => {
-  it('keeps today’s bar when unset: Threads, Inbox, the New corner button, Search and More', () => {
-    const places = resolvePhonePlaces(undefined, { known: everyone, guest: false })
-    assert.deepStrictEqual(
-      places.map(place => place.id),
-      ['phone-nav-threads', 'phone-nav-inbox', 'phone-nav-new', 'phone-nav-search', 'open-sidebar'],
-    )
-    assert.deepStrictEqual(
-      places.map(place => place.type),
-      ['panel', 'inbox', 'new', 'search', 'more'],
-    )
-    assert.deepStrictEqual(
-      places.find(place => place.type === 'inbox'),
-      {
-        place: 'inbox',
-        type: 'inbox',
-        panel: 'notification-inbox',
-        id: 'phone-nav-inbox',
-        badge: 'notification-inbox',
-        current: [],
-        fab: false,
-      },
-    )
-    assert.isTrue(places.find(place => place.type === 'new')?.fab, 'New is the corner button while the setting is unset')
+  it('names no place when unset: the page draws the bar its plugins declare', () => {
+    assert.deepStrictEqual(resolvePhonePlaces(undefined, { known: everyone, guest: false }), [])
+    assert.deepStrictEqual(resolvePhonePlaces(undefined, { known: everyone, guest: true }), [])
   })
 
   it('leaves out a panel kind nobody registered', () => {
@@ -52,24 +32,12 @@ describe('the phone bar’s resolved places', () => {
       places.map(place => place.place),
       ['threads', 'projects', 'search'],
     )
-    const fallback = resolvePhonePlaces(undefined, { known: everyone, guest: true })
-    assert.deepStrictEqual(
-      fallback.map(place => place.place),
-      ['threads', 'search', 'more'],
-    )
   })
 
-  it('falls back to today’s bar when fewer than two places are left', () => {
+  it('names no place when fewer than two are left', () => {
     const unknown = resolvePhonePlaces(bar(['threads', 'ghost']), { known: kind => kind !== 'ghost', guest: false })
-    assert.deepStrictEqual(
-      unknown.map(place => place.place),
-      ['threads', 'inbox', 'new', 'search', 'more'],
-    )
-    const duplicate = resolvePhonePlaces(bar(['threads', 'threads']), { known: everyone, guest: false })
-    assert.deepStrictEqual(
-      duplicate.map(place => place.place),
-      ['threads', 'inbox', 'new', 'search', 'more'],
-    )
+    assert.deepStrictEqual(unknown, [])
+    assert.deepStrictEqual(resolvePhonePlaces(bar(['threads', 'threads']), { known: everyone, guest: false }), [])
   })
 
   it('treats inbox as the notifications kind and keeps the first of duplicates', () => {
@@ -314,6 +282,70 @@ describe('the phone bar drawn from web.phoneBar', () => {
       assert.isTrue(folded())
       page.element.querySelector<HTMLElement>('#phone-nav-projects')?.click()
       yield* untilDrawn(page.element, () => !folded())
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('the phone bar on an open thread', () => {
+  /** happy-dom's window is desktop-wide: the layout's own breakpoint query must keep the shell on its phone. */
+  const onPhone = Effect.gen(function* () {
+    const original = globalThis.matchMedia
+    Object.defineProperty(globalThis, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: query === '(max-width: 767px)',
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+      }),
+    })
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        Object.defineProperty(globalThis, 'matchMedia', { configurable: true, writable: true, value: original })
+      }),
+    )
+  })
+
+  const openThread = (page: { readonly element: Element; readonly root: { send: (message: ShellMessage) => void } }, threadId: string) =>
+    Effect.gen(function* () {
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId } }) }))
+      page.root.send(ShellMessage.SyncedThreadPanels())
+      yield* appeared(page.element, `#thread-view [data-thread-panel="${threadId}"]`)
+    })
+
+  it.effect('draws over the page only when an open thread’s bar hides on scroll', () =>
+    Effect.gen(function* () {
+      yield* onPhone
+      const hides = yield* bootConfigured({ places: ['threads', 'search'], hides: 'scroll' })
+      yield* openThread(hides, 't1')
+      yield* untilDrawn(hides.element, () => hides.element.querySelector('#phone-nav')?.hasAttribute('data-phone-bar-over') === true)
+      assert.isTrue(
+        hides.element.querySelector('#phone-nav')?.hasAttribute('data-phone-bar-over') ?? false,
+        'an open thread with a folding bar keeps the bar over the page',
+      )
+
+      const fixed = yield* bootConfigured({ places: ['threads', 'search'] })
+      yield* openThread(fixed, 't2')
+      assert.isFalse(
+        fixed.element.querySelector('#phone-nav')?.hasAttribute('data-phone-bar-over') ?? true,
+        'a bar that does not hide on scroll stays in its row shape',
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('keeps the new page and the other views as they were', () =>
+    Effect.gen(function* () {
+      yield* onPhone
+      const page = yield* bootConfigured({ places: ['threads', 'new', 'search'], hides: 'scroll' })
+      yield* openThread(page, '')
+      assert.isNotNull(page.element.querySelector('#phone-nav[data-new-page]'), 'the new-thread page keeps its bar')
+      assert.isFalse(page.element.querySelector('#phone-nav')?.hasAttribute('data-phone-bar-over') ?? true, 'the new page is not drawn over the page')
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'threads', params: {} }) }))
+      yield* appeared(page.element, '#phone-nav:not([data-new-page]) #phone-nav-threads[aria-current="page"]')
+      assert.isFalse(page.element.querySelector('#phone-nav')?.hasAttribute('data-phone-bar-over') ?? true, 'the list view keeps its bar in the layout')
     }).pipe(Effect.scoped),
   )
 })
