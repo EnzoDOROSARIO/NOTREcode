@@ -259,7 +259,7 @@ export const threadsCreate = defineOperation({
   id: 'threads.create',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Create a thread, recorded as created by the calling participant. Runs only when the user asked.',
+  description: 'Create a thread with caller as creator. Runs only when the user asked.',
   input: Schema.Struct({
     title: Title.annotate({ description: 'The thread title shown in lists and tabs.' }),
     /**
@@ -400,7 +400,7 @@ export const messagesSend = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. In a Text part, `thread:<id>` or `run:<id>` draws a chip; a bare id only when it resolves. Runs only when the participant asked to post.',
+    'Post as caller to a thread. Optional attachments (paths, URLs, base64 or text) become artifacts. Text parts: [{ "_tag": "Text", "text": "…" }]. Text shows thread:<id> and run:<id> as chips, bare ids only if resolved. Runs only when the participant asked to post.',
   input: Schema.Struct({
     thread: Schema.String,
     parts: Schema.Array(MessagePart),
@@ -434,7 +434,7 @@ export const messagesList = defineOperation({
   id: 'messages.list',
   kind: 'query',
   exposure: ['default', 'guest'],
-  description: 'One page of a thread. `order: "desc"` (default "asc") reads newest first; `next` is the `cursor` of the following page, null on the last one.',
+  description: 'Thread messages, order asc by default or desc for newest first. Use next as cursor (null at end).',
   input: Schema.Struct({
     thread: Schema.String,
     cursor: Schema.optionalKey(Seq),

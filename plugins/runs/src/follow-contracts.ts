@@ -287,7 +287,7 @@ export const runsGet = defineOperation({
   id: 'runs.get',
   kind: 'query',
   exposure: ['default', 'guest'],
-  description: 'One run: lifecycle state, pending approval, input, output, pin and committed activities.',
+  description: 'Run state, pending approval, input, output, pin and committed activities.',
   input: Schema.Struct({ runId: Schema.String }),
   output: RunDetail,
   error: RunError,

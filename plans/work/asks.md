@@ -190,9 +190,9 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Hover and batch actions on revisions, as in jj-view ^ask00082 state:built rev:37beba8a6653 owner:agent
 - [ ] Generative UI: explore generative UI for merge conflicts and let Jev pick a ready-made UI from the composer input ^ask00083 state:open owner:agent
 - [ ] Show agent checkpoints as a branching timeline ^ask00084 state:open owner:agent
-- [ ] Dot-based chart components in plugin-ui ^ask00085 state:landed rev:01a70e2981fd owner:agent
-- [ ] Estimate the value of a subscription from real usage ^ask00086 state:built rev:25ceef7ba96d owner:agent
-- [ ] Evals for agent tool descriptions, and cut their context cost ^ask00087 state:open owner:agent
+- [ ] Dot-based chart components in plugin-ui ^ask00085 state:open owner:agent
+- [ ] Estimate the value of a subscription from real usage ^ask00086 state:open owner:agent
+- [ ] Evals for agent tool descriptions, and cut their context cost ^ask00087 state:built owner:agent
 - [ ] Step-by-step walkthrough for toolbars and new features ^ask00088 state:open owner:agent
 - [ ] Show the call path of a change as a tree in code review ^ask00089 state:open owner:agent
 - [ ] Reasoning effort, provider and workspace in the persona prompt (optional) ^ask00090 state:landed rev:674904efa6f8 owner:agent

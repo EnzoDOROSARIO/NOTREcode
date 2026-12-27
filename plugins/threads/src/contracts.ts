@@ -172,7 +172,7 @@ export const threadsList = defineOperation({
   kind: 'query',
   exposure: ['default', 'guest'],
   description:
-    'One page of threads, most recently updated first (ties by id). `next` is the `cursor` of the next page, null on the last. `empty` names the threads on the page nothing was ever sent in.',
+    'Thread page, newest update first, ties by id. Use next as cursor (null at end). empty lists threads on this page with no messages ever sent.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({
       description: "Only this project’s threads; `''` for the threads with no project; omit for every project.",
