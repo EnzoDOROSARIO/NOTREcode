@@ -221,6 +221,10 @@ const runsOn = (options: { readonly session: Session; readonly viewport: Viewpor
     yield* seeGone(page, row('archive'))
     if (viewport.name === 'desktop') {
       // The arrow keys reach a row too: the one they land on opens its card, as a rest does.
+      // The first arrow on a menu that has not highlighted a row yet lands on the first one, This machine, which has no card.
+      // Home puts the highlight there either way, and the mouse is off the rows, so the arrow always reaches the next machine.
+      yield* Effect.promise(() => page.mouse.move(1, 1))
+      yield* press(page, '[aria-label="Runs on"]', 'Home')
       yield* press(page, '[aria-label="Runs on"]', 'ArrowDown')
       yield* seeVisible(page, '[data-start-host-card]')
       // One line per machine; what a pick does first, its note and its hours wait in the row's hover card.
@@ -309,7 +313,9 @@ const runsOn = (options: { readonly session: Session; readonly viewport: Viewpor
     yield* seeText(page, line('held'), 'your message is not sent. It stays here as a draft.')
     yield* seeOneEdge(page, 'details')
     assert.strictEqual(yield* composerTop(page), before, 'open details do not move the composer either')
-    yield* until(`${id} ready`, session.call('owner', 'web.servers', {}), servers => servers.includes(`"${id}"`))
+    // The start is over when its answer is there. The server is listed a moment before, and a page that closes then undoes it.
+    yield* until(`${id} ready`, Effect.sync(calls.keptBack), answers => answers > 0)
+    assert.include(yield* session.call('owner', 'web.servers', {}), `"${id}"`)
     yield* Console.log(`RUNS ON ${id}: ready ${(yield* Clock.currentTimeMillis) - began} ms after the pick`)
 
     // The page closed while it waits: the message is still a draft, and nothing was sent.

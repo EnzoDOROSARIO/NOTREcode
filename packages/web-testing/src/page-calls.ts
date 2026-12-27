@@ -72,6 +72,8 @@ export const watchesCalls = Effect.fn('page calls watch')(function* (page: Page)
     sent,
     quiet,
     hold: (operations: (operation: string) => boolean) => void (held = operations),
+    /** How many answers wait for `release`: each of their calls has ended on the server. */
+    keptBack: () => kept.length,
     release: () => {
       held = () => false
       for (const send of kept.splice(0)) send()
