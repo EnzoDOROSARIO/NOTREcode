@@ -1,5 +1,5 @@
 import { ChildProcessSpawner } from 'effect/process'
-import { deliveryUncertain } from '@notrecode/agent-loop/contracts'
+import { deliveryUncertain } from '@notrecode/agent-loop/delivery-uncertain'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'

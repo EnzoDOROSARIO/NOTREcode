@@ -10,7 +10,8 @@ import { ClaudeSessions } from '../claude-session.ts'
 import { ExternalThreadHistory } from '../history.ts'
 import { UnreadMail } from '../unread-mail.ts'
 import { cliTakesModel } from '../protocols.ts'
-import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
+import { activeStates } from '../active-states.ts'
+import { runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
 
 /**

@@ -1,4 +1,4 @@
-import { deliveryUncertain } from '@notrecode/agent-loop/contracts'
+import { deliveryUncertain } from '@notrecode/agent-loop/delivery-uncertain'
 import { ExternalAgentFailure, ExternalProcessResult } from '@notrecode/agent-runtime-contracts/turn'
 import { Effect, Option, Schema } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
