@@ -5,7 +5,7 @@ import { openSession, platform, seeVisible, type Viewport } from '@notrecode/web
 /**
  * A reader who keeps the wheel turning up a long thread never meets a wall while older pages are still to come:
  * earlier pages land during the motion and the top reserve gives them their exact height, so the timeline's
- * `scrollHeight` does not change, the text follows only the wheel, and every turn moves the view.
+ * height does not change, the text follows only the wheel, and every turn moves the view.
  */
 
 const viewport: Viewport = { name: 'desktop', width: 1280, height: 3000 }
@@ -81,7 +81,8 @@ describe('web: scrolling up a long thread without a pause', () => {
             page.evaluate(
               async ({ frames, step, oldestTarget }): Promise<Array<Frame>> => {
                 const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
-                if (scroller === null) throw new Error('the timeline drew no scroll box')
+                const column = document.querySelector('[data-part="timeline-history-reserve"]')?.parentElement
+                if (scroller === null || !column) throw new Error('the timeline drew no scroll box')
                 const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
                 /** A finger held on the list while it moves, as a touch scroll keeps the motion alive between frames. */
                 const finger = { clientX: 160, clientY: 300, identifier: 1 }
@@ -128,7 +129,7 @@ describe('web: scrolling up a long thread without a pause', () => {
                     }
                   }
                   const top = scroller.scrollTop
-                  const height = scroller.scrollHeight
+                  const height = column.getBoundingClientRect().height
                   const markerY = marker?.getBoundingClientRect().top
                   const residual =
                     previous !== undefined && previous.marker === marker && previous.y !== undefined && markerY !== undefined
@@ -159,7 +160,9 @@ describe('web: scrolling up a long thread without a pause', () => {
             })}`,
           )
           assert.isAtMost(framesSeen.at(-1)?.oldest ?? messages, oldestTarget, 'at least three pages landed')
-          assert.strictEqual(heights.length, 1, `scrollHeight changed in motion: ${heights.join(', ')}`)
+          // Not `scrollHeight`, which rounds: the rows' heights are fractions and a landing page costs a few 64ths of a
+          // pixel (36085.5 → 36085.453 measured on m1), enough to read 36134 and then 36133.
+          assert.isBelow(Math.max(...heights) - Math.min(...heights), 0.5, `the height changed in motion: ${heights.join(', ')}`)
           assert.deepStrictEqual(shifts, [], 'the text moves with the wheel and by nothing else')
           assert.strictEqual(stalled.length, 0, 'the reader never stands still while older pages exist')
           assert.isAbove(moved.length, 0)
