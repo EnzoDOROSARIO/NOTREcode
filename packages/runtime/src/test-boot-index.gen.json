@@ -2342,7 +2342,7 @@
     "runs.compactDatabase": ["mcp","policies","relay","self-improve","tracing"],
     "runs.compensate": ["mcp","members","policies","relay","self-improve","tracing"],
     "runs.countByKind": ["policies","tracing"],
-    "runs.decideMany": ["mcp","policies","relay","self-improve","tracing"],
+    "runs.decideMany": ["mcp","members","policies","relay","self-improve","tracing"],
     "runs.diffRecords": ["policies","relay","tracing"],
     "runs.drive": ["keep-awake","mcp","policies","self-improve","tracing"],
     "runs.driving": ["policies","tracing"],

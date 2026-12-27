@@ -19,6 +19,8 @@ const TriggerChange = Schema.Struct({
   where: Schema.optionalKey(Schema.Json),
   dedupKey: Schema.optionalKey(Schema.Json),
 })
+const Answers = Schema.Struct({ decisions: Schema.Array(Schema.Struct({ runId: Schema.String })) })
+const Answer = Schema.Struct({ runId: Schema.optionalKey(Schema.String) })
 const Fired = Schema.Struct({ id: Schema.String, dryRun: Schema.optionalKey(Schema.Boolean) })
 const NewTrigger = Schema.Struct({ id: Schema.optionalKey(Schema.String), source: Schema.Json, action: Schema.Json })
 const Wake = Schema.Struct({ threadId: Schema.optionalKey(Schema.String), on: Schema.String, target: Schema.optionalKey(Schema.String) })
@@ -38,6 +40,8 @@ const Entries = Schema.Array(Schema.Struct({ thread: Schema.String }))
 const ReviewRow = Schema.Struct({ threadId: Schema.String })
 /** One answer for a run nobody knows and for one the caller may not see, so the answer tells nobody which runs exist. */
 export const hiddenRun = (run: string) => Verdict.deny(`there is no run ${run} you may name here; \`notre runs list\` shows the ones you read`)
+
+const namesNoRun = Verdict.deny('name the run you answer; `notre runs list` shows the ones you read')
 
 const approversCommand = Verdict.deny(
   'this trigger runs a command, so only somebody who may approve in every thread it names changes what it watches or does. Ask one of them; you can still rename it or turn it off.',
@@ -171,6 +175,15 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
 
       return yield* approves(who, operation, found.value, { approvers: approversRun, admins: adminsRun })
     })
+  /** Answering what a run waits for: `approve` in its thread, and by the role when it belongs to none. */
+  const answersRun = (who: Who, run: string) =>
+    Effect.gen(function* () {
+      const answering: Needs = { operation: 'runs.approve', right: 'approve' }
+      const thread = yield* options.threadOfRun(run)
+      if (thread === undefined) return hiddenRun(run)
+
+      return yield* thread === null ? Effect.succeed(byRole(who, answering, undefined)) : judge(who, thread, answering, hiddenRun(run))
+    })
   const changesTrigger = (operation: string) => guarded(operation, TriggerChange, (change, who) => changesStored(operation, change, who))
 
   /**
@@ -229,6 +242,10 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
           : Effect.succeed(verdict),
       )
     }),
+    // Without a name it answers the only run that waits, whoever's thread that is in.
+    guarded('runs.approve', Answer, ({ runId }, who) => Effect.succeed(runId !== undefined || administers(who) ? Verdict.allow : namesNoRun)),
+    // Each is looked at first: one the caller may not answer, and none is.
+    guarded('runs.decideMany', Answers, ({ decisions }, who) => worst(decisions.map(({ runId }) => answersRun(who, runId)))),
     guarded('todos.write', MaybeThread, ({ threadId }, who) => calling('todos.write', threadId, who)),
     // A process of no thread belongs to the machine, as `processes.list` shows it.
     guarded('processes.start', Capture, ({ thread }, who) => calling('processes.start', thread, who, namesNone)),

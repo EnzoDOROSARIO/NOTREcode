@@ -603,7 +603,7 @@ export const builtinContributors: Contributors = {
   "runs.children": ["members"],
   "runs.compactDatabase": ["mcp","self-improve"],
   "runs.compensate": ["mcp","members","self-improve"],
-  "runs.decideMany": ["mcp","self-improve"],
+  "runs.decideMany": ["mcp","members","self-improve"],
   "runs.drive": ["keep-awake","mcp","self-improve"],
   "runs.fence": ["mcp","self-improve"],
   "runs.fork": ["artifacts","mcp","members","self-improve"],

@@ -1,13 +1,6 @@
 /** Operations that name a thread, or something that belongs to one, and need no right in the members plugin, by why. */
 export const exceptions = {
-  'a person’s, or the owner’s of this computer, whatever thread it names': [
-    'chrome.answer',
-    'chrome.goOn',
-    'fs.open',
-    'fs.reveal',
-    'runs.decideMany',
-    'web.serverStart',
-  ],
+  'a person’s, or the owner’s of this computer, whatever thread it names': ['chrome.answer', 'chrome.goOn', 'fs.open', 'fs.reveal', 'web.serverStart'],
   'the caller’s own inbox and marks': ['inbox.list', 'inbox.markAllRead', 'inbox.watch', 'threads.mark', 'threads.see', 'threads.seen', 'threads.seenMany'],
   'checks by itself who may': [
     'agents.list',

@@ -354,6 +354,7 @@ export const defaultOperationRights = {
   'runs.signal': 'steer',
   'runs.approve': 'approve',
   'runs.reject': 'approve',
+  'runs.decideMany': 'approve',
   'agent.plan.approve': 'approve',
   'threads.rename': 'manage',
   // It renames the thread, so it needs what a rename needs.
