@@ -1422,15 +1422,17 @@ const styles = {
    * The conversation's column is as tall as the scroller from the first frame: the box a reload's rows arrive in is
    * already there, so it does not grow upward under the reader and move the messages it already holds
    * (`load-steady.system`, R13-L). Short content keeps the place it has today — the newest message at the foot, above the
-   * composer — through `alignContent: end` on a block box, so the rows stay in normal flow: a flex column here moves a
-   * long thread's message being read by 124 px when a page lands above it (`timeline-scroll-range`). Block boxes take
-   * `align-content` in Chromium 123, Firefox 125 and Safari 17.4; older ones show a short conversation at the top.
+   * composer — through this column's own flex packing, which the scroller cannot do without sending a long timeline's
+   * overflow out of reach. A block box with `align-content: end` was tried instead (`01f4d369`): the fleet's Chromium
+   * reads a short conversation at its top with it, and the long thread still moves.
    */
   timelineColumn: css.class(columnBase, {
     paddingTop: 2,
     paddingBottom: 0,
     minHeight: '100%',
-    alignContent: 'end',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'flex-end',
   }),
   /** The messages run on under the row of buttons (`jumps`): the scroller reaches down behind it. */
   underJumps: css.class({
