@@ -157,6 +157,7 @@ const make = Effect.fn('kept folders open')(function* (options: KeptFoldersOptio
       yield* fs.copyFile(path.join(options.blobDirectory, entry.hash), target)
       if (entry.executable === true) yield* fs.chmod(target, 0o755)
       if (!fresh) yield* remember(folder, entry, yield* stamps.stamp(target))
+
       return target
     }).pipe(Effect.mapError(toFolderError))
 
@@ -254,7 +255,7 @@ const make = Effect.fn('kept folders open')(function* (options: KeptFoldersOptio
             if (held) return Effect.void
             rewritten += 1
             lockfileChanged(folder, entry.path)
-            return write(folder, entry)
+            return Effect.asVoid(write(folder, entry))
           }),
         { concurrency: 16, discard: true },
       )

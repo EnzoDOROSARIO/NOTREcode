@@ -84,7 +84,7 @@ import { reachableUrl } from './reachable-url.ts'
 import { SshUses } from './ssh-use.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
-import { emptySnapshot, type Snapshot, SnapshotFailed, SnapshotMemo, takeSnapshot } from './snapshot.ts'
+import { emptySnapshot, type Snapshot, SnapshotFailed, SnapshotMemo, type SnapshotOptions, takeSnapshot } from './snapshot.ts'
 import { workspaceMounts, WorkspacePlacements } from './workspace-operations.ts'
 import { fleetWorkerSource } from './worker-source.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -648,8 +648,8 @@ export const fleetPlugin = (options: FleetOptions) =>
         if (memos.size > rememberedWorkspaces && oldest !== undefined) memos.delete(oldest)
         return memo
       }
-      const snapshotOf = (root: string) =>
-        takeSnapshot(root, { maxBytes: snapshotCapBytes, maxFileBytes: fileCapBytes, memo: memoOf(root) }).pipe(
+      const snapshotOf = (root: string, transfer?: SnapshotOptions['transfer']) =>
+        takeSnapshot(root, { transfer, maxBytes: snapshotCapBytes, maxFileBytes: fileCapBytes, memo: memoOf(root) }).pipe(
           Effect.provide(services),
           Effect.mapError(error => new PlacementFailed({ message: `${error.path}: ${error.message}`, hint: error.hint })),
           Effect.map(snapshot => {
@@ -658,8 +658,8 @@ export const fleetPlugin = (options: FleetOptions) =>
           }),
         )
       /** A command ships a snapshot only when it names a workspace: the coordinator's cwd may hold the installation. */
-      const commandSnapshot = (input: { readonly workspace?: string | undefined }) =>
-        input.workspace === undefined ? Effect.succeed(emptySnapshot) : snapshotOf(input.workspace)
+      const commandSnapshot = (input: { readonly workspace?: string | undefined }, transfer?: SnapshotOptions['transfer']) =>
+        input.workspace === undefined ? Effect.succeed(emptySnapshot) : snapshotOf(input.workspace, transfer)
       /**
        * The live workers that could take test work: the required tool, a free slot, room on the disk, and the architecture
        * the call requires. A host whose allowed hours end sooner than one command may take is left out: a shard cut there
@@ -965,8 +965,9 @@ export const fleetPlugin = (options: FleetOptions) =>
         const { admission } = decided
         const workerId = admission.workerId
         const placement: CommandPlacement = { chosen: 'remote', reason: decided.reason, summary: decided.summary, workerId }
+        const transfer: NonNullable<SnapshotOptions['transfer']> = new Map()
         return yield* Effect.gen(function* () {
-          const snapshot = yield* commandSnapshot(input)
+          const snapshot = yield* commandSnapshot(input, transfer)
           const request = { workerId, command: input.command, cwd, timeoutMs, admission, arch }
           if (keepFolders && input.fresh !== true && snapshot.root !== '') {
             // The same root on this machine is the same folder there; its path itself stays here.
@@ -979,6 +980,7 @@ export const fleetPlugin = (options: FleetOptions) =>
 
           return { placement, result }
         }).pipe(
+          Effect.ensuring(Effect.sync(() => transfer.clear())),
           // Every terminal path gives the slot back: a settled command, a failed sync, an interrupted call. The ticket the
           // command itself used is already covered by this one, so it is never counted twice.
           Effect.ensuring(coordinator.releaseAdmission(admission.ticket)),
