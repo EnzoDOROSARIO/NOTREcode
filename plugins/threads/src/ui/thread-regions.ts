@@ -116,6 +116,7 @@ const threadOnly: ThreadSlotItem['when'] = [{ param: threadScope.param, not: thr
  */
 export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   // DSH's top bar starts with what the thread is doing (plan progress, ports): the `thread.header.lead` slot.
+  coreItem(ThreadRegions.header, 'core:back', 100),
   coreItem(ThreadRegions.header, 'core:lead-actions', 200),
   coreItem(ThreadRegions.header, 'core:title', 300),
   coreItem(ThreadRegions.header, 'core:actions', 500),

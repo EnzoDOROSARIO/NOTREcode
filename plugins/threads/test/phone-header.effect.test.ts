@@ -48,7 +48,7 @@ const hostWith = (name: string, options: PhoneHeaderCase) =>
         launchers: () => null,
         popover: () => null,
         headerSlot: () => null,
-        headerLead: () => null,
+        headerLead: () => h.button.attr('data-lead', '').children('3 sub-threads'),
         context: () => null,
         contextColumn: 'column',
         contextWidth: 320,
@@ -59,6 +59,8 @@ const hostWith = (name: string, options: PhoneHeaderCase) =>
         panel,
         phone: options.phone,
         title: model.threadView.title,
+        label: null,
+        shared: () => null,
         wrap: message => HostMessage.Panel({ message }),
       }),
   })
@@ -133,6 +135,9 @@ const mounted = (name: string, options: PhoneHeaderCase, fixtures: ReadonlyArray
     return element
   })
 
+/** Whether `after` stands later in the page than `node`. */
+const follows = (node: Node, after: Node) => (node.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
 describe('a phone thread header’s project and Back button', () => {
   it.effect('`title` draws neither the Back button nor the project mark on a phone', () =>
     Effect.gen(function* () {
@@ -156,9 +161,13 @@ describe('a phone thread header’s project and Back button', () => {
       assert.strictEqual(picture.getAttribute('src'), alphaPicture)
       const title = element.querySelector('h1')
       assert.instanceOf(title, HTMLElement)
-      assert.isNotNull(back.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING, 'the Back button comes before the title')
-      assert.isNotNull(mark.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING, 'the mark comes before the title')
-      assert.isNotNull(back.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING, 'the Back button comes before the mark')
+      const lead = element.querySelector('[data-lead]')
+      assert.instanceOf(lead, HTMLElement)
+      assert.isTrue(follows(back, lead), 'the Back button comes before the sub-threads')
+      assert.isTrue(follows(mark, lead), 'the mark comes before the sub-threads')
+      assert.isTrue(follows(back, title), 'the Back button comes before the title')
+      assert.isTrue(follows(mark, title), 'the mark comes before the title')
+      assert.isTrue(follows(back, mark), 'the Back button comes before the mark')
     }).pipe(Effect.scoped),
   )
 
