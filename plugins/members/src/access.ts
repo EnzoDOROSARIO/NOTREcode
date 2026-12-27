@@ -1582,7 +1582,7 @@ export const makeAccess = (options: AccessOptions) => {
       })
       if (!asks || (yield* OwnAddress.namedBy(operation, given))) return Verdict.allow
       if (UndeclaredTools.possible(operation) && !(yield* isChangingTool(operation.id))) return Verdict.allow
-      const words = StartedRun.names(operation) ? yield* startedRun(given) : changeWords(operation, given)
+      const words = StartedRun.names(operation) ? yield* startedRun(operation, given) : changeWords(operation, given)
       if (words === undefined) return Verdict.allow
 
       const policy = Policy.approvalPolicyOf({ snapshot, thread, defaultVisibility: options.defaultVisibility, defaultApprovals: options.defaultApprovals })

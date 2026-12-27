@@ -378,7 +378,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
                 Option.getOrElse(GuardedCall.fields(input), () => ({})),
               )
               if (StartedRun.names(operation)) {
-                const does = isAgentMade(invocation.participant) ? yield* startedRun(fields) : undefined
+                const does = isAgentMade(invocation.participant) ? yield* startedRun(operation, fields) : undefined
                 if (does === undefined) return Verdict.allow
 
                 return yield* verdictFor(operation, { call: {}, described: `${operation.id} ${does}${givenValues(fields)}`, loads: false }, invocation)

@@ -58,7 +58,8 @@ import, a changed setting, a profile and a saved agent refuse what only a person
 (`PersonSettings.verdict`). A run an agent starts itself (`runs.start`) asks where the operation its kind names as the one that
 starts it (`startOperation`) asks, and the question says what that one does; the start that operation makes says so
 (`StartedKind.startedBy`) and asks nothing more. Where that operation asks only for another installation, the thread the run works in
-decides, and a turn's own calls into its thread say so with `AskedAddress.partOf`. The kernel only carries the fields.
+decides, and a turn's own calls into its thread say so with `AskedAddress.partOf`. A run an agent forks, resumes or retries asks like
+the start of its kind; one its own turn started, or one of its own thread, asks nothing. The kernel only carries the fields.
 
 ## Prior art (research summary)
 

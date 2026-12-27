@@ -100,6 +100,7 @@ export const unasked = {
     'plans.start',
     'projectScripts.run',
     'projectScripts.stop',
+    'runs.fork',
     'runs.resume',
     'runs.retry',
     'runs.start',
@@ -283,7 +284,6 @@ export const unasked = {
     'reviews.submit',
     'runs.archiveSteps',
     'runs.compactDatabase',
-    'runs.fork',
     'runs.reclaimSpace',
     'runs.signal',
     'runs.skip',
@@ -493,32 +493,66 @@ export class UndeclaredTools {
   }
 }
 
+const decodeRun = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    runId: Schema.String,
+    kind: Schema.String,
+    threadId: Schema.NullOr(Schema.String),
+    parentRunId: Schema.optionalKey(Schema.String),
+    input: Schema.Json,
+  }),
+)
+
 const decodeKinds = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ kind: Schema.String, startOperation: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
 )
 
 /**
- * A run an agent starts itself (`runs.start`): it asks where the operation its kind names as the one that starts it
- * (`startOperation`) asks an agent, whatever that one is given; where that one asks only for another installation, by the
- * thread the run works in. Both approval rules read it.
+ * A run an agent starts itself (`runs.start`), and one it forks, resumes or retries that neither its own turn started nor
+ * its own thread holds: it asks where the operation its kind names as the one that starts it (`startOperation`) asks an
+ * agent, whatever that one is given; where that one asks only for another installation, by the thread the run works in.
+ * Both approval rules read it.
  */
 export class StartedRun {
-  static readonly names = ({ id }: AnyOperation): boolean => id === 'runs.start'
+  static readonly #continues: ReadonlySet<string> = new Set(['runs.fork', 'runs.resume', 'runs.retry'])
+
+  static readonly names = ({ id }: AnyOperation): boolean => id === 'runs.start' || StartedRun.#continues.has(id)
+
+  /** What a call starts: the run it describes, or the one it names; none for one of the caller's own turn or thread, and for one nobody knows. */
+  static readonly #runOf = ({ id }: AnyOperation, given: Parameters<typeof GuardedCall.asksAs>[1]) =>
+    Effect.gen(function* () {
+      if (!StartedRun.#continues.has(id)) return given
+      const kernel = yield* Kernel
+      const run = yield* kernel.invokeEncoded('runs.get', { runId: Schema.encodeUnknownSync(Schema.String)(given['runId']) }).pipe(
+        readsAsServer,
+        Effect.flatMap(decodeRun),
+        Effect.catchTag('OperationFailed', failed => (Predicate.isTagged(failed.error, 'RunNotFound') ? Effect.succeed(undefined) : Effect.fail(failed))),
+      )
+      if (run === undefined) return undefined
+      const { correlationId, scope } = yield* CurrentInvocation
+      const own = run.runId === correlationId || run.parentRunId === correlationId || (scope.thread !== undefined && run.threadId === scope.thread)
+
+      return own ? undefined : { kind: run.kind, threadId: run.threadId, input: run.input }
+    })
 
   /**
    * What starting the run does, as the end of a sentence; none where nobody is asked: a kind that says any caller may
    * start it, one whose operation asks nobody, one nobody registered, and a start that operation makes itself.
    */
-  static reader(): (given: Parameters<typeof GuardedCall.asksAs>[1]) => Effect.Effect<string | undefined, never, Kernel> {
+  static reader(): (operation: AnyOperation, given: Parameters<typeof GuardedCall.asksAs>[1]) => Effect.Effect<string | undefined, never, Kernel> {
     const isChangingTool = UndeclaredTools.reader()
 
-    return given =>
-      Effect.gen(function* () {
+    return (called, call) => {
+      const starts = called.id === 'runs.resume' || called.id === 'runs.retry' ? 'goes on with a run that' : 'starts a run that'
+
+      return Effect.gen(function* () {
         const kernel = yield* Kernel
+        const given = yield* StartedRun.#runOf(called, call)
+        if (given === undefined) return undefined
         const kinds = yield* kernel.invokeEncoded('runs.kinds', {}).pipe(readsAsServer, Effect.flatMap(decodeKinds))
         const named = kinds.find(({ kind }) => kind === given['kind'])
         if (named === undefined || named.startOperation === null) return undefined
-        if (named.startOperation === undefined) return 'starts a run that changes something'
+        if (named.startOperation === undefined) return `${starts} changes something`
         if (named.startOperation === (yield* StartedKind.current)) return undefined
         const operation = yield* kernel.operation(named.startOperation)
         const { asksAs, changesFiles, id } = operation
@@ -529,12 +563,13 @@ export class StartedRun {
           !(yield* StartedRun.#worksElsewhere(operation, asksAs.elsewhere, given))
         )
           return undefined
-        if (asksAs !== undefined) return `starts a run that ${Predicate.isString(asksAs) ? asksAs : asksAs.does}`
+        if (asksAs !== undefined) return `${starts} ${Predicate.isString(asksAs) ? asksAs : asksAs.does}`
         const asks = changesFiles !== undefined || workspaceChangeIds.includes(id) || (UndeclaredTools.possible(operation) && (yield* isChangingTool(id)))
 
-        return asks ? 'starts a run that changes something' : undefined
+        return asks ? `${starts} changes something` : undefined
         // What cannot be read asks.
-      }).pipe(Effect.orElseSucceed(() => 'starts a run that changes something'))
+      }).pipe(Effect.orElseSucceed(() => `${starts} changes something`))
+    }
   }
 
   /** Whether the run works in another installation: by the thread it is started on, or the one its input names in `field`. */

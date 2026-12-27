@@ -349,7 +349,8 @@ artifact while a full-copy fork holds it, pruning that deletes it). Checked to f
    An agent that calls `runs.start` itself is asked by the same declaration: where `startOperation` is an operation that
    asks an agent first, so does the start, and an undeclared kind asks in general words. An operation that asks and then
    starts its own run wraps that call in `StartedKind.startedBy('<its id>')` (`@notrecode/runtime-contracts/started-kind`),
-   so one yes covers both.
+   so one yes covers both. `runs.fork`, `runs.resume` and `runs.retry` by an agent ask like the start of the run's kind,
+   except for a run its own turn started or one of its own thread.
 
    A kind that declares `ownerOnly: true` goes one step further: no grant covers it. Only a caller whose chain is rooted
    at the installation owner starts, forks, resumes, retries or spawns it as a child: the person at the keyboard, the

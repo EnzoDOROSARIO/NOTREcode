@@ -94,17 +94,29 @@ const runsGet = defineOperation({
   id: 'runs.get',
   kind: 'query',
   input: Schema.Struct({ runId: Schema.String }),
-  output: Schema.Struct({ threadId: Schema.String }),
+  output: Schema.Struct({ runId: Schema.String, kind: Schema.String, threadId: Schema.String, input: Schema.Struct({}) }),
+})
+const runsRetry = defineOperation({
+  id: 'runs.retry',
+  kind: 'mutation',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: Schema.Struct({ started: Schema.Boolean }),
 })
 const runs = definePlugin({
   id: 'fixture-runs',
   version: '1.0.0',
-  operations: [runsStart, runsKinds, runsGet],
+  operations: [runsStart, runsRetry, runsKinds, runsGet],
   setup: Effect.succeed([
     contribute(runsStart).impl({ name: 'fixture', run: () => Effect.succeed({ started: true }) }),
+    contribute(runsRetry).impl({ name: 'fixture', run: () => Effect.succeed({ started: true }) }),
+    // A run is named `<kind>@<thread>`.
     contribute(runsGet).impl({
       name: 'fixture',
-      run: ({ runId }) => Effect.succeed({ threadId: runId === 'run_there' ? 'notre://zThere/thread/t9' : 't2' }),
+      run: ({ runId }) => {
+        const [kind = '', threadId = runId === 'run_there' ? 'notre://zThere/thread/t9' : 't2'] = runId.split('@')
+
+        return Effect.succeed({ runId, kind, input: {}, threadId })
+      },
     }),
     contribute(runsKinds).impl({
       name: 'fixture',
@@ -286,7 +298,7 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('a run an agent starts in another person’s turn asks like the operation that starts its kind', () =>
+  it.effect('a run an agent starts or retries in another person’s turn asks like the operation that starts its kind', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin, notes, runs, namedGuests, makeMembersPlugin({ owners: ['root'] })])
       const thread = (yield* createThread(kernel, root, 'Retries')).id
@@ -298,6 +310,18 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
       )
       assert.isTrue(Exit.isSuccess(yield* start('waiting', agentFor(pair, thread))), 'nothing asks before this kind')
       assert.isTrue(Exit.isSuccess(yield* start('publishing', agentFor(root, thread))), 'the sharer keeps full access')
+
+      const other = (yield* createThread(kernel, root, 'Notes')).id
+      yield* share(kernel, other, ['read', 'queue', 'steer'], 'guest:inv_m:*')
+      const retry = (kind: string, who: Invocation, where = other) =>
+        Effect.exit(kernel.invoke(runsRetry, { runId: `${kind}@${where}` }).pipe(withInvocation(who)))
+      assert.strictEqual(
+        reasonOf(yield* retry('publishing', agentFor(pair, thread))),
+        'Lee started this turn. This thread asks before anyone else’s agent goes on with a run that publishes notes.',
+      )
+      assert.isTrue(Exit.isSuccess(yield* retry('waiting', agentFor(pair, thread))), 'nothing asks before this kind')
+      assert.isTrue(Exit.isSuccess(yield* retry('publishing', agentFor(pair, thread), thread)), 'a run of the turn’s own thread')
+      assert.isTrue(Exit.isSuccess(yield* retry('publishing', agentFor(root, thread))), 'the sharer keeps full access')
     }).pipe(Effect.provide(database)),
   )
 

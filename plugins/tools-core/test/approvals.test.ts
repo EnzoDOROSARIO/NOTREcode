@@ -115,6 +115,12 @@ const runsGet = defineOperation({
   input: Schema.Struct({ runId: Schema.String }),
   output: Schema.Struct({ threadId: Schema.NullOr(Schema.String) }),
 })
+const postsOnly = definePlugin({
+  id: 'fixture-post',
+  version: '1.0.0',
+  operations: [postNote],
+  setup: Effect.succeed([contribute(postNote).impl({ name: 'fake', run: () => Effect.succeed({ posted: 1 }) })]),
+})
 const posts = definePlugin({
   id: 'fixture-posts',
   version: '1.0.0',
@@ -152,6 +158,8 @@ const notes = definePlugin({
   ]),
 })
 
+class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', { runId: Schema.String }) {}
+
 /** Stands in for the runs plugin: kinds of runs, each with the operation that normally starts it. */
 const runsStart = defineOperation({
   id: 'runs.start',
@@ -168,6 +176,40 @@ const runsKinds = defineOperation({
   kind: 'query',
   input: Schema.Struct({}),
   output: Schema.Array(Schema.Struct({ kind: Schema.String, startOperation: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+})
+const again = <const Id extends string>(id: Id) =>
+  defineOperation({ id, kind: 'mutation', input: Schema.Struct({ runId: Schema.String }), output: Schema.Struct({ started: Schema.Boolean }) })
+const goesOn = [again('runs.fork'), again('runs.resume'), again('runs.retry')]
+/** The runs there are: `<kind>@<thread>`, one with no thread, and one a turn started. */
+const runGet = defineOperation({
+  id: 'runs.get',
+  kind: 'query',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: Schema.Struct({
+    runId: Schema.String,
+    kind: Schema.String,
+    threadId: Schema.NullOr(Schema.String),
+    parentRunId: Schema.optionalKey(Schema.String),
+    input: Schema.Struct({}),
+  }),
+  error: RunNotFound,
+})
+const runsToContinue = definePlugin({
+  id: 'fixture-runs-to-continue',
+  version: '1.0.0',
+  operations: [...goesOn, runGet],
+  setup: Effect.succeed([
+    ...goesOn.map(operation => contribute(operation).impl({ name: 'fake', run: () => Effect.succeed({ started: true }) })),
+    contribute(runGet).impl({
+      name: 'fake',
+      run: ({ runId }) => {
+        const [kind = '', thread = '', parent] = runId.split('@')
+        if (kind === 'gone') return Effect.fail(new RunNotFound({ runId }))
+
+        return Effect.succeed({ runId, kind, threadId: thread === '' ? null : thread, input: {}, ...(parent === undefined ? {} : { parentRunId: parent }) })
+      },
+    }),
+  ]),
 })
 const runs = definePlugin({
   id: 'fixture-runs',
@@ -472,6 +514,24 @@ describe('approvals', () => {
       assert.isTrue(within.started, 'the operation that starts the kind asked already')
       const other = yield* Effect.flip(start('publishing', agentIn('t1')).pipe(StartedKind.startedBy('todos.write')))
       assert.strictEqual(other._tag, 'ApprovalRequired', 'another operation asked for something else')
+    }),
+  )
+
+  it.live('a run an agent forks, resumes or retries asks like the start of its kind, but for its own and its thread’s', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([approvalsPlugin({ threads: { yolo: 'full-access' } }), notes, postsOnly, labels, runs, runsToContinue])
+      for (const operation of goesOn) {
+        const go = (runId: string, who: typeof alice) => kernel.invoke(operation, { runId }).pipe(withInvocation(who))
+        const mine = agentIn('t1')
+        for (const run of ['publishing@t2', 'publishing@', 'unsaid@t2', 'posting@notre://zThere/thread/t9']) {
+          const asked = yield* Effect.flip(go(run, mine))
+          assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes(operation.id), `${operation.id} ${run}`)
+          assert.isTrue((yield* go(run, agentIn('yolo'))).started, `${run} with full access`)
+          assert.isTrue((yield* go(run, alice)).started, `${run} by a person`)
+        }
+        for (const run of ['publishing@t1', `publishing@t2@${mine.correlationId}`, 'planning@t2', 'waiting@t2', 'posting@t2', 'gone@t2'])
+          assert.isTrue((yield* go(run, mine)).started, `${operation.id} ${run}`)
+      }
     }),
   )
 
