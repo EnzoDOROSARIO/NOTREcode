@@ -9,6 +9,7 @@ export const aiAccountsBuiltin = {
   id: 'ai-accounts',
   description: 'AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile each) and API keys, routed per turn (accounts.*).',
   enabledByDefault: false,
+  personSettings: ['enabled', 'maximumReadingAgeMs'],
   config: AiAccountsOptions,
   // What a person decides: which models a provider's accounts may run (`cli.<kind>.only`) changes what every account of
   // it offers and what a turn may run there, and a person is the one asked about it.

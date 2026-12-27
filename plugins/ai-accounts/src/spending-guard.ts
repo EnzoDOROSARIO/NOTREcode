@@ -4,6 +4,9 @@ import { Effect } from 'effect'
 
 /** The switches that let an account cost more than its plan, as a call that adds or updates an account names them. */
 interface SpendingSwitches {
+  readonly maximumWindow?: string
+  readonly maximumPercent?: number
+  readonly clearMaximum?: boolean
   readonly allowExtraUsage?: boolean | undefined
   readonly spendCredit?: boolean | undefined
 }
@@ -16,8 +19,25 @@ const named = (account: string | undefined) => (account !== undefined && /^[\w.:
  * An agent, its shell, a trigger or a plan is refused even when the owner started it, and so is a granted token, whatever
  * its grant names: an agent could mint one. Switching off, and every other field, stays open to whoever may make the call.
  */
-export const spendingIsForAPerson = (account: string | undefined, switches: SpendingSwitches): Effect.Effect<Verdict> => {
+export const spendingIsForAPerson = (account: string | undefined, switches: SpendingSwitches, before?: number): Effect.Effect<Verdict> => {
   const flags = [...(switches.allowExtraUsage === true ? ['--allow-extra-usage'] : []), ...(switches.spendCredit === true ? ['--spend-credit'] : [])]
+  if (switches.maximumWindow !== undefined && flags.length === 0) {
+    const window = switches.maximumWindow
+    const after = switches.clearMaximum ? 'No maximum' : `Up to ${switches.maximumPercent}%`
+    if (Object.keys(switches).some(key => !['account', 'maximumWindow', 'maximumPercent', 'clearMaximum'].includes(key)))
+      return Effect.succeed(Verdict.deny('Request the maximum separately from other account edits.'))
+    return Effect.map(Effect.all([callerIsPerson, callerRootedAtOwner]), ([person, owner]) =>
+      person && owner
+        ? Verdict.allow
+        : Verdict.ask(`Change the ${window} maximum for ${named(account)}?`, {
+            title: `Change the maximum for ${named(account)}`,
+            target: `accounts:${account}:${window}`,
+            stamp: JSON.stringify([switches, before]),
+            rows: [{ label: window, now: before === undefined ? 'No maximum' : `Up to ${before}%`, after }],
+            notes: ['Work already running can go slightly past the maximum.'],
+          }),
+    )
+  }
   if (flags.length === 0) return Effect.succeed(Verdict.allow)
 
   return Effect.map(Effect.all([callerIsPerson, callerRootedAtOwner]), ([person, owner]) =>

@@ -32,6 +32,7 @@ export class ExternalAccountUnavailable extends Schema.TaggedError<ExternalAccou
 
 /** The account a turn runs as and the environment that selects its CLI profile: a string sets a variable, null removes it. */
 export const ExternalAccountLease = Schema.Struct({
+  pinNotice: Schema.optionalKey(Schema.String),
   account: Schema.NullOr(Schema.String),
   environment: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
   /**
@@ -151,7 +152,7 @@ export const agentExternalPlanCheck = defineOperation({
   }),
   output: Schema.Struct({
     /** Set when the account has to stop now: why, in one line a person reads, and when the plan resets if that is known. */
-    stop: Schema.NullOr(Schema.Struct({ message: Schema.String, until: Schema.NullOr(Count) })),
+    stop: Schema.NullOr(Schema.Struct({ atStep: Schema.optionalKey(Schema.Boolean), message: Schema.String, until: Schema.NullOr(Count) })),
     nextCheckMs: Count,
   }),
   matchKey: input => input.agent,

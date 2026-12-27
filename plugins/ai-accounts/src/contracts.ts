@@ -46,6 +46,9 @@ export const Account = Schema.Struct({
    * notrecode's own routing policy, not a provider toggle: when false (the default) an account whose plan window is spent
    * counts as exhausted even if the provider would bill extra usage.
    */
+  maximums: Schema.optionalKey(
+    Schema.Struct({ session: Schema.optionalKey(Percent), weekly: Schema.optionalKey(Percent), monthly: Schema.optionalKey(Percent) }),
+  ),
   allowExtraUsage: Schema.Boolean,
   /**
    * A Mistral API-key account's switch: `false` sends nothing to its API credit, neither a `mistral/*` model nor a Vibe turn
@@ -177,6 +180,7 @@ export const QuotaLeft = Schema.Struct({ session: Schema.NullOr(WindowLeft), wee
 export type QuotaLeft = typeof QuotaLeft.Type
 
 export const AccountView = Schema.Struct({
+  maximumReason: Schema.optionalKey(Schema.String),
   account: Account,
   /** The last status check, or null before the first one. */
   auth: Schema.NullOr(AuthStatus),

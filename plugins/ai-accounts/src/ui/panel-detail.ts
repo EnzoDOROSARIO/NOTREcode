@@ -199,6 +199,9 @@ const guardSection = (h: H, model: PanelModel, account: string) => {
 
 const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) => {
   const account = view.account
+  const limits = (['session', 'weekly', 'monthly'] as const).filter(
+    kind => account.maximums?.[kind] !== undefined || view.quota?.windows.some(window => window.kind === kind),
+  )
   const peers = model.accounts.filter(each => each.account.kind === account.kind)
   const at = peers.findIndex(each => each.account.id === account.id)
   const settings = model.settings?.account === account.id ? model.settings : null
@@ -305,6 +308,44 @@ const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) 
                 : 'Mistral models spend it. Vibe turns spend it only once the Vibe CLI subscription is used up.',
             ),
         ),
+      limits.length > 0 &&
+        section(
+          h,
+          'Maximum',
+          h.dl.class(styles.facts).children(
+            ...limits.flatMap(kind => {
+              const draft = model.maximumDraft?.window === kind ? model.maximumDraft.value : undefined
+              const label = kind === 'weekly' ? 'Weekly' : kind === 'monthly' ? 'Monthly' : 'Session'
+              return fact(
+                h,
+                label + ' (%)',
+                h.div.class(styles.maximumEdit).children(
+                  h.input
+                    .class(styles.nameInput)
+                    .attr('type', 'number')
+                    .attr('min', '0')
+                    .attr('max', '100')
+                    .attr('step', 'any')
+                    .attr('placeholder', 'No maximum')
+                    .attr('aria-label', label + ' maximum (%)')
+                    .attr('data-maximum', kind)
+                    .attr('disabled', model.busy ? '' : undefined)
+                    .value(draft ?? String(account.maximums?.[kind] ?? ''))
+                    .on('input', ({ value }) => PanelMessage.TypedMaximum({ window: kind, value })),
+                  draft !== undefined &&
+                    h.button
+                      .attr('type', 'button')
+                      .class(buttonClasses.secondarySm)
+                      .attr('data-save-maximum', kind)
+                      .attr('disabled', model.busy ? '' : undefined)
+                      .on('click', PanelMessage.ChangedMaximum({ account: account.id, window: kind, value: draft }))
+                      .children(draft === '' ? 'Clear' : 'Save'),
+                ),
+              )
+            }),
+          ),
+          h.p.class(styles.note).children('Leave blank to clear. Work already running can go slightly past the maximum.'),
+        ),
       section(
         h,
         'Extra usage',
@@ -375,7 +416,7 @@ const usageTab = (h: H, model: PanelModel, view: AccountView) => {
               .class(styles.windows)
               .attr('data-part', 'usage-windows')
               .children(
-                ...quota.windows.map(window => QuotaWindowView.row(h, { window, now: model.now, pane: true })),
+                ...quota.windows.map(window => QuotaWindowView.row(h, { window, maximums: view.account.maximums, now: model.now, pane: true })),
                 ...(extra === null || !extra.enabled
                   ? []
                   : [QuotaWindowView.amountRow(h, { label: 'Extra usage', amount: extraWords(extra), used: extra.usedPercent, part: 'usage-extra' })]),

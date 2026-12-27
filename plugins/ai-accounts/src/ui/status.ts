@@ -17,6 +17,7 @@ import { PageVisibility, pageShown } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
   AccountChange,
+  Account,
   AccountKind,
   accountsDisable,
   accountsEnable,
@@ -57,6 +58,8 @@ const Chip = Schema.Struct({
   kind: AccountKind,
   /** API-key accounts: the provider the key pays for, which names the mark. */
   provider: Schema.NullOr(Schema.String),
+  maximums: Account.fields.maximums,
+  maximumReason: Schema.optionalKey(Schema.String),
   windows: Schema.Array(QuotaWindow),
   extra: Schema.NullOr(ExtraUsage),
   /** How many threads it works for right now (`accounts.working`). */
@@ -242,6 +245,8 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
           name: view.account.displayName,
           kind: view.account.kind,
           provider: view.account.provider,
+          ...(view.maximumReason === undefined ? {} : { maximumReason: view.maximumReason }),
+          ...(view.account.maximums === undefined ? {} : { maximums: view.account.maximums }),
           windows: view.quota?.windows ?? [],
           extra: view.quota?.extraUsage ?? null,
           working: working.find(entry => entry.account === view.account.id)?.threads.length ?? 0,
@@ -249,7 +254,7 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
           exhausted: view.quota?.exhausted === true,
           signedOut: view.auth?.state === 'unauthenticated',
           reason: view.quota?.reason ?? null,
-          checkedAt: view.quota?.checkedAt ?? null,
+          checkedAt: view.quota?.fullReadAt ?? view.quota?.checkedAt ?? null,
           inUse: inUseBy({ account: view.account, routed: routed.accounts }),
           chosen: routed.accounts.some(entry => entry.account === view.account.id && entry.pinned),
           plan: view.quota?.plan ?? view.auth?.plan ?? null,
@@ -1163,7 +1168,11 @@ const quotaCard = <M>(
                   .attr('data-part', 'account-unread')
                   .children(h.p.class(styles.unreadTitle).children(each.signedOut ? 'Sign in again' : 'Quota unavailable'), h.p.children(unreadWords(each))),
               ]
-            : each.windows.map(window => QuotaWindowView.row(h, { window, now: input.now, dense: true }))),
+            : each.windows.map(window => QuotaWindowView.row(h, { window, maximums: each.maximums, now: input.now, dense: true }))),
+          each.maximums !== undefined &&
+            h.p
+              .class(styles.note)
+              .children(each.maximumReason === undefined ? '' : each.maximumReason + ' ', 'Work already running can go slightly past the maximum.'),
           ...(each.extra === null || !each.extra.enabled
             ? []
             : [QuotaWindowView.amountRow(h, { label: 'Extra usage', amount: extraAmount(each.extra), used: extraUsed(each.extra), part: 'account-extra' })]),
@@ -1360,6 +1369,12 @@ export const AccountStatusNoDeps = StatusDef.make({
       ...(each.windows.length === 0
         ? [h.span.children(unreadWords(each))]
         : each.windows.map(window => h.span.key(window.id).attr('data-tip-window', window.id).children(QuotaSummary.windowLine(window, model.now)))),
+      ...(each.maximums === undefined
+        ? []
+        : [
+            h.span.children(each.maximumReason === undefined ? '' : each.maximumReason + ' ', 'Work already running can go slightly past the maximum.'),
+            h.span.children(QuotaWindowView.updated({ checkedAt: each.checkedAt, now: model.now })),
+          ]),
       ...(each.extra === null || !each.extra.enabled ? [] : [h.span.children(`Extra usage: ${extraAmount(each.extra)}`)]),
       ...(each.inUse ? [h.span.children('In use by this thread')] : []),
       ...(each.working === 0 ? [] : [h.span.children(workingWords(each.working))]),

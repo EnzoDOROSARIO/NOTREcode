@@ -82,6 +82,7 @@ const initial: PanelModel = {
   adding: false,
   renaming: false,
   nameDraft: '',
+  maximumDraft: null,
   recoveryOpen: false,
   menu: null,
   drag: DragPreviews.idle,
@@ -103,6 +104,7 @@ const selection = (target: string, showDetail: boolean) => ({
   addingModel: false,
   customModel: '',
   renaming: false,
+  maximumDraft: null,
   recoveryOpen: false,
 })
 
@@ -316,6 +318,9 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     ListOffChanged: $ => $.run(LoadListOff.make()),
     ToggledRevealed: $ => $.evolve({ revealed: open => !open }),
     ToggledShown: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Enable', account, enabled } })),
+    TypedMaximum: ($, { window, value }) => $.evolve({ maximumDraft: { window, value } }),
+    ChangedMaximum: ($, { account, window, value }) =>
+      $.evolve({ busy: true, maximumDraft: null }).run(WriteAccount.make({ write: { _tag: 'Maximum', account, window, value } })),
     ToggledExtraUsage: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'ExtraUsage', account, enabled } })),
     ToggledSpendCredit: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'SpendCredit', account, enabled } })),
     PickedMode: ($, { value }) => $.run(ChangeSettings.make({ change: { account: accountOf($.model.selected), inherit: value === 'inherit' } })),

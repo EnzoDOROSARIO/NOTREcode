@@ -1077,6 +1077,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         ),
       )
     /** A rate-limit report of the running CLI was recorded: the plan is looked at again at once. */
+    let atBoundary: (() => void) | undefined
+    let pinNotice: string | undefined
     const limitsReported = yield* Queue.sliding<void>(1)
     /**
      * Runs one CLI and stops it once its account's plan is spent and extra usage is not allowed. The provider would not
@@ -1096,8 +1098,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (account === null) return
             const answer = yield* planCheck(account)
             if (answer !== null && answer.stop !== null) {
-              stop = answer.stop.message
-              yield* Effect.logWarning('stopping a running CLI: its plan is spent and extra usage is not allowed', { agent: input.agent, account })
+              if (answer.stop.atStep === true) {
+                yield* Effect.callback<void>(resume => {
+                  atBoundary = () => resume(Effect.void)
+                  return Effect.sync(() => {
+                    atBoundary = undefined
+                  })
+                })
+                const checked = yield* planCheck(account)
+                if (checked === null || checked.stop === null) continue
+                stop = checked.stop.message
+              } else stop = answer.stop.message
+              yield* Effect.logWarning('stopping a running CLI on a plan check', { agent: input.agent, account })
               if (cli !== null) yield* cli.kill
               return
             }
@@ -1287,6 +1299,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               Effect.provideService(Kernel, kernel),
               Effect.orElseSucceed(() => null),
             )
+      if (pinNotice !== undefined) {
+        const change: ModelChange = { from: from ?? to, to, reason: 'failover', by: null, detail: pinNotice, runId }
+        pinNotice = undefined
+        yield* Ref.set(recorded, to)
+
+        return change
+      }
       // A CLI that named no model (a warm session's wake turn) did not change it: the thread keeps the one on record. Nor
       // did the alias this turn asked for (`opus`) before the CLI reported the model it resolved to (`claude-opus-5-5`):
       // naming the alias first flipped every turn's model to the alias and back (owner 2026-12-11).
@@ -1750,6 +1769,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           parts.unshift(...(change === undefined ? [stamp] : [stamp, { _tag: 'Extension' as const, kind: modelChangePartKind, data: change }]))
         }
         yield* effect(Effect.asVoid(postKeyed(parts, 'parts')))
+        atBoundary?.()
         let mirroredPosts = 0
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
         for (const [threadId, own] of mirrored) {
@@ -2685,6 +2705,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const withContinuation = (text: string) => [...opening, text, ...closing].join('\n\n')
         const appended = [input.instructions ?? '', handedOver.system ?? ''].filter(text => text !== '').join('\n\n---\n\n')
         yield* runOn(leased.account)
+        if ('pinNotice' in leased && typeof leased.pinNotice === 'string' && leased.account !== input.sessionAccount) pinNotice = leased.pinNotice
         yield* Ref.set(currentHost, leased.host ?? 'local')
         yield* Ref.set(sessionId, resumable)
         // A session this turn already ran keeps the calls it saw; another one starts from what the thread kept of it.

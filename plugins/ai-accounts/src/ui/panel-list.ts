@@ -270,7 +270,7 @@ const row = <M>(
                 .key(column.id)
                 .class(columns.length === 1 && width > 1 && QuotaWindowView.unitsOf(window) !== undefined ? styles.wide : '')
                 .attr('data-dim', '')
-                .children(QuotaWindowView.cell(h, { window, now: input.now }))
+                .children(QuotaWindowView.cell(h, { maximums: account.maximums, window, now: input.now }))
         })
   const tip = (status.health === 'down' ? status.detail : undefined) ?? (stateWords === '' ? undefined : stateWords)
   const state = h.span

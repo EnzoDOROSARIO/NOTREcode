@@ -95,7 +95,10 @@ export const panelStyles = {
   factName: css.class({ color: 'fg-muted' }),
   factValue: css.class({ margin: 0, minWidth: 0, overflowWrap: 'anywhere' }),
   mono: css.class({ fontFamily: 'mono', fontSize: 'xs' }),
+  maximumEdit: css.class({ display: 'flex', gap: 1, alignItems: 'center', phone: { '& button': { minHeight: '44px' } } }),
   nameInput: css.class({
+    boxSizing: 'border-box',
+    phone: { minHeight: '44px' },
     minWidth: 0,
     width: '100%',
     maxWidth: '20rem',

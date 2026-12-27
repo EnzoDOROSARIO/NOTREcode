@@ -116,6 +116,7 @@ import { drivers } from './drivers.ts'
 import { accountQuotaSource } from './quota-source.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
 import { spendingIsForAPerson } from './spending-guard.ts'
+import { PlanGuard } from './plan-guard.ts'
 import { strictAccount, strictQuota } from './strict-quota.ts'
 import { rankBy } from './strategies.ts'
 import { makeProvision } from './provision.ts'
@@ -327,6 +328,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         strategy: decoded.strategy ?? 'priority',
         statusTtlMs: decoded.statusTtlMs ?? 5 * minute,
         keyStatusTtlMs: decoded.keyStatusTtlMs ?? 6 * 60 * minute,
+        maximumReadingAgeMs: decoded.maximumReadingAgeMs ?? 30 * minute,
         quotaTtlMs: decoded.quotaTtlMs ?? 5 * minute,
         exhaustedQuotaTtlMs: decoded.exhaustedQuotaTtlMs ?? 60 * minute,
         exhaustedCooldownMs: decoded.exhaustedCooldownMs ?? 15 * minute,
@@ -697,7 +699,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         signInHint,
       })
 
-      const weighed = { quotaTtlMs: settings.quotaTtlMs, stopBefore: settings.stopBeforeFullPercent }
+      const weighed = { maximumReadingAgeMs: settings.maximumReadingAgeMs, quotaTtlMs: settings.quotaTtlMs, stopBefore: settings.stopBeforeFullPercent }
 
       /**
        * One host's strict answer, from the readings already recorded: stale ones are re-read in the background, never
@@ -1153,6 +1155,20 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           if (onCredit || input.strictQuota === true) return yield* leaseOne(agent, kind, { ...input, strictQuota: true }, undefined)
           return yield* leaseOne(agent, kind, input, { only: [required], best: false })
         }).pipe(
+          Effect.flatMap(lease =>
+            Effect.gen(function* () {
+              const pin = yield* store.pinnedFor(input.threadId, kind)
+              if (pin === null || pin === lease.account || lease.account === null) return lease
+              const found = yield* store.get(pin)
+              if (Option.isNone(found) || found.value.account.maximums === undefined) return lease
+              const now = yield* Clock.currentTimeMillis
+              const guard = PlanGuard.verdict({ account: found.value.account, quota: (yield* store.state(pin)).quota, now, ...weighed })
+
+              return guard._tag === 'maximum'
+                ? { ...lease, pinNotice: `${pin} reached its ${guard.labels.join(', ')}. This thread continues on ${lease.account}.` }
+                : lease
+            }),
+          ),
           Effect.catchTag('AccountStoreFailure', error => Effect.fail(new ExternalAccountUnavailable({ agent, message: error.message, hint: error.hint }))),
         )
 
@@ -1971,7 +1987,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),
         contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.enable(input).pipe(Effect.tap(added => writeClaudeProfileOf(added))) }),
         contribute(accountsDisable).impl({ name: 'sqlite', run: input => accounts.setEnabled(false)(input.account) }),
-        contribute(accountsUpdate).admit({ name: 'spending-person-only', guard: input => spendingIsForAPerson(input.account, input) }),
+        contribute(accountsUpdate).admit({
+          name: 'spending-person-only',
+          guard: input => {
+            const window = input.maximumWindow
+            if (window === undefined) return spendingIsForAPerson(input.account, input)
+            return store.get(input.account).pipe(
+              Effect.flatMap(found => spendingIsForAPerson(input.account, input, Option.getOrUndefined(found)?.account.maximums?.[window])),
+              Effect.catch(() => Effect.succeed(Verdict.deny('Refresh AI accounts and try again.'))),
+            )
+          },
+        }),
         contribute(accountsUpdate).impl({ name: 'sqlite', run: input => accounts.update(input) }),
         contribute(accountsMove).impl({ name: 'sqlite', run: input => accounts.move(input) }),
         contribute(accountsRecovery).impl({ name: 'sqlite', run: input => accounts.recovery(input) }),

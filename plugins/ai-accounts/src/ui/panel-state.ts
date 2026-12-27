@@ -122,6 +122,7 @@ export const PanelModel = Schema.Struct({
   adding: Schema.Boolean,
   renaming: Schema.Boolean,
   nameDraft: Schema.String,
+  maximumDraft: Schema.NullOr(Schema.Struct({ window: Schema.String, value: Schema.String })),
   recoveryOpen: Schema.Boolean,
   menu: Schema.NullOr(OpenMenu),
   /** The account a row drag carries and where it would land. */
@@ -196,6 +197,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   ListOffChanged: {},
   ToggledRevealed: {},
   ToggledShown: { account: Schema.String, enabled: Schema.Boolean },
+  TypedMaximum: { window: Schema.String, value: Schema.String },
+  ChangedMaximum: { account: Schema.String, window: Schema.Literals(['weekly', 'monthly', 'session']), value: Schema.String },
   ToggledExtraUsage: { account: Schema.String, enabled: Schema.Boolean },
   ToggledSpendCredit: { account: Schema.String, enabled: Schema.Boolean },
   PickedMode: { value: Schema.String },
@@ -470,6 +473,7 @@ const toast = (notice: string) => (notice === '' ? Effect.void : Effect.sync(() 
 const AccountWrite = Schema.Union([
   Schema.TaggedStruct('Enable', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('Rename', { account: Schema.String, displayName: Schema.String }),
+  Schema.TaggedStruct('Maximum', { account: Schema.String, window: Schema.Literals(['weekly', 'monthly', 'session']), value: Schema.String }),
   Schema.TaggedStruct('ExtraUsage', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('SpendCredit', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('Move', { account: Schema.String, direction: Schema.Literals(['earlier', 'later']) }),
@@ -498,6 +502,15 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
           },
           Rename: write =>
             Effect.as(client.invoke(accountsUpdate, { account: write.account, displayName: write.displayName }), `Renamed to ${write.displayName}.`),
+          Maximum: write =>
+            Effect.as(
+              client.invoke(accountsUpdate, {
+                account: write.account,
+                maximumWindow: write.window,
+                ...(write.value === '' ? { clearMaximum: true } : { maximumPercent: Number(write.value) }),
+              }),
+              write.value === '' ? 'Maximum cleared.' : `Up to ${write.value}% of ${write.window} usage.`,
+            ),
           ExtraUsage: write => {
             return Effect.as(
               client.invoke(accountsUpdate, { account: write.account, allowExtraUsage: write.enabled }),

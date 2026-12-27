@@ -237,6 +237,14 @@ A subscription is not a model route: its turns run through the official CLI as a
    `vibe-studio` (the `vibe` lane) on one account, so a spent API credit holds `mistral/*` calls and leaves `vibe` turns
    alone (`Quota.limitedRoutes` names what is spent, and every surface reads the same rules in `quota-lanes.ts`). A
    window that names no lane is a plan window and holds the whole account, as it always did.
+   **Account maximum.** In AI accounts → Settings, enter a percentage for Session, Weekly or Monthly.
+   The same edit is available with `notre accounts update work --maximum-window weekly --maximum-percent 40`.
+   Use `--clear-maximum` in place of `--maximum-percent 40` to remove it. Only a person can approve either change.
+   Each maximum counts all usage the provider reports in that window. Work already running can go slightly past it.
+   Reaching one maximum is enough to move work to another allowed account. A saved pin stays in place.
+   Missing or pre-reset usage needs a fresh reading. Current readings remain usable during retries for
+   `maximumReadingAgeMs` (30 minutes by default). After that a turn stops at its next step if usage is still unknown.
+
    **Inside the plan.** A provider whose extra usage is on does not refuse a turn when a window fills up, it bills it. An
    account with that switch on at the provider and `allowExtraUsage` off here therefore stops `stopBeforeFullPercent` (2)
    points before a plan window is full (`plan-guard.ts`). A reading proves room only as long as the window could not have

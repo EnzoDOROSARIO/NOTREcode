@@ -48,6 +48,7 @@ percent), and cannot count windows.
 
 | Step                                                       | State                           |
 | ---------------------------------------------------------- | ------------------------------- |
+| Account maximum per window (jjz313hd, jdzfqgyz) | AI accounts owns the maximum. PlanGuard checks provider usage before routing and during a turn. Only a person can approve changes. |
 | Account card (plan badge, bars, resets, menu, budget line) | landed in this round            |
 | `from` / `until` on budgets, CLI flags, test               | landed in this round            |
 | `quotaShare` baseline                                      | landed 2026-12-05               |

@@ -28,9 +28,14 @@ export const accountsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), turns a Mistral API-key account's API credit on or off (`spendCredit`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the user asked.",
+    "Sets a maximum with maximumWindow and maximumPercent or removes it with clearMaximum. A person must approve. Work already running can go slightly past it. Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), turns a Mistral API-key account's API credit on or off (`spendCredit`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the user asked.",
   input: Schema.Struct({
     account: AccountId.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
+    maximumWindow: Schema.optionalKey(Schema.Literals(['session', 'weekly', 'monthly'])).annotate({ description: 'Usage window to limit or clear.' }),
+    maximumPercent: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).annotate({
+      description: 'Maximum percentage of this window to use.',
+    }),
+    clearMaximum: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Remove the maximum for this window.' }),
     displayName: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120))).annotate({
       description: 'The name the account shows under.',
     }),

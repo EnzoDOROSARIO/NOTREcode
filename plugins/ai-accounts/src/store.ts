@@ -189,6 +189,10 @@ export const migrations: ReadonlyArray<Migration> = [
       ) WITHOUT ROWID`,
     ),
   },
+  {
+    id: '018-ai-accounts-maximums',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN maximums TEXT`),
+  },
 ]
 
 /** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
@@ -232,6 +236,7 @@ const AccountRow = Schema.Struct({
   priority: Schema.Number,
   labels: Schema.String,
   models: Schema.NullOr(Schema.String),
+  maximums: Schema.NullOr(Schema.String),
   allow_extra_usage: Schema.Number,
   spend_credit: Schema.Number,
   expected_identity: Schema.NullOr(Schema.String),
@@ -296,6 +301,7 @@ const fromRow = Effect.fn('from row')(function* (row: AccountRow) {
     priority: row.priority,
     labels,
     ...(models === null ? {} : { models }),
+    ...(row.maximums === null ? {} : { maximums: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(row.maximums) }),
     allowExtraUsage: row.allow_extra_usage === 1,
     ...(row.kind === 'api' && row.provider === 'mistral' ? { spendCredit: row.spend_credit === 1 } : {}),
     ...(row.expected_identity === null ? {} : { expectedIdentity: row.expected_identity }),
@@ -391,13 +397,15 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     id: string,
     change: {
       readonly displayName: string
+      readonly maximumWindow: 'weekly' | 'session' | 'monthly' | undefined
+      readonly maximumPercent: number | undefined
       readonly allowExtraUsage: boolean
       readonly spendCredit: boolean
       readonly models: ReadonlyArray<string> | null
       readonly labels: ReadonlyArray<string>
     },
   ) =>
-    sql`UPDATE ai_accounts SET display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, spend_credit = ${change.spendCredit ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)}, labels = ${JSON.stringify(change.labels)} WHERE id = ${id}`.pipe(
+    sql`UPDATE ai_accounts SET maximums = CASE WHEN ${change.maximumWindow ?? null} IS NULL THEN maximums ELSE NULLIF(json_patch(COALESCE(maximums, '{}'), ${JSON.stringify({ [change.maximumWindow ?? '']: change.maximumPercent ?? null })}), '{}') END, display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, spend_credit = ${change.spendCredit ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)}, labels = ${JSON.stringify(change.labels)} WHERE id = ${id}`.pipe(
       Effect.asVoid,
       Effect.mapError(storeFailure('update the account')),
       announce(id, 'updated'),
@@ -461,6 +469,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const fold = (input: { readonly from: string; readonly into: string }) =>
     Effect.gen(function* () {
       const { from, into } = input
+      const source = yield* get(from)
+      if (Option.isSome(source) && source.value.account.maximums !== undefined)
+        return yield* new AccountStoreFailure({
+          message: `${from} has a usage maximum.`,
+          hint: `Set the same maximum on ${into}, then clear it on ${from} in AI accounts before merging.`,
+        })
       const count = (query: Effect.Effect<ReadonlyArray<{ readonly moved: number }>, unknown>) => Effect.map(query, found => found[0]?.moved ?? 0)
       const pins = yield* count(sql<{ readonly moved: number }>`SELECT COUNT(*) AS moved FROM ai_accounts_sticky WHERE account_id = ${from}`)
       yield* sql`UPDATE ai_accounts_sticky SET account_id = ${into} WHERE account_id = ${from}`
@@ -482,7 +496,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       yield* sql`INSERT OR REPLACE INTO ai_account_ids (old_id, new_id) VALUES (${from}, ${into})`
 
       return { pins, usage }
-    }).pipe(sql.withTransaction, Effect.mapError(storeFailure('fold the account')), announce(input.from, 'removed'), announce(input.into, 'updated'))
+    }).pipe(
+      sql.withTransaction,
+      Effect.mapError(error => (error instanceof AccountStoreFailure ? error : storeFailure('fold the account')())),
+      announce(input.from, 'removed'),
+      announce(input.into, 'updated'),
+    )
 
   const states = (ids: ReadonlyArray<string>) =>
     Effect.gen(function* () {

@@ -68,6 +68,7 @@ export interface AccountsSettings {
   readonly statusTtlMs: number
   /** A key that resolved is re-read after this, so one removed from the store shows within a day's few reads. */
   readonly keyStatusTtlMs: number
+  readonly maximumReadingAgeMs: number
   readonly quotaTtlMs: number
   /** A reading that holds its account spent is read again after this: slower than `quotaTtlMs`, since only a top-up or a reset lifts it. */
   readonly exhaustedQuotaTtlMs: number
@@ -310,10 +311,21 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const view = (stored: StoredAccount, state: AccountState, now: number): AccountView => {
     const quota = effectiveQuota(state, now)
     const left = quotaLeft(quota, now)
+    const guard =
+      stored.account.maximums === undefined
+        ? undefined
+        : PlanGuard.verdict({
+            account: stored.account,
+            quota,
+            now,
+            maximumReadingAgeMs: deps.settings.maximumReadingAgeMs,
+            stopBefore: deps.settings.stopBeforeFullPercent,
+          })
     return {
       account: stored.account,
       auth: state.auth,
       quota,
+      ...(guard?._tag === 'maximum' || guard?._tag === 'unknown' ? { maximumReason: PlanGuard.reason(guard, now) } : {}),
       readDueAt: stored.account.enabled ? readsDue(stored, state, now).dueAt : null,
       ...(left === undefined ? {} : { left }),
     }
@@ -808,7 +820,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     // them has headroom, and `limitedRoutes` says which one is really spent.
     const billed = reading.billedUntil === undefined ? {} : { billedUntil: reading.billedUntil }
     const guard = PlanGuard.verdict({
-      account,
+      account: { allowExtraUsage: account.allowExtraUsage },
       quota: { windows: reading.windows, extraUsage: reading.extraUsage, checkedAt: now, ...billed },
       now,
       stopBefore: deps.settings.stopBeforeFullPercent,
@@ -931,6 +943,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const driver = driverOf(account)
     const save = (value: Quota) =>
       Effect.gen(function* () {
+        if (account.maximums !== undefined && value.state !== 'known') {
+          const previous = effectiveQuota(yield* deps.store.state(account.id), now)
+          if (previous?.state === 'known') return previous
+        }
         yield* saveReading(account, value)
 
         return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
@@ -1008,7 +1024,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     if (reading.value.unavailable !== null) {
       // Forgetting that the provider bills past the plan would let the next turn be billed: keep the last reading, and its age.
       const last = (yield* deps.store.state(account.id)).quota
-      if (last !== null && PlanGuard.applies(account, last)) return yield* missed(reading.value.unavailable)
+      if (last !== null && (account.maximums !== undefined || PlanGuard.applies(account, last))) return yield* missed(reading.value.unavailable)
       return yield* save(unknownQuota(account, reading.value.unavailable, now))
     }
     const billedUntil = PlanGuard.billedUntil({
@@ -1050,6 +1066,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const update = Effect.fn('accounts update')(function* (input: {
     readonly account: string
     readonly displayName?: string
+    readonly maximumWindow?: 'session' | 'weekly' | 'monthly'
+    readonly maximumPercent?: number
+    readonly clearMaximum?: boolean
     readonly allowExtraUsage?: boolean
     readonly spendCredit?: boolean
     readonly models?: ReadonlyArray<string> | null
@@ -1086,16 +1105,35 @@ export const makeAccounts = (deps: AccountsDeps) => {
       }
     }
     const spendCredit = input.spendCredit ?? !MistralCredit.isOff(stored.account)
-    const { models: _models, spendCredit: _spendCredit, ...rest } = stored.account
+    const maximums = { ...stored.account.maximums }
+    if (input.maximumWindow !== undefined || input.maximumPercent !== undefined || input.clearMaximum !== undefined) {
+      if (input.maximumWindow === undefined || (input.maximumPercent === undefined) === (input.clearMaximum !== true))
+        return yield* new InvalidAccount({
+          message: 'Choose a window and either a maximum or Clear.',
+          hint: 'Use --maximum-window weekly --maximum-percent 40 or --maximum-window weekly --clear-maximum.',
+        })
+      if (input.maximumPercent === undefined) delete maximums[input.maximumWindow]
+      else maximums[input.maximumWindow] = input.maximumPercent
+    }
+    const { maximums: _maximums, models: _models, spendCredit: _spendCredit, ...rest } = stored.account
     const next: Account = {
       ...rest,
+      ...(Object.keys(maximums).length === 0 ? {} : { maximums }),
       displayName: input.displayName?.trim() || stored.account.displayName,
       allowExtraUsage: input.allowExtraUsage ?? stored.account.allowExtraUsage,
       labels: input.labels === undefined ? stored.account.labels : [...new Set(input.labels)],
       ...(models === null ? {} : { models }),
       ...(MistralCredit.bills(stored.account) ? { spendCredit } : {}),
     }
-    yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage, spendCredit, models, labels: next.labels })
+    yield* deps.store.update(next.id, {
+      maximumWindow: input.maximumWindow,
+      maximumPercent: input.maximumPercent,
+      displayName: next.displayName,
+      allowExtraUsage: next.allowExtraUsage,
+      spendCredit,
+      models,
+      labels: next.labels,
+    })
     // The switch decides what the last reading means, so routing and every surface follow it at once, not at the next read.
     const last = next.allowExtraUsage === stored.account.allowExtraUsage ? null : (yield* deps.store.state(next.id)).quota
     if (last !== null && last.state === 'known') {
@@ -1214,6 +1252,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   const remove = Effect.fn('accounts remove')(function* (input: { readonly account: string; readonly deleteProfile?: boolean }) {
     const stored = yield* require(input.account)
+    if (stored.account.maximums !== undefined)
+      return yield* new InvalidAccount({ message: 'This account has a usage maximum.', hint: 'Clear its maximums in AI accounts before removing it.' })
     yield* deps.store.remove(stored.account.id, yield* Clock.currentTimeMillis)
     const directory = stored.account.profileDir
     const deletable = input.deleteProfile === true && stored.profileOwned && stored.account.host === localHost && directory !== null
@@ -1788,7 +1828,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   /**
    * Whether a turn already running on this account has to stop. A reading that no longer proves room is taken again first.
-   * Only a reading stops a turn, never a guess: when nobody can read the account, the turn goes on and is asked about again.
+   * A maximum with no current proof ends the turn at its next step. A confirmed crossing stops it immediately.
    */
   const planCheck = Effect.fn('accounts plan check')(function* (id: string, model: string | null) {
     const look = Effect.gen(function* () {
@@ -1796,12 +1836,21 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (Option.isNone(found)) return { verdict: null, due: false, now: 0 }
       const quota = (yield* deps.store.state(id)).quota
       const now = yield* Clock.currentTimeMillis
-      const verdict =
-        quota === null ? null : PlanGuard.verdict({ account: found.value.account, quota, now, stopBefore: deps.settings.stopBeforeFullPercent, model })
+      const verdict = PlanGuard.verdict({
+        account: found.value.account,
+        maximumReadingAgeMs: deps.settings.maximumReadingAgeMs,
+        quota,
+        now,
+        stopBefore: deps.settings.stopBeforeFullPercent,
+        model,
+      })
       // Only a new reading can show that the provider started to bill, so a guarded account is read on while a turn runs.
-      const due = quota !== null && PlanGuard.applies(found.value.account, quota) && now - PlanGuard.readAt(quota) >= deps.settings.quotaTtlMs
+      const due =
+        quota !== null &&
+        (found.value.account.maximums !== undefined || PlanGuard.applies(found.value.account, quota)) &&
+        now - PlanGuard.readAt(quota) >= deps.settings.quotaTtlMs
 
-      return { verdict, due: verdict?._tag === 'old' || (verdict?._tag === 'clear' && due), now }
+      return { verdict, due: verdict._tag === 'unknown' || verdict._tag === 'old' || (verdict._tag === 'clear' && due), now }
     })
     const first = yield* look
     if (first.due) yield* readNow([id])
@@ -1810,12 +1859,14 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
     return {
       stop:
-        verdict?._tag === 'full' || verdict?._tag === 'billed'
-          ? {
-              until: verdict.until,
-              message: `stopped on account ${id}: plan spent${verdict.until === null ? '' : ` until ${new Date(verdict.until).toISOString()}`} (${PlanGuard.reason(verdict, now)})`,
-            }
-          : null,
+        verdict?._tag === 'unknown'
+          ? { atStep: true, until: null, message: `stopped on account ${id}: ${PlanGuard.reason(verdict, now)}` }
+          : verdict?._tag === 'maximum' || verdict?._tag === 'full' || verdict?._tag === 'billed'
+            ? {
+                until: verdict.until,
+                message: `stopped on account ${id}: plan spent${verdict.until === null ? '' : ` until ${new Date(verdict.until).toISOString()}`} (${PlanGuard.reason(verdict, now)})`,
+              }
+            : null,
       nextCheckMs: planCheckEveryMs,
     }
   })
@@ -1956,18 +2007,16 @@ export const makeAccounts = (deps: AccountsDeps) => {
           spent.push({ account: stored.account.id, name: stored.account.displayName, kind: stored.account.kind, resetsAt: refusal.until })
           continue
         }
-        const guard =
-          state.quota === null
-            ? null
-            : PlanGuard.verdict({
-                account: stored.account,
-                quota: state.quota,
-                now: at,
-                stopBefore: deps.settings.stopBeforeFullPercent,
-                model: input.turnModel,
-              })
+        const guard = PlanGuard.verdict({
+          maximumReadingAgeMs: deps.settings.maximumReadingAgeMs,
+          account: stored.account,
+          quota: state.quota,
+          now: at,
+          stopBefore: deps.settings.stopBeforeFullPercent,
+          model: input.turnModel,
+        })
         if (guard !== null && guard._tag !== 'clear') {
-          if (guard._tag === 'old') unproven.push(stored.account.id)
+          if (guard._tag === 'unknown' || guard._tag === 'old') unproven.push(stored.account.id)
           why.push({ account: stored.account.id, reason: PlanGuard.reason(guard, at) })
           continue
         }
