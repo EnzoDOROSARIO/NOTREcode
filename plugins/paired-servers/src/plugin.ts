@@ -3,6 +3,7 @@ import { callerIsPerson, callerRootedAtOwner } from '@notrecode/kernel/invocatio
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import type { WebServer } from '@notrecode/runtime-contracts/servers'
 import { type Duration, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
@@ -366,6 +367,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
           ? routes
           : [...serverThreadContributions({ servers, links, listBudget: options.links?.listBudget, redial: options.links?.redial, store, initial }), ...routes]
         ).map(whenLoaded),
+        whenLoaded(contribute(secretsSet).finalize({ name: 'server-token', map: output => Effect.as(links.tokenStored(output.alias), output) })),
         contribute(webServers).impl({ name: 'config', strength: 'default', run: listServers }),
         contribute(webOpen).admit(ownerOnly),
         contribute(webServerStart).admit(ownerOnly),

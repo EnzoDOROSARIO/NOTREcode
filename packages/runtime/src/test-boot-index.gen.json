@@ -2338,7 +2338,7 @@
     "secrets.request": ["mcp","policies","self-improve","tracing"],
     "secrets.reveal": ["mcp","policies","self-improve","tracing"],
     "secrets.run": ["mcp","policies","relay","self-improve","tracing"],
-    "secrets.set": ["mcp","policies","relay","secrets","self-improve","tracing"],
+    "secrets.set": ["mcp","paired-servers","policies","relay","secrets","self-improve","tracing"],
     "secrets.share.lease": ["policies","tracing"],
     "secrets.share.resolve": ["mcp","policies","self-improve","tracing"],
     "secrets.stop": ["mcp","policies","self-improve","tracing"],

@@ -627,7 +627,7 @@ export const builtinContributors: Contributors = {
   "secrets.backends": ["ai-accounts"],
   "secrets.remove": ["mcp","secrets","self-improve"],
   "secrets.reveal": ["mcp","self-improve"],
-  "secrets.set": ["mcp","secrets","self-improve"],
+  "secrets.set": ["mcp","paired-servers","secrets","self-improve"],
   "secrets.used": ["mcp","self-improve"],
   "serve.restart": ["mcp","self-improve"],
   "server.ownerToken": ["mcp","self-improve"],

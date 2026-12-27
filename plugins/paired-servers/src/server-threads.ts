@@ -40,7 +40,7 @@ const ownRow = (thread: Thread) => !thread.id.startsWith(prefix) && !thread.id.s
 
 export interface ServerThreadOptions {
   readonly servers: ReadonlyArray<WebServer>
-  readonly links: Omit<ServerLinks, 'acting'>
+  readonly links: Pick<ServerLinks, 'client' | 'status'>
   /** How long the list waits for one paired server before it uses that server's last-known rows. Default 1.5 s. */
   readonly listBudget?: Duration.Input | undefined
   /** How long a list's watch leaves a paired server that is off before it dials it again. Default 2 s. */
