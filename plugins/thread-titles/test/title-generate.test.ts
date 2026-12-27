@@ -575,27 +575,28 @@ describe('threads.generateTitle errors and model choice', () => {
     }),
   )
 
-  it.effect('an answer over 120 characters is refused while 120 fits and is cut as before', () =>
+  it.effect('a wordy answer is cut to 60 characters as a first-message title is, never refused', () =>
     Effect.gen(function* () {
-      const fitted = 'a'.repeat(120)
-      const tooLong = 'b'.repeat(121)
+      const wordy = `Rename the column that holds the export settings of a project ${'b'.repeat(200)}`
       yield* titleKernel({
         config: { model: route() },
-        turns: [{ text: [fitted] }, { text: [tooLong] }],
+        turns: [{ text: [`${'a'.repeat(120)}`] }, { text: [wordy] }],
         use: kernel =>
           Effect.gen(function* () {
             const first = yield* createThread(kernel, 'First')
             yield* send(kernel, first.id, 'fix the login page')
-            const short = yield* generate(kernel, first.id)
-            assert.strictEqual(short.title, `${'a'.repeat(59)}…`)
-            assert.strictEqual(short.outcome, 'renamed')
+            const fitted = yield* generate(kernel, first.id)
+            assert.strictEqual(fitted.title, `${'a'.repeat(59)}…`)
+            assert.strictEqual(fitted.outcome, 'renamed')
 
             const second = yield* createThread(kernel, 'Second')
             yield* send(kernel, second.id, 'fix the login page')
-            const refused = yield* generate(kernel, second.id).pipe(Effect.flip)
-            assert.strictEqual(refused._tag, 'ThreadTitleRefused')
-            assert.include(refused.message, 'answered a text too long for a title')
-            assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: second.id })).title, 'Second')
+            const cut = yield* generate(kernel, second.id)
+            assert.strictEqual(cut.outcome, 'renamed')
+            assert.strictEqual([...cut.title].length, 60, 'a title is cut to the 60 characters a list shows')
+            assert.isTrue(cut.title.endsWith('…'), 'the cut says it is one')
+            assert.isTrue(wordy.startsWith(cut.title.slice(0, -1)), 'and holds the answer from its first character')
+            assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: second.id })).title, cut.title)
           }),
       })
     }),
@@ -1054,6 +1055,8 @@ describe('the title context', () => {
             }),
         })
       }),
+    // reason: it sends 400 messages one at a time and then asks for one title from the bounded pages: about 2 s alone,
+    // more on a loaded host.
     30_000,
   )
 })
@@ -1100,6 +1103,8 @@ describe('threads.generateTitle when an external CLI turn fails', () => {
           assert.notInclude(exited.message, 'agent.run')
         }),
       ),
+    // reason: each attempt starts the fake CLI as a real `agent.run` process, and this test makes two: about 2 s alone,
+    // more on a loaded host.
     20_000,
   )
 
@@ -1118,6 +1123,7 @@ describe('threads.generateTitle when an external CLI turn fails', () => {
           }
         }),
       ),
+    // reason: two CLI attempts, each a real `agent.run` process: about 2 s alone, more on a loaded host.
     20_000,
   )
 
@@ -1134,6 +1140,7 @@ describe('threads.generateTitle when an external CLI turn fails', () => {
           assert.strictEqual(failed.message, `${prefix}codex app-server reported the turn failed${stderr}`)
         }),
       ),
+    // reason: two CLI attempts, each a real `agent.run` process: about 2 s alone, more on a loaded host.
     20_000,
   )
 
@@ -1153,6 +1160,119 @@ describe('threads.generateTitle when an external CLI turn fails', () => {
           assert.notInclude(failed.message, 'Check that')
         }),
       ),
+    // reason: one CLI attempt as a real `agent.run` process, and the runtimes layer it boots: about 1 s alone, more on a
+    // loaded host.
     20_000,
+  )
+})
+
+describe('the title model list: the next model takes over', () => {
+  it.effect('a model at its limit hands the title to the second, which names the thread and is the model the row reports', () =>
+    Effect.gen(function* () {
+      let prompts = 0
+      yield* titleKernel({
+        config: { model: [route('scripted/titler'), route('scripted/other')] },
+        turns: [{ fail: 'quota' }, { text: ['**Second model title**'] }],
+        onPrompt: () => {
+          prompts += 1
+        },
+        use: kernel =>
+          Effect.gen(function* () {
+            const thread = yield* createThread(kernel)
+            yield* send(kernel, thread.id, 'the login page loops back to /login after the google callback')
+            const generated = yield* generate(kernel, thread.id)
+            assert.deepInclude(generated, {
+              thread: thread.id,
+              title: 'Second model title',
+              previousTitle: 'Original title',
+              outcome: 'renamed',
+              model: 'scripted/other',
+            })
+            assert.strictEqual(prompts, 2, 'the first model was tried once, then the second')
+          }),
+      })
+    }),
+  )
+
+  it.effect('every model down is one line naming what stopped each, each tried once, and the title stays', () =>
+    Effect.gen(function* () {
+      let prompts = 0
+      yield* titleKernel({
+        config: { model: [route('scripted/titler'), route('scripted/other')] },
+        turns: [{ fail: 'quota' }, { fail: 'rate-limited' }],
+        onPrompt: () => {
+          prompts += 1
+        },
+        use: kernel =>
+          Effect.gen(function* () {
+            const thread = yield* createThread(kernel)
+            yield* send(kernel, thread.id, 'fix the login page')
+            const failed = yield* generate(kernel, thread.id).pipe(Effect.flip)
+            assert.strictEqual(failed._tag, 'ThreadTitleUnavailable')
+            assert.strictEqual(failed.message.split('\n').length, 1, 'one line, nothing renamed')
+            assert.match(failed.message, /scripted\/titler/u)
+            assert.match(failed.message, /quota/iu)
+            assert.match(failed.message, /scripted\/other/u)
+            assert.match(failed.message, /rate.?limit/iu)
+            assert.strictEqual(prompts, 2, 'one pass: neither model is asked again')
+            assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id })).title, 'Original title')
+          }),
+      })
+    }),
+  )
+
+  it.effect('a switched-off row is never called', () =>
+    Effect.gen(function* () {
+      let prompts = 0
+      yield* titleKernel({
+        config: { model: [{ ...route('scripted/titler'), enabled: false }, route('scripted/other')] },
+        turns: [{ text: ['**Only the second title**'] }],
+        onPrompt: () => {
+          prompts += 1
+        },
+        use: kernel =>
+          Effect.gen(function* () {
+            const thread = yield* createThread(kernel)
+            yield* send(kernel, thread.id, 'fix the login page')
+            const generated = yield* generate(kernel, thread.id)
+            assert.deepInclude(generated, { title: 'Only the second title', model: 'scripted/other' })
+            assert.strictEqual(prompts, 1, 'the switched-off row sends nothing to any model')
+          }),
+      })
+    }),
+  )
+
+  it.effect('a title list that hangs shares one 60 second limit, so the second model is never started (TestClock)', () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>()
+      const runs: Array<string> = []
+      const cli = fakeCli({
+        onRun: (input, control) =>
+          Effect.gen(function* () {
+            runs.push(input.threadId)
+            yield* Deferred.succeed(started, undefined)
+            yield* control.interrupted
+
+            return { state: 'cancelled' }
+          }),
+      })
+      yield* titleKernel({
+        config: { model: [route('claude-code/haiku', null, null), route('claude-code/sonnet', null, null)] },
+        cli,
+        use: kernel =>
+          Effect.gen(function* () {
+            const thread = yield* createThread(kernel)
+            yield* send(kernel, thread.id, 'fix the login page')
+            const running = yield* generate(kernel, thread.id).pipe(Effect.forkScoped)
+            yield* Deferred.await(started)
+            yield* TestClock.adjust('60 seconds')
+            const failed = yield* Fiber.join(running).pipe(Effect.flip)
+            assert.strictEqual(failed._tag, 'ThreadTitleUnavailable')
+            assert.include(failed.message, '60 seconds')
+            assert.strictEqual(runs.length, 1, 'one limit for the whole title, not one per model')
+            assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id })).title, 'Original title')
+          }),
+      }).pipe(Effect.scoped)
+    }),
   )
 })

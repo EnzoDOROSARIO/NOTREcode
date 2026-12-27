@@ -1,4 +1,5 @@
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { ownCleanup } from '@notrecode/runtime-contracts/force-stop'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { TurnIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
@@ -90,7 +91,7 @@ export const accountTurn = Effect.fn('account turn')(function* (input: {
   )
   const runId = `turn-${globalThis.crypto.randomUUID()}`
   const startedAt = yield* Clock.currentTimeMillis
-  const interrupt = (force: boolean) => kernel.invoke(agentInterrupt, { runId, reason: 'the caller stopped this turn', force }).pipe(Effect.ignore)
+  const interrupt = (force: boolean) => kernel.invoke(agentInterrupt, { runId, reason: 'the caller stopped this turn', force }).pipe(ownCleanup, Effect.ignore)
   yield* Effect.addFinalizer(() => interrupt(true))
   const turn = yield* Effect.forkScoped(
     kernel

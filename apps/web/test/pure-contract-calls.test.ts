@@ -163,9 +163,8 @@ describe('pureContractCalls', () => {
       assert.notInclude(marked, 'Another text that goes.')
       assert.notInclude(marked, 'The only text')
       assert.notInclude(marked, 'Cut with its comma')
-      assert.include(marked, "})", 'each call keeps its closing brace')
-      for (const kept of ["'title-model'", "'kept-kind'", "'no-comma'", "'commented'"])
-        assert.include(marked, kept, `the other key stays: ${kept}`)
+      assert.include(marked, '})', 'each call keeps its closing brace')
+      for (const kept of ["'title-model'", "'kept-kind'", "'no-comma'", "'commented'"]) assert.include(marked, kept, `the other key stays: ${kept}`)
       assert.notInclude(marked, ', ,')
     }),
   )

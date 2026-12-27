@@ -345,7 +345,14 @@ export const migrations: ReadonlyArray<Migration> = [
   threadParentsKeptMigration,
   {
     id: '035-thread-temporary',
-    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE threads ADD COLUMN temporary INTEGER NOT NULL DEFAULT 0`),
+    run: Effect.gen(function* () {
+      const sql = Effect.service(SqlClient.SqlClient)
+      yield* Effect.flatMap(sql, sql => sql`ALTER TABLE threads ADD COLUMN temporary INTEGER NOT NULL DEFAULT 0`)
+      // migration-guard-allow: a partial index over the handful of hidden threads, made here because the column it reads
+      // is made here; `temporaryThreads` reads it on every sweep, and a scan of every thread per sweep is what
+      // `tooling/sql-plans` refuses.
+      yield* Effect.flatMap(sql, sql => sql`CREATE INDEX threads_temporary ON threads (temporary) WHERE temporary = 1`)
+    }),
   },
 ]
 

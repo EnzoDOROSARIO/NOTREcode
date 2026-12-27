@@ -2,7 +2,7 @@
 
 Generated thread titles: a model or subscription route you choose names a thread when you ask, after its first answer when automatic titles are on, or from the thread’s messages with **Generate title**. Ported from DSH's `dsh-session-title` with its first-prompt provider (MIT, © 2026 DeepSeek): the same instruction and answer parsing, extended to read the start of the first answer, the thread as it is now, and CLI subscription turns.
 
-A built-in, **on by default and idle until a title model is chosen** (or `thread-titles.automatic` is `always`): `notre plugins disable thread-titles` turns it off. With no `thread-titles.model` and the default `automatic` it makes no model call and adds no brief to agents; every surface keeps its first-message title (`ThreadTitles.fromMessage`).
+A built-in, **on by default and idle until a title model is chosen** (or `thread-titles.automatic` is `always`): `notre plugins disable thread-titles` turns it off. With no `thread-titles.model` and the default `automatic` it makes no model call and adds no brief to agents; every surface keeps its first-message title (`ThreadTitles.fromMessage`). **New threads keep their first-message title until a title model is chosen in Settings › Plugins › Generated titles, or Automatic titles are set to Always**: an installation that used to get titles from the cheapest model it could call gets none until then, and keeps the title a person's own first message gave the thread.
 
 ## Operations
 
@@ -46,7 +46,7 @@ It spends no model call of its own, only a few words of the turn the thread alre
 
 - An API route calls `models.invoke` with the chosen account and effort.
 - A CLI subscription route (`agents.list` names the model's external runtime) runs one isolated `agent.run` turn with `isolation: 'no-tools'` on a temporary thread, in a throwaway folder outside every repository. The temporary thread is hidden from lists, watches, counts, search, the inbox and notifications; it is archived and purged with the turn, also after a failure or the 60-second time limit, and one left by a stopped process is removed at the next start.
-- Both paths use one attempt, no local retry or fallback, and the same 60-second limit; the error carries the reason the provider gave.
+- Titles are tried on the models in `thread-titles.model`, in order: the first that names the thread does, and the next one is tried when a model cannot (missing, signed out, at its limit, down, too slow, or answering nothing usable). A row switched off is skipped. One pass, no retry, and one 60-second limit for the whole title, not one per model; when every model fails, one line names what stopped each. `models.fallbacks` is not followed: the person chose this list.
 - `threads.rename` accepts `expectedTitle`: it writes only while the title is still exactly that one, in one SQL statement, failing with `ThreadTitleChanged` and leaving `updated_at` alone so the thread keeps its place in the list.
 
 ## Replacing the title source

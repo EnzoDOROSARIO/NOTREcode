@@ -13,7 +13,7 @@ import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { Deferred, Effect, Layer, Ref, Schema } from 'effect'
-import type { ThreadTitlesConfig } from '../src/config.ts'
+import type { ThreadTitlesConfigInput } from '../src/config.ts'
 import { threadTitlesPlugin } from '../src/index.ts'
 
 export const alice = human('alice')
@@ -175,7 +175,7 @@ const runDetail = (
   })
 
 export const titleKernel = <A, E, R>(options: {
-  readonly config?: ThreadTitlesConfig
+  readonly config?: ThreadTitlesConfigInput
   readonly turns?: NonNullable<ScriptedOptions['turns']>
   readonly onPrompt?: (prompt: import('effect/ai').Prompt.Prompt) => void
   readonly modelsSettings?: ModelsSettings

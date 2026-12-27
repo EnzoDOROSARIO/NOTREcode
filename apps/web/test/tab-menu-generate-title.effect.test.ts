@@ -4,6 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { type TabFacts, TabMenuView, sectionsOf } from '@notrecode/web-plugin/tab-menu-view'
+import { TabMenu } from '../src/web/shell/tab-menu.ts'
 
 const facts = (over: Partial<TabFacts>): TabFacts => ({
   panel: 'p1',
@@ -49,4 +50,12 @@ describe("a thread tab's menu generates a title", () => {
       other.expect(Locator.attr('data-tab-menu-item', 'generate-title')).toBeAbsent()
     }),
   )
+
+  it('offers Generate title only to whoever may manage the thread, the right a rename needs', () => {
+    const plugins = ['thread-titles']
+    assert.isTrue(TabMenu.generateTitleOffered(plugins, null), 'unknown rights offer it, and the server decides')
+    assert.isTrue(TabMenu.generateTitleOffered(plugins, ['read', 'queue', 'manage']))
+    assert.isFalse(TabMenu.generateTitleOffered(plugins, ['read', 'queue']), 'a person who may not rename is never offered it')
+    assert.isFalse(TabMenu.generateTitleOffered([], ['read', 'manage']), 'a page booted without the plugin has no entry')
+  })
 })

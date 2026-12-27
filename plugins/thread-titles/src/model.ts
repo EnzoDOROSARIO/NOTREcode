@@ -3,7 +3,8 @@ import { agentsList } from '@notrecode/agent-loop/contracts'
 import { type AccountKind, accountsSelect } from '@notrecode/ai-accounts/contracts'
 import { defaultAgents } from '@notrecode/ai-accounts/default-agents'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { ModelOneAttempt, modelsAccount, modelsInvoke, providerOf } from '@notrecode/models/contracts'
+import type { InvokeError } from '@notrecode/kernel/errors'
+import { ModelError, ModelOneAttempt, modelsAccount, modelsInvoke, providerOf } from '@notrecode/models/contracts'
 import type { PickedRoute } from '@notrecode/models/picker-contracts'
 import { RunReason } from '@notrecode/runs/run-control'
 import { Efforts } from '@notrecode/runtime-contracts/reasoning-effort'
@@ -12,7 +13,11 @@ import { Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { defaultMaxOutputTokens } from './config.ts'
 import { ThreadTitleRefused, ThreadTitleUnavailable } from './contracts.ts'
 
-export type TitleRoute = PickedRoute
+/** One model of the title list: its route, and whether the setting keeps it switched off. */
+export type TitleRoute = PickedRoute & { readonly enabled?: boolean }
+
+/** What one model's failed call reports: the two the title seam raises, or a provider's own error. */
+type TitleUnavailable = ThreadTitleUnavailable | ThreadTitleRefused | ModelError | InvokeError
 
 export interface TitleRequest {
   readonly system: string
@@ -81,14 +86,19 @@ const lastNonEmptyLine = (text: string): string | undefined => {
   return undefined
 }
 
-const boundedLine = (line: string): string => {
+const clipped = (line: string, limit: number): string => {
   const chars = [...line]
-  if (chars.length <= failureDetailLimit) return line
+  if (chars.length <= limit) return line
   return `${chars
-    .slice(0, failureDetailLimit - 1)
+    .slice(0, limit - 1)
     .join('')
     .replace(/[.\s]+$/u, '')}…`
 }
+
+const boundedLine = (line: string): string => clipped(line, failureDetailLimit)
+
+/** One reason per model in the list's last line: short enough that a list of four still names every one. */
+const reasonLine = (line: string): string => clipped(line, 80)
 
 const withStderrLine = (head: string, stderrLine: string): string => {
   const opening = `${head}${stderrMarker}`
@@ -244,10 +254,70 @@ const invokeCli = (kernel: KernelShape, agent: string, route: TitleRoute, reques
     ),
   )
 
-export const callTitleModel = Effect.fn('title call model')(function* (kernel: KernelShape, route: TitleRoute, request: TitleRequest) {
+const callTitleModel = Effect.fn('title call model')(function* (kernel: KernelShape, route: TitleRoute, request: TitleRequest) {
   const external = yield* externalRuntimeOf(kernel, route.model)
   if (external !== undefined) return yield* invokeCli(kernel, external.id, route, request)
   const account = yield* accountOf(kernel, route)
 
   return yield* invokeApi(kernel, route, account, request)
+})
+
+/**
+ * The first model of the list that names the thread, one pass and no repeat: a row that is switched off, missing, signed
+ * out, at its limit, down, too slow or answering nothing usable hands over to the next one, and the whole title shares
+ * one time limit (`callLimitSeconds`), so a list of four slow models does not hold a thread for four minutes. When none
+ * answers, one line names what stopped each. `read` turns an answer into a title, `''` when it holds none.
+ */
+export const callTitleModels = Effect.fn('title call models')(function* (
+  kernel: KernelShape,
+  routes: ReadonlyArray<TitleRoute>,
+  request: TitleRequest,
+  read: (text: string) => string,
+) {
+  /** Why each model of the list stopped, by its id: the last line names every one of them. */
+  const stopped = new Map<string, string>()
+  /** The one model's own failure, raised as it came: a single-model installation reads what it always read. */
+  let failure: TitleUnavailable | undefined
+  let refusal: { readonly answer: string; readonly model: string } | undefined
+  const attempt = Effect.gen(function* () {
+    for (const route of routes) {
+      if (route.enabled === false) {
+        stopped.set(route.model, 'switched off')
+        continue
+      }
+      const outcome = yield* Effect.result(callTitleModel(kernel, route, request))
+      if (outcome._tag === 'Failure') {
+        failure = outcome.failure
+        stopped.set(route.model, reasonLine(outcome.failure.message))
+        continue
+      }
+      const title = read(outcome.success.text)
+      if (title === '') {
+        refusal = { answer: outcome.success.text.slice(0, 200), model: outcome.success.model }
+        stopped.set(route.model, 'answered no title')
+        continue
+      }
+
+      return { answer: outcome.success, title } as const
+    }
+
+    return undefined
+  }).pipe(Effect.timeoutOption(Duration.seconds(callLimitSeconds)))
+
+  const outcome = yield* attempt
+  if (Option.isSome(outcome) && outcome.value !== undefined) return outcome.value
+  // One model reports its own failure, as it always did; a list is one line naming what stopped each.
+  if (routes.length === 1) {
+    if (failure !== undefined) return yield* failure
+    if (refusal !== undefined)
+      return yield* new ThreadTitleRefused({
+        answer: refusal.answer,
+        message: `the title model ${refusal.model} answered no title`,
+        hint: 'Retry once; if it happens again, add a fallback in Settings › Plugins › Generated titles.',
+      })
+  }
+  const tried = routes.length === 0 ? 'no model is in the list' : routes.map(route => `${route.model} (${stopped.get(route.model) ?? 'not tried'})`).join(', ')
+  const ended = Option.isNone(outcome) ? `no title model answered within ${callLimitSeconds} seconds` : 'no title model could name this thread'
+
+  return yield* new ThreadTitleUnavailable({ message: clipped(`${ended}: ${tried}`, 400), hint: modelHint })
 })

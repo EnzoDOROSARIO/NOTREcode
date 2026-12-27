@@ -340,6 +340,8 @@ export const defaultOperationRights = {
   'runs.reject': 'approve',
   'agent.plan.approve': 'approve',
   'threads.rename': 'manage',
+  // It renames the thread, so it needs what a rename needs.
+  'threads.generateTitle': 'manage',
   'threads.archive': 'manage',
   'threads.unarchive': 'manage',
   'threads.link': 'manage',

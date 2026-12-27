@@ -88,6 +88,13 @@ describe('policy', () => {
     const queued = { ...snapshot, memberships: [...snapshot.memberships, member('dina', 'member')] }
     assert.isTrue(Policy.decide({ ...request, snapshot: queued, subject: 'dina' }).allowed, 'a member with queue can')
   })
+  it('decides Generate title like threads.rename: manage, never a viewer', () => {
+    assert.strictEqual(defaultOperationRights['threads.generateTitle'], defaultOperationRights['threads.rename'])
+    assert.strictEqual(defaultOperationRights['threads.generateTitle'], 'manage')
+    const request = { ...base, operation: 'threads.generateTitle', right: 'manage' as const }
+    assert.isFalse(Policy.decide(request).allowed, 'a viewer cannot have a new title written over the one it reads')
+    assert.isTrue(Policy.decide({ ...request, subject: 'ana' }).allowed, 'the thread’s creator manages it')
+  })
 
   it('needs read on the thread to ask which agents there can still change files', () => {
     const request = { ...base, operation: 'agent.onlyReads', right: defaultOperationRights['agent.onlyReads'] }

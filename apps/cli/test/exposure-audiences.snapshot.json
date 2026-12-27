@@ -284,6 +284,7 @@
     "threads.archive",
     "threads.create",
     "threads.decide",
+    "threads.generateTitle",
     "threads.get",
     "threads.keepPrivate",
     "threads.list",

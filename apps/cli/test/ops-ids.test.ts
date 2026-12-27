@@ -537,6 +537,7 @@ threads.adopt
 threads.archive
 threads.archiveHolds
 threads.create
+threads.createTemporary
 threads.diff
 threads.export
 threads.fork

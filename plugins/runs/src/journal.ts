@@ -324,7 +324,13 @@ export const migrations: ReadonlyArray<Migration> = [
   {
     // migration-guard-allow: the partial index holds only hidden runs, nearly empty by construction
     id: '031-run-hidden',
-    run: statements('ALTER TABLE runs ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0', 'CREATE INDEX runs_hidden ON runs (run_id) WHERE hidden = 1'),
+    run: statements(
+      'ALTER TABLE runs ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0',
+      // A list leaves the hidden runs out through this index, not through a column of the wide one: giving
+      // `runs_newest` a fourth column is a rebuild of a whole index, and it held the write lock for 1.3 s on 300 000 runs
+      // of 3 GB, where these two steps hold it for 0.3 s.
+      'CREATE INDEX runs_hidden ON runs (run_id) WHERE hidden = 1',
+    ),
   },
   ...sharedValueMigrations,
 ]
@@ -710,23 +716,29 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     const states = [...new Set(filter.states ?? allStates)]
     const kinds = kindsOf(filter) ?? undefined
     const ofProject = filter.project === undefined ? [] : [sql`project = ${filter.project}`]
-    const withoutHidden = (alias: string) =>
-      filter.withoutHidden === true ? [sql`${sql.literal(alias)}.rowid NOT IN (SELECT rowid FROM runs INDEXED BY runs_hidden WHERE hidden = 1)`] : []
+    // Hidden runs are a handful, and the indexes that choose a page carry no `hidden`: a list leaves them out through the
+    // partial index of the hidden ones, so the walk stays on a covering index instead of reading a run's big row.
+    // Two texts rather than one of a parameter: the query around them already joins `runs` twice, so it says which.
+    const notHidden = sql`rowid NOT IN (SELECT rowid FROM runs INDEXED BY runs_hidden WHERE hidden = 1)`
+    const notHiddenP = sql`p.rowid NOT IN (SELECT rowid FROM runs INDEXED BY runs_hidden WHERE hidden = 1)`
+    const hiddenAway = (avoids: typeof notHidden) => (filter.withoutHidden === true ? [avoids] : [])
     if (filter.perThread !== undefined)
       return sql`SELECT rowid FROM (SELECT rowid, run_id, updated_at, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS place
-          FROM runs INDEXED BY runs_listed WHERE ${sql.and([sql.in('state', states), ...(kinds === undefined ? [] : [sql.in('kind', kinds)]), ...ofProject, ...withoutHidden('runs'), sql`thread_id IS NOT NULL`])})
+          FROM runs INDEXED BY runs_listed WHERE ${sql.and([sql.in('state', states), ...(kinds === undefined ? [] : [sql.in('kind', kinds)]), ...ofProject, ...hiddenAway(notHidden), sql`thread_id IS NOT NULL`])})
         WHERE place <= ${filter.perThread} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
     const index = sql.literal(kinds !== undefined ? 'runs_listed' : filter.project !== undefined ? 'runs_project' : 'runs_state')
-    const each = (alias: string) =>
-      sql.and([sql`state = s.value`, ...(kinds === undefined ? [] : [sql`kind = k.value`]), ...ofProject, ...withoutHidden(alias)])
+    const each = (avoids: typeof notHidden) =>
+      sql.and([sql`state = s.value`, ...(kinds === undefined ? [] : [sql`kind = k.value`]), ...ofProject, ...hiddenAway(avoids)])
     return sql`SELECT rowid FROM (SELECT p.rowid, RANK() OVER (ORDER BY p.updated_at DESC) AS place
         FROM json_each(${JSON.stringify(states)}) AS s CROSS JOIN json_each(${JSON.stringify(kinds ?? [''])}) AS k CROSS JOIN runs AS p INDEXED BY ${index}
-        WHERE ${each('p')} AND p.updated_at >= COALESCE((SELECT updated_at FROM runs INDEXED BY ${index} WHERE ${each('runs')} ORDER BY updated_at DESC LIMIT 1 OFFSET ${filter.limit - 1}), 0))
+        WHERE ${each(notHiddenP)} AND p.updated_at >= COALESCE((SELECT updated_at FROM runs INDEXED BY ${index} WHERE ${each(notHidden)} ORDER BY updated_at DESC LIMIT 1 OFFSET ${filter.limit - 1}), 0))
       WHERE place <= ${filter.limit}`
   }
   const selectRuns = (columns: ReturnType<typeof sql.literal>, filter: RunFilter) => {
     const narrowed = filter.states ?? filter.kind ?? filter.kinds ?? filter.project ?? filter.perThread
     if (namesNoRun(filter) && narrowed !== undefined)
+      // whole-table-read: it picks at most `limit` runs out of the newest few of each state and kind — the walk is over
+      // covering indexes and the limit stops it — and the handful of hidden runs is left out through the partial index.
       return sql`SELECT ${columns} FROM runs WHERE rowid IN (${newestOfHome(filter)}) ORDER BY +updated_at DESC, run_id LIMIT ${filter.limit}`
     // Named threads each seek their own newest runs on the thread index.
     // Nearly every run ends `completed`, so a list that leaves those out starts from the few others instead.
@@ -742,7 +754,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     const source = sql.literal(filter.compensations === undefined ? 'runs' : 'runs INDEXED BY runs_compensation')
     const ofKind = [...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]), ...(filter.kinds === undefined ? [] : [sql.in('kind', filter.kinds)])]
     const where = sql.and([
-      ...(filter.withoutHidden === true ? [sql`runs.rowid NOT IN (SELECT rowid FROM runs INDEXED BY runs_hidden WHERE hidden = 1)`] : []),
+      ...(filter.withoutHidden === true ? [sql`runs.hidden = 0`] : []),
       ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
       ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
       ...ofKind,
@@ -983,13 +995,19 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     if (threads !== null && !open && filter.limit > runsAtOnce) return listOfThreads(filter, threads)
     if (namesNoRun(filter) && filter.limit > runsAtOnce) {
       const narrowed = filter.states ?? filter.kind ?? filter.kinds ?? filter.project ?? filter.perThread
+      const newestPage = (withoutHidden: boolean) =>
+        withoutHidden
+          ? // whole-table-read: it stops after the asked number of entries, the newest first, and reads the index only;
+            // the hidden runs are left out through the partial index instead of a column `runs_newest` would carry.
+            sql`SELECT rowid AS at FROM runs INDEXED BY runs_newest WHERE rowid NOT IN (SELECT rowid FROM runs INDEXED BY runs_hidden WHERE hidden = 1) ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+          : // whole-table-read: it stops after the asked number of entries, the newest first, and reads the index only.
+            sql`SELECT rowid AS at FROM runs INDEXED BY runs_newest ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
       const chosen =
         narrowed === undefined
-          ? // whole-table-read: it stops after the asked number of entries, the newest first, and reads the index only.
-            filter.withoutHidden === true
-            ? sql`SELECT rowid AS at FROM runs INDEXED BY runs_newest WHERE ${sql`runs.rowid NOT IN (SELECT rowid FROM runs INDEXED BY runs_hidden WHERE hidden = 1)`} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
-            : sql`SELECT rowid AS at FROM runs INDEXED BY runs_newest ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
-          : sql`SELECT rowid AS at FROM (${newestOfHome(filter)})`
+          ? newestPage(filter.withoutHidden === true)
+          : // whole-table-read: the same page as above, chosen from the newest of each state and kind instead of the index
+            // order, and bounded by the same limit.
+            sql`SELECT rowid AS at FROM (${newestOfHome(filter)})`
 
       return Effect.flatMap(chosen, decodePicked).pipe(
         Effect.flatMap(picked => readPicked(filter, picked)),

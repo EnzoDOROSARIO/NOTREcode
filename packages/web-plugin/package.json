@@ -201,7 +201,8 @@
     "./theme-painter": "./src/theme-painter.ts",
     "./unless-not-exposed": "./src/unless-not-exposed.ts",
     "./ui-source": "./src/ui-source.ts",
-    "./vite-ui-source": "./src/vite-ui-source.ts"
+    "./vite-ui-source": "./src/vite-ui-source.ts",
+    "./fallback-list": "./src/fallback-list.ts"
   },
   "dependencies": {
     "@codemirror/language": "6.13.1",

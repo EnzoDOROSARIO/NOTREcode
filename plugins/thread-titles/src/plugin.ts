@@ -8,7 +8,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { messagesList, messagesSend, ThreadArchived, threadsGet, threadsRename, ThreadTitles, threadsTree } from '@notrecode/threads/contracts'
 import { Cause, Effect } from 'effect'
 import { agentNamedTitles } from './agent-named.ts'
-import { type ThreadTitlesConfig, titlesAutomatically } from './config.ts'
+import { type ThreadTitlesConfigInput, titlesAutomatically, titlesToTry } from './config.ts'
 import { readCurrentTitleContext } from './context.ts'
 import {
   operations,
@@ -24,17 +24,17 @@ import {
   threadsSuggestTitle,
 } from './contracts.ts'
 import { firstExchangeMessages, firstExchangeOf, textOf } from './exchange.ts'
-import { callTitleModel, type TitleRequest, type TitleRoute } from './model.ts'
+import { callTitleModels, type TitleRequest, type TitleRoute } from './model.ts'
 import { readTitle, regenerateTitlePrompt, regenerateTitleSystem, titlePrompt, titleSystem } from './prompt.ts'
 import { titleModelControl } from './ui-metadata.ts'
 
-const maxTitleAnswerChars = 120
-
-const suggestionOf = (config: ThreadTitlesConfig) => {
-  const routeFor = (kernel: KernelShape, requested: string | undefined) =>
+const suggestionOf = (config: ThreadTitlesConfigInput) => {
+  /** The models to try, in order: the one asked for, the setting's list, else the cheapest model this installation can call. */
+  const routesFor = (kernel: KernelShape, requested: string | undefined) =>
     Effect.gen(function* () {
-      if (requested !== undefined) return { model: requested, account: null, effort: null } satisfies TitleRoute
-      if (config.model !== undefined) return config.model satisfies TitleRoute
+      if (requested !== undefined) return [{ model: requested, account: null, effort: null }] satisfies ReadonlyArray<TitleRoute>
+      const chosen = titlesToTry(config)
+      if (chosen.length > 0) return chosen satisfies ReadonlyArray<TitleRoute>
       const recommendation = yield* kernel.invoke(modelsRecommend, {})
       if (!recommendation.usable || recommendation.recommended === null)
         return yield* new ThreadTitleUnavailable({
@@ -42,7 +42,7 @@ const suggestionOf = (config: ThreadTitlesConfig) => {
           hint: `Add an account (\`notre accounts add\`), or name a model in Settings › Plugins › Generated titles. ${recommendation.reason}`,
         })
 
-      return { model: recommendation.recommended, account: null, effort: null } satisfies TitleRoute
+      return [{ model: recommendation.recommended, account: null, effort: null }] satisfies ReadonlyArray<TitleRoute>
     })
 
   const maxOutputTokens = config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }
@@ -89,24 +89,13 @@ const suggestionOf = (config: ThreadTitlesConfig) => {
   return (input: typeof threadsSuggestTitle.input.Type) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const route = yield* routeFor(kernel, input.model)
+      const routes = yield* routesFor(kernel, input.model)
       const { request, currentTitle } = yield* requestFor(kernel, input)
-      const answer = yield* callTitleModel(kernel, route, request)
-      const read = readTitle(answer.text)
-      if (read === '')
-        return yield* new ThreadTitleRefused({
-          answer: answer.text.slice(0, 200),
-          message: `the title model ${answer.model} answered no title`,
-          hint: 'Retry once; if it happens again, name another model in Settings › Plugins › Generated titles.',
-        })
+      const { answer, title: read } = yield* callTitleModels(kernel, routes, request, readTitle)
       const keptTitle = currentTitle !== undefined && read === currentTitle ? currentTitle : undefined
-      if (keptTitle === undefined && read.length > maxTitleAnswerChars)
-        return yield* new ThreadTitleRefused({
-          answer: answer.text.slice(0, 200),
-          message: `the title model ${answer.model} answered a text too long for a title (${read.length} characters)`,
-          hint: 'Retry once; if it happens again, name another model in Settings › Plugins › Generated titles.',
-        })
 
+      // A wordy answer is cut the way a first message is (`ThreadTitles.fromMessage`): 60 characters and an ellipsis, so a
+      // model that answers a sentence and its reasons still names the thread instead of failing it.
       return {
         title: keptTitle ?? ThreadTitles.fromMessage(read),
         suggestedBy: 'thread-titles/model',
@@ -123,7 +112,7 @@ const subagentThreadOf = (kernel: KernelShape, threadId: string) =>
     Effect.orElseSucceed(() => false),
   )
 
-const generateTitle = (config: ThreadTitlesConfig, running: Set<string>) => (input: typeof threadsGenerateTitle.input.Type) =>
+const generateTitle = (config: ThreadTitlesConfigInput, running: Set<string>) => (input: typeof threadsGenerateTitle.input.Type) =>
   Effect.suspend(() =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -137,12 +126,13 @@ const generateTitle = (config: ThreadTitlesConfig, running: Set<string>) => (inp
       const body = Effect.gen(function* () {
         if (thread.archivedAt !== null)
           return yield* new ThreadArchived({ thread: thread.id, hint: 'archived threads are read-only; `threads.unarchive` restores it' })
-        if (config.model === undefined)
+        const routes = titlesToTry(config)
+        if (routes.length === 0)
           return yield* new ThreadTitleModelNotChosen({
             message: 'No title model is chosen.',
             hint: 'Choose one in Settings › Plugins › Generated titles.',
           })
-        const configured = config.model.model
+        const configured = routes[0]?.model ?? ''
         const suggestion = yield* kernel
           .invoke(threadsSuggestTitle, { thread: thread.id, source: 'current-thread' })
           .pipe(
@@ -219,7 +209,7 @@ const retitle = (input: typeof threadsRetitle.input.Type) =>
  * Generated thread titles: on by default, idle at its default until a title model is chosen (or automatic titles are
  * set to always): no model call or agent brief on its own then.
  */
-export const threadTitlesPlugin = (config: ThreadTitlesConfig = {}) =>
+export const threadTitlesPlugin = (config: ThreadTitlesConfigInput = {}) =>
   definePlugin({
     id: 'thread-titles',
     version: '0.1.0',
@@ -231,7 +221,12 @@ export const threadTitlesPlugin = (config: ThreadTitlesConfig = {}) =>
           exposeTools({
             name: 'thread-titles',
             entries: [
-              { _tag: 'Tool', operation: threadsGenerateTitle.id },
+              {
+                _tag: 'Tool',
+                operation: threadsGenerateTitle.id,
+                cli: { capabilities: [], positional: ['thread'] },
+                render: { _tag: 'Text', lines: ['{thread}\t{title}', '{outcome} by {model}'] },
+              },
               {
                 _tag: 'Internal',
                 operation: threadsSuggestTitle.id,
