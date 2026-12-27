@@ -81,10 +81,10 @@ on the next batch instead of blocking (decision 7).
       lists its threads and starts, links, shares (an icon named "Share this thread…", on the owner's review) and unlinks
       them (`plugins/workstream/src/ui/work-threads.ts`, `plugins/workstream/test/work-threads.system.test.ts`, and the
       picker's `packages/web-plugin/src/thread-picker.kit.ts`). On main 2026-12-27: f4ca0baf, gate green at 12:44. ^rm4x7dqa
-- [ ] No commit can close an item of this plan by its id: `workstream.check` and the board know none of this file's items,
+- [x] No commit can close an item of this plan by its id: `workstream.check` and the board know none of this file's items,
       so a `Work-Done:` naming one is an `unknown-id` error, and only landing proves the work (found 2026-12-27 while
-      closing ^rm4x7dqa; the front matter matches a plan the reader does read). It waits for whoever owns the work files'
-      reading, and starts with a check that this file's ids reach `seen`. ^wbrd7xk2
+      closing ^rm4x7dqa; the front matter matches a plan the reader does read). Fixed 2026-12-27. The reader takes the final id
+      of a wrapped item (`plugins/workstream/test/board.test.ts` and `plugins/workstream/test/check.test.ts`). ^wbrd7xk2
 - [ ] A shared task's branch pushes by itself: secret scan first, own unpushed commits rebased on top of the others', never
       a forced push, stop on a conflict (ask `ehmyszb2`). It starts after ^rm4x7dqa, and after an answer to the open
       point "Whom a commit credits" below. ^c7wd3hsn
