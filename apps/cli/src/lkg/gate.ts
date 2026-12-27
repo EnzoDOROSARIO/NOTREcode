@@ -1,6 +1,7 @@
+import { shellQuote } from '../shell-quote.ts'
 import { Effect, FileSystem, Option, Path, Record, Ref, Schema } from 'effect'
 import { LkgData } from './data.ts'
-import { type Captured, capture, shellQuote } from './process.ts'
+import { type Captured, capture } from './process.ts'
 import { untilReadyLine } from './ready-line.ts'
 import type { GateCheck, MigrationRef } from './store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'

@@ -1,6 +1,7 @@
+import { shellQuote } from '../shell-quote.ts'
 import { Effect } from 'effect'
 import type { Installation } from './install-kind.ts'
-import { capture, shellQuote } from './process.ts'
+import { capture } from './process.ts'
 
 interface UpdateRun {
   /** The command as a person would retype it; `null` when the install kind has none to run. */

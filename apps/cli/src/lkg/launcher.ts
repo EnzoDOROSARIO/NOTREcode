@@ -1,7 +1,7 @@
+import { shellQuote } from '../shell-quote.ts'
 import { Config, Console, Effect, Option, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LkgData } from './data.ts'
-import { shellQuote } from './process.ts'
 import { LkgStore } from './store.ts'
 
 /** Set by the launcher (shim or fallback) in the build it starts, so that build knows it is the fallback. */

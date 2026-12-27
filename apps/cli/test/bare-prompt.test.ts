@@ -92,6 +92,26 @@ describe('a bare prompt is not a command', () => {
   )
 
   live(
+    'the copyable recovery forms preserve shell punctuation and newlines in both modes',
+    () =>
+      Effect.gen(function* () {
+        const { home, project } = yield* scratch
+        const text = "explain $HOME `date` don't \"expand\"\nagain"
+        const quoted = "'explain $HOME `date` don'\\''t \"expand\"\nagain'"
+        assert.isTrue((yield* runCliIn({ home, project, args: ['threads', 'list'] })).success)
+        const explicit = yield* runMainIn({ home, project, args: [text], terminal: true })
+        assert.include(explicit.stderr, `notre -p ${quoted}`)
+        assert.include(explicit.stderr, `notre chat ${quoted}`)
+        assert.isTrue((yield* runCliIn({ home, project, args: ['config', 'set', 'cli.barePrompt', 'chat'] })).success)
+        const chat = yield* runMainIn({ home, project, args: ['seerve', text], terminal: true })
+        const line = `'seerve ${quoted.slice(1)}`
+        assert.include(chat.stderr, `notre -- ${line}`)
+        assert.include(chat.stderr, `notre ${line}`)
+      }),
+    30_000,
+  )
+
+  live(
     'with cli.barePrompt chat, a quoted prompt opens the REPL with it as the first message, as before',
     () =>
       Effect.gen(function* () {

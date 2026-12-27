@@ -1,3 +1,4 @@
+import { shellQuote } from '../shell-quote.ts'
 import type { ReplCalls } from '@notrecode/agent-loop/cli/turn'
 import type { ReplLoopOptions, ReplShell } from '@notrecode/cli-repl/loop'
 import { Host } from '@notrecode/host'
@@ -299,7 +300,7 @@ export const attachThin = Effect.fn('thin attach')(function* (options: {
           const handWritten = commandTable.some(entry => entry.path.split(' ').every((word, index) => words[index] === word))
           return yield* out.status(
             handWritten
-              ? `/${words.join(' ')} is not available on the shared server; run \`notre ${words.join(' ')}\` in a shell.`
+              ? `/${words.join(' ')} is not available on the shared server; run \`notre ${shellQuote(words)}\` in a shell.`
               : `unknown command /${words.join(' ')}; /help lists what you can run.`,
           )
         }

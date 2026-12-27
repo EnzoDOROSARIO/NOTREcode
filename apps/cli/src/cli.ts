@@ -1,3 +1,4 @@
+import { shellQuote } from './shell-quote.ts'
 import { Argument, CliConfig, CliError, CliOutput, Command, CommandSpec, Flag, GlobalFlag } from 'effect/cli'
 import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio } from 'effect'
 import { CliVersion } from '@notrecode/cli-plugin'
@@ -760,10 +761,12 @@ const visibleNames = [...new Set(visibleCommands.map(entry => entry.path.split('
  * start a turn, `chat` opens the REPL with the word as its first message. One setting, one sentence: the guard and the root
  * handler both print it, so the spelling a refused command line is told to copy is the one that works in this installation.
  */
-const promptForms = (text: string, bare: 'explicit' | 'chat'): string =>
-  bare === 'chat'
-    ? `notre -- ${text} (or quote it: notre "${text}")`
-    : `notre -p "${text}" (one headless turn, prints the answer) or notre chat "${text}" (a turn on a new thread); notre repl opens a session`
+const promptForms = (text: string, bare: 'explicit' | 'chat'): string => {
+  const quoted = shellQuote([text], 'prompt')
+  return bare === 'chat'
+    ? `notre -- ${quoted} (or quote it: notre ${quoted})`
+    : `notre -p ${quoted} (one headless turn, prints the answer) or notre chat ${quoted} (a turn on a new thread); notre repl opens a session`
+}
 
 /** `cli.barePrompt`, read from `<home>/config.json` without a boot: what a word that names no command means here. */
 const barePromptOf = commandAliases
@@ -1466,7 +1469,7 @@ const refuseMistypedCommand = Effect.fn('refuse mistyped command')(function* <Kn
     return yield* Effect.fail(
       cliErrors.failure(
         `the ${word} plugin is installed, but its commands are not loaded`,
-        `notre plugins history says what its file did; fix that file, or reinstall it with notre plugins update ${word}.`,
+        `notre plugins history says what its file did; fix that file, or reinstall it with notre plugins update ${shellQuote([word])}.`,
         'unknown_command',
       ),
     )

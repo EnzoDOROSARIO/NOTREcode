@@ -33,5 +33,3 @@ export const capture = (options: {
   )
 }
 
-/** `a b 'c d'`: arguments as a person would retype them in a POSIX shell. */
-export const shellQuote = (args: ReadonlyArray<string>) => args.map(arg => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`)).join(' ')
