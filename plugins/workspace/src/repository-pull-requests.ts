@@ -8,6 +8,7 @@ import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { makeGitHubForge } from './github-forge.ts'
 import { makeGitLabForge } from './gitlab-forge.ts'
+import { makeKnownAnswer } from './known-answer.ts'
 import { readLastFetch } from './last-fetch.ts'
 import { PullRequestRefused, pullRequestAlias } from './pull-request-contracts.ts'
 import { originRemote, pullRequestRoot } from './pull-request-root.ts'
@@ -386,10 +387,19 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
     reason: 'noToken',
   })
 
-  const prepare = (root: string) =>
+  const locate = makeKnownAnswer((root: string) =>
     Effect.gen(function* () {
       const located = yield* pullRequestRoot(deps, root)
-      const remote = yield* originRemote(deps, located)
+
+      return { located, remote: yield* originRemote(deps, located) }
+    }),
+  )
+
+  const lastFetch = makeKnownAnswer((root: string) => Effect.flatMap(pullRequestRoot(deps, root), located => readLastFetch(deps, located)))
+
+  const prepare = (root: string) =>
+    Effect.gen(function* () {
+      const { located, remote } = yield* locate(root)
       if (remote === undefined)
         return yield* Effect.fail(
           new PullRequestRefused({
@@ -529,11 +539,7 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
     contribute(vcsLastFetch).impl({
       name: 'repository-pull-requests',
       strength: 'default',
-      run: input =>
-        Effect.gen(function* () {
-          const located = yield* pullRequestRoot(deps, input.root)
-          return yield* readLastFetch(deps, located)
-        }).pipe(Effect.withSpan('vcs last fetch', { attributes: { root: input.root } })),
+      run: input => lastFetch(input.root).pipe(Effect.withSpan('vcs last fetch', { attributes: { root: input.root } })),
     }),
   ]
 }
