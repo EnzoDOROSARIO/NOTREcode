@@ -300,6 +300,7 @@ export const defaultOperationRights = {
   'browser.close': 'steer',
   'chatBridge.catchUp': 'steer',
   'vcs.abandon': 'steer',
+  'vcs.abandon.set': 'steer',
   'vcs.bookmark.set': 'steer',
   'vcs.describe': 'steer',
   'vcs.duplicate': 'steer',

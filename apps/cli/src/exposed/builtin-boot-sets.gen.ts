@@ -768,6 +768,7 @@ export const builtinContributors: Contributors = {
   "usage.record": ["mcp","members","self-improve","tools"],
   "usage.restore": ["mcp","self-improve"],
   "vcs.abandon": ["mcp","members","self-improve","tools"],
+  "vcs.abandon.set": ["mcp","members","self-improve"],
   "vcs.bookmark.set": ["mcp","members","self-improve","tools"],
   "vcs.describe": ["mcp","members","self-improve","tools"],
   "vcs.diff": ["members"],

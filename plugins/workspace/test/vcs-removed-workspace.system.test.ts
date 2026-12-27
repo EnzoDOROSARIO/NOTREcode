@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
-import { vcsLog, vcsUndo } from '../src/vcs-contracts.ts'
+import { vcsAbandon, vcsAbandonSet, vcsLog, vcsUndo } from '../src/vcs-contracts.ts'
 import { autoWorkspaceKernel, initRepo, services } from './harness.ts'
 
 /**
@@ -45,6 +45,10 @@ describe('vcs history of a thread whose workspace folder was removed', () => {
     () =>
       Effect.gen(function* () {
         const { kernel, thread, workspace } = yield* removedWorkspace
+        const single = yield* kernel.invoke(vcsAbandon, { thread, revision: 'missing', confirm: true }).pipe(Effect.flip)
+        const batch = yield* kernel.invoke(vcsAbandonSet, { thread, revisions: ['missing', 'absent'], confirm: true }).pipe(Effect.flip)
+        assert.strictEqual(single._tag, 'VcsWorkspaceRemoved')
+        assert.strictEqual(batch._tag, 'VcsWorkspaceRemoved')
         const refused = yield* kernel.invoke(vcsUndo, { thread }).pipe(Effect.flip)
 
         assert.strictEqual(refused._tag, 'VcsWorkspaceRemoved')

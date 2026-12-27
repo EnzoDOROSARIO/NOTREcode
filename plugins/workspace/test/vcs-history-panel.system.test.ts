@@ -16,9 +16,16 @@ import { openSession, paletteRow, platform, pressKey, seeAttached, seeVisible, t
  * Screenshots under `plugins/workspace/artifacts/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
-const viewports: ReadonlyArray<Viewport> = [
-  { name: 'desktop', width: 1280, height: 900 },
-  { name: 'phone', width: 390, height: 844, touch: true },
+/**
+ * Both widths in both colour schemes: a row's actions sit on the row's own surface, which each scheme paints differently.
+ * `deep` marks the two viewports that drive the whole panel: they write to the scratch repository once, so a second page
+ * over the same repository reads it instead of repeating a drag, a rebase or an abandon.
+ */
+const viewports: ReadonlyArray<Viewport & { readonly deep?: boolean }> = [
+  { name: 'desktop', width: 1280, height: 900, deep: true },
+  { name: 'desktop-dark', width: 1280, height: 900, colorScheme: 'dark' },
+  { name: 'phone', width: 390, height: 844, touch: true, deep: true },
+  { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark', touch: true },
 ]
 
 /** The scratch project: its revisions are the ones the panel must draw. */
@@ -64,6 +71,18 @@ const makeProject = Effect.gen(function* () {
   yield* jj({ args: ['new', 'main', '-m', 'docs(plans): the history panel'], cwd: project, env: { JJ_TIMESTAMP: atAge(12) } })
   yield* fs.writeFileString(path.join(project, 'PLAN.md'), 'plan\n')
   yield* jj({ args: ['bookmark', 'create', 'sb-5-chip-menu', '-r', '@'], cwd: project })
+  yield* jj({ args: ['new', 'main'], cwd: project })
+  // Two revisions above the trunk that no workspace works in: the bar's test abandons both, in one press. They are the
+  // only rows that pass removes, so the passes after it read the rest of the graph unchanged.
+  for (const scratch of [
+    { message: 'chore(scratch): a revision the bar abandons', bookmark: 'sb-6-bar-actions', file: 'SCRATCH.md', minutes: 6 },
+    { message: 'chore(scratch): a second revision the bar abandons', bookmark: 'sb-7-bar-actions', file: 'SCRATCH2.md', minutes: 4 },
+  ]) {
+    yield* jj({ args: ['new', 'main', '-m', scratch.message], cwd: project, env: { JJ_TIMESTAMP: atAge(scratch.minutes) } })
+    // A bookmark, as the work view lists the revisions above the trunk that carry one.
+    yield* jj({ args: ['bookmark', 'create', scratch.bookmark, '-r', '@'], cwd: project })
+    yield* fs.writeFileString(path.join(project, scratch.file), 'scratch\n')
+  }
   yield* jj({ args: ['new', 'main'], cwd: project })
   // Two more workspaces, each with an empty working copy on the trunk.
   for (const name of ['web-ux', 'agent-web-ux-c8-views']) {
@@ -117,6 +136,67 @@ describe('VCS graph on jj', () => {
               const splitter = page.getByRole('separator', { name: 'Resize the left sidebar' })
               for (let step = 0; step < 6; step += 1) yield* Effect.promise(() => splitter.press('Shift+ArrowRight'))
               assert.isAtLeast(yield* Effect.promise(() => panel.evaluate(node => node.getBoundingClientRect().width)), 600)
+            }
+
+            // The other scheme and width read the same repository as the first page: the whole view, one revision's
+            // details and a row's actions, and nothing that writes (see `viewports`).
+            if (viewport.deep !== true) {
+              const more = panel.getByRole('button', { name: 'More repository actions' })
+              const emptySetting = page.getByRole('menuitemcheckbox', { name: 'Hide empty revisions' })
+              yield* Effect.promise(() => more.click())
+              yield* Effect.promise(() => emptySetting.click())
+              yield* seeVisible(page, `${graphPanel} [data-workspace="web-ux"]`)
+              if (!(yield* Effect.promise(() => page.locator('[role="menu"][aria-label="Repository actions"]').isVisible())))
+                yield* Effect.promise(() => more.click())
+              yield* Effect.promise(() => more.click())
+              yield* Effect.promise(() => page.locator('[role="menu"][aria-label="Repository actions"]').waitFor({ state: 'hidden', timeout: 5_000 }))
+              if (phone) {
+                yield* Effect.promise(() => more.click())
+                yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Show landed revisions' }).click())
+              } else {
+                yield* Effect.promise(() => page.mouse.move(400, 800))
+                yield* Effect.promise(() => panel.locator('[data-vcs-action="landed"]').click())
+                yield* Effect.promise(() => page.mouse.move(400, 800))
+              }
+              yield* seeAttached(page, `${graphPanel} [data-vcs-action="landed"][aria-pressed="true"]`)
+              yield* seeVisible(page, `${graphPanel} [data-vcs-revision]:has-text("feat(app): the first screen")`)
+              yield* paths.shoot(page, `vcs-history/${viewport.name}-01-rows.png`)
+              if (!phone) {
+                // The actions sit on the row's own surface, which each scheme paints: both are captured. This page runs
+                // after the first one wrote, so it hovers this checkout's own working copy, which no guard refuses.
+                const hovered = panel.locator('[data-vcs-revision]:has([data-working-copy="true"])').first()
+                yield* Effect.promise(() => hovered.locator(':scope > button').hover())
+                assert.strictEqual(
+                  yield* Effect.promise(() => hovered.locator('[data-vcs-quick-bar]').evaluate(node => getComputedStyle(node).visibility)),
+                  'visible',
+                )
+                yield* paths.shoot(page, `vcs-history/${viewport.name}-01-hover.png`)
+                // The bar over a selection: a plain click, then Shift to mark the row below it.
+                yield* Effect.promise(() => hovered.locator(':scope > button').click())
+                yield* Effect.promise(() =>
+                  panel
+                    .locator('[data-vcs-revision]')
+                    .nth(1)
+                    .locator(':scope > button')
+                    .click({ modifiers: ['Shift'] }),
+                )
+                yield* seeVisible(page, `${graphPanel} [data-vcs-marks]`, 5_000)
+                yield* paths.shoot(page, `vcs-history/${viewport.name}-02-marks.png`)
+                yield* Effect.promise(() => page.mouse.move(400, 800))
+              }
+              yield* goToTrunk(page, panel)
+              yield* seeVisible(page, `${graphPanel} [data-vcs-file="src/graph.ts"]`, 30_000)
+              yield* paths.shoot(page, `vcs-history/${viewport.name}-02-details.png`)
+              if (phone) {
+                const heights = yield* Effect.promise(() =>
+                  panel.locator('[data-vcs-revision] > button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height)),
+                )
+                assert.isAtLeast(Math.min(...heights), 44)
+                const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+                assert.isAtMost(overflow, 0)
+              }
+              yield* Effect.promise(() => page.close())
+              continue
             }
 
             // Owner round 12: the tab keeps the kind's title; the header's badge says jj reads this repository.
@@ -296,6 +376,8 @@ describe('VCS graph on jj', () => {
               yield* seeVisible(page, `${graphPanel} [data-bookmark="picked-by-menu"]`, 30_000)
               // Owner round 8 (item 3) and round 11: a bookmark dragged onto another revision asks under that row, in
               // words, and moves there (`vcs.bookmark.set`) only once confirmed.
+              // Collapse the open patch so both ends of the drag fit without scrolling mid-gesture.
+              yield* Effect.promise(() => trunk.click())
               const destination = panel.locator('[data-vcs-revision]', { hasText: 'feat(app): the first screen' }).first()
               yield* Effect.promise(() => panel.locator('[data-bookmark="picked-by-menu"]').dragTo(destination))
               const bookmarkCard = `${graphPanel} [data-vcs-revision]:has-text("feat(app): the first screen") [data-vcs-confirm-rewrite="bookmark"]`
@@ -331,6 +413,156 @@ describe('VCS graph on jj', () => {
               yield* Effect.promise(() => page.locator(`${rebaseCard} [data-vcs-action="confirm-rewrite"]`).click())
               yield* seeVisible(page, `${graphPanel} [data-vcs-notice]:has-text("Rebased")`, 30_000)
               assert.notStrictEqual(yield* onWebUx(), '', 'the branch now sits on web-ux')
+
+              // Owner ask00082: a row's own actions (jj-view) sit on the row's box, so showing them moves nothing.
+              yield* goToTrunk(page, panel)
+              const barOf = (row: ReturnType<typeof panel.locator>) => row.locator('[data-vcs-quick-bar]')
+              const trunkRow = panel.locator('[data-vcs-revision]:has([data-bookmark="main"][data-remotes="origin"])').first()
+              const mutableRow = panel.locator('[data-vcs-revision]', { hasText: 'docs(plans): the history panel' }).first()
+              // The two revisions that may leave, and that one pass alone removes: a phone reads this repository after it.
+              const scratchOne = panel.locator('[data-vcs-revision]', { hasText: 'chore(scratch): a revision the bar abandons' }).first()
+              const scratchTwo = panel.locator('[data-vcs-revision]', { hasText: 'chore(scratch): a second revision the bar abandons' }).first()
+              if (phone) {
+                // No hover on a phone: the row's bar waits for a wider pane, so its menu stays the way in.
+                assert.strictEqual(
+                  yield* Effect.promise(() => barOf(mutableRow).evaluate(node => getComputedStyle(node).display)),
+                  'none',
+                  'a phone reads the row, not a bar over it',
+                )
+                // And the menu says why it dims the rewrites, in the same words the row bar would have written.
+                yield* Effect.promise(() => trunkRow.locator(':scope > button').click({ button: 'right' }))
+                const refusedItem = page.locator('[role="menuitem"]', { hasText: 'Abandon… (jj protects it)' })
+                yield* seeVisible(page, '[role="menuitem"]', 10_000)
+                assert.strictEqual(yield* Effect.promise(() => refusedItem.count()), 1, 'the menu names the reason')
+                assert.strictEqual(yield* Effect.promise(() => refusedItem.getAttribute('data-disabled')), 'true')
+                for (const label of ['Describe…', 'Edit this change', 'Rebase branch onto…']) {
+                  const item = page.locator('[role="menuitem"]', { hasText: `${label} (jj protects it)` })
+                  assert.strictEqual(yield* Effect.promise(() => item.getAttribute('data-disabled')), 'true')
+                }
+                assert.strictEqual(
+                  yield* Effect.promise(() => page.locator('[role="menuitem"]', { hasText: 'New change here' }).getAttribute('data-disabled')),
+                  null,
+                )
+                yield* paths.shoot(page, `vcs-history/${viewport.name}-13-menu-reason.png`)
+                yield* pressKey(page, 'Escape')
+                yield* Effect.promise(() => page.locator('[role="menuitem"]').first().waitFor({ state: 'detached', timeout: 5_000 }))
+              } else {
+                const heights = () =>
+                  panel.locator('[data-vcs-revision] > button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height))
+                const before = yield* Effect.promise(heights)
+                // How much of the bar shows: `0` hidden, `1` shown. The mechanism (transparent and inert, never
+                // `visibility: hidden`, which would take it out of the tab order) is the panel's business, not the test's.
+                const tone = (node: Element) => getComputedStyle(node).opacity
+                yield* Effect.promise(() => page.mouse.move(400, 800))
+                assert.strictEqual(yield* Effect.promise(() => barOf(mutableRow).evaluate(tone)), '0')
+                yield* Effect.promise(() => mutableRow.locator(':scope > button').hover())
+                assert.strictEqual(yield* Effect.promise(() => barOf(mutableRow).evaluate(tone)), '1')
+                assert.deepStrictEqual(yield* Effect.promise(heights), before, 'the actions take no room: no row changes height')
+                yield* paths.shoot(page, `vcs-history/${viewport.name}-08-hover-actions.png`)
+                // The trunk's row: jj never rewrites it, so the two rewrites are not offered and the reason is written.
+                yield* Effect.promise(() => trunkRow.locator(':scope > button').hover())
+                yield* seeVisible(page, `${graphPanel} [data-vcs-revision]:has([data-bookmark="main"]) [data-vcs-quick-reason]`, 5_000)
+                assert.include(yield* Effect.promise(() => trunkRow.locator('[data-vcs-quick-reason]').innerText()), 'jj protects it')
+                assert.strictEqual(yield* Effect.promise(() => trunkRow.locator('[data-vcs-quick="abandon"]').count()), 0)
+                assert.strictEqual(yield* Effect.promise(() => trunkRow.locator('[data-vcs-quick="describe"]').count()), 0)
+                assert.strictEqual(yield* Effect.promise(() => trunkRow.locator('[data-vcs-quick="new"]').count()), 1)
+
+                // Reaching for an icon does not make it vanish: the pointer leaves the row's button for the bar, presses
+                // the verb for real, and the form the menu asks for opens under the row.
+                const draft = `${graphPanel} [data-vcs-draft="describe"]`
+                const describeIcon = mutableRow.locator('[data-vcs-quick="describe"]')
+                yield* Effect.promise(() => mutableRow.locator(':scope > button').hover())
+                yield* Effect.promise(() => describeIcon.hover())
+                assert.strictEqual(yield* Effect.promise(() => barOf(mutableRow).evaluate(tone)), '1', 'reaching for an icon keeps it shown')
+                yield* Effect.promise(() => describeIcon.click())
+                yield* seeVisible(page, draft, 5_000)
+                yield* Effect.promise(() => panel.locator('[data-vcs-action="cancel-draft"]').click())
+                yield* Effect.promise(() => page.locator(draft).waitFor({ state: 'detached', timeout: 5_000 }))
+                // A mouse click that opens a revision takes the focus with it, and the row gives its age and id back
+                // (`:focus-visible`, never `:focus`): the bar is none of the keyboard's business until it asks.
+                yield* Effect.promise(() => mutableRow.locator(':scope > button').click())
+                yield* seeVisible(page, `${graphPanel} [data-vcs-detail]`, 15_000)
+                // Off the row: the pointer was the only thing holding the bar there, and a click's focus must not.
+                yield* Effect.promise(() => page.mouse.move(400, 800))
+                assert.strictEqual(yield* Effect.promise(() => barOf(mutableRow).evaluate(tone)), '0')
+                assert.strictEqual(
+                  yield* Effect.promise(() => mutableRow.locator('[data-age]').evaluate(node => getComputedStyle(node).opacity)),
+                  '1',
+                  'a click that opens a revision gives its age and id back',
+                )
+                // The keyboard reaches the same two verbs: Tab from the open row lands on its first icon, which shows
+                // itself and the row's age going, and Enter opens the same form.
+                yield* pressKey(page, 'Tab')
+                assert.strictEqual(
+                  yield* Effect.promise(() => page.evaluate(() => document.activeElement?.getAttribute('data-vcs-quick') ?? '')),
+                  'describe',
+                  'Tab moves from the row into its own bar',
+                )
+                assert.strictEqual(yield* Effect.promise(() => barOf(mutableRow).evaluate(tone)), '1', 'the focus in an icon keeps it shown')
+                yield* pressKey(page, 'Enter')
+                yield* seeVisible(page, draft, 5_000)
+                yield* Effect.promise(() => panel.locator('[data-vcs-action="cancel-draft"]').click())
+                yield* Effect.promise(() => page.locator(draft).waitFor({ state: 'detached', timeout: 5_000 }))
+                // Back to the trunk, so the captures and the bar below start from the same row they did before.
+                yield* goToTrunk(page, panel)
+              }
+
+              // Shift and Cmd mark revisions; the bar says how many and keeps a verb off it when one of them is refused.
+              yield* Effect.promise(() => trunkRow.locator(':scope > button').click({ modifiers: ['Meta'] }))
+              yield* seeVisible(page, `${graphPanel} [data-vcs-marks="1"]`, 5_000)
+              assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-vcs-marks-action="abandon"]').count()), 0)
+              assert.include(
+                (yield* Effect.promise(() => panel.locator('[data-vcs-marks-reason]').textContent())) ?? '',
+                'feat(graph): lanes that turn once”: jj protects it',
+              )
+              yield* paths.shoot(page, `vcs-history/${viewport.name}-09-marks-refused.png`)
+              // Shift marks the range from the open branch down to the trunk, which the guard refuses: the bar counts
+              // both and keeps the verb off them.
+              yield* Effect.promise(() => mutableRow.locator(':scope > button').click())
+              yield* Effect.promise(() => trunkRow.locator(':scope > button').click({ modifiers: ['Shift'] }))
+              yield* seeVisible(page, `${graphPanel} [data-vcs-marks]`, 5_000)
+              assert.isAtLeast(
+                Number(yield* Effect.promise(() => panel.locator('[data-vcs-marks]').getAttribute('data-vcs-marks'))),
+                2,
+                'Shift marks every row between the open revision and the trunk',
+              )
+              assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-vcs-marks-action="abandon"]').count()), 0)
+              assert.include(
+                (yield* Effect.promise(() => panel.locator('[data-vcs-marks-reason]').textContent())) ?? '',
+                'feat(graph): lanes that turn once”: jj protects it',
+              )
+              yield* Effect.promise(() => panel.locator('[data-vcs-marks-action="clear"]').click())
+              yield* Effect.promise(() => panel.locator('[data-vcs-marks]').waitFor({ state: 'detached', timeout: 5_000 }))
+              if (!phone) {
+                // Two revisions that may leave, marked one by one with Cmd: the bar offers the verb, the card asks in
+                // words over exactly them, and the trunk and the open branch stay untouched.
+                const markCount = () => panel.locator('[data-vcs-marks]').getAttribute('data-vcs-marks')
+                yield* Effect.promise(() => scratchOne.locator(':scope > button').click({ modifiers: ['Meta'] }))
+                assert.strictEqual(yield* Effect.promise(markCount), '1', 'Cmd marks the one pressed')
+                yield* Effect.promise(() => scratchTwo.locator(':scope > button').click({ modifiers: ['Meta'] }))
+                assert.strictEqual(yield* Effect.promise(markCount), '2', 'Cmd marks the second one too')
+                const refused = yield* Effect.promise(() => panel.locator('[data-vcs-marks-reason]').allInnerTexts())
+                assert.deepStrictEqual(refused, [], `neither marked revision is refused: ${refused.join(' ')}`)
+                assert.match(yield* Effect.promise(() => panel.locator('[data-vcs-marks] > span').first().innerText()), /^\d+ revisions?$/u)
+                yield* paths.shoot(page, `vcs-history/${viewport.name}-10-marks.png`)
+                // The bar's verb asks first, in words, over exactly the marked revisions.
+                const markedCount = Number(yield* Effect.promise(markCount))
+                yield* Effect.promise(() => panel.locator('[data-vcs-marks-action="abandon"]').click())
+                yield* seeVisible(page, `${graphPanel} [data-vcs-confirm-abandon-set="${markedCount}"]`, 5_000)
+                assert.strictEqual(
+                  yield* Effect.promise(() => panel.locator('[data-vcs-confirm-abandon-set] li').count()),
+                  markedCount,
+                  'the card lists every revision that will leave',
+                )
+                yield* paths.shoot(page, `vcs-history/${viewport.name}-11-confirm-abandon-set.png`)
+                yield* Effect.promise(() => panel.locator('[data-vcs-confirm-abandon-set] [data-vcs-action="confirm-abandon-set"]').click())
+                yield* seeVisible(page, `${graphPanel} [data-vcs-notice]:has-text("abandoned")`, 30_000)
+                // Both marked revisions left the history; the trunk and the open branch are still there.
+                for (const row of [scratchOne, scratchTwo]) yield* Effect.promise(() => row.waitFor({ state: 'detached', timeout: 15_000 }))
+                yield* seeVisible(page, `${graphPanel} [data-vcs-revision]:has([data-bookmark="main"][data-remotes="origin"])`, 15_000)
+                yield* seeVisible(page, `${graphPanel} [data-vcs-revision]:has([data-bookmark="sb-5-chip-menu"])`, 15_000)
+                yield* paths.shoot(page, `vcs-history/${viewport.name}-12-abandoned.png`)
+              }
             }
 
             if (phone) {
@@ -347,8 +579,9 @@ describe('VCS graph on jj', () => {
 
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports' palette open of a lazy island chunk.
-      240_000,
+      // Boots the dev server (Vite + runtime) and Chromium, then four viewports (both widths, light and dark) of a
+      // palette open of a lazy island chunk.
+      300_000,
     )
   })
 })

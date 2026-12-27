@@ -100,6 +100,18 @@ export const VcsRevision = Schema.Struct({
 })
 export type VcsRevision = typeof VcsRevision.Type
 
+/**
+ * Why a revision is not offered for a rewrite (`''` when it is): jj never rewrites it, as the trunk's revisions and a
+ * tagged one, or another workspace has it checked out, so moving it would move that workspace's work under the person
+ * looking. The row's hover actions, the row menu, the bar over a selection, `vcs.abandon` and `vcs.abandon.set` all ask
+ * this one function and say its words.
+ */
+export const rewriteRefusal = (revision: Pick<VcsRevision, 'immutable' | 'workingCopy' | 'workspaces'>): string => {
+  if (revision.immutable) return 'jj protects it'
+  const held = revision.workingCopy ? undefined : revision.workspaces.at(0)
+  return held === undefined ? '' : `it is held by workspace ${held.label}`
+}
+
 /** A revision the panel's chips jump to; `changeId` is null when it is not among the listed revisions. */
 export const VcsLandmark = Schema.Struct({
   id: Schema.Literals(['current', 'trunk-remote', 'trunk', 'default']),
@@ -494,7 +506,7 @@ export const vcsAbandon = defineOperation({
   kind: 'mutation',
   asksAs: 'abandons a revision',
   exposure: ['admin'],
-  description: `Abandons one jj revision: it leaves the history and its children move onto its parent (\`jj abandon\`); \`vcs.undo\` brings it back. Requires \`confirm: true\`. ${mutates}`,
+  description: `Abandons one jj revision: it leaves the history and its children move onto its parent (\`jj abandon\`); \`vcs.undo\` brings it back. Refused, in the words the panel printed, for a revision jj holds immutable or another workspace has checked out. Requires \`confirm: true\`. ${mutates}`,
   input: Schema.Struct({
     root: Root,
     thread: Thread,
@@ -502,6 +514,37 @@ export const vcsAbandon = defineOperation({
     confirm: Schema.Literal(true).annotate({ description: 'Required: abandoning rewrites the history.' }),
   }),
   output: WriteOutput,
+  error: Schema.Union([...VcsWriteError.members, VcsRevisionNotFound]),
+})
+
+/** What a set of revisions asks for, and what it could not do: its own revision as it was asked for, and why that one stayed. */
+export const VcsAbandonRefusal = Schema.Struct({
+  revision: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+})
+export type VcsAbandonRefusal = typeof VcsAbandonRefusal.Type
+
+/**
+ * Several revisions abandoned in one press (the bar over a selection of the graph): the ones that may go leave in one
+ * `jj abandon`, so one `vcs.undo` brings them all back, and a refusal never hides the others.
+ */
+export const vcsAbandonSet = defineOperation({
+  id: 'vcs.abandon.set',
+  kind: 'mutation',
+  asksAs: 'abandons several revisions',
+  exposure: ['admin'],
+  description: `Abandons several jj revisions in one press: each entry is resolved and checked first, the ones that may go leave in ONE \`jj abandon\` (so one \`vcs.undo\` brings every one of them back), and \`failed\` names each that stayed, with why (the trunk holds it, a workspace has it checked out, the id is gone). If that one command fails, nothing left and jj's own words are the error. Requires \`confirm: true\`. ${mutates}`,
+  input: Schema.Struct({
+    root: Root,
+    thread: Thread,
+    revisions: Schema.Array(RevisionRef).check(Schema.isMinLength(1), Schema.isMaxLength(20)).annotate({
+      description:
+        'Change or commit ids, or a unique prefix of one, at most 20 in one press; not a revset, so an id the repository no longer holds stays in `failed` instead of failing the read. Two entries naming one revision count once.',
+    }),
+    confirm: Schema.Literal(true).annotate({ description: 'Required: abandoning rewrites the history.' }),
+  }),
+  output: Schema.Struct({ ...Located, abandoned: Schema.Array(Schema.String), failed: Schema.Array(VcsAbandonRefusal) }),
   error: VcsWriteError,
 })
 
@@ -523,4 +566,5 @@ export const vcsOperations = [
   vcsBookmarkSet,
   vcsTagSet,
   vcsAbandon,
+  vcsAbandonSet,
 ] as const

@@ -28,6 +28,32 @@ interface Named {
   readonly description: string
 }
 
+/**
+ * The workspaces whose own working copy sits on top of one of `gone`: abandoning it moves their checkout too, so both
+ * confirm cards name them before the press. A workspace that holds one of them outright is not here — `rewriteRefusal`
+ * keeps that revision out of the selection — and neither is the checkout the panel reads in.
+ */
+export const workspacesOnTop = (revisions: ReadonlyArray<VcsRevision>, gone: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const losing = new Set(gone)
+  const graph = graphOf(revisions)
+  const moved = revisions.flatMap(revision =>
+    revision.workspaces.length === 0 || revision.workingCopy
+      ? []
+      : [...graph.ancestors(revision.commitId)].flatMap(commitId => {
+          const ancestor = revisions.find(each => each.commitId === commitId)
+          return ancestor !== undefined && losing.has(ancestor.changeId) ? [revision.workspaces.map(each => each.label)] : []
+        }),
+  )
+  return [...new Set(moved.flat())]
+}
+
+/** "web-ux builds on this and will be moved", for one or for several workspaces. */
+export const movedWords = (labels: ReadonlyArray<string>): string => {
+  if (labels.length === 0) return ''
+  const who = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
+  return `${who} ${labels.length === 1 ? 'builds' : 'build'} on ${labels.length === 1 ? 'this' : 'one of these'} and will be moved.`
+}
+
 export interface RewritePreview {
   readonly kind: 'rebase' | 'abandon' | 'bookmark' | 'tag'
   readonly title: string
@@ -37,6 +63,8 @@ export interface RewritePreview {
   readonly revisions: ReadonlyArray<Named>
   /** How many more revisions move than the card lists. */
   readonly more: number
+  /** The workspaces whose own checkout this rewrite moves along, named on the card. */
+  readonly moved: ReadonlyArray<string>
   readonly summary: string
   readonly note: string
   readonly verb: string
@@ -123,6 +151,7 @@ export class RewriteConfirm {
           from: named(moved),
           onto: named(onto),
           ...capped(branch),
+          moved: [],
           summary: `Rebase ${moved.shortId} onto ${onto.shortId}`,
           note: 'Jujutsu will rebase this revision and its descendants. Conflicts remain recorded in the repository for review.',
           verb: 'Rebase branch',
@@ -139,6 +168,7 @@ export class RewriteConfirm {
           onto: null,
           revisions: [],
           more: 0,
+          moved: workspacesOnTop(revisions, [revision.changeId]),
           summary: `Abandon ${revision.shortId}`,
           note: 'The revision leaves the history and its children move onto its parent. Undo in the toolbar brings it back.',
           verb: 'Abandon',
@@ -158,6 +188,7 @@ export class RewriteConfirm {
           onto: named(destination),
           revisions: [],
           more: 0,
+          moved: [],
           summary: `Move ${bookmark.name} ${direction(revisions, current, destination)} to ${destination.shortId}`,
           note:
             vcs === 'git'
@@ -179,6 +210,7 @@ export class RewriteConfirm {
           onto: named(destination),
           revisions: [],
           more: 0,
+          moved: [],
           summary: `Move ${tag.name} ${direction(revisions, current, destination)} to ${destination.shortId}`,
           note: 'A tag names one release: anyone who fetched it keeps the old revision until they fetch again.',
           verb: 'Move tag',

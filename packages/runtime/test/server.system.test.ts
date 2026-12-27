@@ -310,6 +310,7 @@ describe('server profile over loopback', () => {
               'usage.putBack',
               'usage.restore',
               'vcs.abandon',
+              'vcs.abandon.set',
               'vcs.bookmark.set',
               'vcs.describe',
               'vcs.duplicate',

@@ -609,6 +609,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "usage.threadRoutes",
   "usage.threadTiming",
   "vcs.abandon",
+  "vcs.abandon.set",
   "vcs.bookmark.set",
   "vcs.describe",
   "vcs.diff",
@@ -1775,6 +1776,7 @@ export interface ExposedOperations {
   readonly "usage.threadRoutes": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly routes: ReadonlyArray<{ readonly account: string | null; readonly provider: string; readonly model: string; readonly effort: string | null; readonly firstAt: number; readonly lastAt: number; readonly calls: number; readonly turns: number | null; readonly turnRanges: ReadonlyArray<{ readonly from: number; readonly to: number }> }> } }
   readonly "usage.threadTiming": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly llmMs: number | null; readonly toolMs: number | null; readonly turnMs: number | null; readonly activeMs: number | null; readonly ttftMs: number | null; readonly tokensPerSecond: number | "Infinity" | "-Infinity" | "NaN" | null } }
   readonly "vcs.abandon": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly thread?: string; readonly revision: string; readonly confirm: true }; readonly output: VcsAbandonOutput }
+  readonly "vcs.abandon.set": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly thread?: string; readonly revisions: ReadonlyArray<string>; readonly confirm: true }; readonly output: { readonly root: string; readonly vcs: "jj" | "git"; readonly abandoned: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly revision: string; readonly message: string; readonly hint: string }> } }
   readonly "vcs.bookmark.set": { readonly kind: "mutation"; readonly input: VcsBookmarkSetInput; readonly output: VcsAbandonOutput }
   readonly "vcs.describe": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly thread?: string; readonly revision: string; readonly message: string }; readonly output: VcsAbandonOutput }
   readonly "vcs.diff": { readonly kind: "query"; readonly input: { readonly root?: string; readonly thread?: string; readonly revision: string; readonly path?: string }; readonly output: { readonly root: string; readonly vcs: "jj" | "git"; readonly patch: string; readonly truncated: boolean } }

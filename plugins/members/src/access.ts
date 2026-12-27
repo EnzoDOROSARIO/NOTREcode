@@ -180,6 +180,7 @@ const lookedUpWrites = [
   'chatBridge.pause',
   'chatBridge.resume',
   'vcs.abandon',
+  'vcs.abandon.set',
   'vcs.bookmark.set',
   'vcs.describe',
   'vcs.duplicate',

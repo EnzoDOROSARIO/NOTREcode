@@ -389,7 +389,18 @@
           "recordings": ["plugins/workspace/artifacts/vcs-history.txt"]
         }
       },
-      "operations": ["vcs.log", "vcs.show", "vcs.diff", "vcs.fetch", "vcs.push", "vcs.undo", "vcs.bookmark.set", "vcs.tag.set", "vcs.revert"],
+      "operations": [
+        "vcs.log",
+        "vcs.show",
+        "vcs.diff",
+        "vcs.fetch",
+        "vcs.push",
+        "vcs.undo",
+        "vcs.bookmark.set",
+        "vcs.tag.set",
+        "vcs.revert",
+        "vcs.abandon.set"
+      ],
       "proof": [
         {
           "kind": "system",
@@ -445,6 +456,36 @@
           "kind": "unit",
           "file": "plugins/workspace/test/vcs-history.effect.test.ts",
           "test": "scene: a dragged revision shows the rebase in words under the target row; Cancel and Escape run nothing, the verb rebases"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-history.system.test.ts",
+          "test": "vcs.abandon.set: the revisions that may go leave in one press, and the trunk’s and another workspace’s stay, untouched"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "scene: a row offers Describe…, New change here and Abandon… without the menu; one the guard refuses says why"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "scene: Shift marks the range from the open revision, Cmd marks one, and the bar counts them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "scene: the bar’s Abandon asks first, runs vcs.abandon.set over the marked revisions, and says which stayed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "scene: two panels keep their own marks (writing plugins, rule 7)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "story: Abandon… on a row asks under it, exactly as the menu’s own pick does"
         },
         {
           "kind": "system",

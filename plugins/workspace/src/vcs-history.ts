@@ -18,6 +18,7 @@ import { layoutGraph } from './vcs-graph.ts'
 import { vcsSourceContributions } from './vcs-source.ts'
 import {
   type VcsCheckout,
+  type VcsAbandonRefusal,
   type VcsFileChange,
   type VcsKind,
   type VcsLandmark,
@@ -27,10 +28,12 @@ import {
   type VcsWorkspace,
   VcsUnsupported,
   VcsWorkspaceRemoved,
+  rewriteRefusal,
   vcsFetch,
   vcsLog,
   vcsPush,
   vcsAbandon,
+  vcsAbandonSet,
   vcsBookmarkSet,
   vcsDescribe,
   vcsDiff,
@@ -957,6 +960,53 @@ export const vcsHistoryContributions = ({
 
   const written = (located: { readonly root: string; readonly vcs: VcsKind }, output: string) => ({ root: located.root, vcs: located.vcs, output })
 
+  /** The one next step of a revision the guard refuses, in the words both cards and the operation use. */
+  const refusedHint = 'Pick a revision that is not on main and that no other workspace works in.'
+
+  /**
+   * The revisions one reference names, through jj's own revset parser: a change id, a commit id or a unique prefix of
+   * either, a bookmark or a tag, `@`, or a whole revset. Only jj's "no such revision" answers nothing: every other
+   * failure keeps jj's own words, so a locked or half-written repository is never read as a revision that went away.
+   */
+  const named = Effect.fn('vcs named revisions')(function* (root: string, reference: string) {
+    return yield* jjLog(root, reference, 20, true).pipe(
+      // The read skips the snapshot: a reference naming `@` is abandoned by its change id, which no snapshot moves.
+      Effect.catchIf(
+        failed => failed.kind === 'missing-revision',
+        () => Effect.succeed(undefined),
+      ),
+    )
+  })
+
+  /**
+   * One entry of a set as the revision it names: a change id, a commit id or a unique prefix of either, never a bookmark
+   * or a revset (the set's description says ids only). undefined when the repository holds none, so one stale mark never
+   * fails the read the others need.
+   */
+  const resolveOne = Effect.fn('vcs resolve one')(function* (root: string, entry: string) {
+    const read = yield* named(root, entry)
+    if (read === undefined) return undefined
+
+    return read.revisions.find(row => row.changeId === entry || row.commitId === entry || row.changeId.startsWith(entry) || row.commitId.startsWith(entry))
+  })
+
+  /**
+   * What one press hands `jj abandon`: the change id, because `jj abandon` takes its snapshot first, and a commit id read
+   * before that command belongs to a revision jj no longer shows once the working copy has moved. A change jj keeps two
+   * visible commits of is named by the commit id the reference itself names; a reference naming two different changes is
+   * refused in words rather than resolved to the first of them.
+   */
+  const targetOf = (reference: string, revisions: ReadonlyArray<Unplaced>): { readonly operand: string } | { readonly refusal: string } => {
+    const [first, ...rest] = revisions
+    if (first === undefined) return { refusal: `\`${reference}\` names no revision.` }
+    if (rest.length === 0) return { operand: first.changeId }
+    const sameChange = rest.every(each => each.changeId === first.changeId)
+    if (!sameChange) return { refusal: `\`${reference}\` names ${revisions.length} revisions: abandon one at a time, or mark them and use the bar.` }
+    const byCommit = revisions.filter(each => each.commitId === reference || each.commitId.startsWith(reference))
+    if (byCommit.length === 1 && byCommit[0] !== undefined) return { operand: byCommit[0].commitId }
+    return { refusal: `\`${reference}\` names change ${first.changeId}, which jj keeps ${revisions.length} commits of: name one of its commit ids.` }
+  }
+
   return [
     ...vcsSourceContributions({ jj, git, fs, path, locate, snapshotDirectory, pullRequests, pullRequestLedgerFile }),
     contribute(vcsLog).impl({
@@ -1130,7 +1180,89 @@ export const vcsHistoryContributions = ({
       jj: input => ['tag', 'set', '--allow-move', '-r', input.revision, '--', input.name],
       git: input => ['tag', '--force', input.name, input.revision],
     }),
-    historyWrite(vcsAbandon, { jj: input => ['abandon', '-r', input.revision] }),
+    /**
+     * One revision abandoned from the row's hover bar or its menu: the same guard the row printed before the press, read
+     * again here so a page cannot skip it. `rewriteRefusal` words the refusal the person sees either way.
+     */
+    contribute(vcsAbandon).impl({
+      name: 'vcs-abandon',
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          yield* writable(located)
+          if (located.vcs !== 'jj')
+            return yield* new VcsUnsupported({
+              vcs: 'git',
+              message: 'vcs.abandon rewrites a Jujutsu history; this repository is git.',
+              hint: 'Run the matching git command in a terminal, or colocate the repository with `jj git init --colocate`.',
+            })
+          const read = yield* named(located.root, input.revision)
+          const revisions = read?.revisions ?? []
+          if (revisions.length === 0) return yield* revisionNotFound(located.root, input.revision)
+          const target = targetOf(input.revision, revisions)
+          if ('refusal' in target)
+            return yield* new VcsUnsupported({
+              vcs: 'jj',
+              message: target.refusal,
+              hint: 'Pick one revision: a change id, a commit id, a bookmark, or `@`.',
+            })
+          const found = revisions.find(revision => revision.changeId === target.operand || revision.commitId === target.operand)
+          if (found === undefined) return yield* revisionNotFound(located.root, input.revision)
+          const refusal = rewriteRefusal(found)
+          if (refusal !== '')
+            return yield* new VcsUnsupported({
+              vcs: 'jj',
+              message: `${found.shortId} stayed: ${refusal}.`,
+              hint: refusedHint,
+            })
+
+          return written(located, yield* jj.report(['abandon', target.operand], { cwd: located.root }))
+        }),
+    }),
+    /**
+     * Several revisions abandoned in one press. Each entry is resolved on its own, so a mark a refresh left behind is
+     * named and the rest still leave, and the ones that may go leave in ONE `jj abandon`: `vcs.undo` undoes one jj
+     * operation, so one command per revision would leave all but the last behind. Two entries naming one revision count
+     * once. `rewriteRefusal` is the same answer the bar printed before the press.
+     */
+    contribute(vcsAbandonSet).impl({
+      name: 'vcs-abandon-set',
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          yield* writable(located)
+          if (located.vcs !== 'jj')
+            return yield* new VcsUnsupported({
+              vcs: 'git',
+              message: 'Only Jujutsu abandons a revision: git rewrites none of its commits.',
+              hint: 'Move git history in a terminal (`git rebase`), or colocate the repository with `jj git init --colocate`.',
+            })
+          const failed: Array<VcsAbandonRefusal> = []
+          // Independent reads: one per entry, so an id the repository no longer holds costs only its own answer.
+          const resolved = yield* Effect.forEach(input.revisions, entry => resolveOne(located.root, entry).pipe(Effect.map(found => ({ entry, found }))), {
+            concurrency: 4,
+          })
+          // What may leave, by change id: two entries naming one revision count once, in the order they were marked.
+          const leaving = new Map<string, Unplaced>()
+          for (const { entry, found } of resolved) {
+            if (found === undefined) {
+              failed.push({ revision: entry, message: `${entry} is not in this repository any more.`, hint: 'Refresh the graph, then pick it again.' })
+              continue
+            }
+            const refusal = rewriteRefusal(found)
+            if (refusal !== '') failed.push({ revision: entry, message: `${found.shortId} stayed: ${refusal}.`, hint: refusedHint })
+            else leaving.set(found.changeId, found)
+          }
+          const going = [...leaving.values()]
+          if (going.length === 0) return { ...located, abandoned: [], failed }
+          // One operation, so one `vcs.undo` brings every one of them back; if it fails, nothing left and jj's words say why.
+          // Each leaves by its change id: the snapshot this command takes first moves the working copy's commit id, and a
+          // commit id read a moment earlier would name a revision jj no longer shows.
+          yield* jj.report(['abandon', ...going.map(revision => revision.changeId)], { cwd: located.root })
+
+          return { ...located, abandoned: going.map(revision => revision.changeId), failed }
+        }),
+    }),
     contribute(vcsUndo).impl({
       name: 'vcs-undo',
       run: input =>

@@ -16,6 +16,7 @@ import VcsHistoryIsland, {
   LoadLogPullRequests,
   LoadRoots,
   ReadPatch,
+  RunAbandonSet,
   RunRewrite,
   ReadOpening,
   RunWrite,
@@ -29,7 +30,7 @@ import VcsHistoryIsland, {
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { dragTypes } from '../src/ui/revision-rows.ts'
 import { RewriteConfirm } from '../src/ui/rewrite-confirm.ts'
-import type { VcsKind, VcsLandmark, VcsRevision } from '../src/vcs-contracts.ts'
+import { rewriteRefusal, type VcsKind, type VcsLandmark, type VcsRevision } from '../src/vcs-contracts.ts'
 import { layoutGraph } from '../src/vcs-graph.ts'
 
 /**
@@ -437,6 +438,7 @@ describe('VCS graph on Effect UI', () => {
       s.expect(Locator.attr('data-vcs-action', 'fetch')).toBeAbsent()
       s.expect(Locator.attr('data-vcs-action', 'push')).toBeAbsent()
       s.expect(Locator.attr('data-vcs-action', 'undo')).toBeAbsent()
+      s.expect(Locator.attr('data-vcs-quick-bar')).toBeAbsent()
       const merge = log.revisions.find(entry => entry.changeId === 'mmmmmmmm')
       assert.deepStrictEqual(
         merge === undefined
@@ -919,6 +921,292 @@ describe('VCS graph on Effect UI', () => {
       two.expect(Locator.attr('id', 'vcs-history-search')).toBeAbsent()
       two.expect(Locator.attr('aria-selected', 'true')).toHaveCount(0)
       two.expectNone()
+    }),
+  )
+
+  it.effect('scene: a row offers Describe…, New change here and Abandon… without the menu; one the guard refuses says why', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const quick = (changeId: string, action: string) => Locator.inside(row(changeId), Locator.attr('data-vcs-quick', action))
+      // One bar in every row, hovered or focused by the stylesheet: it takes no room, so the row keeps its height.
+      s.expect(Locator.attr('data-vcs-quick-bar')).toHaveCount(6)
+      s.expect(quick('bbbbbbbb', 'describe')).toExist()
+      s.expect(quick('bbbbbbbb', 'new')).toExist()
+      s.expect(quick('bbbbbbbb', 'abandon')).toExist()
+      // `kkkkkkkk` is the trunk: jj rewrites none of it, so only the verb that adds a revision stands.
+      s.expect(quick('kkkkkkkk', 'describe')).toBeAbsent()
+      s.expect(quick('kkkkkkkk', 'abandon')).toBeAbsent()
+      s.expect(quick('kkkkkkkk', 'new')).toExist()
+      s.expect(Locator.inside(row('kkkkkkkk'), Locator.attr('data-vcs-quick-reason'))).toHaveText('jj protects it')
+      // `oooooooo` is another workspace's working copy: its rewrites are gone, and the reason names that workspace.
+      s.expect(quick('oooooooo', 'abandon')).toBeAbsent()
+      s.expect(Locator.inside(row('oooooooo'), Locator.attr('data-vcs-quick-reason'))).toHaveText('it is held by workspace web-ux')
+      // The same answer the operation and the bar read, from the one function.
+      const revisions = logOf('jj').revisions
+      const refusalOf = (changeId: string) => {
+        const found = revisions.find(revision => revision.changeId === changeId)
+        return found === undefined ? 'not in the log' : rewriteRefusal(found)
+      }
+      assert.strictEqual(refusalOf('kkkkkkkk'), 'jj protects it')
+      assert.strictEqual(refusalOf('oooooooo'), 'it is held by workspace web-ux')
+      assert.strictEqual(refusalOf('bbbbbbbb'), '')
+      s.expectNone()
+    }),
+  )
+
+  it.effect('scene: one row holds the list’s tab stop, and the other rows’ verbs stay out of the tab order', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const quick = (changeId: string, action: string) => Locator.inside(row(changeId), Locator.attr('data-vcs-quick', action))
+      // `wwwwwwww` is the first visible row: it holds the list's one tab stop, so its three verbs are the next stops after
+      // it, and Tab from the row lands on Describe… rather than on the next row.
+      s.expect(Locator.inside(row('wwwwwwww'), Locator.attr('role', 'option'))).toHaveAttribute('tabindex', '0')
+      s.expect(quick('wwwwwwww', 'describe')).toHaveAttribute('tabindex', '0')
+      s.expect(quick('wwwwwwww', 'new')).toHaveAttribute('tabindex', '0')
+      // Every other row keeps its verbs out of the tab order: a list of two hundred rows costs one stop, not four hundred,
+      // and a pointer still reaches every icon (the bar answers `:hover` and `:focus-within` either way).
+      for (const changeId of ['bbbbbbbb', 'kkkkkkkk', 'mmmmmmmm', 'oooooooo']) {
+        s.expect(quick(changeId, 'new')).toHaveAttribute('tabindex', '-1')
+      }
+      s.expect(quick('bbbbbbbb', 'describe')).toHaveAttribute('tabindex', '-1')
+      s.expect(quick('bbbbbbbb', 'abandon')).toHaveAttribute('tabindex', '-1')
+      s.expectNone()
+    }),
+  )
+
+  it.effect('story: Abandon… on a row asks under it, exactly as the menu’s own pick does', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(ReadOpening, opening())
+        .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
+        .resolve(LoadLastFetch, VcsHistoryMessage.LastFetchFailed({ root }))
+        .resolve(LoadLogPullRequests, VcsHistoryMessage.PullRequestsFailed({ root }))
+      s.send(VcsHistoryMessage.PickedQuickAction({ changeId: 'bbbbbbbb', action: 'abandon' }))
+      assert.deepStrictEqual(s.model.pending, { _tag: 'Abandon', revision: 'bbbbbbbb' })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(RunRewrite.make({ root, thread, rewrite: { _tag: 'Abandon', revision: 'bbbbbbbb' } }))
+      s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(
+        LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
+      )
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .resolve(LoadLastFetch, VcsHistoryMessage.LastFetchFailed({ root }))
+        .resolve(LoadLogPullRequests, VcsHistoryMessage.PullRequestsFailed({ root }))
+      // Describe… opens the form under the row, as the menu's own pick does.
+      s.send(VcsHistoryMessage.PickedQuickAction({ changeId: 'bbbbbbbb', action: 'describe' }))
+      assert.deepInclude(s.model.draft, { kind: 'describe', changeId: 'bbbbbbbb' })
+      s.expectNone()
+    }),
+  )
+
+  it.effect('scene: Shift marks the range from the open revision, Cmd marks one, and the bar counts them', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const option = (changeId: string) => Locator.inside(row(changeId), Locator.attr('role', 'option'))
+      const shiftClick = (changeId: string) =>
+        s.fire(option(changeId), 'click', { button: 0, x: 0, y: 0, shift: true, ctrl: false, alt: false, meta: false, pointerType: 'mouse' })
+      const cmdClick = (changeId: string) =>
+        s.fire(option(changeId), 'click', { button: 0, x: 0, y: 0, shift: false, ctrl: false, alt: false, meta: true, pointerType: 'mouse' })
+      // A plain click still opens one revision and shows no bar.
+      s.click(option('wwwwwwww'))
+      s.resolve(ShowRevision, VcsHistoryMessage.ShowFailed({ changeId: 'wwwwwwww', problem: { message: 'gone', hint: '' } }))
+      s.expect(Locator.attr('data-vcs-marks')).toBeAbsent()
+      // Shift from `wwwwwwww` to `bbbbbbbb` marks the five rows between them.
+      shiftClick('bbbbbbbb')
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '5')
+      s.expect(Locator.attr('data-marked', 'true')).toHaveCount(5)
+      // Two of those five may not be abandoned, so the bar offers no verb and names them.
+      s.expect(Locator.attr('data-vcs-marks-action', 'abandon')).toBeAbsent()
+      s.expect(Locator.attr('data-vcs-marks-reason')).toHaveText(/wip”: it is held by workspace web-ux/u)
+      s.expect(Locator.attr('data-vcs-marks-reason')).toHaveText(/feat: a”: it is held by workspace Graph chip titles/u)
+      // Cmd takes one back out of the selection.
+      cmdClick('bbbbbbbb')
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '4')
+      // Clear, and the bar is gone with the marks.
+      s.click(Locator.attr('data-vcs-marks-action', 'clear'))
+      s.expect(Locator.attr('data-vcs-marks')).toBeAbsent()
+      s.expect(Locator.attr('data-marked', 'true')).toHaveCount(0)
+      // The range starts at the row the last mark press named, not at the open revision (Linear's anchor). `oooooooo`
+      // is opened, `aaaaaaaa` is marked with Cmd, and Shift from `bbbbbbbb` draws the range from `aaaaaaaa`: the merge
+      // above both rows stays out.
+      s.click(option('oooooooo'))
+      s.resolve(ShowRevision, VcsHistoryMessage.ShowFailed({ changeId: 'oooooooo', problem: { message: 'gone', hint: '' } }))
+      cmdClick('aaaaaaaa')
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '1')
+      shiftClick('bbbbbbbb')
+      s.expect(Locator.inside(row('bbbbbbbb'), Locator.attr('role', 'option'))).toHaveAttribute('data-marked', 'true')
+      s.expect(Locator.inside(row('mmmmmmmm'), Locator.attr('role', 'option'))).toHaveAttribute('data-marked', 'false')
+      // With the trunk open instead, marking `bbbbbbbb` and then Shift onto `aaaaaaaa` draws the range between those two
+      // rows, so the trunk stays out. Were the open revision the anchor, the whole tail down to it would join.
+      s.click(option('kkkkkkkk'))
+      s.resolve(ShowRevision, VcsHistoryMessage.ShowFailed({ changeId: 'kkkkkkkk', problem: { message: 'gone', hint: '' } }))
+      cmdClick('bbbbbbbb')
+      shiftClick('aaaaaaaa')
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '3')
+      s.expect(Locator.inside(row('aaaaaaaa'), Locator.attr('role', 'option'))).toHaveAttribute('data-marked', 'true')
+      s.expect(Locator.inside(row('kkkkkkkk'), Locator.attr('role', 'option'))).toHaveAttribute('data-marked', 'false')
+    }),
+  )
+
+  it.effect('scene: the bar’s Abandon asks first, runs vcs.abandon.set over the marked revisions, and says which stayed', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const mark = (changeId: string) =>
+        s.fire(Locator.inside(row(changeId), Locator.attr('role', 'option')), 'click', {
+          button: 0,
+          x: 0,
+          y: 0,
+          shift: false,
+          ctrl: false,
+          alt: false,
+          meta: true,
+          pointerType: 'mouse',
+        })
+      mark('wwwwwwww')
+      mark('bbbbbbbb')
+      // Only the verbs every marked revision allows: these two may both leave.
+      s.expect(Locator.attr('data-vcs-marks-action', 'abandon')).toHaveText('Abandon 2')
+      s.expect(Locator.attr('data-vcs-marks-reason')).toBeAbsent()
+      s.click(Locator.attr('data-vcs-marks-action', 'abandon'))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      // Nothing left the history yet: the card lists both and waits for its verb.
+      s.expect(Locator.attr('data-vcs-confirm-abandon-set')).toHaveAttribute('data-vcs-confirm-abandon-set', '2')
+      s.click(Locator.attr('data-vcs-action', 'cancel-abandon-set'))
+      s.expect(Locator.attr('data-vcs-confirm-abandon-set')).toBeAbsent()
+      s.click(Locator.attr('data-vcs-marks-action', 'abandon'))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.click(Locator.attr('data-vcs-action', 'confirm-abandon-set')).expectExact(RunAbandonSet.make({ root, thread, revisions: ['wwwwwwww', 'bbbbbbbb'] }))
+      s.resolve(
+        RunAbandonSet,
+        VcsHistoryMessage.AbandonedSet({
+          abandoned: ['wwwwwwww'],
+          failed: [{ revision: 'bbbbbbbb', message: 'bbbb stayed: jj protects it.', hint: 'Pick another revision.' }],
+        }),
+      ).expectHas(LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }))
+      s.expect(Locator.attr('data-vcs-notice')).toHaveText('1 revision abandoned')
+      s.expect(Locator.attr('data-vcs-problem')).toHaveText(/bbbb stayed: jj protects it/u)
+      s.expect(Locator.attr('data-vcs-hint')).toHaveText('Pick another revision.')
+      s.expect(Locator.attr('data-vcs-marks')).toBeAbsent()
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .resolve(LoadLastFetch, VcsHistoryMessage.LastFetchFailed({ root }))
+        .resolve(LoadLogPullRequests, VcsHistoryMessage.PullRequestsFailed({ root }))
+    }),
+  )
+
+  it.effect('scene: two panels keep their own marks (writing plugins, rule 7)', () =>
+    Effect.gen(function* () {
+      const one = yield* opened()
+      const two = yield* opened()
+      one.fire(Locator.inside(row('bbbbbbbb'), Locator.attr('role', 'option')), 'click', {
+        button: 0,
+        x: 0,
+        y: 0,
+        shift: false,
+        ctrl: false,
+        alt: false,
+        meta: true,
+        pointerType: 'mouse',
+      })
+      one.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '1')
+      one.expect(Locator.attr('data-marked', 'true')).toHaveCount(1)
+      two.expect(Locator.attr('data-vcs-marks')).toBeAbsent()
+      two.expect(Locator.attr('data-marked', 'true')).toHaveCount(0)
+      two.expectNone()
+    }),
+  )
+
+  it.effect('scene: a marked row tells a screen reader it is selected, and the open revision is current', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const option = (changeId: string) => Locator.inside(row(changeId), Locator.attr('role', 'option'))
+      // The list says it takes several, so a selected option is read as one of a selection, not as the open revision.
+      s.expect(Locator.attr('data-vcs-rows')).toHaveAttribute('aria-multiselectable', 'true')
+      // The open revision is current; another row marked with Cmd is selected in the same list, and stays so.
+      s.click(option('wwwwwwww'))
+      s.resolve(ShowRevision, VcsHistoryMessage.ShowFailed({ changeId: 'wwwwwwww', problem: { message: 'gone', hint: '' } }))
+      s.expect(option('wwwwwwww')).toHaveAttribute('aria-current', 'true')
+      s.fire(option('bbbbbbbb'), 'click', { button: 0, x: 0, y: 0, shift: false, ctrl: false, alt: false, meta: true, pointerType: 'mouse' })
+      s.expect(option('bbbbbbbb')).toHaveAttribute('aria-selected', 'true')
+      s.expect(option('bbbbbbbb')).toHaveAttribute('data-marked', 'true')
+      s.expect(option('wwwwwwww')).toHaveAttribute('aria-current', 'true')
+      s.expectNone()
+    }),
+  )
+
+  it.effect('scene: the bar keeps its verb off above 20 marks and says the cap in words', () =>
+    Effect.gen(function* () {
+      // The contract takes 20 in one press, so the bar stops offering the verb at 21 instead of letting the operation fail.
+      const base = logOf('jj')
+      const seed = base.revisions.at(0)
+      assert.isDefined(seed)
+      const revisions: Array<(typeof base.revisions)[number]> = []
+      if (seed !== undefined)
+        for (let index = 0; index < 21; index += 1)
+          revisions.push({
+            ...seed,
+            changeId: `x${String(index).padStart(7, '0')}`,
+            commitId: `c-x${String(index)}`,
+            description: `row ${String(index)}`,
+            empty: false,
+            workspaces: [],
+            workingCopy: false,
+            immutable: false,
+          })
+      const s = yield* opened('jj', { ...base, revisions })
+      const mark = (changeId: string) =>
+        s.fire(Locator.inside(row(changeId), Locator.attr('role', 'option')), 'click', {
+          button: 0,
+          x: 0,
+          y: 0,
+          shift: false,
+          ctrl: false,
+          alt: false,
+          meta: true,
+          pointerType: 'mouse',
+        })
+      for (let index = 0; index < 20; index += 1) mark(`x${String(index).padStart(7, '0')}`)
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '20')
+      s.expect(Locator.attr('data-vcs-marks-action', 'abandon')).toHaveText('Abandon 20')
+      s.expect(Locator.attr('data-vcs-marks-reason')).toBeAbsent()
+      mark('x0000020')
+      s.expect(Locator.attr('data-vcs-marks')).toHaveAttribute('data-vcs-marks', '21')
+      s.expect(Locator.attr('data-vcs-marks-action', 'abandon')).toBeAbsent()
+      s.expect(Locator.attr('data-vcs-marks-reason')).toHaveText(/at most 20 revisions/u)
+    }),
+  )
+
+  it.effect('scene: both confirmation cards name the workspace whose checkout the abandon moves', () =>
+    Effect.gen(function* () {
+      const base = logOf('jj')
+      // `web-ux` builds on `bbbbbbbb`: abandoning that revision moves the workspace's own working copy onto its parent.
+      const crowded = {
+        ...base,
+        revisions: base.revisions.map(revision => (revision.changeId === 'oooooooo' ? { ...revision, parents: ['c-b'] } : revision)),
+      }
+      const s = yield* opened('jj', crowded)
+      // The row's own card, from the same pick the menu runs.
+      s.click(Locator.inside(row('bbbbbbbb'), Locator.attr('data-vcs-quick', 'abandon')))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('data-vcs-moved')).toHaveText('web-ux builds on this and will be moved.')
+      s.click(Locator.attr('data-vcs-action', 'cancel-rewrite'))
+      s.expect(Locator.attr('data-vcs-moved')).toBeAbsent()
+      // The bar's card says the same for a selection, and says how many once: the title names them.
+      s.fire(Locator.inside(row('bbbbbbbb'), Locator.attr('role', 'option')), 'click', {
+        button: 0,
+        x: 0,
+        y: 0,
+        shift: false,
+        ctrl: false,
+        alt: false,
+        meta: true,
+        pointerType: 'mouse',
+      })
+      s.click(Locator.attr('data-vcs-marks-action', 'abandon'))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('data-vcs-confirm-abandon-set')).toHaveAttribute('data-vcs-confirm-abandon-set', '1')
+      s.expect(Locator.attr('data-vcs-moved')).toHaveText('web-ux builds on this and will be moved.')
+      s.expect(Locator.inside(Locator.attr('data-vcs-confirm-abandon-set'), Locator.attr('role', 'status'))).toBeAbsent()
     }),
   )
 

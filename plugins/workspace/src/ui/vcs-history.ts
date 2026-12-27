@@ -27,8 +27,11 @@ import {
   VcsKind,
   VcsLandmark,
   VcsRevision,
+  VcsAbandonRefusal,
+  rewriteRefusal,
   trunkCommit,
   vcsAbandon,
+  vcsAbandonSet,
   vcsBookmarkSet,
   vcsDescribe,
   vcsDiff,
@@ -46,7 +49,7 @@ import {
 } from '../vcs-contracts.ts'
 import { patchView } from './patch-view.ts'
 import { dragTypes, RevisionRow } from './revision-rows.ts'
-import { Rewrite, RewriteConfirm, type RewritePreview } from './rewrite-confirm.ts'
+import { movedWords, Rewrite, RewriteConfirm, type RewritePreview, workspacesOnTop } from './rewrite-confirm.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { PullRequestRow as PullRequestRowSchema, vcsLastFetch, vcsPullRequestOverview } from '../repository-pull-request-contracts.ts'
 import { pullRequestNumberOf } from './revision-pull-requests.ts'
@@ -169,6 +172,13 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   ClickedRow: { changeId: Schema.String },
   FocusedRow: { commitId: Schema.String },
   MoveRowFocus: { commitId: Schema.String, direction: Schema.Literals(['up', 'down']) },
+  /**
+   * A row pressed with Shift, Cmd or Ctrl: Shift marks the range from the last opened revision to this one, Cmd or Ctrl
+   * marks or unmarks this one (Linear's selection). Shift+↓ and Shift+↑ extend it from the keyboard.
+   */
+  ToggledMark: { changeId: Schema.String, range: Schema.Boolean },
+  ExtendedMark: { commitId: Schema.String, direction: Schema.Literals(['up', 'down']) },
+  ClearedMarks: {},
   Shown: { detail: Detail },
   ShowFailed: { changeId: Schema.String, problem: Problem },
   Scrolled: {},
@@ -238,6 +248,14 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   DragEntered: { changeId: Schema.String },
   DragLeft: { changeId: Schema.String },
   Dropped: { changeId: Schema.String, data: Schema.Record(Schema.String, Schema.String) },
+  /** A verb pressed on a row's own actions: the same pick the row menu runs, so one path guards every write. */
+  PickedQuickAction: { changeId: Schema.String, action: Schema.String },
+  /** The bar's verb asked for its confirmation: nothing leaves the history until the second press. */
+  AskedMarksAbandon: {},
+  ConfirmedMarksAbandon: {},
+  CancelledMarksAbandon: {},
+  /** What `vcs.abandon.set` answered: the revisions that left the history, and each that stayed with why. */
+  AbandonedSet: { abandoned: Schema.Array(Schema.String), failed: Schema.Array(VcsAbandonRefusal) },
 })
 
 /** A patch the panel read: which revision and file (`''` for the whole revision), and its text once it answered. */
@@ -490,6 +508,27 @@ export class RunRewrite extends Command.Service<RunRewrite>()('vcs-history/RunRe
   )
 }
 
+/**
+ * The bar's one verb over several revisions: `vcs.abandon.set` runs `vcs.abandon` once per revision and answers which
+ * left the history and which stayed, so the page only draws the answer.
+ */
+export class RunAbandonSet extends Command.Service<RunAbandonSet>()('vcs-history/RunAbandonSet', {
+  args: { root: Schema.String, thread: Schema.String, revisions: Schema.Array(Schema.String) },
+  success: VcsHistoryMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ root, thread, revisions }: { readonly root: string; readonly thread: string; readonly revisions: ReadonlyArray<string> }) =>
+        client.invoke(vcsAbandonSet, { ...placeOf(root, thread), revisions, confirm: true }).pipe(
+          Effect.map(answer => VcsHistoryMessage.AbandonedSet({ abandoned: answer.abandoned, failed: answer.failed })),
+          Effect.catch(error => Effect.succeed(VcsHistoryMessage.RewriteFailed({ problem: problemOf(error) }))),
+        )
+    }),
+  )
+}
+
 /** Copy revision ID: the change id onto the clipboard, when the browser allows it. */
 export class CopyId extends Command.Service<CopyId>()('vcs-history/CopyId', { args: { id: Schema.String }, success: VcsHistoryMessage }) {
   static readonly layer = this.toLayer(
@@ -560,6 +599,22 @@ const glyphs = {
   }),
   search: css.class(mask, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E")`,
+  }),
+  // The row's own actions (jj-view's hover bar): describe, new child, abandon.
+  describe: css.class(mask, {
+    width: '12px',
+    height: '12px',
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'/%3E%3C/svg%3E")`,
+  }),
+  newChange: css.class(mask, {
+    width: '12px',
+    height: '12px',
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M12 5v14'/%3E%3C/svg%3E")`,
+  }),
+  abandon: css.class(mask, {
+    width: '12px',
+    height: '12px',
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6'/%3E%3C/svg%3E")`,
   }),
 }
 
@@ -745,13 +800,15 @@ const styles = {
     maxHeight: '128px',
     overflowY: 'auto',
     margin: 0,
-    paddingLeft: 2.5,
+    paddingLeft: 0,
     listStyle: 'none',
   }),
   cardItem: css.class({ display: 'flex', gap: 1, minWidth: 0 }),
   cardItemText: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   cardItemId: css.class({ flex: 'none', color: 'fg-muted' }),
   cardSummary: css.class({ margin: 0, color: 'fg-muted' }),
+  /** The workspaces whose own checkout this rewrite moves: named before the press, never only discovered after it. */
+  cardWarn: css.class({ margin: 0, paddingInline: 1.5, color: 'fg-muted', fontWeight: 'medium' }),
   cardNote: css.class({
     margin: 0,
     padding: 1,
@@ -762,7 +819,7 @@ const styles = {
     lineHeight: 'snug',
     whiteSpace: 'pre-wrap',
   }),
-  cardActions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 0.5, flexWrap: 'wrap' }),
+  cardActions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap' }),
   status: css.class({
     margin: 0,
     paddingInline: 1.5,
@@ -775,7 +832,43 @@ const styles = {
   hint: css.class({ margin: 0, paddingInline: 1.5, fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
   fetched: css.class({ margin: 0, paddingInline: 1.5, paddingBlock: 0.25, color: 'fg-muted', fontSize: 'xs' }),
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', margin: 0, padding: 0, listStyle: 'none' }),
-  item: css.class({ display: 'flex', flexDirection: 'column' }),
+  item: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    // A row's own actions take no room: they are drawn over its right end while the pointer is on the row or on them, or
+    // while the focus is in either — reaching for an icon must not make it vanish. Scoped to the row's own button and its
+    // bar, so an open detail below shows nothing, and `:focus-visible`, so a mouse click that opens a revision gives its
+    // age and id back.
+    hoverable: {
+      '&:has(> button:hover) [data-vcs-quick-bar], &:has(> [data-vcs-quick-bar]:hover) [data-vcs-quick-bar]': { opacity: 1, pointerEvents: 'auto' },
+      '&:has(> button:hover) [data-age], &:has(> button:hover) [data-change-id], &:has(> [data-vcs-quick-bar]:hover) [data-age], &:has(> [data-vcs-quick-bar]:hover) [data-change-id]':
+        { opacity: 0 },
+    },
+    '&:has(> button:focus-visible) [data-vcs-quick-bar], &:has(> [data-vcs-quick-bar]:focus-within) [data-vcs-quick-bar]': {
+      opacity: 1,
+      pointerEvents: 'auto',
+    },
+    '&:has(> button:focus-visible) [data-age], &:has(> button:focus-visible) [data-change-id], &:has(> [data-vcs-quick-bar]:focus-within) [data-age], &:has(> [data-vcs-quick-bar]:focus-within) [data-change-id]':
+      { opacity: 0 },
+  }),
+  quickBar: css.class({
+    position: 'absolute',
+    insetInlineEnd: '12px',
+    top: '0px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.25,
+    height: '28px',
+    // Hidden without leaving the tab order: `opacity` and `pointer-events` keep Tab able to reach an icon, which the rule
+    // above then reveals, while `visibility` would have taken the bar out of the keyboard's way for good.
+    opacity: 0,
+    pointerEvents: 'none',
+    phone: { display: 'none' },
+    touch: { display: 'none' },
+  }),
+  /** Why a verb is not offered here: it is not rendered as a button, the words take its place. */
+  quickReason: css.class({ paddingInlineEnd: '2px', color: 'fg-subtle', fontSize: '3xs', whiteSpace: 'nowrap' }),
   row: css.class({
     display: 'flex',
     alignItems: 'stretch',
@@ -794,7 +887,9 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-    '&[aria-selected="true"]': { backgroundColor: 'bg-active' },
+    // A marked revision is one of several the bar acts on; the bar itself states how many, so the tint is never the only cue.
+    '&[data-marked="true"]': { backgroundColor: 'accent-subtle' },
+    '&[aria-current="true"]': { backgroundColor: 'bg-active' },
     '[data-drop-over="true"] > &': {
       backgroundColor: 'accent-subtle',
       outlineWidth: '1px',
@@ -815,6 +910,25 @@ const styles = {
     paddingBlock: 0.5,
     borderBottom: '1px solid var(--notre-color-border)',
   }),
+  /** The bar over a selection: how many revisions, the one verb they all allow, and the way out. Above the list's fold. */
+  marks: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    flexWrap: 'wrap',
+    paddingBlock: 0.5,
+    paddingInline: 1.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    backgroundColor: 'bg-raised',
+    phone: { paddingBlock: 1 },
+  }),
+  marksCount: css.class({ fontWeight: 'medium', fontVariantNumeric: 'tabular-nums', fontSize: 'sm' }),
+  marksReason: css.class({ flex: '1 1 160px', minWidth: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  refusedLine: css.class({ display: 'flex', alignItems: 'baseline' }),
+  refusedTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  marksActions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, marginInlineStart: 'auto' }),
   age: css.class({
     flex: 'none',
     width: '32px',
@@ -963,6 +1077,15 @@ const VcsHistoryModel = Schema.Struct({
   loading: Schema.Boolean,
   problem: Schema.NullOr(Problem),
   selected: Schema.NullOr(Schema.String),
+  /** The revisions marked for the bar's one verb (Shift or Cmd/Ctrl on a row), by change id, in the order marked. */
+  marked: Schema.Array(Schema.String),
+  /**
+   * Where Shift's range starts: the row the last mark press named, so a range after a Cmd press grows from that row
+   * rather than from the open revision (Linear's anchor).
+   */
+  markAnchor: Schema.NullOr(Schema.String),
+  /** The bar's confirmation is open: the next press abandons the marked revisions. */
+  abandoning: Schema.Boolean,
   cursor: Schema.String,
   detail: Schema.NullOr(Detail),
   detailProblem: Schema.NullOr(Problem),
@@ -1053,6 +1176,7 @@ const confirmCard = VcsHistoryDef.fragment((h, model: VcsHistoryModel, preview: 
             preview.more !== 0 && h.li.key('more').class(styles.cardWord).children(`and ${preview.more} more`),
           ),
       h.p.attr('role', 'status').class(styles.cardSummary).children(preview.summary),
+      preview.moved.length !== 0 && h.p.attr('data-vcs-moved', preview.moved.join(' ')).class(styles.cardWarn).children(movedWords(preview.moved)),
       h.pre.class(styles.cardNote).children(preview.note),
       h.div.class(styles.cardActions).children(
         Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.CancelledRewrite() })
@@ -1225,10 +1349,177 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
     )
 })
 
+/** A verb a row offers on hover, its glyph and whether the guard has a say about it. */
+interface QuickAction {
+  readonly action: string
+  readonly label: string
+  readonly glyph: string
+  readonly rewrite: boolean
+}
+
+/**
+ * The verbs a row offers without a menu, the most used of the menu's second group (jj-view's hover bar): the one that
+ * changes the revision, the one that starts work on it, and the one that drops it. `new` only adds a revision, so the
+ * guard never refuses it.
+ */
+const quickActions: ReadonlyArray<QuickAction> = [
+  { action: 'describe', label: 'Describe…', glyph: glyphs.describe, rewrite: true },
+  { action: 'new', label: 'New change here', glyph: glyphs.newChange, rewrite: false },
+  { action: 'abandon', label: 'Abandon…', glyph: glyphs.abandon, rewrite: true },
+]
+
+/**
+ * A row's own actions, in the row's box so showing them moves nothing and changes no height. One the guard refuses is
+ * not drawn as a button: the words that say why take its place, so a revision on main or held by another workspace never
+ * shows a verb that would be refused. A touch screen shows none of it: the row menu stays the way in there.
+ *
+ * Only the row that holds the list's one tab stop keeps its verbs in the tab order: the others answer the pointer, so a
+ * long history costs one Tab per row instead of four.
+ */
+const quickBar = VcsHistoryDef.fragment((h, _model: VcsHistoryModel, revision: VcsRevision, tabbable: boolean) => {
+  const refusal = rewriteRefusal(revision)
+  return h.span
+    .attr('data-vcs-quick-bar', '')
+    .attr('aria-label', `Actions for ${revision.shortId}`)
+    .class(styles.quickBar)
+    .children(
+      refusal === '' ? [] : h.span.attr('data-vcs-quick-reason', '').attr('data-tip', refusal).class(styles.quickReason).children(refusal),
+      ...quickActions
+        .filter(action => !action.rewrite || refusal === '')
+        .map(action =>
+          Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.PickedQuickAction({ changeId: revision.changeId, action: action.action }) })
+            .attr('data-vcs-quick', action.action)
+            .attr('tabindex', tabbable ? '0' : '-1')
+            .attr('aria-label', action.label)
+            .attr('data-tip', action.label)
+            .attr('data-tip-side', 'bottom')
+            .class(buttonClasses.iconSm)
+            .children(h.span.attr('aria-hidden', 'true').class(action.glyph)),
+        ),
+    )
+})
+
+const oneRevision = (count: number) => (count === 1 ? 'revision' : 'revisions')
+
+/** The marked revisions the view lists, in its own order: a mark a filtered view leaves out acts on nothing. */
+const markedRevisions = (model: VcsHistoryModel): ReadonlyArray<VcsRevision> =>
+  visibleRevisions(model).flatMap(revision => (model.marked.includes(revision.changeId) ? [revision] : []))
+
+/** The bar's verb, focused when the confirmation opens, so Enter confirms and Escape cancels. */
+const abandonRef = Html.ref('VcsMarksAbandon', 'button')
+
+/** The most revisions one press may carry: `vcs.abandon.set` takes 20, and the bar says so before the press. */
+const mostMarks = 20
+
+/**
+ * The confirmation over a selection: exactly which revisions leave the history, in words, then Cancel and the verb. The
+ * same second press the row's card asks for, and the same Undo in the toolbar afterwards.
+ */
+const abandonSetCard = VcsHistoryDef.fragment((h, model: VcsHistoryModel, marked: ReadonlyArray<VcsRevision>) => {
+  const moved = workspacesOnTop(
+    model.log?.revisions ?? [],
+    marked.map(revision => revision.changeId),
+  )
+  return h.section
+    .attr('role', 'group')
+    .attr('aria-label', `Confirm: abandon ${marked.length} ${oneRevision(marked.length)}`)
+    .attr('data-vcs-confirm-abandon-set', String(marked.length))
+    .class(styles.card)
+    .on('keydown', ({ key }) => (key === 'Escape' ? VcsHistoryMessage.CancelledMarksAbandon() : undefined))
+    .children(
+      h.p.class(styles.cardHead).children(h.strong.class(styles.cardTitle).children(`Abandon ${marked.length} ${oneRevision(marked.length)}`)),
+      h.ol
+        .attr('aria-label', 'Revisions that leave')
+        .class(styles.cardList)
+        .children(
+          ...marked.map(revision =>
+            h.li
+              .key(revision.changeId)
+              .class(styles.cardItem)
+              .children(
+                h.span.class(styles.cardItemText).children(revision.description === '' ? (revision.empty ? 'wip' : 'No description') : revision.description),
+                h.code.class(classes(styles.cardItemId, idText)).children(revision.shortId),
+              ),
+          ),
+        ),
+      moved.length !== 0 && h.p.attr('data-vcs-moved', moved.join(' ')).class(styles.cardWarn).children(movedWords(moved)),
+      h.p.class(styles.cardSummary).children('They leave the history and their children move onto their parents. Undo in the toolbar brings them back.'),
+      h.div.class(styles.cardActions).children(
+        Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.CancelledMarksAbandon() })
+          .attr('data-vcs-action', 'cancel-abandon-set')
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+        Button(h, { props: { type: 'button', disabled: model.rewriting }, onPress: VcsHistoryMessage.ConfirmedMarksAbandon() })
+          .ref(abandonRef)
+          .attr('data-vcs-action', 'confirm-abandon-set')
+          .class(buttonClasses.danger)
+          .children(`Abandon ${marked.length}`),
+      ),
+    )
+})
+
+/**
+ * The bar over a selection (Linear's bulk bar): how many revisions are marked, the one verb every one of them allows,
+ * and the way out. A revision the guard refuses keeps the verb off the bar, and the bar says which one and why.
+ */
+const marksBar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
+  const marked = markedRevisions(model)
+  if (marked.length === 0) return null
+  const refused = marked.flatMap(revision => {
+    const why = rewriteRefusal(revision)
+    return why === '' ? [] : [{ revision, why }]
+  })
+  const allowed = refused.length === 0 && marked.length <= mostMarks
+  const reason = allowed
+    ? undefined
+    : h.span
+        .attr('data-vcs-marks-reason', '')
+        .class(styles.marksReason)
+        .children(
+          ...(refused.length === 0
+            ? [`Abandon at most ${mostMarks} revisions at once.`]
+            : refused.map(({ revision, why }) =>
+                h.span
+                  .key(revision.changeId)
+                  .class(styles.refusedLine)
+                  .children(
+                    'Can’t abandon “',
+                    h.span.class(styles.refusedTitle).children(revision.description || 'No description'),
+                    `”: ${why}`,
+                  ),
+              )),
+        )
+  const abandon = allowed
+    ? Button(h, { props: { type: 'button', disabled: model.rewriting }, onPress: VcsHistoryMessage.AskedMarksAbandon() })
+        .attr('data-vcs-marks-action', 'abandon')
+        .class(buttonClasses.dangerGhost)
+        .children(`Abandon ${marked.length}`)
+    : undefined
+  const clear = Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ClearedMarks() })
+    .attr('data-vcs-marks-action', 'clear')
+    .class(buttonClasses.ghostSm)
+    .children('Clear')
+  return h.div
+    .attr('role', 'toolbar')
+    .attr('aria-label', 'Selected revisions')
+    .attr('data-vcs-marks', String(marked.length))
+    .class(styles.marks)
+    .on('keydown', ({ key }) =>
+      key === 'Escape' ? (model.abandoning ? VcsHistoryMessage.CancelledMarksAbandon() : VcsHistoryMessage.ClearedMarks()) : undefined,
+    )
+    .children(
+      h.span.class(styles.marksCount).children(`${marked.length} ${oneRevision(marked.length)}`),
+      ...(model.abandoning
+        ? [abandonSetCard(h, model, marked)]
+        : [...(reason === undefined ? [] : [reason]), h.span.class(styles.marksActions).children(...(abandon === undefined ? [] : [abandon]), clear)]),
+    )
+})
+
 const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: VcsRevision, tabbable: boolean) => {
   const movable = model.log?.vcs === 'jj' && !revision.immutable
   const selected = model.selected === revision.changeId
   const pullRequest = pullRequestNumberOf(revision, model.pulls)
+  const marked = model.marked.includes(revision.changeId)
   return h.li
     .key(revision.commitId)
     .attr('data-vcs-revision', revision.changeId)
@@ -1245,7 +1536,10 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .attr('type', 'button')
         .attr('tabindex', tabbable ? '0' : '-1')
         .attr('role', 'option')
-        .attr('aria-selected', String(selected))
+        // A marked row is a selected option of a multi-select list; the open one is current, so both are announced.
+        .attr('aria-selected', String(marked || selected))
+        .attr('aria-current', selected ? 'true' : undefined)
+        .attr('data-marked', String(marked))
         .attr('data-empty', String(revision.empty))
         .attr('data-working-copy', String(revision.workingCopy))
         .attr('data-tip', revision.description === '' ? revision.shortId : `${revision.shortId} ${revision.description}`)
@@ -1254,13 +1548,25 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .on('focus', () => VcsHistoryMessage.FocusedRow({ commitId: revision.commitId }))
         .on(
           'keydown',
-          ({ key }) =>
-            key === 'ArrowUp' || key === 'ArrowDown'
-              ? VcsHistoryMessage.MoveRowFocus({ commitId: revision.commitId, direction: key === 'ArrowUp' ? 'up' : 'down' })
-              : undefined,
+          ({ key, shift }) => {
+            if (key === 'ArrowUp' || key === 'ArrowDown') {
+              const direction = key === 'ArrowUp' ? 'up' : 'down'
+              return shift
+                ? VcsHistoryMessage.ExtendedMark({ commitId: revision.commitId, direction })
+                : VcsHistoryMessage.MoveRowFocus({ commitId: revision.commitId, direction })
+            }
+            if (key === ' ') return VcsHistoryMessage.ToggledMark({ changeId: revision.changeId, range: false })
+            if (key === 'Escape') return VcsHistoryMessage.ClearedMarks()
+            return undefined
+          },
           { preventDefault: true },
         )
-        .on('click', () => VcsHistoryMessage.ClickedRow({ changeId: revision.changeId }))
+        // Shift marks a range, Cmd or Ctrl marks this one, and a plain click opens the revision as it always did.
+        .on('click', ({ shift, meta, ctrl }) =>
+          shift || meta || ctrl
+            ? VcsHistoryMessage.ToggledMark({ changeId: revision.changeId, range: shift })
+            : VcsHistoryMessage.ClickedRow({ changeId: revision.changeId }),
+        )
         // DSH's right-click menu, opened at the pointer.
         .on('contextmenu', ({ x, y }) => VcsHistoryMessage.OpenedRowMenu({ changeId: revision.changeId, x, y }), { preventDefault: true })
         // A mutable revision drags onto another row: its whole branch moves there (`vcs.rebase` branch).
@@ -1285,6 +1591,7 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
             RevisionRow.changeId(h, revision),
           ),
         ),
+      standsInForReads(model.log) ? [] : quickBar(h, model, revision, tabbable),
       model.draft?.changeId === revision.changeId && draftForm(h, model, model.draft),
       pendingCard(h, model, revision.changeId),
       selected ? detailView(h, model, revision) : [],
@@ -1366,19 +1673,23 @@ const rowMenuEntries = (log: Log, revision: VcsRevision): ReadonlyArray<Readonly
     ]
   }
   const mutable = !revision.immutable
+  // The two verbs that rewrite this revision answer the same guard the hover bar does, and say its words: a revision on
+  // main or held by another workspace is dimmed with the reason instead of being offered and then refused.
+  const refusal = rewriteRefusal(revision)
+  const rewritten = (label: string) => (refusal === '' ? label : `${label} (${refusal})`)
   return [
     [entry('full-diff', 'Show full diff'), entry('focus', 'Focus history leading here')],
     [
-      entry('describe', 'Describe…', !mutable),
-      entry('edit', 'Edit this change', !mutable),
+      entry('describe', rewritten('Describe…'), refusal !== ''),
+      entry('edit', mutable ? 'Edit this change' : rewritten('Edit this change'), !mutable),
       entry('new', 'New change here'),
       entry('duplicate', 'Duplicate'),
       entry('revert', 'Revert onto @'),
-      entry('rebase', 'Rebase branch onto…', !mutable),
+      entry('rebase', mutable ? 'Rebase branch onto…' : rewritten('Rebase branch onto…'), !mutable),
       entry('bookmark', 'Set bookmark…'),
       entry('tag', 'Set tag…'),
     ],
-    [entry('copy', 'Copy revision ID'), entry('abandon', 'Abandon…', !mutable)],
+    [entry('copy', 'Copy revision ID'), entry('abandon', rewritten('Abandon…'), refusal !== '')],
   ]
 }
 
@@ -1842,7 +2153,7 @@ const reading = (step: Step): Step => {
 }
 
 /** Another repository: the selection, the notice and the page size were the previous one's. */
-const moved = { selected: null, detail: null, detailProblem: null, patches: [], notice: '', limit: pageSize }
+const moved = { selected: null, marked: [], markAnchor: null, abandoning: false, detail: null, detailProblem: null, patches: [], notice: '', limit: pageSize }
 
 /**
  * What a drop on a row means (DSH's drag and drop): a local bookmark or a tag moves there, a revision moves there with
@@ -1958,6 +2269,9 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       loading: true,
       problem: null,
       selected: null,
+      marked: [],
+      markAnchor: null,
+      abandoning: false,
       cursor: '',
       detail: null,
       detailProblem: null,
@@ -2068,8 +2382,12 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
         return picking === changeId
           ? $.evolve({ picking: null, notice: 'A branch cannot be rebased onto itself: pick another revision.' })
           : ask($.evolve({ picking: null }), root, { _tag: 'Rebase', revision: picking, onto: changeId, what: 'branch' })
-      if ($.model.selected === changeId || root === undefined) return $.evolve({ selected: null, detail: null, detailProblem: null, patches: [] })
-      return $.evolve({ selected: changeId, detail: null, detailProblem: null, patches: [] }).run(ShowRevision.make({ root, changeId }))
+      // A plain click is one revision: it opens that one and lets go of a selection.
+      if ($.model.selected === changeId || root === undefined)
+        return $.evolve({ selected: null, marked: [], markAnchor: null, abandoning: false, detail: null, detailProblem: null, patches: [] })
+      return $.evolve({ selected: changeId, marked: [], markAnchor: null, abandoning: false, detail: null, detailProblem: null, patches: [] }).run(
+        ShowRevision.make({ root, changeId }),
+      )
     },
     FocusedRow: ($, { commitId }) => $.evolve({ cursor: commitId }),
     MoveRowFocus: ($, { commitId, direction }) => {
@@ -2077,6 +2395,65 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const index = revisions.findIndex(revision => revision.commitId === commitId)
       const next = index === -1 ? undefined : revisions[index + (direction === 'up' ? -1 : 1)]
       return next === undefined ? $.evolve({}) : $.run(HtmlCommand.focus(rowRef(next.commitId), () => VcsHistoryMessage.Focused()))
+    },
+    // Shift marks the range from the last marked row, else from the open one; Cmd or Ctrl marks or unmarks one (Linear's
+    // selection). Every press moves the anchor, so a Shift after a Cmd press grows from the row that press named.
+    ToggledMark: ($, { changeId, range }) => {
+      if (standsInForReads($.model.log)) return $.evolve({})
+      const mark = (ids: ReadonlyArray<string>) => (ids.includes(changeId) ? ids.filter(id => id !== changeId) : [...ids, changeId])
+      const anchor = $.model.markAnchor ?? $.model.selected
+      const revisions = visibleRevisions($.model)
+      const from = anchor === null ? -1 : revisions.findIndex(revision => revision.changeId === anchor)
+      const to = revisions.findIndex(revision => revision.changeId === changeId)
+      if (!range || from === -1 || to === -1) return $.evolve({ marked: mark($.model.marked), markAnchor: changeId, abandoning: false })
+      const span = revisions.slice(Math.min(from, to), Math.max(from, to) + 1).map(revision => revision.changeId)
+      return $.evolve({ marked: [...new Set([...$.model.marked, ...span])], markAnchor: changeId, abandoning: false })
+    },
+    ExtendedMark: ($, { commitId, direction }) => {
+      if (standsInForReads($.model.log)) return $.evolve({})
+      const revisions = visibleRevisions($.model)
+      const index = revisions.findIndex(revision => revision.commitId === commitId)
+      const next = index === -1 ? undefined : revisions[index + (direction === 'up' ? -1 : 1)]
+      const here = revisions[index]
+      if (next === undefined || here === undefined) return $.evolve({})
+      // The row it leaves from joins the selection too: a range the keyboard draws has no other anchor.
+      const marked = [...new Set([...$.model.marked, here.changeId, next.changeId])]
+      return $.evolve({ marked, markAnchor: next.changeId, abandoning: false }).run(HtmlCommand.focus(rowRef(next.commitId), () => VcsHistoryMessage.Focused()))
+    },
+    ClearedMarks: $ => $.evolve({ marked: [], markAnchor: null, abandoning: false }),
+    // A row's hover verb runs the same pick the menu runs, so its confirmation and its guard are the same ones.
+    PickedQuickAction: ($, { changeId, action }) => {
+      if (standsInForReads($.model.log)) return $.evolve({})
+      const log = $.model.log
+      const revision = log?.revisions.find(each => each.changeId === changeId)
+      if (log === null || log === undefined || revision === undefined) return $.evolve({})
+      return rowAction($.evolve({}), log.root, revision, action)
+    },
+    AskedMarksAbandon: $ => $.evolve({ abandoning: true, notice: '', problem: null }).run(HtmlCommand.focus(abandonRef, () => VcsHistoryMessage.Focused())),
+    CancelledMarksAbandon: $ => $.evolve({ abandoning: false }),
+    ConfirmedMarksAbandon: $ => {
+      if (standsInForReads($.model.log)) return $.evolve({})
+      const root = $.model.log?.root
+      const marked = markedRevisions($.model)
+      if (root === undefined || marked.length === 0 || $.model.rewriting) return $.evolve({ abandoning: false })
+      return $.evolve({ abandoning: false, rewriting: true, notice: '', problem: null }).run(
+        RunAbandonSet.make({ root, thread: targetOf($.model)?.thread ?? '', revisions: marked.map(revision => revision.changeId) }),
+      )
+    },
+    // What left the history, and which revision stayed with why: the ones that left are not listed again, the rest are.
+    AbandonedSet: ($, { abandoned, failed }) => {
+      const done = abandoned.length === 0 ? '' : `${abandoned.length} ${oneRevision(abandoned.length)} abandoned`
+      return reading(
+        $.evolve({
+          marked: [],
+          markAnchor: null,
+          abandoning: false,
+          rewriting: false,
+          notice: done,
+          problem:
+            failed.length === 0 ? null : { message: failed.map(each => each.message).join('\n'), hint: failed.find(each => each.hint !== '')?.hint ?? '' },
+        }),
+      )
     },
     ToggledTarget: ($, { open }) => $.evolve({ targetOpen: open }),
     ToggledActions: ($, { open }) => $.evolve({ actionsOpen: open }),
@@ -2204,7 +2581,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       if (log === null || !log.truncated || $.model.loading || $.model.limit >= mostRevisions) return $.evolve({})
       return reading($.evolve({ limit: Math.min(mostRevisions, $.model.limit + pageSize) }))
     },
-    AppliedRevset: $ => reading($.evolve({ selected: null, detail: null })),
+    AppliedRevset: $ => reading($.evolve({ selected: null, marked: [], markAnchor: null, abandoning: false, detail: null })),
   },
   view: (h, model) => {
     const log = model.log
@@ -2297,6 +2674,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
           : h.ul
               .attr('role', 'listbox')
               .attr('aria-label', 'Revisions')
+              .attr('aria-multiselectable', 'true')
               .attr('data-vcs-rows', String(revisions.length))
               .class(styles.list)
               .children(
@@ -2319,6 +2697,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
                     : [],
                 landedRow(h, model),
               ),
+        // The bar over a selection sits outside the list's scroll box, so it never covers the row it acts on.
+        standsInForReads(model.log) ? [] : marksBar(h, model),
       )
   },
   subscriptions: () => [
@@ -2359,6 +2739,7 @@ export const VcsHistory = VcsHistoryNoDeps.pipe(
       ReadPatch.layer,
       RunWrite.layer,
       RunRewrite.layer,
+      RunAbandonSet.layer,
       CopyId.layer,
       FocusedThread.layer,
       ScopedProject.layer,

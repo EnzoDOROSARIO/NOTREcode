@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, FileSystem, Path } from 'effect'
 import {
+  rewriteRefusal,
   vcsAbandon,
+  vcsAbandonSet,
   vcsBookmarkSet,
   vcsDescribe,
   vcsDuplicate,
@@ -220,7 +222,7 @@ describe('vcs history', () => {
 
         // A tag makes a revision immutable in jj: abandoning it is refused with jj's reason; a plain copy goes.
         const protectedOne = yield* kernel.invoke(vcsAbandon, { root, revision: a.changeId, confirm: true }).pipe(Effect.exit)
-        assert.include(JSON.stringify(protectedOne), 'immutable')
+        assert.include(JSON.stringify(protectedOne), 'jj protects it')
         const copy = (yield* read()).revisions.find(revision => revision.description === 'b' && revision.changeId !== b.changeId)
         assert.isDefined(copy)
         yield* kernel.invoke(vcsAbandon, { root, revision: copy?.changeId ?? '', confirm: true })
@@ -231,6 +233,243 @@ describe('vcs history', () => {
         const refused = yield* kernel.invoke(vcsEdit, { root: gitRoot, revision: 'HEAD' }).pipe(Effect.exit)
         assert.isTrue(Exit.isFailure(refused))
         assert.include(JSON.stringify(refused), 'VcsUnsupported')
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'vcs.abandon.set: the revisions that may go leave in one press, and the trunk’s and another workspace’s stay, untouched',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        // main ← one ← two ← three, and a second workspace whose working copy sits on `two`.
+        yield* fs.writeFileString(path.join(root, 'one.txt'), 'one\n')
+        yield* jj.text(['describe', '-m', 'one'], { cwd: root })
+        yield* jj.text(['new', '-m', 'two'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'two.txt'), 'two\n')
+        const twoChange = (yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'change_id'], { cwd: root })).trim()
+        yield* jj.text(['new', '-m', 'three'], { cwd: root })
+        const threeChange = (yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'change_id'], { cwd: root })).trim()
+        const second = `${root}-second`
+        yield* Effect.addFinalizer(() => fs.remove(second, { recursive: true, force: true }).pipe(Effect.ignore))
+        yield* jj.text(['workspace', 'add', '--name', 'second', '-r', twoChange, second], { cwd: root })
+        // Its working copy sits on `two`, so that revision belongs to a workspace that is not the one looking.
+        yield* jj.text(['edit', twoChange], { cwd: second })
+        // Two more revisions above the trunk, each on its own bookmark so the view lists them beside `two`: one leaves
+        // with `one`, the other proves that a stale id costs only its own answer. The checkout stays on top of `three`.
+        for (const name of ['four', 'five']) {
+          yield* jj.text(['new', 'main', '-m', name], { cwd: root })
+          yield* fs.writeFileString(path.join(root, `${name}.txt`), `${name}\n`)
+          yield* jj.text(['describe', '-m', name], { cwd: root })
+          yield* jj.text(['bookmark', 'create', name, '-r', '@'], { cwd: root })
+        }
+        yield* jj.text(['new', threeChange], { cwd: root })
+
+        const log = yield* kernel.invoke(vcsLog, { root })
+        const main = byDescription(log.revisions, 'base')
+        const one = byDescription(log.revisions, 'one')
+        const two = byDescription(log.revisions, 'two')
+        const three = byDescription(log.revisions, 'three')
+        const four = byDescription(log.revisions, 'four')
+        assert.isTrue(two.workspaces.some(workspace => workspace.name === 'second'))
+        // One guard, in one place: what the row, the bar and the operation refuse. A revision the trunk holds is
+        // immutable (the panel's system test proves that one, on a repository with a remote trunk); this one is held.
+        assert.strictEqual(rewriteRefusal(two), 'it is held by workspace second')
+        assert.strictEqual(rewriteRefusal(three), '')
+        assert.strictEqual(rewriteRefusal(one), '')
+        assert.strictEqual(rewriteRefusal(four), '')
+
+        // Two that may go leave in one press, and the one a workspace holds stays with the reason.
+        const answer = yield* kernel.invoke(vcsAbandonSet, {
+          root,
+          revisions: [one.changeId, two.changeId, four.changeId],
+          confirm: true,
+        })
+        assert.deepStrictEqual(answer.abandoned, [one.changeId, four.changeId])
+        assert.deepStrictEqual(
+          answer.failed.map(each => each.revision),
+          [two.changeId],
+        )
+        assert.match(answer.failed[0]?.message ?? '', /held by workspace second/u)
+
+        // A refused revision is not touched: the second workspace keeps its working copy. Its commit id moves with the
+        // parent jj gave it once `one` left, which is what a descendant's rewrite means; the revision is the same one.
+        const after = yield* kernel.invoke(vcsLog, { root })
+        assert.strictEqual(byDescription(after.revisions, 'base').commitId, main.commitId)
+        assert.strictEqual(byDescription(after.revisions, 'two').changeId, two.changeId)
+        assert.deepStrictEqual(
+          byDescription(after.revisions, 'two').workspaces.map(workspace => workspace.name),
+          ['second'],
+        )
+        // The ones that may go left, and everything above them moved onto their parents.
+        assert.isUndefined(after.revisions.find(revision => revision.description === 'one'))
+        assert.isUndefined(after.revisions.find(revision => revision.description === 'four'))
+        assert.deepStrictEqual(byDescription(after.revisions, 'two').parents, [main.commitId])
+
+        // One `jj abandon` for the press, so ONE `vcs.undo` brings both of them back — the whole point of one command.
+        yield* kernel.invoke(vcsUndo, { root })
+        const restored = yield* kernel.invoke(vcsLog, { root })
+        assert.strictEqual(byDescription(restored.revisions, 'one').changeId, one.changeId)
+        assert.strictEqual(byDescription(restored.revisions, 'four').changeId, four.changeId)
+        assert.deepStrictEqual(
+          byDescription(restored.revisions, 'two').workspaces.map(workspace => workspace.name),
+          ['second'],
+        )
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'vcs.abandon.set: a stale id costs only its own answer, one revision counted twice leaves once, and the single abandon refuses what a workspace holds',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        yield* fs.writeFileString(path.join(root, 'free.txt'), 'free\n')
+        yield* jj.text(['describe', '-m', 'free'], { cwd: root })
+        yield* jj.text(['new', '-m', 'held'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'held.txt'), 'held\n')
+        yield* jj.text(['describe', '-m', 'held'], { cwd: root })
+        const heldChange = (yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'change_id'], { cwd: root })).trim()
+        // This checkout moves off it, so the revision belongs to the second workspace alone.
+        yield* jj.text(['new'], { cwd: root })
+        const second = `${root}-second`
+        yield* Effect.addFinalizer(() => fs.remove(second, { recursive: true, force: true }).pipe(Effect.ignore))
+        yield* jj.text(['workspace', 'add', '--name', 'second', '-r', heldChange, second], { cwd: root })
+        yield* jj.text(['edit', heldChange], { cwd: second })
+
+        const log = yield* kernel.invoke(vcsLog, { root })
+        const free = byDescription(log.revisions, 'free')
+        const held = byDescription(log.revisions, 'held')
+        assert.strictEqual(rewriteRefusal(held), 'it is held by workspace second')
+
+        // A full commit id no repository holds: a short one could be a prefix of a real change id, and jj resolves it.
+        const nowhere = 'ffffffffffffffffffffffffffffffffffffffff'
+        const answer = yield* kernel.invoke(vcsAbandonSet, { root, revisions: [free.changeId, nowhere, free.changeId], confirm: true })
+        assert.deepStrictEqual(answer.abandoned, [free.changeId])
+        assert.deepStrictEqual(
+          answer.failed.map(each => each.revision),
+          [nowhere],
+        )
+        assert.match(answer.failed[0]?.message ?? '', /not in this repository any more/u)
+        const after = yield* kernel.invoke(vcsLog, { root })
+        assert.isUndefined(after.revisions.find(revision => revision.description === 'free'))
+
+        // The one-revision operation answers the same guard in the same words, and writes nothing.
+        const refused = yield* kernel.invoke(vcsAbandon, { root, revision: held.changeId, confirm: true }).pipe(Effect.exit)
+        assert.isTrue(Exit.isFailure(refused))
+        assert.include(JSON.stringify(refused), 'it is held by workspace second')
+        assert.strictEqual(byDescription((yield* kernel.invoke(vcsLog, { root })).revisions, 'held').changeId, held.changeId)
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'vcs.abandon: takes the revision a bookmark or `@` names, and refuses a reference that names several',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        // A bookmark names one revision, and `RevisionRef` promises bookmarks as well as ids.
+        yield* fs.writeFileString(path.join(root, 'by-bookmark.txt'), 'x\n')
+        yield* jj.text(['describe', '-m', 'by bookmark'], { cwd: root })
+        yield* jj.text(['bookmark', 'create', 'pick-me', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', '-m', 'above'], { cwd: root })
+        const picked = byDescription((yield* kernel.invoke(vcsLog, { root })).revisions, 'by bookmark')
+        const working = (yield* kernel.invoke(vcsLog, { root })).revisions.find(revision => revision.workingCopy)
+        assert.isDefined(working)
+
+        // A reference that names two revisions is refused in words, and moves nothing: never silently the first one.
+        const refused = yield* kernel.invoke(vcsAbandon, { root, revision: '@ | @-', confirm: true }).pipe(Effect.exit)
+        assert.isTrue(Exit.isFailure(refused))
+        assert.include(JSON.stringify(refused), 'names 2 revisions')
+        assert.isDefined((yield* kernel.invoke(vcsLog, { root })).revisions.find(revision => revision.changeId === working?.changeId))
+
+        // `@` names this checkout's own revision, and the bookmark names the one it points at.
+        yield* kernel.invoke(vcsAbandon, { root, revision: 'pick-me', confirm: true })
+        assert.isUndefined(
+          (yield* kernel.invoke(vcsLog, { root })).revisions.find(revision => revision.changeId === picked.changeId),
+          'the bookmark named that revision and it left',
+        )
+        yield* kernel.invoke(vcsAbandon, { root, revision: '@', confirm: true })
+        assert.isUndefined(
+          (yield* kernel.invoke(vcsLog, { root })).revisions.find(revision => revision.changeId === working?.changeId),
+          '`@` named the working copy and it left',
+        )
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'vcs.abandon: the working copy leaves with a file no jj command has seen, alone and in a set of two, and one undo brings it back',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        // A second revision that may leave with it.
+        yield* fs.writeFileString(path.join(root, 'sibling.txt'), 'sibling\n')
+        yield* jj.text(['describe', '-m', 'sibling'], { cwd: root })
+        yield* jj.text(['new', '-m', 'the draft holder'], { cwd: root })
+        const before = yield* kernel.invoke(vcsLog, { root })
+        const holder = before.revisions.find(revision => revision.workingCopy)
+        const sibling = byDescription(before.revisions, 'sibling')
+        assert.isDefined(holder)
+        // The edit is on disk and no jj command has recorded it: `jj abandon` snapshots first, which gives the working
+        // copy a new commit id, so the commit id read above belongs to a revision jj no longer shows.
+        yield* fs.writeFileString(path.join(root, 'draft.txt'), 'draft\n')
+        yield* kernel.invoke(vcsAbandon, { root, revision: holder?.changeId ?? '', confirm: true })
+        assert.isUndefined(
+          (yield* kernel.invoke(vcsLog, { root })).revisions.find(revision => revision.changeId === holder?.changeId),
+          'the working copy revision left',
+        )
+        assert.isFalse(yield* fs.exists(path.join(root, 'draft.txt')), 'its file left with it')
+        yield* kernel.invoke(vcsUndo, { root })
+        const restored = yield* kernel.invoke(vcsLog, { root })
+        assert.isDefined(
+          restored.revisions.find(revision => revision.changeId === holder?.changeId),
+          'one undo brings it back',
+        )
+        assert.strictEqual(yield* fs.readFileString(path.join(root, 'draft.txt')), 'draft\n', 'with the file it held')
+
+        // The same in one press over two revisions: both leave, one `vcs.undo` brings both back.
+        yield* fs.writeFileString(path.join(root, 'draft-two.txt'), 'two\n')
+        const answer = yield* kernel.invoke(vcsAbandonSet, {
+          root,
+          revisions: [holder?.changeId ?? '', sibling.changeId],
+          confirm: true,
+        })
+        assert.deepStrictEqual([...answer.abandoned].sort(), [holder?.changeId ?? '', sibling.changeId].sort())
+        assert.deepStrictEqual(answer.failed, [])
+        const gone = yield* kernel.invoke(vcsLog, { root })
+        assert.isUndefined(
+          gone.revisions.find(revision => revision.changeId === holder?.changeId),
+          'the working copy left',
+        )
+        assert.isUndefined(
+          gone.revisions.find(revision => revision.changeId === sibling.changeId),
+          'the sibling left',
+        )
+        assert.isFalse(yield* fs.exists(path.join(root, 'draft-two.txt')), 'the working copy took its file')
+        yield* kernel.invoke(vcsUndo, { root })
+        const both = yield* kernel.invoke(vcsLog, { root })
+        assert.isDefined(
+          both.revisions.find(revision => revision.changeId === holder?.changeId),
+          'one undo brings both back',
+        )
+        assert.isDefined(
+          both.revisions.find(revision => revision.changeId === sibling.changeId),
+          'one undo brings both back',
+        )
+        assert.strictEqual(yield* fs.readFileString(path.join(root, 'draft-two.txt')), 'two\n', 'with the file it held')
       }).pipe(Effect.provide(services)),
     60_000,
   )

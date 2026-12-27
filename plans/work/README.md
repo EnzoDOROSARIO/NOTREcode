@@ -148,6 +148,12 @@ A plan rewritten after its first snapshot carries its date in the file name (`<n
 | [thread-notes-layout](thread-notes-layout.md) | Built; the terminal is left open              | Owner ask `ask00071`: which summary of a thread a person opens, and laying it out as Topics, Decisions and Follow-ups, each point opening the message it came from (Granola, Notion, Linear compared).                                                                                                                                                                                                             |
 | [thread-board](thread-board.md)               | Landed; the owner's head switch in this round | The thread list's second way to read it: columns from the list's own sections, a card per row, drops that run the pin, unpin, archive and unarchive commands with the same message as the card's menu, keyboard and menu paths for each, one column at a time in a narrow pane, and the view kept per panel in `p.threads.<panel>.layout`. Display › Layout, and now one icon in the head, switch it in one press. |
 
+## 2026-12-27 — revision actions on hover, and one verb on several revisions
+
+| Plan                                    | Status            | What this file decides or records                                                                                                                                                                                                               |
+| --------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [revision-actions](revision-actions.md) | Built and checked | Owner ask `^ask00082`: a revision row shows its three most used verbs on hover or focus, Shift and Cmd mark several, and a bar runs one existing verb over them; `rewriteRefusal` is the one guard and `vcs.abandon.set` the one new operation. |
+
 ## 2026-12-20 — skill history
 
 | Plan                              | Status                                                                          | What this file decides or records                                                                                         |

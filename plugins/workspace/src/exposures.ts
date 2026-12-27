@@ -315,6 +315,24 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'vcs.abandon.set',
+    destructive: true,
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'abandoned',
+          lines: ['abandoned {.}'],
+          empty: 'no revision left the history.',
+        },
+        { each: 'failed', lines: ['{revision} stayed: {message}[[\n{hint}]]'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'vcs.undo',
     cli: { capabilities: ['tools', 'workspace'] },
     render: { _tag: 'Text', lines: ['{output|chomp|default:undone.}'] },

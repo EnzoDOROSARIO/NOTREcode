@@ -617,6 +617,7 @@ usage.threadRoutes
 usage.threadTiming
 usage.watchThread
 vcs.abandon
+vcs.abandon.set
 vcs.bookmark.set
 vcs.describe
 vcs.diff
