@@ -426,6 +426,11 @@ const PickerModel = Schema.Struct({
   browse: Schema.NullOr(Browse),
   /** The requested directory. A null listing keeps its actions disabled until this request succeeds. */
   browsed: Schema.String,
+  /**
+   * The row that opened the folder being read, `''` otherwise. It stays in the list during the read: the kit drops the
+   * highlight when a key comes up over an empty list, and the next Enter would take nothing.
+   */
+  opening: Schema.String,
   /** The folder of the thread this chip belongs to, once read; `null` before or when it has none. */
   threadProject: Schema.NullOr(Schema.String),
   /** The thread was read: one with no folder draws "Pick a folder" instead of nothing. */
@@ -535,14 +540,16 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
   }
   if (mode === 'choose' && !forThread && isCloneAddress(query))
     return [{ value: cloneValue, label: `Clone ${query}`, detail: '', icon: iconMasks.download, section: 'Clone a repository', suffix: '' }]
-  if (isTypedPath(query) && browse !== null) {
+  const directory = browse === null ? model.opening.slice('open:'.length) : browse.directory
+  if (isTypedPath(query) && directory !== '') {
     // The open folder's own row keeps the value of the row that opened it: the highlight stays on it, so Enter, Enter
     // opens a folder and then takes it.
     const use = {
-      value: open(browse.directory),
-      label: `${useLabel} ${tilde(browse.directory, model.home)}`,
+      value: open(directory),
+      // Named alone until its folders are read: the row offers what Enter does, and Enter takes nothing before that.
+      label: browse === null ? tilde(directory, model.home) : `${useLabel} ${tilde(directory, model.home)}`,
       detail: '',
-      icon: iconMasks.check,
+      icon: browse === null ? iconMasks.folder : iconMasks.check,
       section: '',
       suffix: '',
     }
@@ -573,6 +580,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
       home: '',
       browse: null,
       browsed: '',
+      opening: '',
       threadProject: null,
       threadLoaded: false,
       error: '',
@@ -603,8 +611,12 @@ export const ProjectPickerNoDeps = PickerDef.make({
     Toggled: ($, { open }) => {
       if (!open) return $.evolve({ open })
       if ($.props.openInitially && !$.model.open)
-        return $.evolve({ open, query: '~/', browsed: '~/', browse: null, error: '' }).run(BrowseFolders.make({ host: $.props.host ?? '', query: '~/' }))
-      return $.model.open ? $ : $.evolve({ open, query: '', browsed: '', browse: null, error: '' }).run(LoadProjects.make({ host: $.props.host ?? '' }))
+        return $.evolve({ open, query: '~/', browsed: '~/', browse: null, opening: '', error: '' }).run(
+          BrowseFolders.make({ host: $.props.host ?? '', query: '~/' }),
+        )
+      return $.model.open
+        ? $
+        : $.evolve({ open, query: '', browsed: '', browse: null, opening: '', error: '' }).run(LoadProjects.make({ host: $.props.host ?? '' }))
     },
     Loaded: ($, { projects, server, home, icons }) => $.evolve({ projects, server, home, icons }),
     LoadedThread: ($, { project }) => $.evolve({ threadProject: project, threadLoaded: true }),
@@ -614,20 +626,22 @@ export const ProjectPickerNoDeps = PickerDef.make({
       const request = browseRequest(value.trim())
       // A pasted clone address is no folder name: the picker offers to clone it, and reads nothing.
       if (request === '' || (request === $.model.browsed && $.model.browse !== null) || isCloneAddress(value.trim())) return next
-      return next.evolve({ browsed: request, browse: null }).run(BrowseFolders.make({ query: request, host: $.props.host ?? '' }))
+      return next.evolve({ browsed: request, browse: null, opening: '' }).run(BrowseFolders.make({ query: request, host: $.props.host ?? '' }))
     },
     Browsed: ($, { query, result, error }) =>
-      query === $.model.browsed ? $.evolve({ browse: result, home: result?.home ?? $.model.home, browsed: query, error }) : $,
+      query === $.model.browsed ? $.evolve({ browse: result, home: result?.home ?? $.model.home, browsed: query, opening: '', error }) : $,
     Picked: ($, { value }) => {
       const browsed = $.model.browse
       const typed = $.model.query.trim()
+      // The folder is still being read: its row takes nothing yet.
+      if (value === $.model.opening) return $
       if (($.props.openInitially || $.model.browsed !== '') && !browsed && value === cloneValue) return $
       if ($.props.openInitially && typed !== '' && value.startsWith('pick:') && !browsed?.folders.some(folder => pick(folder.path) === value)) return $
       const opensOpenFolder = browsed !== null && isTypedPath(typed) && splitTyped(typed).leaf === '' && value === open(browsed.directory)
       if (value.startsWith('open:') && !opensOpenFolder) {
         const path = tilde(value.slice('open:'.length), $.model.home)
         const query = path.endsWith('/') ? path : `${path}/`
-        return $.evolve({ query, browsed: query, browse: null, error: '' }).run(BrowseFolders.make({ query, host: $.props.host ?? '' }))
+        return $.evolve({ query, browsed: query, browse: null, opening: value, error: '' }).run(BrowseFolders.make({ query, host: $.props.host ?? '' }))
       }
       if (value === noFolderValue) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: '' }))
       if (value === cloneValue) {
@@ -875,7 +889,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
                   props.mode === 'add' && h.span.class(styles.enterHint).attr('aria-hidden', 'true').children('Enter to add'),
                 ),
                 combobox.list(h.div.class(styles.list)).children(...renderedRows),
-                rows.length === 0 &&
+                (rows.length === 0 || model.opening !== '') &&
                   model.error === '' &&
                   h.p.class(styles.note).children(waiting || isTypedPath(model.query.trim()) ? 'Reading folders…' : 'No project matches.'),
                 model.browse?.truncated === true &&
