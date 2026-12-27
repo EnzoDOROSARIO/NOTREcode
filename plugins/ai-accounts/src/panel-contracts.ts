@@ -31,6 +31,9 @@ export const accountsUpdate = defineOperation({
     "Sets a maximum with maximumWindow and maximumPercent or removes it with clearMaximum. A person must approve. Work already running can go slightly past it. Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), turns a Mistral API-key account's API credit on or off (`spendCredit`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the user asked.",
   input: Schema.Struct({
     account: AccountId.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
+    useFullyBeforeAnnouncedReset: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Use fully before an announced reset. Only the owner can change this on a Codex account.',
+    }),
     maximumWindow: Schema.optionalKey(Schema.Literals(['session', 'weekly', 'monthly'])).annotate({ description: 'Usage window to limit or clear.' }),
     maximumPercent: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).annotate({
       description: 'Maximum percentage of this window to use.',

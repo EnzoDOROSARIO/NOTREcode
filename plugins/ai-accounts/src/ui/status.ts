@@ -58,6 +58,7 @@ const Chip = Schema.Struct({
   kind: AccountKind,
   /** API-key accounts: the provider the key pays for, which names the mark. */
   provider: Schema.NullOr(Schema.String),
+  announcement: Account.fields.announcement,
   maximums: Account.fields.maximums,
   maximumReason: Schema.optionalKey(Schema.String),
   windows: Schema.Array(QuotaWindow),
@@ -245,6 +246,7 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
           name: view.account.displayName,
           kind: view.account.kind,
           provider: view.account.provider,
+          ...(view.account.announcement ? { announcement: view.account.announcement } : {}),
           ...(view.maximumReason === undefined ? {} : { maximumReason: view.maximumReason }),
           ...(view.account.maximums === undefined ? {} : { maximums: view.account.maximums }),
           windows: view.quota?.windows ?? [],
@@ -1169,6 +1171,7 @@ const quotaCard = <M>(
                   .children(h.p.class(styles.unreadTitle).children(each.signedOut ? 'Sign in again' : 'Quota unavailable'), h.p.children(unreadWords(each))),
               ]
             : each.windows.map(window => QuotaWindowView.row(h, { window, maximums: each.maximums, now: input.now, dense: true }))),
+          ...QuotaWindowView.announcement(h, each.announcement, input.now),
           each.maximums !== undefined &&
             h.p
               .class(styles.note)

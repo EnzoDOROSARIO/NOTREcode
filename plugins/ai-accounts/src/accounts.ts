@@ -1066,6 +1066,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const update = Effect.fn('accounts update')(function* (input: {
     readonly account: string
     readonly displayName?: string
+    readonly useFullyBeforeAnnouncedReset?: boolean
     readonly maximumWindow?: 'session' | 'weekly' | 'monthly'
     readonly maximumPercent?: number
     readonly clearMaximum?: boolean
@@ -1105,6 +1106,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
       }
     }
     const spendCredit = input.spendCredit ?? !MistralCredit.isOff(stored.account)
+    if (input.useFullyBeforeAnnouncedReset !== undefined && stored.account.kind !== 'codex')
+      return yield* new InvalidAccount({ message: 'Only Codex accounts have announced resets.', hint: 'Choose a Codex account.' })
     const maximums = { ...stored.account.maximums }
     if (input.maximumWindow !== undefined || input.maximumPercent !== undefined || input.clearMaximum !== undefined) {
       if (input.maximumWindow === undefined || (input.maximumPercent === undefined) === (input.clearMaximum !== true))
@@ -1118,6 +1121,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const { maximums: _maximums, models: _models, spendCredit: _spendCredit, ...rest } = stored.account
     const next: Account = {
       ...rest,
+      ...(input.useFullyBeforeAnnouncedReset === undefined ? {} : { useFullyBeforeAnnouncedReset: input.useFullyBeforeAnnouncedReset }),
       ...(Object.keys(maximums).length === 0 ? {} : { maximums }),
       displayName: input.displayName?.trim() || stored.account.displayName,
       allowExtraUsage: input.allowExtraUsage ?? stored.account.allowExtraUsage,
@@ -1126,6 +1130,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       ...(MistralCredit.bills(stored.account) ? { spendCredit } : {}),
     }
     yield* deps.store.update(next.id, {
+      useFullyBeforeAnnouncedReset: input.useFullyBeforeAnnouncedReset,
       maximumWindow: input.maximumWindow,
       maximumPercent: input.maximumPercent,
       displayName: next.displayName,

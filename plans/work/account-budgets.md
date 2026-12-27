@@ -54,6 +54,7 @@ percent), and cannot count windows.
 | `quotaShare` baseline                                      | landed 2026-12-05               |
 | `windows: N`                                               | landed 2026-12-05               |
 | Card and panel sentences for both                          | landed 2026-12-05               |
+| Announced Codex resets (mthwteqa) | In progress. Optional tracker and per-account owner switch. A regular announcement pauses the maximum for 12 hours by default. Withdrawal, expiry or two missed reads restore it. Forecasts and banked credits never qualify. |
 | Settings › Budgets editor for the four shapes              | next; open question             |
 
 Resume here: the Settings › Budgets editor for the four shapes (the card and panel Budgets buttons open

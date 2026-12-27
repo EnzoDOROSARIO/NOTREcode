@@ -308,6 +308,15 @@ const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) 
                 : 'Mistral models spend it. Vibe turns spend it only once the Vibe CLI subscription is used up.',
             ),
         ),
+      account.kind === 'codex' &&
+        AccountParts.switchControl(h, {
+          id: 'reset-' + account.id,
+          label: 'Use fully before an announced reset',
+          checked: account.useFullyBeforeAnnouncedReset === true,
+          showLabel: true,
+          disabled: model.busy,
+          onToggle: PanelMessage.ToggledReset({ account: account.id, enabled: !account.useFullyBeforeAnnouncedReset }),
+        }),
       limits.length > 0 &&
         section(
           h,
@@ -408,6 +417,7 @@ const usageTab = (h: H, model: PanelModel, view: AccountView) => {
     section(
       h,
       'Subscription quota',
+      ...QuotaWindowView.announcement(h, view.account.announcement, model.now),
       quota === null
         ? h.p.class(styles.note).children('Not read yet: Check again reads it.')
         : quota.windows.length === 0

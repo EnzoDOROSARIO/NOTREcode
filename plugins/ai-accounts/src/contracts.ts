@@ -24,6 +24,23 @@ const AccountHost = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9
 const SecretReference = Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/)).annotate({ format: secretReferenceFormat })
 export const Label = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/))
 
+const Announcement = Schema.Struct({
+  kind: Schema.Literals(['regular', 'banked', 'forecast']),
+  at: Millis,
+  startsAt: Schema.Number,
+  validUntil: Millis,
+  missed: Count,
+})
+
+export const accountAnnouncement = defineOperation({
+  id: 'accounts.announcement',
+  kind: 'query',
+  description: 'Current Codex announcement for the account guard. Returns null without a tracker.',
+  input: Schema.Struct({}),
+  output: Schema.NullOr(Announcement),
+  error: Schema.Never,
+})
+
 export const Account = Schema.Struct({
   id: AccountId,
   kind: AccountKind,
@@ -46,6 +63,8 @@ export const Account = Schema.Struct({
    * notrecode's own routing policy, not a provider toggle: when false (the default) an account whose plan window is spent
    * counts as exhausted even if the provider would bill extra usage.
    */
+  announcement: Schema.optionalKey(Announcement),
+  useFullyBeforeAnnouncedReset: Schema.optionalKey(Schema.Boolean),
   maximums: Schema.optionalKey(
     Schema.Struct({ session: Schema.optionalKey(Percent), weekly: Schema.optionalKey(Percent), monthly: Schema.optionalKey(Percent) }),
   ),
@@ -814,6 +833,7 @@ export const accountsWatch = defineOperation({
 })
 
 export const accountsOperations = [
+  accountAnnouncement,
   accountsList,
   accountsWatch,
   accountsQuotaHistory,

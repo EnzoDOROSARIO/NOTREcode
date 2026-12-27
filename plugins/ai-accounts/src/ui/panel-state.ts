@@ -199,6 +199,7 @@ export const PanelMessage = UiSchema.TaggedEnum({
   ToggledShown: { account: Schema.String, enabled: Schema.Boolean },
   TypedMaximum: { window: Schema.String, value: Schema.String },
   ChangedMaximum: { account: Schema.String, window: Schema.Literals(['weekly', 'monthly', 'session']), value: Schema.String },
+  ToggledReset: { account: Schema.String, enabled: Schema.Boolean },
   ToggledExtraUsage: { account: Schema.String, enabled: Schema.Boolean },
   ToggledSpendCredit: { account: Schema.String, enabled: Schema.Boolean },
   PickedMode: { value: Schema.String },
@@ -474,6 +475,7 @@ const AccountWrite = Schema.Union([
   Schema.TaggedStruct('Enable', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('Rename', { account: Schema.String, displayName: Schema.String }),
   Schema.TaggedStruct('Maximum', { account: Schema.String, window: Schema.Literals(['weekly', 'monthly', 'session']), value: Schema.String }),
+  Schema.TaggedStruct('Reset', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('ExtraUsage', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('SpendCredit', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('Move', { account: Schema.String, direction: Schema.Literals(['earlier', 'later']) }),
@@ -510,6 +512,11 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
                 ...(write.value === '' ? { clearMaximum: true } : { maximumPercent: Number(write.value) }),
               }),
               write.value === '' ? 'Maximum cleared.' : `Up to ${write.value}% of ${write.window} usage.`,
+            ),
+          Reset: write =>
+            Effect.as(
+              client.invoke(accountsUpdate, { account: write.account, useFullyBeforeAnnouncedReset: write.enabled }),
+              write.enabled ? 'Maximum pauses before announced regular resets when Codex resets is enabled.' : 'Maximum stays in effect.',
             ),
           ExtraUsage: write => {
             return Effect.as(

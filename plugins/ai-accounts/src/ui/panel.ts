@@ -321,6 +321,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     TypedMaximum: ($, { window, value }) => $.evolve({ maximumDraft: { window, value } }),
     ChangedMaximum: ($, { account, window, value }) =>
       $.evolve({ busy: true, maximumDraft: null }).run(WriteAccount.make({ write: { _tag: 'Maximum', account, window, value } })),
+    ToggledReset: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Reset', account, enabled } })),
     ToggledExtraUsage: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'ExtraUsage', account, enabled } })),
     ToggledSpendCredit: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'SpendCredit', account, enabled } })),
     PickedMode: ($, { value }) => $.run(ChangeSettings.make({ change: { account: accountOf($.model.selected), inherit: value === 'inherit' } })),

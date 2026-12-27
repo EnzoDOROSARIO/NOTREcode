@@ -361,6 +361,25 @@ const updated = (input: { readonly checkedAt: number | null; readonly now: numbe
     : `Updated ${TextKit.age({ now: input.now, at: input.checkedAt, style: 'detail' })} · ${new Date(input.checkedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' })}`
 
 export class QuotaWindowView {
+  static readonly announcement = <M>(h: Html.Tags<M>, reset: Account['announcement'], now: number) => {
+    if (!reset || reset.at <= now || reset.kind === 'forecast') return []
+    const time = new Date(reset.at).toLocaleString(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      ...(reset.at - now >= 86400000 ? { month: 'short', day: 'numeric' } : {}),
+    })
+    const label = reset.kind === 'regular' ? 'Reset announced, by ' : 'Banked credit announced, by '
+    const stale = reset.missed > 0 || reset.validUntil <= now
+    return [
+      h.a
+        .class(styles.label)
+        .attr('href', 'https://codex-resets.com/')
+        .attr('rel', 'noopener noreferrer')
+        .attr('target', '_blank')
+        .attr('data-tip', 'Unofficial · codex-resets.com · Plan coverage unknown')
+        .children(label + time + (stale ? ' · Last known' : '') + ' ↗'),
+    ]
+  }
   static readonly updated = updated
   static readonly toneText = toneText
   static readonly meter = meter

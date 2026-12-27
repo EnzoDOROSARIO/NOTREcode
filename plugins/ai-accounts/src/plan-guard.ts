@@ -81,7 +81,7 @@ const fullAt = (window: QuotaWindow, taken: number, now: number, stopBefore: num
 }
 
 const verdict = (input: {
-  readonly account: Pick<Account, 'allowExtraUsage' | 'maximums'>
+  readonly account: Pick<Account, 'allowExtraUsage' | 'maximums' | 'announcement' | 'useFullyBeforeAnnouncedReset'> & Partial<Pick<Account, 'kind'>>
   readonly maximumReadingAgeMs?: number | undefined
   readonly quota: Known | null
   readonly now: number
@@ -91,6 +91,15 @@ const verdict = (input: {
   const { account, quota, now, stopBefore } = input
   // Uncertain usage waits for a step boundary. A confirmed billing stop must still interrupt immediately.
   let pending: PlanVerdict = clear
+  const reset = account.announcement
+  const release =
+    account.kind === 'codex' &&
+    account.useFullyBeforeAnnouncedReset === true &&
+    reset?.kind === 'regular' &&
+    reset.missed < 2 &&
+    now >= reset.startsAt &&
+    now < reset.at &&
+    now < reset.validUntil
   if (account.maximums !== undefined) {
     const held: string[] = []
     const unknown: string[] = []
@@ -105,7 +114,7 @@ const verdict = (input: {
       }
       for (const window of windows) {
         if (window.resetsAt !== null && window.resetsAt <= now) unknown.push(kind)
-        else if (window.usedPercent >= limit) {
+        else if (!release && window.usedPercent >= limit) {
           held.push(`${window.label} ${limit}% maximum`)
           until = until === null || window.resetsAt === null ? null : Math.max(until, window.resetsAt)
         }

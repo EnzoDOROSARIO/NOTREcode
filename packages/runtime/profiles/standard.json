@@ -437,6 +437,10 @@
           "source": "notrecode:standard",
           "enabled": false
         },
+        "codex-resets": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "code-intel": {
           "source": "notrecode:standard",
           "enabled": false

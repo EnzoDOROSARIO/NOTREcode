@@ -1,3 +1,5 @@
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { accountAnnouncement } from './contracts.ts'
 import type { Migration } from '@notrecode/storage'
 import { Clock, Effect, Option, PubSub, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -193,6 +195,10 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '018-ai-accounts-maximums',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN maximums TEXT`),
   },
+  {
+    id: '019-ai-accounts-reset-opt-in',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN use_before_reset INTEGER NOT NULL DEFAULT 0`),
+  },
 ]
 
 /** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
@@ -236,6 +242,7 @@ const AccountRow = Schema.Struct({
   priority: Schema.Number,
   labels: Schema.String,
   models: Schema.NullOr(Schema.String),
+  use_before_reset: Schema.Number,
   maximums: Schema.NullOr(Schema.String),
   allow_extra_usage: Schema.Number,
   spend_credit: Schema.Number,
@@ -289,7 +296,12 @@ const storeFailure = (what: string) => () =>
 const fromRow = Effect.fn('from row')(function* (row: AccountRow) {
   const labels = yield* decodeLabels(row.labels)
   const models = row.models === null ? null : yield* decodeLabels(row.models)
+  const kernel = yield* Effect.serviceOption(Kernel)
+  const announcement =
+    row.kind === 'codex' && Option.isSome(kernel) ? yield* kernel.value.invoke(accountAnnouncement, {}).pipe(Effect.orElseSucceed(() => null)) : null
   const account = yield* decodeAccount({
+    ...(announcement ? { announcement } : {}),
+    ...(row.kind === 'codex' ? { useFullyBeforeAnnouncedReset: row.use_before_reset === 1 } : {}),
     id: row.id,
     kind: row.kind,
     displayName: row.display_name,
@@ -397,6 +409,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     id: string,
     change: {
       readonly displayName: string
+      readonly useFullyBeforeAnnouncedReset: boolean | undefined
       readonly maximumWindow: 'weekly' | 'session' | 'monthly' | undefined
       readonly maximumPercent: number | undefined
       readonly allowExtraUsage: boolean
@@ -405,7 +418,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly labels: ReadonlyArray<string>
     },
   ) =>
-    sql`UPDATE ai_accounts SET maximums = CASE WHEN ${change.maximumWindow ?? null} IS NULL THEN maximums ELSE NULLIF(json_patch(COALESCE(maximums, '{}'), ${JSON.stringify({ [change.maximumWindow ?? '']: change.maximumPercent ?? null })}), '{}') END, display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, spend_credit = ${change.spendCredit ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)}, labels = ${JSON.stringify(change.labels)} WHERE id = ${id}`.pipe(
+    sql`UPDATE ai_accounts SET use_before_reset = COALESCE(${change.useFullyBeforeAnnouncedReset === undefined ? null : Number(change.useFullyBeforeAnnouncedReset)}, use_before_reset), maximums = CASE WHEN ${change.maximumWindow ?? null} IS NULL THEN maximums ELSE NULLIF(json_patch(COALESCE(maximums, '{}'), ${JSON.stringify({ [change.maximumWindow ?? '']: change.maximumPercent ?? null })}), '{}') END, display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, spend_credit = ${change.spendCredit ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)}, labels = ${JSON.stringify(change.labels)} WHERE id = ${id}`.pipe(
       Effect.asVoid,
       Effect.mapError(storeFailure('update the account')),
       announce(id, 'updated'),

@@ -63,6 +63,7 @@ import {
   accountsDisable,
   accountsEnable,
   type AccountChange,
+  accountAnnouncement,
   accountsList,
   accountsWatch,
   accountsLogin,
@@ -1886,6 +1887,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         unmapped,
         unmappedModels,
         unmappedCli,
+        contribute(accountAnnouncement).impl({ name: 'no-announcement', run: () => Effect.succeed(null) }),
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
         contribute(accountsWatch).impl({
           name: 'pubsub',

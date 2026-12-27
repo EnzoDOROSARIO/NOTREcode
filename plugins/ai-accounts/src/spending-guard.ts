@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 
 /** The switches that let an account cost more than its plan, as a call that adds or updates an account names them. */
 interface SpendingSwitches {
+  readonly useFullyBeforeAnnouncedReset?: boolean
   readonly maximumWindow?: string
   readonly maximumPercent?: number
   readonly clearMaximum?: boolean
@@ -20,6 +21,11 @@ const named = (account: string | undefined) => (account !== undefined && /^[\w.:
  * its grant names: an agent could mint one. Switching off, and every other field, stays open to whoever may make the call.
  */
 export const spendingIsForAPerson = (account: string | undefined, switches: SpendingSwitches, before?: number): Effect.Effect<Verdict> => {
+  if (switches.useFullyBeforeAnnouncedReset !== undefined) {
+    return Effect.map(Effect.all([callerIsPerson, callerRootedAtOwner]), ([person, owner]) =>
+      person && owner ? Verdict.allow : Verdict.deny('Only the owner can change Use fully before an announced reset in AI accounts.'),
+    )
+  }
   const flags = [...(switches.allowExtraUsage === true ? ['--allow-extra-usage'] : []), ...(switches.spendCredit === true ? ['--spend-credit'] : [])]
   if (switches.maximumWindow !== undefined && flags.length === 0) {
     const window = switches.maximumWindow
