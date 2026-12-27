@@ -57,6 +57,18 @@ const Jobs = Schema.StructWithRest(
   }),
   rest,
 )
+const Processes = Schema.Array(
+  Schema.StructWithRest(
+    Schema.Struct({
+      thread: OfThread,
+      command: Schema.String,
+      cwd: Schema.String,
+      env: Schema.Record(Schema.String, Schema.String),
+      log: Schema.String,
+    }),
+    rest,
+  ),
+)
 
 /** The most rows an operation gives in one answer, and how many when nothing asks for more: a limit counts the rows shown. */
 const limits = {
@@ -293,6 +305,22 @@ export const makeThreadLists = (options: ThreadReadsOptions): ReadonlyArray<Each
               rows: answer.rows.map(row => ({ ...row, name: redactedArguments, command: redactedArguments, result: redactedResult, outcome: redactedResult })),
             },
       ),
+    ),
+    // A process of no thread belongs to the machine. What one runs, where, with which values and where its output goes is
+    // shown to whoever may approve in its thread.
+    narrowed(options, 'processes.list', Schema.Unknown, Processes, rows =>
+      Effect.gen(function* () {
+        const threads = [...new Set(rows.flatMap(({ thread }) => thread ?? []))]
+        const known = yield* options.readableIds(threads)
+        const whole = new Set(yield* Effect.filter([...known], options.approvesIn))
+        const administers = yield* options.administers
+
+        return rows.flatMap(row => {
+          if (row.thread === null) return administers ? [row] : []
+          if (!known.has(row.thread)) return []
+          return [whole.has(row.thread) ? row : { ...row, command: redactedArguments, cwd: '', env: {}, log: '' }]
+        })
+      }),
     ),
   ]
 }

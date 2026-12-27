@@ -88,4 +88,4 @@ export const reachesThrough: ReadonlyArray<string> = [
  * How many other operations name a thread, and the hash of their sorted ids. A new operation gets its right instead of a
  * place in this count; the count goes down when the members plugin gives one of them its right (^apm9rght).
  */
-export const counted = { operations: 102, hash: '9e5cf0f33468e465' }
+export const counted = { operations: 100, hash: '95e9172b507699b9' }

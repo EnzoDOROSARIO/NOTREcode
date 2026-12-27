@@ -23,6 +23,8 @@ const Opened = Schema.Struct({ _tag: Schema.Literal('Open'), location: Schema.St
 
 const decodeOpened = Schema.decodeUnknownOption(Opened)
 
+const ofTheMachine = Verdict.deny('this names every process of the machine, so only an owner or admin of the organization reads it')
+
 /**
  * What a thread did, changed and holds is read by whoever reads the thread, also when the call leaves out its own thread,
  * or names a goal, a plan, a check, a checkpoint, a run or a folder instead. What belongs to no thread follows the role in
@@ -98,6 +100,8 @@ export const makeThreadContent = (options: ThreadGuardsOptions): ReadonlyArray<E
         return at === undefined ? Effect.succeed(byRole(who, asReader, undefined)) : judge(who, at, asReader)
       }),
     ),
+
+    guarded('host.processes', Schema.Unknown, (_input, who) => Effect.succeed(options.administers(who) ? Verdict.allow : ofTheMachine)),
 
     // A page hears of a source somebody opens only when it may read it; moving inside a panel names none.
     contributeEach({

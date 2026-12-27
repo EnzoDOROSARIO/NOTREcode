@@ -123,6 +123,19 @@ describe('Processes on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: Details leave out a folder and a log path the row does not carry', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProcessesNoDeps, {})
+      s.subscription(listKey(), loaded([process('dev', { command: '[redacted:arguments]', cwd: '', log: '' })]))
+        .expect(inProcess('dev', detail('Command', '[redacted:arguments]')))
+        .toExist()
+        .expect(inProcess('dev', Locator.attr('data-process-detail', 'Directory')))
+        .toBeAbsent()
+        .expect(inProcess('dev', Locator.attr('data-process-detail', 'Log')))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: Restart restarts the same process and the list is read again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})

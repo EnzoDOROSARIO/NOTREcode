@@ -403,9 +403,9 @@ const rowView = ProcessesDef.fragment((h, model: ProcessesModel, row: ProcessRow
             .class(styles.detailsList)
             .children(
               detail('Command', row.command),
-              detail('Directory', row.cwd),
+              row.cwd === '' ? [] : detail('Directory', row.cwd),
               detail('PID', row.pid === null ? '—' : String(row.pid)),
-              detail('Log', row.log),
+              row.log === '' ? [] : detail('Log', row.log),
               detail('Restart', policy(row)),
               detail('Since', moment(row.startedAt)),
             ),
