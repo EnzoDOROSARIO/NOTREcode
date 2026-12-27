@@ -108,6 +108,12 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
       let drawn = ''
       let requested = false
       const { asked, dismissed } = DraftQuestions.forEditor(field, thread)
+      /** What a press skips: the names already answered, until every name was and the next press starts over. */
+      const answered = new Set(dismissed)
+      const answer = (id: string) => {
+        dismissed.add(id)
+        answered.add(id)
+      }
       const clear = () => {
         paint()
         host.replaceChildren()
@@ -120,6 +126,7 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
         requested = false
         asked.clear()
         dismissed.clear()
+        answered.clear()
       }
       const render = () => {
         if (signal.aborted || field.composing) return
@@ -146,12 +153,15 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
         }
         const key = (mark: ThingMark) => DraftQuestions.key(mark, from)
         const continuing = (item: ThingMark) => active !== '' && item.start === activeStart && (key(item).startsWith(active) || active.startsWith(key(item)))
-        const mark = index
-          ?.read(from)
-          .find(
-            (item): item is ThingMark =>
-              (item.kind === 'thread' || item.kind === 'file') && !dismissed.has(key(item)) && (asked.size < 2 || asked.has(key(item)) || continuing(item)),
-          )
+        const marks = (index?.read(from) ?? []).filter((item): item is ThingMark => item.kind === 'thread' || item.kind === 'file')
+        let mark: ThingMark | undefined
+        if (manual) {
+          mark = marks.find(item => !answered.has(key(item)))
+          if (!mark && !index?.pending) {
+            answered.clear()
+            mark = marks[0]
+          }
+        } else mark = marks.find(item => !dismissed.has(key(item)) && (asked.size < 2 || asked.has(key(item)) || continuing(item)))
         if (!mark) {
           clear()
           if (manual && requested) {
@@ -164,13 +174,13 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
           return
         }
         const id = key(mark)
-        if (continuing(mark)) asked.delete(active)
+        if (!manual && continuing(mark)) asked.delete(active)
         activeStart = mark.start
         if (active !== id) {
           choice = 0
           active = id
         }
-        asked.add(id)
+        if (!manual) asked.add(id)
         paint(mark)
         const thing = mark.options[choice] ?? mark.options[0]
         if (!thing) return
@@ -189,7 +199,7 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
             choice = (choice + (action === 'back' ? -1 : 1) + count) % count
           } else {
             if (manual) requested = false
-            dismissed.add(id)
+            answer(id)
             clear()
             if (action === 'yes') {
               const tail = text.slice(mark.end)
@@ -271,8 +281,13 @@ export const bindDrawer = (host: HTMLElement, field: ComposerEditor) =>
           if (event.key !== 'Escape' || event.isComposing || !active) return
           event.preventDefault()
           event.stopImmediatePropagation()
-          dismissed.add(active)
+          answer(active)
           clear()
+          // Pressed for, then refused: the button comes back, and only the next press asks.
+          if (manual) {
+            requested = false
+            render()
+          }
         },
         { capture: true, signal },
       )

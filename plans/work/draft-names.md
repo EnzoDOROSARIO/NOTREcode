@@ -20,6 +20,7 @@ picture, and Yes turns the words into a reference. It replaces the direction of 
 - [x] The matcher and its precision sets as a test, no UI ^dnmt27kq
 - [x] Files and threads with the drawer and the setting. Fleet unit `92455961bb6fcc1e`, desktop and phone `4bc12fecc51f9691` ^dnft27kq
 - [x] Repair review findings for ask `p8ysdm5p` on top of `45407066892e`. Fleet red `d1ccad302f4f859e`, unit `1ce7104eab9f768e`, desktop and phone `742fa8a0d6fec50c` ^dnrv27kq
+- [x] Repairs of the second review: a reference replaces the whole of `./src/retry.ts` and finds `.gitignore`, a press may ask about a third name, and Escape after a press gives the button back (ask `p8ysdm5p`). Fleet red `fbc358712504acf7`, `cda1185283ad0ad9`, `01957cb460e2566e`, desktop and phone green `1d583794f7eff1c3` ^dnrw27kq
 
 - [x] Recognise files in the chosen project and machine before the first send (ask `p8ysdm5p`). Fleet browser `b807a880c9b9b525` and unit `4e72ec7fe4557e78` cover project switching, access refusal and machine routing. ^dnprj27q
 
@@ -34,7 +35,7 @@ The three asks stay open until parts and values work.
 
 1. Typing makes no request and calls no model. A test holds it.
 2. Enter always sends, the caret stays in the text, and Escape silences the phrase.
-3. At most two questions per message. Words nobody confirmed go out as plain words.
+3. At most two questions per message that NOTREcode asks by itself; a press may ask about every name. Words nobody confirmed go out as plain words.
 4. One setting with three values: ask by itself (default), only when I press, off. Off loads no list.
 5. The drawer and the matcher load only when the message box is used. Budgets are not raised.
 6. The time per letter is measured in a phone-sized browser on the fleet with 200 threads and 20,000 files.

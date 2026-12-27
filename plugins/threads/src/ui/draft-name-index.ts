@@ -92,7 +92,9 @@ export class DraftNameIndex {
 
   /** The marks of a draft: what this index holds, and never a read of the lists it was built from. */
   read(text: string): ReadonlyArray<DraftMark> {
-    return this.names === null || this.setting === 'off' ? [] : this.names.read(text)
+    if (this.names === null || this.setting === 'off') return []
+    // The limit is for questions nobody pressed for.
+    return this.setting === 'press' ? this.names.read(text, Infinity) : this.names.read(text)
   }
 
   refreshThreads(): void {

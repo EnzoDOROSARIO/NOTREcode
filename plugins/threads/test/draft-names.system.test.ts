@@ -83,7 +83,7 @@ describe('draft names', () => {
           const made = (title: string) => Effect.map(session.invoke('threads.create', { title }), body => Schema.decodeUnknownSync(Created)(body).id)
           const inside = yield* made(home)
           const billingId = yield* made(billing)
-          yield* made(webhooks)
+          const webhooksId = yield* made(webhooks)
 
           const page = yield* session.openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(inside)}`)
           yield* seeVisible(page, composer)
@@ -160,8 +160,23 @@ describe('draft names', () => {
           const ask = '[data-draft-name="ask"]'
           yield* seeVisible(page, ask)
           yield* Effect.promise(() => page.locator(ask).click())
-          yield* seeText(page, '[data-mode="press"]', 'No matching names')
+          // The limit is for questions asked by themselves: a press may ask about the third name.
+          yield* seeText(page, drawer, webhooks)
+          yield* seeCaretAtEnd(page)
+          // Escape gives the button back at once, and a title that changes afterwards asks nothing.
+          yield* press(page, composer, 'Escape')
           yield* seeGone(page, drawer)
+          yield* seeVisible(page, ask)
+          const renamed = `${webhooks} again`
+          yield* session.invoke('threads.rename', { thread: webhooksId, title: renamed })
+          // Titles arrive in order, so the open thread's new name in the bar says the other one is here too.
+          yield* session.invoke('threads.rename', { thread: inside, title: `${home} yet` })
+          yield* seeText(page, '#thread-title', `${home} yet`)
+          yield* seeVisible(page, ask)
+          yield* seeGone(page, drawer)
+          yield* Effect.promise(() => page.locator(ask).click())
+          yield* seeText(page, drawer, renamed)
+          yield* session.invoke('threads.rename', { thread: webhooksId, title: webhooks })
           yield* press(page, composer, 'ControlOrMeta+a')
           yield* press(page, composer, 'Backspace')
           yield* typeInto(page, billingDraft)

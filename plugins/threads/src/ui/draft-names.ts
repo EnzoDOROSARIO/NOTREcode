@@ -76,6 +76,7 @@ interface Run {
 }
 
 const mostOptions = 4
+/** What NOTREcode asks by itself in one message. A person who presses may be asked about every name. */
 const mostQuestions = 2
 const longestRun = 5
 /** Half-typed words are looked up too, so what is kept of a long draft has an end. */
@@ -135,6 +136,9 @@ const propertyFirst = new RegExp(
 const writtenAsFile = /[-_./]|^(readme|makefile|dockerfile|justfile)$/iu
 /** "my log file" is the person's own, not one of the project's. */
 const ownFile = /^(a|an|my|your|his|her|their|some|any)$/u
+
+/** A path or file name with all that belongs to it: `./` in front, or the dot of `.gitignore`, but no dots of an ellipsis. */
+const writtenPath = /(?:(?:\.{1,2}|~)?\/)*(?:(?<!\.)\.)?[\p{L}\p{N}_][\p{L}\p{N}_./-]*[\p{L}\p{N}_]/gu
 
 /** Code, quotes and links are the person's own exact words: never read. */
 const exactWords = /```[\s\S]*?(?:```|(?![\s\S]))|`[^`\n]*`|"[^"\n]*"|https?:\/\/\S+|^>.*$/gmu
@@ -288,8 +292,8 @@ export class DraftNames {
     this.clauses = new Map()
   }
 
-  /** The marks of a draft in reading order: none overlap, and at most two of them ask a question. */
-  read(text: string): ReadonlyArray<DraftMark> {
+  /** The marks of a draft in reading order: none overlap, and at most `questions` of them ask one. */
+  read(text: string, questions = mostQuestions): ReadonlyArray<DraftMark> {
     const visible = DraftNames.visible(text)
     const back = looksBack.test(text)
     const clauses = new Map<string, ReadonlyArray<Found>>()
@@ -300,7 +304,7 @@ export class DraftNames {
       return read.map(({ mark, score }) => ({ mark: { ...mark, start: mark.start + index, end: mark.end + index }, score }))
     })
     this.clauses = clauses
-    return DraftNames.chosen(found)
+    return DraftNames.chosen(found, questions)
   }
 
   /** The draft with everything that is never read turned into line breaks, so every other word keeps its place. */
@@ -330,14 +334,14 @@ export class DraftNames {
     ]
   }
 
-  /** Surest first, then longest; what overlaps a surer mark is dropped, and so is a third question. */
-  private static chosen(found: ReadonlyArray<Found>): ReadonlyArray<DraftMark> {
+  /** Surest first, then longest; what overlaps a surer mark is dropped, and so is a question over the limit. */
+  private static chosen(found: ReadonlyArray<Found>, most: number): ReadonlyArray<DraftMark> {
     const kept: Array<DraftMark> = []
     let questions = 0
     for (const { mark } of found.toSorted((a, b) => byScore(a, b) || b.mark.end - b.mark.start - (a.mark.end - a.mark.start))) {
       if (kept.some(other => mark.start < other.end && mark.end > other.start)) continue
       const asks = mark.kind !== 'value' && !mark.sure
-      if (asks && questions >= mostQuestions) continue
+      if (asks && questions >= most) continue
       if (asks) questions++
       kept.push(mark)
     }
@@ -346,8 +350,8 @@ export class DraftNames {
 
   /** A path or file name as written. One file of that name needs no question; several do. */
   private exactFiles(text: string): ReadonlyArray<Found> {
-    return Array.from(text.matchAll(/[\p{L}\p{N}_][\p{L}\p{N}_./-]*[\p{L}\p{N}_]/gu)).flatMap(match => {
-      const files = this.files.get(match[0].toLowerCase())
+    return Array.from(text.matchAll(writtenPath)).flatMap(match => {
+      const files = this.files.get(match[0].replace(/^(?:\.\/)+/u, '').toLowerCase())
       if (files === undefined) return []
       const mark = DraftNames.thingMark('file', { start: match.index, end: match.index + match[0].length }, files, files.length === 1)
       return [{ mark, score: 3 + match[0].length / 100 }]
