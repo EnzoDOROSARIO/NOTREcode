@@ -2153,6 +2153,29 @@ describe('the new-thread page starts NOTREcode on a machine of the fleet', () =>
     assert.deepStrictEqual([settled.model.project, settled.model.checkingFolder, sends(settled)], ['/srv/app', false, false], 'nothing was sent by itself')
   })
 
+  for (const change of ['start', 'ready', 'connect', 'folder'] as const) {
+    it(`requires another Send after a destination change via ${change}`, () => {
+      const draft = { ...page, pending: [dot] }
+      const starting = change === 'start' || change === 'folder'
+      const first = starting ? pick : ThreadViewMessage.ChoseHost({ host: 'desk' })
+      const held = send(send(draft, first).model, { _tag: 'Submitted' }).model
+      assert.strictEqual(held.held, 'send')
+      const choices = {
+        start: ThreadViewMessage.StartedHost({ host: 'box', name: 'Box' }),
+        ready: ThreadViewMessage.ChoseHost({ host: 'box' }),
+        connect: ThreadViewMessage.ConnectedMachine({ name: 'box', error: '' }),
+        folder: ThreadViewMessage.ChoseFolder({ project: '/other' }),
+      }
+      const changed = send(held, choices[change]).model
+      const host = change === 'folder' ? 'desk' : 'box'
+      const selected = starting ? send(changed, ThreadViewMessage.HostReady({ host, server: host, error: '' })).model : changed
+      const settled = send(selected, ThreadViewMessage.CheckedFolder({ host, project: selected.project, reachable: true }))
+      assert.isFalse(sends(settled))
+      assert.deepStrictEqual([settled.model.held, settled.model.draft, settled.model.pending], ['', page.draft, [dot]])
+      assert.isTrue(sends(send(settled.model, { _tag: 'Submitted' })))
+    })
+  }
+
   it('Send pressed while it starts keeps the draft, and goes once the machine is ready and has the folder', () => {
     const pressed = send(send(page, pick).model, { _tag: 'Submitted' })
     assert.deepStrictEqual([pressed.model.held, pressed.model.draft, pressed.commands.length], ['send', page.draft, 0])

@@ -4750,7 +4750,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
               addProject: '',
               folderMissing: '',
               // The folder a held press waited on is no longer the one asked about: the person presses Send again.
-              ...(model.checkingFolder ? { checkingFolder: false, held: '' as const } : {}),
+              checkingFolder: false,
+              held: message.project === model.project && !model.checkingFolder ? model.held : '',
               start: { ...model.start, vcs: null },
             },
             commands: [KeepStart.make({ project: message.project, host: model.start.host })],
@@ -4774,13 +4775,17 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (model.threadId !== '') return only(model)
       const ended = withoutStart(model)
       if (message.host === model.start.host && !model.addProject) return ended
-      const picked = onHost(ended.model, message.host)
+      const picked = onHost({ ...ended.model, held: '' }, message.host)
       return { ...picked, commands: [...ended.commands, ...picked.commands] }
     },
     StartedHost: (message): ThreadViewStep =>
       model.threadId === ''
         ? {
-            model: { ...model, starting: { host: message.host, name: message.name, progress: '', error: '', slow: false, details: false } },
+            model: {
+              ...model,
+              held: model.starting?.host === message.host ? model.held : '',
+              starting: { host: message.host, name: message.name, progress: '', error: '', slow: false, details: false },
+            },
             commands: [StartMachine.make({ host: message.host }), AwaitStart.make({ host: message.host })],
           }
         : only(model),
