@@ -427,11 +427,9 @@ const styles = {
     paneCompact: {
       '&:not([data-part="composer-bar"][data-every-send] *):not([data-part="composer-bar"]:has([data-mode="plan"]) *)': { minWidth: '104px !important' },
       paddingInline: 0,
-      gap: 'px',
       justifyContent: 'center',
       '& [data-maker]': { width: '14px', height: '14px' },
       '& > i:last-child': { width: '12px', height: '12px' },
-      '& [data-part="chip-label"]': { fontSize: 'xs' },
     },
   }),
   fullSeatChip: css.class({
