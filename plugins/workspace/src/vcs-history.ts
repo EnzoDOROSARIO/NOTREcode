@@ -2,10 +2,11 @@ import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type OperationDef } from '@notrecode/kernel/operation'
+import { JjState } from '@notrecode/runtime-contracts/jj-state'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { projectsList } from '@notrecode/threads/projects'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Array, Clock, Effect, Exit, type FileSystem, Option, type Path, Schema } from 'effect'
+import { Array, Clock, Effect, Exit, FileSystem, Option, Path, Schema } from 'effect'
 import { GitCommandFailed } from './command-errors.ts'
 import { FileChanges } from './file-changes.ts'
 import type { Git } from './git.ts'
@@ -50,6 +51,8 @@ import { workspaceLabels } from './workspace-labels.ts'
 const logOutputBytes = 4 * 1024 * 1024
 
 const defaultLimit = 200
+/** How many `recordedOnly` answers are kept while their repository does not move; the Branch map asks two per repository. */
+const keptLogs = 8
 
 /** Names a repository calls its trunk, in the order several are picked: the panel's main landmarks and the graph's straight lane. */
 const trunkNames: ReadonlyArray<string> = ['main', 'master', 'trunk']
@@ -517,6 +520,39 @@ export const vcsHistoryContributions = ({
     }
   })
 
+  /** Everything one jj `vcs.log` asks the repository: the revisions, which checkout this is, and how many landed ones it leaves out. */
+  const jjRead = Effect.fn('vcs log jj read')(function* (asked: {
+    readonly root: string
+    readonly revset: string | undefined
+    readonly paths: ReadonlyArray<string>
+    readonly limit: number
+    readonly hideLanded: boolean
+    readonly recordedOnly: boolean
+  }) {
+    const { root, revset, paths, limit, recordedOnly } = asked
+    // A path filter reads the full view: the work view's landed-copy pass has no path-aware read.
+    const workView = asked.hideLanded && revset === undefined && paths.length === 0
+    const read = workView ? yield* jjWorkLog(root, limit, recordedOnly) : yield* jjLog(root, jjPathRevset(revset ?? jjFullRevset, paths), limit, recordedOnly)
+    const checkout = yield* jjCheckout(root)
+    const landedHidden = workView ? Math.min(read.landedHidden + (yield* jjLandedHidden(root, limit)), limit + 1) : read.landedHidden
+
+    return { ...read, checkout, landedHidden }
+  })
+  const unmovedJj = JjState.makeUnmovedReads<Effect.Success<ReturnType<typeof jjRead>>, Effect.Error<ReturnType<typeof jjRead>>>({ atMost: keptLogs })
+
+  /**
+   * A `recordedOnly` read depends on recorded operations alone, so it answers from the last one until the repository
+   * moves: the Branch map's card lists a thousand revisions every 30 seconds, and a third of these found nothing new.
+   * A revset with a date in it can mean "two days ago", which moves on its own, and is always read.
+   */
+  const jjReadOnceMoved = (asked: Parameters<typeof jjRead>[0]) =>
+    asked.recordedOnly && !(asked.revset ?? '').includes('_date(')
+      ? unmovedJj({ root: asked.root, name: JSON.stringify([asked.revset ?? null, asked.paths, asked.limit, asked.hideLanded]), read: jjRead(asked) }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+        )
+      : jjRead(asked)
+
   /** Every worktree of a git repository: its folder name and the commit its HEAD is at. */
   const gitWorktrees = (root: string) =>
     Effect.map(git.text(['worktree', 'list', '--porcelain'], { cwd: root }), output =>
@@ -896,16 +932,10 @@ export const vcsHistoryContributions = ({
           const hideLanded = input.hideLanded ?? true
           const paths = input.paths ?? []
           const recordedOnly = input.recordedOnly ?? false
-          // A path filter reads the full view: the work view's landed-copy pass has no path-aware read.
-          const jjWorkView = located.vcs === 'jj' && hideLanded && input.revset === undefined && paths.length === 0
           const read =
             located.vcs === 'git'
-              ? yield* gitLog(located.root, input.revset, limit, hideLanded, paths)
-              : jjWorkView
-                ? yield* jjWorkLog(located.root, limit, recordedOnly)
-                : yield* jjLog(located.root, jjPathRevset(input.revset ?? jjFullRevset, paths), limit, recordedOnly)
-          const checkout = located.vcs === 'jj' ? yield* jjCheckout(located.root) : yield* gitCheckout(located.root)
-          const landedHidden = jjWorkView ? Math.min(read.landedHidden + (yield* jjLandedHidden(located.root, limit)), limit + 1) : read.landedHidden
+              ? { ...(yield* gitLog(located.root, input.revset, limit, hideLanded, paths)), checkout: yield* gitCheckout(located.root) }
+              : yield* jjReadOnceMoved({ root: located.root, revset: input.revset, paths, limit, hideLanded, recordedOnly })
           // Git's uncommitted row comes on top of the `limit` commits, never in place of one.
           const listed = read.revisions.slice(0, limit + read.extra)
           const landmarks = landmarksOf(listed, read.defaultWorkspace)
@@ -932,9 +962,9 @@ export const vcsHistoryContributions = ({
               workspaces: revision.workspaces.map(workspace => labels.get(workspace.name) ?? workspace),
             })),
             truncated: read.revisions.length > limit + read.extra,
-            landedHidden,
+            landedHidden: read.landedHidden,
             landmarks,
-            checkout,
+            checkout: read.checkout,
           }
         }),
     }),
