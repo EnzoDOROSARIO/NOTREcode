@@ -2,9 +2,11 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect, Schema } from 'effect'
 import { threadsBuiltin } from '../src/builtin.ts'
+import { threadsFactsChanges, threadsFactsNotify } from '../src/facts-contracts.ts'
 import { makeThreadsPlugin } from '../src/index.ts'
 import { ThreadsConfig, threadsOptionsOf } from '../src/settings.ts'
 import { database } from './harness.ts'
@@ -101,5 +103,19 @@ describe('threads’ listDisplay option', () => {
     assert.include(document, 'The defaults of the thread list’s Display menu')
     assert.include(document, 'Does nothing while Compact rows is on')
     assert.include(document, 'On a phone, draw a quiet head')
+  })
+})
+
+describe('the facts change feed', () => {
+  it('serves the change signal to a page only, and refuses the internal notify on every exposed group', () => {
+    const operations = [threadsFactsChanges, threadsFactsNotify]
+    assert.deepStrictEqual(threadsFactsChanges.exposure, ['ui'])
+    for (const expose of [['@default'], ['@ui'], ['@admin'], ['@guest'], ['@tools']]) {
+      assert.notInclude([...exposureOf({ expose, operations })], threadsFactsNotify.id, `${expose.join()} exposes the internal notify`)
+    }
+    assert.include([...exposureOf({ expose: ['@ui'], operations })], threadsFactsChanges.id)
+    for (const expose of [['@default'], ['@guest']]) {
+      assert.notInclude([...exposureOf({ expose, operations })], threadsFactsChanges.id, `${expose.join()} follows a page signal`)
+    }
   })
 })

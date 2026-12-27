@@ -51,6 +51,7 @@ import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore, type ReviewListFilter } from './store.ts'
 import { reviewWaitContributions } from './thread-facts.ts'
 import { diffStatChip, reviewCard, reviewCardItem, reviewDecideItem, reviewPageCommands, reviewPanel } from './ui-metadata.ts'
+import { testsOf } from './test-verdict.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** `ReviewListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
@@ -474,7 +475,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             stats: {
               additions: changes.files.reduce((total, file) => total + file.additions, 0),
               deletions: changes.files.reduce((total, file) => total + file.deletions, 0),
-              tests: RunChanges.testsOf(commands),
+              tests: testsOf(commands),
             },
             comments: [],
             reviewer: null,
