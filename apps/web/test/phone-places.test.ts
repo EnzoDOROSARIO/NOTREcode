@@ -226,7 +226,12 @@ describe('the phone bar drawn from web.phoneBar', () => {
       }
       const folded = () => nav.hasAttribute('data-hidden')
       yield* untilDrawn(page.element, () => itemIds(page.element).length === 4)
-      scrollBy(0)
+      // The code that follows the scroll loads once the bar is drawn: it does once a scroll at the end opens a folded bar.
+      nav.setAttribute('data-hidden', '')
+      yield* untilDrawn(page.element, () => {
+        scrollBy(0)
+        return !folded()
+      })
       drag(-100)
       assert.isFalse(folded(), 'a nudge keeps it')
       drag(5)
