@@ -3739,7 +3739,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 const minimum = Option.getOrElse(yield* resolveSetting({ key: 'runs.minRunningTurns', schema: Schema.Int }), () => 0)
                 const pool: typeof FillPoolSettings.Type = Option.getOrElse(yield* resolveSetting({ key: 'runs.pool', schema: FillPoolSettings }), () => ({}))
 
-                return { minimum, paused: pool.paused ?? false }
+                return { minimum, paused: pool.paused ?? false, every: pool.every ?? 300 }
               }).pipe(Effect.option)
             for (const [position, item] of queue.entries()) {
               // A person who turns the pool off, or pauses it, during a pass stops the rest of it: the start already under
@@ -3757,6 +3757,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 }
                 if (current.value.paused) {
                   stoppedEarly = 'Stopped early: the pool was paused during the pass.'
+                  break
+                }
+                // A timer that was on when the pass began and is off now is a person turning the pool off: the starts left
+                // wait for whoever turns it back on, as they do for a pause.
+                if ((pool.every ?? 300) > 0 && current.value.every === 0) {
+                  stoppedEarly = 'Stopped early: the pool was turned off during the pass.'
                   break
                 }
               }

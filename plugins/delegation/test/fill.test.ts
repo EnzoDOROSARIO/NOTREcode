@@ -34,9 +34,9 @@ interface FillState {
   readonly runs: Array<FillRun>
   /**
    * What `config.resolve` answers: `runs.minRunningTurns`, `runs.maxRunningTurns`, and the `runs.pool` object a decision
-   * reads its guards from.
+   * reads its guards from. A test replaces it to move the band under a pass already running, publishing no change.
    */
-  readonly settings?: Readonly<Record<string, Schema.Json | null>>
+  settings?: Readonly<Record<string, Schema.Json | null>>
   load: number | null
   /** Free space on the home volume, as `host.metrics` reports it; left out, no disk is read. */
   readonly diskFreeBytes?: number
@@ -51,6 +51,8 @@ interface FillState {
   }>
   readonly starts: Array<string>
   failOn?: string | undefined
+  /** Called with an item's id as its start commits, so a test can move the band under a pass that is already running. */
+  onStart?: (id: string) => void
   /** The asks the workstream holds, by id. */
   readonly asks?: Readonly<Record<string, FillAsk>>
   /** `off` leaves the workstream operations out, as an installation without that plugin; `fail` makes their reads break. */
@@ -187,6 +189,7 @@ const fixture = (state: FillState) =>
           if (state.failSharedOn === input.id)
             return Effect.fail(new TrackerFailure({ source: 'github', message: 'the tracker could not be reached', hint: 'Retry once the tracker answers.' }))
           if (state.failOn === input.id) return Effect.fail(new BacklogFailure({ message: 'the item cannot start', hint: 'Fix the item, then retry.' }))
+          state.onStart?.(input.id)
           state.starts.push(input.id)
           state.runs.push({ queued: state.queued ?? false, threadId: `thread-${input.id}` })
           return Effect.succeed({
@@ -804,6 +807,99 @@ describe('delegation.fill', () => {
           assert.deepStrictEqual(answer.started, [])
           assert.strictEqual(answer.refused, 'disk')
           assert.strictEqual(answer.words, '3 GB free of the 5 GB required. Free up disk space to start work.')
+        }),
+      )
+    }),
+  )
+
+  live('turning the pool off during a pass stops the starts left', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: [],
+        load: 1,
+        // The loop forked at boot reads 0 and waits for a settings change, so only the pass this test calls decides.
+        settings: { 'runs.minRunningTurns': 0, 'runs.pool': { every: 3600 } },
+        ready: readyIds.map(id => ({ id })),
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          // The pass sees a minimum of three and a timer of 3600: nobody published a change, so the loop stays off.
+          state.settings = { 'runs.minRunningTurns': 3, 'runs.pool': { every: 3600 } }
+          // A person turns the timer off while the first item is being started: the two behind it must not begin.
+          state.onStart = id => {
+            if (id === 'aaaa') state.settings = { 'runs.minRunningTurns': 3, 'runs.pool': { every: 0 } }
+          }
+          const answer = yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-turned-off' })))
+
+          assert.deepStrictEqual(state.starts, ['aaaa'], 'the start under way finished, the two behind it did not begin')
+          assert.deepStrictEqual(answer.started, [{ itemId: 'aaaa', threadId: 'thread-aaaa' }])
+          assert.include(answer.words, 'turned off')
+        }),
+      )
+    }),
+  )
+
+  live('a lower minimum during a pass starts no more than it needs', () =>
+    Effect.gen(function* () {
+      /** One pass that began at a minimum of three and sees `lower` from its first start on. */
+      const pass = (lower: number, correlationId: string) =>
+        Effect.gen(function* () {
+          const state: FillState = {
+            runs: [],
+            load: 1,
+            // The loop forked at boot reads 0 and waits for a settings change, so only the pass this test calls decides.
+            settings: { 'runs.minRunningTurns': 0, 'runs.pool': { every: 3600 } },
+            ready: readyIds.map(id => ({ id })),
+            starts: [],
+          }
+          yield* session(
+            state,
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              state.settings = { 'runs.minRunningTurns': 3, 'runs.pool': { every: 3600 } }
+              state.onStart = id => {
+                if (id === 'aaaa') state.settings = { 'runs.minRunningTurns': lower, 'runs.pool': { every: 3600 } }
+              }
+              yield* kernel.invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' }).pipe(withInvocation(agent('executor', { correlationId })))
+            }),
+          )
+
+          return state.starts
+        })
+
+      // One: the start under way already covers a minimum of one, so the pass stops rather than filling the three it began with.
+      assert.deepStrictEqual(yield* pass(1, 'test-fill-lower-minimum-one'), ['aaaa'])
+      // Two: the pass starts the one more it needs, and stops there.
+      assert.deepStrictEqual(yield* pass(2, 'test-fill-lower-minimum-two'), ['aaaa', 'aaab'])
+    }),
+  )
+
+  live('a pass somebody asked for while the timer is off keeps its course', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: [],
+        load: 1,
+        // The timer is off from the start; the minimum is on, and this pass was asked for, so it starts what it needs.
+        settings: { 'runs.minRunningTurns': 0, 'runs.pool': { every: 0 } },
+        ready: readyIds.map(id => ({ id })),
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          state.settings = { 'runs.minRunningTurns': 3, 'runs.pool': { every: 0 } }
+          const answer = yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-timer-off' })))
+
+          assert.deepStrictEqual(state.starts, ['aaaa', 'aaab', 'aaac'], 'a timer that was already off is no reason to stop a pass asked for')
+          assert.lengthOf(answer.started, 3)
         }),
       )
     }),
