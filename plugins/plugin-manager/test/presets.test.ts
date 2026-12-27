@@ -15,6 +15,7 @@ import {
   packsRemove,
   pluginsConfigure,
   pluginsDisable,
+  pluginsEnable,
   pluginsInfo,
   pluginsInstall,
   operations,
@@ -587,6 +588,8 @@ describe('presets exposure, active and leave', () => {
             const ids = Presets.pluginsOf('zen')
             const settings = Effect.forEach(ids, id => Effect.map(kernel.invoke(pluginsInfo, { id }), info => [id, info.settings.installation] as const))
             yield* kernel.invoke(pluginsConfigure, { id: 'web', config: { subagentsMore: 7 } })
+            // Someone who uses the project bubbles: zen turns them off, leaving brings them back.
+            yield* kernel.invoke(pluginsEnable, { id: 'bubblify' })
             const before = yield* settings
 
             yield* kernel.invoke(presetsApply, { name: 'zen', confirm: true })
@@ -605,7 +608,9 @@ describe('presets exposure, active and leave', () => {
             })
             // The viewer gets definitions and references; what an agent writes is not touched.
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'code-intel' })).settings.installation.config, { fileMutations: false })
-            for (const id of ids) assert.include(['enabled', 'settings-only'], (yield* kernel.invoke(pluginsInfo, { id })).status, `${id} is on in zen`)
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'bubblify' })).settings.installation.enabled, false)
+            for (const id of ids.filter(each => each !== 'bubblify'))
+              assert.include(['enabled', 'settings-only'], (yield* kernel.invoke(pluginsInfo, { id })).status, `${id} is on in zen`)
 
             yield* kernel.invoke(presetsLeave, { name: 'zen', confirm: true })
             assert.deepStrictEqual(yield* settings, before)

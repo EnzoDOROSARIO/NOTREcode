@@ -48,8 +48,7 @@ sheet does not list them either. The project chip over the shown panel (`shell.p
 opens the More sheet, whose first row is the bubbles, as Slack's phone app puts its workspaces behind the workspace avatar
 and Discord's its servers in its drawer. A view opens from the bottom bar or the More sheet's list as everywhere else.
 
-The `phoneChip` option (default on) hides that chip where another place already chooses projects on a phone: zen mode
-turns it off, because its bottom bar has Projects.
+Zen mode turns the whole plugin off, because its Projects page chooses projects; leaving zen puts it back as it was.
 
 ## Projects dragged from another plugin
 

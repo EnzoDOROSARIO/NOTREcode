@@ -67,8 +67,8 @@ const zen: ReadonlyArray<PackPlugin> = [
   { id: 'projects' },
   // The New page has one focus, its composer: no starter tasks above it.
   { id: 'starters', config: { screens: 'none' } },
-  // The bar's Projects place chooses projects on a phone, so the chip over the panel would be a second chooser.
-  { id: 'bubblify', config: { phoneChip: false } },
+  // The Projects page chooses projects, so the rail's bubbles and the chip over the panel would be a second chooser.
+  { id: 'bubblify', enabled: false },
   // A run a person started waits for their review; the subagents it starts do not.
   { id: 'reviews', config: { mode: 'human', delegated: 'off' } },
   // The turn's checkpoint is what a review in a folder without a thread workspace reads its lines from.

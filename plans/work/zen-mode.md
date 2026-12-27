@@ -25,7 +25,7 @@ One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects a
 | ZM13 | No queue of reviews | `DECIDED` (owner, 2026-12-18) | Threads and the project Overview show what waits. |
 | ZM14 | Who may read pull requests | `PREFERRED` (_lead_) | `projects.summary` and `vcs.pullRequest.*` are `@admin`, like the thread's own pull request reads. The owner's sessions reach them; a paired `@default` token does not. |
 | ZM15 | Project picture | `PREFERRED` (_lead_) | One picture sheet in threads, used by Bubblify and the project page. |
-| ZM16 | Phone project chip | `PREFERRED` (_lead_) | Zen turns Bubblify's phone chip off, because the bar's Projects place chooses projects. |
+| ZM16 | Project bubbles | `DECIDED` (owner, 2026-12-27) | Zen turns Bubblify off on every device: the Projects page chooses projects, so the bubbles were a second chooser. Leaving zen puts it back as it was. Bubblify's `phoneChip` option, made for zen alone, is gone. |
 | ZM17 | Machines | `PREFERRED` (_lead_) | "Runs on" shows free slots and memory for everyone, "?" when a machine does not say. The council would keep the numbers behind a tap; the approved mockup shows them, so they stay. |
 | ZM18 | Project picture on a row | `DECIDED` (owner, 2026-12-26: "oui") | The project's picture leads each thread's row by default, outside zen too; two letters when it has none. Rows under a project's own header do not repeat it. Display turns it off. |
 | ZM19 | Definitions and references | `PREFERRED` (_lead_, from ZM5) | Zen turns `code-intel` on with `fileMutations: false`: the viewer answers definitions and references, a language server starts only when one is asked for, and what an agent writes is neither formatted nor checked by it. |
@@ -47,7 +47,7 @@ The council (Opus and Flash; no Astra account here) read ZM8 to ZM12 and ZM14 to
 | E2 | `accounts.next` | built |
 | A3 | Focus panel rename | built |
 | A4 | presets on every channel, `presets.leave`, Leave zen mode | built |
-| B4, B5, B6 | picture sheet; thread list and picker on the drag contract; phone chip option | built |
+| B4, B5, B6 | picture sheet; thread list and picker on the drag contract | built |
 | C3, C4, C5, C6, C7 | the projects plugin, its page and its tabs | built |
 | D3, D4, D5, D6, D9 | See diff, Open in preview, phone viewer bar, decide from the viewer | built |
 | D7, D8 | sent annotations | built |
