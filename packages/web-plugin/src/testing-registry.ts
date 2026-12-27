@@ -42,7 +42,10 @@ interface SessionOptions {
 
 interface WebSession {
   readonly paths: SessionPaths
-  readonly open: (viewport: Viewport, options?: { readonly as?: string; readonly navigationTimeout?: number }) => WebEffect<Page>
+  readonly open: (
+    viewport: Viewport,
+    options?: { readonly as?: string; readonly navigationTimeout?: number; readonly serviceWorkers?: 'allow' | 'block' },
+  ) => WebEffect<Page>
   readonly openAt: (
     viewport: Viewport,
     path: string,
