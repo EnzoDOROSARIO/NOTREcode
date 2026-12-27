@@ -105,7 +105,3 @@ the lead at integration, from the builders' notes: a builder lists the rows it n
 | A narrow viewer nobody gave a file starts on the whole file tree; a wide one shows the tree beside the first unviewed file (owner, 2026-12-27) | DECIDED |
 | Navigation answers report (`note`, `hint`) instead of failing for a missing or untrusted server; source errors still fail         | DECIDED |
 | Viewer plugin id `code-viewer`, operations `viewer.*`, page commands `page.codeviewer.*`; a panel counts as open while its `viewer.watch` lives | DECIDED |
-
-## Work
-
-- [ ] The Review panel's `N` leaves the hunk's `@@` header one line above the lane, where the step shows the changed lines and not the header it walked back to; a reveal fits in the code view's `moveChunk`, but the scroll it adds turns `plugins/reviews/test/review-panel.system.test.ts`'s sticky-head probe red, so it waits on that lane being understood — claude-code's repair ask of 27/12 (message 5649fe8d) named the keys as a product fault, and today's answer is the test's instead. ^tbhdrev2
