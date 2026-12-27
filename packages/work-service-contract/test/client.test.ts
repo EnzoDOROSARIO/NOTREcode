@@ -45,4 +45,38 @@ describe('the work service client', () => {
       }).pipe(Effect.provideService(HttpClient.HttpClient, silent)),
     20_000,
   )
+
+  it.effect('talks to https addresses only, and to plain http on this computer', () =>
+    Effect.gen(function* () {
+      const asked: string[] = []
+      const counting = HttpClient.make(request =>
+        Effect.andThen(
+          Effect.sync(() => asked.push(request.url)),
+          Effect.die('asked'),
+        ),
+      )
+      const opened = (url: string) =>
+        makeWorkService({ url, token: Redacted.make('synth-token-9f5a2c') }).pipe(
+          Effect.match({ onSuccess: () => 'opened', onFailure: failed => failed.message }),
+          Effect.provideService(HttpClient.HttpClient, counting),
+        )
+      const refusal = 'The address of a work service starts with https://.'
+      for (const url of [
+        'http://work.example.com/workspaces/invented',
+        'http://localhost.example.com/workspaces/invented',
+        'http://localhost@work.example.com/workspaces/invented',
+        'ftp://localhost/workspaces/invented',
+        'work.example.com/workspaces/invented',
+      ])
+        assert.strictEqual(yield* opened(url), refusal, url)
+      for (const url of [
+        invented,
+        'http://localhost:8787/workspaces/invented',
+        'http://127.0.0.1:8787/workspaces/invented',
+        'http://[::1]:8787/workspaces/invented',
+      ])
+        assert.strictEqual(yield* opened(url), 'opened', url)
+      assert.deepStrictEqual(asked, [], 'an address is judged before anything is sent')
+    }),
+  )
 })

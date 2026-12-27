@@ -8,12 +8,14 @@ come from the deployer's own configuration, and nothing here names them. It is n
 ## Layout
 
 ```
-src/worker.ts   /workspaces/<name>/command and /list?since=<tag> → the workspace's object, behind a per-address throttle
-src/object.ts   WorkServiceObject: protocol, token, role, size and rate checks, then one transaction per command
-src/store.ts    the rules over SQLite: list, claims, people, invitations
-src/secret.ts   random tokens and invitations; only their hashes are stored
-alchemy.run.ts  the deploy: Worker, object, throttle, the configured host name, and the DNS check in front of it
-wrangler.jsonc  the local workerd config (no secrets, no host name)
+src/worker.ts        /workspaces/<name>/command and /list?since=<tag> → the workspace's object, behind a per-address throttle
+src/object.ts        WorkServiceObject: protocol, token, role, size and rate checks, then one transaction per command
+src/store.ts         the rules over SQLite: list, claims, people, invitations
+src/settings.ts      what a deployer sets, and which values the deploy refuses
+src/domain-check.ts  whether the host name may be attached
+src/secret.ts        random tokens and invitations; only their hashes are stored
+alchemy.run.ts       the deploy: Worker, object, throttle, the configured host name, and the DNS check in front of it
+wrangler.jsonc       the local workerd config (no secrets, no host name)
 ```
 
 Requests, answers and the HTTP client are in `packages/work-service-contract`, which the Worker shares with its clients.
@@ -28,25 +30,31 @@ Requests, answers and the HTTP client are in `packages/work-service-contract`, w
 3. **A late write is refused.** Every write of a holder names the epoch and the claim number `Take` gave.
 4. **A list replaces a known version.** `Publish` and `PublishDone` name the version they were built on; when it moved,
    read the list and build it again. Only rows that differ are written.
-5. **People.** An invitation works once, for 7 days. Every computer has its own token. `Remove` ends tokens, claims and
-   open invitations in one transaction. `SETUP_CODE` gives the first maintainer's token and nothing after that. A
-   workspace holds a hundred people, a hundred open invitations and five computers a person, and the answer to a sixth
-   says what to do about it.
-6. **Three ways in, and a flood is cheap.** The Worker answers a caller over 60 requests a minute with one 429 and
-   never reaches the object: counted by the caller's address, or by its /64 when it has a whole IPv6 block to rotate
-   through; the object counts 120 a minute per token; the Worker's CPU is capped at 50 ms. A
-   request without a token or a live invitation answers 401 and writes nothing at all — `Join` included, and the list's
-   version does not move.
+5. **People.** An invitation brings one new person in, once, for 7 days; a name somebody holds is refused. A further
+   computer is that person's own to add (`AddComputer`), every computer has its own token, and `EndOtherComputers` keeps
+   the one that asks and ends the rest. `People` shows a maintainer everybody with role, number of computers and who
+   invited them. `Remove` ends tokens, claims and open invitations in one transaction. `SETUP_CODE`, 32 characters or
+   more, gives the first maintainer's token and nothing after that. A workspace holds a hundred people and a hundred open
+   invitations, and says what to do when it is full; a person keeps five computers, and a sixth takes the oldest's place.
+6. **Fair shares.** A contributor holds five items at once (`LIVE_CLAIMS` changes it), handed-in ones included. Work that
+   is done, given back or run out does not count, and a maintainer has no such limit.
+7. **A flood is cheap.** The Worker answers a caller over about 60 requests a minute with one 429 and does not reach the
+   object: counted by the caller's address, or by its /64 when it has a whole IPv6 block to rotate through. Cloudflare
+   counts this in each of its locations apart and only approximately, so it is a brake and not an exact ceiling; people
+   behind one address share it. The object itself counts 120 a minute per token. A request without a token or a live
+   invitation answers 401 and writes nothing at all — `Join` included, and the list's version does not move.
+8. **A token travels encrypted.** The client takes an `https` address only; plain `http` works for a service on the same
+   computer (localhost).
 
 Not built: a new epoch after a restore, a maintainer's release of someone's claim, more people on one item.
 
 `node --run test:remote -- run system apps/work-service/test/worker.system.test.ts` runs it and prints what a list of 321
-items costs.
+and of 2,000 items costs.
 
 ## Deploy
 
 `alchemy.run.ts` declares the Worker, the `WorkServiceObject` namespace (SQLite; Alchemy ships the `new_sqlite_classes`
-migration), the throttle binding, and the one custom domain. Three values come from the environment at deploy time, so
+migration), the throttle binding, and the one custom domain. The values below come from the environment at deploy time, so
 no host name and no secret is ever in a source file:
 
 | Value                 | Where it comes from                                                                    |
@@ -54,11 +62,17 @@ no host name and no secret is ever in a source file:
 | `WORK_SERVICE_DOMAIN` | `tasks.example.com`, or any name in your zone that the deploying credentials may write |
 | `WORKSPACE`           | the workspace name the address carries (`/workspaces/<name>/…`), lowercase and dashes  |
 | `SETUP_CODE`          | the first maintainer's one-time code, kept in the deploy environment and never printed |
+| `LIVE_CLAIMS`         | optional: how many items one contributor may hold at once, 5 when it is not set        |
+
+Make the setup code with `openssl rand -hex 32`, straight into your secret store. The deploy refuses one under 32
+characters. It works until the first person has joined, so join right after the deploy, and make a new one for every
+deploy that starts from an empty object: another `WORKSPACE`, or after a destroy.
 
 With Alchemy's Cloudflare login (`pnpm exec alchemy profile` lists the profiles), from this directory. The first deploy
 may need Alchemy's state store set up or updated, and `alchemy plan` says so; then one person runs
-`pnpm exec alchemy state bootstrap --backend cloudflare --profile <profile>` and answers yes. It re-uploads that store's
-Worker with the same object class and rewrites no row.
+`pnpm exec alchemy state bootstrap --backend cloudflare --profile <profile>`. It re-uploads that store's Worker with the
+same object class and leaves the records of every deployed stack as they are. Do it before the deploy, on its own:
+`deploy -- --yes` makes the same update without asking.
 
 ```sh
 export WORK_SERVICE_DOMAIN="tasks.example.com"
@@ -74,11 +88,11 @@ What the deploy does to DNS, and what it refuses:
 1. **The one name only.** A Worker custom domain creates the record of exactly that name and its certificate. The zone's
    wildcard, which answers every other name as it always did, and every other name are not touched: a custom domain
    never serves a wildcard and never claims one.
-2. **It never replaces a record,** whichever of the two cases the credentials fall in. When they may read the zone's
-   records, `alchemy.run.ts` asks Cloudflare's own API whether that exact name already holds a record of its own and
-   stops before anything is written, naming its type and value. When they may not, the check cannot see the records and
-   the deploy goes on to Cloudflare's own refusal: attaching a custom domain over an existing record fails there. Nothing
-   here uses `DNS.Record`, so neither case can replace a record somebody else uses.
+2. **It never replaces a record.** `alchemy.run.ts` asks Cloudflare which records the exact name has and which Worker it
+   is attached to, and stops before anything is written when there is a record of its own, naming its type and value, or
+   when another Worker holds the name. The one record it accepts is the one its own attachment made, so deploying again
+   works. When the credentials may not read the records, the deploy goes on to Cloudflare's own refusal: attaching a
+   custom domain over an existing record fails there. Nothing here uses `DNS.Record`.
 3. **No second way in.** `workersDev: { enabled: false, previewsEnabled: false }`: no `workers.dev` address and no
    preview address beside the domain.
 
@@ -94,8 +108,9 @@ Then the first maintainer joins with `SETUP_CODE` from their own NOTREcode, and 
 
 On the paid plan a flood is billed: a 429 is a request like any other, so the throttle protects the object, the rows and
 the object's own billing rather than the request bill. What a flood reaches is the part this code decides: the Worker
-answers a caller over the per-address limit with one 429 before the object is touched, its CPU is capped at 50 ms, and a
-request without a valid token writes nothing.
+answers a caller over the per-address limit with one 429 before the object is touched, and a request without a valid
+token writes nothing. One request, in the Worker or in the object, ends at 1,000 ms of CPU. In the system test the
+largest publish took 63 ms and a request the Worker answers alone 5 ms.
 
 | What                    | Included per month | Beyond it               |
 | ----------------------- | ------------------ | ----------------------- |
@@ -106,7 +121,7 @@ request without a valid token writes nothing.
 | SQLite storage          | 5 GB               | $0.20 per GB-month      |
 
 Read from Cloudflare's pricing and limits pages on 2026-12-27. At a million requests a day for a month that is 30
-million requests: 20 million beyond the included ten, about $6; at 50 ms of CPU each the worst case adds about $15.
+million requests: 20 million beyond the included ten, about $6; at 10 ms of CPU each it adds about $5.
 
 ## The way back
 

@@ -71,11 +71,12 @@ on the next batch instead of blocking (decision 7).
       below. The owner chose the service on 2026-12-26. Built and tested locally, not deployed:
       `apps/work-service` is the Worker, tested in workerd with invented items. Its host name, its workspace name and
       its setup code are read from the deploy configuration, so no deployment's values are written here.
-      Prepared: `apps/work-service/alchemy.run.ts` (the Worker, the object, a per-address throttle and a 50 ms
-      CPU cap in front of it, the DNS check, no workers.dev address), the plan and deploy scripts, and README › Deploy
+      Prepared: `apps/work-service/alchemy.run.ts` (the Worker, the object, a per-address throttle in front
+      of it, a CPU limit that fits the largest publish, the DNS check, no workers.dev address), the plan and deploy scripts, and README › Deploy
       with the cost of a flood and the way back. What it holds has ceilings and proofs: five claims an item,
-      a hundred people, a hundred open invitations, five computers a person, 2000 items and 8000 characters of text, each
-      refusal said in words a person can act on, and seven proofs as tests in `apps/work-service/test` and
+      five items a contributor holds at once, a hundred people, a hundred open invitations, five computers a person, 2000
+      items and 8000 characters of text. A person adds and ends their own computers, a maintainer sees who is in, each
+      refusal is said in words a person can act on, and the proofs are tests in `apps/work-service/test` and
       `packages/work-service-contract/test`. The first page that shows this list draws its text as a text node, with a
       test, before anyone reads it there. It waits for the deploy's own steps (^wst9bd2r), an outside read of the Worker
       and the go that runs it.

@@ -29,9 +29,10 @@ const schema = [
   'CREATE TABLE IF NOT EXISTS done (id TEXT PRIMARY KEY)',
   // `number` grows per item and rows stay: a late write with an old number is always refused.
   'CREATE TABLE IF NOT EXISTS claims (item TEXT NOT NULL, number INTEGER NOT NULL, member TEXT NOT NULL, operation TEXT NOT NULL, state TEXT NOT NULL, ends_at INTEGER NOT NULL, pull_request INTEGER, PRIMARY KEY (item, number))',
-  'CREATE TABLE IF NOT EXISTS members (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, active INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS members (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, active INTEGER NOT NULL, invited_by TEXT)',
   'CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, member TEXT NOT NULL)',
-  'CREATE TABLE IF NOT EXISTS invitations (hash TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, invited_by TEXT NOT NULL, ends_at INTEGER NOT NULL)',
+  // `for_member` is the person who asked for one more computer of their own; null brings a new person in.
+  'CREATE TABLE IF NOT EXISTS invitations (hash TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, invited_by TEXT NOT NULL, for_member TEXT, ends_at INTEGER NOT NULL)',
 ]
 
 const Role = Schema.Literals(['maintainer', 'contributor'])
@@ -58,7 +59,14 @@ const ListRow = Schema.Struct({
   ends_at: Schema.NullOr(Schema.Int),
   pull_request: Schema.NullOr(Schema.Int),
 })
-const InvitationRow = Schema.Struct({ name: Schema.String, role: Role, ends_at: Schema.Int })
+const InvitationRow = Schema.Struct({
+  name: Schema.String,
+  role: Role,
+  invited_by: Schema.NullOr(Schema.String),
+  for_member: Schema.NullOr(Schema.String),
+  ends_at: Schema.Int,
+})
+const PersonRow = Schema.Struct({ name: Schema.String, role: Role, computers: Schema.Int, invited_by: Schema.NullOr(Schema.String) })
 const IdRow = Schema.Struct({ id: Schema.String })
 const ValueRow = Schema.Struct({ value: Schema.String })
 const CountRow = Schema.Struct({ count: Schema.Int })
@@ -66,9 +74,15 @@ const CountRow = Schema.Struct({ count: Schema.Int })
 type Command<K extends WorkCommand['_tag']> = Extract<WorkCommand, { readonly _tag: K }>
 type ClaimKey = Pick<Command<'Extend'>, 'item' | 'epoch' | 'number'>
 
+/** A secret made for this command and the hash that is stored of it. */
+interface Fresh {
+  readonly secret: string
+  readonly hash: string
+}
+
 const refused = <R extends string>(reason: R) => ({ _tag: 'Refused' as const, reason })
 
-export const makeStore = (sql: SqlStorage, freshEpoch: () => string) => {
+export const makeStore = (sql: SqlStorage, freshEpoch: () => string, liveClaims: number) => {
   for (const statement of schema) sql.exec(statement)
   const rows = <A, I>(row: Schema.Codec<A, I>) => {
     const decode = Schema.decodeUnknownSync(Schema.Array(row))
@@ -81,6 +95,7 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string) => {
   const claims = rows(ClaimRow)
   const listed = rows(ListRow)
   const invitations = rows(InvitationRow)
+  const people = rows(PersonRow)
   const counts = rows(CountRow)
 
   const setMeta = (key: string, value: string) =>
@@ -127,6 +142,26 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string) => {
     )
     changed()
     return { _tag: 'Granted' as const, epoch: epoch(), claim: asClaim({ ...row, ...next }) }
+  }
+
+  const activeNamed = (name: string) => members('SELECT id, name, role FROM members WHERE name = ? AND active = 1', name)[0]
+  const invitationOf = (
+    given: { readonly name: string; readonly role: Member['role']; readonly invitedBy: string; readonly forMember: string | null },
+    fresh: Fresh,
+    now: number,
+  ) => {
+    const endsAt = now + invitationFor
+    sql.exec(
+      'INSERT INTO invitations (hash, name, role, invited_by, for_member, ends_at) VALUES (?, ?, ?, ?, ?, ?)',
+      fresh.hash,
+      given.name,
+      given.role,
+      given.invitedBy,
+      given.forMember,
+      endsAt,
+    )
+
+    return { _tag: 'Invited' as const, invitation: fresh.secret, endsAt }
   }
 
   const replaceList = (replaces: number, apply: () => boolean): WorkResults['Publish'] => {
@@ -222,6 +257,14 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string) => {
       if (spent !== undefined && spent.count > 0) return refused('claim-ended')
       const no = closed(command.item)
       if (no !== undefined) return no
+      // A hand-in still counts, or a made-up number would free the place. Work that is done or off the list does not.
+      const holds = () =>
+        counted(
+          "SELECT COUNT(*) AS count FROM claims c JOIN items i ON i.id = c.item WHERE c.member = ? AND c.state <> 'ended' AND c.ends_at > ? AND c.item NOT IN (SELECT id FROM done)",
+          member.id,
+          now,
+        )
+      if (member.role === 'contributor' && holds() >= liveClaims) return refused('too-many-claims')
       const claim = { number: (current?.number ?? 0) + 1, holder: member.name, state: 'taken' as const, endsAt: now + takenFor }
       sql.exec(
         "INSERT INTO claims (item, number, member, operation, state, ends_at) VALUES (?, ?, ?, ?, 'taken', ?)",
@@ -265,50 +308,61 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string) => {
       return { _tag: 'GivenBack' }
     },
 
-    /** An active person's name gives one more token, for another computer. */
-    invite: (
-      member: Member,
-      command: Command<'Invite'>,
-      fresh: { readonly secret: string; readonly hash: string },
-      now: number,
-    ): WorkResults['Invite'] | Full => {
-      const known = members('SELECT id, name, role FROM members WHERE name = ? AND active = 1', command.name)[0]
-      if (known !== undefined && known.role !== command.role) return refused('other-role')
-      const endsAt = now + invitationFor
+    /** For a new person only: a name somebody holds is refused, so no one hands out another person's rights. */
+    invite: (member: Member, command: Command<'Invite'>, fresh: Fresh, now: number): WorkResults['Invite'] | Full => {
+      if (activeNamed(command.name) !== undefined) return refused('already-a-member')
       sql.exec('DELETE FROM invitations WHERE ends_at <= ?', now)
-      if (counted('SELECT COUNT(*) AS count FROM invitations') >= kept.invitations) return { _tag: 'Full', what: 'invitations' } as const
-      sql.exec(
-        'INSERT INTO invitations (hash, name, role, invited_by, ends_at) VALUES (?, ?, ?, ?, ?)',
-        fresh.hash,
-        command.name,
-        command.role,
-        member.id,
-        endsAt,
-      )
-      return { _tag: 'Invited', invitation: fresh.secret, endsAt }
+      // A person's own invitation for one more computer is not counted: there is one per person at most.
+      if (counted('SELECT COUNT(*) AS count FROM invitations WHERE for_member IS NULL') >= kept.invitations) return { _tag: 'Full', what: 'invitations' }
+
+      return invitationOf({ name: command.name, role: command.role, invitedBy: member.id, forMember: null }, fresh, now)
     },
+
+    /** One more computer for the person who asks; a second ask replaces the first one's invitation. */
+    addComputer: (member: Member, fresh: Fresh, now: number): WorkResults['AddComputer'] => {
+      sql.exec('DELETE FROM invitations WHERE for_member = ?', member.id)
+
+      return invitationOf({ name: member.name, role: member.role, invitedBy: member.id, forMember: member.id }, fresh, now)
+    },
+
+    /** Ends every computer of this person but the one that asks, and the open invitation for one more. */
+    endOtherComputers: (member: Member, token: string): WorkResults['EndOtherComputers'] => {
+      const computers = counted('SELECT COUNT(*) AS count FROM tokens WHERE member = ? AND hash <> ?', member.id, token)
+      sql.exec('DELETE FROM tokens WHERE member = ? AND hash <> ?', member.id, token)
+      sql.exec('DELETE FROM invitations WHERE for_member = ?', member.id)
+
+      return { _tag: 'ComputersEnded', computers }
+    },
+
+    people: (): WorkResults['People'] => ({
+      _tag: 'People',
+      people: people(
+        `SELECT m.name, m.role, (SELECT COUNT(*) FROM tokens t WHERE t.member = m.id) AS computers, i.name AS invited_by
+         FROM members m LEFT JOIN members i ON i.id = m.invited_by WHERE m.active = 1 ORDER BY m.name`,
+      ).map(row => ({ name: row.name, role: row.role, computers: row.computers, invitedBy: row.invited_by })),
+    }),
 
     /** Swaps an invitation for a token, once. The host's setup code works only while nobody has joined. */
     join: (
       invitation: { readonly hash: string; readonly setup: string | undefined },
-      fresh: { readonly secret: string; readonly hash: string; readonly member: string },
+      fresh: Fresh & { readonly member: string },
       now: number,
     ): WorkResults['Join'] | Full | undefined => {
       const nobody = members('SELECT id, name, role FROM members LIMIT 1').length === 0
       const found =
         nobody && invitation.hash === invitation.setup
-          ? { name: 'maintainer', role: 'maintainer' as const, ends_at: now + 1 }
-          : invitations('SELECT name, role, ends_at FROM invitations WHERE hash = ?', invitation.hash)[0]
+          ? { name: 'maintainer', role: 'maintainer' as const, invited_by: null, for_member: null, ends_at: now + 1 }
+          : invitations('SELECT name, role, invited_by, for_member, ends_at FROM invitations WHERE hash = ?', invitation.hash)[0]
       if (found === undefined || found.ends_at <= now) return undefined
-      const known = members('SELECT id, name, role FROM members WHERE name = ? AND active = 1', found.name)[0]
-      // Two open invitations of one name may differ in role: the first one used decides.
-      if (known !== undefined && known.role !== found.role) return undefined
+      // Two invitations of one name can be open at once: the first one used makes the person, the other makes nobody.
+      if (found.for_member === null && activeNamed(found.name) !== undefined) return undefined
       // Refused before anything is written, so a full workspace does not burn the invitation it cannot take.
-      if (known === undefined && counted('SELECT COUNT(*) AS count FROM members WHERE active = 1') >= kept.members)
-        return { _tag: 'Full', what: 'members' } as const
+      if (found.for_member === null && counted('SELECT COUNT(*) AS count FROM members WHERE active = 1') >= kept.members)
+        return { _tag: 'Full', what: 'members' }
       sql.exec('DELETE FROM invitations WHERE hash = ?', invitation.hash)
-      if (known === undefined) sql.exec('INSERT INTO members (id, name, role, active) VALUES (?, ?, ?, 1)', fresh.member, found.name, found.role)
-      const member = known?.id ?? fresh.member
+      const member = found.for_member ?? fresh.member
+      if (found.for_member === null)
+        sql.exec('INSERT INTO members (id, name, role, active, invited_by) VALUES (?, ?, ?, 1, ?)', member, found.name, found.role, found.invited_by)
       sql.exec('INSERT INTO tokens (hash, member) VALUES (?, ?)', fresh.hash, member)
       // The oldest computer of that person goes, so the count never grows past its ceiling.
       sql.exec(
@@ -322,7 +376,7 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string) => {
 
     /** Ends everything the person has at once: tokens, claims, and the open invitations for them or by them. */
     remove: (command: Command<'Remove'>, now: number): WorkResults['Remove'] => {
-      const gone = members('SELECT id, name, role FROM members WHERE name = ? AND active = 1', command.name)[0]
+      const gone = activeNamed(command.name)
       sql.exec('DELETE FROM invitations WHERE name = ?', command.name)
       if (gone === undefined) return refused('not-a-member')
       const others = members("SELECT id, name, role FROM members WHERE role = 'maintainer' AND active = 1 AND id <> ?", gone.id)

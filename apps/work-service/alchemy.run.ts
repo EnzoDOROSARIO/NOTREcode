@@ -2,6 +2,8 @@ import * as Cloudflare from '@alchemy.run/cloudflare'
 import * as Alchemy from 'alchemy'
 import { Config, Effect, Redacted, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
+import { type Answer, domainCheck } from './src/domain-check.ts'
+import { Settings } from './src/settings.ts'
 
 /**
  * The shared work list on Cloudflare: one Worker and the `WorkServiceObject` Durable Object (SQLite), one object per
@@ -15,12 +17,16 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
  *
  * A custom domain creates the one DNS record of that exact name and nothing else: a wildcard of the zone and every
  * other name stay as they are. Attaching a custom domain to a name that already holds a record of its own fails, it
- * never replaces one — and {@link guardDomain} refuses before that, naming what sits there.
+ * never replaces one — and {@link guardDomain} refuses before that, naming what sits there. The one record it accepts is
+ * the one this Worker's own attachment made, so a second deploy goes through.
  */
 
 const Zones = Schema.Struct({ result: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })) })
 const ApiProblem = Schema.Struct({ errors: Schema.optionalKey(Schema.Array(Schema.Struct({ message: Schema.String }))) })
+const Domains = Schema.Struct({ result: Schema.Array(Schema.Struct({ hostname: Schema.String, service: Schema.String })) })
 const Records = Schema.Struct({ result: Schema.Array(Schema.Struct({ type: Schema.String, content: Schema.String })) })
+
+const workerName = 'notrecode-work-service'
 
 /**
  * The deploy stops here, before anything is written, with this text. A defect, not a failure: a chosen name that is
@@ -87,48 +93,53 @@ const guardDomain = Effect.fn('work-service guardDomain')(function* (hostname: s
   const zone = zones.flat()[0]
   if (zone === undefined) return yield* refuse(`${hostname} is not in a zone these credentials can see. Add the zone, or pick a name under one they hold.`)
 
-  // Some sign-ins may read zones but not their records. A refused read is not a failure: attaching a custom domain
-  // over an existing record fails on Cloudflare's side, and nothing is replaced either way, so the deploy goes on with
-  // that refusal as its check and says so (README › Deploy, point 2).
-  const took = yield* get(Records, `zones/${encodeURIComponent(zone.id)}/dns_records?name=${encodeURIComponent(hostname)}`).pipe(
-    Effect.match({
-      onSuccess: records => ({ read: true as const, records }),
-      onFailure: () => ({ read: false as const, records: { result: [] } }),
-    }),
+  // Some sign-ins may read zones but not their records, or not the Workers. What could not be read is said, not guessed.
+  const answered = <A, E, R>(ask: Effect.Effect<A, E, R>): Effect.Effect<Answer<A>, never, R> =>
+    Effect.match(ask, { onSuccess: value => ({ read: true, value }), onFailure: () => ({ read: false }) })
+  const [records, attachedTo] = yield* Effect.all(
+    [
+      answered(get(Records, `zones/${encodeURIComponent(zone.id)}/dns_records?name=${encodeURIComponent(hostname)}`).pipe(Effect.map(found => found.result))),
+      answered(
+        get(Domains, `accounts/${encodeURIComponent(credentials.accountId)}/workers/domains?hostname=${encodeURIComponent(hostname)}`).pipe(
+          Effect.map(found => found.result.find(each => each.hostname === hostname)?.service),
+        ),
+      ),
+    ],
+    { concurrency: 2 },
   )
-  const record = took.records.result[0]
-  if (record !== undefined)
-    return yield* refuse(
-      `${hostname} already has a ${record.type} record of its own (${record.content}). Pick another name, or remove that record yourself first: a deploy never replaces one.`,
-    )
+  const check = domainCheck({ hostname, worker: workerName, records, attachedTo })
+  if (check._tag === 'Refuse') return yield* refuse(check.said)
 
-  return {
-    zone,
-    recordCheck: took.read ? `no record of its own for ${hostname}` : 'Cloudflare refuses to attach over an existing record, so the deploy fails there instead',
-  }
+  return { zone, recordCheck: check.said }
 })
 
 const workService = Effect.gen(function* () {
   const hostname = yield* Config.String('WORK_SERVICE_DOMAIN')
+  const liveClaims = yield* Config.String('LIVE_CLAIMS').pipe(Config.withDefault(String(Settings.defaultLiveClaims)))
+  const problem = Settings.problemOf({ setupCode: Redacted.value(yield* Config.Redacted('SETUP_CODE')), liveClaims })
+  if (problem !== undefined) return yield* refuse(problem)
   const { zone, recordCheck } = yield* guardDomain(hostname)
 
   const worker = yield* Cloudflare.Worker('WorkService', {
-    name: 'notrecode-work-service',
+    name: workerName,
     main: './src/worker.ts',
     compatibility: { date: '2026-11-01' },
     observability: { enabled: true },
     // The one name is the way in: no workers.dev address and no `<name>.<domain>` preview address beside it.
     workersDev: { enabled: false, previewsEnabled: false },
     domain: { name: hostname, zoneId: zone.id },
-    // The Worker only routes. 50 ms is ten times what a request it answers alone costs: a request that runs away is
-    // killed instead of running to the limit a deployer's plan allows.
-    limits: { cpuMs: 50 },
+    // One limit for the Worker and for the Durable Object in its script, per request: Cloudflare gives an object "the same
+    // per invocation CPU limits as any Workers do" (developers.cloudflare.com/durable-objects/platform/limits). The
+    // largest publish, 2,000 items, took 63 ms in the system test's workerd; 1,000 ms leaves room for a slower machine
+    // and still ends a request that runs away long before Cloudflare's default of 30 seconds.
+    limits: { cpuMs: 1_000 },
     env: {
       WORK: Cloudflare.DurableObject('WorkServiceObject'),
       // Counted per caller's address, before the object is reached: a stranger's flood costs a request and a 429.
       THROTTLE: Cloudflare.RateLimit('WorkServiceThrottle', { namespaceId: 2711, simple: { limit: 60, period: 60 } }),
       WORKSPACE: Config.String('WORKSPACE'),
       SETUP_CODE: Config.Redacted('SETUP_CODE'),
+      LIVE_CLAIMS: liveClaims,
     },
   })
 

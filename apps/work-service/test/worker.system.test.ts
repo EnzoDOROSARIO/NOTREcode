@@ -7,7 +7,7 @@ import { unstable_startWorker } from 'wrangler'
 
 /** The Worker and its Durable Object in local workerd, driven by the contract's own client, with invented items only. */
 
-const setupCode = 'invented-setup-code'
+const setupCode = 'invented-setup-code-of-more-than-32-characters'
 const day = 86_400_000
 
 /** What a test asks the object's own tables: the ceiling rules are counted on rows, so the rows are what it checks. */
@@ -18,7 +18,7 @@ const rowsOf = Schema.decodeUnknownSync(Rows)
  * The Worker in `directory`, with whatever state that directory already holds: calling this twice over one directory
  * is a redeploy of the same workspace, which is what the setup code and the tokens have to survive.
  */
-const booting = (directory: string) =>
+const booting = (directory: string, setup = setupCode) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -32,7 +32,7 @@ const booting = (directory: string) =>
         compatibility_date: '2026-11-01',
         durable_objects: { bindings: [{ name: 'WORK', class_name: 'ClockedWorkServiceObject' }] },
         migrations: [{ tag: 'v1', new_sqlite_classes: ['ClockedWorkServiceObject'] }],
-        vars: { SETUP_CODE: setupCode, WORKSPACE: 'invented' },
+        vars: { SETUP_CODE: setup, WORKSPACE: 'invented' },
       }),
     )
     const started = yield* Effect.promise(async () => {
@@ -66,6 +66,8 @@ const booting = (directory: string) =>
       url,
       guest,
       join,
+      /** One more computer of the person behind `who`, asked for by that person. */
+      another: (who: Service) => Effect.flatMap(who.send({ _tag: 'AddComputer' }), added => join(added.invitation)),
       asking,
       stop,
       rows: (query: Readonly<Record<string, string>>) =>
@@ -238,10 +240,10 @@ describe('shared work service in workerd', () => {
           assert.strictEqual(yield* status(ann.send({ _tag: 'Publish', replaces: 1, items: [] })), 403)
           assert.strictEqual(yield* status(service.guest.list()), 401)
 
-          const laptop = yield* service.member('ann')
+          const laptop = yield* service.another(ann)
           const claim = yield* taken(ann, 'ann-take-1')
           assert.strictEqual((yield* laptop.send({ _tag: 'Extend', ...claim }))._tag, 'Granted', 'a person’s second computer writes too')
-          const open = yield* service.invite('ann')
+          const { invitation: open } = yield* ann.send({ _tag: 'AddComputer' })
           const second = yield* Effect.flatMap(service.invite('second', 'maintainer'), service.join)
           assert.deepStrictEqual(yield* service.maintainer.send({ _tag: 'Remove', name: 'ann' }), { _tag: 'Removed', claimsEnded: 1 })
           assert.deepStrictEqual(
@@ -341,6 +343,15 @@ describe('shared work service in workerd', () => {
           yield* measure('whole list', 30, () => reader.list())
           const { tag } = yield* listed(reader)
           yield* measure('unchanged list', 30, () => reader.list(tag))
+          // The largest publish the contract and the request size allow: what the processor limit of the deploy has to fit.
+          const whole = [
+            invented(2_000, 'As long a text as one whole publish may carry. '),
+            invented(2_000, 'Another text as long as one publish may carry. '),
+          ] as const
+          yield* measure('first publish of 2,000', 1, () => publish(31, whole[0]))
+          yield* measure('publish with all 2,000 changed', 4, round => publish(round + 32, whole[round % 2 === 0 ? 1 : 0]))
+          assert.strictEqual((yield* listed(reader)).items.length, 2_000)
+          yield* measure('whole list of 2,000', 5, () => reader.list())
           // Stays in the Worker, so the rest of the lines above is the object's share.
           yield* measure('request the Worker answers alone', 30, () =>
             Effect.promise(() => fetch(`${service.url}-other/list`).then(response => response.text())),
@@ -370,8 +381,9 @@ describe('shared work service in workerd', () => {
               status(ann.send({ _tag: 'PublishDone', replaces: 1, ids: [item] })),
               status(ann.send({ _tag: 'Invite', name: 'eve', role: 'contributor' })),
               status(ann.send({ _tag: 'Remove', name: 'maintainer' })),
+              status(ann.send({ _tag: 'People' })),
             ]),
-            [403, 403, 403, 403],
+            [403, 403, 403, 403, 403],
           )
           assert.deepStrictEqual(
             yield* Effect.all([
@@ -380,8 +392,10 @@ describe('shared work service in workerd', () => {
               allowed(ann.send({ _tag: 'Extend', ...claim })),
               allowed(ann.send({ _tag: 'HandIn', ...claim, pullRequest: 3 })),
               allowed(ann.send({ _tag: 'GiveBack', ...claim })),
+              allowed(ann.send({ _tag: 'AddComputer' })),
+              allowed(ann.send({ _tag: 'EndOtherComputers' })),
             ]),
-            ['Success', 'Success', 'Success', 'Success', 'Success'],
+            ['Success', 'Success', 'Success', 'Success', 'Success', 'Success', 'Success'],
             'everything else answers, whatever it decides',
           )
           // Every maintainer command, from the person who may: none is refused for its role.
@@ -395,7 +409,7 @@ describe('shared work service in workerd', () => {
             ['Success', 'Success', 'Success', 'Success'],
           )
 
-          // Removed, every one of the nine commands is a 401 with the token she still holds, ids and all.
+          // Removed, every command is a 401 with the token she still holds, ids and all.
           yield* service.maintainer.send({ _tag: 'Remove', name: 'ann' })
           const next = yield* taken(service.maintainer, 'maintainer-take')
           assert.deepStrictEqual(
@@ -409,9 +423,12 @@ describe('shared work service in workerd', () => {
               status(ann.send({ _tag: 'GiveBack', ...next })),
               status(ann.send({ _tag: 'Invite', name: 'eve', role: 'contributor' })),
               status(ann.send({ _tag: 'Remove', name: 'maintainer' })),
+              status(ann.send({ _tag: 'AddComputer' })),
+              status(ann.send({ _tag: 'EndOtherComputers' })),
+              status(ann.send({ _tag: 'People' })),
               status(ann.send({ _tag: 'Join', invitation })),
             ]),
-            [401, 401, 401, 401, 401, 401, 401, 401, 401, 401],
+            [401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401],
           )
         }),
       ),
@@ -611,7 +628,7 @@ describe('shared work service in workerd', () => {
           let open = yield* service.rows({ table: 'invitations' })
           let made = 0
           while (open < 100) {
-            yield* service.invite(name('p', made))
+            yield* service.invite(name('q', made))
             made += 1
             open = yield* service.rows({ table: 'invitations' })
             if (made % 60 === 0) yield* service.pass(60_000)
@@ -620,30 +637,129 @@ describe('shared work service in workerd', () => {
           assert.strictEqual(yield* status(service.invite('over')), 409, 'the hundred and first invitation is refused')
           assert.include(yield* said(service.invite('over')), 'wait 7 days', 'and says what to do about it')
 
-          // Room for the token rounds: what a person left behind goes with them.
+          // Room for the token rounds: a removed person makes room, and so does an invitation taken back.
           yield* service.pass(60_000)
           for (let index = 10; index < 99; index += 1) {
             yield* service.maintainer.send({ _tag: 'Remove', name: name('p', index) })
+            if (index < 20) yield* service.maintainer.send({ _tag: 'Remove', name: name('q', index) })
             if (index === 60) yield* service.pass(60_000)
           }
 
           // Five tokens a person, the oldest dropped: the sixth computer takes the first one's place.
           yield* service.pass(60_000)
-          const tokens: string[] = []
-          for (let round = 0; round < 6; round += 1) {
-            const invited = yield* service.maintainer.send({ _tag: 'Invite', name: 'p00', role: 'contributor' })
-            if (invited._tag !== 'Invited') return yield* Effect.die(new Error(`not invited at round ${String(round)}: ${invited._tag}`))
-            const joined = yield* service.guest.send({ _tag: 'Join', invitation: invited.invitation })
-            if (joined._tag !== 'Joined') return yield* Effect.die(new Error(`not joined at round ${String(round)}: ${joined._tag}`))
-            tokens.push(joined.token)
-          }
-          assert.strictEqual(yield* service.rows({ table: 'tokens', name: 'p00' }), 5, 'five tokens are what a person keeps')
-          const first = yield* service.asking(Redacted.make(tokens[0] ?? ''))
+          const first = yield* service.member('six')
+          let newest = yield* service.another(first)
+          for (let round = 0; round < 4; round += 1) newest = yield* service.another(newest)
+          assert.strictEqual(yield* service.rows({ table: 'tokens', name: 'six' }), 5, 'five tokens are what a person keeps')
           assert.strictEqual(yield* status(first.list()), 401, 'the oldest computer is out')
-          const newest = yield* service.asking(Redacted.make(tokens[5] ?? ''))
           assert.strictEqual((yield* newest.list())._tag, 'List', 'the newest works')
         }),
       ),
     120_000,
+  )
+
+  it.live(
+    'a person’s name stays theirs: only they add a computer, and the maintainer sees who is in',
+    () =>
+      run(
+        Effect.gen(function* () {
+          const service = yield* startWorker
+          const status = <A, E extends { readonly status?: number }, R>(ask: Effect.Effect<A, E, R>) => Effect.map(Effect.flip(ask), error => error.status)
+          const [early, late] = [yield* service.invite('second', 'maintainer'), yield* service.invite('second', 'maintainer')]
+          const second = yield* service.join(early)
+          assert.strictEqual(yield* status(service.join(late)), 401, 'another invitation of that name does not join as the person')
+          const taken_ = { _tag: 'Refused', reason: 'already-a-member' } as const
+          for (const role of ['maintainer', 'contributor'] as const) {
+            assert.deepStrictEqual(yield* second.send({ _tag: 'Invite', name: 'maintainer', role }), taken_)
+            assert.deepStrictEqual(yield* service.maintainer.send({ _tag: 'Invite', name: 'second', role }), taken_)
+          }
+
+          const ann = yield* Effect.flatMap(second.send({ _tag: 'Invite', name: 'ann', role: 'contributor' }), invited =>
+            invited._tag === 'Invited' ? service.join(invited.invitation) : assert.fail(invited.reason),
+          )
+          const { invitation: replaced } = yield* ann.send({ _tag: 'AddComputer' })
+          const added = yield* service.another(ann)
+          assert.strictEqual(yield* status(service.join(replaced)), 401, 'the newest invitation of one’s own is the one that works')
+          assert.strictEqual((yield* added.list())._tag, 'List')
+          assert.deepStrictEqual(yield* service.maintainer.send({ _tag: 'People' }), {
+            _tag: 'People',
+            people: [
+              { name: 'ann', role: 'contributor', computers: 2, invitedBy: 'second' },
+              { name: 'maintainer', role: 'maintainer', computers: 1, invitedBy: null },
+              { name: 'second', role: 'maintainer', computers: 1, invitedBy: 'maintainer' },
+            ],
+          })
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'a person ends their other computers and keeps this one, its claims and everybody else',
+    () =>
+      run(
+        Effect.gen(function* () {
+          const service = yield* startWorker
+          const status = <A, E extends { readonly status?: number }, R>(ask: Effect.Effect<A, E, R>) => Effect.map(Effect.flip(ask), error => error.status)
+          yield* service.maintainer.send({ _tag: 'Publish', replaces: 0, items: invented(1) })
+          const bob = yield* service.member('bob')
+          const ann = yield* service.member('ann')
+          const claim = yield* taken(ann, 'ann-take-1')
+          const [laptop, phone] = [yield* service.another(ann), yield* service.another(ann)]
+          const { invitation: open } = yield* phone.send({ _tag: 'AddComputer' })
+          assert.deepStrictEqual(yield* laptop.send({ _tag: 'EndOtherComputers' }), { _tag: 'ComputersEnded', computers: 2 })
+          assert.deepStrictEqual(yield* Effect.all([status(ann.list()), status(phone.list()), status(service.join(open))]), [401, 401, 401])
+          assert.strictEqual((yield* laptop.send({ _tag: 'Extend', ...claim }))._tag, 'Granted', 'the claim is the person’s, not the computer’s')
+          assert.strictEqual((yield* bob.list())._tag, 'List')
+          assert.deepStrictEqual(yield* laptop.send({ _tag: 'EndOtherComputers' }), { _tag: 'ComputersEnded', computers: 0 })
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'a contributor holds five items at once, and work that is given back or done makes room',
+    () =>
+      run(
+        Effect.gen(function* () {
+          const service = yield* startWorker
+          const list = invented(8)
+          const takes = (who: Service, index: number) => who.send({ _tag: 'Take', item: list[index]?.id ?? '', operation: `take-number-${String(index)}` })
+          yield* service.maintainer.send({ _tag: 'Publish', replaces: 0, items: list })
+          const ann = yield* service.member('ann')
+          const first = yield* taken(ann, 'take-number-0')
+          for (let index = 1; index < 5; index += 1) assert.strictEqual((yield* takes(ann, index))._tag, 'Granted')
+          const enough = { _tag: 'Refused', reason: 'too-many-claims' } as const
+          assert.deepStrictEqual(yield* takes(ann, 5), enough)
+          assert.strictEqual((yield* takes(ann, 4))._tag, 'Granted', 'a repeated take still answers its claim')
+          yield* ann.send({ _tag: 'HandIn', ...first, pullRequest: 5 })
+          assert.deepStrictEqual(yield* takes(ann, 5), enough, 'a hand-in waits for the maintainer and still counts')
+          yield* service.maintainer.send({ _tag: 'PublishDone', replaces: 1, ids: [item] })
+          assert.strictEqual((yield* takes(ann, 5))._tag, 'Granted', 'done work does not count')
+          assert.deepStrictEqual(yield* takes(ann, 6), enough)
+          yield* service.pass(7 * day)
+          assert.strictEqual((yield* takes(ann, 6))._tag, 'Granted', 'nor does a claim that ran out')
+          for (let index = 1; index < 6; index += 1) assert.strictEqual((yield* takes(service.maintainer, index))._tag, 'Granted')
+          assert.strictEqual((yield* takes(service.maintainer, 7))._tag, 'Granted', 'a maintainer has no such limit')
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'a setup code under 32 characters makes nobody a maintainer',
+    () =>
+      run(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-work-service-short-' })
+          const short = 'x'.repeat(31)
+          const service = yield* booting(directory, short)
+          const failed = yield* Effect.flip(service.guest.send({ _tag: 'Join', invitation: short }))
+          assert.strictEqual(failed.status, 401)
+          assert.strictEqual(yield* service.rows({ table: 'members' }), 0)
+        }),
+      ),
+    60_000,
   )
 })

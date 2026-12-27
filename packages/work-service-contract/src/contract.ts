@@ -42,11 +42,17 @@ const Take = Schema.TaggedStruct('Take', {
 const Extend = Schema.TaggedStruct('Extend', claimKey)
 const GiveBack = Schema.TaggedStruct('GiveBack', claimKey)
 const HandIn = Schema.TaggedStruct('HandIn', { ...claimKey, pullRequest: Positive })
+/** Brings a new person in. A name somebody holds already is refused: their next computer is theirs to add. */
 const Invite = Schema.TaggedStruct('Invite', { name: PersonName, role: Role })
+/** One more computer for the person who sends it: the invitation joins as them, and nobody else can ask for it. */
+const AddComputer = Schema.TaggedStruct('AddComputer', {})
+/** Keeps the computer that sends it and ends every other one of that person, with the invitation for one more. */
+const EndOtherComputers = Schema.TaggedStruct('EndOtherComputers', {})
+const People = Schema.TaggedStruct('People', {})
 const Join = Schema.TaggedStruct('Join', { invitation: Schema.NonEmptyString.check(Schema.isMaxLength(200)) })
 const Remove = Schema.TaggedStruct('Remove', { name: PersonName })
 
-export const WorkCommand = Schema.Union([Publish, PublishDone, Take, Extend, GiveBack, HandIn, Invite, Join, Remove])
+export const WorkCommand = Schema.Union([Publish, PublishDone, Take, Extend, GiveBack, HandIn, Invite, AddComputer, EndOtherComputers, People, Join, Remove])
 export type WorkCommand = typeof WorkCommand.Type
 
 /** `endsAt` is absolute, so a reader whose list did not change still sees a claim end. */
@@ -68,12 +74,13 @@ const ListedItem = Schema.Struct({
 export type ListedItem = typeof ListedItem.Type
 
 const Refused = Schema.TaggedStruct('Refused', {
-  reason: Schema.Literals(['not-listed', 'done', 'claim-ended', 'last-maintainer', 'not-a-member', 'other-role']),
+  reason: Schema.Literals(['not-listed', 'done', 'claim-ended', 'last-maintainer', 'not-a-member', 'already-a-member', 'too-many-claims']),
 })
 const Held = Schema.TaggedStruct('Held', { claim: Claim })
 const Granted = Schema.TaggedStruct('Granted', { epoch: Schema.String, claim: Claim })
 const Published = Schema.TaggedStruct('Published', { version: Count })
 const Moved = Schema.TaggedStruct('Moved', { version: Count })
+const Invited = Schema.TaggedStruct('Invited', { invitation: Schema.String, endsAt: Schema.Int })
 const PublishResult = Schema.Union([Published, Moved])
 const HolderResult = Schema.Union([Granted, Refused])
 
@@ -85,7 +92,21 @@ export const results = {
   Extend: HolderResult,
   HandIn: HolderResult,
   GiveBack: Schema.Union([Schema.TaggedStruct('GivenBack', {}), Refused]),
-  Invite: Schema.Union([Schema.TaggedStruct('Invited', { invitation: Schema.String, endsAt: Schema.Int }), Refused]),
+  Invite: Schema.Union([Invited, Refused]),
+  AddComputer: Invited,
+  EndOtherComputers: Schema.TaggedStruct('ComputersEnded', { computers: Count }),
+  People: Schema.TaggedStruct('People', {
+    people: Schema.Array(
+      Schema.Struct({
+        name: PersonName,
+        role: Role,
+        /** How many computers hold a token of this person now. */
+        computers: Count,
+        /** Null for the first maintainer, whom the setup code brought in. */
+        invitedBy: Schema.NullOr(PersonName),
+      }),
+    ),
+  }),
   Join: Schema.TaggedStruct('Joined', { token: Schema.String, name: PersonName, role: Role }),
   Remove: Schema.Union([Schema.TaggedStruct('Removed', { claimsEnded: Count }), Refused]),
 } as const satisfies Record<WorkCommand['_tag'], Schema.Top>

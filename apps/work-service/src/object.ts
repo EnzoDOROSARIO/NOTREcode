@@ -2,6 +2,7 @@ import type { DurableObjectNamespace, DurableObjectState, Request as WorkerReque
 import { protocolHeader, protocolVersion, WorkCommand } from '@notrecode/work-service-contract/contract'
 import { Clock, Match, Option, Schema } from 'effect'
 import { Secrets } from './secret.ts'
+import { Settings } from './settings.ts'
 import { makeStore, type Member } from './store.ts'
 
 declare const Response: typeof WorkerResponse
@@ -10,8 +11,10 @@ export interface WorkServiceEnv {
   readonly WORK: DurableObjectNamespace
   /** The one workspace this Worker serves. */
   readonly WORKSPACE?: string
-  /** Swapped for the first maintainer's token; of no use once somebody has joined. */
+  /** Swapped for the first maintainer's token; of no use once somebody has joined, and never when it is a short one. */
   readonly SETUP_CODE?: string
+  /** How many items one contributor may hold at once. */
+  readonly LIVE_CLAIMS?: string
 }
 
 const decodeCommand = Schema.decodeUnknownOption(Schema.fromJsonString(WorkCommand))
@@ -23,7 +26,7 @@ const full = (what: 'members' | 'invitations') =>
   what === 'members'
     ? problem(409, 'This workspace holds as many people as it may.', 'Ask the maintainer to remove someone who left, then join again.')
     : problem(409, 'This workspace holds as many open invitations as it may.', 'Use one of the invitations already sent, or wait 7 days for them to end.')
-const forMaintainers = new Set<WorkCommand['_tag']>(['Publish', 'PublishDone', 'Invite', 'Remove'])
+const forMaintainers = new Set<WorkCommand['_tag']>(['Publish', 'PublishDone', 'Invite', 'People', 'Remove'])
 
 /** A contributor's commands are ids and numbers; only a maintainer sends the list. */
 const longestCommand = { contributor: 4_000, maintainer: 4_000_000 }
@@ -40,7 +43,7 @@ export class WorkServiceObject {
   constructor(state: DurableObjectState, env: WorkServiceEnv) {
     this.storage = state.storage
     this.env = env
-    this.store = makeStore(state.storage.sql, Secrets.freshId)
+    this.store = makeStore(state.storage.sql, Secrets.freshId, Settings.liveClaimsOf(env.LIVE_CLAIMS))
   }
 
   protected now(): number {
@@ -88,28 +91,32 @@ export class WorkServiceObject {
   private async answer(command: WorkCommand, token: string | undefined): Promise<WorkerResponse> {
     if (command._tag === 'Join') {
       const invitation = await Secrets.hashOf(command.invitation)
-      const setup = this.env.SETUP_CODE === undefined || this.env.SETUP_CODE === '' ? undefined : await Secrets.hashOf(this.env.SETUP_CODE)
+      const setup = Settings.isSetupCode(this.env.SETUP_CODE) ? await Secrets.hashOf(this.env.SETUP_CODE) : undefined
       const fresh = { ...(await Secrets.fresh('work-token')), member: Secrets.freshId() }
       const joined = this.storage.transactionSync(() => this.store.join({ hash: invitation, setup }, fresh, this.now()))
       if (joined === undefined) return problem(401, 'This invitation was used or has ended.', 'Ask the maintainer for a new one.')
 
       return joined._tag === 'Full' ? full(joined.what) : Response.json(joined)
     }
-    const invitation = command._tag === 'Invite' ? await Secrets.fresh('work-invitation') : { secret: '', hash: '' }
+    const invitation = command._tag === 'Invite' || command._tag === 'AddComputer' ? await Secrets.fresh('work-invitation') : { secret: '', hash: '' }
 
     return this.storage.transactionSync(() => {
       // Asked again here: the person may have been removed while the body was read.
       const member = token === undefined ? undefined : this.store.memberOf(token)
-      if (member === undefined) return signIn()
+      if (token === undefined || member === undefined) return signIn()
       if (forMaintainers.has(command._tag) && member.role !== 'maintainer')
         return problem(403, 'Only a maintainer can do this.', 'Ask the maintainer of this list.')
-      const answered = this.run(command, member, invitation)
+      const answered = this.run(command, { member, token }, invitation)
 
       return answered._tag === 'Full' ? full(answered.what) : Response.json(answered)
     })
   }
 
-  private run(command: Exclude<WorkCommand, { readonly _tag: 'Join' }>, member: Member, invitation: { readonly secret: string; readonly hash: string }) {
+  private run(
+    command: Exclude<WorkCommand, { readonly _tag: 'Join' }>,
+    { member, token }: { readonly member: Member; readonly token: string },
+    invitation: { readonly secret: string; readonly hash: string },
+  ) {
     const now = this.now()
 
     return Match.valueTags(command, {
@@ -120,6 +127,9 @@ export class WorkServiceObject {
       HandIn: handIn => this.store.handIn(member, handIn, now),
       GiveBack: giveBack => this.store.giveBack(member, giveBack, now),
       Invite: invite => this.store.invite(member, invite, invitation, now),
+      AddComputer: () => this.store.addComputer(member, invitation, now),
+      EndOtherComputers: () => this.store.endOtherComputers(member, token),
+      People: () => this.store.people(),
       Remove: remove => this.store.remove(remove, now),
     })
   }
