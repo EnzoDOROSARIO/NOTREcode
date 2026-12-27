@@ -182,7 +182,9 @@ Checks on the engine line: the seven named files green on `emi` and `cachyos` (`
 
 - [ ] Land this engine line for `yd8exx5m`: it waits on the owner reading these shas and on the landing lead's queue, and the six earlier commits of the feature are already on main, so nothing else blocks it. Then this plan moves to `docs`/the plugin READMEs and the file goes. ^end7x4qb
 
-- [ ] The control beside the running count is drawn again to the owner's taste (2026-12-27, another model, from 13:36). The version the owner read is kept on `keep/running-limits-all` at `f232adf76889`, with its pictures in `.tmp/running-range/2026-12-27/r2/`, and its commits `1a65423f`, `57f37f2f`, `ef5c86a7` and `852611fd` are replaced by the new drawing, which lands after this engine line. ^kr7x3m2p
+- [x] Redrew the control for `yd8exx5m` in Running here and Settings. The Adobe Spectrum range layout puts the title and live value on one line. The kit keeps both keyboard stops when the rings meet. Fleet run `692be469a6903386` passed the 45 focused tests including the initial bundle budget of 421,900 B gzip. ^kr7x3m2p
 
-- [ ] The drawn control owes the pictures the owner reviews: 1280 and 390, light and dark, off, room for more, at the maximum and paused, one real drag and one keyboard change in the browser, and both thumbs reachable on a phone at the same number. The earlier numbers (420,777 B gzip, median 8) belonged to the removed version: the redraw measures its own. ^pg6t4n8z
->
+- [x] Captured the same screens before (`319fac9fc8ed576c`, revision `f232adf76889`) and after (`ba40f9bcebec4b0f`). The browser verified 66 px on desktop at every setting, 44 px phone targets, Tab, arrows and both drag directions from the shared ring. See `plugins/runs/artifacts/range-*.webp`. The prototype score of 8.25 is provisional pending Opus. ^pg6t4n8z
+
+- [ ] Verify the joined line for `yd8exx5m` after the engine fixes the event and item types in `plugins/delegation/test/pool-events.test.ts`. Handover `a6b0cbc7306ea9fb` found both on main. The UI findings were addressed afterwards and typecheck `823067b423abb962` still reports the event type on the engine base. Resume at the next authorized handover. ^hr5k3t9w
+
