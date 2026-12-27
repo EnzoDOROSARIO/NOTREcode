@@ -155,6 +155,8 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
           if (!tipHovers(event.pointerType) || touchScreen()) return
           const target = targetOf(event)
           hovered = target
+          // A tip does not open while a button is held: the press hid the open one and a drag stays quiet.
+          if (event.buttons !== 0) return
           // With no tip shown yet, leaving for a place without one must still end the wait of the control it left.
           if (target !== null && target === shownFor) return
           hide()

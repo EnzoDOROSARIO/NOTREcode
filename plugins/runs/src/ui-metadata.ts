@@ -108,6 +108,7 @@ export const runsStatusItem = {
   plugin: 'runs',
   id: 'here',
   title: 'Running here',
+  icon: 'play',
   // Re-read when a run starts, parks or settles, never on a timer: the rows are runs' states.
   query: { operation: 'runs.statusLines', field: 'lines', watch: 'runs.watchLifecycle', watchSnapshot: false },
   label: ['{working} running · {inLine} in line', '{working} running', '{inLine} in line', '{count} waiting'],
@@ -126,6 +127,7 @@ export const elsewhereStatusItem = {
   plugin: 'runs',
   id: 'elsewhere',
   title: 'Running elsewhere',
+  icon: 'monitor',
   query: { operation: 'runs.elsewhereLines', field: 'lines', probe: { probe: true } },
   label: ['{count} elsewhere'],
   lines: 'lines',

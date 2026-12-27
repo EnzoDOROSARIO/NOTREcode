@@ -234,7 +234,7 @@ export const ShellModel = Schema.Struct({
   settingsTab: Schema.String,
   /** `web.regions`: the region items a person hid or moved first, by region. */
   regionLayout: RegionLayout,
-  /** The status bar's items menu is open (`page.status.menu`). */
+  /** The status bar's items popover is open (`page.status.menu`). */
   statusMenu: Schema.Boolean,
   /** The thread's context column on this device: shown or folded, and its folded cards (`page.context.toggle`, `page.context.fold`). */
   contextColumn: ContextColumnState,
@@ -493,9 +493,11 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ReceivedRegionLayout: { layout: RegionLayout },
   /** `page.status.move`: a status bar item goes before another one (`''`: last), as a drag between them does. */
   MovedStatusItem: { item: Schema.String, before: Schema.String },
+  /** `page.status.reset`: every status bar item goes back to its default place and visibility. */
+  ResetStatusItems: {},
   /** `page.status.hide`: a status bar item leaves the bar, or comes back (one offered hidden is added). */
   HidStatusItem: { item: Schema.String, hidden: Schema.Boolean },
-  /** `page.status.menu`: the status bar's items menu opens or closes. */
+  /** `page.status.menu`: the status bar's items popover opens or closes. */
   ToggledStatusMenu: { open: Schema.Boolean },
   /** `page.context.toggle`: the context column is shown or folded on this device. */
   ToggledContextColumn: { open: Schema.Boolean },

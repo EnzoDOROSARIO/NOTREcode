@@ -650,20 +650,20 @@ const registerContributions = <R>(options: {
     // the first item a status bar draws.
     if (entry._tag === 'StatusItem') {
       if (entry.drawnBy !== undefined) return []
-      const { _tag, query: _query, label: _label, tone: _tone, command: _command, drawnBy: _drawnBy, rows, id, ...carried } = entry
-      return [
-        options.registry.registerSlotItem({
-          ...carried,
-          slot: 'statusbar.items',
-          id: `${entry.plugin}.${id}`,
-          body: () =>
-            // An item that lists rows draws them in a popover, a module only such an item loads.
-            (rows === undefined
-              ? import('@notrecode/web-plugin/status-item').then(module => module.statusItemIsland(entry))
-              : import('@notrecode/web-plugin/status-rows').then(module => module.statusRowsIsland({ ...entry, rows }))
-            ).then(island => islandBody({ plugin: entry.plugin, island, search })),
-        }),
-      ]
+      const { _tag, query: _query, label: _label, tone: _tone, command: _command, drawnBy: _drawnBy, rows, id, icon, ...carried } = entry
+      const item: SlotItem<R | IslandParams> = {
+        ...carried,
+        slot: 'statusbar.items',
+        id: `${entry.plugin}.${id}`,
+        body: () =>
+          // An item that lists rows draws them in a popover, a module only such an item loads.
+          (rows === undefined
+            ? import('@notrecode/web-plugin/status-item').then(module => module.statusItemIsland(entry))
+            : import('@notrecode/web-plugin/status-rows').then(module => module.statusRowsIsland({ ...entry, rows }))
+          ).then(island => islandBody({ plugin: entry.plugin, island, search })),
+      }
+      const mask = iconOf(icon)
+      return [options.registry.registerSlotItem(mask === undefined ? item : { ...item, icon: mask })]
     }
     if (entry._tag === 'SettingControl')
       return [

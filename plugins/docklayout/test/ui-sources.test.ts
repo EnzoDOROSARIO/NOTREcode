@@ -411,6 +411,29 @@ describe('plugin UI sources on the Effect UI registry', () => {
     expect(registry.slotItems('statusbar.items')).toEqual([])
   })
 
+  it('gives a StatusItem its mask for a declared icon, and no icon key when it declares none', () => {
+    const registry = createRegistry<IslandParams>()
+    const status = (id: string, icon?: string): UiContribution => ({
+      _tag: 'StatusItem',
+      plugin: 'watchtower',
+      id,
+      title: 'Watchtower',
+      ...(icon === undefined ? {} : { icon }),
+      query: { operation: 'watchtower.diff', field: 'newCommits' },
+      label: ['Watchtower · {count} new'],
+    })
+    const dispose = PluginUi.registerContributions({
+      registry,
+      entries: [status('with-icon', 'bell'), status('without-icon')],
+      invoke: () => Effect.die('unused'),
+      icons: name => `mask-${name}`,
+    })
+    const items = registry.slotItems('statusbar.items')
+    expect(items.find(item => item.id === 'watchtower.with-icon')?.icon).toBe('mask-bell')
+    expect(items.find(item => item.id === 'watchtower.without-icon')).not.toHaveProperty('icon')
+    dispose()
+  })
+
   // Owner 2026-12-17 (i): keep-awake's own chip and its `notre status` line were both listed as "Keeping awake".
   it("registers no generic chip for a StatusItem its plugin's own slot item already draws", () => {
     const registry = createRegistry<IslandParams>()

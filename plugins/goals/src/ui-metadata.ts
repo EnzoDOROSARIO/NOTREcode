@@ -76,6 +76,7 @@ export const goalStatusItem = {
   plugin: 'goals',
   id: 'goal',
   title: 'Goal',
+  icon: 'target',
   query: { operation: 'goals.get', input: { threadId: '{threadId}' } },
   label: ['goal {goal.rounds}/{goal.maxRounds} {goal.phase}'],
 } satisfies UiContribution

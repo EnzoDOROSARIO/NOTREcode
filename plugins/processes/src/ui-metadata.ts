@@ -192,6 +192,7 @@ export const processesStatusItem = {
   plugin: 'processes',
   id: 'running',
   title: 'Processes',
+  icon: 'terminal',
   query: { operation: 'processes.statusLines', field: 'lines', watch: 'processes.watch' },
   label: ['{words}'],
   lines: 'lines',

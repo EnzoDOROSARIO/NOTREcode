@@ -7,6 +7,7 @@ export const accountStatusChips = {
   slot: 'statusbar.items',
   id: 'ai-accounts.status',
   title: 'AI accounts',
+  icon: 'key',
   source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/status' },
 } satisfies UiContribution
 

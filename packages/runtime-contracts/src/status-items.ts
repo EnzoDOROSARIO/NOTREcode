@@ -38,6 +38,8 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
   plugin: Schema.NonEmptyString,
   id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)),
   title: Schema.NonEmptyString,
+  /** The glyph beside its title where the bar's items are listed, by icon name; the page draws a gauge without one. The bar itself, the TUI and `notre status` draw none. */
+  icon: Schema.optionalKey(Schema.NonEmptyString),
   query: Schema.Struct({
     operation: Schema.NonEmptyString,
     input: Schema.optionalKey(JsonObject),

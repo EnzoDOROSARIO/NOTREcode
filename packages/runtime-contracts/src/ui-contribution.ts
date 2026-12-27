@@ -853,7 +853,7 @@ export const UiContribution = Schema.Union([
      */
     fromText: Schema.optionalKey(RegexSource),
     /**
-     * Offered, not drawn, until a person adds it (the status bar's items menu writes `web.regions` › `shown`): for an item
+     * Offered, not drawn, until a person adds it (the status bar's items popover writes `web.regions` › `shown`): for an item
      * that spends machine time while it draws, such as a host reading polled every few seconds. Default false.
      */
     hiddenByDefault: Schema.optionalKey(Schema.Boolean),

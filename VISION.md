@@ -569,7 +569,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 161. ✓ Thread automations show as a folded banner above the composer, as a card in the context column, both (the default) or neither, set in Triggers settings. missing: none.
 
-162. ✓ The status bar menu lists each status item once, Keeping awake included. missing: none.
+162. ✓ The button at the end of the status bar opens a list of its items that works like Organize rail: each item once, with its icon, an eye that shows or hides it, and a grip or Alt+↑/↓ to move it. The list stays open while I change things, a hidden item keeps its place, and Reset to default puts everything back. missing: none.
 
 163. ◐ Storage opens on what matters first: free space against the disk, what threads, shared stores and everything else take, and how much can be reclaimed; every thread is named by its title, stale records whose folder is gone fold into one row that forgets them all after a preview, empty workspaces and unreadable folders fold behind a toggle, one Reclaim all safe confirms the total of every store prune a preview deems safe, one breakdown toggle opens the role breakdown of every row, and each row says what was checked (the process in the folder or how long nothing was written, then the unlanded changes and uncommitted files Leftovers found, or that nobody looked) instead of calling a folder stale. missing: the visual council score and light, dark, 400 px and phone screenshots.
 

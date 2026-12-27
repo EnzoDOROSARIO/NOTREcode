@@ -21,5 +21,6 @@ export const portalsStatusItem = {
   slot: 'statusbar.items',
   id: 'portals.status',
   title: 'Portals',
+  icon: 'expand',
   source: { _tag: 'Island', module: '@notrecode/portals/ui/status' },
 } satisfies UiContribution

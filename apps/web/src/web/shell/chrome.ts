@@ -380,7 +380,7 @@ export const shellStyles = {
       '& > [data-ui-region] > [data-ui-item]': { flexShrink: 0, maxWidth: '100%', minHeight: '44px' },
     },
   }),
-  // The status bar's items menu (VS Code's status bar menu): a quiet 20 px icon at the bar's end.
+  // The status bar's items popover: a quiet 20 px icon at the bar's end.
   statusMenuButton: css.class({
     display: 'inline-flex',
     alignItems: 'center',

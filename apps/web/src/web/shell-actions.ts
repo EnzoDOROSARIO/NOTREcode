@@ -3291,12 +3291,12 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'status.menu',
-    // The status bar's items (`web.regions['statusbar.items']`) and its items menu.
+    // The status bar's items (`web.regions['statusbar.items']`) and its items popover.
     affects: [WebPaths.overlays],
     webmcpLocal: true,
-    title: "Open the status bar's items menu",
+    title: "Open the status bar's items popover",
     description:
-      "Opens (`open: true`) or closes the status bar's items menu, as its icon at the bar's end does: one checked row per status bar item, the ones offered hidden (a host reading) unchecked. page.status.hide is what a row runs.",
+      "Opens (`open: true`) or closes the status bar's items popover, as its icon at the bar's end does: every status bar item has a row with an eye that shows or hides it, the ones offered hidden (a host reading) included. page.status.hide shows or hides a row, page.status.move moves it, and page.status.reset puts every item back.",
     input: Schema.Struct({ open: Schema.optionalKey(Schema.Boolean) }),
     run: call => [call.m.ToggledStatusMenu({ open: call.input.open ?? !call.model.statusMenu })],
     palette: () => [
@@ -3312,24 +3312,37 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'status.move',
     affects: ['kernel'],
-    paletteless: 'it needs two items: a drag between two status bar items runs it',
+    paletteless: 'it needs two items: a drag between two status bar items or Alt+↑/↓ on a row runs it',
     webmcpLocal: true,
     title: 'Move a status bar item',
     description:
-      'Moves a status bar item (`item`, its slot item id: `keep-awake.chip`; ui.contributions lists them) before another one (`before`; left out or empty, to the end), as dragging it onto that item does. Written to `web.regions`, so every open page follows. Run only when the user asked.',
+      'Moves a status bar item (`item`, its slot item id: `keep-awake.chip`; ui.contributions lists them) before another one (`before`; left out or empty, to the end), as dragging it onto that item or Alt+↑/↓ on a row of the status bar’s items popover does. Written to `web.regions`, so every open page follows. Run only when the user asked.',
     input: Schema.Struct({ item: Schema.NonEmptyString, before: Schema.optionalKey(Schema.String) }),
     run: call => [call.m.MovedStatusItem({ item: call.input.item, before: call.input.before ?? '' })],
   }),
   action({
     name: 'status.hide',
     affects: ['kernel'],
-    paletteless: "it needs an item: a row of the status bar's items menu (page.status.menu, listed) runs it",
+    paletteless: "it needs an item: a row's eye in the status bar's items popover (page.status.menu, listed) runs it",
     webmcpLocal: true,
     title: 'Hide or add a status bar item',
     description:
-      "Takes a status bar item off the bar (`hidden: true`) or puts it back (`false`), an item offered hidden (a host reading) included, as a row of the status bar's items menu does. Written to `web.regions`, so every open page follows. Run only when the user asked.",
+      "Takes a status bar item off the bar (`hidden: true`) or puts it back (`false`), an item offered hidden (a host reading) included, as the eye on a row of the status bar's items popover does. Written to `web.regions`, so every open page follows. Run only when the user asked.",
     input: Schema.Struct({ item: Schema.NonEmptyString, hidden: Schema.Boolean }),
     run: call => [call.m.HidStatusItem({ item: call.input.item, hidden: call.input.hidden })],
+  }),
+  action({
+    name: 'status.reset',
+    affects: ['kernel'],
+    webmcpLocal: true,
+    title: 'Reset the status bar',
+    description:
+      "Puts every status bar item back to its default place and visibility, as Reset to default in the status bar's items popover does. Written to `web.regions`, so every open page follows. Run only when the user asked.",
+    input: noInput,
+    run: call => [call.m.ResetStatusItems()],
+    palette: () => [
+      { label: 'Reset status bar', icon: 'refresh', keywords: 'status bar items reset default order hidden visibility', input: empty, onQuery: true },
+    ],
   }),
   action({
     name: 'context.toggle',

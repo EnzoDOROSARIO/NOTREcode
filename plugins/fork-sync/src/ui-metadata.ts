@@ -25,5 +25,6 @@ export const forkChip = {
   slot: 'statusbar.items',
   id: 'fork-sync.chip',
   title: 'Sync fork',
+  icon: 'refresh',
   source: { _tag: 'Island', module: '@notrecode/fork-sync/ui/fork-chip' },
 } satisfies UiContribution

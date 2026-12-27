@@ -42,7 +42,7 @@ const HistoryMenuChild = pagePart('HistoryMenu', () => import('./history-menu-vi
 
 export type HistoryMenuNode = View.Content<ShellMessage, KernelClient> | null
 
-/** The list, against the chevron's id; nothing while it is closed (as the status bar's items menu does). */
+/** The list, against the chevron's id; nothing while it is closed (as the status bar's items popover does). */
 const menu = (h: Html.H<ShellMessage>, model: ShellModel): View.Content<ShellMessage, KernelClient> | null =>
   model.historyMenu
     ? HistoryMenuChild(h, {

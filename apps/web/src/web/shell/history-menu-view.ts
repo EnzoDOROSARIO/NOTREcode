@@ -26,7 +26,7 @@ export type HistoryEvent = typeof HistoryEvents.Type
 const HistoryMessage = UiSchema.TaggedEnum({ Picked: { value: Schema.String }, Closed: {} })
 
 const styles = {
-  // The status bar's items menu: hidden until the kit has measured its anchor, so it never flashes at the page's corner.
+  // The status bar's items popover: hidden until the kit has measured its anchor, so it never flashes at the page's corner.
   positioner: css.class({
     margin: 0,
     padding: 0,

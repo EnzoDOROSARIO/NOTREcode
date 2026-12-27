@@ -311,6 +311,7 @@ export const contextStatusItem = {
   plugin: 'agent-loop',
   id: 'context',
   title: 'Context',
+  icon: 'gauge',
   query: { operation: 'agent.context', input: { threadId: '{threadId}', summary: true }, field: 'window.percent' },
   label: ['ctx {window.percent}% · cache {cache.hitPercent}%', 'ctx {window.percent}%'],
   hiddenByDefault: true,

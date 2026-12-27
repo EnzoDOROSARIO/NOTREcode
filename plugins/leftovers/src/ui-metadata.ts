@@ -81,6 +81,7 @@ export const leftoversStatusItem = {
   plugin: 'leftovers',
   id: 'count',
   title: 'Leftovers',
+  icon: 'trash',
   query: { operation: 'leftovers.list', field: 'items' },
   label: ['leftovers {count} · notre leftovers'],
   hiddenByDefault: true,

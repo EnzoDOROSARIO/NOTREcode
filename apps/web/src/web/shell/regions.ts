@@ -43,15 +43,12 @@ const arranged = <Item extends { readonly id: string; readonly hiddenByDefault?:
   return [...first, ...shown.filter(item => !order.includes(item.id))]
 }
 
-/** The ids a region with no core item draws, in order, once `web.regions` applied: what a move is computed against. */
-const drawnIds = <Item extends SlotOrderable & { readonly hiddenByDefault?: boolean | undefined }>(
-  items: ReadonlyArray<Item>,
-  prefs: RegionLayout[string] | undefined,
-) => arranged(resolveSlot(items).ordered, prefs).map(item => item.id)
+/** A region's items in slot order, before `web.regions` applied: hidden ones included, as a move and a reset read them. */
+const ordered = <Item extends SlotOrderable>(items: ReadonlyArray<Item>) => resolveSlot(items).ordered
 
 /** Whether a region draws at least one item once `web.regions` applied (a plugin off or its item hidden draws none). */
 const fills = (registry: Pick<ShellRegistry, 'slotItems'>, model: Pick<ShellModel, 'regionLayout'>, name: string) =>
-  drawnIds(registry.slotItems(name), model.regionLayout[name]).length > 0
+  arranged(ordered(registry.slotItems(name)), model.regionLayout[name]).length > 0
 
 /**
  * Whether the page scopes a project (views-and-projects VP4): the layout shown turns project scope on and the projects
@@ -70,7 +67,7 @@ const offRail = (registry: Pick<ShellRegistry, 'slotItems' | 'kind'>, model: Pic
   registry.kind(panel.kind)?.project === 'follows' && scopesProject(registry, model) && fills(registry, model, ShellRegions.railProjectApps)
 
 export class Regions {
-  static readonly drawnIds = drawnIds
+  static readonly ordered = ordered
   static readonly fills = fills
   static readonly scopesProject = scopesProject
   static readonly offRail = offRail

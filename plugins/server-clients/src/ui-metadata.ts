@@ -11,6 +11,7 @@ export const clientsChip = {
   slot: 'statusbar.items',
   id: 'server-clients.remote',
   title: 'Connected clients',
+  icon: 'link',
   source: { _tag: 'Island', module: '@notrecode/server-clients/ui/clients-chip' },
 } satisfies UiContribution
 

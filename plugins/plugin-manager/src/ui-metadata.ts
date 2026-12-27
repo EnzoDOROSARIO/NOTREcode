@@ -203,6 +203,7 @@ export const updateChip = {
   slot: 'statusbar.items',
   id: 'notrecode-update.chip',
   title: 'Update NOTREcode',
+  icon: 'download',
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update-chip' },
 } satisfies UiContribution
 
@@ -286,6 +287,7 @@ export const sharingStatusItem = {
   plugin: 'plugin-manager',
   id: 'sharing',
   title: 'Solo or shared',
+  icon: 'users',
   query: { operation: 'sharing.status' },
   label: ['sharing {summary}'],
   section: 'Installation',
@@ -303,6 +305,7 @@ export const sharingModeStatusItem = {
   plugin: 'plugin-manager',
   id: 'sharing-mode',
   title: 'Solo, shared or team',
+  icon: 'users',
   query: { operation: 'sharing.status' },
   label: ['{mode}'],
   tones: { field: 'mode', values: { shared: 'accent', team: 'accent' } },

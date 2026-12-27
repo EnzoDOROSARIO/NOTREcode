@@ -21,20 +21,25 @@ export const hostPanel = {
 /**
  * This machine in the status bar, one item per reading (Stats' and iStat Menus' menu bar items): CPU %, memory used and
  * free disk. Offered hidden: each reads `host.metrics` every five seconds, so a person adds the ones they want from the
- * status bar's items menu. A press opens the Host panel.
+ * status bar's items popover. A press opens the Host panel.
  */
-const statusItem = (metric: 'cpu' | 'memory' | 'disk', title: string, rank: number) =>
+const statusItem = (metric: 'cpu' | 'memory' | 'disk', title: string, rank: number, icon: string) =>
   ({
     _tag: 'SlotItem',
     plugin: 'host-monitor',
     slot: 'statusbar.items',
     id: `host-monitor.${metric}`,
     title,
+    icon,
     rank,
     hiddenByDefault: true,
     source: { _tag: 'Island', module: `@notrecode/host-monitor/ui/status-${metric}` },
   }) satisfies UiContribution
 
-export const hostStatusItems = [statusItem('cpu', 'CPU', 900), statusItem('memory', 'Memory', 910), statusItem('disk', 'Free disk', 920)]
+export const hostStatusItems = [
+  statusItem('cpu', 'CPU', 900, 'activity'),
+  statusItem('memory', 'Memory', 910, 'layers'),
+  statusItem('disk', 'Free disk', 920, 'database'),
+]
 
 export const hostMonitorUi = [hostPanel, ...hostStatusItems] satisfies ReadonlyArray<UiContribution>

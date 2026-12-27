@@ -7,6 +7,7 @@ export const keepAwakeChip = {
   slot: 'statusbar.items',
   id: 'keep-awake.chip',
   title: 'Keeping awake',
+  icon: 'sun',
   source: { _tag: 'Island', module: '@notrecode/keep-awake/ui/chip' },
 } satisfies UiContribution
 
@@ -16,6 +17,7 @@ export const keepAwakeStatusItem = {
   plugin: 'keep-awake',
   id: 'holders',
   title: 'Keeping awake',
+  icon: 'sun',
   query: { operation: 'keepAwake.status', field: 'holders' },
   label: ['keep awake {count} holding · {inhibitor}'],
   hiddenByDefault: true,

@@ -24,5 +24,6 @@ export const fleetChip = {
   slot: 'statusbar.items',
   id: 'fleet.count',
   title: 'Fleet hosts',
+  icon: 'monitor',
   source: { _tag: 'Island', module: '@notrecode/fleet/ui/fleet-chip' },
 } satisfies UiContribution

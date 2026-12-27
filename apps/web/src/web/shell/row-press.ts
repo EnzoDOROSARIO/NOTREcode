@@ -328,6 +328,7 @@ export const sheetDrag: Stream.Stream<never> = Stream.callback<never>(() =>
         if (open === null || scrolledAbove(event.target, open)) return
         // The popover is the kit's positioner, sized to nothing: the sheet is its outermost box docked to the bottom.
         let docked: HTMLElement | null = null
+        let keepsOwnGesture = false
         for (
           let at: HTMLElement | null = event.target instanceof HTMLElement ? event.target : event.target.parentElement;
           at !== null && at !== open;
@@ -335,8 +336,10 @@ export const sheetDrag: Stream.Stream<never> = Stream.callback<never>(() =>
         ) {
           const box = at.getBoundingClientRect()
           if (box.height > 0 && box.bottom >= globalThis.innerHeight - 2) docked = at
+          // A control with its own gesture (a drag grip's touch-action: none) is not the sheet's.
+          if (getComputedStyle(at).touchAction === 'none') keepsOwnGesture = true
         }
-        if (docked === null) return
+        if (docked === null || keepsOwnGesture) return
         sheet = docked
         startY = lastY = touch.clientY
         lastAt = event.timeStamp

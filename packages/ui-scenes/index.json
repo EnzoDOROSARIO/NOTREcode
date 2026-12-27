@@ -5046,7 +5046,6 @@
                       "kind": "agent"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [
@@ -5087,7 +5086,6 @@
                     "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "blocked",
                     "attentionNote": "the run failed: the fixture does not match its output",
                     "links": [
@@ -5121,7 +5119,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "review",
                     "attentionNote": null,
                     "links": [],
@@ -5148,7 +5145,6 @@
                     "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "tracker",
                     "attentionNote": "linear closed NOTRE-142",
                     "links": [],
@@ -5182,7 +5178,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5209,7 +5204,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": "k3f9",
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5236,7 +5230,6 @@
                     "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5263,7 +5256,6 @@
                     "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5290,7 +5282,6 @@
                     "tags": ["question"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5317,7 +5308,6 @@
                     "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5347,7 +5337,6 @@
                       "kind": "human"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5374,7 +5363,6 @@
                     "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5404,7 +5392,6 @@
                       "kind": "human"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5434,7 +5421,6 @@
                       "kind": "agent"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5461,7 +5447,6 @@
                     "tags": ["board"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5518,7 +5503,6 @@
                     "kind": "agent"
                   },
                   "parent": null,
-                  "project": null,
                   "attention": "none",
                   "attentionNote": null,
                   "links": [
@@ -5661,7 +5645,6 @@
                       "kind": "agent"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [
@@ -5702,7 +5685,6 @@
                     "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "blocked",
                     "attentionNote": "the run failed: the fixture does not match its output",
                     "links": [
@@ -5736,7 +5718,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "review",
                     "attentionNote": null,
                     "links": [],
@@ -5763,7 +5744,6 @@
                     "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "tracker",
                     "attentionNote": "linear closed NOTRE-142",
                     "links": [],
@@ -5797,7 +5777,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5824,7 +5803,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": "k3f9",
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5851,7 +5829,6 @@
                     "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5878,7 +5855,6 @@
                     "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5905,7 +5881,6 @@
                     "tags": ["question"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5932,7 +5907,6 @@
                     "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5962,7 +5936,6 @@
                       "kind": "human"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -5989,7 +5962,6 @@
                     "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6019,7 +5991,6 @@
                       "kind": "human"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6049,7 +6020,6 @@
                       "kind": "agent"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6076,7 +6046,6 @@
                     "tags": ["board"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6169,7 +6138,6 @@
                       "kind": "agent"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [
@@ -6210,7 +6178,6 @@
                     "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "blocked",
                     "attentionNote": "the run failed: the fixture does not match its output",
                     "links": [
@@ -6244,7 +6211,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "review",
                     "attentionNote": null,
                     "links": [],
@@ -6271,7 +6237,6 @@
                     "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "tracker",
                     "attentionNote": "linear closed NOTRE-142",
                     "links": [],
@@ -6305,7 +6270,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6332,7 +6296,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": "k3f9",
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6359,7 +6322,6 @@
                     "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6386,7 +6348,6 @@
                     "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6413,7 +6374,6 @@
                     "tags": ["question"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6440,7 +6400,6 @@
                     "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6470,7 +6429,6 @@
                       "kind": "human"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6497,7 +6455,6 @@
                     "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6527,7 +6484,6 @@
                       "kind": "human"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6557,7 +6513,6 @@
                       "kind": "agent"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -6584,7 +6539,6 @@
                     "tags": ["board"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7025,7 +6979,6 @@
                       "kind": "agent"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [
@@ -7066,7 +7019,6 @@
                     "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "blocked",
                     "attentionNote": "the run failed: the fixture does not match its output",
                     "links": [
@@ -7100,7 +7052,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "review",
                     "attentionNote": null,
                     "links": [],
@@ -7127,7 +7078,6 @@
                     "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "tracker",
                     "attentionNote": "linear closed NOTRE-142",
                     "links": [],
@@ -7161,7 +7111,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7188,7 +7137,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": "k3f9",
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7215,7 +7163,6 @@
                     "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7242,7 +7189,6 @@
                     "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7269,7 +7215,6 @@
                     "tags": ["question"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7296,7 +7241,6 @@
                     "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7326,7 +7270,6 @@
                       "kind": "human"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7353,7 +7296,6 @@
                     "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7383,7 +7325,6 @@
                       "kind": "human"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7413,7 +7354,6 @@
                       "kind": "agent"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7440,7 +7380,6 @@
                     "tags": ["board"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7497,7 +7436,6 @@
                     "kind": "agent"
                   },
                   "parent": null,
-                  "project": null,
                   "attention": "none",
                   "attentionNote": null,
                   "links": [
@@ -7640,7 +7578,6 @@
                       "kind": "agent"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [
@@ -7681,7 +7618,6 @@
                     "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "blocked",
                     "attentionNote": "the run failed: the fixture does not match its output",
                     "links": [
@@ -7715,7 +7651,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "review",
                     "attentionNote": null,
                     "links": [],
@@ -7742,7 +7677,6 @@
                     "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "tracker",
                     "attentionNote": "linear closed NOTRE-142",
                     "links": [],
@@ -7776,7 +7710,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7803,7 +7736,6 @@
                     "tags": [],
                     "assignee": null,
                     "parent": "k3f9",
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7830,7 +7762,6 @@
                     "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7857,7 +7788,6 @@
                     "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7884,7 +7814,6 @@
                     "tags": ["question"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7911,7 +7840,6 @@
                     "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7941,7 +7869,6 @@
                       "kind": "human"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7968,7 +7895,6 @@
                     "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -7998,7 +7924,6 @@
                       "kind": "human"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -8028,7 +7953,6 @@
                       "kind": "agent"
                     },
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -8055,7 +7979,6 @@
                     "tags": ["board"],
                     "assignee": null,
                     "parent": null,
-                    "project": null,
                     "attention": "none",
                     "attentionNote": null,
                     "links": [],
@@ -8109,7 +8032,6 @@
                   "tags": ["sync"],
                   "assignee": null,
                   "parent": null,
-                  "project": null,
                   "attention": "tracker",
                   "attentionNote": "linear closed NOTRE-142",
                   "links": [],
@@ -41390,72 +41312,6 @@
                     ]
                   },
                   {
-                    "id": "dot-matrix",
-                    "title": "Dot Matrix",
-                    "group": "Display",
-                    "source": "import { DotMatrix } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "together",
-                        "label": "Build report",
-                        "states": ["variant"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "dot-plot",
-                    "title": "Dot Plot",
-                    "group": "Display",
-                    "source": "import { DotPlot } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "dot-strip",
-                    "title": "Dot Strip",
-                    "group": "Display",
-                    "source": "import { DotStrip } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "icons",
                     "title": "Icons",
                     "group": "Display",
@@ -41984,38 +41840,6 @@
                     ]
                   },
                   {
-                    "id": "fallback-list",
-                    "title": "Model list with fallbacks",
-                    "group": "Forms",
-                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/fallback-list"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "closed",
-                        "label": "The models in order",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "ordered",
-                        "label": "Rows a person puts in order",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "open",
-                        "label": "One row open",
-                        "states": ["open"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -42384,26 +42208,6 @@
                     ]
                   },
                   {
-                    "id": "row-drag",
-                    "title": "Row drag",
-                    "group": "Layout",
-                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/row-drag"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "handle",
-                        "label": "A row with the grip",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "parts",
                     "title": "View primitives",
                     "group": "Layout",
@@ -42708,26 +42512,6 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
-                        "states": ["default", "open"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "thread-picker",
-                    "title": "Thread picker",
-                    "group": "Overlays",
-                    "source": "import { ThreadPicker } from '@notrecode/web-plugin/thread-picker'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/thread-picker"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "button",
-                        "label": "Press to open, Escape to close",
                         "states": ["default", "open"],
                         "code": ""
                       }
@@ -44881,72 +44665,6 @@
                     ]
                   },
                   {
-                    "id": "dot-matrix",
-                    "title": "Dot Matrix",
-                    "group": "Display",
-                    "source": "import { DotMatrix } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "together",
-                        "label": "Build report",
-                        "states": ["variant"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "dot-plot",
-                    "title": "Dot Plot",
-                    "group": "Display",
-                    "source": "import { DotPlot } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "dot-strip",
-                    "title": "Dot Strip",
-                    "group": "Display",
-                    "source": "import { DotStrip } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "icons",
                     "title": "Icons",
                     "group": "Display",
@@ -45475,38 +45193,6 @@
                     ]
                   },
                   {
-                    "id": "fallback-list",
-                    "title": "Model list with fallbacks",
-                    "group": "Forms",
-                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/fallback-list"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "closed",
-                        "label": "The models in order",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "ordered",
-                        "label": "Rows a person puts in order",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "open",
-                        "label": "One row open",
-                        "states": ["open"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -45875,26 +45561,6 @@
                     ]
                   },
                   {
-                    "id": "row-drag",
-                    "title": "Row drag",
-                    "group": "Layout",
-                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/row-drag"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "handle",
-                        "label": "A row with the grip",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "parts",
                     "title": "View primitives",
                     "group": "Layout",
@@ -46199,26 +45865,6 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
-                        "states": ["default", "open"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "thread-picker",
-                    "title": "Thread picker",
-                    "group": "Overlays",
-                    "source": "import { ThreadPicker } from '@notrecode/web-plugin/thread-picker'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/thread-picker"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "button",
-                        "label": "Press to open, Escape to close",
                         "states": ["default", "open"],
                         "code": ""
                       }
@@ -48349,72 +47995,6 @@
                     ]
                   },
                   {
-                    "id": "dot-matrix",
-                    "title": "Dot Matrix",
-                    "group": "Display",
-                    "source": "import { DotMatrix } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "together",
-                        "label": "Build report",
-                        "states": ["variant"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "dot-plot",
-                    "title": "Dot Plot",
-                    "group": "Display",
-                    "source": "import { DotPlot } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "dot-strip",
-                    "title": "Dot Strip",
-                    "group": "Display",
-                    "source": "import { DotStrip } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "icons",
                     "title": "Icons",
                     "group": "Display",
@@ -48943,38 +48523,6 @@
                     ]
                   },
                   {
-                    "id": "fallback-list",
-                    "title": "Model list with fallbacks",
-                    "group": "Forms",
-                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/fallback-list"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "closed",
-                        "label": "The models in order",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "ordered",
-                        "label": "Rows a person puts in order",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "open",
-                        "label": "One row open",
-                        "states": ["open"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -49343,26 +48891,6 @@
                     ]
                   },
                   {
-                    "id": "row-drag",
-                    "title": "Row drag",
-                    "group": "Layout",
-                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/row-drag"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "handle",
-                        "label": "A row with the grip",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "parts",
                     "title": "View primitives",
                     "group": "Layout",
@@ -49667,26 +49195,6 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
-                        "states": ["default", "open"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "thread-picker",
-                    "title": "Thread picker",
-                    "group": "Overlays",
-                    "source": "import { ThreadPicker } from '@notrecode/web-plugin/thread-picker'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/thread-picker"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "button",
-                        "label": "Press to open, Escape to close",
                         "states": ["default", "open"],
                         "code": ""
                       }
@@ -53081,72 +52589,6 @@
                     ]
                   },
                   {
-                    "id": "dot-matrix",
-                    "title": "Dot Matrix",
-                    "group": "Display",
-                    "source": "import { DotMatrix } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "together",
-                        "label": "Build report",
-                        "states": ["variant"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "dot-plot",
-                    "title": "Dot Plot",
-                    "group": "Display",
-                    "source": "import { DotPlot } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "dot-strip",
-                    "title": "Dot Strip",
-                    "group": "Display",
-                    "source": "import { DotStrip } from '@notrecode/web-plugin/charts'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/charts"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "default",
-                        "label": "Example",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "icons",
                     "title": "Icons",
                     "group": "Display",
@@ -53675,38 +53117,6 @@
                     ]
                   },
                   {
-                    "id": "fallback-list",
-                    "title": "Model list with fallbacks",
-                    "group": "Forms",
-                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/fallback-list"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "closed",
-                        "label": "The models in order",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "ordered",
-                        "label": "Rows a person puts in order",
-                        "states": ["default"],
-                        "code": ""
-                      },
-                      {
-                        "id": "open",
-                        "label": "One row open",
-                        "states": ["open"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -54111,26 +53521,6 @@
                     ]
                   },
                   {
-                    "id": "row-drag",
-                    "title": "Row drag",
-                    "group": "Layout",
-                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/row-drag"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "handle",
-                        "label": "A row with the grip",
-                        "states": ["default"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
                     "id": "parts",
                     "title": "View primitives",
                     "group": "Layout",
@@ -54435,26 +53825,6 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
-                        "states": ["default", "open"],
-                        "code": ""
-                      }
-                    ]
-                  },
-                  {
-                    "id": "thread-picker",
-                    "title": "Thread picker",
-                    "group": "Overlays",
-                    "source": "import { ThreadPicker } from '@notrecode/web-plugin/thread-picker'",
-                    "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/thread-picker"],
-                    "description": "",
-                    "keywords": [],
-                    "props": [],
-                    "usage": "",
-                    "examples": [
-                      {
-                        "id": "button",
-                        "label": "Press to open, Escape to close",
                         "states": ["default", "open"],
                         "code": ""
                       }
@@ -69515,7 +68885,6 @@
               "output": {
                 "root": "/dev/potager",
                 "vcs": "jj",
-                "workspaceRemoved": null,
                 "revset": "",
                 "revisions": [
                   {
@@ -70056,7 +69425,6 @@
               "output": {
                 "root": "/dev/potager",
                 "vcs": "jj",
-                "workspaceRemoved": null,
                 "revset": "",
                 "revisions": [
                   {

@@ -1473,8 +1473,15 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       MovedStatusItem: (message): ShellStep => {
         const slot = StatusItems.slot
         const prefs = model.regionLayout[slot]
-        const drawn = Regions.drawnIds(options.registry.slotItems(slot), prefs)
-        const layout = { ...model.regionLayout, [slot]: StatusItems.moved({ prefs, drawn, item: message.item, before: message.before }) }
+        const items = Regions.ordered(options.registry.slotItems(slot))
+        const listed = StatusItems.listed(items, prefs).map(item => item.id)
+        const layout = { ...model.regionLayout, [slot]: StatusItems.moved({ prefs, listed, item: message.item, before: message.before }) }
+        return step({ ...model, regionLayout: layout }, [StatusItems.save.make({ layout })])
+      },
+      ResetStatusItems: (): ShellStep => {
+        const slot = StatusItems.slot
+        if (model.regionLayout[slot] === undefined) return step(model)
+        const { [slot]: _previous, ...layout } = model.regionLayout
         return step({ ...model, regionLayout: layout }, [StatusItems.save.make({ layout })])
       },
       HidStatusItem: (message): ShellStep => {
@@ -1562,7 +1569,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const moved = { ...model, currentPanel: message.key }
         return step(moved, focusDrawnComposer(moved))
       },
-      RanStatusMenu: (message): ShellStep => runCommand({ ...model, statusMenu: false }, message.command),
+      RanStatusMenu: (message): ShellStep => runCommand(model, message.command),
       ReceivedPanelNames: (message): ShellStep => rememberKinds(step({ ...model, panelNames: message.names })),
       RenamedPanel: (message): ShellStep => {
         const { [message.kind]: _previous, ...others } = model.panelNames

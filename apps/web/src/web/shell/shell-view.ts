@@ -1002,8 +1002,8 @@ export const makeShellView = (options: ShellViewOptions) => {
 
   /**
    * DSH's status bar: the folded WebMCP pairing, the follow chip, the layout chip, then the plugins' items, each declared
-   * data a person drags into order or takes off the bar (`status-items.ts`); the menu at the end lists them all. A wide
-   * page draws it along the window's bottom, a phone on its More sheet.
+   * data a person drags into order or takes off the bar (`status-items.ts`); the popover at the end lists them all. A
+   * wide page draws it along the window's bottom, a phone on its More sheet.
    */
   const statusRow = (h: LayoutH<ShellMessage>, model: ShellModel) =>
     h.div
@@ -1016,7 +1016,7 @@ export const makeShellView = (options: ShellViewOptions) => {
         followChip(h, model),
         layoutView(h, model.panels, { wrap: toPanels, part: 'status' }),
         // The plugins' items, each declared data a person drags into order or takes off the bar
-        // (`status-items.ts`), and the shell's own hot item, a core item of the same slot; the menu at the end lists
+        // (`status-items.ts`), and the shell's own hot item, a core item of the same slot; the popover at the end lists
         // the plugins' items, the ones offered hidden included.
         statusbarDrawn(model) &&
           region(h, model, {
@@ -1038,17 +1038,24 @@ export const makeShellView = (options: ShellViewOptions) => {
             .attr('type', 'button')
             .attr('id', 'status-items-menu')
             .attr('aria-label', 'Status bar items')
-            .attr('aria-haspopup', 'menu')
+            .attr('aria-haspopup', 'dialog')
+            .attr('aria-controls', model.statusMenu ? 'status-items-popover' : undefined)
             .attr('aria-expanded', String(model.statusMenu))
             .attr('data-tip', 'Status bar items')
             .class(shellStyles.statusMenuButton)
             .on('click', ShellMessage.RanStatusMenu({ command: { id: pageCommandId('status.menu'), input: { open: !model.statusMenu } } }))
             .children(h.span.class(iconMasks.settings).attr('aria-hidden', 'true')),
         filled(shellSlots.statusbar) &&
-          StatusItems.menu(
+          StatusItems.view(
             h,
             model,
-            registry.slotItems(shellSlots.statusbar).map(item => ({ id: item.id, title: item.title ?? item.id, hiddenByDefault: item.hiddenByDefault })),
+            Regions.ordered(registry.slotItems(shellSlots.statusbar)).map(item => ({
+              id: item.id,
+              title: item.title ?? item.id,
+              icon: item.icon ?? iconMasks.gauge,
+              plugin: item.plugin ?? item.id,
+              hiddenByDefault: item.hiddenByDefault,
+            })),
           ),
       )
 
