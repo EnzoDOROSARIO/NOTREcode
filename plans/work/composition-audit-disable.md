@@ -99,7 +99,7 @@ Measured on emi at `81e912af1ec5`. The first ten switches are the largest measur
 
 Chromium loaded the bundled server on a loopback ephemeral port. A pass required connection, no page exception and a visible palette after the keyboard shortcut. The terminal probe started the source TUI in a PTY and waited for `● idle`. MCP counts are from the bundled stdio server's `tools/list`. These checks do not exercise every command or invoke the listed tools.
 
-Cold run `417aa8f2d02b8063` recorded every row and every enable command succeeded. The driver later failed by parsing plain text from an extra Threads command as JSON after the CLI refused to disable Threads with dependents. Run `c3f46c1dc9cf476b` checked Threads with an explicit switch and repeated AI Accounts in three new homes. With AI Accounts off the page connected four times, but the palette opened only twice. Cause unknown.
+Cold run `417aa8f2d02b8063` recorded every row and every enable command succeeded. The driver later failed by parsing plain text from an extra Threads command as JSON after the CLI refused to disable Threads with dependents. Run `c3f46c1dc9cf476b` checked Threads with an explicit switch and repeated AI Accounts in three new homes. With AI Accounts off the page connected four times, but the palette opened only twice. The first-visit probe below explains the miss.
 
 Live run `cd8dc3e9a27b84bc` asked each running scratch server to disable the switch with dependents before opening a fresh page. Plugin Manager refused self-disable, so its live page cannot establish behavior with it off. All other disable requests returned HTTP 200. The harness did not independently read back the running switch. Recovery used the CLI after shutdown. All enable commands returned success.
 
@@ -131,13 +131,21 @@ In `417aa8f2d02b8063`, bundled ACP, Chat and Headless each disabled successfully
 
 The test boot index matched in `12db3617ce50173c` but the CLI placement snapshot was stale. Generator comparison `532fb6b800232f46` showed only Drafts moving after Federation Discovery. Both generators passed `--check` in `de7732fde17b06ad` with that ordering (`6ed50185`). The browser and bundle runs preceded this generated reorder. Scratch drivers and logs are in `.tmp/surfaces/2026-12-27/`.
 
+### First visit and tree edits
+
+The cold AI Accounts case in `ce7f7e418d56943a` showed the shell handling Ctrl+K and mounting the palette input before a new document replaced it. In `7c28af96d69ead3a` the probe waited for navigation to `?setup` and reproduced that sequence. A fresh owner session can connect before the first-visit check finishes (`plugins/plugin-manager/src/ui/setup-first-visit.ts`). The matrix now sets `web.setupOpens` to `never` in its scratch config while preserving explicit off switches. No product shortcut changed. The original measurements above remain for comparison.
+
+On emi, `7eb53862a53aeeaf` opened the palette without a setup navigation in all four cases (cold AI Accounts, live ACP, Chat and Artifacts). Plugin Manager explicitly said it could not disable itself. The matrix unit test went from red `b10095ceb76283a3` to green `b8ca85a8f2db11fb`. Traces and drivers are in `.tmp/surfaces/2026-12-27/`.
+
+Spaces revision `2258fe8c` lets people remove empty spaces, move pages and rename pages with Drafts off. Removing a nonempty space still checks Drafts before releasing media. The dependency and media tests went from three failures in `c01b9a740c482df8` to seven passes in `0d067e994ca2787f`.
+
 ## Open verification
 
 - [ ] 2sm4rc77 · Handover open. Run with the orchestrator's combined pass after the three composition reports are collected. ^dsa7hnd2
 - [x] 2sm4rc77 · Refresh the selected surface checks and recovery. Cold 417aa8f2d02b8063, repeat c3f46c1dc9cf476b and live cd8dc3e9a27b84bc above. ^dsa7srf2
 - [x] 2sm4rc77 · Exercise command switches, status with a typo, disabled Threads guidance, Plans without Decide and Spaces without Drafts or Artifacts. Emi unit runs 09406b65b6e792e3 → 6763d4d209136d22 (6830f04e), 42d38734e424fa3c → 7916221a667e73e4 (4493a4db), a9b4118725eea428 → f93dc76bd34cb638 (Spaces revision containing this record). ^dsa7next
 - [x] 2sm4rc77 · Verify bundle switches and generated tables. See bundle evidence above and 6ed50185, green de7732fde17b06ad. ^dsabnd77
-- [ ] 2sm4rc77 · Trace the first palette shortcut after connection with AI Accounts off and after live ACP, Chat or Artifacts disable. Pages opened, so this waits for a usability pass. Compare listener readiness and focus with baseline before changing the shell. ^dsapkt77
+- [x] 2sm4rc77 · Trace and isolate first-visit navigation in the palette probe. Four cases passed in 7eb53862a53aeeaf. ^dsapkt77
 
 - [ ] 2sm4rc77 · Check manual checkpoints with Runs off before separating automatic checkpoints. Start after the first three repairs, pending a focused provider-off test. ^dsedge01
 - [ ] 2sm4rc77 · Run a Watchtower scan without Runs before making weekly scheduling optional. Start after the first three repairs, pending a focused provider-off test. ^dsedge02
