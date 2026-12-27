@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Locator, Page } from '@playwright/test'
 import { Effect, Path, Schedule, Schema } from 'effect'
-import { fill, liveTimeout, openLiveSession, platform, press, pressKey, seeAttached, seeCount, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, openSession, platform, press, pressKey, seeAttached, seeCount, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A thread's summary read as meeting notes, in the real thread a person opens to catch up
@@ -170,7 +170,7 @@ describe('a thread’s summary as meeting notes', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { paths, open, pageErrors } = yield* openLiveSession(script, {
+          const { paths, open, pageErrors } = yield* openSession(script, {
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
 
@@ -292,7 +292,8 @@ describe('a thread’s summary as meeting notes', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      liveTimeout,
+      // One dev server, twelve turns, two compactions and every width drawn in a real browser: it measures boxes.
+      180_000,
     )
   })
 })
