@@ -100,6 +100,13 @@ export class Quotes {
     return { drafts, remaining }
   }
 
+  /** Remove discards ordinary uploads. Both actions recover files whose quote never made it back to drafts. */
+  static queueFiles<T extends PartLike & { readonly uri?: string }>(parts: ReadonlyArray<T>, restored: number | undefined, action: 'Edit' | 'Remove') {
+    const { drafts, remaining } = Quotes.split(parts)
+    const recovered = drafts.slice(restored ?? 0).flatMap(draft => draft.files)
+    return action === 'Edit' ? [...remaining, ...recovered] : recovered
+  }
+
   static readonly prompt = prompt
   static readonly location = location
 }

@@ -297,25 +297,32 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
    */
   const restore = Effect.fn('annotations restore')(function* (thread: string, parts: ReadonlyArray<MessagePart>) {
     const { drafts } = Quotes.split(parts)
-    if (drafts.length === 0) return
-    const owner = yield* ownerOf(thread)
-    let createdAt = Math.max(yield* Clock.currentTimeMillis, ((yield* store.list(owner)).at(-1)?.createdAt ?? 0) + 1)
-    for (const { quote, files } of drafts)
-      yield* store.insert({
-        attachments: files.filter(part => part._tag === 'AttachmentRef'),
-        ...owner,
-        id: WallClock.randomId(),
-        text: quote.text,
-        comment: quote.comment,
-        messageId: quote.messageId,
-        path: quote.path ?? '',
-        startLine: quote.startLine ?? 0,
-        endLine: quote.endLine ?? 0,
-        side: quote.side ?? 'new',
-        revision: '',
-        createdAt: createdAt++,
-      })
-    yield* answer(owner)
+    if (drafts.length === 0) return 0
+    let restored = 0
+    yield* Effect.gen(function* () {
+      const owner = yield* ownerOf(thread)
+      let createdAt = Math.max(yield* Clock.currentTimeMillis, ((yield* store.list(owner)).at(-1)?.createdAt ?? 0) + 1)
+      for (const { quote, files } of drafts) {
+        yield* store.insert({
+          attachments: files.filter(part => part._tag === 'AttachmentRef'),
+          ...owner,
+          id: WallClock.randomId(),
+          text: quote.text,
+          comment: quote.comment,
+          messageId: quote.messageId,
+          path: quote.path ?? '',
+          startLine: quote.startLine ?? 0,
+          endLine: quote.endLine ?? 0,
+          side: quote.side ?? 'new',
+          revision: '',
+          createdAt: createdAt++,
+        })
+        restored++
+      }
+      yield* answer(owner)
+    }).pipe(Effect.catchCause(cause => Effect.logWarning('Could not restore all queued annotations', cause)))
+
+    return restored
   })
 
   /**

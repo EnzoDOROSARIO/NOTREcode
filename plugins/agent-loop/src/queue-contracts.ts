@@ -164,7 +164,7 @@ export const agentQueueRemove = defineOperation({
     threadId: Schema.String.annotate({ description: 'Thread id holding the queued message.' }),
     id: Schema.String.annotate({ description: 'Queued message id, as agent.queue.list prints it.' }),
   }),
-  output: Schema.Struct({ removed: Schema.NullOr(QueuedMessage), place: Schema.NullOr(Schema.Int) }),
+  output: Schema.Struct({ removed: Schema.NullOr(QueuedMessage), place: Schema.NullOr(Schema.Int), restoredQuotes: Schema.optionalKey(Schema.Int) }),
   error: QueueFailure,
 })
 

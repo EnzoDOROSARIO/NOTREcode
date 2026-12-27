@@ -174,7 +174,12 @@ interface SteerAnswer {
 
 /** The queued message a change took out, for an edit to put back: its words, its files and where it stood. */
 interface RemovedQueued {
-  readonly removed: QueuedRow | null
+  /** Number of consecutive quotes restored to drafts, starting at the first. */
+  readonly restoredQuotes?: number
+  readonly removed: {
+    readonly text: string
+    readonly attachments: ReadonlyArray<QueuedAttachment | { readonly _tag: 'Extension'; readonly kind: string; readonly data: unknown }>
+  } | null
   readonly place: number | null
 }
 

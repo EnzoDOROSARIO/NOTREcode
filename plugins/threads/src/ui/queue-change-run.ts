@@ -42,22 +42,18 @@ interface Changed {
 
 /**
  * A queued message's stored files, read back as the composer holds a pasted one (owner 2026-12-12: an edit lost its
- * picture; the same read puts back the files of a copied message, `paste-restore.ts`). Its annotations come back on their
- * own: the annotations plugin restores the drafts a removed message held. A file that can no longer be read is left out
- * rather than failing the edit.
+ * picture). Only files not already returned to a draft need their bytes read back.
  */
 const filesOf = (client: KernelClient['Service'], parts: ReadonlyArray<QueuedAttachment>): Effect.Effect<ReadonlyArray<Pending>> =>
   Effect.map(
     restoredFiles(client, {
-      files: parts.flatMap(part =>
-        part._tag === 'AttachmentRef'
-          ? [
-              part.imageRef === undefined
-                ? { uri: part.uri, name: part.name ?? '', mediaType: part.mediaType, size: part.size ?? 0 }
-                : { uri: part.uri, name: part.name ?? '', mediaType: part.mediaType, size: part.size ?? 0, imageRef: part.imageRef },
-            ]
-          : [],
-      ),
+      files: parts.map(part => ({
+        uri: part.uri,
+        name: part.name ?? '',
+        mediaType: part.mediaType,
+        size: part.size ?? 0,
+        ...(part.imageRef === undefined ? {} : { imageRef: part.imageRef }),
+      })),
     }),
     read => read.items,
   )
@@ -80,21 +76,23 @@ const runQueueChange = (
     ...done,
     sent: { sent: sent !== null, posted: sent?.messageId ?? null },
   }))
+  const take = (action: 'Edit' | 'Remove') =>
+    Effect.flatMap(agentReads.of().queue.remove(client, target), ({ removed, restoredQuotes, place }) => {
+      if (removed === null) return Effect.succeed(done)
+      const parts = Quotes.queueFiles(removed.attachments, restoredQuotes, action)
+      if (action === 'Remove' && parts.length === 0) return Effect.succeed(done)
+      return Effect.map(filesOf(client, parts.filter((part): part is QueuedAttachment => part._tag === 'AttachmentRef')), (files): Changed => ({
+        ...done,
+        edited: action === 'Edit' ? { text: removed.text, files, place } : { text: '', files, place: null },
+      }))
+    })
   const change = input.change
   const run: Effect.Effect<Changed, unknown> = Match.valueTags(change, {
     Move: change => Effect.as(agentReads.of().queue.move(client, { ...target, index: change.index }), done),
-    Remove: () => Effect.as(agentReads.of().queue.remove(client, target), done),
+    Remove: () => take('Remove'),
     SendNow: () => send,
     RunNext: () => (input.busy ? Effect.as(agentReads.of().queue.move(client, { ...target, index: 0 }), done) : send),
-    Edit: () =>
-      Effect.flatMap(agentReads.of().queue.remove(client, target), found =>
-        found.removed === null
-          ? Effect.succeed(done)
-          : Effect.map(filesOf(client, Quotes.split(found.removed.attachments).remaining), (files): Changed => ({
-              ...done,
-              edited: { text: found.removed?.text ?? '', files, place: found.place },
-            })),
-      ),
+    Edit: () => take('Edit'),
     Retry: () => send,
     // The person asked to stop it: a turn that hung never reaches the boundary a plain stop waits for, so it is forced. A
     // guest may not force a stop, so theirs is a plain one.

@@ -680,7 +680,12 @@ describe('annotations', () => {
           )
           assert.deepStrictEqual(yield* drafts(), [], 'the composer has none left once the queue answered')
           // Taken out (Remove, or Edit back into the composer): the drafts come back.
-          yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: queued.queued?.id ?? '' })
+          const removed = yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: queued.queued?.id ?? '' })
+          assert.deepStrictEqual(Quotes.queueFiles(queued.queued.attachments, undefined, 'Edit'), [upload])
+          assert.deepStrictEqual(Quotes.queueFiles(queued.queued.attachments, 0, 'Remove'), [upload])
+          assert.strictEqual(removed.restoredQuotes, 2)
+          assert.deepStrictEqual(Quotes.queueFiles(queued.queued.attachments, removed.restoredQuotes, 'Edit'), [])
+          assert.deepStrictEqual(Quotes.queueFiles([upload, ...queued.queued.attachments], 1, 'Remove'), [])
           assert.deepStrictEqual(yield* drafts(), ['Use a queue', 'Ship on Friday'])
           const again = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at these', annotations: yield* listed() })
           assert.lengthOf(Quotes.of(again.queued?.attachments ?? []), 2)

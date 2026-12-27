@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem } from 'effect'
+import { Effect, FileSystem, Schema } from 'effect'
 import { fill, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { AnnotationListing } from '../src/contracts.ts'
 
 const artifacts = new URL('../artifacts', import.meta.url).pathname
 
@@ -38,7 +39,7 @@ describe('web: annotations', () => {
       'an annotation holds a file pasted next to a mention and saves on Enter',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script, { artifacts })
+          const { paths, open, pageErrors, invoke } = yield* openSession(script, { artifacts })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/annotations`, { recursive: true })
           for (const viewport of viewports) {
@@ -87,6 +88,14 @@ describe('web: annotations', () => {
             yield* press(page, '[data-annotations="comment-field"]', 'Enter')
             yield* Effect.promise(() => field.waitFor({ state: 'detached' }))
             yield* seeText(page, '[data-annotations="open"]', '1 annotation')
+            const threadId = new URL(page.url()).searchParams.get('thread') ?? ''
+            const saved = yield* invoke('annotations.list', { threadId }).pipe(
+              Effect.map(Schema.decodeUnknownSync(AnnotationListing)),
+              Effect.repeat({ until: result => result.annotations.length > 0, times: 20 }),
+            )
+            const annotation = saved.annotations[0]
+            assert.strictEqual(annotation?.comment, 'Match @file:retry.ts please')
+            assert.deepStrictEqual(annotation?.attachments?.map(file => [file.name, file.mediaType, file.size]), [['trace.txt', 'text/plain', 15]])
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
