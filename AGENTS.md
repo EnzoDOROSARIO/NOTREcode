@@ -177,4 +177,5 @@ Load the matching project skill (the `notrecode-skills` pack, `packs/notrecode-s
 5. A script or tool reads paths (a checkout, the fleet folder, a home directory) from config or a named environment variable, never a hard-coded home path; a missing one fails with an error that names the setup command.
 6. A cleanup deletes only from an explicit allow-list of paths, never "everything except a keep list". Before removing a workspace, check that no process has its working directory there (`lsof`) and no live thread owns it.
 7. Run a test batch with your own workspace's `node_modules` binaries, from that workspace, and check the root the runner prints: another checkout's binaries test another tree.
-8. Never interrupt a running landing (its lander, gate or staging process). Stop the queue with the `integration-queue.paused` setting or cancel that one run.
+8. Make a workspace with `notre workspaces create <thread id>`, never plain `jj workspace add`: the command shares unchanged files with an existing checkout (6 MB instead of 460 MB on a Mac) and refuses when the disk is nearly full.
+9. Never interrupt a running landing (its lander, gate or staging process). Stop the queue with the `integration-queue.paused` setting or cancel that one run.

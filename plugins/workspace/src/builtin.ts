@@ -5,6 +5,10 @@ export const WorkspaceConfig = Schema.Struct({
   autoWorkspace: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Give every new thread its own workspace before its first turn runs. Default off.',
   }),
+  minFreeGb: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description:
+      'Refuse a new workspace while the disk it goes on has less than this many GB free, so parallel threads cannot fill it. 0 never refuses. Default 6.',
+  }),
   /**
    * Reading and publishing pull requests, one token per forge: a GitHub token is never sent to a GitLab server, nor the
    * reverse. Unset keeps that forge off: publishing spends the user's token and is visible to everyone with repository

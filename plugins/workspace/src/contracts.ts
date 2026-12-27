@@ -233,7 +233,17 @@ export class WorkspaceSetupFailed extends Schema.TaggedError<WorkspaceSetupFaile
   hint: Schema.String,
 }) {}
 
+/** The disk is nearly full: another copy of the project was refused, and nothing was made. */
+export class WorkspaceDiskLow extends Schema.TaggedError<WorkspaceDiskLow>()('WorkspaceDiskLow', {
+  path: Schema.String,
+  freeBytes: Schema.Number,
+  neededBytes: Schema.Number,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 const CreateError = Schema.Union([
+  WorkspaceDiskLow,
   WorkspaceExists,
   WorkspaceProjectNotFound,
   WorkspaceStorageFailure,
@@ -297,7 +307,7 @@ export const workspacesCreate = defineOperation({
   id: 'workspaces.create',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Creates the thread workspace beside its project (\`<project>/../<project name>-threads/thread-<id>\` unless \`directory\` says otherwise), branched from \`base\`, and records it. One project, one workspace: a folder of repositories, a .code-workspace file or a git repository with submodules gets one worktree (a JJ workspace or a git worktree) per member repository under the thread workspace root, on the thread's branch. Two threads never share one workspace. ${mutates}`,
+  description: `Creates the thread workspace beside its project (\`<project>/../<project name>-threads/thread-<id>\` unless \`directory\` says otherwise), branched from \`base\`, and records it. One project, one workspace: a folder of repositories, a .code-workspace file or a git repository with submodules gets one worktree (a JJ workspace or a git worktree) per member repository under the thread workspace root, on the thread's branch. Two threads never share one workspace. Refused while the disk has less than \`workspace.minFreeGb\` free. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
     project: Schema.optionalKey(
@@ -944,6 +954,7 @@ export const workspacesStartThread = defineOperation({
     WorkspaceExists,
     WorkspaceProjectNotFound,
     WorkspaceStorageFailure,
+    WorkspaceDiskLow,
     WorkspaceIoFailure,
     WorkspaceRecipeInvalid,
     WorkspaceSetupFailed,

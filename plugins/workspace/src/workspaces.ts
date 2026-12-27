@@ -16,6 +16,7 @@ import {
   JjCommandFailed,
   WorkspaceStorageFailure,
   type Revision,
+  WorkspaceDiskLow,
   WorkspaceExists,
   WorkspaceHasChanges,
   WorkspaceHasIgnoredFiles,
@@ -127,6 +128,9 @@ export interface WorkspaceDependencies {
   readonly workspacesDirectory: string | undefined
   /** When set, `threads.create` provisions the thread's workspace; `undefined` keeps creation explicit. */
   readonly autoWorkspace: AutoWorkspace | undefined
+  /** A new workspace is refused while its disk has less than this many GB free; 0 never refuses. */
+  readonly minFreeGb: number
+  readonly freeBytes: (directory: string) => Effect.Effect<number, unknown>
   /** A setup command still running after this long is killed. Default 10 min. */
   readonly setupTimeoutMs: number
   /** The landed-copy answers this installation keeps; without them they last as long as the plugin. */
@@ -192,6 +196,8 @@ export const workspaceContributions = ({
   base,
   workspacesDirectory,
   autoWorkspace,
+  minFreeGb,
+  freeBytes,
   setupTimeoutMs,
   landedVerdicts,
   pullRequests,
@@ -459,15 +465,11 @@ export const workspaceContributions = ({
 
       const processes = yield* FolderProcesses.workingIn({ fs, spawner }, workspace.path)
       // A thread without a workspace of its own can work in this one: a side chat, a subagent that shares its folder.
-      const guests = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], limit: 1000 }).pipe(
-        Effect.orElseSucceed(() => []),
-        Effect.flatMap(
-          Effect.filter(run => {
-            const thread = run.threadId
-            return thread === null || thread === workspace.thread ? Effect.succeed(false) : Effect.map(folderOfThread(thread), folder => folder === workspace.path)
-          }),
-        ),
-      )
+      const working = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], limit: 1000 }).pipe(Effect.orElseSucceed(() => []))
+      const guests = yield* Effect.filter(working, run => {
+        const thread = run.threadId
+        return thread === null || thread === workspace.thread ? Effect.succeed(false) : Effect.map(folderOfThread(thread), folder => folder === workspace.path)
+      })
 
       return [
         ...runs.map(run => `run ${run.runId} (${run.state})`),
@@ -489,7 +491,7 @@ export const workspaceContributions = ({
     Match.value(error).pipe(
       Match.tag('WorkspaceExists', exists => `the thread already has a workspace at ${exists.path}`),
       Match.tag('WorkspaceProjectNotFound', missing => `${missing.project} is not a repository, a folder of repositories, or a .code-workspace file`),
-      Match.tag('WorkspaceStorageFailure', storage => storage.message),
+      Match.tag('WorkspaceStorageFailure', 'WorkspaceDiskLow', failed => failed.message),
       Match.tag('WorkspaceIoFailure', io => `${io.path}: ${io.message}`),
       Match.tag('JjCommandFailed', 'GitCommandFailed', failed => `${failed.command} failed (exit ${failed.exitCode}): ${failed.stderr.trim()}`),
       Match.tag('WorkspaceRecipeInvalid', recipe => `${recipe.file ?? 'the recipe'}: ${recipe.problem}`),
@@ -753,6 +755,30 @@ export const workspaceContributions = ({
       }
     })
 
+  /**
+   * Every way a thread gets a workspace ends in `workspaces.create`: a person's, an agent's, the automatic one and an
+   * isolated subagent's. A disk nobody can measure refuses nothing: unknown is not full.
+   */
+  const requireFreeDisk = (root: string): Effect.Effect<void, WorkspaceDiskLow> =>
+    Effect.gen(function* () {
+      if (minFreeGb === 0) return
+      let folder = path.dirname(root)
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- walks up to the first folder that exists
+      while (!(yield* directoryExists(folder)) && path.dirname(folder) !== folder) folder = path.dirname(folder)
+      const free = yield* Effect.option(freeBytes(folder))
+      const needed = minFreeGb * 1e9
+      if (Option.isNone(free) || free.value >= needed) return
+      // Rounded down, so a disk just under the limit never reads as having enough.
+      const gigabytes = (Math.floor(free.value / 1e7) / 100).toFixed(2)
+      return yield* new WorkspaceDiskLow({
+        path: root,
+        freeBytes: free.value,
+        neededBytes: needed,
+        message: `no workspace was made: the disk has ${gigabytes} GB free and a new one needs ${minFreeGb} GB free`,
+        hint: 'See what can go with `notre leftovers list`, remove it with `notre leftovers remove`, then try again. `notre config set workspace.minFreeGb <GB>` changes the limit.',
+      })
+    })
+
   /** Creates every worktree of a project: JJ workspaces and git worktrees on the thread's branch, submodules nested. */
   const createRepos = (thread: string, root: string, planned: ReadonlyArray<PlannedRepo>, multi: boolean) => {
     const created: Array<WorkspaceRepo> = []
@@ -992,7 +1018,7 @@ export const workspaceContributions = ({
                         : Effect.fail(
                             new ThreadsStorageFailure({
                               message: `the thread asks for its own workspace, which could not be created: ${reasonOf(error)}`,
-                              hint: `Fix the repository (${hintOf(error)}), or turn it off with \`notre config unset workspace.autoWorkspace --thread ${input.threadId}\`, then send again.`,
+                              hint: `${error._tag === 'WorkspaceDiskLow' ? hintOf(error) : `Fix the repository (${hintOf(error)})`}${error._tag === 'WorkspaceDiskLow' ? ' Or' : ', or'} turn it off with \`notre config unset workspace.autoWorkspace --thread ${input.threadId}\`, then send again.`,
                             }),
                           ),
                     ),
@@ -1027,6 +1053,7 @@ export const workspaceContributions = ({
           // Resolved before anything is created, so a folder with no repository fails without leaving a directory.
           const project = yield* targetOf(target, 'notre workspaces create')
           const root = directoryOf(project.root, name, input.directory)
+          yield* requireFreeDisk(root)
           const requestedBase = input.base ?? base
           const plan = yield* planRecipe(project, used => reserveSlot(project.root, used))
           const multi = project.kind === 'multi'

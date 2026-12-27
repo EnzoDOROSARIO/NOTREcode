@@ -4,6 +4,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
+import { freeDiskBytes } from '@notrecode/storage/free-disk'
 import { Context, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
@@ -72,6 +73,10 @@ export interface WorkspaceOptions {
    * Off by default: an installation that wants per-thread isolation passes the project root here.
    */
   readonly autoWorkspace?: AutoWorkspace | undefined
+  /** A new workspace is refused while its disk has less than this many GB free; 0 never refuses. Default 6. */
+  readonly minFreeGb?: number | undefined
+  /** Reads the free bytes of the disk that holds a folder; a test answers its own. */
+  readonly freeBytes?: ((directory: string) => Effect.Effect<number, unknown>) | undefined
   /** Parent directory for `thread-<id>` workspace folders. Default `<project>/../<project name>-threads`. */
   readonly workspacesDirectory?: string
   /**
@@ -272,6 +277,8 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
           base: options.base ?? 'main',
           workspacesDirectory: options.workspacesDirectory,
           autoWorkspace: options.autoWorkspace,
+          minFreeGb: options.minFreeGb ?? 6,
+          freeBytes: options.freeBytes ?? freeDiskBytes,
           setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
           landedVerdicts,
           pullRequests,

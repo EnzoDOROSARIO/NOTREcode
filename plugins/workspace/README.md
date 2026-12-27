@@ -400,6 +400,9 @@ embedding, this plugin's own tests) has no trust model and applies the recipe as
 - `git`: `{ command, environment, timeoutMs }` for the git side (default `git` on `PATH`, with the plugin's
   `environment` plus these entries). Set `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL` on a machine without a git identity.
 - `setupTimeoutMs` (default 10 min): a recipe setup command still running after this long is killed with its group.
+- `minFreeGb` (default 6; 0 never refuses): `workspaces.create`, the automatic one before a first turn included, refuses
+  with `WorkspaceDiskLow` while the project's disk has less free. The message says how much is free, how much is needed
+  and that `notre leftovers list` shows what can go. A disk nobody can measure refuses nothing.
 - `autoWorkspace: { projectRoot, base?, when? }` (off by default): contribute an `around` on `agent.run` that creates the
   thread's workspace before its first turn runs when the thread has none, so tools scoped to the thread work in it
   without a second explicit `workspaces.create`. `base` defaults to the plugin's `base`. If provisioning fails the run
