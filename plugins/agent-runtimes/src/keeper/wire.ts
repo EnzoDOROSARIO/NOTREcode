@@ -238,7 +238,12 @@ export const SpoolEntry = Schema.Union([
   Schema.TaggedStruct('Opened', { token: Schema.String }),
   Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),
   Schema.TaggedStruct('Ack', { seq: Schema.Int }),
-  Schema.TaggedStruct('Exit', { exitCode: Schema.NullOr(Schema.Int), signal: Schema.NullOr(Schema.String), stderr: Schema.Array(Schema.String) }),
+  Schema.TaggedStruct('Exit', {
+    settled: Schema.optionalKey(Schema.Struct({ pid: Schema.Int, threadId: Schema.String, keeperId: Schema.String })),
+    exitCode: Schema.NullOr(Schema.Int),
+    signal: Schema.NullOr(Schema.String),
+    stderr: Schema.Array(Schema.String),
+  }),
 ])
 export type SpoolEntry = typeof SpoolEntry.Type
 export const encodeSpoolEntry = Schema.encodeSync(Schema.fromJsonString(SpoolEntry))

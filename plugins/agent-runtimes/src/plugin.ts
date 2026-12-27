@@ -87,6 +87,7 @@ import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
 import { codexGuardHook } from './codex-hook-trust.ts'
 import type { StartedCli } from './process.ts'
 import { artifactScheme, decodeArtifactBytes, externalTurnBody, type TurnDeps } from './turn.ts'
+import { sweepEnded } from './ended-session.ts'
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
@@ -1201,8 +1202,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         yield* KeeperClient.pruneEndLogs({ home: keeperHome })
         const directory = path.dirname(KeeperClient.spoolOf({ path, home: keeperHome, runId: 'any' }))
         const names = yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-        // A warm session's spool is read by the turn that resumes it (S11), never swept here; a new session of the same id
-        // starts over it.
+        if (protocol.id === claudeCodeProtocolId && host.isGone !== undefined) yield* Effect.forkIn(sweepEnded(directory, names, kind, host.isGone), forkScope)
         const runIds = names.filter(name => name.endsWith('.spool.jsonl') && !name.startsWith('session-')).map(name => name.slice(0, -'.spool.jsonl'.length))
         yield* Effect.forEach(
           runIds,

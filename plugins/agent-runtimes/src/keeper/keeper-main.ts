@@ -374,7 +374,15 @@ const program = Effect.gen(function* () {
           if (abandons || (yield* Deferred.isDone(killed))) yield* stopCli(current.child)
           exit = yield* endOf(current)
         }
-        yield* log.ended({ exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr] })
+        const threadId = spec.session?.threadId
+        yield* log.ended({
+          exitCode: exit.exitCode,
+          signal: exit.signal,
+          stderr: [...stderr],
+          ...(threadId && !answering && !asks.waiting() && idleCause !== 'unanswered' && background.summary().tasks === 0
+            ? { settled: { pid: process.pid, threadId, keeperId: spec.runId } }
+            : {}),
+        })
         yield* Deferred.succeed(ended, exit)
       }),
     )
