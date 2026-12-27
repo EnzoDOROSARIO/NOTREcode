@@ -1,9 +1,9 @@
 # Authored change notes
 
 One file per plugin, `<id>.md`, named after the plugin id in `notre plugins list`. `plugins.whatsNew` reads them, the What's
-new panel (`@notrecode/plugin-manager/ui/whats-new`) draws the ones this user has not read, and
-`plugins.whatsNewAck` marks them read. `notre plugins whats-new` answers the same list on the command line, and an agent
-calls the same operation.
+new panel (`@notrecode/plugin-manager/ui/whats-new`) lists them with the running build's own changes and puts a dot on
+what this user has not seen, and `plugins.whatsNewAck` marks them read. `notre plugins whats-new` answers the same list
+on the command line, and an agent calls the same operation.
 
 Notes say what changed **for a person**, in their words. A host generation event says which plugin versions loaded in
 this process, which is not a release note and not something a user can act on.

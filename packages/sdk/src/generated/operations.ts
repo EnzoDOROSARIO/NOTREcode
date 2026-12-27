@@ -979,6 +979,7 @@ export type Activated = { readonly id: string; readonly files: ReadonlyArray<Fil
 export type PluginsDisableOutput = { readonly id: string; readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation; readonly followUps?: ReadonlyArray<FollowUpsItem>; readonly turnedOff?: ReadonlyArray<string> }
 export type MissingItem = { readonly kind: "plugin" | "operation" | "runtime" | "resource"; readonly id: string; readonly wanted?: string; readonly found?: string; readonly fix: string }
 export type Installation = { readonly enabled: boolean | null; readonly config: unknown }
+export type ChangesItem3 = { readonly id: string; readonly text: string; readonly area: string; readonly at: number; readonly unread: boolean }
 export type NotesItem = { readonly plugin: string; readonly version: string; readonly date: string; readonly lines: readonly [string, ...ReadonlyArray<string>] }
 export type ReadItem = { readonly plugin: string; readonly through: string | null }
 export type PluginsWhatsNewOutput = { readonly notes: ReadonlyArray<NotesItem>; readonly read: ReadonlyArray<ReadItem> }

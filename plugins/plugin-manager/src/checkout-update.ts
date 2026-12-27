@@ -1,3 +1,4 @@
+import { Changelog } from '@notrecode/runtime-contracts/changelog'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { checkoutOf } from '@notrecode/kernel/checkout'
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
@@ -7,6 +8,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
 import type {
   IncomingRevision,
+  InstalledChange,
   PluginOperationFailed,
   InstallationVersion,
   LocalChangesDropped,
@@ -46,6 +48,19 @@ interface Output {
 /** A `git log` of the newest revisions is far below this; it bounds a checkout that prints something else. */
 const maxOutputBytes = 1024 * 1024
 
+/** The most revisions one What's new read goes through: about two weeks of a busy line, 5 MB of messages in 0.2 s. */
+const historyLimit = 6_000
+const maxHistoryBytes = 16 * 1024 * 1024
+/** How far back What's new shows changes already read. */
+const historyWindow = 14 * 86_400_000
+
+/** What `plugins.whatsNew` reads of the build: `build` is null when the checkout has no history to read. */
+export interface InstalledHistory {
+  readonly build: string | null
+  readonly changes: ReadonlyArray<InstalledChange>
+  readonly historyHint: string
+}
+
 /**
  * `jj new` with no description, whatever `templates.new_description` a person set: jj drops an empty revision once the
  * working copy moves off it only while nothing describes it, so each update would leave one behind.
@@ -64,6 +79,7 @@ const run = Effect.fn('checkout command')(function* (options: {
   readonly timeout?: Duration.Input
   /** It moves refs or the checkout: past `timeout` it is left to finish (`captureProcess`). */
   readonly writes?: boolean
+  readonly maxBytes?: number
 }) {
   const result = yield* captureProcess({
     command: options.command,
@@ -71,7 +87,7 @@ const run = Effect.fn('checkout command')(function* (options: {
     cwd: options.cwd,
     env: { GIT_TERMINAL_PROMPT: '0' },
     timeout: options.timeout ?? '30 seconds',
-    maxBytes: maxOutputBytes,
+    maxBytes: options.maxBytes ?? maxOutputBytes,
     writes: options.writes,
   }).pipe(Effect.mapError(error => Store.failed(`${options.command} could not run: ${error.message}`, gitHint)))
   if (result.timedOut)
@@ -84,7 +100,13 @@ const run = Effect.fn('checkout command')(function* (options: {
 })
 
 /** stdout of a command that must succeed. */
-const text = (options: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly timeout?: Duration.Input }) =>
+const text = (options: {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+  readonly cwd: string
+  readonly timeout?: Duration.Input
+  readonly maxBytes?: number
+}) =>
   Effect.flatMap(run(options), output =>
     output.exitCode === 0
       ? Effect.succeed(output.stdout)
@@ -377,6 +399,44 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   })
 
   const version = yield* Effect.cached(readVersion())
+
+  /**
+   * The running build's own changes, newest first, down to `cursor` (the build a person last read) or two weeks before
+   * the build, whichever is older. Only its first-parent line: a moving checkout may already hold the next update.
+   */
+  const history = Effect.fn('installed changes read')(function* (cursor: string | undefined) {
+    const build = (yield* version).commit
+    const unavailable: InstalledHistory = { build: null, changes: [], historyHint: 'Local update history is unavailable. Open the release notes on GitHub.' }
+    if (build === null || options.checkout === null) return unavailable
+    const output = yield* provide(
+      text({
+        command: 'git',
+        cwd: options.checkout,
+        maxBytes: maxHistoryBytes,
+        args: ['log', '--first-parent', '--no-show-signature', '-z', '--format=%H%n%ct%n%B', `--max-count=${historyLimit + 1}`, build],
+      }),
+    ).pipe(Effect.option)
+    if (Option.isNone(output)) return unavailable
+    const revisions = output.value.split('\0').flatMap(entry => {
+      const [, commit = '', seconds = '', body = ''] = /^([0-9a-f]+)\n(\d+)\n([\s\S]*)$/u.exec(entry) ?? []
+      return commit === '' ? [] : [{ commit, at: Number(seconds) * 1_000, body }]
+    })
+    const newest = revisions[0]
+    if (newest?.commit !== build) return unavailable
+    const read = cursor === undefined ? 0 : revisions.findIndex(revision => revision.commit === cursor)
+    // The whole line was read and the cursor is not on it: another branch's build, so nothing here says what is new.
+    if (read < 0 && revisions.length <= historyLimit) return unavailable
+    const unreadEnd = read < 0 ? historyLimit : read
+    const changes = revisions.slice(0, historyLimit).flatMap(({ commit, at, body }, index) => {
+      if (index >= unreadEnd && at < newest.at - historyWindow) return []
+      const decision = Changelog.of(body)
+      if (decision._tag !== 'Lines') return []
+      const area = Changelog.area(body.split('\n')[0] ?? '') ?? 'Other'
+      return decision.lines.map((text, line) => ({ id: `${commit.slice(0, 12)}.${line}`, text: Changelog.sentence(text), area, at, unread: index < unreadEnd }))
+    })
+
+    return { build, changes, historyHint: read < 0 ? 'Older changes are in the release notes on GitHub.' : '' } satisfies InstalledHistory
+  })
 
   const statusIn = (directory: string, snapshot: boolean): Effect.Effect<UpdateStatus, ReturnType<typeof Store.failed>> =>
     Effect.gen(function* () {
@@ -913,6 +973,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     keep: () => changingWorkingCopy(keep()),
     drop: (input: { readonly confirm?: boolean | undefined }) => changingWorkingCopy(drop(input)),
     changes,
+    history,
     version: () => versionNow,
     commandBundle: bundle === null ? null : { stale: bundle.stale, canBuild: canBuildCommand, build: buildCommand },
   }

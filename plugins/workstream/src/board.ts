@@ -1,3 +1,4 @@
+import { Changelog } from '@notrecode/runtime-contracts/changelog'
 import type { BoardChangelogEntry, BoardGroup, BoardRow, BoardStage } from './contracts.ts'
 import type { BoardFilter } from './filters.ts'
 import type { AskLine, WorkFile, WorkId } from './markdown.ts'
@@ -50,11 +51,6 @@ const fleetPlaces = (input: {
     if (place !== undefined) places.set(each.thread, place)
   }
   return places
-}
-
-const changelogArea = (title: string) => {
-  const scope = /^[a-z]+\(([^)]+)\)!?:\s/u.exec(title)?.[1]?.trim().replaceAll(/[-_]+/gu, ' ')
-  return scope ? scope.replace(/^\p{Ll}/u, first => first.toUpperCase()) : 'Other changes'
 }
 
 const askStage = (ask: AskLine, commits: ReadonlyArray<{ readonly onTrunk: boolean }>, threaded: boolean): BoardStage => {
@@ -299,7 +295,7 @@ const compute = (input: {
           commit: revision.commit,
           change: revision.change,
           title,
-          area: changelogArea(title),
+          area: Changelog.area(title) ?? 'Other changes',
           at: revision.at,
           lines: [...changelog.lines],
           items,

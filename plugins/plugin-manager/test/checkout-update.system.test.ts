@@ -1,3 +1,4 @@
+import { makeWhatsNew } from '../src/whats-new.ts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
@@ -56,7 +57,70 @@ const jj = (cwd: string, ...args: ReadonlyArray<string>) =>
 
 const make = (checkout: string | null) => CheckoutUpdate.make({ checkout, remote: 'origin', branch: 'main' })
 
+const texts = (report: { readonly changes: ReadonlyArray<{ readonly text: string }> }) => report.changes.map(change => change.text)
+
 describe('Update notrecode: the checkout it runs from', () => {
+  it.effect('installed notes stop at the running build and only Mark all moves their cursor', () =>
+    Effect.gen(function* () {
+      const { checkout } = yield* fixture([])
+      const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+      const open = (directory: string | null) =>
+        Effect.gen(function* () {
+          const update = yield* make(directory)
+          const news = yield* makeWhatsNew({ home, plugins: () => Effect.succeed([]), history: update.history })
+          yield* news.baseline()
+
+          return news
+        })
+      yield* commit(checkout, 'old', 'feat: old\n\nChangelog: Already installed.')
+      const first = yield* open(checkout)
+      assert.deepStrictEqual((yield* first.read({})).changes, [])
+      yield* commit(checkout, 'a', 'feat: first\n\nChangelog: One.\nChangelog: Two.')
+      yield* commit(checkout, 'b', 'fix: hidden\n\nChangelog: none')
+      yield* commit(checkout, 'c', 'feat: last\n\nChangelog: Latest.')
+      const next = yield* open(checkout)
+      const report = yield* next.read({})
+      assert.deepStrictEqual(texts(report), ['Latest.', 'One.', 'Two.'])
+      yield* commit(checkout, 'd', 'feat: future\n\nChangelog: Future.')
+      assert.deepStrictEqual(texts(yield* next.ack({ through: '1.0.0' })), texts(report))
+      assert.deepStrictEqual(texts(yield* next.ack({ through: 'all', build: report.build ?? '' })), [])
+      const restarted = yield* open(checkout)
+      assert.deepStrictEqual(texts(yield* restarted.read({})), ['Future.'])
+      assert.isTrue(yield* Effect.isFailure(restarted.ack({ through: 'all', build: report.build ?? '' })))
+      assert.deepStrictEqual(texts(yield* restarted.read({})), ['Future.'])
+      const missing = yield* open(null)
+      assert.include((yield* missing.read({})).historyHint, 'history')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+  it.effect('lines seen one by one leave the unread list and stay in the full one; the last of them moves the cursor', () =>
+    Effect.gen(function* () {
+      const { checkout } = yield* fixture([])
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped()
+      const news = Effect.gen(function* () {
+        const update = yield* make(checkout)
+
+        return yield* makeWhatsNew({ home, plugins: () => Effect.succeed([]), history: update.history })
+      })
+      yield* (yield* news).baseline()
+      yield* commit(checkout, 'a', 'feat(threads): first\n\nChangelog: One.\nChangelog: Two.')
+      yield* commit(checkout, 'b', 'feat(ai-accounts): last\n\nChangelog: three')
+      const running = yield* news
+      const [last, one, two] = (yield* running.read({})).changes
+      assert.deepStrictEqual([last?.text, last?.area, one?.area], ['Three.', 'AI accounts', 'Threads'])
+      assert.deepStrictEqual(texts(yield* running.ack({ seen: [last?.id ?? ''] })), ['One.', 'Two.'])
+      assert.deepStrictEqual(
+        (yield* running.read({ seen: true })).changes.map(change => [change.text, change.unread]),
+        [
+          ['Three.', false],
+          ['One.', true],
+          ['Two.', true],
+        ],
+      )
+      assert.deepStrictEqual(texts(yield* running.ack({ seen: [one?.id ?? '', two?.id ?? ''] })), [])
+      assert.notInclude(yield* fs.readFileString(`${home}/whats-new.json`), last?.id ?? '')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
   it.effect(
     'reads nothing new until fetched, lists the fetched revisions newest first, then fast-forwards onto them',
     () =>

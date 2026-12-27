@@ -16,6 +16,7 @@
     "./build-stamp": "./src/build-stamp.ts",
     "./cache-key": "./src/cache-key.ts",
     "./calling-agent": "./src/calling-agent.ts",
+    "./changelog": "./src/changelog.ts",
     "./cli-aliases": "./src/cli-aliases.ts",
     "./cli-settings": "./src/cli-settings.ts",
     "./command-text": "./src/command-text.ts",

@@ -549,11 +549,8 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text' as const,
         lines: [
-          {
-            each: 'notes',
-            empty: 'Nothing new: every change note of the plugins here is read.',
-            lines: ['{plugin} {version} ({date})', { each: 'lines', lines: ['  - {.}'] }],
-          },
+          { each: 'changes', empty: 'Nothing new.', lines: ['- {area}: {text}'] },
+          { when: '{historyHint}', lines: ['{historyHint}'] },
         ],
       },
     },
@@ -602,11 +599,8 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text' as const,
         lines: [
-          {
-            each: 'notes',
-            empty: 'Marked read: nothing is left unread.',
-            lines: ['still unread: {plugin} {version}'],
-          },
+          { each: 'changes', empty: 'Nothing unread.', lines: ['still unread: {area}: {text}'] },
+          { when: '{historyHint}', lines: ['{historyHint}'] },
         ],
       },
     },
@@ -681,11 +675,6 @@ export const makePluginManagerPlugin = (options: {
       const active = yield* control.active
       const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
         effect.pipe(Effect.mapError(normalize), Effect.provideContext(digest), Effect.provideContext(services))
-      // The read cursor of a fresh installation starts where its lockfile left it: written once, and only when a plugin
-      // has no cursor yet, so a plugin that appears later still shows its note. A failure here costs a repeated note, never
-      // the manager: the first `plugins.whatsNew` that cannot read the cursor says so with its fix.
-      const whatsNew = yield* makeWhatsNew({ home: control.home, plugins: () => run(manager.list({})) }).pipe(Effect.provideContext(services))
-      yield* Effect.ignore(whatsNew.baseline().pipe(Effect.provideContext(services)))
       // The checkout notrecode runs from, found once: a release binary or an npm install has none, and says so.
       const followedBranch = options.updates.branch ?? 'main'
       const runningCheckout = yield* CheckoutUpdate.running
@@ -714,6 +703,13 @@ export const makePluginManagerPlugin = (options: {
           LandPolicy.restartPlan({ mode: autoRestart, updates: options.updates, startedAt, pending }),
         ),
       }).pipe(Effect.provideContext(services))
+      // The read cursor of a fresh installation starts where its lockfile left it: written once, and only when a plugin
+      // has no cursor yet, so a plugin that appears later still shows its note. A failure here costs a repeated note, never
+      // the manager: the first `plugins.whatsNew` that cannot read the cursor says so with its fix.
+      const whatsNew = yield* makeWhatsNew({ home: control.home, history: checkoutUpdate.history, plugins: () => run(manager.list({})) }).pipe(
+        Effect.provideContext(services),
+      )
+      yield* Effect.ignore(whatsNew.baseline().pipe(Effect.provideContext(services)))
       const handle = yield* KernelHandle
       // A config edit builds a new generation, and a run still pins the retired one open (make-before-break) with this
       // setup's loops and its old `autoRestart`: only the generation that serves follows lands and restarts.

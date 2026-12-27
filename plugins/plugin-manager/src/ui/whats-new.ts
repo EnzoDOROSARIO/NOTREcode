@@ -1,38 +1,57 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
+import { Changelog } from '@notrecode/runtime-contracts/changelog'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
-import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { TextKit } from '@notrecode/runtime-contracts/text'
-import { Effect, Schema } from 'effect'
-import { ChangeNote, IncomingRevision, installationUpdates, NoteCursor, pluginsWhatsNew, pluginsWhatsNewAck } from '../contracts.ts'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { SeenView } from '@notrecode/web-plugin/reach-edge'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { Effect, Schema, Stream } from 'effect'
+import { IncomingRevision, InstalledChange, installationUpdates, pluginsWhatsNew, pluginsWhatsNewAck } from '../contracts.ts'
+import { NewsDays, type NewsSection } from './news-days.ts'
 
 /**
- * The What's new panel (Discover G): the change notes of the plugins this installation runs (`plugins.whatsNew`), each
- * one a release's changes in its author's words, and "Mark read" (`plugins.whatsNewAck`) for a person who has read them.
+ * The What's new panel: what changed in the running build and in the plugins here (`plugins.whatsNew`), as one flat list
+ * under a heading per day or per week. Each heading says where its changes went, counted from the changes themselves.
  *
- * The notes are authored under `docs/catalog/changes`, not derived from what a boot loaded, and reading is once per
- * plugin: the panel asks when it is drawn and stores nothing itself — the cursor lives in the installation's home, so a
- * restart, the CLI's `notre plugins whats-new` and an agent's `plugins.whatsNew` all see the same position.
+ * A dot marks what this person has not seen. It clears once the line was on screen long enough to read, and
+ * `plugins.whatsNewAck` keeps that in the installation's home, so the CLI and an agent see the same position.
  */
 
+const Span = Schema.Literals(['day', 'week'])
+
+/** The panel's shareable view state: a list by day or by week (`p.whats-new.by`). */
+export const whatsNewUrl = PanelUrl.make({
+  plugin: 'whats-new',
+  fields: { by: Span },
+  defaults: { by: 'day' },
+})
+
 export const WhatsNewMessage = UiSchema.TaggedEnum({
-  Reported: { notes: Schema.Array(ChangeNote), read: Schema.Array(NoteCursor) },
-  ClickedMarkRead: { version: Schema.String },
+  Reported: { changes: Schema.Array(InstalledChange), build: Schema.NullOr(Schema.String), historyHint: Schema.String, now: Schema.Number },
+  ReadUrl: { by: Span },
+  PickedSpan: { by: Span },
+  ClickedMore: { key: Schema.String },
+  Saw: { id: Schema.String },
+  /** Nothing new was seen for a moment: what was seen since the last write goes out as one. */
+  PausedReading: {},
   ClickedMarkAll: {},
-  Marked: { notes: Schema.Array(ChangeNote), read: Schema.Array(NoteCursor) },
+  MarkedAll: {},
+  SavedSeen: {},
   Failed: { message: Schema.String },
   UpdateReported: { behind: Schema.Int, incoming: Schema.Array(IncomingRevision) },
   ClickedUpdate: {},
 })
 
-/** `plugins.whatsNew`: what changed in the plugins here, in their own words, that this person has not read. */
-export class LoadUnread extends Command.Service<LoadUnread>()('whats-new-island/LoadUnread', {
+/** `plugins.whatsNew` with the last two weeks: what was read stays in the list, without its dot. */
+export class LoadChanges extends Command.Service<LoadChanges>()('whats-new-island/LoadChanges', {
   args: {},
   success: WhatsNewMessage,
   mode: 'switch',
@@ -42,9 +61,9 @@ export class LoadUnread extends Command.Service<LoadUnread>()('whats-new-island/
       const client = yield* KernelClient
 
       return () =>
-        client.invoke(pluginsWhatsNew, {}).pipe(
+        client.invoke(pluginsWhatsNew, { seen: true }).pipe(
           Effect.match({
-            onSuccess: report => WhatsNewMessage.Reported({ notes: report.notes, read: report.read }),
+            onSuccess: ({ changes, build, historyHint }) => WhatsNewMessage.Reported({ changes, build, historyHint, now: WallClock.currentTimeMillis() }),
             onFailure: error => WhatsNewMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -76,19 +95,49 @@ export class LoadUpdate extends Command.Service<LoadUpdate>()('whats-new-island/
   )
 }
 
-/** `plugins.whatsNewAck`: only a person's press moves the cursor, and the answer is the state after the write. */
-export class Ack extends Command.Service<Ack>()('whats-new-island/Ack', {
-  args: { through: Schema.String },
+/** Waits for a pause between two lines seen, so a screen of them is one write. */
+export class AwaitPause extends Command.Service<AwaitPause>()('whats-new-island/AwaitPause', {
+  args: {},
+  success: WhatsNewMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.as(Effect.sleep('300 millis'), WhatsNewMessage.PausedReading())))
+}
+
+/** `plugins.whatsNewAck` for the lines a person saw. */
+export class SaveSeen extends Command.Service<SaveSeen>()('whats-new-island/SaveSeen', {
+  args: { seen: Schema.Array(Schema.String) },
+  success: WhatsNewMessage,
+  mode: 'queue',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ seen }: { readonly seen: ReadonlyArray<string> }) =>
+        client.invoke(pluginsWhatsNewAck, { seen: [...seen] }).pipe(
+          Effect.match({
+            onSuccess: () => WhatsNewMessage.SavedSeen(),
+            onFailure: error => WhatsNewMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `plugins.whatsNewAck` for everything up to the build the list shows. */
+export class MarkAll extends Command.Service<MarkAll>()('whats-new-island/MarkAll', {
+  args: { build: Schema.NullOr(Schema.String) },
   success: WhatsNewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ through }: { readonly through: string }) =>
-        client.invoke(pluginsWhatsNewAck, { through }).pipe(
+      return ({ build }: { readonly build: string | null }) =>
+        client.invoke(pluginsWhatsNewAck, { through: 'all', ...(build === null ? {} : { build }) }).pipe(
           Effect.match({
-            onSuccess: report => WhatsNewMessage.Marked({ notes: report.notes, read: report.read }),
+            onSuccess: () => WhatsNewMessage.MarkedAll(),
             onFailure: error => WhatsNewMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -97,45 +146,69 @@ export class Ack extends Command.Service<Ack>()('whats-new-island/Ack', {
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 2 }),
-  note: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    // A side dock is 240 px of page: the border and the inset give the note its lines back (dock-fit, PP9).
-    paneTight: { paddingInline: 1 },
+  sections: css.class({ display: 'flex', flexDirection: 'column', gap: 3 }),
+  head: css.class({ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25, minWidth: 0, paddingBottom: 0.75 }),
+  title: css.class({ margin: 0, fontSize: 'heading', fontWeight: 'semibold', color: 'fg', whiteSpace: 'nowrap' }),
+  summary: css.class({ margin: 0, minWidth: 0, color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', paneNarrow: { flexBasis: '100%' } }),
+  update: css.class({ marginInlineStart: 'auto', alignSelf: 'center' }),
+  group: css.class({
+    display: 'grid',
+    gridTemplateColumns: '136px minmax(0, 68ch)',
+    columnGap: 2,
+    paddingBlock: 0.5,
+    paneCompact: { display: 'block', paddingTop: 1, paddingBottom: 0.25 },
   }),
-  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
-  title: css.class({ margin: 0, fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  // A sidebar-wide pane gives the text the bullets' indent: a change line kept at 18 ch reads as a column of words.
-  lines: css.class({
+  area: css.class({
     margin: 0,
-    paddingLeft: 2,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.5,
+    paddingTop: 0.5,
+    color: 'fg-muted',
     fontSize: 'sm',
+    fontWeight: 'normal',
     overflowWrap: 'anywhere',
-    paneNarrow: { paddingLeft: 0, listStyle: 'none', gap: 1 },
+    // Nearer its own lines than the ones above.
+    paneCompact: { paddingTop: 0.5, $raw: { marginBottom: '-3px' } },
   }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  block: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
+  lines: css.class({ margin: 0, padding: 0, listStyle: 'none' }),
+  line: css.class({ position: 'relative', maxWidth: '68ch', paddingBlock: 0.5, fontSize: 'base', lineHeight: 'normal' }),
+  text: css.class({ color: 'fg', overflowWrap: 'anywhere' }),
+  dot: css.class({
+    position: 'absolute',
+    insetInlineStart: '-13px',
+    // The middle of the first line.
+    top: '10px',
+    width: '6px',
+    height: '6px',
+    borderRadius: 'round',
+    backgroundColor: 'accent',
+    transitionProperty: 'opacity',
+    transitionDuration: 'slow',
+    '&[data-seen="true"]': { opacity: 0 },
+  }),
+  moreDot: css.class({
+    position: 'absolute',
+    insetInlineStart: '-2px',
+    top: 'calc(50% - 3px)',
+    width: '6px',
+    height: '6px',
+    borderRadius: 'round',
+    backgroundColor: 'accent',
+  }),
+  // On the sentences' edge: the button's own padding hangs in the margin, where the dot of its hidden lines goes too.
+  moreLine: css.class({ position: 'relative', marginInlineStart: '141px', color: 'fg-muted', paneCompact: { marginInlineStart: '-11px' } }),
+  end: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'sm' }),
 }
 
 const WhatsNewModel = Schema.Struct({
-  notes: Schema.Array(ChangeNote),
-  /** Where reading stands, per plugin that ships notes; shown so a person can see there is nothing else waiting. */
-  read: Schema.Array(NoteCursor),
-  /** The version the press is acknowledging; `''` when nothing is being marked. */
-  marking: Schema.String,
-  notice: Schema.String,
+  changes: Schema.Array(InstalledChange),
+  build: Schema.NullOr(Schema.String),
+  historyHint: Schema.String,
+  now: Schema.Number,
+  by: Span,
+  /** The headings whose whole list is open. */
+  open: Schema.Array(Schema.String),
+  /** The lines seen here, and those of them no write carries yet. */
+  seen: Schema.Array(Schema.String),
+  unsaved: Schema.Array(Schema.String),
   error: Schema.String,
   received: Schema.Boolean,
   busy: Schema.Boolean,
@@ -145,37 +218,82 @@ const WhatsNewModel = Schema.Struct({
 })
 
 type WhatsNewModel = typeof WhatsNewModel.Type
-type Note = typeof ChangeNote.Type
-type Cursor = typeof NoteCursor.Type
 
 const WhatsNewDef = Html.component({ name: 'WhatsNew', model: WhatsNewModel, message: WhatsNewMessage, events: IslandEvents })
 
-/** One release: its plugin and version, the day it was written, its changes, and the press that marks it read. */
-const noteView = WhatsNewDef.fragment((h, model: WhatsNewModel, note: Note) =>
-  h.article
-    .key(`${note.plugin}@${note.version}`)
-    .class(styles.note)
-    .attr('data-note', `${note.plugin}@${note.version}`)
-    .children(
-      h.div
-        .class(styles.head)
-        .children(
-          h.h3.class(styles.title).children(`${note.plugin} ${note.version}`),
-          h.span.class(styles.facts).attr('data-note-date', note.date).children(note.date),
-        ),
-      h.ul.class(styles.lines).children(...note.lines.map(line => h.li.children(line))),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: WhatsNewMessage.ClickedMarkRead({ version: note.version }) })
-          .attr('data-note-action', 'read')
-          .class(buttonClasses.secondarySm)
-          .children('Mark read'),
+/** How many lines a heading shows before "Show more". */
+const shown = { day: 12, week: 20 } as const
+
+/** How many areas a summary names: one line on a phone too. */
+const summaryAreas = 4
+
+const isUnread = (model: WhatsNewModel, change: InstalledChange) => change.unread && !model.seen.includes(change.id)
+
+/** One change: its sentence, and a dot in the margin while it is unread. */
+const changeView = WhatsNewDef.fragment((h, model: WhatsNewModel, change: InstalledChange) => {
+  const unread = isUnread(model, change)
+  const line = h.li
+    .key(change.id)
+    .attr('data-change', change.id)
+    .attr('data-unread', unread ? '' : undefined)
+    .class(styles.line)
+  return (change.unread ? line.onMount(SeenView({ id: change.id }).pipe(Mount.map(id => WhatsNewMessage.Saw({ id })))) : line).children(
+    change.unread && h.span.attr('aria-hidden', 'true').attr('data-seen', String(!unread)).class(styles.dot),
+    h.span.class(styles.text).children(...PanelParts.inlineCode(h, change.text), unread && h.span.class(srOnly).children(' Unread')),
+  )
+})
+
+/** The areas under one heading, the busiest first and each named once, with their changes beside the name. */
+const areasView = WhatsNewDef.fragment((h, model: WhatsNewModel, section: Pick<NewsSection, 'key' | 'changes'>) => {
+  const limit = shown[model.by]
+  const sorted = NewsDays.areas(section.changes).flatMap(each => each.changes)
+  // One or two lines behind a button cost as much room as the button.
+  const whole = sorted.length <= limit + 2 || model.open.includes(section.key)
+  const folded = whole ? [] : sorted.slice(limit)
+  const unread = folded.some(change => isUnread(model, change))
+  return [
+    h.div.children(
+      ...NewsDays.areas(whole ? sorted : sorted.slice(0, limit)).map(({ area, changes }) =>
+        h.div
+          .key(area)
+          .class(styles.group)
+          .children(
+            h.h3.attr('data-news-area', '').class(styles.area).children(area),
+            h.ul.class(styles.lines).children(...changes.map(change => changeView(h, model, change))),
+          ),
       ),
     ),
-)
+    folded.length > 0 &&
+      h.div.class(styles.moreLine).children(
+        unread && h.span.attr('aria-hidden', 'true').class(styles.moreDot),
+        h.button
+          .attr('type', 'button')
+          .attr('data-more', section.key)
+          .class(buttonClasses.ghostSm, phoneTargets)
+          .on('click', WhatsNewMessage.ClickedMore({ key: section.key }))
+          .children(
+            `Show ${folded.length} more`,
+            unread && h.span.class(srOnly).children(', some unread'),
+            h.span.attr('aria-hidden', 'true').class(iconMasks.chevronDown),
+          ),
+      ),
+  ]
+})
 
-/** Where reading stands: one line per plugin that ships notes, so "nothing new" is a statement, not a blank panel. */
-const cursorView = WhatsNewDef.fragment((h, _model: WhatsNewModel, cursor: Cursor) =>
-  h.li.attr('data-cursor', cursor.plugin).children(`${cursor.plugin}: ${cursor.through === null ? 'never read' : `read through ${cursor.through}`}`),
+const sectionView = WhatsNewDef.fragment((h, model: WhatsNewModel, section: NewsSection) =>
+  h.section
+    .key(section.key)
+    .attr('data-news-section', section.key)
+    .attr('aria-label', section.title)
+    .children(
+      h.div.class(styles.head).children(
+        h.h2.class(styles.title).children(section.title),
+        // One change says its own area.
+        section.changes.length > 1 &&
+          h.p.attr('data-news-summary', '').class(styles.summary).children(NewsDays.summary(section.changes, summaryAreas)),
+      ),
+      ...areasView(h, model, section),
+    ),
 )
 
 /**
@@ -183,71 +301,89 @@ const cursorView = WhatsNewDef.fragment((h, _model: WhatsNewModel, cursor: Curso
  * does); `Changelog: none` decided there is nothing to tell.
  */
 const changeOf = (revision: IncomingRevision): string | undefined =>
-  revision.changelog === undefined ? revision.subject : revision.changelog.toLowerCase() === 'none' ? undefined : revision.changelog
+  revision.changelog === undefined
+    ? revision.subject.replace(/^[a-z]+(?:\([^)]*\))?!?:\s*/u, '')
+    : revision.changelog.toLowerCase() === 'none'
+      ? undefined
+      : revision.changelog
 
-/** The update waiting: what its revisions change, and the press that opens Update NOTREcode to take it. */
+/** The update waiting: what it brings, in the same lines, and the press that opens the Update panel to take it. */
 const updateView = WhatsNewDef.fragment((h, model: WhatsNewModel) => {
-  const changes = model.incoming.flatMap(revision => {
-    const change = changeOf(revision)
-    return change === undefined ? [] : [{ revision, change }]
+  const changes = model.incoming.flatMap((revision): ReadonlyArray<InstalledChange> => {
+    const text = changeOf(revision)
+    return text === undefined
+      ? []
+      : [{ id: revision.short, text: Changelog.sentence(text), area: Changelog.area(revision.subject) ?? 'Other', at: revision.at, unread: false }]
   })
-  return h.div
+  return h.section
     .attr('id', 'whats-new-update')
-    .class(styles.note)
+    .attr('aria-label', 'Next update')
     .children(
-      h.div.class(styles.head).children(h.h3.class(styles.title).children(TextKit.plural({ count: model.behind, one: 'new revision' }))),
-      changes.length === 0
-        ? []
-        : h.ul
-            .class(styles.lines)
-            .children(...changes.map(({ revision, change }) => h.li.key(revision.commit).attr('data-update-change', revision.short).children(change))),
-      h.div.class(styles.actions).children(
+      h.div.class(styles.head).children(
+        h.h2.class(styles.title).children('Next update'),
+        h.p.class(styles.summary).children(changes.length === 0 ? 'Nothing you will notice' : NewsDays.summary(changes, summaryAreas)),
         Button(h, { props: { type: 'button' }, onPress: WhatsNewMessage.ClickedUpdate() })
           .attr('data-action', 'open-update')
-          .class(buttonClasses.primarySm)
-          .children('Update NOTREcode'),
+          .class(buttonClasses.secondarySm, styles.update, phoneTargets)
+          .children('Update'),
       ),
+      ...(changes.length === 0 ? [] : areasView(h, model, { key: 'update', changes })),
     )
 })
 
-/** The unread notes, with the single press that reads through all of them. */
-const notesView = WhatsNewDef.fragment((h, model: WhatsNewModel) =>
-  h.div.class(styles.block).children(
-    h.div.class(`${styles.actions} ${phoneTargets}`).children(
-      Button(h, { props: { type: 'button', disabled: model.busy }, onPress: WhatsNewMessage.ClickedMarkAll() })
-        .attr('data-action', 'mark-all')
-        .class(buttonClasses.primarySm)
-        .children('Mark all read'),
-    ),
-    h.ul
-      .attr('id', 'whats-new-notes')
-      .class(styles.list)
-      .children(...model.notes.map(note => noteView(h, model, note))),
-  ),
-)
+const actionsView = WhatsNewDef.fragment((h, model: WhatsNewModel) => {
+  const unread = model.changes.some(change => isUnread(model, change))
+  return [
+    PanelParts.segmented(h, {
+      label: 'Group by',
+      value: model.by,
+      options: [
+        { value: 'day', label: 'Day' },
+        { value: 'week', label: 'Week' },
+      ],
+      onPick: by => WhatsNewMessage.PickedSpan({ by }),
+    }),
+    Button(h, { props: { type: 'button', disabled: model.busy || !unread }, onPress: WhatsNewMessage.ClickedMarkAll() })
+      .attr('data-action', 'mark-all')
+      .attr('aria-label', 'Mark all read')
+      .attr('data-tip', unread ? 'Mark all read' : 'All read')
+      .class(buttonClasses.iconSm, phoneTargets)
+      .children(h.span.attr('aria-hidden', 'true').class(iconMasks.checkCheck)),
+  ]
+})
 
 export const WhatsNewNoDeps = WhatsNewDef.make({
   init: $ =>
-    $.set({ received: false, notes: [], read: [], marking: '', notice: '', error: '', busy: false, behind: 0, incoming: [] })
-      .run(LoadUnread.make())
-      .run(LoadUpdate.make()),
+    $.set({
+      received: false,
+      changes: [],
+      build: null,
+      historyHint: '',
+      now: 0,
+      ...whatsNewUrl.defaults,
+      open: [],
+      seen: [],
+      unsaved: [],
+      error: '',
+      busy: false,
+      behind: 0,
+      incoming: [],
+    }).run(
+      whatsNewUrl.load(values => WhatsNewMessage.ReadUrl(values)),
+      LoadChanges.make(),
+      LoadUpdate.make(),
+    ),
   update: {
-    Reported: ($, { notes, read }) => $.evolve({ received: true, notes, read, marking: '', busy: false, error: '' }),
-    ClickedMarkRead: ($, { version }) => $.evolve({ busy: true, marking: version, notice: '', error: '' }).run(Ack.make({ through: version })),
-    // Newest first, so the first note's release is what "mark all" reads through.
-    ClickedMarkAll: $ =>
-      $.model.notes.length === 0
-        ? $.evolve({ notice: '' })
-        : $.evolve({ busy: true, marking: $.model.notes[0]?.version ?? '', notice: '', error: '' }).run(Ack.make({ through: $.model.notes[0]?.version ?? '' })),
-    Marked: ($, { notes, read }) =>
-      $.evolve({
-        notes,
-        read,
-        busy: false,
-        notice: $.model.marking === '' ? 'Marked read.' : `Marked read through ${$.model.marking}.`,
-        marking: '',
-      }),
-    Failed: ($, { message }) => $.evolve({ busy: false, marking: '', error: message }),
+    Reported: ($, report) => $.evolve({ ...report, received: true, seen: [], error: '' }),
+    ReadUrl: ($, { by }) => $.evolve({ by }),
+    PickedSpan: ($, { by }) => $.evolve({ by, open: [] }).run(whatsNewUrl.save({ by })),
+    ClickedMore: ($, { key }) => $.evolve({ open: [...$.model.open, key] }),
+    Saw: ($, { id }) => ($.model.seen.includes(id) ? $ : $.evolve({ seen: [...$.model.seen, id], unsaved: [...$.model.unsaved, id] }).run(AwaitPause.make())),
+    PausedReading: $ => ($.model.unsaved.length === 0 ? $ : $.evolve({ unsaved: [] }).run(SaveSeen.make({ seen: $.model.unsaved }))),
+    ClickedMarkAll: $ => $.evolve({ busy: true, error: '' }).run(MarkAll.make({ build: $.model.build })),
+    MarkedAll: $ => $.evolve({ busy: false, unsaved: [], changes: $.model.changes.map(change => ({ ...change, unread: false })) }),
+    SavedSeen: $ => $,
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     UpdateReported: ($, { behind, incoming }) => $.evolve({ behind, incoming }),
     ClickedUpdate: $ => $.emit(IslandEvents.OpenPanel({ kind: 'notrecode-update', params: {} })),
   },
@@ -256,38 +392,34 @@ export const WhatsNewNoDeps = WhatsNewDef.make({
       .attr('id', 'whats-new-panel')
       .attr('data-panel-page', '')
       .attr('aria-busy', String(model.busy))
-      .class(panelClasses.pageLane)
+      .class(panelClasses.pageLaneMarked)
       .children(
-        PanelParts.header(h, { title: 'What’s new', subtitle: 'Change notes of the plugins here, until you mark them read.' }),
-        model.behind === 0 ? [] : updateView(h, model),
-        model.error === '' ? h.p.attr('id', 'whats-new-error') : PanelParts.error(h, { message: model.error, id: 'whats-new-error' }),
-        model.notice === '' ? [] : h.p.attr('id', 'whats-new-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
-        !model.received
-          ? model.error === ''
-            ? PanelParts.loading(h, { label: "Reading what's new", marker: 'data-whats-new-loading' })
-            : []
-          : model.notes.length === 0
-            ? // A failed read knows nothing: the alert says why, and no empty state claims the notes are read.
-              model.error === '' && model.behind === 0
-              ? h.div
-                  .attr('id', 'whats-new-empty')
-                  .children(PanelParts.empty(h, { icon: panelIcons.check, title: 'Nothing new', text: 'Every change note of the plugins here is read.' }))
-              : []
-            : notesView(h, model),
-        model.read.length === 0
-          ? []
-          : h.ul
-              .attr('id', 'whats-new-read')
-              .attr('aria-label', 'Where reading stands')
-              .class(settingsNote)
-              .children(...model.read.map(cursor => cursorView(h, model, cursor))),
+        PanelParts.header(h, { title: 'What’s new', oneRow: true, actions: model.changes.length === 0 ? [] : actionsView(h, model) }),
+        model.error === '' ? [] : PanelParts.error(h, { message: model.error, id: 'whats-new-error' }),
+        !model.received && model.error === '' ? PanelParts.loading(h, { label: "Reading what's new", marker: 'data-whats-new-loading' }) : [],
+        h.div
+          .class(styles.sections)
+          .children(
+            model.behind === 0 ? [] : updateView(h, model),
+            ...NewsDays.sections({ changes: model.changes, by: model.by, now: model.now }).map(section => sectionView(h, model, section)),
+          ),
+        // A failed read knows nothing, and a missing history says so itself: neither is "nothing new".
+        model.received && model.changes.length === 0 && model.error === '' && model.behind === 0 && model.historyHint === ''
+          ? h.div
+              .attr('id', 'whats-new-empty')
+              .children(PanelParts.empty(h, { icon: panelIcons.check, title: 'Nothing new yet', text: 'After an update, what changed shows here.' }))
+          : [],
+        model.historyHint !== ''
+          ? h.p.class(styles.end).attr('data-history-hint', '').children(model.historyHint)
+          : model.changes.length > 0 && h.p.class(styles.end).children('The last two weeks.'),
       ),
+  subscriptions: () => [Subscription.make('whatsNewUrl', whatsNewUrl.changes.pipe(Stream.map(values => WhatsNewMessage.ReadUrl(values))))],
 })
 
 /** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const WhatsNewEvents = IslandEvents
 
 /** What's new on Effect UI: its Commands read and acknowledge through the page's connection. */
-export const WhatsNew = WhatsNewNoDeps.pipe(Component.provide([LoadUnread.layer, LoadUpdate.layer, Ack.layer]))
+export const WhatsNew = WhatsNewNoDeps.pipe(Component.provide([LoadChanges.layer, LoadUpdate.layer, AwaitPause.layer, SaveSeen.layer, MarkAll.layer]))
 
 export default { component: WhatsNew, events: WhatsNewEvents } satisfies IslandModule

@@ -140,6 +140,12 @@ export const panelClasses = {
   page: `${documentColumnClass} ${css.class(pageBase)}`,
   /** The page of a list of rows: the 880 px lane, so a status never sits a screen away from its name. */
   pageLane: `${documentColumnClass} ${css.class(pageBase, { maxWidth: '880px' })}`,
+  /** The same lane for rows with a mark in the margin (an unread dot): a narrow pane keeps room for it at its edge. */
+  pageLaneMarked: `${documentColumnClass} ${css.class(pageBase, {
+    maxWidth: '880px',
+    paneNarrow: { paddingTop: 1, paddingBottom: 2, paddingInline: 2.5, gap: 2 },
+    phone: { paddingTop: 1, paddingBottom: 2, paddingInline: 2.5, gap: 2 },
+  })}`,
   /**
    * The shell's page column for a panel kind that declares one (`PanelKind.pageColumn`): the column every panel page is,
    * drawn by the shell around a view that brings no page of its own. A view that brings one keeps it: the handle paints
@@ -204,6 +210,8 @@ export const panelClasses = {
     phone: { display: 'none !important' },
   }),
   heading: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 320px' }),
+  /** The heading beside actions that fit next to it at any width (`HeaderOptions.oneRow`). */
+  headingOneRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 100px', alignSelf: 'center' }),
   titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),
   /** The title's row behind a control taller than its text: both sit on one line's middle. */
   titleRowLed: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, phone: { alignItems: 'center' } }),
@@ -483,6 +491,8 @@ interface HeaderOptions<C extends View.Children<unknown>> {
   readonly actions?: C
   /** `h1` in a panel; `h2` where the panel is drawn under a page's own title. */
   readonly level?: 1 | 2
+  /** A short title with one or two small controls: they stay on its row on a phone too, instead of taking a row of their own. */
+  readonly oneRow?: boolean
 }
 
 interface EmptyOptions<M> {
@@ -583,7 +593,7 @@ export class PanelParts {
       .children(
         h.span.class(panelClasses.grip).attr('data-grip', 'tab').attr('aria-hidden', 'true').children(h.span.class(gripGlyph).attr('data-grip-glyph', '')),
         h.div
-          .class(panelClasses.heading)
+          .class(options.oneRow === true ? panelClasses.headingOneRow : panelClasses.heading)
           .children(
             h.div
               .class(options.leading !== undefined && options.leading.length > 0 ? panelClasses.titleRowLed : panelClasses.titleRow)

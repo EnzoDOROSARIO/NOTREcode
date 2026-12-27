@@ -687,7 +687,24 @@ export type ChangeNote = typeof ChangeNote.Type
 export const NoteCursor = Schema.Struct({ plugin: Schema.String, through: Schema.NullOr(Schema.String) })
 export type NoteCursor = typeof NoteCursor.Type
 
+/** One change a person can see, as a list by day reads it. */
+export const InstalledChange = Schema.Struct({
+  /** Stable while the build runs: what `plugins.whatsNewAck` marks seen. */
+  id: Schema.String,
+  text: Schema.String,
+  /** The part of the product it changed, in a person's words: `Threads`, `Memory`. */
+  area: Schema.String,
+  /** When it landed, epoch milliseconds; a plugin's note counts from noon UTC of its day. */
+  at: Schema.Int,
+  unread: Schema.Boolean,
+})
+export type InstalledChange = typeof InstalledChange.Type
+
 export const WhatsNewReport = Schema.Struct({
+  /** What changed in the running build and in the plugins here, newest first: the unread ones, and with `seen` the last 14 days. */
+  changes: Schema.Array(InstalledChange),
+  build: Schema.NullOr(Schema.String),
+  historyHint: Schema.String,
   /**
    * Notes this user has not read, newest first. A note of a version newer than the one this installation runs is left
    * out: after a rollback the note about the version it left describes changes the user no longer has.
@@ -702,8 +719,11 @@ export const pluginsWhatsNew = defineOperation({
   id: 'plugins.whatsNew',
   kind: 'query',
   description:
-    'What changed in the plugins this installation runs, in their own words: the change notes of the installed versions this user has not read yet, newest first, with the version each plugin is read through. A plugin rolled back to an older version shows no note from the version it left. `since` answers from that version instead of the read cursor without moving it. Changes nothing.',
+    'What changed in the running build and the plugins this installation runs, in their own words: the change notes of the installed versions this user has not read yet, newest first, with the version each plugin is read through. A plugin rolled back to an older version shows no note from the version it left. `since` answers from that version instead of the read cursor without moving it. `seen` adds the changes already read. Changes nothing.',
   input: Schema.Struct({
+    seen: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Also answer the changes of the last 14 days that were already read, each with its unread flag: what the panel lists.',
+    }),
     since: Schema.optionalKey(NoteVersion).annotate({
       description: 'Answer from this released version instead of the read cursor (0.2.0), without moving the cursor: what was added after it.',
     }),
@@ -716,10 +736,15 @@ export const pluginsWhatsNewAck = defineOperation({
   id: 'plugins.whatsNewAck',
   kind: 'mutation',
   description:
-    'Mark the change notes of the plugins this installation runs as read through `through`: every plugin with a note at or below that version moves its read cursor up to it, and nothing is ever moved down. Answers the notes that are still unread. Runs only when the user asked.',
+    'Mark installed changes read with `through` set to all and the displayed build, or pass a version to mark only plugin notes through that version, or `seen` with the ids a person saw. Answers what is still unread. Runs only when the user asked.',
   input: Schema.Struct({
-    through: NoteVersion.annotate({
-      description: 'The released version to mark read through, as the note heading names it (0.2.0): never moves a cursor down.',
+    seen: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(1_000))).annotate({
+      description: 'Mark only these changes read, by id: what the panel sends for the lines a person saw.',
+    }),
+    build: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[0-9a-f]{40,64}$/u))),
+    through: Schema.optionalKey(Schema.Union([NoteVersion, Schema.Literal('all')])).annotate({
+      description:
+        'Use all with the displayed build for all installed changes, or the released version to mark read through, as the note heading names it (0.2.0): never moves a cursor down.',
     }),
   }),
   output: WhatsNewReport,

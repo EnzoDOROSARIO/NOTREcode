@@ -60,11 +60,7 @@ export const ReachEdge = Mount.makeStream(
     ),
 )
 
-/**
- * Whether an element is on screen or within one screen of it, each time that changes: what is worth reading before the
- * reader gets there. It starts the frame after the element was drawn, so it never precedes what the page shows first.
- */
-export const NearView = Mount.makeStream('NearView', { args: { visibleOnly: Schema.optionalKey(Schema.Boolean) } }, (node: Element, { visibleOnly }) =>
+const onScreen = (node: Element, rootMargin: string) =>
   Stream.callback<boolean>(queue =>
     drawn.pipe(
       Effect.andThen(
@@ -75,7 +71,7 @@ export const NearView = Mount.makeStream('NearView', { args: { visibleOnly: Sche
                 const last = entries.at(-1)
                 if (last !== undefined) Queue.offerUnsafe(queue, last.isIntersecting)
               },
-              { root: scrollBox(node), rootMargin: visibleOnly ? '0px' : '100% 0px' },
+              { root: scrollBox(node), rootMargin },
             )
             observer.observe(node)
             return observer
@@ -85,5 +81,25 @@ export const NearView = Mount.makeStream('NearView', { args: { visibleOnly: Sche
       ),
       Effect.andThen(Effect.never),
     ),
-  ),
+  )
+
+/**
+ * Whether an element is on screen or within one screen of it, each time that changes: what is worth reading before the
+ * reader gets there. It starts the frame after the element was drawn, so it never precedes what the page shows first.
+ */
+export const NearView = Mount.makeStream('NearView', { args: { visibleOnly: Schema.optionalKey(Schema.Boolean) } }, (node: Element, { visibleOnly }) =>
+  onScreen(node, visibleOnly ? '0px' : '100% 0px'),
+)
+
+/** Long enough to read a line, so one scrolled past does not count. */
+const readingTime = '2 seconds'
+
+/**
+ * Says `id` once a person had an element on screen long enough to read it. A page a program drives never says so: an agent
+ * looking at a list must not mark it read for its owner.
+ */
+export const SeenView = Mount.makeStream('SeenView', { args: { id: Schema.String } }, (node: Element, { id }) =>
+  globalThis.navigator.webdriver
+    ? Stream.empty
+    : onScreen(node, '0px').pipe(Stream.switchMap(visible => (visible ? Stream.fromEffect(Effect.as(Effect.sleep(readingTime), id)) : Stream.empty))),
 )
