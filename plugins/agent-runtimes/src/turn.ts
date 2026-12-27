@@ -77,7 +77,7 @@ import { ContributedInstructions, type SessionInstructions } from './contributed
 import type { QueueAdd } from './contributions/sources.ts'
 import { CodexRollout } from './codex-rollout.ts'
 import { Spend } from '@notrecode/agent-runtime-contracts/spend'
-import { type LastStored, lastStoredLine } from './finished-lines.ts'
+import { holdsLastLine, type LastStored, lastStoredLine } from './finished-lines.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
@@ -2353,9 +2353,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       }).pipe(withPlatform)
       if (Option.isNone(reading)) return { handed: {}, steered: [], withdrawn: [], sessionId: undefined, stored: null }
       const withdrawn = yield* withdrawals.left(spool).pipe(withPlatform)
-      // `history` is what others wrote. Where this run stopped is in its own messages, which only a resumed turn reads.
-      const messages = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: from }).pipe(withInvocation(as))
-      const stored = Option.getOrNull(lastStoredLine({ runId, prefix: start.retry === true ? 'retry:' : '', messages, lines }))
+      // `history` is what others wrote. Where this run stopped is in its own newest messages, which only a resumed turn
+      // reads: from the thread's end, because a turn of several days wrote 39,695 (2026-12-27).
+      const keys = { runId, prefix: start.retry === true ? 'retry:' : '' }
+      const messages = yield* ExternalThreadHistory.newest({
+        threadId: input.threadId,
+        enough: read => (read[0]?.seq ?? 0) <= from + 1 || holdsLastLine({ ...keys, messages: read }),
+      }).pipe(withInvocation(as))
+      const stored = Option.getOrNull(lastStoredLine({ ...keys, messages, lines }))
 
       /** What the turn reads of the session's lines, only until it took them: the caller's frame lives as long as the turn. */
       const handed: { current?: { readonly token: string; readonly reading: SessionReading } } =
