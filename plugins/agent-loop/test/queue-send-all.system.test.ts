@@ -5,7 +5,6 @@ import {
   desktop,
   fill,
   liveTimeout,
-  notreCli,
   openLiveSession,
   closeStatus,
   openQueue,
@@ -199,11 +198,11 @@ describe('web: the whole queue sent at once', () => {
           ])
           yield* Effect.addFinalizer(() => fs.writeFileString(gate, '').pipe(Effect.ignore))
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'queue-send-all'), { recursive: true })
-          const { home, open, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', project], artifacts: path.join(project, 'artifacts') })
-          yield* notreCli(home, ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])])
-          yield* notreCli(home, ['config', 'set', 'approvals.mode', 'full-access'])
+          const { invoke, open, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', project], artifacts: path.join(project, 'artifacts') })
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'] }] })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           // The command stays in the turn however slow the host is: by default it leaves it after 30 s.
-          yield* notreCli(home, ['config', 'set', 'tools.shellDetachAfterMs', '0'])
+          yield* invoke('config.set', { key: 'tools.shellDetachAfterMs', value: 0 })
           const page = yield* open(viewport)
           const shoot = (name: string) => paths.shoot(page, `queue-send-all/${viewport.name}-${name}.png`)
           // The test's own limit names no step: on a slow host the last line printed says where the time went.
