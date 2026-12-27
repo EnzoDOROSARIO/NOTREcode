@@ -65,6 +65,36 @@ const script = <E>(ledger: {
   })
 
 describe('the fleet ledger in plugin storage (R3b)', () => {
+  it.effect('settling one sequence reads no unrelated ledger rows for withdrawals', () =>
+    onDatabase(
+      Effect.gen(function* () {
+        const w = yield* world
+        yield* script(w.ledger)
+        let unrelated = 0
+        const ledger = yield* makeStoredLandingLedger({
+          directory: w.directory,
+          mirror: {
+            ...w.mirror,
+            notesFor: seq =>
+              Effect.tap(w.mirror.notesFor(seq), notes =>
+                Effect.sync(() => {
+                  unrelated += notes.filter(row => row.seq !== 3).length
+                }),
+              ),
+            rows: Effect.tap(w.mirror.rows, rows =>
+              Effect.sync(() => {
+                unrelated += rows.filter(row => row.seq !== 3).length
+              }),
+            ),
+          },
+        })
+        const settled = yield* ledger.append(3, 'l-gamma', 'refused', 'late refusal')
+        assert.strictEqual(settled.state, 'cancelled')
+        assert.strictEqual(unrelated, 0)
+      }),
+    ),
+  )
+
   it.effect('exports the exact lines the file ledger writes, and the table agrees with them row for row', () =>
     onDatabase(
       Effect.gen(function* () {

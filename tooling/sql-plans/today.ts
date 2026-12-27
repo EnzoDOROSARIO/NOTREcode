@@ -128,7 +128,9 @@ const byRow = {
       'SELECT run_id, subject, mode, reason, at FROM budget_holds WHERE budget_id = ? AND released_at',
       'SELECT run_id, subject, mode, reason, at FROM budget_holds WHERE budget_id = ? AND subject',
     ],
-    'plugins/integration-queue/src/landing-ledger-mirror.ts': ['SELECT ordinal, seq, time,'],
+    'plugins/integration-queue/src/landing-ledger-mirror.ts': [
+      'SELECT ordinal, seq, time, bookmark, state, detail FROM integration_fleet_events ORDER BY ordinal',
+    ],
     'plugins/secret-sharing/src/store.ts': ['UPDATE secret_leases SET', 'SELECT id FROM secret_leases'],
     'plugins/secret-stores/src/secret-activity.ts': ['SELECT alias, created_at'],
     'plugins/sessions/src/store.ts': [

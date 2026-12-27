@@ -87,6 +87,7 @@ export interface LedgerMirror {
    */
   readonly write: (event: LedgerWrite) => Effect.Effect<MirrorRow, LandingQueueUnavailable>
   readonly events: Effect.Effect<MirrorEvents, LandingQueueUnavailable>
+  readonly notesFor: (seq: number) => Effect.Effect<ReadonlyArray<MirrorRow>, LandingQueueUnavailable>
   readonly rows: Effect.Effect<ReadonlyArray<MirrorRow>, LandingQueueUnavailable>
   readonly compare: Effect.Effect<LedgerComparison, LandingQueueUnavailable>
   /**
@@ -181,6 +182,14 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
     sql`SELECT ordinal, seq, time, bookmark, state, detail FROM integration_fleet_events ORDER BY ordinal`.pipe(
       Effect.flatMap(found => decodeRows(found)),
       Effect.mapError(storageFailure('read its rows')),
+    )
+
+  // The (seq, ordinal) index keeps a single withdrawal check in ledger order.
+  const notesFor = (seq: number) =>
+    sql`SELECT ordinal, seq, time, bookmark, state, detail FROM integration_fleet_events
+        WHERE seq = ${seq} AND state = 'note' ORDER BY ordinal`.pipe(
+      Effect.flatMap(found => decodeRows(found)),
+      Effect.mapError(storageFailure('read its notes')),
     )
 
   const cursor = () =>
@@ -478,5 +487,5 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
 
   const reconcile = importing.withPermits(1)(reconcilePass())
 
-  return { importNow, write, events, rows: rows(), compare: compareRead(), reconcile } satisfies LedgerMirror
+  return { importNow, write, events, notesFor, rows: rows(), compare: compareRead(), reconcile } satisfies LedgerMirror
 })
