@@ -1,5 +1,5 @@
 import type { SqlStorage } from '@cloudflare/workers-types'
-import { type Claim, type ListedItem, type WorkCommand, type WorkResults } from '@notrecode/work-service-contract/contract'
+import { type Backup, type Claim, type ListedItem, type WorkCommand, type WorkResults } from '@notrecode/work-service-contract/contract'
 import { Schema } from 'effect'
 
 /**
@@ -67,6 +67,16 @@ const InvitationRow = Schema.Struct({
   ends_at: Schema.Int,
 })
 const PersonRow = Schema.Struct({ name: Schema.String, role: Role, computers: Schema.Int, invited_by: Schema.NullOr(Schema.String) })
+const StoredClaimRow = Schema.Struct({
+  item: Schema.String,
+  number: Schema.Int,
+  member: Schema.String,
+  operation: Schema.String,
+  state: Schema.Literals(['taken', 'handed-in', 'ended']),
+  ends_at: Schema.Int,
+  pull_request: Schema.NullOr(Schema.Int),
+})
+const StoredMemberRow = Schema.Struct({ ...Member.fields, active: Schema.Int, invited_by: Schema.NullOr(Schema.String) })
 const IdRow = Schema.Struct({ id: Schema.String })
 const ValueRow = Schema.Struct({ value: Schema.String })
 const CountRow = Schema.Struct({ count: Schema.Int })
@@ -78,6 +88,23 @@ type ClaimKey = Pick<Command<'Extend'>, 'item' | 'epoch' | 'number'>
 interface Fresh {
   readonly secret: string
   readonly hash: string
+}
+
+/** Every claim has its person, and nothing comes twice: rows that do not fit are never written. */
+const fits = (backup: Backup, restorer: string) => {
+  const people = new Set(backup.members.map(each => each.id))
+  const active = backup.members.filter(each => each.active)
+  const once = (keys: ReadonlyArray<string>) => new Set(keys).size === keys.length
+
+  return (
+    !people.has(restorer) &&
+    once(backup.members.map(each => each.id)) &&
+    once(active.map(each => each.name)) &&
+    once(backup.items.map(each => each.id)) &&
+    once(backup.done) &&
+    once(backup.claims.map(each => `${each.item}.${String(each.number)}`)) &&
+    backup.claims.every(each => people.has(each.member))
+  )
 }
 
 const refused = <R extends string>(reason: R) => ({ _tag: 'Refused' as const, reason })
@@ -97,6 +124,8 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string, liveClaims:
   const invitations = rows(InvitationRow)
   const people = rows(PersonRow)
   const counts = rows(CountRow)
+  const storedClaims = rows(StoredClaimRow)
+  const storedMembers = rows(StoredMemberRow)
 
   const setMeta = (key: string, value: string) =>
     sql.exec('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value)
@@ -388,6 +417,86 @@ export const makeStore = (sql: SqlStorage, freshEpoch: () => string, liveClaims:
       sql.exec("UPDATE claims SET state = 'ended', ends_at = ? WHERE member = ? AND state <> 'ended' AND ends_at > ?", now, gone.id, now)
       changed()
       return { _tag: 'Removed', claimsEnded: live }
+    },
+
+    exported: (workspace: string): WorkResults['Export'] => ({
+      _tag: 'Exported',
+      backup: {
+        format: 1,
+        workspace,
+        version: version(),
+        items: items('SELECT id, position, title, text FROM items ORDER BY position').map(({ id, title, text }) => ({ id, title, text })),
+        done: ids('SELECT id FROM done ORDER BY id').map(row => row.id),
+        claims: storedClaims('SELECT item, number, member, operation, state, ends_at, pull_request FROM claims ORDER BY item, number').map(
+          ({ ends_at, pull_request, ...row }) => ({ ...row, endsAt: ends_at, pullRequest: pull_request }),
+        ),
+        members: storedMembers('SELECT id, name, role, active, invited_by FROM members ORDER BY rowid').map(({ invited_by, active, ...row }) => ({
+          ...row,
+          active: active === 1,
+          invitedBy: invited_by,
+        })),
+      },
+    }),
+
+    /**
+     * Writes a backup into a workspace that holds nothing but the maintainer who asks. It gives nobody access: they go
+     * on as the maintainer of their name in the backup, or beside its people, and everybody else is a name to invite
+     * again, whose claims end here so no item waits for somebody who cannot come. The epoch is new: a write from before
+     * the restore is refused, whatever number it names.
+     */
+    restore: (
+      member: Member,
+      { backup }: Command<'Restore'>,
+      into: { readonly workspace: string; readonly epoch: string },
+      now: number,
+    ): WorkResults['Restore'] => {
+      const used = counted(
+        'SELECT (SELECT COUNT(*) FROM items) + (SELECT COUNT(*) FROM done) + (SELECT COUNT(*) FROM claims) + (SELECT COUNT(*) FROM members WHERE id <> ?) AS count',
+        member.id,
+      )
+      if (used > 0) return refused('not-empty')
+      if (backup.workspace !== into.workspace) return refused('other-workspace')
+      if (!fits(backup, member.id)) return refused('broken-backup')
+      sql.exec('DELETE FROM invitations')
+      const self = backup.members.find(each => each.active && each.name === member.name && each.role === 'maintainer')
+      if (self !== undefined) {
+        sql.exec('DELETE FROM members WHERE id = ?', member.id)
+        sql.exec('UPDATE tokens SET member = ? WHERE member = ?', self.id, member.id)
+      }
+      for (const each of backup.members)
+        sql.exec(
+          'INSERT INTO members (id, name, role, active, invited_by) VALUES (?, ?, ?, ?, ?)',
+          each.id,
+          each.name,
+          each.role,
+          each === self ? 1 : 0,
+          each.invitedBy,
+        )
+      for (const [position, each] of backup.items.entries())
+        sql.exec('INSERT INTO items (id, position, title, text) VALUES (?, ?, ?, ?)', each.id, position, each.title, each.text)
+      for (const id of backup.done) sql.exec('INSERT INTO done (id) VALUES (?)', id)
+      for (const each of backup.claims) {
+        const released = each.member !== self?.id && each.state !== 'ended' && each.endsAt > now
+        sql.exec(
+          'INSERT INTO claims (item, number, member, operation, state, ends_at, pull_request) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          each.item,
+          each.number,
+          each.member,
+          each.operation,
+          released ? 'ended' : each.state,
+          released ? now : each.endsAt,
+          each.pullRequest,
+        )
+      }
+      setMeta('version', String(backup.version))
+      setMeta('epoch', into.epoch)
+      changed()
+
+      return {
+        _tag: 'Restored',
+        items: backup.items.length,
+        toInvite: backup.members.filter(each => each.active && each !== self).map(({ name, role }) => ({ name, role })),
+      }
     },
   }
 }

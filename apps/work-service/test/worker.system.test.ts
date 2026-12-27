@@ -1,9 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeWorkService } from '@notrecode/work-service-contract/client'
+import type { Backup } from '@notrecode/work-service-contract/contract'
 import { Clock, Console, Effect, FileSystem, Layer, Path, Redacted, Schema, type Scope } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { unstable_startWorker } from 'wrangler'
+import { WorkBackup } from '../src/backup.ts'
 
 /** The Worker and its Durable Object in local workerd, driven by the contract's own client, with invented items only. */
 
@@ -114,6 +116,7 @@ const invented = (count: number, text = 'Invented text. ') =>
     text: text.repeat(30),
   }))
 const item = 'test0000'
+const nothing: Backup = { format: 1, workspace: 'invented', version: 0, items: [], done: [], claims: [], members: [] }
 
 type Service = Effect.Success<ReturnType<typeof makeWorkService>>
 const take = (who: Service, operation: string) => who.send({ _tag: 'Take', item, operation })
@@ -382,8 +385,10 @@ describe('shared work service in workerd', () => {
               status(ann.send({ _tag: 'Invite', name: 'eve', role: 'contributor' })),
               status(ann.send({ _tag: 'Remove', name: 'maintainer' })),
               status(ann.send({ _tag: 'People' })),
+              status(ann.send({ _tag: 'Export' })),
+              status(ann.send({ _tag: 'Restore', backup: nothing })),
             ]),
-            [403, 403, 403, 403, 403],
+            [403, 403, 403, 403, 403, 403, 403],
           )
           assert.deepStrictEqual(
             yield* Effect.all([
@@ -426,9 +431,11 @@ describe('shared work service in workerd', () => {
               status(ann.send({ _tag: 'AddComputer' })),
               status(ann.send({ _tag: 'EndOtherComputers' })),
               status(ann.send({ _tag: 'People' })),
+              status(ann.send({ _tag: 'Export' })),
+              status(ann.send({ _tag: 'Restore', backup: nothing })),
               status(ann.send({ _tag: 'Join', invitation })),
             ]),
-            [401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401],
+            [401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401],
           )
         }),
       ),
@@ -761,5 +768,139 @@ describe('shared work service in workerd', () => {
         }),
       ),
     60_000,
+  )
+
+  it.live(
+    'a restore writes nothing into a used workspace, from another workspace, or from a damaged or newer file',
+    () =>
+      run(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const service = yield* startWorker
+          const file = (name: string) => `${service.directory}/${name}`
+          const said = (name: string) => Effect.map(Effect.flip(WorkBackup.bringBack(service.maintainer, file(name))), error => error.message)
+          const empty = yield* service.maintainer.send({ _tag: 'Export' })
+          const claim = { item, number: 1, member: 'nobody', operation: 'nobody-1', state: 'taken' as const, endsAt: 1, pullRequest: null }
+          const good: Backup = { ...nothing, version: 1, items: invented(1) }
+          yield* fs.writeFileString(file('other.json'), JSON.stringify({ ...good, workspace: 'another' }))
+          yield* fs.writeFileString(file('orphan.json'), JSON.stringify({ ...good, claims: [claim] }))
+          yield* fs.writeFileString(file('twice.json'), JSON.stringify({ ...good, items: [...invented(1), ...invented(1)] }))
+          yield* fs.writeFileString(file('cut.json'), JSON.stringify(good).slice(0, -20))
+          yield* fs.writeFileString(file('newer.json'), JSON.stringify({ ...good, format: 2 }))
+          yield* fs.writeFileString(file('good.json'), JSON.stringify(good))
+
+          assert.include(yield* said('other.json'), 'another workspace')
+          assert.include(yield* said('orphan.json'), 'do not fit together')
+          assert.include(yield* said('twice.json'), 'do not fit together')
+          assert.include(yield* said('cut.json'), 'damaged')
+          assert.include(yield* said('newer.json'), 'newer version')
+          assert.deepStrictEqual(yield* service.maintainer.send({ _tag: 'Export' }), empty, 'nothing of them was written')
+
+          // One item, one finished id or one more person: each alone makes the workspace a used one.
+          yield* service.member('ann')
+          assert.include(yield* said('good.json'), 'holds something already')
+          yield* service.maintainer.send({ _tag: 'Publish', replaces: 0, items: invented(2) })
+          const used = yield* service.maintainer.send({ _tag: 'Export' })
+          assert.include(yield* said('good.json'), 'holds something already')
+          assert.deepStrictEqual(yield* service.maintainer.send({ _tag: 'Export' }), used, 'and it keeps what it holds')
+        }),
+      ),
+    120_000,
+  )
+
+  it.live(
+    'an exported workspace comes back in an empty one: the same rows, access for the restorer alone, every item free',
+    () =>
+      run(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const status = <A, E extends { readonly status?: number }, R>(ask: Effect.Effect<A, E, R>) => Effect.map(Effect.flip(ask), error => error.status)
+          const old = yield* startWorker
+          yield* old.maintainer.send({ _tag: 'Publish', replaces: 0, items: invented(4) })
+          yield* old.maintainer.send({ _tag: 'PublishDone', replaces: 1, ids: ['test0003'] })
+          const ann = yield* old.member('ann')
+          const bob = yield* old.member('bob')
+          const annToken = yield* Effect.flatMap(ann.send({ _tag: 'AddComputer' }), added => old.guest.send({ _tag: 'Join', invitation: added.invitation }))
+          const held = yield* taken(ann, 'ann-take-1')
+          const second = yield* bob.send({ _tag: 'Take', item: 'test0001', operation: 'bob-take-1' })
+          if (second._tag !== 'Granted') return assert.fail('not granted')
+          yield* bob.send({ _tag: 'HandIn', item: 'test0001', epoch: second.epoch, number: second.claim.number, pullRequest: 7 })
+          const own = yield* old.maintainer.send({ _tag: 'Take', item: 'test0002', operation: 'own-take-1' })
+          if (own._tag !== 'Granted') return assert.fail('not granted')
+          yield* old.member('eve')
+          yield* old.maintainer.send({ _tag: 'Remove', name: 'eve' })
+          const pending = yield* old.invite('zoe')
+
+          const file = `${old.directory}/backup.json`
+          assert.deepStrictEqual(yield* WorkBackup.save(old.maintainer, file), { file, items: 4, people: 3 })
+          const written = yield* fs.readFileString(file)
+          assert.isFalse(
+            [old.token, annToken.token, pending, setupCode].some(secret => written.includes(secret)),
+            'no token, invitation or setup code is in the file',
+          )
+          assert.isFalse(/[0-9a-f]{64}/u.test(written), 'and no hash of one')
+          assert.strictEqual((yield* fs.stat(file)).mode & 0o777, 0o600, 'only its owner reads it')
+          assert.include((yield* Effect.flip(WorkBackup.save(old.maintainer, file))).message, 'was not written')
+          assert.strictEqual(yield* fs.readFileString(file), written, 'an older backup is never written over')
+          yield* fs.makeDirectory(`${old.directory}/checkout/.git`, { recursive: true })
+          assert.include((yield* Effect.flip(WorkBackup.save(old.maintainer, `${old.directory}/checkout/backup.json`))).message, 'inside the repository')
+          assert.isFalse(yield* fs.exists(`${old.directory}/checkout/backup.json`))
+          const { backup: before } = yield* old.maintainer.send({ _tag: 'Export' })
+          const listBefore = yield* listed(old.maintainer)
+          yield* old.stop
+
+          const fresh = yield* startWorker
+          assert.deepStrictEqual(yield* WorkBackup.bringBack(fresh.maintainer, file), {
+            items: 4,
+            toInvite: [
+              { name: 'ann', role: 'contributor' },
+              { name: 'bob', role: 'contributor' },
+            ],
+          })
+
+          // Row for row the same, but for access: the others are names only, and what they held has ended.
+          const { backup: after } = yield* fresh.maintainer.send({ _tag: 'Export' })
+          assert.deepStrictEqual([after.items, after.done, after.version], [before.items, before.done, before.version])
+          assert.deepStrictEqual(
+            after.members,
+            before.members.map(each => ({ ...each, active: each.name === 'maintainer' })),
+          )
+          const keeper = before.members.find(each => each.name === 'maintainer')?.id
+          assert.deepStrictEqual(
+            after.claims.map(({ endsAt: _, ...each }) => each),
+            before.claims.map(({ endsAt: _, ...each }) => (each.member === keeper ? each : { ...each, state: 'ended' as const })),
+          )
+          const list = yield* listed(fresh.maintainer)
+          assert.deepStrictEqual(
+            list.items.map(each => [each.id, each.done, each.claim?.holder ?? null, each.pullRequest]),
+            [
+              ['test0000', false, null, null],
+              ['test0001', false, null, 7],
+              ['test0002', false, 'maintainer', null],
+              ['test0003', true, null, null],
+            ],
+          )
+
+          // No token from before opens it; the one maintainer is in.
+          for (const token of [old.token, annToken.token]) assert.strictEqual(yield* status((yield* fresh.asking(Redacted.make(token))).list()), 401)
+          assert.strictEqual(yield* status(fresh.guest.send({ _tag: 'Join', invitation: pending })), 401)
+          assert.deepStrictEqual(
+            (yield* fresh.maintainer.send({ _tag: 'People' })).people.map(each => each.name),
+            ['maintainer'],
+          )
+
+          // A late write names the old epoch: refused, for the maintainer whose claim is still live too.
+          assert.notStrictEqual(list.epoch, listBefore.epoch)
+          const late = { item: 'test0002', epoch: own.epoch, number: own.claim.number }
+          assert.deepStrictEqual(yield* fresh.maintainer.send({ _tag: 'Extend', ...late }), ended)
+          assert.strictEqual((yield* fresh.maintainer.send({ _tag: 'Extend', ...late, epoch: list.epoch }))._tag, 'Granted')
+
+          // Invited again under the same name, a person takes the item anew, with the number after the old one.
+          const back = yield* fresh.member('ann')
+          assert.deepStrictEqual(yield* back.send({ _tag: 'Extend', ...held }), ended)
+          assert.strictEqual((yield* taken(back, 'ann-take-1')).number, held.number + 1)
+        }),
+      ),
+    120_000,
   )
 })

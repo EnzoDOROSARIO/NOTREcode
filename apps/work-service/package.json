@@ -10,6 +10,7 @@
   },
   "scripts": {
     "state": "node src/state-store-main.ts",
+    "backup": "node src/backup-main.ts",
     "plan": "alchemy plan --stage prod alchemy.run.ts",
     "deploy": "alchemy deploy --stage prod alchemy.run.ts",
     "dev": "wrangler dev --port 0"

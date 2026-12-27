@@ -1,5 +1,5 @@
 import type { DurableObjectNamespace, DurableObjectState, Request as WorkerRequest, Response as WorkerResponse } from '@cloudflare/workers-types'
-import { protocolHeader, protocolVersion, WorkCommand } from '@notrecode/work-service-contract/contract'
+import { longestBackup, protocolHeader, protocolVersion, WorkCommand } from '@notrecode/work-service-contract/contract'
 import { Clock, Match, Option, Schema } from 'effect'
 import { Secrets } from './secret.ts'
 import { Settings } from './settings.ts'
@@ -26,10 +26,11 @@ const full = (what: 'members' | 'invitations') =>
   what === 'members'
     ? problem(409, 'This workspace holds as many people as it may.', 'Ask the maintainer to remove someone who left, then join again.')
     : problem(409, 'This workspace holds as many open invitations as it may.', 'Use one of the invitations already sent, or wait 7 days for them to end.')
-const forMaintainers = new Set<WorkCommand['_tag']>(['Publish', 'PublishDone', 'Invite', 'People', 'Remove'])
+const forMaintainers = new Set<WorkCommand['_tag']>(['Publish', 'PublishDone', 'Invite', 'People', 'Remove', 'Export', 'Restore'])
 
-/** A contributor's commands are ids and numbers; only a maintainer sends the list. */
-const longestCommand = { contributor: 4_000, maintainer: 4_000_000 }
+/** A contributor's commands are ids and numbers; only a maintainer sends the list, or a whole backup. */
+const longestCommand = { contributor: 4_000, maintainer: longestBackup }
+const longestList = 4_000_000
 const requestsPerMinute = 120
 
 /** One workspace. Everything between reading a request and its answer is one synchronous transaction. */
@@ -85,6 +86,8 @@ export class WorkServiceObject {
     if (Option.isNone(command))
       return member === undefined ? signIn() : problem(400, 'The work service does not understand this request.', 'Update your tool, then try again.')
 
+    if (command.value._tag !== 'Restore' && body.length > longestList) return tooLong()
+
     return this.answer(command.value, token)
   }
 
@@ -131,6 +134,8 @@ export class WorkServiceObject {
       EndOtherComputers: () => this.store.endOtherComputers(member, token),
       People: () => this.store.people(),
       Remove: remove => this.store.remove(remove, now),
+      Export: () => this.store.exported(this.env.WORKSPACE ?? ''),
+      Restore: restore => this.store.restore(member, restore, { workspace: this.env.WORKSPACE ?? '', epoch: Secrets.freshId() }, now),
     })
   }
 }

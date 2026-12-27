@@ -65,8 +65,12 @@ on the next batch instead of blocking (decision 7).
       leaves the account's default store alone; without one it acts on the default store, so the command refuses a
       missing or misspelled name. `teardown` with the same name undoes it. Done 2026-12-27: the bootstrap ran, the
       default store read the same before and after, and a second `plan` after the first deploy changes nothing. ^wst9bd2r
-- [ ] Export the list and restore it once, before real work goes in (ask `0mt5rd42`): the whole list read out, written
-      back into an empty workspace, and the rows compared. It waits for whoever takes the export. ^x3vqwk2m
+- [x] Export the list and restore it once, before real work goes in (ask `0mt5rd42`): the whole list read out, written
+      back into an empty workspace, and the rows compared. Built: `node --run backup -- export|restore <file>` in
+      `apps/work-service`, compared row by row in workerd with invented items. A restore gives access to the maintainer
+      who restores and to nobody else. The full restore is proven in workerd with
+      invented items only, not on the live service. Done there 2026-12-27: one export of the empty workspace, and a
+      restore of another workspace's backup that was refused and wrote nothing. ^x3vqwk2m
 - [ ] Share picked work with contributors, through a small service of our own ^k4synca7
       They pick from the same work the owner uses (ask `ehmyszb2`; the first ask was `htg0mt0z`). Linear is rejected, see
       below. The owner chose the service on 2026-12-26. Built and tested:

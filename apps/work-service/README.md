@@ -20,6 +20,27 @@ wrangler.jsonc       the local workerd config (no secrets, no host name)
 
 Requests, answers and the HTTP client are in `packages/work-service-contract`, which the Worker shares with its clients.
 
+## Export and restore
+
+A maintainer saves the whole workspace to a file, and brings it back into an empty one. `WORK_TOKEN` is that
+maintainer's token, from your secret store:
+
+```sh
+node --run backup -- export <file>    # reads only; a new file, outside every repository, and it says where
+node --run backup -- restore <file>   # refused unless the workspace holds nothing but the maintainer who asks
+```
+
+To restore, deploy an empty workspace, join it with a new setup code, and restore with the token that join gave.
+
+1. **What is in it.** Items, finished ids, claims, and people by name and role. No token, no hash of one, no invitation
+   and no setup code. It names people, so it is private: only its owner may read the file.
+2. **A restore gives nobody access.** Only the maintainer who restores has a working token. The command names everybody
+   else, and each needs a new invitation (`Invite`). Their claims end, so every item is free to take; the pull requests
+   they handed in stay with the items.
+3. **A new epoch.** A write that names a claim from before the restore is refused.
+4. **What it refuses.** A workspace that holds something, a backup of another workspace, a damaged file and one from a
+   newer version. A refused restore writes nothing. What changed after the export is not in it.
+
 ## Rules
 
 1. **Only public text.** A title and a text per item, sent by a maintainer. A contributor sends ids and numbers, never a
@@ -46,7 +67,7 @@ Requests, answers and the HTTP client are in `packages/work-service-contract`, w
 8. **A token travels encrypted.** The client takes an `https` address only; plain `http` works for a service on the same
    computer (localhost).
 
-Not built: a new epoch after a restore, a maintainer's release of someone's claim, more people on one item.
+Not built: a maintainer's release of someone's claim, more people on one item.
 
 `node --run test:remote -- run system apps/work-service/test/worker.system.test.ts` runs it and prints what a list of 321
 and of 2,000 items costs.

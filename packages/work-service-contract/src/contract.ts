@@ -52,7 +52,54 @@ const People = Schema.TaggedStruct('People', {})
 const Join = Schema.TaggedStruct('Join', { invitation: Schema.NonEmptyString.check(Schema.isMaxLength(200)) })
 const Remove = Schema.TaggedStruct('Remove', { name: PersonName })
 
-export const WorkCommand = Schema.Union([Publish, PublishDone, Take, Extend, GiveBack, HandIn, Invite, AddComputer, EndOtherComputers, People, Join, Remove])
+/**
+ * A whole workspace, to bring it back after a loss: the list, who held what, and the people by name and role. Nothing in
+ * it gives access: no token, no hash of one, no invitation.
+ */
+export const Backup = Schema.Struct({
+  format: Schema.Literal(1),
+  workspace: Schema.NonEmptyString,
+  version: Count,
+  items: Schema.Array(Item),
+  done: Schema.Array(ItemId),
+  claims: Schema.Array(
+    Schema.Struct({
+      item: ItemId,
+      number: Positive,
+      member: Schema.NonEmptyString,
+      operation: OperationId,
+      state: Schema.Literals(['taken', 'handed-in', 'ended']),
+      endsAt: Schema.Int,
+      pullRequest: Schema.NullOr(Positive),
+    }),
+  ),
+  members: Schema.Array(
+    Schema.Struct({ id: Schema.NonEmptyString, name: PersonName, role: Role, active: Schema.Boolean, invitedBy: Schema.NullOr(Schema.String) }),
+  ),
+})
+export type Backup = typeof Backup.Type
+/** In bytes. Twice what a list may take, so the claims and people of the longest list fit beside it. */
+export const longestBackup = 8_000_000
+const Export = Schema.TaggedStruct('Export', {})
+/** Only into a workspace that holds nothing but the maintainer who sends it. */
+const Restore = Schema.TaggedStruct('Restore', { backup: Backup })
+
+export const WorkCommand = Schema.Union([
+  Publish,
+  PublishDone,
+  Take,
+  Extend,
+  GiveBack,
+  HandIn,
+  Invite,
+  AddComputer,
+  EndOtherComputers,
+  People,
+  Join,
+  Remove,
+  Export,
+  Restore,
+])
 export type WorkCommand = typeof WorkCommand.Type
 
 /** `endsAt` is absolute, so a reader whose list did not change still sees a claim end. */
@@ -74,7 +121,18 @@ const ListedItem = Schema.Struct({
 export type ListedItem = typeof ListedItem.Type
 
 const Refused = Schema.TaggedStruct('Refused', {
-  reason: Schema.Literals(['not-listed', 'done', 'claim-ended', 'last-maintainer', 'not-a-member', 'already-a-member', 'too-many-claims']),
+  reason: Schema.Literals([
+    'not-listed',
+    'done',
+    'claim-ended',
+    'last-maintainer',
+    'not-a-member',
+    'already-a-member',
+    'too-many-claims',
+    'not-empty',
+    'other-workspace',
+    'broken-backup',
+  ]),
 })
 const Held = Schema.TaggedStruct('Held', { claim: Claim })
 const Granted = Schema.TaggedStruct('Granted', { epoch: Schema.String, claim: Claim })
@@ -109,6 +167,15 @@ export const results = {
   }),
   Join: Schema.TaggedStruct('Joined', { token: Schema.String, name: PersonName, role: Role }),
   Remove: Schema.Union([Schema.TaggedStruct('Removed', { claimsEnded: Count }), Refused]),
+  Export: Schema.TaggedStruct('Exported', { backup: Backup }),
+  Restore: Schema.Union([
+    Schema.TaggedStruct('Restored', {
+      items: Count,
+      /** Who was in and has no access now: each needs a new invitation. */
+      toInvite: Schema.Array(Schema.Struct({ name: PersonName, role: Role })),
+    }),
+    Refused,
+  ]),
 } as const satisfies Record<WorkCommand['_tag'], Schema.Top>
 export type WorkResults = { readonly [K in keyof typeof results]: (typeof results)[K]['Type'] }
 
