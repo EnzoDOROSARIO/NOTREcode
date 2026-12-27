@@ -38,6 +38,7 @@ const projectIds = [
   'musubi',
   'tern',
   'fabric',
+  'pi-roam',
 ] as const
 export type ProjectId = (typeof projectIds)[number] | 'notrecode'
 
@@ -177,6 +178,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       'temporal-agent-kit': yes('agents compose; subagents from code mode'),
       cursor: yes('docs/subagents'),
       tern: partial("Claude Code, Codex and Antigravity subagents get a live card; delegation is the agent's own, Tern only shows it (FEATURES.md › Agents)"),
+      'pi-roam': yes('subagents plugin (apps/roam/plugins/subagents, 2026-12-27)'),
     },
   },
   {
@@ -342,6 +344,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       tern: yes(
         'a per-user session daemon owns every pane, restores screen and scrollback after a crash or reboot and upgrades in place (app/tern/src/daemon)',
       ),
+      'pi-roam': yes('terminals kept by a daemon: they outlive the page and a restart (README, 2026-12-27)'),
     },
   },
   {
@@ -408,6 +411,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       pi: yes('`--no-context-files` toggles AGENTS.md/CLAUDE.md'),
       'claude-code': yes('CLAUDE.md auto-discovery'),
       codex: yes('AGENTS.md'),
+      'pi-roam': yes('AGENTS.md files, skills and prompt templates, each behind a switch per place (README, 2026-12-27)'),
     },
   },
   {
@@ -635,6 +639,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       'claude-code': partial('resume picker filter'),
       opencode: partial('session full-text search behind a dev flag (09bfa6041, 2026-11-20)'),
       paperclip: yes('company-wide search'),
+      'pi-roam': yes('full-text index over transcripts, for people and agents (README, 2026-12-27)'),
     },
   },
   // multiplayer
@@ -661,6 +666,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       happier: yes('session sharing: view/edit, public link'),
       cursor: partial('shared agents, team follow-ups'),
       conductor: partial('Cloud multiplayer'),
+      'pi-roam': yes('places shared with people and groups by role, invite links, or through Radius (docs/radius-sharing.md, 2026-12-27)'),
     },
   },
   {
@@ -681,6 +687,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       gascity: yes('mail beads between agents'),
       multica: yes('inbox pings when an agent needs a call'),
       paperclip: partial('task comments, approval queue'),
+      'pi-roam': partial('agent-to-agent plugin and mentions; no attention inbox was found (README, 2026-12-27)'),
     },
   },
   {
@@ -728,6 +735,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       multica: partial('daemon on your machines, mobile app'),
       cursor: yes('iOS app, cursor.com/agents'),
       tern: yes('`tern remote setup user@host` over your ssh, QUIC with relay fallback, phones and browser attach to the same session'),
+      'pi-roam': yes('through its Radius relay, or a host name of your own (README, 2026-12-27)'),
     },
   },
   // durability
@@ -824,6 +832,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       symphony: partial('optional spec extensions; no plugin system'),
       tern: yes('sandboxed Luau plugins with a host half and a window half: blocks, lenses, commands, keys, themes, Carly tools (app/tern-plugins)'),
       fabric: partial('the site is built from about 60 plugins, read mostly by name (stevekrouse.com version 623, 2026-12-27)'),
+      'pi-roam': yes('nearly everything is one of about 45 plugins with contracts for server, worker and page (README, 2026-12-27)'),
     },
   },
   {
@@ -842,6 +851,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       'claude-code': no('not in --help'),
       codex: no('not in --help'),
       fabric: yes('apps are swapped without a deploy; versions by file hash, going back adds a version (stevekrouse.com version 623, 2026-12-27)'),
+      'pi-roam': partial('`pi-roam apply` loads changed plugins live; a change of the base needs a restart (README, 2026-12-27)'),
     },
   },
   {
@@ -884,6 +894,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       'claude-code': yes('`plugin` marketplace'),
       codex: yes('`plugin`'),
       tern: yes('`tern plugin install github.com/OWNER/REPO/PATH` (FEATURES.md › Plugins)'),
+      'pi-roam': yes('`pi-roam plugin install` from npm, git or a folder; a device policy can require or deny sources (README, 2026-12-27)'),
     },
   },
   // MCP
@@ -909,6 +920,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       'claude-code': yes('`mcp`, `--mcp-config`'),
       codex: yes('`mcp`'),
       tern: yes('Settings › Agents › MCP servers gives the ACP agents tools (lib/acp)'),
+      'pi-roam': yes('MCP servers over HTTP or as programs, and mcp.json files (README, 2026-12-27)'),
     },
   },
   {
@@ -1069,6 +1081,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       cursor: yes('screenshots, videos, logs as proof'),
       paradev: partial('Pages'),
       tern: yes('Mermaid, TeX, TikZ, diffs, PDFs, 3D models, notebooks and an infinite canvas drawn natively beside the shell (FEATURES.md › Blocks)'),
+      'pi-roam': yes('agent-written HTML widgets with every version kept, and shared boards (plugins html-widgets and canvas, 2026-12-27)'),
     },
   },
   {
@@ -1115,6 +1128,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       paseo: yes('web client'),
       happier: yes('browser app'),
       tern: yes('`tern web serve`: a WebAssembly client drawing panes on WebGPU (app/tern-web)'),
+      'pi-roam': yes('the page is the product, with a grid of panes (README, 2026-12-27)'),
     },
   },
   {
@@ -1281,6 +1295,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       emdash: partial('review diffs'),
       cursor: yes('Agent Review'),
       tern: yes('review line comments follow their lines, survive restarts, Send comments to agent (docs/src/guide/git.md)'),
+      'pi-roam': yes('review comments on a diff, sent to the agent as one message (plugin vcs, 2026-12-27)'),
     },
   },
   {
@@ -1710,6 +1725,21 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       notrecode: partial(
         'plugins/drafts: Yjs CRDT body + title, bounded update log, snapshot, watch, a web co-edit panel; no per-draft permissions (VT18 partial)',
       ),
+      'pi-roam': yes('Markdown documents people and agents edit live, with comments sent to the agent (plugin markdown-documents, 2026-12-27)'),
+    },
+  },
+  {
+    id: 'kept-pages',
+    group: 'multiplayer',
+    name: 'Pages an agent writes keep what people set in them: after a reload, on every device, live, and readable by the agent',
+    priority: 28,
+    patterns: [/\bhtml widgets?\b/i, /\bwidget state\b/i, /\bshared state\b/i],
+    operations: ['notreui.state.'],
+    curated: {
+      notrecode: partial(
+        'plugins/notreui keeps the values of its own cards on the server, without live updates; an HTML page keeps nothing (planned: plans/work/pages-that-remember.md)',
+      ),
+      'pi-roam': yes('`pi.state`: up to 1 MiB kept across versions, live, last change wins per key; `pi.presence` for who is there (plugin html-widgets, 2026-12-27)'),
     },
   },
   {
@@ -1784,6 +1814,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       amp: yes(
         'an authenticated URL to an orb or runner port, one Portal tab per thread, annotate and send to the agent; public for 1 h–7 d (ampcode.com/docs/orbs/portals)',
       ),
+      'pi-roam': yes('port forwards at an address of their own, private to the owner or public (plugin ports, 2026-12-27)'),
     },
   },
   {

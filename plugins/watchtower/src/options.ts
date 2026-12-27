@@ -436,6 +436,14 @@ export const defaultSources: ReadonlyArray<Source> = [
     // (plans/15 FB1 to FB5). No repository and no licence was found, so only its public pages are read.
     docsUrls: ['https://stevekrouse.com/fabric', 'https://fabric.stevekrouse.com/protocol'],
   },
+  {
+    id: 'pi-roam',
+    name: 'Pi Roam',
+    cohort: workbenches,
+    // The web workbench of the Pi project (MIT), a folder of its repository: read as documentation, never run (plans/15).
+    repo: 'https://github.com/earendil-works/pi.git',
+    docs: ['apps/roam/README.md', 'apps/roam/docs'],
+  },
 ]
 
 /**

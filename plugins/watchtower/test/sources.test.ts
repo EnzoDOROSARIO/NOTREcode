@@ -62,6 +62,15 @@ describe('watchtower sources', () => {
     assert.isUndefined(rows[0]?.help, 'Fabric is never executed')
   })
 
+  it('watches Pi Roam from its folder of the Pi repository, and never runs it', () => {
+    const rows = rowsOf('pi-roam')
+    assert.strictEqual(rows.length, 1, 'one row, so the column and the cache directory are stable')
+    assert.strictEqual(rows[0]?.repo, 'https://github.com/earendil-works/pi.git', 'cloned from its public repository, read only')
+    assert.strictEqual(rows[0]?.cohort, 'Workbenches', 'a web workbench, beside cmux, herdr and tern')
+    assert.includeMembers([...(rows[0]?.docs ?? [])], ['apps/roam/README.md', 'apps/roam/docs'], 'a folder of the repository is its docs')
+    assert.isUndefined(rows[0]?.help, 'Pi Roam is never executed: no --help capture, no product run')
+  })
+
   it('watches devlanes from its product repository only, and never runs its CLI', () => {
     const rows = rowsOf('devlanes')
     assert.strictEqual(rows.length, 1, 'one row, so the column and the cache directory are stable')
