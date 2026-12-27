@@ -26,6 +26,7 @@ import {
   WorkspaceMissingDirectory,
   WorkspaceNotFound,
   WorkspaceProjectNotFound,
+  type WorkspaceSetupFailed,
   type WorkspaceRepo,
   type WorkspaceRepoDiff,
   type WorkspaceRepoPaths,
@@ -72,6 +73,8 @@ import { type OriginalBytes, repairStackConflict, stackRepairRootEnv } from './c
 import type { Git } from './git.ts'
 import { Ignored } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
+import { makePool } from './pool.ts'
+import type { PoolStore } from './pool-store.ts'
 import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
 import { WorkspaceRecipes, type RecipeDefinition, type RecipeRefusal } from './recipe.ts'
 import { runSetupCommands } from './provision.ts'
@@ -140,6 +143,17 @@ export interface WorkspaceDependencies {
   readonly freeBytes: (directory: string) => Effect.Effect<number, unknown>
   /** A setup command still running after this long is killed. Default 10 min. */
   readonly setupTimeoutMs: number
+  /** The spare workspaces of the projects that keep some. */
+  readonly spares: {
+    /** Free bytes on the disk that holds a folder. */
+    readonly freeBytes: (folder: string) => Effect.Effect<number, unknown>
+    readonly store: PoolStore
+    /** How many a project keeps; 0 is none. */
+    readonly sizeOf: (project: string) => number
+    /** A new workspace was made in a project that keeps spares. */
+    readonly used: (project: string) => Effect.Effect<void>
+    readonly isLanding: Effect.Effect<boolean, { readonly message: string }, Kernel>
+  }
   /** The landed-copy answers this installation keeps; without them they last as long as the plugin. */
   readonly landedVerdicts?: LandedVerdicts | undefined
   /** `thread.pullRequest.*`: absent keeps publishing off; each forge's own `secret:ALIAS` and the transport publish through. */
@@ -206,9 +220,10 @@ export const workspaceContributions = ({
   minFreeGb,
   freeBytes,
   setupTimeoutMs,
+  spares,
   landedVerdicts,
   pullRequests,
-}: WorkspaceDependencies): ReadonlyArray<Contribution | EachContribution> => {
+}: WorkspaceDependencies) => {
   // The VCS seam: one backend per VCS, chosen per repository. A workspace's lifecycle (create, remove, integrate, stack)
   // stays with its own backend; every read and snapshot below goes through these two objects instead of branching.
   const jjBackend = jjVcsBackend(jj, makeLandedCopies(jj, undefined, landedVerdicts))
@@ -681,12 +696,12 @@ export const workspaceContributions = ({
       yield* recipes.remove(workspace.thread).pipe(Effect.ignore)
     })
 
-  /**
-   * Everything after the worktrees exist: copy the recipe's untracked files into each repository, export the ports, run
-   * setup in the workspace root, then record the slot. A failure at any step discards the workspace, so the caller
-   * either gets a ready workspace or an error with nothing left behind.
-   */
-  const provision = (workspace: Workspace, plan: RecipePlan, created: ReadonlyArray<WorkspaceRepo>): Effect.Effect<Workspace, ProvisionError> =>
+  /** Copies the recipe's untracked files into each repository, exports the ports and runs setup in the workspace root. */
+  const setUp = (
+    workspace: Pick<Workspace, 'thread' | 'path' | 'repos'>,
+    plan: RecipePlan,
+    options: { readonly background: boolean },
+  ): Effect.Effect<void, WorkspaceIoFailure | WorkspaceSetupFailed> =>
     Effect.gen(function* () {
       const environment = WorkspaceRecipes.environment({
         definition: plan.definition,
@@ -711,7 +726,23 @@ export const workspaceContributions = ({
         cwd: workspace.path,
         environment,
         timeoutMs: setupTimeoutMs,
+        background: options.background,
       })
+    })
+
+  /**
+   * Everything after the worktrees exist: set the workspace up, unless it was before this thread got it, then record the
+   * slot. A failure at any step discards the workspace, so the caller either gets a ready workspace or an error with
+   * nothing left behind.
+   */
+  const provision = (
+    workspace: Workspace,
+    plan: RecipePlan,
+    created: ReadonlyArray<WorkspaceRepo>,
+    isSetUp: boolean,
+  ): Effect.Effect<Workspace, ProvisionError> =>
+    Effect.gen(function* () {
+      if (!isSetUp) yield* setUp(workspace, plan, { background: false })
       yield* recipes.insert({
         thread: workspace.thread,
         project: workspace.project,
@@ -852,6 +883,95 @@ export const workspaceContributions = ({
       return { created, cleanup }
     })
   }
+
+  /** The one jj repository of a project that can keep spare workspaces; any other project has none. */
+  const spareRepo = (project: ResolvedProject): ResolvedRepo | undefined => {
+    const [repo] = project.repos
+    return project.kind === 'single' && repo?.vcs === 'jj' ? repo : undefined
+  }
+
+  /** Where a workspace of `project` starts: the base to record, and the full id of the commit it stands on now. */
+  const startOf = (project: string, requested: string) =>
+    Effect.gen(function* () {
+      const inWords = Effect.mapError((error: ProvisionError) => ({ message: reasonOf(error) }))
+      const resolved = yield* JjBase.resolve(jj, { project, requested, pluginBase: base }).pipe(inWords)
+      const commit = yield* jj.text(['log', '--no-graph', '-r', resolved.revision, '-T', 'commit_id'], { cwd: project, ignoreWorkingCopy: true }).pipe(inWords)
+      if (!/^[0-9a-f]{40,}$/u.test(commit)) return yield* Effect.fail({ message: `${resolved.revision} is not one commit in ${project}.` })
+
+      return { base: resolved.base, commit }
+    })
+
+  const pool = makePool<Kernel>({
+    jj,
+    fs,
+    path,
+    spawner,
+    store: spares.store,
+    size: project => Effect.succeed(spares.sizeOf(project)),
+    base: project => Effect.map(startOf(project, base), start => start.commit),
+    directory: project => path.dirname(directoryOf(project, 'spare', undefined)),
+    prepare: folder =>
+      Effect.gen(function* () {
+        const project = yield* resolve(folder.project)
+        const plan = yield* planRecipe(project, used => reserveSlot(project.root, used))
+        // No recipe row: the thread that gets the folder picks its own slot, and its setup runs again with it.
+        yield* setUp({ thread: folder.name, path: folder.path, repos: [] }, plan, { background: true }).pipe(
+          Effect.ensuring(Effect.sync(() => releaseSlot(project.root, plan.slot))),
+        )
+      }).pipe(Effect.mapError(error => ({ message: reasonOf(error) }))),
+    freeBytes: target => spares.freeBytes(target).pipe(Effect.mapError(error => ({ message: String(error) }))),
+    isLanding: spares.isLanding,
+    isThreadFolder: target =>
+      store.list(undefined).pipe(
+        Effect.map(workspaces => workspaces.some(workspace => workspace.path === target)),
+        Effect.mapError(error => ({ message: reasonOf(error) })),
+      ),
+  })
+
+  const refillSpares = Effect.fn('workspace spares refill')(function* (project: string) {
+    if (spares.sizeOf(project) > 0) {
+      const found = yield* resolve(project).pipe(Effect.mapError(error => ({ message: reasonOf(error) })))
+      if (spareRepo(found) === undefined || found.root !== path.resolve(project))
+        return yield* Effect.fail({
+          message: `Spare workspaces need the root folder of one jj repository, and ${project} is not one. Remove it from the setting workspace.pool, or name the repository's own folder.`,
+        })
+    }
+
+    return yield* pool.refill(project)
+  })
+
+  /** A spare workspace moved to this thread's base and set up for it, in the shape `createRepos` answers; none on any doubt. */
+  const fromSpare = Effect.fn('workspace from a spare')(function* (input: {
+    readonly thread: string
+    readonly project: ResolvedProject
+    readonly requested: string
+    readonly plan: RecipePlan
+  }) {
+    const repo = spareRepo(input.project)
+    if (repo === undefined || spares.sizeOf(input.project.root) === 0) return Option.none()
+    // A base that cannot be resolved is refused by the usual way in, with its own words.
+    const start = yield* Effect.option(startOf(repo.project, input.requested))
+    if (Option.isNone(start)) return Option.none()
+    const taken = yield* pool.take({
+      project: input.project.root,
+      thread: input.thread,
+      revision: start.value.commit,
+      prepare: folder =>
+        setUp({ thread: input.thread, path: folder.path, repos: [] }, input.plan, { background: false }).pipe(
+          Effect.mapError(error => ({ message: reasonOf(error) })),
+        ),
+    })
+
+    return Option.map(taken, ({ name, path: directory }) => {
+      const created: ReadonlyArray<WorkspaceRepo> = [
+        { name: repo.name, project: repo.project, path: directory, vcs: repo.vcs, base: start.value.base, role: repo.role },
+      ]
+      // The next refill clears what this cannot forget: the folder is a thread's by then.
+      const settled = pool.settled(name).pipe(Effect.ignore)
+      const cleanup = () => discardCheckouts({ name, path: directory, repos: [] }, created).pipe(Effect.andThen(settled))
+      return { name, created, cleanup, settled }
+    })
+  })
 
   /** Revisions a thread's workspace holds above its base were never landed: auto-archive would hide them. */
   const unlandedHold = whenLoaded(
@@ -1001,7 +1121,7 @@ export const workspaceContributions = ({
       return commits
     })
 
-  return [
+  const contributions: ReadonlyArray<Contribution | EachContribution> = [
     unlandedHold,
     // Its leftover kinds count unlanded work as auto-archive does: contributed only when the leftovers plugin is loaded too.
     ...workspaceLeftovers({ jj, git, fs, path, home, unlanded: unlandedCount }),
@@ -1092,12 +1212,17 @@ export const workspaceContributions = ({
             Effect.gen(function* () {
               const planned = yield* restore(planRepos(project, root, requestedBase))
               yield* clearStrayWorkspaces(input.thread, planned, multi)
-              const made = yield* createRepos(input.thread, root, planned, { multi, head: input.head })
+              // A folder the caller named is made there; a spare one stands where it was made.
+              const spare =
+                input.directory === undefined && input.head === undefined
+                  ? yield* restore(fromSpare({ thread: input.thread, project, requested: requestedBase, plan }))
+                  : Option.none()
+              const made = Option.isSome(spare) ? spare.value : yield* createRepos(input.thread, root, planned, { multi, head: input.head })
               const workspace = yield* store
                 .insert({
                   thread: input.thread,
                   project: multi ? project.root : target.project,
-                  name,
+                  name: Option.isSome(spare) ? spare.value.name : name,
                   path: multi ? root : (made.created[0]?.path ?? root),
                   base: made.created[0]?.base ?? requestedBase,
                   vcs: multi ? 'multi' : (made.created[0]?.vcs ?? 'jj'),
@@ -1105,11 +1230,13 @@ export const workspaceContributions = ({
                   repos: multi ? made.created : [],
                 })
                 .pipe(Effect.onError(made.cleanup))
-              yield* restore(provision(workspace, plan, made.created)).pipe(Effect.onInterrupt(() => discard(workspace, made.created)))
+              if (Option.isSome(spare)) yield* spare.value.settled
+              yield* restore(provision(workspace, plan, made.created, Option.isSome(spare))).pipe(Effect.onInterrupt(() => discard(workspace, made.created)))
 
               return workspace
             }),
           ).pipe(Effect.ensuring(Effect.sync(() => releaseSlot(project.root, plan.slot))))
+          if (spares.sizeOf(project.root) > 0) yield* spares.used(project.root)
 
           // The workspace exists and works; what the recipe withheld rides its output, so the caller sees the skipped
           // setup and the one command that loads it instead of a log line nobody reads.
@@ -2115,4 +2242,6 @@ export const workspaceContributions = ({
     // turns publishing on instead of a missing implementation.
     ...pullRequestContributions({ load, requireDirectory, jj, git, forges: pullRequests?.forges ?? {}, http: pullRequests?.http }),
   ]
+
+  return { contributions, refillSpares }
 }

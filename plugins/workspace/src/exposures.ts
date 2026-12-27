@@ -435,7 +435,16 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'workspaces.landing',
-    render: { _tag: 'Text', lines: [{ each: 'projects', lines: ['{name}\t{project}'], empty: 'no project has thread workspaces yet.' }] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'projects',
+          lines: ['{name}\t{project}[[\t{spare.ready} of {spare.size} spare[[: {spare.held.text}]]]]'],
+          empty: 'no project has thread workspaces yet.',
+        },
+      ],
+    },
   },
 
   { _tag: 'Tool', operation: 'workspaces.landReady', render: { _tag: 'Text', lines: ['{outcome}\t{note}'] } },

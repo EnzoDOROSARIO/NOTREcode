@@ -429,6 +429,7 @@ const decodeProjectList = Schema.decodeUnknownOption(ProjectList)
 const decodeQueueList = Schema.decodeUnknownOption(QueueList)
 const decodeFleetQueue = Schema.decodeUnknownOption(FleetQueue)
 const decodeWorkspaceBranch = Schema.decodeUnknownOption(WorkspaceBranch)
+const decodeWorkspaceNames = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ thread: Schema.String, name: Schema.String })))
 const decodeOpenQuestions = Schema.decodeUnknownOption(Schema.Array(Question))
 
 /** Another plugin's query answer, or none when that plugin is off or the call fails: the board reads without it. */
@@ -1359,14 +1360,22 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
 
       /**
        * The bookmark each thread's workspace stands on. A jj repository answers for all its workspaces in one read
-       * (`thread-<id>`, the name the workspace plugin gives them); any other project asks that plugin thread by thread.
+       * (`thread-<id>`, or the name a workspace made ahead kept, which its record knows); any other project asks that plugin thread by thread.
        */
       const branchesOf = (input: { readonly root: string; readonly jj: boolean; readonly threads: ReadonlyArray<string> }) =>
         input.jj
           ? WorkstreamRepo.workspaceBookmarks({ root: input.root, unmoved }).pipe(
               Effect.provideContext(services),
               Effect.orElseSucceed(() => new Map<string, string | null>()),
-              Effect.map(found => input.threads.map(thread => ({ thread, branch: found.get(`thread-${thread}`) ?? null }))),
+              Effect.flatMap(found =>
+                Effect.gen(function* () {
+                  const madeAhead = [...found.keys()].some(name => name.startsWith('thread-pool-'))
+                  const recorded = madeAhead ? Option.flatMap(yield* readOptional('workspaces.list', {}), decodeWorkspaceNames) : Option.none()
+                  const names = new Map(Option.getOrElse(recorded, () => []).map(workspace => [workspace.thread, workspace.name]))
+
+                  return input.threads.map(thread => ({ thread, branch: found.get(names.get(thread) ?? `thread-${thread}`) ?? null }))
+                }),
+              ),
             )
           : Effect.forEach(
               input.threads,

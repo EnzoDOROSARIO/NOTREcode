@@ -105,6 +105,10 @@ export const workspaceKernel = (
     readonly vcsJj?: boolean | undefined
     /** The free-space limit and the disk a test pretends to have; absent, the test machine's own disk refuses nothing. */
     readonly disk?: Disk | undefined
+    /** Spare workspaces kept made ahead, by project folder. */
+    readonly pool?: Readonly<Record<string, number>> | undefined
+    /** Free bytes the pool reads; the real disk when absent. */
+    readonly freeDiskBytes?: ((folder: string) => Effect.Effect<number, unknown>) | undefined
     /** Overrides the jj executable, for a test that wraps the real binary. */
     readonly command?: string | undefined
     /** Extra plugins in the same kernel, such as the landing queue. */
@@ -124,6 +128,8 @@ export const workspaceKernel = (
         pullRequests: options.pullRequests,
         vcsJj: options.vcsJj,
         ...(options.disk ?? anyDisk),
+        pool: options.pool,
+        freeDiskBytes: options.freeDiskBytes,
       }),
       toolsCorePlugin(),
       ...(options.plugins ?? []),

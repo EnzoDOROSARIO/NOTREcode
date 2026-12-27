@@ -1007,6 +1007,28 @@ export type LandingRow = typeof LandingRow.Type
 export const LandingCounts = Schema.Struct({ needsYou: Count, ready: Count, blocked: Count, stale: Count, clean: Count })
 export type LandingCounts = typeof LandingCounts.Type
 
+/**
+ * Why fewer spare workspaces wait than the setting asks: the board draws two words for it, and the whole sentence with
+ * the figure and the next step goes in its hover card and behind a press.
+ */
+export const SpareHeld = Schema.Struct({
+  reason: Schema.Literals(['disk', 'landing', 'setup']),
+  /** The whole sentence: what holds it back, with its figure, and what a person can do about it. */
+  text: Schema.String,
+})
+export type SpareHeld = typeof SpareHeld.Type
+
+/** The workspaces a project keeps made ahead (`workspace.pool`), so a new thread does not wait for one. */
+export const LandingSpare = Schema.Struct({
+  /** How many the setting asks for. */
+  size: Count,
+  /** How many wait now. */
+  ready: Count,
+  /** Why fewer wait than asked; null when all wait, or the next one is on its way. */
+  held: Schema.NullOr(SpareHeld),
+})
+export type LandingSpare = typeof LandingSpare.Type
+
 export const LandingProject = Schema.Struct({
   /** Absolute path of the project, as `workspaces.list` records it. */
   project: Schema.String,
@@ -1015,6 +1037,8 @@ export const LandingProject = Schema.Struct({
   counts: LandingCounts,
   /** Each thread workspace of this project lands on its own once it is ready and its checks passed (`workspaces.autoLand`). */
   autoLand: Schema.Boolean,
+  /** Null when the project keeps no spare workspace. */
+  spare: Schema.NullOr(LandingSpare),
   rows: Schema.Array(LandingRow),
 })
 export type LandingProject = typeof LandingProject.Type
@@ -1024,7 +1048,7 @@ export const workspacesLanding = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Every thread workspace, grouped by project, with what landing it needs: pending revisions (null when they could not be read), how far its base moved ahead, and one state (needs-you, ready, blocked, stale, clean) with the reason, plus each project’s counts. Projects that wait on the person come first. `activity` is `unknown` when no runs or questions plugin answered, so a working thread may read as ready. Read-only.',
+    'Every thread workspace, grouped by project, with what landing it needs: pending revisions (null when they could not be read), how far its base moved ahead, and one state (needs-you, ready, blocked, stale, clean) with the reason, plus each project’s counts and spare workspaces. Projects that wait on the person come first. `activity` is `unknown` when no runs or questions plugin answered, so a working thread may read as ready. Read-only.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project (its absolute path, as `notre workspaces list` prints it).' }),
     staleAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 365 }))).annotate({

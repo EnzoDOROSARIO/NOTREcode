@@ -9,6 +9,7 @@ import {
   type LandAllOutcome,
   type LandingProject,
   type LandingRow,
+  type LandingSpare,
   type Workspace,
   type WorkspaceRepo,
   baseBookmarkName,
@@ -18,6 +19,7 @@ import {
   workspacesLanding,
   workspacesLandReady,
   workspacesRevision,
+  type WorkspaceStorageFailure,
 } from './contracts.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
@@ -102,6 +104,8 @@ export const landingContributions = (deps: {
   readonly fs: FileSystem.FileSystem
   /** Puts one landing Auto queued on the list that announces itself when the queue completes it. */
   readonly announceAutoLanding: (landing: AutoLandingNotice) => Effect.Effect<void>
+  /** The spare workspaces a project keeps; null when it keeps none. */
+  readonly spare: (project: string) => Effect.Effect<LandingSpare | null, WorkspaceStorageFailure>
 }): ReadonlyArray<Contribution> => {
   const { store, jj, git, fs } = deps
 
@@ -215,10 +219,13 @@ export const landingContributions = (deps: {
       )
 
       const byProject = Map.groupBy(rows, entry => entry.project)
-      const projects = [...byProject].map(([project, entries]): LandingProject => {
-        const ordered = LandingModel.order(entries.map(entry => entry.row))
-        return { project, name: projectName(project), counts: LandingModel.counts(ordered), autoLand: auto.has(project), rows: ordered }
-      })
+      const projects = yield* Effect.forEach(byProject, ([project, entries]) =>
+        Effect.map(deps.spare(project), (spare): LandingProject => {
+          const ordered = LandingModel.order(entries.map(entry => entry.row))
+          return { project, name: projectName(project), counts: LandingModel.counts(ordered), autoLand: auto.has(project), spare, rows: ordered }
+        }),
+      )
+
       return { projects: LandingModel.orderProjects(projects), activity: live.known ? ('known' as const) : ('unknown' as const) }
     })
 

@@ -375,6 +375,28 @@ commands. The workspace is still created, its `setup` reads empty in `workspaces
 was withheld and names `notre trust grant`, the one command that loads it. A kernel that registers no `trust.status` (an
 embedding, this plugin's own tests) has no trust model and applies the recipe as written.
 
+## Spare workspaces
+
+`workspace.pool` keeps some workspaces made ahead, per project folder, so a new thread does not wait for a checkout and
+its setup. It is empty by default, which keeps none:
+
+```json
+{ "workspace": { "pool": { "/home/me/shop": 2 } } }
+```
+
+- A new thread takes a waiting folder, moves it to the commit it starts from and runs the project's setup again with its
+  own port slot. On any doubt (a change in the folder, a failed step) the workspace is made as usual. The folder keeps
+  its name, `thread-pool-<id>`; the workspace record says which thread has it.
+- The next one is made in the background at low priority, one at a time, by the server only. None is made below 8 GB free
+  or while a landing check runs on the machine. A making that failed is tried again at the next new thread.
+- A folder older than two days is replaced once the base moved. Setting the size to 0 removes the unused ones;
+  one with changes stays on disk and shows in `notre leftovers list`. Ignored files do not count as changes.
+- The Workspaces page says nothing while all is well, and two words when no more can be made: `1 of 2 spare · low disk`,
+  `landing check running` or `setup failed`. The whole sentence, with its figure and the next step, is in its tip on a
+  pointer's rest and behind a press on a phone. A landing check says nothing for its first ten minutes: it passes by
+  itself. `notre workspaces landing` always has the figures.
+- Only a project that is one jj repository has them, and a thread that names its own folder never takes one.
+
 ## Plugin, options, layers
 
 `workspacePlugin(options?)`:
