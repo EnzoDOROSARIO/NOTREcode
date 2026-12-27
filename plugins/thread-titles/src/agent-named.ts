@@ -3,7 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsRecommend } from '@notrecode/models/contracts'
 import { type Message, messagesList, threadsGet, ThreadTitles } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
-import { type ThreadTitlesConfigInput, titlesAutomatically, titlesToTry } from './config.ts'
+import { type ThreadTitlesConfigInput, TitleRoutes } from './config.ts'
 import { firstExchangeMessages, firstExchangeOf, textOf } from './exchange.ts'
 
 /**
@@ -34,7 +34,7 @@ const titleBrief = (threadId: string): string =>
 
 /** Whether `threads.suggestTitle` can name threads here: then the after-first-answer observer does it, not the agent. */
 const titleModelAvailable = (config: ThreadTitlesConfigInput) =>
-  titlesToTry(config).length > 0
+  TitleRoutes.enabled(config).length > 0
     ? Effect.succeed(true)
     : Kernel.pipe(
         Effect.flatMap(kernel => kernel.invoke(modelsRecommend, {})),
@@ -51,7 +51,7 @@ type Settled = Map<string, string>
  */
 const needsAgentTitle = (config: ThreadTitlesConfigInput, settled: Settled, threadId: string) =>
   Effect.gen(function* () {
-    if (!titlesAutomatically(config)) return false
+    if (!TitleRoutes.automatic(config)) return false
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsGet, { thread: threadId })
     if (thread.temporary === true) return false

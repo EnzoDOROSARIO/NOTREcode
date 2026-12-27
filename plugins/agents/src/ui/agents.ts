@@ -1,7 +1,7 @@
 import { Efforts, type ReasoningEffort, reasoningEfforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, Combobox, Popover } from '@effect/ui-kit'
+import { Button, Popover } from '@effect/ui-kit'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { AgentInfo, agentsList } from '@notrecode/agent-loop/contracts'
 import { agentPresetsList } from '@notrecode/agent-presets/contracts'
@@ -14,7 +14,7 @@ import { providerLabels } from '@notrecode/ai-accounts/version-contract'
 import { AccountChoice, type AccountSet } from '@notrecode/runtime-contracts/account-choice'
 import { ModelRoute, modelsList } from '@notrecode/models/contracts'
 import type { FallbackGroup } from '@notrecode/web-plugin/fallback-list'
-import { FallbackList, FallbackMenu, fallbackGroups as fallbackGroupsOf, modelMark, routeValue } from '@notrecode/web-plugin/fallback-list'
+import { FallbackList, FallbackMenu, FallbackRoutes, modelMark } from '@notrecode/web-plugin/fallback-list'
 import { modelsRoutes, RoutePlan } from '@notrecode/models/routes-contracts'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { transient } from '@notrecode/web-plugin/transient'
@@ -29,10 +29,8 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Link } from '@notrecode/web-plugin/link'
-import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { switchControl, switchTrack } from '@notrecode/web-plugin/switch'
 import { Clock, Effect, Layer, Schema, Stream, type Types } from 'effect'
 import {
@@ -270,10 +268,10 @@ const fallbackGroups = (input: {
   readonly routes: ReadonlyArray<Route>
   readonly query: string
 }): ReadonlyArray<FallbackGroup> =>
-  fallbackGroupsOf({
+  FallbackRoutes.groups({
     models: input.models.map(model => ({ id: model.id, provider: model.provider })),
     accounts: input.accounts.map(account => ({ id: account.id, name: account.name, provider: account.provider })),
-    routed: input.routes.map(route => routeValue(pinOf(route.account), route.model)),
+    routed: input.routes.map(route => FallbackRoutes.value(pinOf(route.account), route.model)),
     query: input.query,
   })
 
@@ -1952,7 +1950,7 @@ const modelPanel = AgentsDef.fragment((h, model: AgentsModel, route: Route, inde
         modelMenu(h, model, {
           id: `route-model-${String(index)}`,
           routed: routes.filter(other => other !== route),
-          value: routeValue(pinOf(route.account), route.model),
+          value: FallbackRoutes.value(pinOf(route.account), route.model),
           trigger: { as: 'field', label: shortModel(route.model) },
           picked: row => AgentsMessage.ChangedRouteModel({ index, model: row.model, account: row.account }),
         }),

@@ -8,14 +8,13 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { messagesList, messagesSend, ThreadArchived, threadsGet, threadsRename, ThreadTitles, threadsTree } from '@notrecode/threads/contracts'
 import { Cause, Effect } from 'effect'
 import { agentNamedTitles } from './agent-named.ts'
-import { type ThreadTitlesConfigInput, titlesAutomatically, titlesToTry } from './config.ts'
+import { type ThreadTitlesConfigInput, TitleRoutes } from './config.ts'
 import { readCurrentTitleContext } from './context.ts'
 import {
   operations,
   type RetitleSkip,
   ThreadTitleAlreadyRunning,
   ThreadTitleModelNotChosen,
-  ThreadTitleRefused,
   ThreadTitleRenamedMeanwhile,
   ThreadTitleUnavailable,
   type ThreadTitleSuggestion,
@@ -33,7 +32,7 @@ const suggestionOf = (config: ThreadTitlesConfigInput) => {
   const routesFor = (kernel: KernelShape, requested: string | undefined) =>
     Effect.gen(function* () {
       if (requested !== undefined) return [{ model: requested, account: null, effort: null }] satisfies ReadonlyArray<TitleRoute>
-      const chosen = titlesToTry(config)
+      const chosen = TitleRoutes.enabled(config)
       if (chosen.length > 0) return chosen satisfies ReadonlyArray<TitleRoute>
       const recommendation = yield* kernel.invoke(modelsRecommend, {})
       if (!recommendation.usable || recommendation.recommended === null)
@@ -126,7 +125,7 @@ const generateTitle = (config: ThreadTitlesConfigInput, running: Set<string>) =>
       const body = Effect.gen(function* () {
         if (thread.archivedAt !== null)
           return yield* new ThreadArchived({ thread: thread.id, hint: 'archived threads are read-only; `threads.unarchive` restores it' })
-        const routes = titlesToTry(config)
+        const routes = TitleRoutes.enabled(config)
         if (routes.length === 0)
           return yield* new ThreadTitleModelNotChosen({
             message: 'No title model is chosen.',
@@ -245,7 +244,7 @@ export const threadTitlesPlugin = (config: ThreadTitlesConfigInput = {}) =>
         contribute(messagesSend).observe({
           name: 'title-after-first-answer',
           tap: event => {
-            if (event._tag !== 'Succeeded' || !titlesAutomatically(config)) return Effect.void
+            if (event._tag !== 'Succeeded' || !TitleRoutes.automatic(config)) return Effect.void
             const message = event.output
             if (message.author.kind !== 'agent' || message.seq > firstExchangeMessages || textOf(message) === '') return Effect.void
             return Kernel.pipe(

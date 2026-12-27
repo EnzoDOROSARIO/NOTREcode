@@ -953,3 +953,17 @@ the name stays drawn at 1280 px and each mode has its own mark; a refused write 
 - [x] A new thread started on another machine with a mode picked in its composer: the send stops, the words stay, and the reason names both ways out (reset the mode, or start the thread on this machine), instead of the mode being dropped and the thread running under that machine's own, possibly full access. Red first in `thread-view-part.test.ts` (`08539d01`), green in `df69d829`. The paired start still takes no drafted settings: it cannot take the pick at all, named below. ^drftp2rn
 - [ ] A project's mode written through `approvals.setMode` at project scope lives in the approvals plugin's own map, not a setting, so no `config.changes` reaches a view: the chip reads it again only when its menu opens. It waits on the project's modes becoming a signalled setting, as a thread's is. ^prjmsgx2
 - [ ] A new thread started on a paired server takes no drafted settings at all (`ThreadStart.startThread`), so its approval mode draft is dropped with them. It waits on the paired start carrying the composer's draft; it is the one path where a new thread's mode cannot be picked, and the send refuses there now (`drftp2rn`) rather than running under a mode nobody picked. ^prhst172
+
+## Generated titles
+
+- [x] PR 146 added the fallback list to Generated titles. The desktop and phone captures and fleet results went to the lead for revision `93817df484f0`. ^99rt1zqw
+
+- [ ] The owner deferred attributing title costs on 2026-12-26. “A title turn's usage row naming no thread stays for later”. On the next usage schema pass, measure a month of generated titles on a scratch database before deciding how to group their costs by thread or project. ^tsrt8k2p
+
+- [x] Generated titles shows two models and an open fallback at 1280 and 390 px, including what each model receives. Fleet run `7cf10733789eb7cc`, compared with the single-model pictures and Agents in `.tmp/titles-fallback/2026-12-27/`. ^tshp8k3m
+
+- [x] Resolved the five conflicts with main, keeping optimistic renames and guarded title writes. Fleet preflight passed as `ad6e8b89d7a0a249`. ^tsrb8k4n
+
+- [x] Compared the single-model screen with the expanded fallback on desktop and phone. Captures for `93817df484f0` are in `.tmp/titles-fallback/2026-12-27/`. ^pw9c3rzn
+
+- [ ] The picker message now writes the selected fallback (red `4ba9db63c45cbf7f`, green `ccc10c3d20f5e732`). Exercise the picker gesture itself when a browser pass covers selection. ^m7rq2xvt

@@ -19,7 +19,7 @@ import { statusDot } from '@notrecode/web-plugin/status-dot'
  */
 
 /** One model under the account that pays for it, as the add menu offers it; `value` is `account|model`. */
-export interface FallbackOffer {
+interface FallbackOffer {
   readonly value: string
   readonly model: string
   readonly account: string
@@ -31,40 +31,42 @@ export interface FallbackGroup {
   readonly rows: ReadonlyArray<FallbackOffer>
 }
 
-/** `account|model`: what tells two rows of one model apart, and what the add menu leaves out. */
-export const routeValue = (account: string, model: string) => `${account}|${model}`
+export class FallbackRoutes {
+  /** `account|model`: what tells two rows of one model apart, and what the add menu leaves out. */
+  static readonly value = (account: string, model: string) => `${account}|${model}`
 
-/**
- * Every model each paying account can call, one group per account in the main picker's order (providers as `models.list`
- * lists them, then each provider's accounts in their own order), so two accounts of one provider each offer the same
- * model and it can be a route twice. A provider no account pays for (a local server, a key in the environment) is its
- * own group. Every search word must land in the account name or the model id; a model already routed through that
- * account (`routed`, as `account|model`) is left out.
- */
-export const fallbackGroups = (input: {
-  readonly models: ReadonlyArray<{ readonly id: string; readonly provider: string }>
-  readonly accounts: ReadonlyArray<{ readonly id: string; readonly name: string; readonly provider: string }>
-  readonly routed: ReadonlyArray<string>
-  readonly query: string
-}): ReadonlyArray<FallbackGroup> => {
-  const terms = input.query
-    .trim()
-    .toLowerCase()
-    .split(/\s+/u)
-    .filter(term => term !== '')
-  const providers = [...new Set(input.models.map(model => model.provider))]
-  const routed = new Set(input.routed)
-  return providers.flatMap(provider => {
-    const models = input.models.filter(model => model.provider === provider)
-    const payers = input.accounts.filter(account => account.provider === provider)
-    const owners = payers.length === 0 ? [{ id: '', name: provider }] : payers
-    return owners.flatMap(owner => {
-      const rows = models
-        .map(model => ({ value: routeValue(owner.id, model.id), model: model.id, account: owner.id }))
-        .filter(row => !routed.has(row.value) && terms.every(term => `${owner.name} ${row.model}`.toLowerCase().includes(term)))
-      return rows.length === 0 ? [] : [{ key: `${provider}:${owner.id}`, title: owner.name, rows }]
+  /**
+   * Every model each paying account can call, one group per account in the main picker's order (providers as `models.list`
+   * lists them, then each provider's accounts in their own order), so two accounts of one provider each offer the same
+   * model and it can be a route twice. A provider no account pays for (a local server, a key in the environment) is its
+   * own group. Every search word must land in the account name or the model id; a model already routed through that
+   * account (`routed`, as `account|model`) is left out.
+   */
+  static readonly groups = (input: {
+    readonly models: ReadonlyArray<{ readonly id: string; readonly provider: string }>
+    readonly accounts: ReadonlyArray<{ readonly id: string; readonly name: string; readonly provider: string }>
+    readonly routed: ReadonlyArray<string>
+    readonly query: string
+  }): ReadonlyArray<FallbackGroup> => {
+    const terms = input.query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/u)
+      .filter(term => term !== '')
+    const providers = [...new Set(input.models.map(model => model.provider))]
+    const routed = new Set(input.routed)
+    return providers.flatMap(provider => {
+      const models = input.models.filter(model => model.provider === provider)
+      const payers = input.accounts.filter(account => account.provider === provider)
+      const owners = payers.length === 0 ? [{ id: '', name: provider }] : payers
+      return owners.flatMap(owner => {
+        const rows = models
+          .map(model => ({ value: FallbackRoutes.value(owner.id, model.id), model: model.id, account: owner.id }))
+          .filter(row => !routed.has(row.value) && terms.every(term => `${owner.name} ${row.model}`.toLowerCase().includes(term)))
+        return rows.length === 0 ? [] : [{ key: `${provider}:${owner.id}`, title: owner.name, rows }]
+      })
     })
-  })
+  }
 }
 
 const styles = {

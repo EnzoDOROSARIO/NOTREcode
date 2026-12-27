@@ -1,6 +1,12 @@
 {
   "plugins": [
     {
+      "plugin": "plugins/thread-titles",
+      "verdict": "keep",
+      "concerns": ["automatic and requested thread titles"],
+      "reason": "Both triggers use the same conversation, model order and guarded rename. The setting edits that order. Model calls and thread storage already belong to separate plugins."
+    },
+    {
       "plugin": "plugins/ai-accounts",
       "verdict": "split",
       "concerns": ["harness account provisioning", "subscription billing", "machine provisioning", "release trust"],

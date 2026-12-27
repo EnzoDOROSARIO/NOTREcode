@@ -8,10 +8,8 @@ import {
   FallbackList,
   FallbackMenu,
   FallbackRowButtons,
-  fallbackGroups,
+  FallbackRoutes,
   modelMark,
-  routeValue,
-  type FallbackOffer,
   type FallbackRowView,
 } from '@notrecode/web-plugin/fallback-list'
 import { ModelPicker } from '@notrecode/models/ui/picker'
@@ -19,7 +17,7 @@ import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { Effect, Option, Schema } from 'effect'
-import { TitleModelRoute, titleRoutesOf } from '../config.ts'
+import { TitleModelRoute, TitleRoutes } from '../config.ts'
 
 const TitleModelParams = Schema.Struct({
   id: Schema.String,
@@ -39,7 +37,7 @@ const readParams = (values: Readonly<Record<string, string>>): TitleModelParams 
   id: values['id'] ?? '',
   setting: values['setting'] ?? '',
   label: values['label'] ?? '',
-  routes: titleRoutesOf(decodeSaved(values['value'] ?? 'null')),
+  routes: TitleRoutes.from(decodeSaved(values['value'] ?? 'null')),
 })
 
 const Offer = Schema.Struct({ value: Schema.String, model: Schema.String, account: Schema.String })
@@ -225,10 +223,10 @@ export const TitleModelControlNoDeps = TitleModelDef.make({
       id: `${control}-add`,
       open: model.menu,
       query: model.query,
-      groups: fallbackGroups({
+      groups: FallbackRoutes.groups({
         models: model.models ?? [],
         accounts: model.accounts ?? [],
-        routed: routes.map(route => routeValue(route.account ?? '', route.model)),
+        routed: routes.map(route => FallbackRoutes.value(route.account ?? '', route.model)),
         query: model.query,
       }),
       value: null,

@@ -214,6 +214,7 @@ describe('built-in plugins', () => {
               'integration-queue',
               'agent-mail',
               'thread-notify',
+              'thread-titles',
               'artifacts',
               'workstream',
               'skills',

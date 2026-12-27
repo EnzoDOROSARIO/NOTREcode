@@ -25,10 +25,6 @@ type TitleModelValue = typeof TitleModelValue.Type
 const asRoutes = (value: TitleModelValue): ReadonlyArray<TitleModelRoute> =>
   (Array.isArray(value) ? value : [value]).map(row => (typeof row === 'string' ? { model: row, account: null, effort: null } : row))
 
-/** One saved value as the list it means: nothing, a list, one route, or the `provider/model` string of an older version. */
-export const titleRoutesOf = (value: TitleModelValue | null | undefined): ReadonlyArray<TitleModelRoute> =>
-  value === null || value === undefined ? [] : asRoutes(value)
-
 /**
  * The models that write thread titles, in order: the first names the thread, the next ones take over when it cannot (a
  * spent or signed-out account, a model that is down or answers nothing). It reads a list, one route, or the one
@@ -84,17 +80,21 @@ export type ThreadTitlesConfig = typeof ThreadTitlesConfig.Type
 
 /**
  * A config as a person or an older version writes it: `model` may still be one route or the `provider/model` string the
- * setting held before it held a list, which `titleModels` reads as a list of one.
+ * setting held before it held a list, which `TitleRoutes.from` reads as a list of one.
  */
 export type ThreadTitlesConfigInput = Omit<ThreadTitlesConfig, 'model'> & {
   readonly model?: TitleModelRoute | string | ReadonlyArray<TitleModelRoute | string>
 }
 
-/** The models a title is tried on, in order; `[]` when none is chosen. */
-export const titleModels = (config: ThreadTitlesConfigInput): ReadonlyArray<TitleModelRoute> => (config.model === undefined ? [] : asRoutes(config.model))
+export class TitleRoutes {
+  /** One saved value as the list it means: nothing, a list, one route, or the `provider/model` string of an older version. */
+  static readonly from = (value: TitleModelValue | null | undefined): ReadonlyArray<TitleModelRoute> =>
+    value === null || value === undefined ? [] : asRoutes(value)
 
-/** The models that may run now: a switched-off row is kept, and skipped. */
-export const titlesToTry = (config: ThreadTitlesConfigInput): ReadonlyArray<TitleModelRoute> => titleModels(config).filter(route => route.enabled !== false)
+  /** The models that may run now: a switched-off row is kept, and skipped. */
+  static readonly enabled = (config: ThreadTitlesConfigInput): ReadonlyArray<TitleModelRoute> =>
+    TitleRoutes.from(config.model).filter(route => route.enabled !== false)
 
-export const titlesAutomatically = (config: ThreadTitlesConfigInput): boolean =>
-  config.automatic === 'always' || (config.automatic !== 'asked' && titleModels(config).length > 0)
+  static readonly automatic = (config: ThreadTitlesConfigInput): boolean =>
+    config.automatic === 'always' || (config.automatic !== 'asked' && TitleRoutes.from(config.model).length > 0)
+}

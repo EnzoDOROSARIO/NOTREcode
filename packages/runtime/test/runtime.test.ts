@@ -132,6 +132,7 @@ describe('local profile', () => {
               'integration-queue',
               'agent-mail',
               'thread-notify',
+              'thread-titles',
               'artifacts',
               'workstream',
               'skills',

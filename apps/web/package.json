@@ -132,7 +132,6 @@
   },
   "devDependencies": {
     "@effect/ui-devtools": "catalog:",
-    "@notrecode/federation": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/web-testing": "workspace:*",

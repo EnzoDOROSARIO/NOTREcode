@@ -194,12 +194,12 @@
         {
           "kind": "unit",
           "file": "plugins/thread-titles/test/title-model.effect.test.ts",
-          "test": "scene: nothing chosen has no route and no Clear"
+          "test": "scene: nothing chosen offers the picker and holds no list"
         },
         {
           "kind": "unit",
           "file": "plugins/thread-titles/test/title-model.effect.test.ts",
-          "test": "scene: reads a chosen route with its account and effort, and writes a pick as that route"
+          "test": "scene: reads the saved list in order, and an opened row keeps its place while the list moves"
         },
         {
           "kind": "unit",
@@ -209,7 +209,7 @@
         {
           "kind": "unit",
           "file": "plugins/thread-titles/test/title-model.effect.test.ts",
-          "test": "scene: two fields keep their own route and their own picks"
+          "test": "scene: two fields keep their own list and their own open row"
         },
         {
           "kind": "unit",

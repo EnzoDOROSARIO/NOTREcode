@@ -280,6 +280,7 @@ export const callTitleModels = Effect.fn('title call models')(function* (
   let failure: TitleUnavailable | undefined
   let refusal: { readonly answer: string; readonly model: string } | undefined
   const attempt = Effect.gen(function* () {
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each fallback may receive the messages only after its predecessor fails.
     for (const route of routes) {
       if (route.enabled === false) {
         stopped.set(route.model, 'switched off')

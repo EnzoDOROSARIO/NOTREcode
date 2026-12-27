@@ -24,7 +24,7 @@ export const fallbackListKit: KitEntry = {
   title: 'Model list with fallbacks',
   group: 'Forms',
   source: "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
-  covers: ['@notrecode/web-plugin#FallbackList'],
+  covers: ['@notrecode/web-plugin/fallback-list'],
   description:
     'The models something runs on, in order: the first runs, the next ones take over when it cannot. A row reads as a number, a mark, its name, what holds it back now and who pays; opening one shows the host’s own fields, so each host keeps its own controls.',
   keywords: ['models', 'fallback', 'ordered list', 'route', 'account', 'agent editor', 'title model'],
