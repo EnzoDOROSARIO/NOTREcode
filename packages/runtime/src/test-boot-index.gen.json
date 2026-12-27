@@ -1914,7 +1914,7 @@
     "host.openUrl": ["mcp","policies","self-improve","tracing"],
     "host.processes": ["members","policies","tracing"],
     "host.programs": ["policies"],
-    "host.queue": ["policies","tracing"],
+    "host.queue": ["members","policies","tracing"],
     "host.status": ["members","policies","tracing"],
     "host.targets": ["policies","tracing"],
     "host.watch": ["members","policies","relay","tracing"],

@@ -1,13 +1,16 @@
 import { contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { redactedArguments } from '@notrecode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import type { Right } from './contracts.ts'
-import { makeThreadGuards, type ThreadGuardsOptions } from './thread-guards.ts'
+import { Folders, threadOfFolder } from './thread-finders.ts'
+import { makeThreadGuards, namesNone, type ThreadGuardsOptions } from './thread-guards.ts'
 import { narrowed, rest, type ThreadReadsOptions } from './thread-rows.ts'
 
 const OfThread = Schema.NullOr(Schema.String)
 const Named = Schema.Struct({ name: Schema.String })
+const Started = Schema.Struct({ name: Schema.String, thread: Schema.optionalKey(Schema.String) })
 const Holders = Schema.Array(Schema.Struct({ name: Schema.String, thread: OfThread }))
 const Process = Schema.StructWithRest(
   Schema.Struct({
@@ -28,6 +31,9 @@ type HostRow = typeof HostRow.Type
 const Limits = Schema.Struct({
   limits: Schema.Array(Schema.StructWithRest(Schema.Struct({ surplus: Schema.Array(HostRow), leftAlone: Schema.Array(HostRow) }), rest)),
 })
+const HeavyRun = Schema.StructWithRest(Schema.Struct({ workspace: Schema.String, command: Schema.String }), rest)
+type HeavyRun = typeof HeavyRun.Type
+const Queue = Schema.StructWithRest(Schema.Struct({ directory: Schema.String, slots: Schema.Array(HeavyRun), waiting: Schema.Array(HeavyRun) }), rest)
 const Disk = Schema.NullOr(Schema.StructWithRest(Schema.Struct({ path: Schema.String }), rest))
 const Status = Schema.StructWithRest(Schema.Struct({ disk: Disk }), rest)
 const Metrics = Schema.StructWithRest(
@@ -54,7 +60,7 @@ const atHome = (disk: typeof Disk.Type) => (disk === null ? null : { ...disk, pa
  * caller may not know of get one answer. Selected by id: members depends on neither plugin.
  */
 export const makeProcessGuards = (options: ThreadGuardsOptions): ReadonlyArray<EachContribution> => {
-  const { judge, worst, guarded, lookedUp, asReader } = makeThreadGuards(options)
+  const { judge, worst, guarded, lookedUp, calling, asReader } = makeThreadGuards(options)
   const onProcess = (operation: string, right: Right) =>
     guarded(operation, Named, ({ name }, who) =>
       Effect.gen(function* () {
@@ -67,7 +73,26 @@ export const makeProcessGuards = (options: ThreadGuardsOptions): ReadonlyArray<E
       }),
     )
 
+  /**
+   * A name stands for one process of the whole machine, and starting under the name of one that ended goes on in its log.
+   * So a name in use is free to its own thread, and to whoever may approve in it.
+   */
+  const starts = guarded('processes.start', Started, ({ name, thread }, who) =>
+    Effect.gen(function* () {
+      const steered = yield* calling('processes.start', thread, who, namesNone)
+      if (steered._tag !== 'Allow') return steered
+      const holder = (yield* lookedUp('processes.list', {}, Holders)).find(row => row.name === name)
+      if (holder === undefined || holder.thread === (thread ?? who.invocation.scope.thread ?? null)) return Verdict.allow
+      const taken = Verdict.deny(`the process name ${name} cannot be used here; choose another one`)
+      if (holder.thread === null) return options.administers(who) ? Verdict.allow : taken
+      const verdict = yield* judge(who, holder.thread, { operation: 'processes.start', right: 'approve' }, taken)
+
+      return verdict._tag === 'Allow' ? verdict : taken
+    }),
+  )
+
   return [
+    starts,
     ...['processes.logs', 'processes.follow', 'processes.input', 'processes.resize'].map(id => onProcess(id, 'approve')),
     ...['processes.stop', 'processes.restart'].map(id => onProcess(id, 'steer')),
     guarded('processes.shutdown', Schema.Unknown, (_input, who) => Effect.succeed(options.administers(who) ? Verdict.allow : onlyAdmins)),
@@ -95,6 +120,16 @@ export const makeProcessReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
     })
   const threadOf = ({ owner }: HostRow) => owner?.thread ?? null
   const hideCommand = (row: HostRow) => ({ ...row, command: redactedArguments })
+  const hideRun = (row: HeavyRun) => ({ ...row, workspace: '', command: redactedArguments })
+  /** Heavy work says its folder, not its thread. Without the workspaces to tell, it is nobody's, so an owner's or admin's. */
+  const workspaces = Effect.gen(function* () {
+    const kernel = yield* Kernel
+
+    return yield* options.asLookup(kernel.invokeEncoded('workspaces.list', {})).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Folders)),
+      Effect.orElseSucceed((): typeof Folders.Type => []),
+    )
+  })
 
   return [
     narrowed(options, 'processes.list', Schema.Unknown, Schema.Array(Process), rows =>
@@ -117,6 +152,21 @@ export const makeProcessReads = (options: ThreadReadsOptions): ReadonlyArray<Eac
         const cut = (rows: ReadonlyArray<HostRow>) => rows.flatMap(row => shown(row, threadOf(row), hideCommand))
 
         return { limits: limits.map(limit => ({ ...limit, surplus: cut(limit.surplus), leftAlone: cut(limit.leftAlone) })) }
+      }),
+    ),
+    narrowed(options, 'host.queue', Schema.Unknown, Queue, answer =>
+      Effect.gen(function* () {
+        const folders = yield* workspaces
+        const threadOfRun = (row: HeavyRun) => threadOfFolder(folders, row.workspace) ?? null
+        const shown = yield* sightOf([...answer.slots, ...answer.waiting].map(threadOfRun))
+        const cut = (rows: ReadonlyArray<HeavyRun>) => rows.flatMap(row => shown(row, threadOfRun(row), hideRun))
+
+        return {
+          ...answer,
+          directory: (yield* options.administers) ? answer.directory : '~',
+          slots: cut(answer.slots),
+          waiting: cut(answer.waiting),
+        }
       }),
     ),
     narrowed(options, 'host.metrics', Schema.Unknown, Metrics, answer =>

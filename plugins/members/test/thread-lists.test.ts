@@ -106,6 +106,17 @@ const metricsOf = (rows: Table) => ({
   threads: rows.flatMap(({ name, thread }) => (thread === null ? [] : [{ thread, title: name, ...usage }])),
   unavailable: [],
 })
+const heavyRun = ({ name }: Table[number]) => ({ pid: 41, since: 1, workspace: `/work/${name}`, command: `check ${name}` })
+const queueOf = (rows: Table) => ({
+  directory: '/home/scratch/heavy',
+  slots: rows.map(heavyRun),
+  waiting: rows.map(heavyRun),
+  machine: { cores: 8, pressure: false, outcome: 'free', limit: 2 },
+})
+const workspacesOf = (rows: Table) =>
+  rows.flatMap(({ name, thread, cwd }) =>
+    thread === null ? [] : [{ thread, project: '/work', name: `thread-${name}`, path: cwd, base: 'main', vcs: 'git', createdAt: 1, repos: [] }],
+  )
 /** What each operation on a process or on the machine answers here, by the name it was given: nothing is started or ended. */
 const answers = (rows: Table, name: string) => {
   const process = rows.find(row => row.name === name) ?? processOf(name, null)
@@ -114,6 +125,7 @@ const answers = (rows: Table, name: string) => {
     ['processes.list', Effect.succeed(rows)],
     ['processes.logs', Effect.succeed({ process, text: 'ready', cursor: 5, truncated: false })],
     ['processes.follow', Stream.succeed({ _tag: 'Snapshot', process, text: 'ready', cursor: 5 })],
+    ['processes.start', Effect.succeed(process)],
     ['processes.stop', Effect.succeed(process)],
     ['processes.restart', Effect.succeed(process)],
     ['processes.input', Effect.succeed({})],
@@ -122,6 +134,8 @@ const answers = (rows: Table, name: string) => {
     ['host.processes', Effect.succeed({ at: 1, scope: 'all', matched: 0, processes: [] })],
     ['host.limits', Effect.succeed(limitsOf(rows))],
     ['host.metrics', Effect.succeed(metricsOf(rows))],
+    ['host.queue', Effect.succeed(queueOf(rows))],
+    ['workspaces.list', Effect.succeed(workspacesOf(rows))],
     ['host.status', Stream.succeed({ ...numbers, disk })],
     ['host.watch', Stream.succeed({ metrics: metricsOf(rows), kept: 0, scope: 'all', matched: 0, pids: [], changed: [], ...limitsOf(rows) })],
   ])
@@ -527,6 +541,43 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
     }),
   )
 
+  it.live('a name in use is taken for whoever may not approve in the thread that uses it, also once its process ended', () =>
+    Effect.gen(function* () {
+      const table = yield* Ref.make<Table>([])
+      yield* boot(
+        Effect.gen(function* () {
+          const made = yield* lists
+          const { kernel, secret, shared } = made
+          const names = ['New', 'Shared', 'Secret', 'Ended', 'Nobody', 'Gone']
+          yield* Ref.set(table, [
+            processOf('Shared', shared.id),
+            processOf('Secret', secret.id),
+            { ...processOf('Ended', secret.id), status: 'stopped' },
+            processOf('Nobody', null),
+            processOf('Gone', 'thr_gone'),
+          ])
+          yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'erin', role: 'admin' }).pipe(withInvocation(root))
+          yield* kernel.invoke(threadsShare, { thread: shared.id, with: 'guest:inv_a:*', rights: ['read', 'steer', 'approve'] }).pipe(withInvocation(root))
+          const startsAs = (who: Invocation) =>
+            Effect.forEach(names, name => {
+              const taken = `the process name ${name} cannot be used here; choose another one`
+              return Effect.map(outcome(made, who, 'processes.start', { name, command: 'serve', thread: shared.id }), said => (said === taken ? 'taken' : said))
+            })
+          const [done, taken] = ['done', 'taken']
+          assert.deepStrictEqual(yield* startsAs(root), [done, done, done, done, done, done])
+          assert.deepStrictEqual(yield* startsAs(human('erin')), [done, done, done, done, done, taken])
+          assert.deepStrictEqual(yield* startsAs(alice), [done, done, done, done, taken, taken])
+          for (const who of [dave, agentOf(dave), guest])
+            assert.deepStrictEqual(yield* startsAs(who), [done, done, taken, taken, taken, taken], who.participant.id)
+          // What an ended process printed stays under its name, so reading its thread is not enough to take it over.
+          yield* kernel.invoke(threadsShare, { thread: secret.id, with: 'dave', rights: ['read'] }).pipe(withInvocation(alice))
+          assert.deepStrictEqual(yield* startsAs(dave), [done, done, taken, taken, taken, taken])
+        }),
+        { ...withLists, also: [...withLists.also, ...withProcesses(table).also], own: withProcesses(table).own },
+      )
+    }),
+  )
+
   it.live('the machine: its numbers to everyone, what names a process, a thread or a folder to whoever may read that', () =>
     Effect.gen(function* () {
       const table = yield* Ref.make<Table>([])
@@ -556,6 +607,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
             answered.push(
               [`${name}: host.limits`, yield* read(who, 'host.limits')],
               [`${name}: host.metrics`, yield* read(who, 'host.metrics')],
+              [`${name}: host.queue`, yield* read(who, 'host.queue')],
               [`${name}: host.status`, Option.getOrUndefined(status)],
               [`${name}: host.watch`, (yield* outcome(made, who, 'host.watch', {})) === 'done'],
             )
@@ -566,6 +618,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
               surplus: readable.map(row => ({ ...hostRow(row), command: command(row) })),
               leftAlone: admin ? [hostRow(processOf('Nobody', null))] : [],
             }
+            const runs = readable.map(row => (approving.has(name) ? heavyRun(row) : { ...heavyRun(row), workspace: '', command: redactedArguments }))
             const narrowed = {
               ...whole,
               disk: shownDisk,
@@ -578,6 +631,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
             expected.push(
               [`${name}: host.limits`, { limits: [limit] }],
               [`${name}: host.metrics`, admin ? whole : narrowed],
+              [`${name}: host.queue`, admin ? queueOf(rows) : { ...queueOf([]), directory: '~', slots: runs, waiting: runs }],
               [`${name}: host.status`, { ...numbers, disk: shownDisk }],
               [`${name}: host.watch`, admin],
             )
