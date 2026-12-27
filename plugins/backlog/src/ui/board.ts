@@ -797,9 +797,9 @@ const styles = {
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
-    // A phone and a narrow pane wrap the header (DESIGN.md Phone 7): the layouts and actions on the first row, the search on its own.
+    // A phone and a narrow or compact pane wrap the header (DESIGN.md Phone 7): the layouts and actions on the first row, the search and the project below.
     phone: { flexWrap: 'wrap', paddingInline: 1, paddingBlock: 0.5, gap: 0.5, minHeight: '52px' },
-    paneCompact: { paddingInline: 1 },
+    paneCompact: { flexWrap: 'wrap', paddingInline: 1, paddingBlock: 0.5, gap: 0.5 },
     paneNarrow: { flexWrap: 'wrap', paddingInline: 1, paddingBlock: 0.5, gap: 0.5 },
   }),
   /** A word that folds away in a narrow pane, leaving its glyph (the button keeps its aria-label). */
@@ -810,6 +810,7 @@ const styles = {
     alignItems: 'center',
     flex: '0 1 220px',
     minWidth: '120px',
+    paneCompact: { order: 9, flex: '1 1 55%' },
     paneNarrow: { order: 9, flex: '1 1 55%' },
     phone: { order: 9, flex: '1 1 100%' },
   }),
@@ -819,6 +820,7 @@ const styles = {
     flex: '0 1 auto',
     minWidth: '72px',
     maxWidth: '200px',
+    paneCompact: { order: 9, flex: '1 1 40%' },
     paneNarrow: { order: 9, flex: '1 1 40%' },
     phone: { order: 9, flex: '1 1 40%' },
   }),
@@ -1550,6 +1552,13 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     '&[data-unset="true"]': { color: 'fg-subtle' },
     phone: { minHeight: '44px' },
+  }),
+  /** The project picker as a property's value: its icon and its words start where the other rows' do. */
+  propPicker: css.class({
+    minWidth: 0,
+    '& > *': { display: 'flex' },
+    '& [data-project-chip]': { paddingInline: 0.75 },
+    '& [data-project-chip] > :first-child': { width: '14px', height: '14px' },
   }),
   sheetSection: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
   subhead: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, color: 'fg-muted', fontSize: 'sm', fontWeight: 'medium' }),
@@ -3141,11 +3150,13 @@ const sheet = ({ h, model }: Board) => {
       }),
       h.div.class(styles.prop).children(
         h.span.class(styles.propName).children('Project'),
-        ProjectPicker(h, {
-          key: 'item-project',
-          props: { id: 'backlog-item-project', mode: 'choose', project: item.project ?? '', threadId: '', side: 'bottom' },
-          onEmit: event => (event._tag === 'Chose' ? BacklogMessage.ItemProjectChose({ id: item.id, project: event.project }) : undefined),
-        }),
+        h.div.class(styles.propPicker).children(
+          ProjectPicker(h, {
+            key: 'item-project',
+            props: { id: 'backlog-item-project', mode: 'choose', project: item.project ?? '', threadId: '', side: 'bottom' },
+            onEmit: event => (event._tag === 'Chose' ? BacklogMessage.ItemProjectChose({ id: item.id, project: event.project }) : undefined),
+          }),
+        ),
       ),
       propertyRow(h, {
         name: 'Labels',
@@ -3456,7 +3467,7 @@ const projectFilter = ({ h, model, projects }: Board) => {
           wide: true,
           icon: 'folder',
           options: [
-            { value: '', label: 'Every project' },
+            { value: '', label: 'All projects' },
             ...paths.map(path => ({ value: path, label: projectLabel(projects, path), title: path })),
             ...(current === BoardViews.noProject || model.items.some(item => item.project === null)
               ? [{ value: BoardViews.noProject, label: 'No project' }]

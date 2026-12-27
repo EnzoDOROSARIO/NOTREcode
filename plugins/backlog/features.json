@@ -334,6 +334,16 @@
           "kind": "screenshot",
           "desktop": "plugins/backlog/artifacts/backlog-desktop-16-item-project.webp",
           "phone": "plugins/backlog/artifacts/backlog-phone-16-item-project.webp"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/item-project.test.ts",
+          "test": "an item moved to another project goes back to the one it was in, out of every project, and never to a removed one"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-17-project-history.webp",
+          "phone": "plugins/backlog/artifacts/backlog-phone-17-project-history.webp"
         }
       ]
     },

@@ -111,7 +111,7 @@ for `doneWhen: integrated`.
 ### Earlier versions
 
 An item keeps its earlier versions (`plans/work/backlog-versions.md`, VISION §8 line 28): every write that changed a
-field appends the fields it moved — title, description, column, priority, labels, assignee, parent, estimate, due day —
+field appends the fields it moved — title, description, column, priority, labels, assignee, parent, project, estimate, due day —
 to the activity row it records anyway, with the old value beside the new one and who wrote it: a person, an agent, or
 the sync that brought the issue (`tracker:<source>`). The item page draws them as its History, newest first; an item
 nobody edited reads "This is the only version."
