@@ -327,11 +327,11 @@ describe('the pages a thread tab holds', () => {
     }
   })
 
-  it('go to a message sent a little above the newest one, and stay put when the reader is already there', () => {
-    const sentFrom = (following: boolean) =>
-      names(ThreadViewPart.update({ ...new Reader(1_000).model, following, draft: 'And the tests?' }, ThreadViewMessage.Submitted({})).commands)
-    assert.include(sentFrom(false), 'LandOnNewest')
-    assert.notInclude(sentFrom(true), 'LandOnNewest')
+  it('go to a message sent a little above the newest one, also before the page heard that the reader left it', () => {
+    for (const following of [false, true]) {
+      const sent = ThreadViewPart.update({ ...new Reader(1_000).model, following, draft: 'And the tests?' }, ThreadViewMessage.Submitted({}))
+      assert.include(names(sent.commands), 'LandOnNewest', `following: ${following}`)
+    }
   })
 
   it('reach a linked message below the window, and one above it', () => {

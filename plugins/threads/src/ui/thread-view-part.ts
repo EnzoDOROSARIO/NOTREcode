@@ -5862,9 +5862,10 @@ const withoutImageFailure = (model: ThreadViewModel): ThreadViewModel =>
  * queued message shows above the message box, so it moves nobody.
  */
 const afterPress = (before: ThreadViewModel, step: ThreadViewStep): ThreadViewStep => {
-  const { afterSend, following, later, sending } = step.model
+  const { afterSend, later, sending } = step.model
   if (afterSend === 'stay' || sending?.queuing !== '' || before.sending?.queuing === '') return step
-  if (later === null) return following ? step : { ...step, commands: [...step.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
+  // `following` is no guide here: a busy page hears of a scroll after the press. At the newest message the landing moves nothing.
+  if (later === null) return { ...step, commands: [...step.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
   const read = readPage(step.model, 'newest')
   return { ...step, model: read.model, commands: [...step.commands, ...read.commands] }
 }
