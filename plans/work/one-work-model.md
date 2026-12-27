@@ -166,6 +166,9 @@ Tests that fail first:
 - [ ] A drawing of the joined list, desktop and phone, reviewed by the owner before the first slice is built. Drawn; the
       owner's review is open. ^8tv48tq9
 - [ ] First slice: the contract, backlog rows, a shared task as a line inside its item. ^7aega6xe
+- [ ] The item's sheet has a named place where another plugin adds rows and buttons. ^n4msh7tp
+      Workstream imports nothing from that plugin and names none of its operations; with the plugin off the sheet opens with no
+      empty row and no dead button. Comes with the sheet, unless the shared-work line (^shwpkgn2) needs it first and adds it.
 - [ ] Goals and plan runs as lines. ^v4wys01t
       Goals name a work file only (`plugins/goals/src/contracts.ts:63`), so they need a full reference; `plans.list` gives the
       20 newest unless asked (`plugins/plans/src/plugin.ts:439`), so running ones are asked for by state.
@@ -175,7 +178,8 @@ Tests that fail first:
       the revision that waits to land. ^gw41tpn5
 - [ ] The copied title, kind and path leave `workstream_thread_links`. ^5k3xpz2m
 - [ ] The GitHub adapter moves to `packages/outside-sync`. ^9y4859s2
-- [ ] The shared list gets its own plugin and adds rows. ^y29ppdzb
+- [ ] The shared list gets its own plugin and adds rows. The plugin and the moved calls are ^shwpkgn2 in
+      `plans/work/workstream-backends.md`; its rows in the joined list come after the first slice. ^y29ppdzb
 - [ ] Rows from elsewhere on the Board view of Workstreams, and actions on them. ^mak4temx
 
 ## Points for the owner
