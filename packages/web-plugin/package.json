@@ -37,6 +37,7 @@
     "./hovered-row": "./src/hovered-row.ts",
     "./row-fold": "./src/row-fold.ts",
     "./stack-card": "./src/stack-card.ts",
+    "./group-heading": "./src/group-heading.ts",
     "./ask-card": "./src/ask-card.ts",
     "./status-dot": "./src/status-dot.ts",
     "./status-glyph": "./src/status-glyph.ts",

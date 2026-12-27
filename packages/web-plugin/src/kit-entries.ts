@@ -19,6 +19,7 @@ import { fallbackListKit } from './fallback-list.kit.ts'
 import { dragPreviewKit } from './drag-preview.kit.ts'
 import { rowDragKit } from './row-drag.kit.ts'
 import { gripKit } from './grip.kit.ts'
+import { groupHeadingKit } from './group-heading.kit.ts'
 import { headerChipKit } from './header-chip.kit.ts'
 import { iconsKit } from './icons.kit.ts'
 import type { KitEntry } from './kit.ts'
@@ -77,6 +78,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   qrKit,
   markdownKit,
   stackCardKit,
+  groupHeadingKit,
   askCardKit,
   panelKit,
   designKit,
