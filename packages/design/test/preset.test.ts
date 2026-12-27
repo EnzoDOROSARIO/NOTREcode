@@ -84,6 +84,7 @@ const pairs: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
   ['danger-ink', ['bg', 'bg-raised', 'danger-subtle']],
   ['fg-inverse', ['bg-inverse']],
   ['accent-fg', ['accent']],
+  ['attention-fg', ['attention']],
 ]
 
 describe('@notrecode/design preset', () => {

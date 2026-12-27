@@ -9,7 +9,7 @@ import { Option, Schema } from 'effect'
 /** One place of the bar: `new`, `search`, `more`, `inbox` (the notifications), or any panel kind id. */
 const PhonePlace = Schema.String.check(Schema.isMinLength(1))
 
-/** The tones a bar's declared count may draw: the panel badge's three, plus amber `attention` for a count that needs you. */
+/** The tones a bar's declared count may draw: the panel badge's three, plus full red `attention` for a count that needs you. */
 const PhoneBadgeTone = Schema.Literals(['accent', 'danger', 'success', 'attention'])
 type PhoneBadgeTone = typeof PhoneBadgeTone.Type
 
@@ -30,7 +30,7 @@ export const PhoneBar = Schema.Struct({
 })
 export type PhoneBar = typeof PhoneBar.Type
 
-/** `web.phoneBar` decoded; absent or invalid is `None` (today's bar). */
+/** `web.phoneBar` decoded; absent or invalid is `None` (the declared bar). */
 export const decodePhoneBar = (value: unknown): Option.Option<PhoneBar> => Schema.decodeUnknownOption(PhoneBar)(value)
 
 type PhonePlaceType = 'new' | 'search' | 'more' | 'inbox' | 'panel'
@@ -42,7 +42,7 @@ export interface PhonePlaceView {
   readonly type: PhonePlaceType
   /** The panel kind opened and titled: `notification-inbox` for the inbox alias; absent for the other built-ins. */
   readonly panel: string | undefined
-  /** The item id today's bar gave this place. */
+  /** The item id the declared bar gives this place. */
   readonly id: string
   /** The badge key it reads: `badges[place]` (a kind id, or `phone:<place>` for one the bar declares), else a panel place's own kind. */
   readonly badge: string | undefined
@@ -52,74 +52,62 @@ export interface PhonePlaceView {
   readonly tone?: PhoneBadgeTone
   /** The icon the place draws (`icons[place]`), a name from the page's icon set; absent keeps the place's own icon. */
   readonly icon?: string
-  /** New draws as the corner FAB (the unset bar) rather than as a bar item. */
-  readonly fab: boolean
 }
 
 const inboxKind = 'notification-inbox'
-const defaultPlaces = ['threads', 'inbox', 'new', 'search', 'more'] as const
 
 /** The count key of a badge the bar declares itself: kept apart from every panel kind id. */
 const phoneBadgeKey = (place: string) => `phone:${place}`
 
 const viewOf = (
   word: string,
-  options: { readonly known: (kind: string) => boolean; readonly guest: boolean; readonly bar: PhoneBar | undefined; readonly fab: boolean },
+  options: { readonly known: (kind: string) => boolean; readonly guest: boolean; readonly bar: PhoneBar },
 ): PhonePlaceView | undefined => {
-  const configured = options.bar?.badges?.[word]
+  const configured = options.bar.badges?.[word]
   const tone = configured !== undefined && typeof configured !== 'string' ? configured.tone : undefined
-  const icon = options.bar?.icons?.[word]
+  const icon = options.bar.icons?.[word]
   const extra = {
     place: word,
     badge: configured === undefined ? undefined : typeof configured === 'string' ? configured : phoneBadgeKey(word),
-    current: options.bar?.current?.[word] ?? [],
+    current: options.bar.current?.[word] ?? [],
     ...(tone === undefined ? {} : { tone }),
     ...(icon === undefined ? {} : { icon }),
   }
-  if (word === 'new') return options.guest ? undefined : { ...extra, type: 'new', panel: undefined, id: 'phone-nav-new', fab: options.fab }
-  if (word === 'search') return { ...extra, type: 'search', panel: undefined, id: 'phone-nav-search', fab: false }
-  if (word === 'more') return { ...extra, type: 'more', panel: undefined, id: 'open-sidebar', fab: false }
+  if (word === 'new') return options.guest ? undefined : { ...extra, type: 'new', panel: undefined, id: 'phone-nav-new' }
+  if (word === 'search') return { ...extra, type: 'search', panel: undefined, id: 'phone-nav-search' }
+  if (word === 'more') return { ...extra, type: 'more', panel: undefined, id: 'open-sidebar' }
   if (word === 'inbox') {
     if (options.guest || !options.known(inboxKind)) return undefined
-    return { ...extra, badge: extra.badge ?? inboxKind, type: 'inbox', panel: inboxKind, id: 'phone-nav-inbox', fab: false }
+    return { ...extra, badge: extra.badge ?? inboxKind, type: 'inbox', panel: inboxKind, id: 'phone-nav-inbox' }
   }
   if (!options.known(word)) return undefined
-  return { ...extra, badge: extra.badge ?? word, type: 'panel', panel: word, id: `phone-nav-${word}`, fab: false }
+  return { ...extra, badge: extra.badge ?? word, type: 'panel', panel: word, id: `phone-nav-${word}` }
 }
 
 const dedupeKey = (view: PhonePlaceView): string =>
   view.type === 'new' || view.type === 'search' || view.type === 'more' ? `builtin:${view.place}` : `panel:${view.panel ?? ''}`
 
-const resolveDefault = (options: { readonly known: (kind: string) => boolean; readonly guest: boolean }): ReadonlyArray<PhonePlaceView> => {
-  const resolved: Array<PhonePlaceView> = []
-  for (const word of defaultPlaces) {
-    const view = viewOf(word, { ...options, bar: undefined, fab: word === 'new' })
-    if (view !== undefined) resolved.push(view)
-  }
-  return resolved
-}
-
 /**
  * The bar's places as the view draws them: a configured bar's places in order (unknown kinds left out, `inbox` as the
- * notifications kind, `new` and `inbox` left out for a guest, duplicates after aliasing keeping the first), or today's
- * bar when the setting is unset or fewer than two places survive.
+ * notifications kind, `new` and `inbox` left out for a guest, duplicates after aliasing keeping the first). None when the
+ * setting is unset or fewer than two places survive: the page then draws the bar its plugins declare (`shell.phone-bar`).
  */
 export const resolvePhonePlaces = (
   bar: PhoneBar | undefined,
   options: { readonly known: (kind: string) => boolean; readonly guest: boolean },
 ): ReadonlyArray<PhonePlaceView> => {
-  if (bar === undefined) return resolveDefault(options)
+  if (bar === undefined) return []
   const resolved: Array<PhonePlaceView> = []
   const seen = new Set<string>()
   for (const word of bar.places) {
-    const view = viewOf(word, { ...options, bar, fab: false })
+    const view = viewOf(word, { ...options, bar })
     if (view === undefined) continue
     const key = dedupeKey(view)
     if (seen.has(key)) continue
     seen.add(key)
     resolved.push(view)
   }
-  return resolved.length < 2 ? resolveDefault(options) : resolved
+  return resolved.length < 2 ? [] : resolved
 }
 
 /** A declared badge as the shared count reader reads it: its bar-only `attention` tone is the place's, never a count tone. */

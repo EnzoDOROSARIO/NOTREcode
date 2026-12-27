@@ -9,7 +9,7 @@ import { createCssExtractionService } from 'yumcss/vite/css-extract'
  * The phone Search page and bottom bar measures the lead read off the approved mockups. They are data in the YumCSS
  * recipes of the files that draw them, so the check reads the declarations the extractor emits: the 48 px tiles and
  * their 22 px glyphs, the category tones and 15 px headings, one 16 px left edge, the 24 px fade, the 44 px folded Open
- * row, the amber attention pill, and the app's bar stepping aside under a panel that brings its own.
+ * row, the red attention pill, and the app's bar stepping aside under a panel that brings its own.
  */
 
 type Style = Readonly<Record<string, StyleValue>>
@@ -94,10 +94,7 @@ describe('the phone Search page measures', () => {
     )
     // The row's other end holds its pin button, so the edge is the left one.
     assert.isTrue(hasEntry(styles, '& > div > button[role="option"]', { paddingLeft: 2 }), 'typed rows keep the same 16 px edge')
-    assert.isTrue(
-      hasEntry(styles, '& > div > [data-pin-row] > button[role="option"]', { paddingLeft: 2 }),
-      'a typed row with a pin button keeps it too',
-    )
+    assert.isTrue(hasEntry(styles, '& > div > [data-pin-row] > button[role="option"]', { paddingLeft: 2 }), 'a typed row with a pin button keeps it too')
     assert.isTrue(hasEntry(styles, '& > p[id^="palette-section"]', { paddingInline: 2 }), 'result headings keep the same 16 px edge')
   })
 
@@ -122,9 +119,12 @@ describe('the phone Search page measures', () => {
 })
 
 describe('the phone bar and the attention pill measures', () => {
-  it('paints the attention count in amber with dark digits', async () => {
+  it('paints the attention count in full red with white digits', async () => {
     const styles = await stylesOf('../../../packages/web-plugin/src/count-badge.ts')
-    assert.isTrue(hasEntry(styles, '&[data-tone="attention"]', { backgroundColor: 'warning', color: 'bg' }), 'attention is amber with the page ink')
+    assert.isTrue(
+      hasEntry(styles, '&[data-tone="attention"]', { backgroundColor: 'attention', color: 'attention-fg' }),
+      'attention is its own red with white digits',
+    )
   })
 
   it('places the count badge 3 px right and 2 px up, still inside the bar height', async () => {

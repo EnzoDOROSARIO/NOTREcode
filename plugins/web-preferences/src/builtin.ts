@@ -13,7 +13,7 @@ const WebQuickAction = QuickActionId.annotate({ [settingKindKey]: 'command' })
 /** One place of the phone's bottom bar: a built-in place, `inbox`, or any panel kind id. */
 const PhonePlace = Schema.String.check(Schema.isMinLength(1))
 
-/** A bar badge's tone: a panel badge's three, plus amber `attention` for a count that needs you. */
+/** A bar badge's tone: a panel badge's three, plus full red `attention` for a count that needs you. */
 const PhoneBadgeTone = Schema.Literals(['accent', 'danger', 'success', 'attention'])
 
 /** A count the bar declares itself: a panel kind's badge, with an optional bar-only tone. */
