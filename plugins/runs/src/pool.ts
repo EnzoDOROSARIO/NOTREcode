@@ -92,21 +92,25 @@ export const planPool = (input: PoolInput): PoolPlan => {
   // read again for it once the wait is over or a person starts it by hand.
   const startable = input.items.filter(item => !item.waiting && (input.trigger === 'minimum' ? onBoard(item) && askedFor(item) : onBoard(item)))
   const band = `${input.working} working, minimum ${input.minimum}${input.maximum === null ? '' : `, maximum ${input.maximum}`}`
-  if (input.trigger === 'minimum' && input.minimum <= 0) return { start: [], idle: 'off', words: 'The minimum is 0: nothing starts on its own.' }
+  if (input.trigger === 'minimum' && input.minimum <= 0) return { start: [], idle: 'off', words: 'Minimum is off: nothing starts on its own.' }
   // The guards a person can see and work on, before the arithmetic: a paused pool and a full disk both start nothing, and
   // each says which one it was. Account room and a day's spend are routing's and `budgets`' own refusals, not the pool's.
-  if (input.paused) return { start: [], idle: 'paused', words: 'The pool is paused: nothing starts on its own.' }
+  if (input.paused) return { start: [], idle: 'paused', words: 'Automatic starts are paused.' }
   if (input.lowDiskBytes !== null && input.diskFreeBytes !== null && input.diskFreeBytes < input.lowDiskBytes)
     return {
       start: [],
       idle: 'disk',
-      words: `${gigabytes(input.diskFreeBytes)} GB free of the ${gigabytes(input.lowDiskBytes)} GB the pool keeps: nothing starts.`,
+      words: `${gigabytes(input.diskFreeBytes)} GB free of the ${gigabytes(input.lowDiskBytes)} GB required. Free up disk space to start work.`,
     }
   if (input.loadBelow !== null && input.load === null) return { start: [], idle: 'loadUnknown', words: 'The host load could not be read, so nothing starts.' }
   if (input.loadBelow !== null && input.load !== null && input.load >= input.loadBelow)
     return { start: [], idle: 'load', words: `Host load ${input.load} is at or above ${input.loadBelow}: nothing starts.` }
   if (input.maximum !== null && input.occupied >= input.maximum)
-    return { start: [], idle: 'atMaximum', words: `${input.occupied} of ${input.maximum} places are taken: nothing starts.` }
+    return {
+      start: [],
+      idle: 'atMaximum',
+      words: input.occupied === 1 ? 'All places are taken.' : `${input.occupied} of ${input.maximum} places are taken: nothing starts.`,
+    }
   if (input.minimum - input.working <= 0) return { start: [], idle: 'atMinimum', words: `${band}: nothing to start.` }
   if (startable.length === 0) {
     // An item this board may start but no person asked for waits on somebody, and says so; one this board may never start
@@ -115,13 +119,21 @@ export const planPool = (input: PoolInput): PoolPlan => {
     const askable = input.items.filter(item => onBoard(item) && !askedFor(item) && !item.waiting).length
     const held = input.items.filter(item => item.waiting && onBoard(item)).length
     const parts = [
-      ...(askable > 0 ? [`${askable} ready items, none asked for by a person: they wait for a start by hand.`] : []),
-      ...(held > 0 ? [`${held} ready items wait after a failed start: they are left alone until a person starts one.`] : []),
+      ...(askable > 0
+        ? [
+            askable === 1
+              ? 'One backlog task needs a manual start because nobody requested it.'
+              : `${askable} backlog tasks need a manual start because nobody requested them.`,
+          ]
+        : []),
+      ...(held > 0
+        ? [held === 1 ? 'One backlog task failed to start. Try starting it manually.' : `${held} backlog tasks failed to start. Try starting them manually.`]
+        : []),
     ]
 
     return parts.length > 0
       ? { start: [], idle: 'blocked', words: parts.join(' ') }
-      : { start: [], idle: 'emptyQueue', words: 'No ready item this board may start: nothing starts.' }
+      : { start: [], idle: 'emptyQueue', words: 'Nothing in the backlog is ready to start.' }
   }
 
   // The places left under the maximum are the third cap: the minimum may ask for more than the band can hold, and a
@@ -129,9 +141,13 @@ export const planPool = (input: PoolInput): PoolPlan => {
   const places = input.maximum === null ? startable.length : Math.max(0, input.maximum - input.occupied)
   const start = startable.slice(0, Math.max(0, Math.min(input.minimum - input.working, places, input.cap)))
 
-  const what = input.trigger === 'minimum' ? 'asked-for items' : 'ready items'
+  const what = input.trigger === 'minimum' ? 'requested' : 'ready'
 
-  return { start: start.map(item => item.id), idle: 'none', words: `Starting ${start.length} of ${startable.length} ${what} (${band}).` }
+  return {
+    start: start.map(item => item.id),
+    idle: 'none',
+    words: `Starting ${start.length} of ${startable.length} ${what} ${startable.length === 1 ? 'task' : 'tasks'} (${band}).`,
+  }
 }
 
 /**

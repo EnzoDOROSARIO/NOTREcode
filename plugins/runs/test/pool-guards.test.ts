@@ -37,7 +37,7 @@ describe('a pause a person flipped', () => {
     const answer = planPool(request({ paused: true }))
     assert.deepStrictEqual(answer.start, [])
     assert.strictEqual(answer.idle, 'paused')
-    assert.strictEqual(answer.words, 'The pool is paused: nothing starts on its own.')
+    assert.strictEqual(answer.words, 'Automatic starts are paused.')
   })
 
   it('is said before a disk that is also under its floor, and before the load', () => {
@@ -50,7 +50,7 @@ describe('the disk the pool keeps free', () => {
     const answer = planPool(request({ diskFreeBytes: 3_000_000_000, lowDiskBytes: 5_000_000_000 }))
     assert.deepStrictEqual(answer.start, [])
     assert.strictEqual(answer.idle, 'disk')
-    assert.strictEqual(answer.words, '3 GB free of the 5 GB the pool keeps: nothing starts.')
+    assert.strictEqual(answer.words, '3 GB free of the 5 GB required. Free up disk space to start work.')
   })
 
   it('starts above it', () => {
@@ -68,7 +68,7 @@ describe('an item whose own start failed', () => {
     const answer = planPool(request({ items: [item('item-0', 'human', null, true), item('item-1', 'human', null, true)] }))
     assert.deepStrictEqual(answer.start, [])
     assert.strictEqual(answer.idle, 'blocked')
-    assert.strictEqual(answer.words, '2 ready items wait after a failed start: they are left alone until a person starts one.')
+    assert.strictEqual(answer.words, '2 backlog tasks failed to start. Try starting them manually.')
   })
 
   it('leaves the items that did not fail in the queue, in their own order', () => {

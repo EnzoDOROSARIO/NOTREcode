@@ -283,7 +283,7 @@ describe('delegation.fill', () => {
             ready: 10,
             started: readyIds.slice(0, 4).map(id => ({ itemId: id, threadId: `thread-${id}` })),
             refused: 'none',
-            words: 'Starting 4 of 10 ready items (8 working, minimum 12).',
+            words: 'Starting 4 of 10 ready tasks (8 working, minimum 12).',
             failed: [],
           })
         }),
@@ -503,7 +503,7 @@ describe('delegation.fill', () => {
             { itemId: 'aaad', threadId: 'thread-aaad' },
           ])
           assert.strictEqual(answer.refused, 'none')
-          assert.include(answer.words, 'asked-for items')
+          assert.include(answer.words, 'requested task')
         }),
       )
     }),
@@ -529,7 +529,7 @@ describe('delegation.fill', () => {
 
           assert.deepStrictEqual(answer.started, [])
           assert.strictEqual(answer.refused, 'blocked')
-          assert.include(answer.words, 'none asked for by a person')
+          assert.include(answer.words, 'manual start')
           assert.deepStrictEqual(state.starts, [])
         }),
       )
@@ -626,7 +626,7 @@ describe('delegation.fill', () => {
           // Two failures are the bound: the pool leaves the item alone and says what waits.
           const third = yield* call('test-fill-item-fault-3')
           assert.strictEqual(third.refused, 'blocked')
-          assert.include(third.words, 'wait after a failed start')
+          assert.include(third.words, 'failed to start')
           assert.deepStrictEqual(state.starts, ['aaab'])
 
           // A person starts it by hand: it leaves the ready queue, and the failed starts after it are forgotten.
@@ -699,7 +699,7 @@ describe('delegation.fill', () => {
 
           assert.deepStrictEqual(answer.started, [])
           assert.strictEqual(answer.refused, 'paused')
-          assert.strictEqual(answer.words, 'The pool is paused: nothing starts on its own.')
+          assert.strictEqual(answer.words, 'Automatic starts are paused.')
         }),
       )
     }),
@@ -725,7 +725,7 @@ describe('delegation.fill', () => {
 
           assert.deepStrictEqual(answer.started, [])
           assert.strictEqual(answer.refused, 'disk')
-          assert.strictEqual(answer.words, '3 GB free of the 5 GB the pool keeps: nothing starts.')
+          assert.strictEqual(answer.words, '3 GB free of the 5 GB required. Free up disk space to start work.')
         }),
       )
     }),
