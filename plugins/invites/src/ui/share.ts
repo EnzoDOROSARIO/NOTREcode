@@ -32,7 +32,7 @@ import { ShareIntent } from '@notrecode/web-plugin/share-intent'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
-import { PanelParts } from '@notrecode/web-plugin/panel'
+import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 import { tunnelStart, tunnelStatus, tunnelStop } from '@notrecode/tunnel/contracts'
@@ -83,7 +83,11 @@ const roleOptions: ReadonlyArray<{ readonly value: RoleChoice; readonly label: s
   { value: 'member', label: 'Prompt agents' },
 ]
 
-/** A link for anyone views or comments only (D65): prompting agents is for one named person the sharer let in. */
+const LinkLimits = { ttlSeconds: Schema.optionalKey(Schema.Int), maxUses: Schema.optionalKey(Schema.Int) }
+const LinkSettings = { ...LinkLimits, immediate: Schema.optionalKey(Schema.Boolean) }
+const DraftLink = Schema.Struct({ role: RoleChoice, immediate: Schema.Boolean, maxUses: Schema.Int, ttlSeconds: Schema.Int })
+
+/** A live link cannot be upgraded to prompting. Choose admission when making a new link. */
 const linkRoleOptions = roleOptions.filter(option => option.value !== 'member')
 
 /** The roles a row's select offers: a team is at most a commenter (D73), so its row has no Prompt agents the server would cap. */
@@ -119,7 +123,12 @@ export const ShareChange = Schema.Union([
   /** One guest of the link for anyone (D86): that guest leaves, the link stays for everyone else. */
   Schema.TaggedStruct('RemoveGuest', { thread: Schema.String, invite: Schema.String, guest: Schema.String, label: Schema.String }),
   /** One guest's invitation, or every live link for anyone (General access back to Restricted). */
-  Schema.TaggedStruct('Revoke', { thread: Schema.String, ids: Schema.Array(Schema.String), label: Schema.String }),
+  Schema.TaggedStruct('Revoke', {
+    thread: Schema.String,
+    ids: Schema.Array(Schema.String),
+    label: Schema.String,
+    stopOnly: Schema.optionalKey(Schema.Boolean),
+  }),
   /** `until`: the end an invitation's grant already has (M71), kept, since sharing again without one would forget it. */
   Schema.TaggedStruct('Role', {
     thread: Schema.String,
@@ -195,7 +204,7 @@ export const keptToCreator = (access: ThreadAccess) =>
 const membersText = (count: number | null) => (count === null ? 'team' : count === 1 ? '1 member' : `${count} members`)
 
 /** What a person asked for before the server was reachable: done the moment it is. */
-const Pending = Schema.Struct({ from: Schema.Literals(['link', 'name']), target: LinkTarget, name: Schema.String, role: RoleChoice })
+const Pending = Schema.Struct({ ...LinkSettings, from: Schema.Literals(['link', 'name']), target: LinkTarget, name: Schema.String, role: RoleChoice })
 
 export const ShareMessage = UiSchema.TaggedEnum({
   Loaded: {
@@ -212,6 +221,7 @@ export const ShareMessage = UiSchema.TaggedEnum({
     now: Schema.Number,
     reach: Reach,
     /** Browsers waiting on a named link for the sharer to let them in (D66); absent from a server without them. */
+    ...LinkLimits,
     waiting: Schema.optionalKey(Schema.Array(JoinRequest)),
     /** The caller's organizations, suggested under Invite by name; absent when the members plugin offers none. */
     orgs: Schema.optionalKey(Schema.Array(OrgChoice)),
@@ -268,6 +278,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
   PickedOrg: { id: Schema.String, name: Schema.String },
   /** General access: Restricted or anyone with the link, and that link's role. */
   PickedGeneral: { value: Schema.String },
+  CreateLink: {},
+  PickedLinkOption: { field: Schema.Literals(['role', 'admission', 'maxUses', 'ttlSeconds']), value: Schema.String },
   PickedGeneralRole: { value: Schema.String },
   /** The foot's Copy link: copies, never mints (council round 40). */
   ClickedCopyLink: {},
@@ -295,7 +307,7 @@ export const ShareMessage = UiSchema.TaggedEnum({
 export type ShareMessage = typeof ShareMessage.Type
 
 const liveAnyone = (invites: ReadonlyArray<Invite>) =>
-  invites.find(invite => invite.target === 'anyone' && (invite.status === 'joined' || invite.status === 'pending'))
+  invites.find(invite => invite.target === 'anyone' && !invite.stopped && (invite.status === 'joined' || invite.status === 'pending'))
 
 /** The link for anyone Copy and the QR code hand out: the one the server keeps, or the one this sheet just made. */
 const anyoneLinkOf = (model: {
@@ -304,7 +316,7 @@ const anyoneLinkOf = (model: {
   readonly minted: typeof Minted.Type | null
 }) => {
   const link = liveAnyone(model.invites)
-  if (link === undefined) return null
+  if (link === undefined || link.uses >= link.maxUses) return null
   return model.links[link.id] ?? (model.minted !== null && model.minted.from === 'link' ? model.minted.link : null)
 }
 
@@ -450,6 +462,8 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 threadId: thread,
                 access,
                 invites: page.invites,
+                maxUses: page.maxUses ?? 10,
+                ttlSeconds: page.ttlSeconds ?? 86400,
                 // A team's row reads its name: profiles know people only, and answer a team's id as its name.
                 names: { ...named.names, ...Object.fromEntries(orgs.map(org => [`org:${org.id}`, org.name] as const)) },
                 pictures: named.pictures,
@@ -476,6 +490,7 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
     target: LinkTarget,
     name: Schema.String,
     role: RoleChoice,
+    ...LinkSettings,
     /** The opened sheet's idempotency key; `''` makes one. */
     intent: Schema.String,
   },
@@ -491,10 +506,21 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
         readonly target: LinkTarget
         readonly name: string
         readonly role: RoleChoice
+        readonly immediate?: boolean
+        readonly maxUses?: number
+        readonly ttlSeconds?: number
         readonly intent: string
       }) => {
         const idempotencyKey = args.intent === '' ? Intent.fresh() : args.intent
-        const base = { thread: args.thread, target: args.target, role: args.role, idempotencyKey }
+        const base = {
+          thread: args.thread,
+          target: args.target,
+          role: args.role,
+          idempotencyKey,
+          ...(args.immediate ? { immediate: true } : {}),
+          ...(args.maxUses === undefined ? {} : { maxUses: args.maxUses }),
+          ...(args.ttlSeconds === undefined ? {} : { ttlSeconds: args.ttlSeconds }),
+        }
         return client.invoke(invitesCreate, args.target === 'person' && args.name !== '' ? { ...base, name: args.name } : base).pipe(
           Effect.match({
             onSuccess: created =>
@@ -647,10 +673,10 @@ const askTextOf = (change: Exclude<ShareChange, { readonly _tag: 'Role' }>) => {
       body: 'They lose the thread now and cannot rejoin with this link from the same browser. Everyone else keeps the link.',
       confirmLabel: 'Remove',
     }
-  if (change._tag === 'Revoke' && change.label === anyoneLabel)
+  if (change._tag === 'Revoke' && change.stopOnly === true)
     return {
       title: 'Restrict this thread to people with access?',
-      body: 'The link stops working, and everyone who joined through it loses the thread now.',
+      body: 'Nobody new can join. People already in keep their access until you remove them.',
       confirmLabel: 'Restrict',
     }
   return {
@@ -689,7 +715,7 @@ const changed = (change: ShareChange): string =>
     Reset: () => 'Link reset: the old one no longer works. Copy the new link to share it.',
     Unshare: unshare => `Removed ${unshare.label}.`,
     RemoveGuest: remove => `Removed ${remove.label}. The link still works for everyone else.`,
-    Revoke: revoke => (revoke.label === anyoneLabel ? 'Restricted: only people with access can open it.' : `Removed ${revoke.label}.`),
+    Revoke: revoke => (revoke.stopOnly === true ? 'Restricted: only people with access can open it.' : `Removed ${revoke.label}.`),
     Role: role => `${role.label}: ${roleOptions.find(option => option.value === role.role)?.label ?? role.role}.`,
     Approvals: approvals => `Needs approval: ${policyLabel[approvals.policy]}.`,
     Org: org => `Shared with ${org.label}: every member can ${org.role === 'viewer' ? 'view' : 'comment'}.`,
@@ -714,7 +740,9 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
           Revoke: revoke =>
             settled(
               revoke,
-              Effect.forEach(revoke.ids, id => client.invoke(invitesRevoke, { id, confirm: true }), { discard: true }),
+              Effect.forEach(revoke.ids, id => client.invoke(invitesRevoke, { id, confirm: true, ...(revoke.stopOnly === true ? { stopOnly: true } : {}) }), {
+                discard: true,
+              }),
             ),
           Unshare: unshare => settled(unshare, client.invoke(threadsUnshare, { thread: unshare.thread, with: unshare.participant })),
           RemoveGuest: remove => settled(remove, client.invoke(invitesRemoveGuest, { id: remove.invite, guest: remove.guest, confirm: true })),
@@ -779,10 +807,16 @@ const styles = {
     fontSize: 'xs',
     whiteSpace: 'nowrap',
   }),
-  // The role select lines up with the access select on top; the counts and Reset link share the line under them.
-  general: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1.25, minHeight: '44px', paddingBlock: 0.5 }),
-  generalBody: css.class({ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }),
-  generalTop: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
+  general: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
+  accessRow: css.class({
+    fontSize: 'sm',
+    minHeight: '36px',
+    phone: { minHeight: '44px' },
+    '& [data-select-field]:not([data-popup-open])': { borderColor: 'transparent', backgroundColor: 'transparent' },
+    hoverable: { '& [data-select-field]:hover:not([data-popup-open])': { borderColor: 'border', backgroundColor: 'bg-hover' } },
+    '& [data-select-field]:focus-visible': { borderColor: 'field-edge' },
+  }),
+  create: css.class({ marginTop: 1, alignSelf: 'flex-end', phone: { width: '100%', height: '44px', justifyContent: 'center' } }),
   generalFacts: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minWidth: 0 }),
   // A phone's row keeps the two choices side by side: the icon goes, the words wrap under them.
   generalIcon: css.class({ borderRadius: 'md', phone: { display: 'none' } }),
@@ -818,6 +852,8 @@ const styles = {
   // pending person's typed full name keeps 8rem (M61 review).
   memberWho: css.class({ flex: '1 1 4rem', minWidth: '4rem', display: 'flex', flexDirection: 'column', gap: 0.25 }),
   name: css.class({ fontSize: 'sm', fontWeight: 'medium', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  warning: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, color: 'warning-ink', fontSize: 'sm', margin: 0, paddingBlock: 1 }),
+  warningIcon: css.class({ flex: 'none', width: '16px', height: '16px', marginTop: 0.25 }),
   facts: css.class({ color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   fixed: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap', paddingInline: 1.25 }),
   suggestions: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, listStyle: 'none' }),
@@ -921,6 +957,9 @@ const Model = Schema.Struct({
   notice: Schema.String,
   /** The invite row: the name typed and the role picked (a named person defaults to commenter, D17). */
   inviteName: Schema.String,
+  draft: Schema.NullOr(DraftLink),
+  maxUses: Schema.Int,
+  ttlSeconds: Schema.Int,
   inviteRole: RoleChoice,
   /** The caller's teams Invite by name suggests as the name is typed. */
   orgs: Schema.Array(OrgChoice),
@@ -1398,7 +1437,9 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
   const people = access.grants.filter(grant => !isGuestPattern(grant.participant) && grant.participant !== access.createdBy)
   const live = model.invites.filter(invite => invite.status === 'joined' || invite.status === 'pending')
   const guests = live.filter(invite => invite.target === 'person')
-  const links = live.filter(invite => invite.target === 'anyone')
+  const shared = model.invites.filter(invite => invite.target === 'anyone' && invite.status !== 'revoked')
+  const links = shared.filter(invite => !invite.stopped && invite.status !== 'expired')
+  const draft = links.length === 0 ? model.draft : null
   // A guest's role is its invitation's grant, which a role change rewrites; the invitation keeps the role it was made with.
   const grantOf = (invite: Invite) => (access.grants.some(grant => grant.participant === granteeOf(invite)) ? rightsOf(granteeOf(invite)) : invite.rights)
   const ownerName = access.createdBy === null ? '' : (model.names[access.createdBy] ?? access.createdBy)
@@ -1414,14 +1455,19 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
   const link = links[0]
   const linkRights = link === undefined ? [] : grantOf(link)
   // D86: everyone who joined through a link for anyone is a person here too, each removable alone; the role is the link's.
-  const linkGuests = links.flatMap(each => each.joined.map(guest => ({ invite: each, guest })))
+  const linkGuests = shared.flatMap(each => each.joined.map(guest => ({ invite: each, guest })))
   const roleLabelOf = (invite: Invite) => roleOptions.find(option => option.value === choiceOf(grantOf(invite)))?.label ?? ''
   // The link for anyone Copy link hands out: the server keeps it (D43), so it is there after a reload too.
   const linkInHand = anyoneLinkOf(model)
+  const accessRow = (label: string, value: View.Children<ShareMessage>[number]) =>
+    h.div
+      .class(classes(panelClasses.rowHead, styles.accessRow))
+      .attr('data-share-row', label)
+      .children(h.span.class(panelClasses.rowMeta).children(label), value)
   const generalFacts =
     link === undefined
       ? 'Only people with access can open it'
-      : `${links.reduce((sum, each) => sum + each.uses, 0)} of ${links.reduce((sum, each) => sum + each.maxUses, 0)} joined · ends in ${until(model.now, link.expiresAt)}`
+      : `${links.reduce((sum, each) => sum + each.uses, 0)} of ${links.reduce((sum, each) => sum + each.maxUses, 0)} used · ends in ${until(model.now, link.expiresAt)}`
   return [
     sheetHeader(h, model),
     h.div.class(anchoredPanel.body).children(
@@ -1465,49 +1511,134 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
           .attr('data-access', link === undefined ? 'restricted' : 'anyone')
           .attr('data-role', link === undefined ? undefined : choiceOf(linkRights))
           .children(
-            h.span
-              .class(classes(styles.tile, styles.generalIcon))
-              .attr('aria-hidden', 'true')
-              .children(h.span.class(classes(link === undefined ? iconMasks.shield : iconMasks.globe, styles.linkTile))),
-            h.div.class(styles.generalBody).children(
-              h.div.class(styles.generalTop).children(
-                SelectField(h, {
-                  key: 'general',
-                  props: {
-                    id: 'share-general',
-                    label: 'Who can open the link',
-                    value: link === undefined && model.pending?.target !== 'anyone' ? 'restricted' : 'anyone',
-                    disabled: model.busy,
-                    options: [...generalOptions],
-                  },
-                  onEmit: ({ value }) => ShareMessage.PickedGeneral({ value }),
-                }),
-                link !== undefined &&
-                  SelectField(h, {
-                    key: 'general-role',
-                    props: {
-                      id: 'share-general-role',
-                      label: 'What anyone with the link can do',
-                      value: choiceOf(linkRights),
-                      disabled: model.busy,
-                      options: [...linkRoleOptions],
-                    },
-                    onEmit: ({ value }) => ShareMessage.PickedGeneralRole({ value }),
-                  }),
-              ),
-              h.span.class(styles.generalFacts).children(
-                h.span.class(styles.facts).children(generalFacts),
-                // D43: a new code for the link for anyone, which signs out everyone who joined through the old one.
-                link !== undefined &&
-                  h.button
-                    .attr('type', 'button')
-                    .class(buttonClasses.ghostSm)
-                    .attr('data-share', 'reset-link')
-                    .disabled(model.busy)
-                    .on('click', ShareMessage.ClickedReset())
-                    .children('Reset link'),
-              ),
+            accessRow(
+              'Who',
+              SelectField(h, {
+                key: 'general',
+                props: {
+                  id: 'share-general',
+                  label: 'Who can open the link',
+                  value: link === undefined && draft === null && model.pending?.target !== 'anyone' ? 'restricted' : 'anyone',
+                  disabled: model.busy,
+                  options: [...generalOptions],
+                },
+                onEmit: ({ value }) => ShareMessage.PickedGeneral({ value }),
+              }),
             ),
+            draft !== null &&
+              accessRow(
+                'Can',
+                SelectField(h, {
+                  key: 'draft-role',
+                  props: { id: 'draft-role', label: 'What people can do', value: draft.role, options: [...roleOptions] },
+                  onEmit: ({ value }) => ShareMessage.PickedLinkOption({ field: 'role', value }),
+                }),
+              ),
+            link !== undefined &&
+              accessRow(
+                'Can',
+                link.role === 'member'
+                  ? h.span.class(styles.fixed).children(roleLabelOf(link))
+                  : SelectField(h, {
+                      key: 'general-role',
+                      props: {
+                        id: 'share-general-role',
+                        label: 'What anyone with the link can do',
+                        value: choiceOf(linkRights),
+                        disabled: model.busy,
+                        options: [...linkRoleOptions],
+                      },
+                      onEmit: ({ value }) => ShareMessage.PickedGeneralRole({ value }),
+                    }),
+              ),
+            link?.role === 'member' && accessRow('Starts', h.span.class(styles.fixed).children(link.immediate ? 'Right away' : 'After I let each person in')),
+            draft?.role === 'member' &&
+              accessRow(
+                'Starts',
+                SelectField(h, {
+                  key: 'admission',
+                  props: {
+                    id: 'admission',
+                    label: 'When people can prompt',
+                    value: draft.immediate ? 'now' : 'wait',
+                    options: [
+                      { value: 'wait', label: 'After I let each person in' },
+                      { value: 'now', label: 'Right away' },
+                    ],
+                  },
+                  onEmit: ({ value }) => ShareMessage.PickedLinkOption({ field: 'admission', value }),
+                }),
+              ),
+            draft?.immediate &&
+              h.p
+                .class(styles.warning)
+                .attr('data-share', 'warning')
+                .children(
+                  h.span.class(classes(iconMasks.triangleAlert, styles.warningIcon)).attr('aria-hidden', 'true'),
+                  'Anyone with this link can make the agent work on your machine and accounts.',
+                ),
+            draft !== null &&
+              accessRow(
+                'Limit',
+                SelectField(h, {
+                  key: 'limit',
+                  props: {
+                    id: 'link-limit',
+                    label: 'Maximum people',
+                    value: String(draft.maxUses),
+                    options: Array.from({ length: model.maxUses }, (_, i) => ({ value: String(i + 1), label: i === 0 ? '1 person' : `${i + 1} people` })),
+                  },
+                  onEmit: ({ value }) => ShareMessage.PickedLinkOption({ field: 'maxUses', value }),
+                }),
+              ),
+            draft !== null &&
+              accessRow(
+                'Ends',
+                SelectField(h, {
+                  key: 'expiry',
+                  props: {
+                    id: 'link-expiry',
+                    label: 'Link expires in',
+                    value: String(draft.ttlSeconds),
+                    options: [...new Set([3600, 86400, 604800, model.ttlSeconds])]
+                      .sort((a, b) => a - b)
+                      .map(seconds => ({
+                        value: String(seconds),
+                        label: seconds % 3600 === 0 ? `in ${until(0, seconds * 1000)}` : `in ${Math.ceil(seconds / 60)} min`,
+                      })),
+                  },
+                  onEmit: ({ value }) => ShareMessage.PickedLinkOption({ field: 'ttlSeconds', value }),
+                }),
+              ),
+            draft !== null &&
+              h.button
+                .attr('type', 'button')
+                .class(classes(buttonClasses.primarySm, styles.create))
+                .attr('data-share', 'create-link')
+                .disabled(model.busy)
+                .on('click', ShareMessage.CreateLink())
+                .children('Create link'),
+            draft === null &&
+              h.div.class(styles.generalFacts).children(
+                h.span.class(styles.facts).children(generalFacts),
+                link !== undefined &&
+                  h.span.class(styles.controls).children(
+                    h.button
+                      .attr('type', 'button')
+                      .class(buttonClasses.ghostSm)
+                      .attr('data-share', 'reset-link')
+                      .disabled(model.busy)
+                      .on('click', ShareMessage.ClickedReset())
+                      .children('Reset link'),
+                    h.button
+                      .attr('type', 'button')
+                      .class(buttonClasses.ghostSm)
+                      .attr('data-share', 'stop-link')
+                      .disabled(model.busy)
+                      .on('click', ShareMessage.PickedGeneral({ value: 'restricted' }))
+                      .children('Stop'),
+                  ),
+              ),
           ),
         reachRow(h, model, link !== undefined || guests.length > 0),
         requestsRow(h, model),
@@ -1645,7 +1776,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               attr: 'data-share-guest',
               label,
               facts: [
-                'Guest',
+                invite.stopped ? 'Stopped link' : invite.status === 'expired' ? 'Expired link' : 'Guest',
                 ...(guest.device === undefined || guest.device === null ? [] : [guest.device]),
                 `joined ${TextKit.age({ now: model.now, at: guest.at, style: 'detail' })}`,
               ].join(' · '),
@@ -1692,27 +1823,30 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               onEmit: ({ value }) => ShareMessage.PickedApprovals({ value }),
             }),
           ),
-        h.span.class(styles.footActions).children(
-          linkInHand !== null &&
+        draft === null &&
+          model.pending?.target !== 'anyone' &&
+          h.span.class(styles.footActions).children(
+            linkInHand !== null &&
+              h.button
+                .attr('type', 'button')
+                .class(buttonClasses.iconSm)
+                .attr('data-share', 'qr')
+                .attr('aria-label', 'QR code of the link')
+                .attr('data-tip', 'QR code of the link')
+                .attr('aria-pressed', model.qrOpen && model.qrFrom === 'link' ? 'true' : 'false')
+                .on('click', ShareMessage.ToggledQr({ from: 'link' }))
+                .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
             h.button
               .attr('type', 'button')
-              .class(buttonClasses.iconSm)
-              .attr('data-share', 'qr')
-              .attr('aria-label', 'QR code of the link')
-              .attr('data-tip', 'QR code of the link')
-              .attr('aria-pressed', model.qrOpen && model.qrFrom === 'link' ? 'true' : 'false')
-              .on('click', ShareMessage.ToggledQr({ from: 'link' }))
-              .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
-          h.button
-            .attr('type', 'button')
-            .class(buttonClasses.secondarySm)
-            .attr('data-share', 'copy-link')
-            .on('click', ShareMessage.ClickedCopyLink())
-            .children(
-              h.span.class(classes(headerChip.icon, model.copiedLink ? iconMasks.check : iconMasks.link)).attr('aria-hidden', 'true'),
-              model.copiedLink ? 'Copied' : 'Copy link',
-            ),
-        ),
+              .class(buttonClasses.secondarySm)
+              .attr('data-share', 'copy-link')
+              .disabled(link !== undefined && linkInHand === null)
+              .on('click', ShareMessage.ClickedCopyLink())
+              .children(
+                h.span.class(classes(headerChip.icon, model.copiedLink ? iconMasks.check : iconMasks.link)).attr('aria-hidden', 'true'),
+                model.copiedLink ? 'Copied' : 'Copy link',
+              ),
+          ),
       ),
   ]
 }
@@ -1736,6 +1870,9 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       error: '',
       notice: '',
       inviteName: '',
+      draft: null,
+      ttlSeconds: 86400,
+      maxUses: 10,
       inviteRole: 'commenter',
       orgs: [],
       minted: null,
@@ -1763,12 +1900,15 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       asking: false,
     }).run(LoadShare.make()),
   update: {
-    Loaded: ($, { threadId, access, invites, names, pictures, agents, links, now, reach, waiting, orgs, open, phones, askLink }) =>
+    Loaded: ($, { threadId, access, invites, ttlSeconds, maxUses, names, pictures, agents, links, now, reach, waiting, orgs, open, phones, askLink }) =>
       $.evolve({
         ...(open === true ? { open: true } : {}),
+        ...(liveAnyone(invites) === undefined ? {} : { draft: null }),
         threadId,
         access,
         invites: [...invites],
+        ttlSeconds: ttlSeconds ?? 86400,
+        maxUses: maxUses ?? 10,
         names: { ...names },
         pictures: { ...pictures },
         agents: { ...agents },
@@ -1782,7 +1922,14 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         askLink: askLink ?? null,
         askShown: askLink === undefined ? false : $.model.askShown,
       }),
-    WaitingLoaded: ($, { waiting }) => $.evolve({ waiting: [...waiting] }),
+    WaitingLoaded: ($, { waiting }) => {
+      // A new request spends a shared link use before admission. Refresh the count and whether Copy is still available.
+      const next = $.evolve({ waiting: [...waiting] })
+      const link = liveAnyone($.model.invites)
+      if (link === undefined || $.model.busy) return next
+      const arrived = waiting.some(request => request.invite === link.id && !$.model.waiting.some(previous => previous.id === request.id))
+      return arrived ? next.run(LoadShare.make()) : next
+    },
     ClickedDecide: ($, { code, label, decision }) =>
       $.model.busy ? $ : $.evolve({ busy: true, error: '', notice: '' }).run(DecideJoin.make({ code, label, decision })),
     ClickedShowCode: ($, { id }) => ($.model.busy ? $ : $.evolve({ error: '' }).run(ShowJoinCode.make({ id }))),
@@ -1846,7 +1993,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         phone: null,
         askShown: false,
       }).run(LoadShare.make()),
-    Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false, code: null, phone: null, askShown: false }),
+    Closed: $ => $.evolve({ open: false, draft: null, pending: null, minted: null, qr: null, qrOpen: false, code: null, phone: null, askShown: false }),
     PickedTab: ($, { value }) => (value === 'share' || value === 'publish' ? $.evolve({ tab: value }) : $),
     // Opens on Publish even from closed, a fresh Publish each time so its range starts where this message is.
     ShareAsked: $ => $.evolve({ open: true, tab: 'share', error: '', notice: '' }).run(LoadShare.make()),
@@ -1877,25 +2024,53 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     // General access (Docs): Anyone mints the link, read-only by default (D17); Restricted turns every live link off.
     PickedGeneral: ($, { value }) => {
       if ($.model.busy || $.model.access === null) return $
-      const links = $.model.invites.filter(invite => invite.target === 'anyone' && (invite.status === 'joined' || invite.status === 'pending'))
-      if (value === 'anyone' && links.length === 0 && needsReach($.model))
-        return $.evolve({ error: '', notice: '', pending: { from: 'link', target: 'anyone', name: '', role: 'viewer' } })
-      if (value === 'restricted' && $.model.pending !== null) return $.evolve({ pending: null })
+      const links = $.model.invites.filter(
+        invite => invite.target === 'anyone' && !invite.stopped && (invite.status === 'joined' || invite.status === 'pending'),
+      )
       if (value === 'anyone' && links.length === 0)
-        return $.evolve({ busy: true, error: '', notice: '' }).run(
-          CreateShareInvite.make({ thread: $.model.threadId, from: 'link', target: 'anyone', name: '', role: 'viewer', intent: $.model.intent }),
-        )
+        return $.evolve({
+          error: '',
+          notice: '',
+          intent: '',
+          pending: null,
+          draft: { role: 'commenter', immediate: false, maxUses: $.model.maxUses, ttlSeconds: $.model.ttlSeconds },
+        })
+      if (value === 'restricted' && links.length === 0) return $.evolve({ pending: null, draft: null })
       if (value === 'restricted' && links.length > 0)
         return $.evolve({ error: '' }).run(
-          AskShareChange.make({ change: { _tag: 'Revoke', thread: $.model.threadId, ids: links.map(link => link.id), label: anyoneLabel } }),
+          AskShareChange.make({ change: { _tag: 'Revoke', thread: $.model.threadId, ids: links.map(link => link.id), label: anyoneLabel, stopOnly: true } }),
         )
       return $
     },
+    PickedLinkOption: ($, { field, value }) => {
+      const draft = $.model.draft
+      if (draft === null || $.model.busy) return $
+      if (field === 'role') {
+        const role = decodeRole(value)
+        return role._tag === 'Some' ? $.evolve({ intent: '', draft: { ...draft, role: role.value, immediate: false } }) : $
+      }
+      if (field === 'admission') return $.evolve({ intent: '', draft: { ...draft, immediate: draft.role === 'member' && value === 'now' } })
+      return $.evolve({ intent: '', draft: { ...draft, [field]: Number(value) } })
+    },
+    CreateLink: $ => {
+      const { draft, busy, threadId, intent } = $.model
+      if (draft === null || busy || liveAnyone($.model.invites) !== undefined) return $
+      const pending: typeof Pending.Type = {
+        from: 'link',
+        target: 'anyone',
+        name: '',
+        role: draft.role,
+        maxUses: draft.maxUses,
+        ttlSeconds: draft.ttlSeconds,
+        ...(draft.immediate ? { immediate: true } : {}),
+      }
+      if (needsReach($.model)) return $.evolve({ pending, draft: null })
+      return $.evolve({ busy: true, error: '' }).run(CreateShareInvite.make({ thread: threadId, ...pending, intent }))
+    },
     PickedGeneralRole: ($, { value }) => {
       const role = decodeRole(value)
-      const link = $.model.invites.find(invite => invite.target === 'anyone' && (invite.status === 'joined' || invite.status === 'pending'))
-      // D65: never Prompt agents for anyone with the link; the server refuses it too.
-      if (role._tag === 'None' || role.value === 'member' || link === undefined || $.model.busy) return $
+      const link = liveAnyone($.model.invites)
+      if (role._tag === 'None' || role.value === 'member' || link === undefined || link.role === 'member' || $.model.busy) return $
       return $.evolve({ busy: true, error: '' }).run(
         RunShareChange.make({ change: { _tag: 'Role', thread: $.model.threadId, participant: guestPattern(link.id), label: anyoneLabel, role: role.value } }),
       )
@@ -1923,7 +2098,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
             CopyShareLink.make({ thread: $.model.threadId, link: minted.link, from: 'name' }),
             LoadShare.make(),
           )
-        : $.evolve({ minted, intent: '', copiedLink: false, qr: null, qrOpen: false }).run(LoadShare.make()),
+        : $.evolve({ minted, draft: null, intent: '', copiedLink: false, qr: null, qrOpen: false }).run(LoadShare.make()),
     ToggledQr: ($, { from }) => {
       const link = from === 'name' ? ($.model.minted?.from === 'name' ? $.model.minted.link : null) : anyoneLinkOf($.model)
       if (link === null) return $

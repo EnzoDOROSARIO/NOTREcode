@@ -1,9 +1,8 @@
 # invites
 
-Invite people into one thread: the owner (or anyone with the thread's `manage` right) picks **one person** or **anyone
-with the link**, a **viewer** who reads or a **member** who also sends messages and steers agent turns, and gets a
-browser link the invited person opens without an account. `invites.list` says who joined, and `invites.revoke` takes
-access away again.
+Anyone who may share the thread can invite **one person** or **anyone with the link**. Guests can read and comment by default.
+Choose **View** for read-only access or **Prompt agents** to allow sending and steering. Guests need no account.
+`invites.list` shows who joined through each link. `invites.revoke` stops new joins or removes access entirely.
 
 The plugin owns no policy. It composes operations that already exist:
 
@@ -17,17 +16,15 @@ The plugin owns no policy. It composes operations that already exist:
 
 ## Roles and bounds
 
-The lead decision of 2026-11-26 fixes these; the plugin enforces them and its settings cannot widen them.
+Personal invitations work once. A shared link has a limit of 1 to 10 browsers. Each browser that starts a request
+spends a use, even if refused. Links expire after 24 hours by default. Choose between 5 minutes and 7 days at creation.
 
-|          | one person                                                                               | anyone with the link                  |
-| -------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
-| Who      | one browser, single use                                                                  | at most 10 live sign-ins (default 10) |
-| How long | 24 hours by default, 7 days at most                                                      | the same                              |
-| Rights   | `viewer`: read. `commenter`: read, comment. `member`: read, send, steer. Never `approve` | `viewer` or `commenter` only (D65)    |
+- `viewer` can read.
+- `commenter` can read and comment.
+- `member` can read, send and steer. By default, each browser waits for a person to let it in. On a shared link, the
+  creator can choose **Right away** (`immediate: true`). Anyone with that link can make the agent work on your machine and accounts.
 
-A link never grants `owner` or `admin`: those are membership roles, not invitations. "Anyone with the link" is a live
-viewer sign-in (it shows up in presence, has a name, co-edits), not the account-free static page
-[`share-links`](../share-links) keeps.
+A live invitation never grants owner or admin rights. For a static public page, use [share-links](../share-links).
 
 ## An outsider signs in with a code (D65–D69)
 
@@ -42,17 +39,16 @@ notre invites approve amber-otter  # or: notre invites deny amber-otter
 ```
 
 Approve starts the session with the invitation's role on that thread only. Deny, or ten minutes with no answer, and the
-page says so. Any other browser on that link reads "This link was already used — ask Sam for a new one". A link for
-anyone still signs in at once (it is View or Comment only).
+page says so. Any other browser on that link reads "This link was already used — ask Sam for a new one". On a shared prompt link with approval, each browser waits
+separately and has its own pair of words. Only a person may approve or deny a request.
 
-**In person**, Share's **Show code** on an unused invitation gives six characters (32-symbol alphabet with no O, I or L,
+**In person**, Share's **Show code** on an unused personal invitation gives six characters (32-symbol alphabet with no O, I or L,
 15 minutes, one use, stored hashed) and a QR of `<origin>/join`. The guest opens `/join`, types the code and is in with
 the invitation's role, with no separate approval. Send the code by a different channel than the link. Five wrong codes
 from one address, or a burst from everywhere, are refused (HTTP 429).
 
-Prompt agents (`member`) is for one named person only, and no guest ever approves runs: `invites.create` refuses
-`approve: true`, and `threads.share` refuses `approve` or `manage` on any guest pattern and `queue`/`steer` on a link for
-anyone. A joined guest's row reads "Ana · Guest · Safari on iPhone · joined 5 min ago" with Revoke: the sharer reads a
+No guest approves runs. `invites.create` refuses `approve: true`, and `threads.share` refuses `approve` or `manage`
+on any guest pattern. A joined guest's row reads "Ana · Guest · Safari on iPhone · joined 5 min ago" with Revoke: the sharer reads a
 browser-and-device summary of the user agent and the join time, never the raw string or an address.
 
 ## The link origin
@@ -68,8 +64,8 @@ A loopback or other plain-HTTP origin is refused: it would only open on this mac
 
 ## Who may invite
 
-`invites.create`, `invites.list` and `invites.revoke` need `manage` on the thread. With **no organization** membership is
-not enforced, so the manage right would allow everyone: there only the installation owner may invite. A guest never
+`invites.create`, `invites.list` and `invites.revoke` require the right to share the thread. When no organization exists,
+only the installation owner may invite. A guest never
 invites. With `members` not loaded the call fails `members-off` and points at `notre plugins enable members` **before**
 sharing anything or minting a credential.
 
@@ -80,6 +76,9 @@ anyone else; Settings › Multiplayer reads it that way.
 operation has a denial test: a token without the right, a member viewer, and a guest.
 
 ## Revoking
+
+If a link leaks, use `invites.revoke { id, confirm: true, stopOnly: true }` to stop new joins and close pending requests.
+Existing guests keep their access. Check who joined through the link and remove individual guests as needed.
 
 `invites.revoke { id, confirm: true }` fails closed, in this order:
 
@@ -94,7 +93,7 @@ wrap subscriptions.
 `invites.removeGuest { id, guest, confirm: true }` ends one guest of a link for anyone and keeps the link (D86): that
 guest's sessions end (`web.guestRemove`), its sockets close at once and an open stream ends at the 15 s credential
 recheck, while the grant, the link and every other guest stay. The same browser cannot sign in with that link again
-(D87, by its `notrecode.device` id; another browser or the in-person code still can). A named person's invitation is that
+(D87, by its `notrecode.device` id; another browser still can). A named person's invitation is that
 one guest, so it is revoked whole, never removed.
 
 ## Operations
@@ -102,19 +101,19 @@ one guest, so it is revoked whole, never removed.
 Every operation is exposed through `exposeTools`: one declaration gives the agent tool, the MCP tool, `notre invites …` and
 the palette action.
 
-| Operation                                                                                | Kind                  | What it does                                                                                                                                                  |
-| ---------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invites.create {thread, role, target, name?, ttlSeconds?, maxUses?, approve?, origin?}` | mutation              | Shares the thread with the guest pattern, mints the browser link, names a one-person guest, records the invitation.                                           |
-| `invites.list {thread}`                                                                  | query                 | The thread's invitations newest first: status, uses, and who joined (numbered guest and profile name). Never a code, a token or an address.                   |
-| `invites.revoke {id, confirm: true}`                                                     | mutation, destructive | Removes the grant first, then the browser sessions and unused links, then marks it revoked.                                                                   |
-| `invites.removeGuest {id, guest, confirm: true}`                                         | mutation, destructive | One guest of a link for anyone leaves (D86): its sessions end, the link and the other guests stay; that browser cannot rejoin with it.                        |
-| `invites.audit {thread}`                                                                 | query, `@admin`       | The thread's newest invitation events: created, joined, revoked, removed, refused with its reason. Participant ids only.                                      |
-| `invites.link {id}`                                                                      | query                 | The link a live invitation was created with (D43), for Copy after a reload; null once revoked, expired or used up.                                            |
-| `invites.reset {id, confirm: true}`                                                      | mutation, destructive | Revokes the invitation (grant, then its sessions and code) and creates one like it; returns the new link (D43).                                               |
-| `invites.pending {thread}`                                                               | query                 | Browsers waiting on a named person's link: the name, the two words, the browser on its device, when it stops waiting (D66).                                   |
-| `invites.approve {code}` / `invites.deny {code}`                                         | mutation              | Let in, or turn away, the browser showing those two words (D67). An unknown, expired or decided code gets one answer.                                         |
-| `invites.code {id}`                                                                      | mutation              | A six-character code for an unused invitation, typed on `<origin>/join` (D68). A new one replaces the previous one.                                           |
-| `invites.admit {thread, role, name?, expiresAt}`                                         | mutation, Internal    | web-auth's plumbing (D92): the browser an owner approved from the sign-in page becomes a one-use `viewer` or `commenter` invitation's guest, listed in Share. |
+| Operation                                                                                  | Kind                  | What it does                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invites.create {thread, role, target, name?, ttlSeconds?, maxUses?, immediate?, origin?}` | mutation              | Shares the thread with the guest pattern, mints the browser link, names a one-person guest, records the invitation.                                           |
+| `invites.list {thread}`                                                                    | query                 | The thread's invitations newest first: status, uses, and who joined (numbered guest and profile name). Never a code, a token or an address.                   |
+| `invites.revoke {id, confirm: true, stopOnly?}`                                            | mutation, destructive | Stop new joins only, or revoke access for all guests of the invitation.                                                                                       |
+| `invites.removeGuest {id, guest, confirm: true}`                                           | mutation, destructive | One guest of a link for anyone leaves (D86): its sessions end, the link and the other guests stay; that browser cannot rejoin with it.                        |
+| `invites.audit {thread}`                                                                   | query, `@admin`       | The thread's newest invitation events: created, joined, revoked, removed, refused with its reason. Participant ids only.                                      |
+| `invites.link {id}`                                                                        | query                 | The link a live invitation was created with (D43), for Copy after a reload; null once revoked, expired or used up.                                            |
+| `invites.reset {id, confirm: true}`                                                        | mutation, destructive | Revokes the invitation (grant, then its sessions and code) and creates one like it; returns the new link (D43).                                               |
+| `invites.pending {thread}`                                                                 | query                 | Browsers waiting for approval: the name, the two words, the browser on its device, when it stops waiting (D66).                                               |
+| `invites.approve {code}` / `invites.deny {code}`                                           | mutation              | Let in, or turn away, the browser showing those two words (D67). An unknown, expired or decided code gets one answer.                                         |
+| `invites.code {id}`                                                                        | mutation              | A six-character code for an unused personal invitation, typed on `<origin>/join` (D68). A new one replaces the previous one.                                  |
+| `invites.admit {thread, role, name?, expiresAt}`                                           | mutation, Internal    | web-auth's plumbing (D92): the browser an owner approved from the sign-in page becomes a one-use `viewer` or `commenter` invitation's guest, listed in Share. |
 
 ## Share | Publish (multiplayer M23)
 

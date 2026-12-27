@@ -8,7 +8,7 @@ import { Effect, Path, Schema } from 'effect'
  * phones. Share lists each of them as a guest row; Sam removes Ana alone. Her page gives way to the sign-in screen, and
  * opening the same link again in her browser reads "You were removed from this thread"; Bo keeps the thread and the link
  * stays live. `NOTRECODE_SCREENSHOTS=1` writes
- * `plugins/invites/artifacts/remove-guest/{desktop-01-guests,phone-02-removed}.webp`.
+ * `plugins/invites/artifacts/remove-guest/{desktop,phone}-{comment,approval,link,created,waiting}.webp and {desktop-01-guests,phone-02-removed}.webp`.
  */
 
 const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 60_000 }))
@@ -23,7 +23,9 @@ const visible = (page: Page, selector: string, hasText?: string) =>
 
 const CreatedThread = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 const Invites = Schema.fromJsonString(
-  Schema.Struct({ invites: Schema.Array(Schema.Struct({ id: Schema.String, target: Schema.String, status: Schema.String })) }),
+  Schema.Struct({
+    invites: Schema.Array(Schema.Struct({ id: Schema.String, target: Schema.String, status: Schema.String, stopped: Schema.optionalKey(Schema.Boolean) })),
+  }),
 )
 const KeptLink = Schema.fromJsonString(Schema.Struct({ link: Schema.NullOr(Schema.String) }))
 
@@ -61,17 +63,91 @@ describe('web: removing one guest of a link for anyone', () => {
 
           // General access: anyone with the link.
           yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
-          yield* Effect.promise(() => sam.locator('[data-select-field="share-general"]').click())
-          yield* Effect.promise(() => sam.locator('[data-select-option="share-general"][data-value="anyone"]').click())
-          yield* visible(sam, '[data-share="general"][data-access="anyone"]')
-          const listed = Schema.decodeUnknownSync(Invites)(yield* call('owner', 'invites.list', { thread }))
-          const anyone = listed.invites.find(invite => invite.target === 'anyone' && invite.status === 'pending')
-          assert.isDefined(anyone, 'a live link for anyone')
-          const link = Schema.decodeUnknownSync(KeptLink)(yield* call('owner', 'invites.link', { id: anyone?.id ?? '' })).link ?? ''
-          assert.match(link, /#login=/u)
+          const pick = (field: string, value: string) =>
+            Effect.promise(async () => {
+              await sam.locator(`[data-select-field="${field}"]`).click()
+              await sam.locator(`[data-select-option="${field}"][data-value="${value}"]`).click()
+              // Leave every trigger at rest for the screenshot.
+              await sam.mouse.move(0, 0)
+            })
+          const resizeSheet = (viewport: Viewport) =>
+            Effect.promise(async () => {
+              await sam.keyboard.press('Escape')
+              await sam.locator('[data-share="sheet"]').waitFor({ state: 'detached' })
+              await sam.setViewportSize({ width: viewport.width, height: viewport.height })
+              await sam.locator('[data-share="open"]:visible').first().click()
+            })
+          for (const size of ['desktop', 'phone'] as const) {
+            if (size === 'phone') yield* resizeSheet(phone)
+            yield* pick('share-general', 'anyone')
+            yield* visible(sam, '[data-select-field="draft-role"]', 'Comment')
+            yield* shoot(sam, `${size}-comment.png`)
+            yield* pick('draft-role', 'member')
+            yield* visible(sam, '[data-select-field="admission"]', 'After I let each person in')
+            yield* shoot(sam, `${size}-approval.png`)
+            yield* pick('admission', 'now')
+            yield* visible(sam, '[data-share="warning"]', 'your machine and accounts')
+            const dimensions = yield* Effect.promise(() =>
+              sam.locator('[data-share="general"]').evaluate(row => ({
+                edges: Array.from(row.querySelectorAll('[data-select-field]')).map(button => button.getBoundingClientRect().right),
+                overflow: row.scrollWidth - row.clientWidth,
+                targets: Array.from(row.querySelectorAll('button')).map(button => button.getBoundingClientRect().height),
+              })),
+            )
+            assert.lengthOf(dimensions.edges, 5)
+            assert.isAtMost(Math.max(...dimensions.edges) - Math.min(...dimensions.edges), 1)
+            assert.isAtMost(dimensions.overflow, 1)
+            if (size === 'phone')
+              assert.isTrue(
+                dimensions.targets.every(height => height >= 44),
+                String(dimensions.targets),
+              )
+            yield* shoot(sam, `${size}-link.png`)
+          }
+          yield* pick('admission', 'wait')
+          const createLink = Effect.gen(function* () {
+            yield* Effect.promise(() => sam.locator('[data-share="create-link"]').press('Enter'))
+            yield* visible(sam, '[data-share="general"][data-access="anyone"]')
+            const listed = Schema.decodeUnknownSync(Invites)(yield* call('owner', 'invites.list', { thread }))
+            const anyone = listed.invites.find(invite => invite.target === 'anyone' && invite.status === 'pending' && !invite.stopped)
+            assert.isDefined(anyone, 'a live link for anyone')
+            const link = Schema.decodeUnknownSync(KeptLink)(yield* call('owner', 'invites.link', { id: anyone?.id ?? '' })).link ?? ''
+            assert.match(link, /#login=/u)
+
+            return link
+          })
+          const promptLink = yield* createLink
+          const active = (size: string) =>
+            Effect.gen(function* () {
+              yield* visible(sam, '[data-share="stop-link"]')
+              yield* visible(sam, '[data-share="copy-link"]', 'Copy link')
+              yield* shoot(sam, `${size}-created.png`)
+            })
+          yield* active('phone')
+          yield* resizeSheet(desktop)
+          yield* active('desktop')
+          const guest = yield* open(phone, 'waiting browser')
+          yield* Effect.promise(() => guest.goto(promptLink))
+          yield* visible(guest, '#guest-waiting')
+          const words = yield* Effect.promise(() => guest.locator('#guest-waiting [data-access-match]').first().getAttribute('data-access-match'))
+          assert.match(words ?? '', /^[a-z]+-[a-z]+$/u)
+          const request = sam.locator(`[data-share-waiting="${words}"]`)
+          yield* Effect.promise(() => request.waitFor({ state: 'visible' }))
+          yield* visible(sam, '[data-share="general"]', '1 of 10 used')
+          yield* shoot(sam, 'desktop-waiting.png')
+          yield* resizeSheet(phone)
+          yield* Effect.promise(() => request.waitFor({ state: 'visible' }))
+          yield* shoot(sam, 'phone-waiting.png')
+          yield* Effect.promise(() => sam.locator('[data-share="stop-link"]').click())
+          yield* Effect.promise(() => sam.locator('#page-dialog-confirm').click())
+          yield* visible(sam, '[data-share="general"][data-access="restricted"]')
+          yield* Effect.promise(() => request.waitFor({ state: 'detached' }))
+          yield* resizeSheet(desktop)
+          yield* pick('share-general', 'anyone')
+          const link = yield* createLink
           yield* Effect.promise(() => sam.keyboard.press('Escape'))
 
-          // Ana, then Bo, join through it: Guest 1 and Guest 2.
+          // Ana and Bo join the new comment link.
           const ana = yield* open(phone, 'ana phone')
           yield* Effect.promise(() => ana.goto(link))
           yield* connected(ana)
@@ -108,7 +184,7 @@ describe('web: removing one guest of a link for anyone', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
-      // A whole web build, a real `notre serve` and three Chromium contexts.
+      // A whole web build, a real `notre serve` and four Chromium contexts.
       300_000,
     )
   })

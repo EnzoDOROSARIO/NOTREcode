@@ -1,5 +1,5 @@
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
-import { Participants, CallerGrant, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Participants, CallerGrant, CurrentInvocation, withInvocation, callerIsPerson } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -15,11 +15,9 @@ import {
   type Invite,
   type InviteEvent,
   InviteFailure,
-  defaultInviteRole,
   type InviteRight,
   type InviteRole,
   type InviteStatus,
-  type InviteTarget,
   invitesAdmit,
   invitesApprove,
   invitesAskLink,
@@ -140,6 +138,7 @@ const decodeOrigin = Schema.decodeUnknownOption(PublicOrigin)
 const GuestLink = Schema.Struct({ link: Schema.String, expiresAt: Schema.Int, warnings: Schema.Array(Schema.String) })
 const decodeGuestLink = Schema.decodeUnknownOption(GuestLink)
 const GuestSessions = Schema.Struct({
+  uses: Schema.optionalKey(Schema.Array(Schema.Struct({ prefix: Schema.String, uses: Schema.Int }))),
   sessions: Schema.Array(
     Schema.Struct({
       participant: Schema.Struct({ id: Schema.String }),
@@ -359,7 +358,7 @@ const patternOf = (id: string) => `guest:${id}:*`
 /** A one-person invitation is a single use, so its guest is the first numbered session. */
 const guestOf = (id: string) => `guest:${id}:1`
 
-/** D69: a guest never approves, so no role carries `approve`; prompting agents is for one named, approved person. */
+/** D69: a guest never approves, so no role carries `approve`. */
 const rightsOf = (role: InviteRole): ReadonlyArray<InviteRight> => {
   if (role === 'viewer') return ['read']
   if (role === 'commenter') return ['read', 'comment']
@@ -427,7 +426,7 @@ const exposures = exposeTools({
       operation: invitesRevoke.id,
       destructive: true,
       title: 'Revoke an invitation',
-      render: { _tag: 'Text', lines: ['revoked {id} · {status}'] },
+      render: { _tag: 'Text', lines: ['{status|map:revoked=revoked,*=stopped new joins on} {id} · {status}'] },
     },
     {
       _tag: 'Tool',
@@ -539,7 +538,7 @@ const exposures = exposeTools({
     {
       _tag: 'Internal',
       operation: invitesJoinRequested.id,
-      reason: 'invite plumbing: web-auth tells the sharer a browser waits on a named link; in-process only, never a tool',
+      reason: 'invite plumbing: web-auth tells the sharer a browser waits to join; in-process only, never a tool',
     },
     {
       _tag: 'Tool',
@@ -572,8 +571,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       const store = yield* makeInviteStore(sql)
       const random = Context.get(yield* Layer.build(SecureRandom.layerWebCrypto), SecureRandom.SecureRandom)
       const now = options.now ?? Clock.currentTimeMillis
-      /** Invitations between their grant and their row: what the share guard reads for their target. */
-      const minting = new Map<string, InviteTarget>()
+      /** Invitations between their grant and their row: what the share guard reads for their role. */
+      const minting = new Map<string, InviteRole>()
 
       const inviteId = Effect.map(
         Effect.map(random.randomBytes(10), bytes => encodeBase32(bytes, 16)),
@@ -724,8 +723,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         readonly maxUses: number
         readonly ttlSeconds: number
         readonly origin: string
-        /** A named person's link (D65): its first browser waits for the sharer, named here for its page. */
+        /** Each waiting browser sees the name of the person who shared the link. */
         readonly approval: boolean
+        readonly shared: boolean
         readonly sharer: string | undefined
       }) =>
         Effect.gen(function* () {
@@ -738,6 +738,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               ttlSeconds: input.ttlSeconds,
               thread: input.thread,
               origin: input.origin,
+              shared: input.shared,
               ...(input.approval ? { approval: true } : {}),
               ...(input.sharer === undefined ? {} : { sharer: input.sharer }),
             })
@@ -789,6 +790,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       const guestSessionsOf = (ids: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           const byId = new Map<string, Array<GuestSession>>()
+          const uses = new Map<string, number>()
           const unique = [...new Set(ids)]
           const kernel = yield* Kernel
           for (let start = 0; start < unique.length; start += sessionsPage) {
@@ -796,16 +798,17 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               Effect.map(Option.some),
               Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
             )
-            if (Option.isNone(output)) return byId
+            if (Option.isNone(output)) break
             const decoded = decodeGuestSessions(output.value)
             if (Option.isNone(decoded)) return yield* storage('web.guestSessions returned an unexpected answer')
+            for (const spent of decoded.value.uses ?? []) uses.set(spent.prefix, spent.uses)
             for (const session of decoded.value.sessions) {
               const id = inviteOfPattern(session.participant.id)
               if (id !== undefined) byId.set(id, [...(byId.get(id) ?? []), session])
             }
           }
 
-          return byId
+          return { byId, uses }
         })
 
       const guestSessions = (id: string) =>
@@ -815,11 +818,11 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             Effect.map(Option.some),
             Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
           )
-          if (Option.isNone(output)) return []
+          if (Option.isNone(output)) return { sessions: [], uses: 0 }
           const decoded = decodeGuestSessions(output.value)
           if (Option.isNone(decoded)) return yield* storage('web.guestSessions returned an unexpected answer')
 
-          return decoded.value.sessions
+          return { sessions: decoded.value.sessions, uses: decoded.value.uses?.[0]?.uses ?? decoded.value.sessions.length }
         })
 
       /**
@@ -834,7 +837,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const hold = yield* store.browserHold(id)
 
           if (hold.browserApprovedAt !== null) return true
-          return (yield* guestSessions(id)).some(session => session.removedAt === undefined || session.removedAt === null)
+          return (yield* guestSessions(id)).sessions.some(session => session.removedAt === undefined || session.removedAt === null)
         })
       /** Minutes an in-person code minted for this invitation still signs a browser in with no approval (D68); 0 once none does. */
       const codeMinutesLeft = (id: string, at: number) =>
@@ -944,7 +947,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return decoded.value.devices.length
         })
 
-      const viewOf = (row: StoredInvite, sessions: ReadonlyArray<GuestSession>, names: ReadonlyMap<string, string>) =>
+      const viewOf = (row: StoredInvite, sessions: ReadonlyArray<GuestSession>, names: ReadonlyMap<string, string>, spent: number | undefined) =>
         Effect.gen(function* () {
           const at = yield* now
 
@@ -962,13 +965,15 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             thread: row.thread,
             role: row.role,
             target: row.target,
+            ...(row.immediate ? { immediate: true } : {}),
+            ...(row.stopped ? { stopped: true } : {}),
             name: row.name,
             rights: [...row.rights],
             createdBy: row.created_by,
             createdAt: row.created_at,
             expiresAt: row.expires_at,
             maxUses: row.max_uses,
-            uses: sessions.length,
+            uses: Math.max(sessions.length, spent ?? 0),
             revokedAt: row.revoked_at,
             status: statusOf({ revokedAt: row.revoked_at, expiresAt: row.expires_at, joined: joined.length, at }),
             joined,
@@ -981,9 +986,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         Effect.gen(function* () {
           const browsers = yield* guestSessions(row.id)
           const phones = (yield* relayDevices([row.id])).flatMap(device => relaySessionOf(device) ?? [])
-          const sessions = [...browsers, ...phones]
+          const sessions = [...browsers.sessions, ...phones]
           const names = yield* namesOf(sessions.map(session => session.participant.id))
-          return yield* viewOf(row, sessions, names)
+          return yield* viewOf(row, sessions, names, browsers.uses)
         })
 
       /**
@@ -1011,15 +1016,18 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               'a link for anyone has no single person to name',
               'Create it without --name, or invite one person with --target person --name Bea.',
             )
-          const role = input.role ?? defaultInviteRole(input.target)
+          const role = input.role ?? 'commenter'
           // D69: approval stays with the thread's members; a guest never approves, whatever its role.
           if (input.approve === true)
             return yield* invalid('a guest never approves or rejects runs', 'Drop --approve: approving stays with the members of the thread.')
-          // D65: a link for anyone is View or Comment; prompting agents is for one named person the sharer let in.
-          if (input.target === 'anyone' && role === 'member')
-            return yield* invalid(
-              'a link for anyone can only view or comment',
-              'Use --role viewer or --role commenter, or invite one person with --target person --name Bea to let them prompt agents.',
+          const immediate = input.immediate === true
+          if (immediate && (input.target !== 'anyone' || role !== 'member'))
+            return yield* invalid('immediate access is for shared prompt links only', 'Drop --immediate or use --target anyone --role member.')
+          if (immediate && !(yield* callerIsPerson))
+            return yield* failure(
+              'forbidden',
+              'only a person can allow immediate prompting',
+              'Ask the person sharing the thread to choose Right away in Share.',
             )
           const refuseWith = (cause: InviteFailure) => refuse({ thread: input.thread, participant: invocation.participant.id, at, cause })
           yield* requireManage(input.thread).pipe(Effect.catch(error => refuseWith(error)))
@@ -1031,14 +1039,16 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const maxUses = input.target === 'person' ? 1 : Math.min(input.maxUses ?? settings.maxUses, settings.maxUses)
           const thread = input.thread
           const person = input.target === 'person'
-          const sharer = person ? yield* sharerName(invocation.participant.id) : undefined
-          // The share guard reads the target before the row exists: the grant comes first, so a failed grant mints nothing.
-          minting.set(id, input.target)
+          const approval = person || (role === 'member' && !immediate)
+          const sharer = approval ? yield* sharerName(invocation.participant.id) : undefined
+          // The share guard reads the role before the row exists: the grant comes first, so a failed grant mints nothing.
+          minting.set(id, role)
           yield* grant({ thread, pattern: patternOf(id), rights }).pipe(Effect.ensuring(Effect.sync(() => minting.delete(id))))
-          const minted = yield* mintGuest({ prefix, thread, maxUses, ttlSeconds, origin, approval: person, sharer }).pipe(
+          const minted = yield* mintGuest({ prefix, thread, maxUses, ttlSeconds, origin, approval, shared: !person, sharer }).pipe(
             Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error })),
           )
           const warnings: Array<string> = [...minted.warnings]
+          if (immediate) warnings.push('Anyone with this link can make the agent work on your machine and accounts.')
           if (input.target === 'person' && input.name !== undefined) {
             const named = yield* Effect.gen(function* () {
               const kernel = yield* Kernel
@@ -1055,6 +1065,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             thread,
             role,
             target: input.target,
+            immediate,
             name: input.target === 'person' ? (input.name ?? null) : null,
             rights,
             createdBy: invocation.participant.id,
@@ -1073,6 +1084,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               thread,
               role: row.role,
               target: row.target,
+              ...(immediate ? { immediate: true } : {}),
               name: row.name,
               rights: [...rights],
               createdBy: row.createdBy,
@@ -1113,7 +1125,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const rights = rightsOf(input.role)
           const name = input.name?.trim() === '' ? undefined : input.name?.trim()
           const granted = existing?.guest ?? patternOf(id)
-          minting.set(id, 'person')
+          minting.set(id, input.role)
           yield* grant({ thread, pattern: granted, rights, until: existing === undefined ? undefined : input.expiresAt }).pipe(
             Effect.ensuring(Effect.sync(() => minting.delete(id))),
           )
@@ -1175,16 +1187,17 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const phones = yield* relayDevices(rows.filter(row => row.target === 'person').map(row => row.id))
           const browsers = yield* guestSessionsOf(rows.map(row => row.id))
           const sessionsOf = (row: StoredInvite) => [
-            ...(browsers.get(row.id) ?? []),
+            ...(browsers.byId.get(row.id) ?? []),
             ...phones.filter(device => device.invite === row.id).flatMap(device => relaySessionOf(device) ?? []),
           ]
           const names = yield* namesOf(rows.flatMap(row => sessionsOf(row).map(session => session.participant.id)))
-          const invites = yield* Effect.forEach(rows, row => viewOf(row, sessionsOf(row), names))
+          const invites = yield* Effect.forEach(rows, row => viewOf(row, sessionsOf(row), names, browsers.uses.get(prefixOf(row.id))))
 
-          if (!(yield* phonesHere)) return { thread: thread ?? null, invites }
+          const result = { thread: thread ?? null, invites, maxUses: settings.maxUses, ttlSeconds: settings.ttlSeconds }
+          if (!(yield* phonesHere)) return result
           const askLink = thread === undefined ? undefined : yield* openAskLink(thread)
 
-          return { thread: thread ?? null, invites, phones: true, ...(askLink === undefined ? {} : { askLink }) }
+          return { ...result, phones: true, ...(askLink === undefined ? {} : { askLink }) }
         })
 
       /**
@@ -1289,6 +1302,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (row.revoked_at !== null) return yield* describe(row)
           const prefix = prefixOf(row.id)
           const kernel = yield* Kernel
+          if (input.stopOnly === true) {
+            if (row.target !== 'anyone') return yield* invalid('only shared links can stop new joins', 'Revoke the personal invitation instead.')
+            yield* kernel.invokeEncoded('web.guestRevoke', { prefix, stopOnly: true }).pipe(Effect.catch(error => Effect.fail(guestRevokeFailure(error, row))))
+            yield* store.stop(row.id)
+            return yield* describe({ ...row, stopped: true })
+          }
           // 1. Access first: once the grant is gone, a guest loses the thread even if ending its sessions fails.
           yield* kernel
             .invokeEncoded('threads.unshare', { thread: row.thread, with: grantedOf(row) })
@@ -1369,9 +1388,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (row === null) return yield* notFoundInvite(input.id)
           yield* requireManage(row.thread)
           const at = yield* now
-          if (row.revoked_at !== null || row.expires_at <= at) return { id: row.id, link: null }
+          if (row.stopped || row.revoked_at !== null || row.expires_at <= at) return { id: row.id, link: null }
           // A used-up link signs nobody in: one person's after its one use, a link for anyone after its cap.
-          if ((yield* guestSessions(row.id)).length >= row.max_uses) return { id: row.id, link: null }
+          if ((yield* guestSessions(row.id)).uses >= row.max_uses) return { id: row.id, link: null }
           const kept = yield* store.linkOf(row.id)
           // Kept on the origin it was made on; while the server has a public one (a tunnel started since), that one.
           const origin = reachableOrigin(yield* publicOrigin.pipe(Effect.orElseSucceed(() => undefined)))
@@ -1390,16 +1409,24 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const row = yield* store.byId(input.id)
           if (row === null) return yield* notFoundInvite(input.id)
           yield* requireManage(row.thread)
+          if (row.immediate && !(yield* callerIsPerson))
+            return yield* failure('forbidden', 'only a person can allow immediate prompting', 'Ask the person sharing the thread to reset this link in Share.')
           const kept = yield* store.linkOf(row.id)
           yield* revoke({ id: row.id, confirm: true })
           const keptOrigin = kept === null ? undefined : urlOf(kept)?.origin
           // Each optional field only when the old invitation had it: a new invitation like the old one.
           const base: typeof invitesCreate.input.Type = { thread: row.thread, role: row.role, target: row.target }
           const named = row.name === null ? base : { ...base, name: row.name }
-          const capped = row.target === 'anyone' ? { ...named, maxUses: row.max_uses } : named
-          // A role the caps refuse now (a member link for anyone, made before D65) resets to the least one.
-          const allowed = row.target === 'anyone' && capped.role === 'member' ? { ...capped, role: 'commenter' as const } : capped
-          return yield* create(keptOrigin === undefined ? allowed : { ...allowed, origin: keptOrigin })
+          const next =
+            row.target === 'anyone'
+              ? {
+                  ...named,
+                  maxUses: row.max_uses,
+                  immediate: row.immediate,
+                  ttlSeconds: Math.max(300, Math.min(604_800, Math.round((row.expires_at - row.created_at) / 1000))),
+                }
+              : named
+          return yield* create(keptOrigin === undefined ? next : { ...next, origin: keptOrigin })
         })
 
       /** The name a waiting browser shows for the person who shared the link; none when no profile names them. */
@@ -1438,7 +1465,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         Effect.gen(function* () {
           yield* requireManage(input.thread)
           const at = yield* now
-          const rows = (yield* store.listByThread(input.thread)).filter(row => row.target === 'person' && live(row, at))
+          const rows = (yield* store.listByThread(input.thread)).filter(
+            row => !row.stopped && live(row, at) && (row.target === 'person' || (row.role === 'member' && !row.immediate)),
+          )
           const byPrefix = new Map(rows.map(row => [prefixOf(row.id), row] as const))
           const requests = yield* guestRequests([...byPrefix.keys()])
           const waiting = requests.flatMap(request => {
@@ -1762,7 +1791,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
        */
       const waitingFor = (code: string, at: number) =>
         Effect.gen(function* () {
-          const rows = yield* store.livePeople(at)
+          const rows = yield* store.liveApprovals(at)
           const byInvite = new Map(rows.map(row => [row.id, row] as const))
           const typed = relayCodeKey(code)
           const phones = (yield* relayDevices([...byInvite.keys()])).filter(waitingOnRelay).flatMap((device): ReadonlyArray<Waiting> => {
@@ -1806,6 +1835,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       const decide = (decision: 'approve' | 'deny') => (input: { readonly code: string }) =>
         Effect.gen(function* () {
           const at = yield* now
+          if (!(yield* callerIsPerson))
+            return yield* failure('forbidden', 'only a person may decide a guest request', 'Ask the person sharing the thread to compare the words in Share.')
           const code = input.code.trim()
           const waiting = yield* waitingFor(code, at)
           const only = waiting[0]
@@ -1824,7 +1855,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             .invokeEncoded('web.guestDecide', { prefix: request.prefix, id: request.id, decision })
             .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.fail(membersOff()) : Effect.fail(notWaiting(code)))))
           // The page claims its session at its next poll: from here on the browser holds the guest (PR #82 review).
-          if (decision === 'approve') yield* store.setBrowserApproved({ id: row.id, at })
+          if (decision === 'approve' && row.target === 'person') yield* store.setBrowserApproved({ id: row.id, at })
           yield* closeJoin(request.id, at)
 
           return { invite: row.id, thread: row.thread, matchCode: request.matchCode, decision }
@@ -1840,6 +1871,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (row === null) return yield* notFoundInvite(input.id)
           yield* requireManage(row.thread)
           const at = yield* now
+          if (row.target !== 'person') return yield* invalid('a shared link has no in-person code', 'Invite one person to show them a code.')
           if (!live(row, at)) return yield* noCode(row.id)
           // D68's code signs a browser in with no approval, so it is never minted for a guest a phone already holds.
           const phone = yield* phoneOn(row.id)
@@ -1880,7 +1912,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         )
 
       /**
-       * D66: a browser waits on a named link, so its sharer hears of it where a web-auth sign-in request reaches its owner:
+       * D66: a browser waits to join, so its sharer hears of it where a web-auth sign-in request reaches its owner:
        * a blocking notification with Approve and Deny, the two words in the title. Best effort: the row also shows in Share.
        */
       const joinRequested = (input: typeof invitesJoinRequested.input.Type) =>
@@ -1925,7 +1957,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
 
       /**
        * The caps hold on the grant itself, not only in Share's select (D65, D69): a guest pattern never gets `approve` or
-       * `manage`, and `queue`/`steer` only for one named person's invitation. Any other share is not this plugin's to decide.
+       * `manage`, and `queue`/`steer` only for personal invitations or shared member links. Any other share is not this plugin's to decide.
        */
       const guardShare = (input: typeof threadsShare.input.Type) =>
         Effect.gen(function* () {
@@ -1935,14 +1967,14 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (rights.includes('approve') || rights.includes('manage')) return Verdict.deny('a guest never approves runs or manages a thread')
           if (!rights.includes('queue') && !rights.includes('steer')) return Verdict.defer
           // A pattern no invitation of this plugin minted is not its to judge; one it cannot read is refused, never let through.
-          const target =
+          const role =
             minting.get(id) ??
             (yield* store.byId(id).pipe(
-              Effect.map(row => row?.target ?? 'unknown'),
+              Effect.map(row => (row?.target === 'person' ? 'member' : (row?.role ?? 'unknown'))),
               Effect.orElseSucceed(() => 'unreadable' as const),
             ))
 
-          return target === 'person' || target === 'unknown' ? Verdict.defer : Verdict.deny('prompting agents is only for one named person the sharer let in')
+          return role === 'member' || role === 'unknown' ? Verdict.defer : Verdict.deny('prompting agents requires a member invitation')
         })
 
       const audit = (input: typeof invitesAudit.input.Type) =>
@@ -1952,7 +1984,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const recorded = yield* store.events({ thread: input.thread, limit: settings.auditEvents })
           const browsers = yield* guestSessionsOf(rows.map(row => row.id))
           const joined = rows.map(row =>
-            (browsers.get(row.id) ?? []).map((session): InviteEvent => ({
+            (browsers.byId.get(row.id) ?? []).map((session): InviteEvent => ({
               invite: row.id,
               thread: row.thread,
               kind: 'joined',

@@ -6,13 +6,40 @@ import { threadsShare } from '@notrecode/members/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { webGuestRequests, webRedeem, webRequestStatus } from '@notrecode/web-auth/contracts'
 import { Effect, Exit } from 'effect'
-import { invitesApprove, invitesCode, invitesDeny, invitesList, invitesPending, invitesPhoneLink } from '../src/index.ts'
-import { alice, as, createInvite, createThread, database, failureText, invitesKernel, open, origin, reasonOf, root, send } from './harness.ts'
+import { TestClock } from 'effect/testing'
+import {
+  invitesApprove,
+  invitesCode,
+  invitesCreate,
+  invitesDeny,
+  invitesLink,
+  invitesList,
+  invitesPending,
+  invitesPhoneLink,
+  invitesRevoke,
+} from '../src/index.ts'
+import {
+  alice,
+  as,
+  createInvite,
+  createThread,
+  database,
+  failureText,
+  guestSessions,
+  invitesKernel,
+  listInvites,
+  open,
+  origin,
+  reasonOf,
+  removeGuest,
+  root,
+  send,
+} from './harness.ts'
 
 /**
  * An outsider signs in with a code (D65–D69): a named person's link binds to the first browser, which waits for the
  * sharer with two words; the sharer approves or denies it, or shows a six-character code in person; a link for anyone
- * stays View or Comment and no guest ever approves. The guest's scope is the one thread, as before.
+ * can wait for the same decision and no guest ever approves. The guest's scope is the one thread, as before.
  */
 
 const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
@@ -162,21 +189,82 @@ describe('invites: a named person waits for the sharer', () => {
 })
 
 describe('invites: role caps hold on the server (D65, D69)', () => {
-  it.effect('a link for anyone is View or Comment; no invitation approves', () =>
+  it.effect('each shared prompt request waits for its own decision from a person', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Shared review')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, role: 'member', target: 'anyone', maxUses: 2 })
+      const first = yield* Effect.flip(open(kernel, created.link, iphone))
+      const second = yield* Effect.flip(open(kernel, created.link))
+      if (first._tag !== 'GuestWaiting' || second._tag !== 'GuestWaiting') throw new Error('expected two waiting browsers')
+      const listed = yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(withInvocation(root))
+      assert.lengthOf(listed.pending, 2)
+      assert.lengthOf((yield* guestSessions(kernel, created.invite.id)).sessions, 0, 'waiting browsers have no session to prompt with')
+      const phone = listed.pending.find(row => row.device === 'Safari on iPhone')
+      if (phone === undefined) throw new Error('expected a waiting phone')
+      const agent = { ...root, participant: { id: 'agent:helper', kind: 'agent' as const, onBehalfOf: root.participant } }
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(invitesApprove, { code: phone.id }).pipe(withInvocation(agent)))))
+      assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: first.requestId }))._tag, 'Pending')
+      yield* kernel.invoke(invitesDeny, { code: phone.id }).pipe(withInvocation(root))
+      const beforeApproval = (yield* listInvites(kernel, root, thread.id)).invites[0]
+      assert.strictEqual(beforeApproval?.uses, 2, 'the refused and waiting requests have spent both uses')
+      assert.lengthOf(beforeApproval?.joined ?? [], 0)
+      const exhausted = yield* kernel.invoke(invitesLink, { id: created.invite.id }).pipe(withInvocation(root))
+      assert.isNull(exhausted.link)
+      yield* kernel.invoke(invitesApprove, { code: second.matchCode }).pipe(withInvocation(root))
+      assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: first.requestId }))._tag, 'Denied')
+      const status = yield* kernel.invoke(webRequestStatus, { requestId: second.requestId })
+      if (status._tag !== 'Approved') throw new Error('expected the second guest to be approved')
+      yield* send(kernel, thread.id, as(status.participant.id))
+      assert.notInclude(created.invite.rights, 'approve')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('switching off a shared link preserves its existing guests', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Live review')
+      const created = yield* kernel
+        .invoke(invitesCreate, {
+          thread: thread.id,
+          role: 'member',
+          target: 'anyone',
+          immediate: true,
+          ttlSeconds: 300,
+          origin,
+        })
+        .pipe(withInvocation(root))
+      const guest = yield* open(kernel, created.link)
+      yield* send(kernel, thread.id, as(guest.participant.id))
+      const stopped = yield* kernel.invoke(invitesRevoke, { id: created.invite.id, confirm: true, stopOnly: true }).pipe(withInvocation(root))
+      assert.isTrue(stopped.stopped)
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(open(kernel, created.link))))
+      yield* send(kernel, thread.id, as(guest.participant.id))
+      yield* TestClock.adjust('5 minutes')
+      const expired = (yield* listInvites(kernel, root, thread.id)).invites[0]
+      assert.strictEqual(expired?.status, 'expired')
+      assert.isTrue(expired?.stopped)
+      assert.strictEqual(expired?.joined[0]?.participant, guest.participant.id)
+      assert.isNull((yield* guestSessions(kernel, created.invite.id)).sessions[0]?.revokedAt)
+      yield* removeGuest(kernel, root, created.invite.id, guest.participant.id)
+      assert.isNumber((yield* guestSessions(kernel, created.invite.id)).sessions[0]?.revokedAt)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('commenters cannot prompt and no invitation approves', () =>
     Effect.gen(function* () {
       const kernel = yield* invitesKernel()
       const thread = yield* createThread(kernel, root, 'Open')
-      const member = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, role: 'member', target: 'anyone' }))
-      assert.strictEqual(reasonOf(failureText(member)), 'invalid')
-      assert.include(failureText(member), 'can only view or comment')
       const commenter = yield* createInvite(kernel, root, { thread: thread.id, role: 'commenter', target: 'anyone' })
       assert.deepStrictEqual(commenter.invite.rights, ['read', 'comment'])
+      const guest = yield* open(kernel, commenter.link)
+      assert.include(failureText(yield* Effect.exit(send(kernel, thread.id, as(guest.participant.id)))), 'has no queue grant')
       const approve = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, role: 'member', approve: true }))
       assert.strictEqual(reasonOf(failureText(approve)), 'invalid')
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('threads.share refuses queue for a link for anyone and approve or manage for any guest', () =>
+  it.effect('threads.share refuses queue for a shared viewer link and approve or manage for any guest', () =>
     Effect.gen(function* () {
       const kernel = yield* invitesKernel()
       const thread = yield* createThread(kernel, root, 'Open')
@@ -185,7 +273,7 @@ describe('invites: role caps hold on the server (D65, D69)', () => {
       const share = (pattern: string, rights: ReadonlyArray<'read' | 'queue' | 'steer' | 'approve' | 'manage'>) =>
         Effect.exit(kernel.invoke(threadsShare, { thread: thread.id, with: pattern, rights: [...rights] }).pipe(withInvocation(root)))
 
-      assert.isTrue(Exit.isFailure(yield* share(`guest:${anyone.invite.id}:*`, ['read', 'queue'])), 'a link for anyone never prompts agents')
+      assert.isTrue(Exit.isFailure(yield* share(`guest:${anyone.invite.id}:*`, ['read', 'queue'])), 'a viewer never prompts agents')
       assert.isTrue(Exit.isFailure(yield* share(`guest:${person.invite.id}:*`, ['read', 'approve'])), 'approve never')
       assert.isTrue(Exit.isFailure(yield* share(`guest:${person.invite.id}:*`, ['read', 'manage'])), 'manage never')
       assert.isTrue(Exit.isSuccess(yield* share(`guest:${person.invite.id}:*`, ['read', 'queue', 'steer'])), 'a named person may prompt agents')

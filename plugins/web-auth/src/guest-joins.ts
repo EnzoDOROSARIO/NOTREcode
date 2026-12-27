@@ -72,6 +72,7 @@ const JoinRow = Schema.Struct({
   decided_at: Schema.NullOr(Schema.Int),
   claimed_at: Schema.NullOr(Schema.Int),
   host: Schema.NullOr(Schema.String),
+  browser_hash: Schema.NullOr(Schema.String),
 })
 type JoinRow = typeof JoinRow.Type
 
@@ -79,7 +80,7 @@ const getJoins = Schema.decodeUnknownEffect(Schema.Array(JoinRow))
 const decodeParticipant = Schema.decodeUnknownEffect(Schema.fromJsonString(WebParticipant))
 const encodeParticipant = Schema.encodeEffect(Schema.fromJsonString(WebParticipant))
 const joinColumns =
-  'id, request_hash, prefix, participant, ceiling, session_days, match_code, sharer, thread, user_agent, address, status, created_at, expires_at, decided_at, claimed_at, host'
+  'id, request_hash, prefix, participant, ceiling, session_days, match_code, sharer, thread, user_agent, address, status, created_at, expires_at, decided_at, claimed_at, host, browser_hash'
 
 const storageFailure = (cause: { readonly message?: string; readonly _tag?: string }) =>
   new WebFailure({
@@ -111,6 +112,8 @@ export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
   const insert = (input: {
     readonly id: string
     readonly requestHash: string
+    readonly codeHash: string
+    readonly browserHash: string | null
     readonly prefix: string
     readonly participant: WebParticipant
     readonly ceiling: string | null
@@ -127,8 +130,16 @@ export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant)
-      yield* sql`INSERT INTO web_guest_joins (id, request_hash, prefix, participant, ceiling, session_days, match_code, sharer, thread, user_agent, address, status, created_at, expires_at, host)
-        VALUES (${input.id}, ${input.requestHash}, ${input.prefix}, ${participant}, ${input.ceiling}, ${input.sessionDays}, ${input.matchCode}, ${input.sharer}, ${input.thread}, ${input.userAgent}, ${input.address}, 'pending', ${input.createdAt}, ${input.expiresAt}, ${input.host})`
+      // Check the link again at insertion so a stop between redeem and insert also ends this request.
+      const rows = yield* sql<{ readonly expires_at: number }>`INSERT INTO web_guest_joins
+        (id, request_hash, prefix, participant, ceiling, session_days, match_code, sharer, thread, user_agent, address, status, created_at, expires_at, host, browser_hash)
+        SELECT ${input.id}, ${input.requestHash}, ${input.prefix}, ${participant}, ${input.ceiling}, ${input.sessionDays}, ${input.matchCode},
+          ${input.sharer}, ${input.thread}, ${input.userAgent}, ${input.address}, 'pending', ${input.createdAt},
+          min(expires_at, ${input.expiresAt}), ${input.host}, ${input.browserHash}
+        FROM web_logins WHERE code_hash = ${input.codeHash} AND revoked_at IS NULL AND expires_at > ${input.createdAt}
+        RETURNING expires_at`
+
+      return rows[0]?.expires_at
     }).pipe(Effect.mapError(storageFailure))
 
   const byHash = (input: { readonly requestHash: string; readonly at: number }) =>

@@ -122,6 +122,7 @@ const Invites = Schema.Struct({
       createdAt: Schema.Int,
       expiresAt: Schema.Int,
       status: Schema.String,
+      stopped: Schema.optionalKey(Schema.Boolean),
       joined: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.NullOr(Schema.String), at: Schema.Int })),
     }),
   ),
@@ -237,7 +238,10 @@ const originOf = (url: string) => (URL.canParse(url) ? new URL(url).origin : url
  * An invitation still reaches its thread while its link redeems, or after it expired while a guest it let in stays signed
  * in: expiry ends the link, never the sessions (only `invites.revoke` does). Revoked is gone.
  */
-const liveInvite = (invite: Invite) => invite.status === 'pending' || invite.status === 'joined' || (invite.status === 'expired' && invite.joined.length > 0)
+const liveInvite = (invite: Invite) =>
+  invite.stopped
+    ? invite.joined.length > 0
+    : invite.status === 'pending' || invite.status === 'joined' || (invite.status === 'expired' && invite.joined.length > 0)
 
 export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
   definePlugin({
@@ -299,7 +303,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
                 org: null,
                 sharedBy: invite.createdBy,
                 sharedByName: null,
-                audience: invite.target === 'anyone' ? 'Anyone with the link' : (invite.name ?? 'One person'),
+                audience: invite.stopped ? 'Existing guests only' : invite.target === 'anyone' ? 'Anyone with the link' : (invite.name ?? 'One person'),
                 role: invite.role,
                 createdAt: invite.createdAt,
                 expiresAt: invite.expiresAt,

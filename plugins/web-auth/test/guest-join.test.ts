@@ -58,13 +58,13 @@ const scenario = (title: string, body: (kernel: KernelShape, sql: SqlClient.SqlC
   )
 
 /** A named person's link on a thread of `root`'s, or on `shared`; deciding on it reads who may share that thread. */
-const namedLink = (kernel: KernelShape, approval = true, shared?: string) =>
+const namedLink = (kernel: KernelShape, approval = true, shared?: string, maxUses = 1) =>
   Effect.gen(function* () {
     const thread = shared === undefined ? yield* kernel.invoke(threadsCreate, { title: 'Shared' }) : { id: shared }
     const link = yield* kernel.invoke(webGuestLogin, {
       prefix,
       ceiling: '@guest',
-      maxUses: 1,
+      maxUses,
       ttlSeconds: 3_600,
       thread: thread.id,
       origin: 'http://localhost:3000',
@@ -89,6 +89,81 @@ const decide = (kernel: KernelShape, id: string, decision: 'approve' | 'deny') =
   kernel.invoke(webGuestDecide, { prefix, id, decision }).pipe(withInvocation(root))
 
 const poll = (kernel: KernelShape, requestId: string) => kernel.invoke(webRequestStatus, { requestId })
+
+describe('shared links', () => {
+  scenario('reserves in-person codes for personal invitations even with a one-use limit', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Shared' })
+      yield* kernel.invoke(webGuestLogin, {
+        prefix,
+        ceiling: '@guest',
+        maxUses: 1,
+        ttlSeconds: 300,
+        thread: thread.id,
+        origin: 'http://localhost:3000',
+        approval: true,
+        shared: true,
+      })
+      assert.strictEqual((yield* Effect.exit(kernel.invoke(webGuestCode, { prefix })))._tag, 'Failure')
+    }).pipe(withInvocation(root)),
+  )
+
+  scenario('keeps the approved browser identity for individual removal', kernel =>
+    Effect.gen(function* () {
+      const code = codeOf((yield* namedLink(kernel, true, undefined, 2)).link)
+      const open = kernel.invoke(webRedeem, { code, browser: 'web-aaaaaaaaaaaaaaaaaaaaaaaa' })
+      const waiting = yield* Effect.flip(open)
+      if (waiting._tag !== 'GuestWaiting') throw new Error(`expected GuestWaiting, got ${waiting._tag}`)
+      yield* decide(kernel, waiting.matchCode, 'approve')
+      assert.strictEqual((yield* poll(kernel, waiting.requestId))._tag, 'Approved')
+      yield* kernel.invoke(webGuestRemove, { prefix, participant: `${prefix}:1` }).pipe(withInvocation(root))
+      assert.include((yield* Effect.flip(open)).message, 'removed')
+    }),
+  )
+
+  scenario('a waiting browser expires with the shared link', kernel =>
+    Effect.gen(function* () {
+      const code = codeOf((yield* namedLink(kernel, true, undefined, 2)).link)
+      yield* TestClock.adjust('59 minutes')
+      const waiting = yield* waitingOf(kernel, code)
+      yield* TestClock.adjust('1 minute')
+      assert.strictEqual((yield* poll(kernel, waiting.requestId))._tag, 'Expired')
+      assert.strictEqual((yield* Effect.flip(redeem(kernel, code)))._tag, 'WebFailure')
+    }),
+  )
+
+  scenario('decides each browser separately and stops new joins without ending a session', kernel =>
+    Effect.gen(function* () {
+      const code = codeOf((yield* namedLink(kernel, true, undefined, 4)).link)
+      const first = yield* waitingOf(kernel, code)
+      const second = yield* waitingOf(kernel, code)
+      const third = yield* waitingOf(kernel, code)
+      yield* decide(kernel, second.matchCode, 'deny')
+      assert.strictEqual((yield* poll(kernel, second.requestId))._tag, 'Denied')
+      assert.strictEqual((yield* poll(kernel, first.requestId))._tag, 'Pending')
+      yield* decide(kernel, first.matchCode, 'approve')
+      assert.strictEqual((yield* poll(kernel, first.requestId))._tag, 'Approved')
+      assert.strictEqual((yield* poll(kernel, first.requestId))._tag, 'Used')
+      const stopped = yield* kernel.invoke(webGuestRevoke, { prefix, stopOnly: true }).pipe(withInvocation(root))
+      assert.deepStrictEqual(stopped, { logins: 1, sessions: 0 })
+      assert.strictEqual((yield* poll(kernel, third.requestId))._tag, 'Denied')
+      assert.strictEqual((yield* Effect.flip(redeem(kernel, code)))._tag, 'WebFailure')
+      const listed = yield* kernel.invoke(webGuestSessions, { prefix }).pipe(withInvocation(root))
+      assert.deepStrictEqual(listed.sessions.map(session => session.revokedAt), [null])
+    }),
+  )
+
+  scenario('two browsers racing for the last place get one session between them', kernel =>
+    Effect.gen(function* () {
+      const code = codeOf((yield* namedLink(kernel, false, undefined, 2)).link)
+      yield* redeem(kernel, code)
+      const answers = yield* Effect.all([Effect.result(redeem(kernel, code)), Effect.result(redeem(kernel, code))], { concurrency: 2 })
+      assert.deepStrictEqual(answers.map(answer => answer._tag).sort(), ['Failure', 'Success'])
+      const listed = yield* kernel.invoke(webGuestSessions, { prefix }).pipe(withInvocation(root))
+      assert.lengthOf(listed.sessions, 2)
+    }),
+  )
+})
 
 describe('a named link waits for its sharer', () => {
   scenario('binds to the first browser, shows two words, and tells a second browser it was already used', kernel =>

@@ -525,8 +525,10 @@ export const webGuestLogin = defineOperation({
     thread: Bounded(200),
     /** The origin the browser reaches, under the same rules as `web.login`. */
     origin: Schema.optionalKey(WebUrl),
-    /** A named person's link: its first browser waits for the sharer's approval instead of signing in (single use). */
+    /** Each browser waits for the sharer's approval instead of signing in immediately. */
     approval: Schema.optionalKey(Schema.Boolean),
+    /** A shared link cannot be converted into a personal in-person code. */
+    shared: Schema.optionalKey(Schema.Boolean),
     /** Who shared it, by display name, for the waiting page and the "already used" answer. */
     sharer: Schema.optionalKey(Bounded(100)),
   }),
@@ -553,17 +555,21 @@ export const webGuestSessions = defineOperation({
     prefix: Schema.optionalKey(GuestPrefix),
     prefixes: Schema.optionalKey(Schema.Array(GuestPrefix).check(Schema.isMaxLength(500))),
   }),
-  output: Schema.Struct({ sessions: Schema.Array(WebGuestSession) }),
+  output: Schema.Struct({
+    sessions: Schema.Array(WebGuestSession),
+    /** Uses of shared links requiring approval include waiting and refused browsers, even when no session exists. */
+    uses: Schema.optionalKey(Schema.Array(Schema.Struct({ prefix: GuestPrefix, uses: Schema.Int }))),
+  }),
   error: WebFailure,
 })
 
-/** End one invitation's guests: their next call is refused, and the unused codes stop working. The invites plugin calls it. */
+/** Stop an invitation and, unless the caller keeps existing guests, end their sessions too. */
 export const webGuestRevoke = defineOperation({
   id: 'web.guestRevoke',
   kind: 'mutation',
   description:
-    "End every browser session and unused link of one invitation's guests: their next call is refused by the transport, so a revoked guest keeps nothing. It answers only a caller who may share the invitation's thread; the invites plugin calls it after unsharing the thread. Runs only when the user asked.",
-  input: Schema.Struct({ prefix: GuestPrefix }),
+    "End an invitation's unused links and waiting requests. Also end existing sessions unless stopOnly is true. Only a caller who may share the thread may do this. Runs only when the user asked.",
+  input: Schema.Struct({ prefix: GuestPrefix, stopOnly: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int }),
   error: WebFailure,
 })
@@ -582,7 +588,7 @@ export const webGuestRemove = defineOperation({
   error: WebFailure,
 })
 
-/** One browser waiting on a named link: what the sharer compares before letting it in. Never the request id or an address. */
+/** One browser waiting on an invitation: what the sharer compares before letting it in. Never the request id or an address. */
 export const GuestJoin = Schema.Struct({
   id: Schema.String,
   prefix: Schema.String,
@@ -598,7 +604,7 @@ export const webGuestRequests = defineOperation({
   id: 'web.guestRequests',
   kind: 'query',
   description:
-    'The browsers waiting for their sharer on named invitation links, by guest prefix: the match code, a device summary and the expiry. Never a request id or an address. It answers only for invitations whose thread the caller may share; the invites plugin reads it.',
+    'The browsers waiting for their sharer on invitation links, by guest prefix: the match code, a device summary and the expiry. Never a request id or an address. It answers only for invitations whose thread the caller may share; the invites plugin reads it.',
   input: Schema.Struct({ prefixes: Schema.Array(GuestPrefix).check(Schema.isMaxLength(500)) }),
   output: Schema.Struct({ requests: Schema.Array(GuestJoin) }),
   error: WebFailure,
@@ -609,7 +615,7 @@ export const webGuestDecide = defineOperation({
   id: 'web.guestDecide',
   kind: 'mutation',
   description:
-    "Approve or deny one browser waiting on a named invitation link, by its id or match code: only a pending, unexpired join changes. It answers only a caller who may share the invitation's thread; the invites plugin calls it. Runs only when the user asked.",
+    "Approve or deny one browser waiting on an invitation link, by its id or match code: only a pending, unexpired join changes. It answers only a person who may share the invitation's thread; the invites plugin calls it. Runs only when the user asked.",
   input: Schema.Struct({ prefix: GuestPrefix, id: Bounded(100), decision: Schema.Literals(['approve', 'deny']) }),
   output: Schema.Struct({ request: GuestJoin, decision: Schema.Literals(['approve', 'deny']) }),
   error: WebFailure,

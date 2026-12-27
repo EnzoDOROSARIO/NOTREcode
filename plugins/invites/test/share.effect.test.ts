@@ -153,7 +153,7 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share-invite', 'inv_old')).toBeAbsent()
       // The link for anyone is not a person: it is the General access row (Docs), with how many joined and when it ends.
       s.expect(Locator.attr('data-share-invite', 'inv_link')).toBeAbsent()
-      s.expect(Locator.attr('data-share', 'general')).toHaveText(/3 of 10 joined · ends in 18 h/)
+      s.expect(Locator.attr('data-share', 'general')).toHaveText(/3 of 10 used · ends in 18 h/)
       s.expect(Locator.attr('data-share', 'general')).toHaveAttribute('data-access', 'anyone')
       s.expect(Locator.attr('data-share', 'general')).toHaveAttribute('data-role', 'viewer')
       s.expect(Locator.attr('data-share-person', 'bea')).toHaveAttribute('data-role', 'member')
@@ -311,7 +311,7 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share-guest', 'guest:inv_link:1')).toHaveText(/Guest 1/)
       s.expect(Locator.inside(ana, Locator.attr('data-share', 'remove-guest'))).toHaveAttribute('aria-label', 'Remove Ana')
       // The link stays General access: its role is changed there, never per guest.
-      s.expect(Locator.attr('data-share', 'general')).toHaveText(/3 of 10 joined/)
+      s.expect(Locator.attr('data-share', 'general')).toHaveText(/3 of 10 used/)
 
       const removing = { _tag: 'RemoveGuest' as const, thread: 't1', invite: 'inv_link', guest: 'guest:inv_link:3', label: 'Ana' }
       s.click(Locator.inside(ana, Locator.attr('data-share', 'remove-guest')))
@@ -342,11 +342,14 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share', 'copy-link')).toHaveText(/Copied/)
 
       s.childEmit(SelectField, 'general', SelectFieldEvents.Changed({ value: 'anyone' }))
-      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'viewer', intent: '' }))
+      s.click(Locator.attr('data-share', 'create-link'))
+      s.expectHas(
+        CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'commenter', maxUses: 10, ttlSeconds: 86400, intent: '' }),
+      )
       const minted = {
         from: 'link' as const,
         target: 'anyone' as const,
-        role: 'viewer' as const,
+        role: 'commenter' as const,
         label: 'Anyone with the link',
         link: 'https://m.tail.ts.net/?thread=t1#login=xyz',
       }
@@ -369,8 +372,8 @@ describe('Share', () => {
       )
       s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Anyone with the link: Comment.' }))
       s.resolve(LoadShare, shared)
-      s.childEmit(SelectField, 'general', SelectFieldEvents.Changed({ value: 'restricted' }))
-      s.expectHas(AskShareChange.make({ change: { _tag: 'Revoke', thread: 't1', ids: ['inv_link'], label: 'Anyone with the link' } }))
+      s.click(Locator.attr('data-share', 'stop-link'))
+      s.expectHas(AskShareChange.make({ change: { _tag: 'Revoke', thread: 't1', ids: ['inv_link'], label: 'Anyone with the link', stopOnly: true } }))
       s.resolve(AskShareChange, ShareMessage.Cancelled())
     }),
   )
@@ -563,10 +566,13 @@ describe('Share', () => {
       const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [], links: {}, reach: offline }))
       s.expect(Locator.attr('data-share', 'reach')).toBeAbsent()
       s.childEmit(SelectField, 'general', SelectFieldEvents.Changed({ value: 'anyone' }))
+      s.click(Locator.attr('data-share', 'create-link'))
       s.expect(Locator.attr('data-share', 'reach')).toHaveAttribute('data-reach', 'off')
       s.click(Locator.attr('data-share', 'make-reachable'))
       s.resolve(SetReach, ShareMessage.Reached({ reach: online }))
-      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'viewer', intent: '' }))
+      s.expectHas(
+        CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'commenter', maxUses: 10, ttlSeconds: 86400, intent: '' }),
+      )
       s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'settled' }))
     }),
   )
@@ -740,12 +746,61 @@ describe('Share', () => {
     }),
   )
 
-  it.effect('the link for anyone offers View or Comment only; Prompt agents is refused (D65)', () =>
+  it.effect('changing a live link cannot silently grant prompting', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
       s.childEmit(SelectField, 'general-role', SelectFieldEvents.Changed({ value: 'member' }))
       s.expectNone()
       s.expect(Locator.attr('data-share', 'notice')).toBeAbsent()
+    }),
+  )
+  it.effect('stopped links leave removable guests and a restricted sheet', () =>
+    Effect.gen(function* () {
+      const stopped = invite('inv_link', {
+        target: 'anyone',
+        stopped: true,
+        status: 'joined',
+        joined: [{ participant: 'guest:inv_link:1', name: 'Bea', at: now }],
+      })
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [stopped] }))
+      s.expect(Locator.attr('data-share', 'general')).toHaveAttribute('data-access', 'restricted')
+      s.expect(Locator.attr('data-share-guest', 'guest:inv_link:1')).toHaveText(/Stopped link/)
+      s.expect(Locator.attr('data-share', 'remove-guest')).toExist()
+      s.expect(Locator.attr('data-share', 'qr')).toBeAbsent()
+    }),
+  )
+
+  it.effect('shared prompting waits by default and warns before immediate access', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [], links: {} }))
+      s.childEmit(SelectField, 'general', SelectFieldEvents.Changed({ value: 'anyone' }))
+      s.childEmit(SelectField, 'draft-role', SelectFieldEvents.Changed({ value: 'member' }))
+      for (const label of ['Who', 'Can', 'Starts', 'Limit', 'Ends']) s.expect(Locator.attr('data-share-row', label)).toExist()
+      s.expect(Locator.attr('data-share', 'warning')).toBeAbsent()
+      s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs approval/)
+      s.childEmit(SelectField, 'limit', SelectFieldEvents.Changed({ value: '3' }))
+      s.childEmit(SelectField, 'expiry', SelectFieldEvents.Changed({ value: '3600' }))
+      s.click(Locator.attr('data-share', 'create-link'))
+      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'member', maxUses: 3, ttlSeconds: 3600, intent: '' }))
+      s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'Try again' }))
+      s.childEmit(SelectField, 'admission', SelectFieldEvents.Changed({ value: 'now' }))
+      s.expect(Locator.attr('data-share', 'warning')).toHaveText(/your machine and accounts/)
+      s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs approval/)
+      s.click(Locator.attr('data-share', 'create-link'))
+      s.expectHas(
+        CreateShareInvite.make({
+          thread: 't1',
+          from: 'link',
+          target: 'anyone',
+          name: '',
+          role: 'member',
+          immediate: true,
+          maxUses: 3,
+          ttlSeconds: 3600,
+          intent: '',
+        }),
+      )
+      s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'settled' }))
     }),
   )
 })

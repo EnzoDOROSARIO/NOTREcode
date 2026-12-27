@@ -74,7 +74,7 @@ export interface CreateInviteInput {
 export const createInvite = (kernel: KernelShape, who: Invocation, input: CreateInviteInput, withOrigin = true) => {
   const request: InviteRequest = {
     thread: input.thread,
-    // A link for anyone is View or Comment (D65), so the default role follows the target.
+    // Fixtures use a viewer for direct sign-in and a member for personal links unless specified.
     role: input.role ?? (input.target === 'anyone' ? 'viewer' : 'member'),
     target: input.target ?? 'person',
   }
@@ -101,7 +101,7 @@ const codeOf = (link: string): string => {
   return at === -1 ? '' : link.slice(at + marker.length)
 }
 
-/** The browser's first answer: signed in (a link for anyone), or waiting for the sharer (a named person's link, D65). */
+/** The browser's first answer: signed in, or waiting for the person who shared the link. */
 export const open = (kernel: KernelShape, link: string, userAgent = 'test-browser') =>
   kernel.invoke(webRedeem, { code: codeOf(link), address: '203.0.113.9', userAgent })
 
@@ -110,7 +110,7 @@ export const openFrom = (kernel: KernelShape, link: string, browser: string) =>
   kernel.invoke(webRedeem, { code: codeOf(link), address: '203.0.113.9', userAgent: 'test-browser', browser })
 
 /**
- * A browser that opens the link and is let in: a named person's browser waits, so the sharer (`root`, who made every
+ * A browser that opens the link and is let in: a personal or gated prompt link waits, so the sharer (`root`, who made every
  * invitation here) approves its two words and the page's poll picks up the session. Any other refusal is passed through.
  */
 export const redeem = (kernel: KernelShape, link: string) =>

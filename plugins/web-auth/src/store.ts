@@ -203,6 +203,14 @@ export const migrations: ReadonlyArray<Migration> = [
   },
   phonePinMigration,
   guestLinksMigration,
+  {
+    id: '012-web-shared-links',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([sql`ALTER TABLE web_guest_joins ADD COLUMN browser_hash TEXT`, sql`ALTER TABLE web_logins ADD COLUMN shared INTEGER NOT NULL DEFAULT 0`]),
+      ),
+    ),
+  },
 ]
 
 const PasskeyRow = Schema.Struct({
@@ -396,8 +404,9 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
     /** The ceiling the sessions minted by this code carry, like `@guest`. */
     readonly ceiling: string | null
     readonly maxUses: number
-    /** A named person's link: the first browser waits for the sharer instead of signing in. */
+    /** Each browser waits for the sharer instead of signing in immediately. */
     readonly approval?: boolean | undefined
+    readonly shared?: boolean | undefined
     readonly sharer?: string | null | undefined
     readonly thread?: string | null | undefined
     /** Set when the code pairs a device: the days it lives past each use. */
@@ -409,9 +418,9 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant).pipe(Effect.mapError(corrupt))
-      yield* sql`INSERT INTO web_logins (code_hash, participant, session_days, created_at, expires_at, participant_prefix, ceiling, max_uses, approval, sharer, thread, device_days, paired_by, host)
+      yield* sql`INSERT INTO web_logins (code_hash, participant, session_days, created_at, expires_at, participant_prefix, ceiling, max_uses, approval, sharer, thread, device_days, paired_by, host, shared)
         VALUES (${input.codeHash}, ${participant}, ${input.sessionDays}, ${input.createdAt}, ${input.expiresAt}, ${input.participantPrefix}, ${input.ceiling}, ${input.maxUses}, ${input.approval === true ? 1 : 0}, ${input.sharer ?? null}, ${input.thread ?? null}, ${input.deviceDays},
-          (SELECT id FROM web_sessions WHERE id = ${input.mintedBy} AND device_days IS NOT NULL AND revoked_at IS NULL), ${input.host})`
+          (SELECT id FROM web_sessions WHERE id = ${input.mintedBy} AND device_days IS NOT NULL AND revoked_at IS NULL), ${input.host}, ${input.shared === true ? 1 : 0})`
     }).pipe(Effect.mapError(storageFailure))
 
   /**
@@ -487,7 +496,8 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
    */
   const setShortCode = (input: { readonly prefix: string; readonly shortHash: string; readonly shortExpiresAt: number; readonly at: number }) =>
     sql`UPDATE web_logins SET short_hash = ${input.shortHash}, short_expires_at = ${input.shortExpiresAt}
-      WHERE participant_prefix = ${input.prefix} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}
+      WHERE participant_prefix = ${input.prefix} AND shared = 0 AND approval = 1 AND max_uses = 1
+        AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}
       RETURNING code_hash`.pipe(
       Effect.map(rows => rows.length > 0),
       Effect.mapError(storageFailure),
@@ -672,11 +682,17 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
       Effect.mapError(storageFailure),
     )
 
+  /** One read for the whole page, restricted to the prefixes the caller may see. */
+  const sharedUses = (prefixes: ReadonlyArray<string>) =>
+    sql<{ readonly prefix: string; readonly uses: number }>`SELECT participant_prefix AS prefix, uses FROM web_logins
+      WHERE shared = 1 AND approval = 1 AND uses > 0 AND ${sql.in('participant_prefix', prefixes)}`.pipe(Effect.mapError(storageFailure))
+
   /** Ends one invitation's sessions and its unused codes; the same boundary rule keeps the answer to that invitation. */
-  const revokeGuests = (input: { readonly prefix: string; readonly at: number }) =>
+  const revokeGuests = (input: { readonly prefix: string; readonly at: number; readonly stopOnly?: boolean }) =>
     Effect.gen(function* () {
       const logins = yield* sql`UPDATE web_logins SET revoked_at = COALESCE(revoked_at, ${input.at})
         WHERE participant_prefix = ${input.prefix} AND revoked_at IS NULL RETURNING code_hash`.pipe(Effect.mapError(storageFailure))
+      if (input.stopOnly === true) return { logins: logins.length, sessions: 0 }
       const sessions = yield* sql`UPDATE web_sessions SET revoked_at = COALESCE(revoked_at, ${input.at})
         WHERE json_extract(participant, '$.id') >= ${`${input.prefix}:`} AND json_extract(participant, '$.id') < ${`${input.prefix};`}
           AND revoked_at IS NULL
@@ -1076,6 +1092,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
     findSession,
     extendSession,
     guestSessions,
+    sharedUses,
     revokeGuests,
     removeGuest,
     removedOnLink,

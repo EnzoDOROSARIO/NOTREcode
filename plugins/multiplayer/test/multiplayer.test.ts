@@ -108,10 +108,12 @@ const invite = (fields: {
   createdBy: string
   joined: ReadonlyArray<{ participant: string; name: string | null; at: number }>
   expiresAt?: number
+  stopped?: boolean
   target?: 'person' | 'anyone'
 }) => ({
   id: fields.id,
   thread: fields.thread,
+  stopped: fields.stopped ?? false,
   role: 'commenter',
   target: fields.target ?? 'person',
   name: fields.id === 'inv_1' ? 'Bea' : null,
@@ -347,6 +349,29 @@ describe('multiplayer.exposure', () => {
         const { kernel } = yield* scene()
         const inventory = yield* kernel.invoke(multiplayerExposure, { thread: 't1' }).pipe(asRoot)
         assert.deepStrictEqual(keys(inventory.rows), ['grant:lee', 'guest:guest:inv_1:1', 'invitation:inv_1', 'public-page:sl_1'])
+      }),
+    ),
+  )
+
+  it.effect('a stopped link exposes only the guests who already joined', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { kernel } = yield* scene(null, null, {
+          invites: [
+            invite({
+              id: 'inv_3',
+              target: 'anyone',
+              stopped: true,
+              thread: 't2',
+              createdBy: 'sam',
+              joined: [{ participant: 'guest:inv_3:1', name: 'Cy', at: 400 }],
+            }),
+            invite({ id: 'inv_4', target: 'anyone', stopped: true, thread: 't2', createdBy: 'sam', joined: [] }),
+          ],
+        })
+        const inventory = yield* kernel.invoke(multiplayerExposure, {}).pipe(asSam)
+        assert.deepStrictEqual(keys(inventory.rows), ['grant:kim', 'guest:guest:inv_3:1', 'invitation:inv_2', 'invitation:inv_3', 'public-page:sl_2'])
+        assert.strictEqual(inventory.rows.find(row => row.id === 'inv_3')?.audience, 'Existing guests only')
       }),
     ),
   )

@@ -77,6 +77,15 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    id: '006-shared-link-access',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE invites ADD COLUMN immediate INTEGER NOT NULL DEFAULT 0`
+        yield* sql`ALTER TABLE invites ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0`
+      }),
+    ),
+  },
 ]
 
 const RawInvite = Schema.Struct({
@@ -84,6 +93,8 @@ const RawInvite = Schema.Struct({
   thread: Schema.String,
   role: InviteRole,
   target: InviteTarget,
+  immediate: Schema.Int,
+  stopped: Schema.Int,
   name: Schema.NullOr(Schema.String),
   /** JSON text: the grant's rights, so a row reads back as the array it was written from. */
   rights: Schema.String,
@@ -101,6 +112,8 @@ const StoredInvite = Schema.Struct({
   thread: Schema.String,
   role: InviteRole,
   target: InviteTarget,
+  immediate: Schema.Boolean,
+  stopped: Schema.Boolean,
   name: Schema.NullOr(Schema.String),
   rights: Schema.Array(InviteRight),
   created_by: Schema.String,
@@ -144,6 +157,8 @@ const toStored = (raw: RawInvite): Effect.Effect<StoredInvite, Schema.SchemaErro
     thread: raw.thread,
     role: raw.role,
     target: raw.target,
+    immediate: raw.immediate === 1,
+    stopped: raw.stopped === 1,
     name: raw.name,
     rights,
     created_by: raw.created_by,
@@ -159,6 +174,7 @@ export interface NewInvite {
   readonly thread: string
   readonly role: InviteRole
   readonly target: InviteTarget
+  readonly immediate?: boolean
   readonly name: string | null
   readonly rights: ReadonlyArray<InviteRight>
   readonly createdBy: string
@@ -180,7 +196,7 @@ export interface NewEvent {
   readonly at: number
 }
 
-const columns = 'id, thread, role, target, name, rights, created_by, created_at, expires_at, max_uses, revoked_at, guest'
+const columns = 'id, thread, role, target, name, rights, created_by, created_at, expires_at, max_uses, revoked_at, guest, immediate, stopped'
 
 /** Keeps one thread's event table bounded: `keep` newest events stay, the rest go. */
 const pruneEvents = (sql: SqlClient.SqlClient, thread: string, keep: number) =>
@@ -190,7 +206,7 @@ const pruneEvents = (sql: SqlClient.SqlClient, thread: string, keep: number) =>
 
 const insertInvite = (sql: SqlClient.SqlClient, invite: NewInvite) =>
   sql`INSERT INTO invites (${sql.literal(columns)}, link)
-    VALUES (${invite.id}, ${invite.thread}, ${invite.role}, ${invite.target}, ${invite.name}, ${JSON.stringify(invite.rights)}, ${invite.createdBy}, ${invite.createdAt}, ${invite.expiresAt}, ${invite.maxUses}, NULL, ${invite.guest ?? null}, ${invite.link})`
+    VALUES (${invite.id}, ${invite.thread}, ${invite.role}, ${invite.target}, ${invite.name}, ${JSON.stringify(invite.rights)}, ${invite.createdBy}, ${invite.createdAt}, ${invite.expiresAt}, ${invite.maxUses}, NULL, ${invite.guest ?? null}, ${invite.immediate ? 1 : 0}, 0, ${invite.link})`
 
 const insertEvent = (sql: SqlClient.SqlClient, entry: NewEvent) =>
   sql`INSERT INTO invite_events (invite, thread, kind, participant, reason, at)
@@ -241,14 +257,14 @@ export const makeInviteStore = Effect.fn('invites store open')(function* (sql: S
     )
 
   /**
-   * The live one-person invitations, newest first and bounded: where a match code typed in `notre invites approve` can
+   * The live invitations that require approval, newest first and bounded: where a match code typed in `notre invites approve` can
    * belong. A browser only ever waits on one of these, so nothing older is read.
    */
-  const livePeople = (at: number) =>
+  const liveApprovals = (at: number) =>
     run(
       Effect.gen(function* () {
         const rows =
-          yield* sql`SELECT ${sql.literal(columns)} FROM invites WHERE target = 'person' AND revoked_at IS NULL AND expires_at > ${at} ORDER BY created_at DESC, id DESC LIMIT 500`
+          yield* sql`SELECT ${sql.literal(columns)} FROM invites WHERE (target = 'person' OR (role = 'member' AND immediate = 0)) AND stopped = 0 AND revoked_at IS NULL AND expires_at > ${at} ORDER BY created_at DESC, id DESC LIMIT 500`
         const decoded = yield* decodeRawInvites(rows)
         return yield* Effect.forEach(decoded, toStored)
       }),
@@ -295,6 +311,8 @@ export const makeInviteStore = Effect.fn('invites store open')(function* (sql: S
   const setBrowserApproved = (options: { readonly id: string; readonly at: number }) =>
     run(Effect.asVoid(sql`UPDATE invites SET browser_approved_at = COALESCE(browser_approved_at, ${options.at}) WHERE id = ${options.id}`))
 
+  const stop = (id: string) => run(Effect.asVoid(sql`UPDATE invites SET stopped = 1 WHERE id = ${id}`))
+
   const revoke = (options: { readonly id: string; readonly at: number }) =>
     run(Effect.asVoid(sql`UPDATE invites SET revoked_at = ${options.at} WHERE id = ${options.id} AND revoked_at IS NULL`))
 
@@ -317,5 +335,5 @@ export const makeInviteStore = Effect.fn('invites store open')(function* (sql: S
       ),
     )
 
-  return { create, byId, linkOf, browserHold, setCodeExpiresAt, setBrowserApproved, listByThread, livePeople, listLive, revoke, event, events }
+  return { create, byId, linkOf, browserHold, setCodeExpiresAt, setBrowserApproved, listByThread, liveApprovals, listLive, stop, revoke, event, events }
 })

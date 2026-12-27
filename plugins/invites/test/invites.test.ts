@@ -135,8 +135,8 @@ describe('invites: one person', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  // D17 (multiplayer.md): least privilege without a picked role — a named person may comment, a link only reads.
-  it.effect('an invitation without a role makes a named person a commenter and a link a viewer', () =>
+  // D17 (multiplayer.md): least privilege without a picked role — comments, without prompting.
+  it.effect('an invitation without a role allows comments on both kinds of link', () =>
     Effect.gen(function* () {
       const kernel = yield* invitesKernel()
       const thread = yield* createThread(kernel, root, 'Defaults')
@@ -147,8 +147,8 @@ describe('invites: one person', () => {
       assert.include(failureText(yield* Effect.exit(send(kernel, thread.id, bea, 'a comment is not a message'))), 'has no queue grant')
 
       const link = yield* kernel.invoke(invitesCreate, { thread: thread.id, target: 'anyone', origin }).pipe(withInvocation(root))
-      assert.strictEqual(link.invite.role, 'viewer')
-      assert.deepStrictEqual(link.invite.rights, ['read'])
+      assert.strictEqual(link.invite.role, 'commenter')
+      assert.deepStrictEqual(link.invite.rights, ['read', 'comment'])
 
       const commenterApprove = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, role: 'commenter', approve: true }))
       assert.strictEqual(reasonOf(failureText(commenterApprove)), 'invalid', 'only a member invitation approves')

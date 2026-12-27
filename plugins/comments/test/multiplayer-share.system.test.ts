@@ -348,6 +348,7 @@ describe('web: the commenter role and Share', () => {
           yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
           yield* Effect.promise(() => sam.locator('[data-select-field="share-general"]').click())
           yield* Effect.promise(() => sam.locator('[data-select-option="share-general"][data-value="anyone"]').click())
+          yield* Effect.promise(() => sam.locator('[data-share="create-link"]').click())
           yield* Effect.promise(() => sam.locator('[data-share="general"][data-access="anyone"]').waitFor({ state: 'visible', timeout: 30_000 }))
           const keptLink = Effect.gen(function* () {
             const listed = Schema.decodeUnknownSync(Invites)(yield* owner('invites.list', { thread }))
