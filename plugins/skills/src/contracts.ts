@@ -83,13 +83,15 @@ export class SkillsStorageFailure extends Schema.TaggedError<SkillsStorageFailur
 
 const SkillsError = Schema.Union([SkillNotFound, SkillConflict, SkillsStorageFailure])
 
+const thread = Schema.optionalKey(Schema.String).annotate({ description: 'Use the project of this thread for skill discovery.' })
+
 export const skillsList = defineOperation({
   id: 'skills.list',
   kind: 'query',
   exposure: ['default'],
   description:
     'Skills this installation and project offer (reusable instructions in SKILL.md folders): name, description, origin and files. `query` keeps the skills whose name or description contains it. Read one with skills.get before following it.',
-  input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({ thread, query: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(SkillSummary),
   error: SkillsError,
 })
@@ -100,7 +102,7 @@ export const skillsGet = defineOperation({
   exposure: ['default'],
   description:
     "One skill's instructions (the SKILL.md body) and its file list; `files: true` adds every file's text. Load a skill this way when its description matches the task, then follow it.",
-  input: Schema.Struct({ name: Schema.String, files: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({ thread, name: Schema.String, files: Schema.optionalKey(Schema.Boolean) }),
   output: SkillDetail,
   error: SkillsError,
 })
