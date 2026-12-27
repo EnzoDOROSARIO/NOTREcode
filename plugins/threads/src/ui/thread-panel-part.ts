@@ -1430,6 +1430,10 @@ const styles = {
     paddingTop: 2,
     paddingBottom: 0,
     minHeight: '100%',
+    // A flex item's `min-height: auto` is what keeps it as tall as its content; `minHeight: 100%` replaces it, so without
+    // this the default `flex-shrink: 1` squashes the column to the pane, its rows overflow, and a page landing above moves
+    // the row being read by exactly its own height (`timeline-scroll-range`).
+    flexShrink: 0,
     display: 'flex',
     flexDirection: 'column',
     justifyContent: 'flex-end',
