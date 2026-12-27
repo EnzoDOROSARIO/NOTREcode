@@ -484,6 +484,35 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(12px, env(safe-area-inset-bottom))',
     count: 1,
   },
+  // While the software keyboard is up, a sheet with a search field fills the part of the screen it leaves, as the shell does.
+  {
+    file: '../../plugins/models/src/ui/picker.ts',
+    recipe: 'styles.panel.phone.:root[data-keyboard] &',
+    property: 'top',
+    value: 'var(--app-top, 0px)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/models/src/ui/picker.ts',
+    recipe: 'styles.panel.phone.:root[data-keyboard] &',
+    property: 'height',
+    value: 'var(--app-height, 85dvh)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/project-picker.ts',
+    recipe: 'styles.popup.phone.:root[data-keyboard] &',
+    property: 'top',
+    value: 'var(--app-top, 0px)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/project-picker.ts',
+    recipe: 'styles.popup.phone.:root[data-keyboard] &',
+    property: 'maxHeight',
+    value: 'var(--app-height, 80dvh)',
+    count: 1,
+  },
   // The context column's phone sheet sits on the home bar too: its last card keeps clear of it.
   {
     file: 'src/web/views/context-column-component.ts',

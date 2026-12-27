@@ -6,7 +6,8 @@ import { threadsGet } from '../contracts.ts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { isPhoneViewport, sheetBackdrop, sheetHandle, swipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
+import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
+import { isPhoneViewport, sheetBackdrop, swipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
 import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -320,7 +321,8 @@ const styles = {
       },
     },
   }),
-  searchBox: css.class({ position: 'relative', flex: 'none', marginBottom: 0.5, color: 'fg-subtle' }),
+  // With the popup's 1 px gap, 6 px under a phone sheet's handle, as in the model sheet.
+  searchBox: css.class({ position: 'relative', flex: 'none', marginBottom: 0.5, color: 'fg-subtle', phone: { marginTop: '5px' } }),
   searchIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
   search: css.class({
     boxSizing: 'border-box',
@@ -886,7 +888,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
               .attr('data-project-picker', props.mode)
               .children(
                 h.div
-                  .class(sheetHandle)
+                  .class(anchoredPanel.handle)
                   .attr('aria-hidden', 'true')
                   .onMount(swipeDismiss(() => PickerMessage.Closing())),
                 props.openInitially && h.div.class(styles.heading).children(props.host || 'This machine'),

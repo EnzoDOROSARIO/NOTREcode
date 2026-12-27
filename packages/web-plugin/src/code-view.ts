@@ -43,6 +43,8 @@ const CodeArgs = {
   rowHeight: Schema.optionalKey(Schema.Int),
   /** One plain file, not a diff (the viewer's `File` source): the phone density keeps it scrolling sideways. */
   plain: Schema.optionalKey(Schema.Boolean),
+  /** Long lines wrap at the pane's edge instead of scrolling sideways. */
+  wrap: Schema.optionalKey(Schema.Boolean),
 }
 
 /** `highlightMaxBytes` when nobody set it: what the page's thread could colour before the worker, kept. */
@@ -91,6 +93,7 @@ const sameDoc = (a: Args, b: Args, narrowA: boolean, narrowB: boolean) =>
   a.highlightMax === b.highlightMax &&
   a.rowHeight === b.rowHeight &&
   a.plain === b.plain &&
+  a.wrap === b.wrap &&
   layoutOf(a, narrowA) === layoutOf(b, narrowB)
 
 const sameMarks = (a: Args['marks'], b: Args['marks']) =>
@@ -127,6 +130,7 @@ export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: 
             highlightMax: args.highlightMax,
             ...(args.rowHeight === undefined ? {} : { rowHeight: args.rowHeight }),
             ...(args.plain === undefined ? {} : { plain: args.plain }),
+            ...(args.wrap === undefined ? {} : { wrap: args.wrap }),
           },
           {
             onPlace: place => Queue.offerUnsafe(queue, { _tag: 'Placed', ...place }),

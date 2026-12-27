@@ -149,10 +149,8 @@ const styles = {
       marginInline: 'auto',
       boxSizing: 'border-box',
       paddingInline: 1.5,
-      paddingTop: 0.75,
-      $raw: { paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 6px)' },
-      // A home-screen window shorter than the screen already ends above the home indicator (`theme-boot.js`).
-      ':root[data-ios-short] &': { paddingBottom: 0.75 },
+      // The app's own bottom padding already clears the home indicator (`shellStyles.app`).
+      paddingBlock: 0.75,
       ':root[data-keyboard] &': { display: 'none' },
       backgroundColor: 'bg',
       ...stepsAside,

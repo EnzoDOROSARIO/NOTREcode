@@ -126,6 +126,7 @@ const codeOf = (path: string, over: CodeOver = {}) =>
     base: 'base',
     head: 'base\nmore',
     layout: 'unified',
+    wrap: false,
     side: 'head',
     line: 0,
     reveal: 0,
@@ -805,6 +806,33 @@ describe('the Review panel reads like GitHub’s Files changed', () => {
         .toHaveAttribute('data-open', 'true')
         .expect(Locator.attr('data-review-layout', 'unified'))
         .toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
+  it.effect('Wrap folds long lines in this panel only, and says whether it is on', () =>
+    Effect.gen(function* () {
+      const drawn = Effect.gen(function* () {
+        const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+        s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+          .expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
+          .expectMount(codeOf('a.ts'))
+          .expectMount(codeOf('b.ts'))
+
+        return s
+      })
+      const first = yield* drawn
+      const second = yield* drawn
+      first
+        .expect(Locator.attr('data-review-wrap'))
+        .toHaveAttribute('aria-pressed', 'false')
+        .click(Locator.attr('data-review-wrap'))
+        .expectMount(codeOf('a.ts', { wrap: true }))
+        .expectMount(codeOf('b.ts', { wrap: true }))
+        .expect(Locator.attr('data-review-wrap'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-review-wrap'))
+        .toHaveText('Wrap')
+      second.expect(Locator.attr('data-review-wrap')).toHaveAttribute('aria-pressed', 'false')
     }),
   )
 

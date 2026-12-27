@@ -1,19 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem } from 'effect'
-import { openSession, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { Effect } from 'effect'
+import { openSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 const phoneDark: Viewport = { name: 'phone-native-dark', width: 390, height: 844, colorScheme: 'dark', touch: true }
 const phoneLight: Viewport = { name: 'phone-native-light', width: 390, height: 844, colorScheme: 'light', touch: true }
-const captureDir = 'apps/web/artifacts/phone-zen-native'
-
-const captureIfRequested = (page: { screenshot: (options: { path: string }) => Promise<Uint8Array> }, file: string) =>
-  process.env['NOTRECODE_SCREENSHOTS'] === '1'
-    ? Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        yield* fs.makeDirectory(captureDir, { recursive: true })
-        yield* Effect.promise(() => page.screenshot({ path: `${captureDir}/${file}` }))
-      })
-    : Effect.void
+const artifacts = `${import.meta.dirname}/../artifacts`
 
 const assertNoOverflowAndTouchTargets = (
   page: {
@@ -73,7 +64,7 @@ describe('Native mobile Zen polish', () => {
       'renders the floating bottom dock, detached compose button, clean thread header/composer, and model picker sheet on 390x844',
       () =>
         Effect.gen(function* () {
-          const { openAt, pageErrors } = yield* openSession(
+          const { openAt, pageErrors, paths } = yield* openSession(
             JSON.stringify([
               {
                 text: [
@@ -81,13 +72,14 @@ describe('Native mobile Zen polish', () => {
                 ],
               },
             ]),
+            { artifacts },
           )
 
           const page = yield* openAt(phoneDark, '/')
           yield* seeVisible(page, '#phone-nav', 20_000)
           yield* seeVisible(page, '#message-draft', 20_000)
           yield* assertNoOverflowAndTouchTargets(page, 'new thread dark')
-          yield* captureIfRequested(page, '02-phone-new-thread-dark.png')
+          yield* paths.shoot(page, 'phone-zen-native/02-phone-new-thread-dark.png')
 
           // Project picker drawer: tapping a button outside the drawer closes it first without activating
           // that underlying button, and swiping down on the drawer also closes it cleanly.
@@ -130,7 +122,7 @@ describe('Native mobile Zen polish', () => {
             await page.locator('#message-draft').blur()
           })
           yield* assertNoOverflowAndTouchTargets(page, 'thread chat dark')
-          yield* captureIfRequested(page, '03-phone-chat-dark.png')
+          yield* paths.shoot(page, 'phone-zen-native/03-phone-chat-dark.png')
 
           // Open model picker bottom sheet from the composer chip if present.
           const pickerBtn = page.locator('[aria-controls="model-picker"]').first()
@@ -139,7 +131,7 @@ describe('Native mobile Zen polish', () => {
               await pickerBtn.tap()
               await page.locator('#model-picker').waitFor({ state: 'visible', timeout: 10_000 })
             })
-            yield* captureIfRequested(page, '05-phone-model-picker-dark.png')
+            yield* paths.shoot(page, 'phone-zen-native/05-phone-model-picker-dark.png')
             yield* Effect.promise(async () => {
               await page.keyboard.press('Escape')
               await page.locator('#model-picker').waitFor({ state: 'hidden', timeout: 10_000 })
@@ -154,7 +146,7 @@ describe('Native mobile Zen polish', () => {
             await page.getByText('The cart total is too high').first().waitFor({ state: 'visible', timeout: 10_000 })
           })
           yield* assertNoOverflowAndTouchTargets(page, 'threads list dark')
-          yield* captureIfRequested(page, '01-phone-threads-dark.png')
+          yield* paths.shoot(page, 'phone-zen-native/01-phone-threads-dark.png')
 
           // Open a second main-area panel (Terminal via Search) so the More sheet renders the Open section above Pinned,
           // then verify Open rows (with close buttons) align with chevron menu rows.
@@ -190,7 +182,7 @@ describe('Native mobile Zen polish', () => {
             1,
             `More sheet icon alignment mismatch: open=${moreAlignment.openRow}px vs chevron=${moreAlignment.chevronRow}px`,
           )
-          yield* captureIfRequested(page, '06-phone-more-dark.png')
+          yield* paths.shoot(page, 'phone-zen-native/06-phone-more-dark.png')
           yield* Effect.promise(async () => {
             await page.keyboard.press('Escape')
             await page.locator('#sidebar[role="dialog"]').waitFor({ state: 'hidden', timeout: 10_000 })
@@ -208,7 +200,7 @@ describe('Native mobile Zen polish', () => {
           yield* seeVisible(lightPage, '#phone-nav', 20_000)
           yield* Effect.promise(() => lightPage.getByText('Cart tax summary').filter({ visible: true }).first().waitFor({ timeout: 15_000 }))
           yield* assertNoOverflowAndTouchTargets(lightPage, 'thread light')
-          yield* captureIfRequested(lightPage, '04-phone-chat-light.png')
+          yield* paths.shoot(lightPage, 'phone-zen-native/04-phone-chat-light.png')
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => lightPage.close())

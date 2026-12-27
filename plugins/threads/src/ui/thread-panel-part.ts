@@ -1331,7 +1331,7 @@ const styles = {
     flexDirection: 'column',
     minWidth: 0,
     minHeight: 0,
-    phone: { overflowX: 'clip' },
+    phoneLayout: { overflowX: 'clip' },
   }),
   /** What the marks take of the conversation while they show (`web.threadMarks`). */
   gutter: css.class({
@@ -1839,7 +1839,7 @@ const styles = {
     borderRadius: 'xl',
     backgroundColor: 'bg-raised',
     boxShadow: 'raised',
-    phone: { borderRadius: 'lg', boxShadow: 'none' },
+    phoneLayout: { boxShadow: 'none' },
     _focusWithin: { borderColor: 'fg-subtle', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
     // While the run card asks a question, its choices are the field that counts: the composer steps back (flat, hairline)
     // until the person reaches for it.

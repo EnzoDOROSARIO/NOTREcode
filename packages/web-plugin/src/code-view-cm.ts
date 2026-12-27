@@ -65,6 +65,8 @@ export interface CodeDoc {
   readonly rowHeight?: number
   /** One file shown as text, not a diff (the viewer's `File` source): the phone density keeps it scrolling sideways. */
   readonly plain?: boolean
+  /** Long lines wrap at the pane's edge at any width (the Review panel's Wrap); a phone's diff always does. */
+  readonly wrap?: boolean
 }
 
 export interface CodeCallbacks {
@@ -189,18 +191,18 @@ const theme = EditorView.theme({
   '&.cm-phoneDensity .cm-line.cm-wholeChange .cm-changedText, &.cm-phoneDensity .cm-deletedChunk.cm-wholeChange .cm-deletedText': {
     background: 'none',
   },
-  // The phone diff wraps: a continuation hangs two characters past the line's own indent, else past the text's left edge; the sign
+  // A wrapping diff: a continuation hangs two characters past the line's own indent, else past the text's left edge; the sign
   // and the number stay on the first row, and the tint covers the whole block.
-  '&.cm-phoneDiff .cm-line': {
+  '&.cm-wrapLines .cm-line': {
     paddingInlineStart: 'calc(18px + 2ch + var(--code-view-indent, 0ch))',
     textIndent: 'calc(-2ch - var(--code-view-indent, 0ch))',
   },
-  '&.cm-phoneDiff .cm-deletedChunk .cm-deletedLine': {
+  '&.cm-wrapLines .cm-deletedChunk .cm-deletedLine': {
     paddingInlineStart: 'calc(18px + 2ch + var(--code-view-indent, 0ch))',
     textIndent: 'calc(-2ch - var(--code-view-indent, 0ch))',
   },
   // The sign inherits the line's negative indent, which would draw it past the pane's left edge.
-  '&.cm-phoneDiff .cm-changedLine::before, &.cm-phoneDiff .cm-deletedChunk .cm-deletedLine::before': { top: '0', textIndent: '0' },
+  '&.cm-wrapLines .cm-changedLine::before, &.cm-wrapLines .cm-deletedChunk .cm-deletedLine::before': { top: '0', textIndent: '0' },
   '.cm-panels': { backgroundColor: 'var(--notre-color-bg-raised)', color: 'var(--notre-color-fg)', borderColor: 'var(--notre-color-border)' },
   '.cm-searchMatch': { backgroundColor: 'var(--notre-color-warning-subtle)' },
   '.cm-searchMatch-selected': { backgroundColor: 'var(--notre-color-accent-subtle)' },
@@ -283,7 +285,7 @@ const indentLine = (indent: number): Decoration => {
   return decoration
 }
 
-/** Under the phone diff's wrap, a line with a cheap indent wraps under it; any other starts its continuations at the text's left edge. */
+/** In a wrapping diff, a line with a cheap indent wraps under it; any other starts its continuations at the text's left edge. */
 const hangingIndent = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet
@@ -351,8 +353,8 @@ const deletedWrap = ViewPlugin.fromClass(
   },
 )
 
-/** The phone diff: lines wrap (`EditorView.lineWrapping`), the hanging indent marks indented lines, deleted chunks follow. */
-const phoneDiff: Extension = [EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-phoneDiff' }), hangingIndent, deletedWrap]
+/** A wrapping diff: `EditorView.lineWrapping`, the hanging indent marks indented lines, deleted chunks follow. */
+const wrapLines: Extension = [EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-wrapLines' }), hangingIndent, deletedWrap]
 
 /** Flags an editor whose longest line runs past its right edge, for the fade. */
 const overflowFade = ViewPlugin.fromClass(
@@ -702,8 +704,10 @@ export const mountCode = (parent: HTMLElement, doc: CodeDoc, callbacks: CodeCall
   const collapseUnchanged = doc.collapse ? collapsed : undefined
   const sideClass = (side: 'base' | 'head') => EditorView.editorAttributes.of({ class: `cm-side-${side}` })
   const soleSide = EditorView.editorAttributes.of({ class: 'cm-soleSide' })
-  const density: ReadonlyArray<Extension> =
-    doc.rowHeight === undefined ? [] : doc.plain === true ? [phoneDensity(doc.rowHeight)] : [phoneDensity(doc.rowHeight), phoneDiff]
+  const density: ReadonlyArray<Extension> = [
+    ...(doc.rowHeight === undefined ? [] : [phoneDensity(doc.rowHeight)]),
+    ...(doc.wrap === true || (doc.rowHeight !== undefined && doc.plain !== true) ? [wrapLines] : []),
+  ]
   if (doc.base !== null && doc.head !== null) {
     const a = textOf(doc.base)
     const b = textOf(doc.head)

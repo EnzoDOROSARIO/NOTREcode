@@ -547,6 +547,22 @@ describe('web: review island', () => {
             assert.isAtMost(longLine.root, 0, 'the diff never scrolls the page sideways')
             const paneMetrics = yield* metricsOf(page, '[data-review-panel]')
             assert.isAtMost(paneMetrics.scroll - paneMetrics.client, 1, 'the pane itself never scrolls sideways')
+            // Wrap breaks that line into rows at the pane's edge, and gives the one row back when pressed again.
+            const oneRow = (yield* boxOf(page, longText)).height
+            yield* clickSelector(page, '[data-review-wrap]')
+            yield* seeAttached(page, `[data-review-file="${chunkPath}"] .cm-lineWrapping`)
+            assert.isAtLeast((yield* boxOf(page, longText)).height, oneRow * 3, 'a wrapped 200-character line takes several rows')
+            const wrappedCode = yield* metricsOf(page, `[data-review-file="${chunkPath}"] .cm-scroller`)
+            assert.isAtMost(wrappedCode.scroll - wrappedCode.client, 1, 'nothing is left to scroll sideways')
+            const signIndent = yield* Effect.promise(() =>
+              page
+                .locator(`[data-review-file="${chunkPath}"] .cm-changedLine`)
+                .first()
+                .evaluate(line => getComputedStyle(line, '::before').textIndent),
+            )
+            assert.strictEqual(signIndent, '0px', 'the + of a wrapped line stays in view')
+            yield* clickSelector(page, '[data-review-wrap]')
+            yield* seeAttached(page, `[data-review-file="${chunkPath}"] .cm-content:not(.cm-lineWrapping)`)
             // One file is selected at a time, and both signs of a changed line are still drawn.
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('[data-file][data-selected="true"]').count()),

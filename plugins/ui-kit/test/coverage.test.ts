@@ -59,6 +59,8 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/side-thread': 'the contract of a thread shown beside its own; the plugin that owns it draws the bar',
     '@notrecode/web-plugin/status-rows': "a declared status item's list; the Runs scenes draw it",
     '@notrecode/web-plugin/folder-picker': 'a request bus',
+    '@notrecode/web-plugin/swipe-dismiss':
+      'the pull that closes a phone sheet whose popup a Combobox, a Menu or a Popover owns; a plain sheet is the Drawer entry',
     '@notrecode/web-plugin/composer': "the page's composer, lent to plugins",
     '@notrecode/web-plugin/page-sources': 'page services',
     '@notrecode/web-plugin/reach-edge': 'scroll prefetch',

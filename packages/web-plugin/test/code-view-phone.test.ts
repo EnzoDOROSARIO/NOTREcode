@@ -99,7 +99,7 @@ describe('the code view’s phone density', () => {
       assert.isNotNull(editor)
       assert.isNotNull(content)
       assert.isTrue(editor?.classList.contains('cm-phoneDensity'), 'the phone density marks the editor')
-      assert.isTrue(editor?.classList.contains('cm-phoneDiff'), 'the phone diff marks the editor')
+      assert.isTrue(editor?.classList.contains('cm-wrapLines'), 'the phone diff marks the editor')
       assert.isTrue(content?.classList.contains('cm-lineWrapping'), 'the diff wraps its long lines')
       const lines = [...diff.parent.querySelectorAll<HTMLElement>('.cm-line')]
       const indented = lines.find(line => line.textContent?.includes('const net'))
@@ -140,7 +140,7 @@ describe('the code view’s phone density', () => {
       )
       assert.match(
         sheet,
-        /\.cm-phoneDiff \.cm-changedLine::before[^{]*\{[^}]*text-indent:\s*0/u,
+        /\.cm-wrapLines \.cm-changedLine::before[^{]*\{[^}]*text-indent:\s*0/u,
         'the line’s hanging indent does not push its + or − out of view',
       )
     } finally {
@@ -151,7 +151,7 @@ describe('the code view’s phone density', () => {
     const added = mount(24, { base: null, head: '  const a = 1\n' })
     try {
       const editor = added.parent.querySelector<HTMLElement>('.cm-editor')
-      assert.isTrue(editor?.classList.contains('cm-phoneDiff'), 'an added file in a diff wraps too')
+      assert.isTrue(editor?.classList.contains('cm-wrapLines'), 'an added file in a diff wraps too')
       assert.isTrue(added.parent.querySelector('.cm-content')?.classList.contains('cm-lineWrapping'))
     } finally {
       added.handle.destroy()
@@ -163,7 +163,7 @@ describe('the code view’s phone density', () => {
       const editor = plain.parent.querySelector<HTMLElement>('.cm-editor')
       const content = plain.parent.querySelector<HTMLElement>('.cm-content')
       assert.isFalse(content?.classList.contains('cm-lineWrapping'), 'a plain file does not wrap')
-      assert.isFalse(editor?.classList.contains('cm-phoneDiff'), 'a plain file has no diff wrap')
+      assert.isFalse(editor?.classList.contains('cm-wrapLines'), 'a plain file has no diff wrap')
       assert.strictEqual(editor?.style.getPropertyValue('--code-view-row-height'), '24px', 'it keeps the phone rows')
     } finally {
       plain.handle.destroy()
@@ -179,11 +179,31 @@ describe('the code view’s phone density', () => {
       const editor = parent.querySelector<HTMLElement>('.cm-editor')
       const content = parent.querySelector<HTMLElement>('.cm-content')
       assert.isFalse(editor?.classList.contains('cm-phoneDensity'))
-      assert.isFalse(editor?.classList.contains('cm-phoneDiff'))
+      assert.isFalse(editor?.classList.contains('cm-wrapLines'))
       assert.isFalse(content?.classList.contains('cm-lineWrapping'))
     } finally {
       handle.destroy()
       parent.remove()
+    }
+  })
+
+  it('wraps a desktop diff when its reader asks for it, on both sides of a split', () => {
+    const base = '  const net = sum(lines.map(withTax))\n'
+    const head = '  const net = sum(lines.map(price))\n'
+    for (const layout of ['unified', 'split'] as const) {
+      const { parent, handle } = mount(undefined, { base, head, layout, wrap: true })
+      try {
+        const contents = [...parent.querySelectorAll<HTMLElement>('.cm-content')]
+        assert.strictEqual(contents.length, layout === 'split' ? 2 : 1)
+        assert.isTrue(
+          contents.every(content => content.classList.contains('cm-lineWrapping')),
+          `${layout}: every editor wraps`,
+        )
+        assert.isNull(parent.querySelector('.cm-phoneDensity'), `${layout}: the rows keep the desktop's height`)
+      } finally {
+        handle.destroy()
+        parent.remove()
+      }
     }
   })
 

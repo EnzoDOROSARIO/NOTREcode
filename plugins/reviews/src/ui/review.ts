@@ -669,17 +669,7 @@ const styles = {
   statusDeleted: css.class({ color: 'danger-ink' }),
   statusRenamed: css.class({ color: 'accent-ink' }),
   check: css.class({ flex: 'none', width: '12px', height: '12px', color: 'success-ink' }),
-  files: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    minWidth: 0,
-    '&[data-diff-wrap="true"] .cm-content, &[data-diff-wrap="true"] .cm-line': {
-      whiteSpace: 'pre-wrap',
-      overflowWrap: 'anywhere',
-      wordBreak: 'break-word',
-    },
-  }),
+  files: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
   fileBox: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -1259,6 +1249,7 @@ const bodyView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
               base: texts.base,
               head: texts.head,
               layout: model.layout,
+              wrap: model.wrap,
               side: 'head',
               line: 0,
               reveal: 0,
@@ -1604,7 +1595,7 @@ const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff)
           .attr('data-review-wrap', model.wrap ? 'true' : 'false')
           .attr('aria-pressed', String(model.wrap))
           .class(model.wrap ? buttonClasses.secondarySm : buttonClasses.ghostSm)
-          .children(model.wrap ? 'Unwrap' : 'Wrap'),
+          .children('Wrap'),
         h.div
           .attr('data-review-layout-toggle', '')
           .class(styles.layouts)
@@ -1985,7 +1976,6 @@ export const ReviewNoDeps = ReviewDef.make({
                 ),
               h.div
                 .attr('data-review-files', '')
-                .attr('data-diff-wrap', model.wrap ? 'true' : 'false')
                 .class(styles.files)
                 .onMount(RevealFile({ file: model.file, reveal: model.reveal }).pipe(Mount.map(() => Component.noop)))
                 .children(

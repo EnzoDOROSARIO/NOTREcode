@@ -16,7 +16,8 @@ import { fleetHostOf } from '@notrecode/web-plugin/fleet-link'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
-import { sheetHandle, swipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
+import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
+import { swipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
 import { css } from '@notrecode/design/css'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { ModelInfo, modelsList } from '../contracts.ts'
@@ -593,7 +594,8 @@ const styles = {
       ':root[data-keyboard] &': {
         bottom: 'auto',
         borderRadius: 0,
-        $raw: { top: 'var(--app-top, 0px)', height: 'var(--app-height, 85dvh)', paddingBottom: '8px' },
+        paddingBottom: 1,
+        $raw: { top: 'var(--app-top, 0px)', height: 'var(--app-height, 85dvh)' },
       },
     },
   }),
@@ -828,6 +830,7 @@ const styles = {
   sectionNote: css.class({ color: 'fg-muted', fontSize: 'sm', fontWeight: 'normal' }),
   // DSH's segmented control: one track, the chosen segment raised on it. On a phone, the 44 px box stays the touch target
   // while `::before` draws a sleek 34 px track / 30 px active pill so effort buttons stay compact.
+  // Many levels wrap into rows: every one is read without a sideways scroll.
   segments: css.class({
     display: 'grid',
     padding: 0.5,
@@ -836,11 +839,6 @@ const styles = {
     phone: {
       position: 'relative',
       isolation: 'isolate',
-      display: 'flex',
-      flexWrap: 'nowrap',
-      overflowX: 'auto',
-      scrollbarWidth: 'none',
-      '&::-webkit-scrollbar': { display: 'none' },
       paddingBlock: 0,
       paddingInline: 0.25,
       backgroundColor: 'transparent',
@@ -873,8 +871,6 @@ const styles = {
     phone: {
       position: 'relative',
       isolation: 'isolate',
-      flex: '1 1 0',
-      minWidth: 'fit-content',
       minHeight: '44px',
       paddingInline: 0.75,
       fontSize: 'xs',
@@ -1635,7 +1631,7 @@ export const PickerNoDeps = PickerDef.make({
                 h.div
                   .attr('id', 'picker-efforts')
                   .class(styles.segments)
-                  .style(compact ? {} : { gridTemplateColumns: `repeat(${effortColumns(efforts.length)}, minmax(max-content, 1fr))` })
+                  .style({ gridTemplateColumns: `repeat(${effortColumns(efforts.length)}, minmax(max-content, 1fr))` })
                   .attr('role', 'radiogroup')
                   .attr('aria-label', 'Reasoning effort')
                   .children(
@@ -1868,7 +1864,7 @@ export const PickerNoDeps = PickerDef.make({
                   .attr('aria-label', 'Model')
                   .children(
                     h.div
-                      .class(sheetHandle)
+                      .class(anchoredPanel.handle)
                       .attr('aria-hidden', 'true')
                       .onMount(swipeDismiss(() => PickerMessage.Dismissed())),
                     ...panes(),

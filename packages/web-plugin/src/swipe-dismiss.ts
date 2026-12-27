@@ -21,12 +21,15 @@ const hasScrolledUpInner = (target: EventTarget | null, root: HTMLElement): bool
 }
 
 /**
+ * Why this is not the kit's `Drawer`: that one owns its popup, and these sheets are the phone shape of a Combobox, a Menu
+ * and a Popover, whose popups those components own. A sheet that is only a sheet uses `Drawer`.
+ *
  * Pull-down-to-dismiss mount for phone bottom sheets (`<= 767 px`).
  * Follows the finger smoothly when dragging down from the sheet's top/handle or an unscrolled list,
  * emits `undefined` when released past the dismiss threshold (72 px or a fast flick), and always
  * resets inline transform/transition on `touchend`/`touchcancel` so the UI can never get stuck.
  */
-const SwipeDismiss = Mount.makeStream('SwipeDismiss', { args: {} }, (node: HTMLElement) =>
+export const SwipeDismiss = Mount.makeStream('SwipeDismiss', { args: {} }, (node: HTMLElement) =>
   Stream.callback<void>(queue =>
     Effect.acquireRelease(
       Effect.sync(() => {
@@ -166,21 +169,5 @@ export const sheetBackdrop = css.class({
       border: 0,
       backgroundColor: 'backdrop',
     },
-  },
-})
-
-/** Centered iOS-style grab handle pill at the top of a swipeable phone bottom sheet. Hidden on desktop. */
-export const sheetHandle = css.class({
-  display: 'none',
-  phone: {
-    display: 'block',
-    flex: 'none',
-    width: '36px',
-    height: '4px',
-    marginInline: 'auto',
-    marginTop: 0.75,
-    marginBottom: 0.5,
-    borderRadius: 'full',
-    backgroundColor: 'border-strong',
   },
 })

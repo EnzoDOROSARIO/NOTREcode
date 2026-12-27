@@ -5,6 +5,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { hoverIntent } from '@notrecode/web-plugin/hover-intent'
+import { SwipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
 import { Effect, Stream } from 'effect'
 import {
   hostChoices,
@@ -166,6 +167,7 @@ describe('the new-thread start bar', () => {
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
       )
+      s.expectMount(SwipeDismiss({}))
       s.expect(Locator.attr('data-where-group')).toHaveCount(3)
       s.expect(Locator.attr('data-where-group', 'folder')).toHaveText(/In the folder.*app/u)
       s.expect(Locator.attr('data-where-group', 'workspaces')).toHaveText(/Existing worktrees/u)
@@ -192,6 +194,7 @@ describe('the new-thread start bar', () => {
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
       )
+      s.expectMount(SwipeDismiss({}))
       s.expect(Locator.attr('data-where-refs', 'local')).toHaveAttribute('aria-pressed', 'true')
       s.click(Locator.attr('data-where-refs', 'remote'))
       s.expect(Locator.attr('data-where-refs', 'remote')).toHaveAttribute('aria-pressed', 'true')
@@ -229,6 +232,7 @@ describe('the new-thread start bar', () => {
         StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
       )
       s.click(Locator.attr('data-start-host', 'local'))
+      s.expectMount(SwipeDismiss({}))
       s.expect(Locator.attr('data-host-option', 'add-machine')).toHaveText(/Add a machine…/u)
       s.expect(Locator.text('notre servers add')).toBeAbsent()
       // The kit's menu turns a press on that row into its pick, as it does for a machine's row.
@@ -343,6 +347,7 @@ describe('the new-thread start bar', () => {
       const s = yield* HtmlScene.make(StartBarNoDeps, { ...bar, openHost: true })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: choices }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      s.expectMount(SwipeDismiss({}))
       s.expect(Locator.attr('data-host-option', 'host:gone')).toHaveAttribute('data-disabled')
       s.expect(Locator.attr('data-host-option', 'host:gone')).toHaveText(/gone.*Offline since 00:05.*Offline/u)
       s.expect(Locator.attr('data-host-option', 'host:fresh')).toHaveAttribute('data-disabled', false)
@@ -368,6 +373,7 @@ describe('the new-thread start bar', () => {
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
         StartBarEvents.Loaded({ project: '', host: 'studio', vcs: null, base: '', mode: 'folder' }),
       )
+      s.expectMount(SwipeDismiss({}))
       s.expect(Locator.attr('data-host-option', 'host:studio')).toExist()
       s.expect(Locator.attr('data-host-option', 'host:attic')).toBeAbsent()
       s.expect(Locator.attr('data-host-option', 'host:desk')).toExist()
@@ -384,6 +390,7 @@ describe('the new-thread start bar', () => {
       ]
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      s.expectMount(SwipeDismiss({}))
       s.expect(Locator.attr('data-start-host-card', 'host:fresh')).toBeAbsent()
       // A passing pointer shows nothing; a rest opens the card of the row, beside it, with the words the row left out.
       s.fire(Locator.attr('data-host-option', 'host:fresh'), 'mouseenter')
@@ -432,6 +439,7 @@ describe('the new-thread start bar', () => {
       failed.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
       failed.expect(Locator.attr('data-start-pending', 'failed')).toHaveText(/^Fresh box$/u)
       failed.click(Locator.attr('data-start-pending', 'failed'))
+      failed.expectMount(SwipeDismiss({}))
       failed.expect(Locator.attr('data-host-option', 'add-machine')).toExist()
     }),
   )
@@ -460,6 +468,7 @@ describe('the new-thread start bar', () => {
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
         StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
       )
+      s.expectMount(SwipeDismiss({}))
       s.expect(Locator.attr('data-host-option', 'host:cachyos')).toHaveText(/cachyos.*Online, 0 of 8 slots busy, 41 GB memory free/u)
     }),
   )
@@ -502,6 +511,7 @@ describe('the new-thread start bar', () => {
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
         StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
       )
+      s.expectMount(SwipeDismiss({}))
       assert.isNull(choices[0]?.slots)
       s.expect(Locator.attr('data-host-option', 'host:box')).toHaveText(/Online, 2 of 4 slots busy, memory \?/u)
     }),

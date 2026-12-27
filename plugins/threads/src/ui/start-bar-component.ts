@@ -7,7 +7,8 @@ import { Clock, Effect, Schema } from 'effect'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { hoverIntent, HoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
-import { isPhoneViewport, sheetBackdrop, sheetHandle, swipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
+import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
+import { isPhoneViewport, sheetBackdrop, swipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -377,7 +378,8 @@ const styles = {
   wide: css.class({ width: '380px' }),
   // A name, the one word that says why it cannot be picked, and nothing more: the rest waits in the row's hover card.
   hosts: css.class({ width: '260px', maxHeight: 'min(480px, 60dvh, var(--available-height, 480px))' }),
-  searchRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: 'none', marginBottom: 0.5 }),
+  // With the popup's 1 px gap, 6 px under a phone sheet's handle, as in the model sheet.
+  searchRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: 'none', marginBottom: 0.5, phone: { marginTop: '5px' } }),
   search: css.class({
     boxSizing: 'border-box',
     flex: 1,
@@ -835,7 +837,7 @@ export const StartBarNoDeps = StartBarDef.make({
                     .attr('id', `${props.id}-where-popup`)
                     .children(
                       h.div
-                        .class(sheetHandle)
+                        .class(anchoredPanel.handle)
                         .attr('aria-hidden', 'true')
                         .onMount(swipeDismiss(() => StartBarMessage.ToggledWhere({ open: false }))),
                       h.div.class(styles.searchRow).children(
@@ -927,7 +929,7 @@ export const StartBarNoDeps = StartBarDef.make({
                 .attr('aria-label', 'Runs on')
                 .children(
                   h.div
-                    .class(sheetHandle)
+                    .class(anchoredPanel.handle)
                     .attr('aria-hidden', 'true')
                     .onMount(swipeDismiss(() => StartBarMessage.ToggledHost({ open: false }))),
                   h.div.class(styles.heading).attr('aria-hidden', 'true').children('Runs on'),

@@ -2708,8 +2708,6 @@ const styles = {
     overflowY: 'auto',
     paddingInline: 1,
     paddingBlock: 1,
-    // Legacy DSH sessions clutter the phone thread list above Archived; hide them on phone.
-    phone: { display: 'none' },
   }),
   /** With sections under it, the list takes only its rows' height, so a short list leaves no gap above them. */
   listShrinks: css.class(listBase, { flex: '0 1 auto' }),
@@ -2838,7 +2836,7 @@ const styles = {
       borderWidth: '1px',
       borderStyle: 'solid',
       borderColor: 'border',
-      borderRadius: 'full',
+      borderRadius: 'sm',
       backgroundColor: 'bg-raised',
     },
     '&[aria-pressed="true"] > span': { borderColor: 'fg', backgroundColor: 'fg' },
@@ -3465,13 +3463,16 @@ const styles = {
       borderWidth: '1px',
       borderStyle: 'solid',
       borderColor: 'border',
-      borderRadius: 'full',
+      borderRadius: 'md',
       backgroundColor: 'bg-raised',
       color: 'fg-muted',
       fontWeight: 'medium',
       '&[aria-pressed="true"]': { borderColor: 'fg', backgroundColor: 'fg', color: 'bg' },
     },
   }),
+  /** In the archive a phone's button names the way out; a desktop's keeps its name and count, and its tip says it. */
+  footerWideLabel: css.class({ phone: { display: 'none' } }),
+  footerBack: css.class({ display: 'none', phone: { display: 'inline-flex', alignItems: 'center', gap: 0.75 } }),
   /** Beside Archived while the facts are out, unseen for the first 300 ms: a quick answer flashes nothing. A phone's New thread button floats at the end. */
   footerChecking: css.class({
     flex: 'none',
@@ -8835,7 +8836,10 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               .attr('aria-pressed', inArchive ? 'true' : 'false')
               .attr('data-tip', inArchive ? 'Back to every thread' : 'Show archived threads')
               .on('click', ThreadListMessage.ChoseFilter({ filter: inArchive ? '' : 'archived' }))
-              .children(inArchive ? '← Back to threads' : count === null ? 'Archived' : `Archived · ${count}`),
+              .children(
+                h.span.class(inArchive ? styles.footerWideLabel : '').children(count === null ? 'Archived' : `Archived · ${count}`),
+                inArchive && h.span.class(styles.footerBack).children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true'), 'Back to threads'),
+              ),
             ...(checking ? [h.span.class(styles.footerChecking).attr('data-part', 'list-checking').attr('role', 'status').children('Checking status…')] : []),
           ),
         ]
