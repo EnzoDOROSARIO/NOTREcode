@@ -35,7 +35,7 @@ const heldMessages = (page: Page, thread: string) =>
 const rowMarkedDone = (page: Page, thread: string) =>
   Effect.promise(() =>
     page.waitForFunction(
-      (id) => document.querySelector(`#thread-list [data-thread="${id}"] [data-part="row-glyph"]`)?.getAttribute('data-state') === 'done',
+      id => document.querySelector(`#thread-list [data-thread="${id}"] [data-part="row-glyph"]`)?.getAttribute('data-state') === 'done',
       thread,
       { timeout: 30_000 },
     ),
