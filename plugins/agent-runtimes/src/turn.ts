@@ -1290,7 +1290,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const modelChange = Effect.gen(function* () {
       const reported = yield* reportedModel()
-      const to = modelRefOf(reported)
+      const answering = modelRefOf(reported)
       const known = yield* Ref.get(recorded)
       const from =
         known !== undefined
@@ -1300,22 +1300,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               Effect.provideService(Kernel, kernel),
               Effect.orElseSucceed(() => null),
             )
+      // A CLI that named no model (a warm session's wake turn) did not change it: the thread keeps the one on record. Nor
+      // did the alias this turn asked for (`opus`) before the CLI reported the model it resolved to (`claude-opus-5-5`):
+      // naming the alias first flipped every turn's model to the alias and back (owner 2026-12-11). The effort is this
+      // turn's own either way, so another effort is a change on the model on record, not one to the CLI's default.
+      const named = yield* Ref.get(model)
+      const keepsModel = from !== null && from.provider === answering.provider && (reported === null || (named === null && sameModel(from.model, answering.model)))
+      const to = keepsModel ? { ...answering, model: from.model } : answering
+      yield* Ref.set(recorded, to)
       if (pinNotice !== undefined) {
         const change: ModelChange = { from: from ?? to, to, reason: 'failover', by: null, detail: pinNotice, runId }
         pinNotice = undefined
-        yield* Ref.set(recorded, to)
 
         return change
       }
-      // A CLI that named no model (a warm session's wake turn) did not change it: the thread keeps the one on record. Nor
-      // did the alias this turn asked for (`opus`) before the CLI reported the model it resolved to (`claude-opus-5-5`):
-      // naming the alias first flipped every turn's model to the alias and back (owner 2026-12-11).
-      const named = yield* Ref.get(model)
-      if (from !== null && from.provider === to.provider && from.effort === to.effort && (reported === null || (named === null && sameModel(from.model, to.model)))) {
-        yield* Ref.set(recorded, from)
-        return undefined
-      }
-      yield* Ref.set(recorded, to)
       const same = from !== null && from.provider === to.provider && sameModel(from.model, to.model)
       if (same && from.effort === to.effort) return undefined
       if (input.movedFrom !== undefined) {
@@ -1767,7 +1765,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               runId,
               step: yield* Ref.updateAndGet(step, count => count + 1),
               promptThrough: input.through,
-              model: modelRefOf(yield* reportedModel()),
+              // The model `modelChange` just settled, so a stamp never contradicts the change it follows.
+              model: (yield* Ref.get(recorded)) ?? modelRefOf(yield* reportedModel()),
               ...(size === null ? {} : { context: size }),
               // Where a fork of the thread may cut a copy of the CLI's session (`ExternalThreadHistory.forkPoint`).
               ...(reached === null || unansweredCalls.size > 0 ? {} : { reached }),

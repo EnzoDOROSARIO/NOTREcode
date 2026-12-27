@@ -265,6 +265,7 @@ describe.concurrent('the effort of a saved agent on an external CLI', () => {
                     yield* Queue.offer(posted, undefined)
                     yield* Queue.take(release)
                   }
+
                   return result
                 }),
             }),

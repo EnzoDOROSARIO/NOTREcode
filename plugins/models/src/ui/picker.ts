@@ -1336,10 +1336,17 @@ export const PickerNoDeps = PickerDef.make({
     const fullRoute = h.props.fullRoute === true
     const setting = h.props.setting === true
     const running = model.facts.running
-    const different = running !== undefined && running.model !== model.facts.model && `${running.provider}/${running.model}` !== model.facts.model
-    const chipFacts = different
-      ? { ...model.facts, agent: running.provider, model: running.model, effort: running.effort ?? '', accountName: '' }
-      : model.facts
+    const otherModel = running !== undefined && running.model !== model.facts.model && `${running.provider}/${running.model}` !== model.facts.model
+    // The effort is the run's own too: one picked meanwhile is the next turn's, and an unknown one stays unsaid.
+    const runningEffort = running?.effort ?? ''
+    const different = running !== undefined && (otherModel || runningEffort !== model.facts.effort)
+    const chipFacts = {
+      ...model.facts,
+      ...(different ? { effort: runningEffort } : {}),
+      ...(otherModel ? { agent: running.provider, model: running.model, accountName: '' } : {}),
+    }
+    // Auto is named only where the effort is all that changes: beside another model it says nothing.
+    const nextEffort = effortName(model.facts.effort) || (otherModel ? '' : 'Auto')
     const customEmpty = chipFacts.model === '' && emptyLabel !== undefined
     const label = customEmpty ? emptyLabel : chipModelLabel(chipFacts)
     // A phone's row leaves the chip about 110 px beside the controls it keeps (`thread-panel-part.ts`: the usage ⓘ folds
@@ -1350,7 +1357,7 @@ export const PickerNoDeps = PickerDef.make({
     const chip = h.button
       .attr('id', `model-chip${scope}`)
       .attr('type', 'button')
-      .class(classes(customEmpty ? styles.emptySeatChip : fullRoute ? styles.fullSeatChip : styles.seatChip, different && styles.runningChip))
+      .class(classes(customEmpty ? styles.emptySeatChip : fullRoute ? styles.fullSeatChip : styles.seatChip, otherModel && styles.runningChip))
       .attr('data-tip', customEmpty ? label : [chipFacts.accountName, label, effortName(effort)].filter(Boolean).join(' · '))
       .attr('aria-expanded', String(model.open))
       .attr('aria-haspopup', 'dialog')
@@ -1641,7 +1648,7 @@ export const PickerNoDeps = PickerDef.make({
     const panes = () => [
       h.div.class(styles.left).children(
         ...(different && model.facts.model !== ''
-          ? [h.div.class(styles.searchRow).attr('data-next-model', '').children(`Next turn · ${chipModelLabel(model.facts)}`)]
+          ? [h.div.class(styles.searchRow).attr('data-next-model', '').children(['Next turn', chipModelLabel(model.facts), nextEffort].filter(Boolean).join(' · '))]
           : []),
         h.div.class(styles.searchRow).children(
           h.span.class(styles.searchBox).children(

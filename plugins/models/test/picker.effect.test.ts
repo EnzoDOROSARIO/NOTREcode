@@ -70,7 +70,7 @@ const accountsFix = { section: 'plugin:ai-accounts.accounts', title: 'Accounts' 
 const chip = Locator.attr('id', 'model-chip')
 
 /** The seat on its card, showing `facts`. */
-const placed = (facts: typeof thread) =>
+const placed = (facts: typeof thread & { readonly running?: { readonly model: string; readonly provider: string; readonly effort: string | null } }) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PickerNoDeps, {})
     s.resolve(ReadFacts, PickerMessage.GotFacts({ facts }))
@@ -87,7 +87,7 @@ const revealOf = (catalog: PickerCatalog, facts: typeof thread): string => {
 }
 
 /** The picker the chip opened on `facts` with `catalog`: its reads answered in the order it asks them. */
-const opened = (input: { readonly catalog?: PickerCatalog; readonly facts?: Partial<typeof thread>; readonly fix?: typeof accountsFix | null } = {}) =>
+const opened = (input: { readonly catalog?: PickerCatalog; readonly facts?: Partial<Parameters<typeof placed>[0]>; readonly fix?: typeof accountsFix | null } = {}) =>
   Effect.gen(function* () {
     const catalog = input.catalog ?? baseCatalog
     const facts = { ...thread, ...input.facts }
@@ -147,6 +147,39 @@ describe('the models picker', () => {
       s.resolve(HtmlCommand.Focus, { found: true })
       s.subscription(Subscription.keyOf('shown', ['t1', 'composer-card']), PickerMessage.GotFacts({ facts: thread }))
       s.expect(chip).toHaveAttribute('data-tip', 'scripted/default')
+    }),
+  )
+
+  it.effect('another effort picked for the next turn leaves the running one on the chip until the run ends', () =>
+    Effect.gen(function* () {
+      const saved = { ...thread, agent: 'codex', model: 'codex/astra', account: 'codex-1', accountName: 'Codex 1' }
+      const running = { model: 'astra', provider: 'codex', effort: 'high' }
+      const s = yield* placed({ ...saved, effort: 'high', running })
+      const shows = (facts: typeof saved & { readonly running?: Omit<typeof running, 'effort'> & { readonly effort: string | null } }) =>
+        s.subscription(Subscription.keyOf('shown', ['t1', 'composer-card']), PickerMessage.GotFacts({ facts }))
+      s.expect(chip).toHaveAttribute('data-tip', 'Codex 1 · astra · High')
+      shows({ ...saved, effort: 'low', running })
+      s.expect(chip).toHaveAttribute('data-tip', 'Codex 1 · astra · High')
+      shows({ ...saved, effort: '', running })
+      s.expect(chip).toHaveAttribute('data-tip', 'Codex 1 · astra · High')
+      // A run that recorded no effort shows none, never the next turn's.
+      shows({ ...saved, effort: 'low', running: { ...running, effort: null } })
+      s.expect(chip).toHaveAttribute('data-tip', 'Codex 1 · astra')
+      shows({ ...saved, effort: 'low' })
+      s.expect(chip).toHaveAttribute('data-tip', 'Codex 1 · astra · Low')
+    }),
+  )
+
+  it.effect('the open picker names the effort the next turn uses when only that differs', () =>
+    Effect.gen(function* () {
+      const running = { model: 'scripted/default', provider: 'scripted', effort: 'high' }
+      const next = Locator.attr('data-next-model', '')
+      const low = yield* opened({ facts: { ...thread, effort: 'low', running } })
+      low.expect(next).toHaveText('Next turn · scripted/default · Low')
+      const auto = yield* opened({ facts: { ...thread, running } })
+      auto.expect(next).toHaveText('Next turn · scripted/default · Auto')
+      const same = yield* opened({ facts: { ...thread, effort: 'high', running } })
+      same.expect(next).toBeAbsent()
     }),
   )
 
