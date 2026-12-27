@@ -841,6 +841,7 @@ const generalTopics: ReadonlyArray<{
     keys: [
       { key: 'web.toolCalls', label: 'Finished turns' },
       { key: 'web.threadMarks', label: 'Marks beside a thread' },
+      { key: 'web.threadMarksPlace', label: 'Where Your messages stands' },
     ],
   },
   {

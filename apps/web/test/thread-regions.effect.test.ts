@@ -26,7 +26,7 @@ const regions = {
   'thread.header': ['core:back', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:shared', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:request', 'core:notices', 'core:composer', 'core:reader'],
-  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder', 'core:status'],
+  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder', 'core:status', 'core:messages'],
   'thread.composer.end': ['core:more', 'core:context', 'core:send'],
   'thread.composer.attachments': ['core:files'],
   'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
@@ -45,7 +45,7 @@ const draftBody = ['core:landing', 'core:onboarding']
 /** One region's core items in the panel of `threadId`: `''` is a new thread's page. */
 const expectedOf = (threadId: string, name: Region): ReadonlyArray<string> => {
   if (threadId !== '') return regions[name]
-  return name === 'thread.body' ? draftBody : regions[name].filter(id => id !== 'core:status' && id !== 'core:request')
+  return name === 'thread.body' ? draftBody : regions[name].filter(id => id !== 'core:status' && id !== 'core:request' && id !== 'core:messages')
 }
 
 /** One of the panel's regions, as this file names them. */
@@ -247,8 +247,8 @@ describe('the thread panel’s region items as data', () => {
       // The end group leaves 200 to the models plugin's seat and 300 to the tool running now, between More and the
       // context ring: the core items keep their places around them.
       ['thread.composer.end', [100, 400, 500]],
-      // The auto-retry chip sits between plan mode and the folder chip, closer to plan.
-      ['thread.composer.start', [100, 200, 250, 300, 350]],
+      // The auto-retry chip sits between plan mode and the folder chip, closer to plan; Your messages is the row's last item.
+      ['thread.composer.start', [100, 200, 250, 300, 350, 400]],
       ['thread.composer.dock', [100, 400, 500]],
       // The request the run is parked on comes before everything else on the composer.
       ['thread.composer', [50, 100, 200, 300]],

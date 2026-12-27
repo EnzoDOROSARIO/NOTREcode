@@ -45,6 +45,7 @@ import { ScrubberEvents } from '@notrecode/threads/web/scrub'
 import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import type { TurnsRead } from './message-rows.ts'
+import { YourMessages } from './your-messages-button.ts'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
 import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
 import { isFollowing, ReadingPlace, ReloadScroll, tellPlaces } from './reload-scroll.ts'
@@ -1270,6 +1271,7 @@ const styles = {
     height: '100%',
     minHeight: 0,
     containerType: 'inline-size',
+    containerName: 'thread-panel',
     // On a phone under the project header, the composer already names the model: the header's route chip (the model's
     // mark beside the ⋯) is not drawn, so the title keeps its room.
     '&[data-phone-header="project"]:has([data-part="composer-card"] [id^="model-chip"]) [data-route-sheet-trigger]': { display: 'none' },
@@ -1698,13 +1700,16 @@ const styles = {
     // padding in both bar states, so the newest message is never covered.
     'body:has(#phone-nav[data-phone-bar-over]) [data-phone] &': { paddingBottom: 3 },
   }),
-  /** The messages run on under the row of buttons (`jumps`): the scroller reaches down behind it. */
+  /**
+   * What takes the focus scrolls clear of the buttons (`jumps`), wherever they stand. The scroller reaches down behind the
+   * row, whichever place the marks stand in: the row's buttons float over the messages, the column ends at the message
+   * box's own top edge, and no place asks a row's height of the messages.
+   */
   underJumps: css.class({
-    $raw: { marginBottom: '-32px' },
-    // What takes the focus scrolls clear of the buttons.
     scrollPaddingBottom: '32px',
-    paneNarrow: { $raw: { marginBottom: '-52px' }, scrollPaddingBottom: '52px' },
-    phoneLayout: { $raw: { marginBottom: '-52px' }, scrollPaddingBottom: '52px' },
+    $raw: { marginBottom: '-32px' },
+    paneNarrow: { scrollPaddingBottom: '52px', $raw: { marginBottom: '-52px' } },
+    phoneLayout: { scrollPaddingBottom: '52px', $raw: { marginBottom: '-52px' } },
     '[data-thread-empty="true"] &': { $raw: { marginBottom: '0' } },
   }),
   /** The row's height after the last message, so the buttons cover no word of the newest one. */
@@ -1875,6 +1880,9 @@ const styles = {
     gap: 0.5,
     minWidth: 0,
     containerType: 'inline-size',
+    // Named: the Your messages button out in the margin needs to know the box is at its full width, which the row it
+    // stands in measures (`your-messages-button.ts`).
+    containerName: 'composer-row',
     paddingTop: 0.5,
     paddingBottom: 1,
     paddingInline: 1,
@@ -1941,6 +1949,8 @@ const styles = {
     paneNarrow: { ...jumpPlaces, height: '52px' },
     phoneLayout: { ...jumpPlaces, height: '52px' },
     '[data-thread-empty="true"] &': { height: 0 },
+    // Whichever place the marks stand in, the messages run on behind this row (`underJumps`): its buttons float over them
+    // and the row itself asks nothing of the column, so nothing moves as they come and go.
     '&:has(~ * [data-over-jumps])': { visibility: 'hidden' },
     // A phone's Status sheet has the buttons on its own top edge (`ThreadEdge`); the row's others would look out beside them.
     '[data-phone] :has(> [data-part="thread-status"][data-open]):not(:has(> [data-part="thread-status"] [data-dock-approval])) &': {
@@ -2052,7 +2062,14 @@ const styles = {
     // A phone keeps it whole: shrunk, it slid under the end group and the ⓘ covered the +. The model chip gives way instead.
     // It still gives way, but only down to what it draws: the model chip keeps a readable name beside it (a 390 px row is
     // 356 px wide, and the seat needs 88 of them).
-    phoneLayout: { flexShrink: 0, overflowX: 'visible' },
+    phoneLayout: {
+      flexShrink: 0,
+      overflowX: 'visible',
+      // A box as narrow as a 360 px phone's row (326 px inside) holds no room for every start control beside Send and a
+      // model's name: there the group gives way, scrolling sideways, and Send stays inside the box. It keeps whole down
+      // to a 390 px row, 356 px inside (owner, 2026-12-27).
+      '@container composer-row (inline-size < 24rem)': { flexShrink: 1, overflowX: 'auto' },
+    },
     // A full row has already given up its names and words: if it is still too wide, this group scrolls and Send stays.
     composerFull: { flexShrink: 1, overflowX: 'auto', gap: 0.25 },
     composerSends: { gap: 0 },
@@ -2087,6 +2104,11 @@ const styles = {
   // out at the card's start, unseen and out of the tab order, so the picker ⋯ opens still has its anchor there.
   // A phone folds it too: beside the usage ⓘ it pushed Send past the card.
   folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, paneCompact: foldedSeat, phoneLayout: foldedSeat }),
+  // The Your messages button's seat in the row (`your-messages-button.ts`): a phone's row that already holds every way to
+  // send, or plan mode's chip and Approve, folds it into ⋯ with its number, where its press is the same press. A phone
+  // folds it always: its row is 356 px wide at 390, the Send seat needs 88 of them, and a fifth button there pushed Send
+  // past the box (owner, 2026-12-27). Where the row lacks room the ⋯ entry keeps the number in sight.
+  messagesSeat: css.class({ display: 'contents', composerFull: foldedSeat, phoneLayout: foldedSeat }),
   // The Status button's seat: on a phone a running turn needs its room for Stop, the tool's clock and the draft's sends, so
   // it folds into ⋯ for the whole turn, never per tool. Plan mode's chip and Approve need that room too.
   statusSeat: css.class({ display: 'contents', composerFull: foldedSeat, composerPane: foldedSeat }),
@@ -2510,6 +2532,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   // The thread's turns, read once through `threads.turns` (one light row each) for its rail, and published for its own
   // islands (the composer's statistics popover lists them and jumps to one), so the two never disagree on what a turn is.
   if (model.threadView.missing) return missingView(h, model, inputs)
+  const marks = marksOf(model, inputs)
   if (model.threadView.threadId !== '') turnList.publish({ panel: inputs.panel, thread: model.threadView.threadId, turns: turnRefsOf(turnsOf(model)) })
   const newPageProject = model.threadView.threadId === '' ? projectLabelOf(model.threadView.project) : ''
   const tinted = model.threadView.threadId === '' && model.newPageTint && newPageProject !== ''
@@ -2520,6 +2543,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
       .class(classes(styles.panel, tinted && styles.newPageTint))
       .attr('data-thread-panel', model.threadView.threadId)
       .attr('data-thread-empty', model.threadView.threadId === '' ? 'true' : 'false')
+      .attr('data-thread-marks', marks.place)
       .attr('data-phone-header', inputs.phone ? model.phoneHeader : undefined)
       .attr('data-new-page-choosers', newPageChoosers ? '' : undefined)
       .style({
@@ -2541,7 +2565,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
           .attr('data-part', 'thread-stage')
           .children(
             h.div
-              .class(classes(styles.conversation, marksOf(model, inputs).rail && styles.gutter))
+              .class(classes(styles.conversation, marks.rail && styles.gutter))
               .attr('data-part', 'conversation')
               .children(
                 // Find in thread docks under the header, inside the conversation: a row of its own at 1280, a full-width
@@ -2553,7 +2577,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                   scrub !== null
                     ? h.div
                         .key('composer-column')
-                        .class(classes(styles.composerColumn, marksOf(model, inputs).rail && styles.overGutter))
+                        .class(classes(styles.composerColumn, marks.rail && styles.overGutter))
                         .style(columnStyle(model))
                         .attr('data-replay-at', scrub.at)
                         .children(
@@ -2563,7 +2587,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         )
                     : h.div
                         .key('composer-column')
-                        .class(classes(styles.composerColumn, marksOf(model, inputs).rail && styles.overGutter))
+                        .class(classes(styles.composerColumn, marks.rail && styles.overGutter))
                         .style(columnStyle(model))
                         .children(
                           // Always there, its buttons inside it: one coming or going with a scroll must not shift the composer and the
@@ -2754,6 +2778,24 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                                   model.threadView.threadId === ''
                                                     ? null
                                                     : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
+                                                // Your messages, after the row's last control (owner, 2026-12-27): the icon and
+                                                // how many messages it holds, out in the margin where the pane has room for it
+                                                // (`your-messages-button.ts`). A thread the person never wrote in has none.
+                                                'core:messages': () =>
+                                                  marks.place === 'above-the-box' || !marks.button || turnsOf(model).length < 2
+                                                    ? null
+                                                    : h.span.class(styles.messagesSeat).children(
+                                                        YourMessages(h, {
+                                                          key: `your-messages:${inputs.panel}`,
+                                                          props: {
+                                                            id: `messages-open-${inputs.panel}`,
+                                                            count: turnsOf(model).length,
+                                                            open: model.messages.open,
+                                                            beside: marks.place === 'left-of-the-box',
+                                                          },
+                                                          onEmit: { Pressed: () => inputs.wrap(ThreadPanelMessage.ToggledMessages({})) },
+                                                        }),
+                                                      ),
                                                 // The bands folded into the thread's one line, reachable when nothing makes a line too.
                                                 'core:status': () =>
                                                   model.threadView.threadId === ''
@@ -3194,10 +3236,18 @@ const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =
  * What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. Left
  * alone it is the marks on every screen: the button is a choice (owner, 2026-12-24). A side chat (`label`) is a few turns in
  * a narrow column, so it draws the marks, and leaves them their gutter, only from `sideMarksFrom` turns on.
+ *
+ * `place` is where that button stands (`web.threadMarksPlace`), whether or not `web.threadMarks` draws it: it is also what
+ * the row above the message box does, which keeps its height only above the box (owner, 2026-12-27: the button "taking a
+ * whole row kinda annoys me").
  */
 const marksOf = (model: ThreadPanelModel, inputs: { readonly label: string | null }) => {
   const shown = model.threadView.threadMarks ?? 'rail'
-  return { rail: shown !== 'list' && (inputs.label === null || turnsOf(model).length >= sideMarksFrom), button: shown !== 'rail' }
+  return {
+    rail: shown !== 'list' && (inputs.label === null || turnsOf(model).length >= sideMarksFrom),
+    button: shown !== 'rail',
+    place: model.threadView.threadMarksPlace,
+  }
 }
 const sideMarksFrom = 4
 
@@ -3218,11 +3268,12 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
   const marks = marksOf(model, inputs)
   // One message is in sight or one press of the way back away: the list starts to help at two.
   const button = marks.button && turns.length > 1
+  const above = marks.place === 'above-the-box'
   return h.div
     .class(styles.jumps)
     .attr('id', `jumps-${inputs.panel}`)
     .attr('data-part', 'jumps')
-    .style({ '--jump-places': button ? '5' : '4' })
+    .style({ '--jump-places': above && button ? '5' : '4' })
     .children(
       model.threadView.threadId !== '' &&
         ThreadEdge(h, {
@@ -3243,7 +3294,7 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
             bandId: scopedId('thread-band'),
             edgeBands: model.edgeBands,
             controls: scopedId('thread-status'),
-            messages: button ? { id: `messages-open-${inputs.panel}`, open, count: turns.length } : null,
+            messages: above && button ? { id: `messages-open-${inputs.panel}`, open, count: turns.length } : null,
             back: model.returnTo === null ? null : { at: turnAt(turns, model.returnTo.seq), now: at },
           },
           onEmit: event =>
@@ -3264,7 +3315,6 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
           props: {
             open,
             panel: inputs.panel,
-            button,
             at,
             // Made into rows only for a list on screen: a long thread draws on every stream event.
             turns: open ? turns : [],

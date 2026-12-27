@@ -150,6 +150,10 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerStart, 'core:folder', 300),
   // Status: the rows folded into the thread's one line, reachable when there is no line too.
   coreItem(ThreadRegions.composerStart, 'core:status', 350, threadOnly),
+  // Your messages, where `web.threadMarksPlace` puts it in the box's row: the list icon and how many messages it holds,
+  // after the row's last control (owner, 2026-12-27: the button above the box "taking a whole row kinda annoys me"). It is
+  // an item like the row's others, so `web.regions` hides or orders it with them.
+  coreItem(ThreadRegions.composerStart, 'core:messages', 400, threadOnly),
   // DSH's order (owner round 5): more actions, the model (the models plugin's seat, rank 200), the tool running now, the
   // context ring, the send seat.
   coreItem(ThreadRegions.composerEnd, 'core:more', 100),

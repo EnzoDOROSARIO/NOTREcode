@@ -274,12 +274,20 @@ const SteerMode = Schema.Literals(['next-step', 'now'])
 /** The revision of the shared composer draft a send claims (`drafts.claim`), so two presses of it post one message. */
 const DraftClaim = Schema.Struct({ draftId: Schema.String, seq: Schema.Number, text: Schema.String })
 
-/** `web.threadMarks`: the marks beside a thread, the Your messages button above the message box, or both; null is the marks. */
+/** `web.threadMarks`: the marks beside a thread, the Your messages button, or both; null is the marks. */
 const ThreadMarks = Schema.NullOr(Schema.Literals(['rail', 'list', 'both']))
 
 /** `web.afterSend`: a reader further up stays on the line they read after a send, or goes to their message. */
 const AfterSend = Schema.Literals(['stay', 'go'])
 
+/**
+ * `web.threadMarksPlace`: where that button stands once `web.threadMarks` asks for it. `in-the-row` is the message box's
+ * own row; `left-of-the-box` the free margin beside it, which becomes the row wherever that margin is too narrow;
+ * `above-the-box` the row over the messages.
+ */
+const ThreadMarksPlaces = ['in-the-row', 'left-of-the-box', 'above-the-box'] as const
+const ThreadMarksPlace = Schema.Literals(ThreadMarksPlaces)
+type ThreadMarksPlace = typeof ThreadMarksPlace.Type
 /** Another person's input since this page last sent: a message they posted, or an edit of the shared draft. */
 const OthersInput = Schema.Struct({ participant: Schema.String, kind: Schema.Literals(['sent', 'edited']), at: Schema.Number })
 
@@ -591,6 +599,8 @@ export const ThreadViewModel = Schema.Struct({
   /** What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. */
   threadMarks: ThreadMarks,
   recentThreads: Schema.Number,
+  /** Where that button stands (`web.threadMarksPlace`). */
+  threadMarksPlace: ThreadMarksPlace,
   /** Cmd/Ctrl is held over the composer: its seat previews steering instead of queueing. */
   modifierHeld: Schema.Boolean,
   /** How long a stopped turn may still run before Stop becomes Force stop (`web.forceStopAfter`, in milliseconds here). */
@@ -1134,6 +1144,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     forceStopAfterMillis: Schema.Number,
     threadMarks: ThreadMarks,
     recentThreads: Schema.Number,
+    threadMarksPlace: ThreadMarksPlace,
   },
   ReceivedSeen: { thread: Schema.String, seq: Schema.Number, at: Schema.NullOr(Schema.Number) },
   /** The gallery: an image opened (a thumbnail, `page.thread.image.open`), the next or previous one, or closed. */
@@ -5040,6 +5051,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         threadMarks: message.threadMarks,
         recentThreads: message.recentThreads,
         recent: model.recent.slice(0, message.recentThreads),
+        threadMarksPlace: message.threadMarksPlace,
       }),
     // The gallery walks every image the thread holds: the ones its messages name are read as it opens, then loaded.
     OpenedQueuedImages: (message): ThreadViewStep => {
@@ -6078,6 +6090,7 @@ const preferencesOf = (values: {
   readonly forceStopAfter?: SettingValue
   readonly threadMarks?: SettingValue
   readonly recentThreads?: SettingValue
+  readonly threadMarksPlace?: SettingValue
 }) =>
   ThreadViewMessage.ReceivedPreferences({
     foldsOpen: values.toolCalls === 'open',
@@ -6098,6 +6111,7 @@ const preferencesOf = (values: {
         ? values.recentThreads
         : defaultRecentThreads,
     threadMarks: values.threadMarks === 'rail' || values.threadMarks === 'list' || values.threadMarks === 'both' ? values.threadMarks : null,
+    threadMarksPlace: ThreadMarksPlaces.find(place => place === values.threadMarksPlace) ?? 'in-the-row',
   })
 
 /**
@@ -6122,10 +6136,11 @@ const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Strea
       'web.forceStopAfter',
       'web.threadMarks',
       'web.recentThreads',
+      'web.threadMarksPlace',
     ])
     .pipe(
-      Stream.map(([toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads]) =>
-        preferencesOf({ toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads }),
+      Stream.map(([toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads, threadMarksPlace]) =>
+        preferencesOf({ toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads, threadMarksPlace }),
       ),
     ),
 )
@@ -6398,6 +6413,7 @@ const emptyModel: ThreadViewModel = {
   afterSend: 'go',
   threadMarks: null,
   recentThreads: defaultRecentThreads,
+  threadMarksPlace: 'in-the-row',
   modifierHeld: false,
   forceStopAfterMillis: defaultForceStopAfterMillis,
   stopping: null,

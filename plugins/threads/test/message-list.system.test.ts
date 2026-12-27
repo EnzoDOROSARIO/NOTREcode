@@ -214,6 +214,57 @@ const openByKeys = (page: Page) =>
 const boxOf = (page: Page, selector: string) =>
   Effect.promise(() => page.locator(selector).first().boundingBox()).pipe(Effect.map(box => box ?? assert.fail(`${selector} has no box`)))
 
+/**
+ * The popup is placed again once its content has its height. Its positioner is its direct parent (ui-kit writes the inline top and
+ * `--available-height` there at every placement). Waits up to 5 s for the placement, then for the box to be the same in two frames
+ * in a row, and fails with the facts when either does not come.
+ */
+const settledBox = (page: Page, selector: string) =>
+  Effect.promise(async () => {
+    const placed = await page
+      .waitForFunction(
+        (sel: string) => {
+          const el = document.querySelector<HTMLElement>(sel)
+          const positioner = el?.parentElement
+          return Boolean(
+            el &&
+              positioner &&
+              positioner.style.getPropertyValue('--available-height') !== '' &&
+              positioner.style.top !== '' &&
+              el.getBoundingClientRect().height > 0,
+          )
+        },
+        selector,
+        { timeout: 5_000 },
+      )
+      .then(() => true, () => false)
+    if (!placed) {
+      const viewport = await page.viewportSize()
+      const facts = await page.evaluate((sel: string) => {
+        const el = document.querySelector<HTMLElement>(sel)
+        const parent = el?.parentElement
+        return {
+          popups: document.querySelectorAll(sel).length,
+          popupStyle: el?.getAttribute('style') ?? null,
+          popupBox: el?.getBoundingClientRect().toJSON() ?? null,
+          parentTag: parent?.tagName ?? null,
+          parentStyle: parent?.getAttribute('style') ?? null,
+        }
+      }, selector)
+      assert.fail(`${selector} is not placed within 5 s: viewport ${JSON.stringify(viewport)}, ${JSON.stringify(facts)}`)
+    }
+    const read = () => page.locator(selector).first().boundingBox()
+    const frames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    const readings = [await read()]
+    for (let attempt = 0; attempt < 50; attempt++) {
+      await frames()
+      const next = await read()
+      if (JSON.stringify(next) === JSON.stringify(readings.at(-1))) return next
+      readings.push(next)
+    }
+    return assert.fail(`${selector} did not come to rest in 50 readings: last two ${JSON.stringify(readings.slice(-2))}`)
+  }).pipe(Effect.map(box => box ?? assert.fail(`${selector} has no box`)))
+
 describe('web: the Messages list', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -235,6 +286,10 @@ describe('web: the Messages list', () => {
             yield* invoke('config.unset', { key: 'web.threadMarks' })
             const page = yield* openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(imported.id)}`)
             yield* seeVisible(page, rowOf('Shorten the subject line'), 20_000)
+            // The name above the person's first message is the invented one: the session never shows the host's login.
+            yield* Effect.promise(() => page.locator('[data-part="author"]:has-text("Robin")').first().waitFor({ timeout: 20_000 }))
+            const authors = yield* Effect.promise(() => page.locator('[data-part="author"]').allInnerTexts())
+            assert.isTrue(authors.some(name => /Robin/u.test(name)), `no author reads Robin: ${authors.join(' | ')}`)
             const opener = page.locator('[data-part="messages-open"]')
             const tap = (selector: string) => Effect.promise(() => (phone ? page.locator(selector).first().tap() : page.locator(selector).first().click()))
 
@@ -266,7 +321,7 @@ describe('web: the Messages list', () => {
                   yield* Effect.promise(() => page.locator(search).evaluate(node => node === document.activeElement)),
                   `the ${opening} opening has the caret`,
                 )
-                const [beside, filter] = [yield* boxOf(page, '[data-part="messages"]'), yield* boxOf(page, '[data-part="turn-scopes"]')]
+                const [beside, filter] = [yield* settledBox(page, '[data-part="messages"]'), yield* boxOf(page, '[data-part="turn-scopes"]')]
                 assert.isAtMost(beside.x + beside.width, filter.x, 'the list hangs beside the marks')
                 assert.isAtLeast(beside.y, 0, 'inside the window')
                 assert.isAtMost(beside.y + beside.height, viewport.height, 'inside the window')
@@ -292,31 +347,38 @@ describe('web: the Messages list', () => {
               yield* paths.shoot(page, `message-list/${viewport.name}-09-jumped-by-default.png`)
               yield* tap('[id$="to-bottom"]')
             }
-            // The setting adds the button to the marks, or puts it in their place. The open page follows.
+            // The setting adds the button to the marks, or puts it in their place. The open page follows. A phone folds the
+            // button into ⋯, its number with it (`messagesSeat`): there the row keeps that room for Send and the model.
             yield* invoke('config.set', { key: 'web.threadMarks', value: phone ? 'list' : 'both' })
-            yield* seeVisible(page, '[data-part="messages-open"]', 20_000)
+            if (phone) yield* Effect.promise(() => opener.waitFor({ state: 'attached', timeout: 20_000 }))
+            else yield* seeVisible(page, '[data-part="messages-open"]', 20_000)
+            // The way to the list: the button where the row draws it, the ⋯ entry where it folds it away.
+            const openList = Effect.gen(function* () {
+              if (!phone) return yield* tap('[data-part="messages-open"]')
+              yield* tap('#composer-more')
+              yield* seeVisible(page, '[data-more-entry="page:messages"]')
+              yield* tap('[data-more-entry="page:messages"]')
+            })
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="turn-rail"]').count()), phone ? 0 : 1)
 
             // At the newest message the buttons cover no word: the transcript ends above them.
             yield* landedOn(page, 'Your order is on its way')
             const words = yield* Effect.promise(() => page.locator('#messages [data-turn="agent"]').last().boundingBox())
-            const buttons = yield* boxOf(page, '[data-part="messages-open"]')
+            const buttons = yield* boxOf(page, phone ? '#composer-more' : '[data-part="messages-open"]')
             assert.isAtMost((words?.y ?? 0) + (words?.height ?? 0), buttons.y + 1, 'the last message ends above the buttons')
-            const row = yield* boxOf(page, '[data-part="jumps"]')
-            assert.closeTo(buttons.x + buttons.width, row.x + row.width, 1, 'alone in the row, it stands at its end')
-            if (phone) assert.isTrue(yield* reached(page, '[data-part="messages-open"]'), 'a 44 px target')
+            if (phone) assert.isTrue(yield* reached(page, '#composer-more'), 'a 44 px target')
             if (!phone) yield* still(page)
             yield* paths.shoot(page, `message-list/${viewport.name}-01-thread.png`)
 
             // G then M opens it on a desktop, a press on a phone. The focus is in the search field, or on a phone in the list,
             // so its keyboard stays down; the active row is the newest message.
-            if (phone) yield* tap('[data-part="messages-open"]')
+            if (phone) yield* openList
             else yield* openByKeys(page)
             yield* seeVisible(page, list, 20_000)
             yield* activeIs(page, 'Shorten the subject line')
             const focused = page.locator(phone ? list : search)
             assert.isTrue(yield* Effect.promise(() => focused.evaluate(node => document.activeElement === node)), 'the focus is in the popup')
-            const popup = yield* boxOf(page, '[data-part="messages"]')
+            const popup = yield* settledBox(page, '[data-part="messages"]')
             assert.isAtLeast(popup.x, 0, 'inside the window')
             assert.isAtMost(popup.x + popup.width, viewport.width, 'inside the window')
             assert.isAtLeast(popup.y, 0, 'inside the window')
@@ -342,7 +404,7 @@ describe('web: the Messages list', () => {
               ),
             )
             assert.isFalse(overlap, 'a time runs into the words beside it')
-            assert.deepStrictEqual(yield* boxOf(page, '[data-part="messages-open"]'), buttons, 'the button stays where it was')
+            assert.deepStrictEqual(yield* boxOf(page, phone ? '#composer-more' : '[data-part="messages-open"]'), buttons, 'the way to it stays where it was')
             if (!phone) assert.isAtLeast(popup.y, 40, 'the tabs stay in sight')
             if (phone) {
               assert.isAtLeast((yield* boxOf(page, '[data-message-row="message"]')).height, 44, 'a row is a 44 px target')
@@ -397,7 +459,7 @@ describe('web: the Messages list', () => {
             yield* seeVisible(page, '[id$="to-bottom"]')
 
             // The list opens on the message the reader is at; Escape closes it and gives the focus back.
-            yield* tap('[data-part="messages-open"]')
+            yield* openList
             yield* seeVisible(page, list)
             yield* activeIs(page, 'Set up the bookshop site')
             assert.match(yield* active(page), /You are here/u, 'the list says where the reader is')

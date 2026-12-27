@@ -39,7 +39,7 @@ const FoldedFolder = Schema.Struct({ name: Schema.String, choosable: Schema.Bool
 const MoreMessage = UiSchema.TaggedEnum({
   Toggled: { open: Schema.Boolean },
   Loaded: { entries: Schema.Array(Entry) },
-  /** What a narrow composer folded out of its row: the folder chip, the auto-retry tick, the context gauge, usage, Status, a plan's Approve and the approval mode. */
+  /** What a narrow composer folded out of its row: the folder chip, the auto-retry tick, the context gauge, usage, Status, a plan's Approve the approval mode and Your messages. */
   Folded: {
     folder: Schema.NullOr(FoldedFolder),
     meter: Schema.NullOr(Schema.Boolean),
@@ -52,6 +52,7 @@ const MoreMessage = UiSchema.TaggedEnum({
     where: Schema.NullOr(Schema.String),
     /** The folded agent chip's words while it is out of the row (the default profile under a quiet phone setting), else `null`. */
     agent: Schema.NullOr(Schema.String),
+    messages: Schema.NullOr(Schema.Number),
   },
   /** Whether the page folded any control into this menu, as it was drawn. */
   Seated: { offers: Schema.Boolean },
@@ -81,6 +82,8 @@ const statusEntry = 'page:status'
 const approveEntry = 'page:approve-plan'
 /** The approval mode chip, folded into this menu on a phone and in plan mode's narrow row. */
 const modeEntry = 'page:approval-mode'
+/** Your messages, folded into this menu on a phone whose row already holds every way to send, or plan mode's chip. */
+const messagesEntry = 'page:messages'
 
 /**
  * Whether the composer this menu sits in shows its folder chip, auto-retry tick and context gauge: the container
@@ -117,7 +120,9 @@ const foldedOf = (panel: HTMLElement | null) => {
   const agent = hidden(agentChip) ? agentChip.querySelector<HTMLElement>('[data-part="tools-label"]')?.textContent?.trim() || 'Agent' : null
   const modeChip = panel?.querySelector<HTMLElement>('[data-approval-mode-chip]')
   const mode = hidden(modeChip) ? (modeChip.getAttribute('data-approval-mode-chip') ?? '') : null
-  return { folder, meter, quota, context, status, approve, mode, where, agent }
+  const count = Number.parseInt(panel?.querySelector('[data-messages-count]')?.textContent ?? '', 10)
+  const messages = hidden(panel?.querySelector<HTMLElement>('[data-messages-button]')) && !Number.isNaN(count) ? count : null
+  return { folder, meter, quota, context, status, approve, mode, where, agent, messages }
 }
 
 const ReadFolder = Command.make('composer-more/ReadFolded', { args: { menuId: Schema.String } }, ({ menuId }) =>
@@ -166,6 +171,14 @@ const OpenContext = Command.make('composer-more/OpenContext', { args: { menuId: 
 const OpenStatus = Command.make('composer-more/OpenStatus', { args: { menuId: Schema.String } }, ({ menuId }) =>
   Effect.sync(() => {
     panelOf(menuId)?.querySelector<HTMLButtonElement>('[data-status-button]')?.click()
+    return MoreMessage.Ran({ error: '' })
+  }),
+)
+
+/** The folded Your messages: the same press, so its list opens above the card as from the row. */
+const OpenMessages = Command.make('composer-more/OpenMessages', { args: { menuId: Schema.String } }, ({ menuId }) =>
+  Effect.sync(() => {
+    panelOf(menuId)?.querySelector<HTMLButtonElement>('[data-messages-button]')?.click()
     return MoreMessage.Ran({ error: '' })
   }),
 )
@@ -315,6 +328,8 @@ const MoreDef = Html.component({
     agent: Schema.NullOr(Schema.String),
     /** Whether a folded control may be waiting here: true until the page was read, so a new thread's ⋯ stays in sight. */
     offers: Schema.Boolean,
+    /** The number of messages Your messages lists, when the row folded it here; `null` when the row draws it. */
+    messages: Schema.NullOr(Schema.Number),
   }),
   message: MoreMessage,
 })
@@ -336,6 +351,7 @@ const ComposerMoreNoDeps = MoreDef.make({
       context: null,
       status: false,
       approve: false,
+      messages: null,
       mode: null,
       where: null,
       agent: null,
@@ -349,8 +365,8 @@ const ComposerMoreNoDeps = MoreDef.make({
             .run(ReadFolder.make({ menuId: $.props.id }))
         : $.evolve({ open }),
     Loaded: ($, { entries }) => $.evolve({ entries, loaded: true }),
-    Folded: ($, { folder, meter, quota, context, status, approve, mode, where, agent }) =>
-      $.evolve({ folder, meter, quota, context, status, approve, mode, where, agent, offers: false }),
+    Folded: ($, { folder, meter, quota, context, status, approve, messages, mode, where, agent }) =>
+      $.evolve({ folder, meter, quota, context, status, approve, messages, mode, where, agent, offers: false }),
     Seated: ($, { offers }) => $.evolve({ offers }),
     ToggledUsage: ($, { meter }) => $.evolve({ meter }),
     ToggledQuota: ($, { quota }) => $.evolve({ quota }),
@@ -372,6 +388,7 @@ const ComposerMoreNoDeps = MoreDef.make({
             threadId: $.props.threadId,
           }),
         )
+      if (value === messagesEntry) return closed.run(OpenMessages.make({ menuId: $.props.id }))
       if (value === reuse) return closed.run(RunEntry.make({ run: { _tag: 'Page', command: 'page.composer.reuse', input: {} }, threadId: $.props.threadId }))
       const entry = $.model.entries.find(each => each.id === value)
       return entry === undefined ? closed : closed.run(RunEntry.make({ run: entry.run, threadId: $.props.threadId }))
@@ -412,6 +429,7 @@ const ComposerMoreNoDeps = MoreDef.make({
           ]
     const where = model.where === null ? [] : [{ value: whereEntry, label: `Works: ${model.where}`, icon: 'folder', disabled: false }]
     const pageEntries = [
+      ...(model.messages === null ? [] : [{ value: messagesEntry, label: `Your messages · ${String(model.messages)}`, icon: 'list', disabled: false }]),
       ...(model.approve ? [{ value: approveEntry, label: 'Approve the plan and build it', icon: 'check', disabled: false }] : []),
       ...(model.status ? [{ value: statusEntry, label: 'Status', icon: 'activity', disabled: false }] : []),
       ...(model.mode === null ? [] : [{ value: modeEntry, label: `Approval mode: ${model.mode}`, icon: 'shield', disabled: false }]),

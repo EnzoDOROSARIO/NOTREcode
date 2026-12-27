@@ -87,6 +87,13 @@ const WebConfig = Schema.Struct({
         'How a thread shows its messages at a glance: the marks beside it, a Your messages button above the message box that lists what you wrote, or both. Left alone it is the marks, on a phone too. G then M opens the list in each. Every open page follows a change.',
     }),
   ),
+  threadMarksPlace: Schema.optionalKey(
+    Schema.Literals(['in-the-row', 'left-of-the-box', 'above-the-box']).annotate({
+      description:
+        "Where the Your messages button stands once `web.threadMarks` asks for it: in the message box's row after its last item (the icon and how many messages it lists), in the free margin left of the box level with it, or in the row above the box. Where that margin is too narrow (a small pane, a side chat, a phone) the button goes in the box's own row. Every open page follows a change.",
+      default: 'in-the-row',
+    }),
+  ),
   busyEnter: Schema.optionalKey(
     Schema.Literals(['queue', 'steer']).annotate({
       description:

@@ -32,7 +32,8 @@ const Event = UiSchema.TaggedEnum({
 
 /**
  * The thread's Messages list: what the person wrote, newest first, over the whole thread (`threads.turns`), opened with
- * G then M, from the palette, the rail's filter or the Your messages button (`web.threadMarks`). Typing narrows it. A press on a row moves the thread there; the panel keeps the way
+ * G then M, from the palette, the rail's filter or the Your messages button (`web.threadMarks`; `web.threadMarksPlace` is
+ * where that button stands). Typing narrows it. A press on a row moves the thread there; the panel keeps the way
  * back. The field holds the focus and names the list's active row (`aria-activedescendant`), as the model picker does; on
  * a touch screen the list holds it, so its keyboard does not cover the rows before the person asks for it.
  */
@@ -41,8 +42,6 @@ const MessageListDef = Html.component({
   props: Schema.Struct({
     open: Schema.Boolean,
     panel: Schema.String,
-    /** The Your messages button is drawn above the message box: the list hangs from it. */
-    button: Schema.Boolean,
     /** When it was opened (ms since the epoch): what its days are named from, and which opening a moved row belongs to. */
     at: Schema.Number,
     /** The thread's turns, oldest first; none while the list is closed. */
@@ -206,11 +205,14 @@ const shownOf = (
 }
 
 /**
- * What the list hangs from: the Your messages button; without one the rail's filter button, which opens it too; without the
- * rail (a narrow pane draws no filter) the row above the message box.
+ * What the list hangs from: the Your messages button, wherever `web.threadMarksPlace` put it (the message box's row, the
+ * margin beside it, or the row above the box); without one the rail's filter button, which opens it too; without the rail (a
+ * narrow pane draws no filter) the row above the message box. The button is read from the page rather than from a prop: the
+ * same press opens the list with G then M, from the palette, or from ⋯ where a full phone row folded the button there.
  */
-const placeOf = ({ button, panel }: { readonly button: boolean; readonly panel: string }) => {
-  if (button) return { triggerId: `messages-open-${panel}`, side: 'top' } as const
+const placeOf = ({ panel }: { readonly panel: string }) => {
+  const buttonId = `messages-open-${panel}`
+  if ((document.getElementById(buttonId)?.getClientRects().length ?? 0) > 0) return { triggerId: buttonId, side: 'top' } as const
   const filterId = `turn-scopes-trigger-${panel}`
   const drawn = (document.getElementById(filterId)?.getClientRects().length ?? 0) > 0
   return drawn ? ({ triggerId: filterId, side: 'left' } as const) : ({ triggerId: `jumps-${panel}`, side: 'top' } as const)

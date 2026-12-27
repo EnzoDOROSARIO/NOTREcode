@@ -232,13 +232,15 @@ describe("web: the composer's edge", () => {
           yield* waits('7 questions to answer')
           assert.strictEqual(yield* Effect.promise(() => number.textContent()), '7')
 
-          // Every button at once: the setting adds Your messages, a jump adds the way back from it.
+          // The setting adds Your messages, which stands in the message box's own row (`web.threadMarksPlace`), and a jump
+          // adds the way back from it: the row above the box holds only what moves the reader.
           yield* call('config.set', { key: 'web.threadMarks', value: 'both' })
+          // A phone folds it into ⋯ (`messagesSeat`), its number with it: there it stands in the markup, its words unseen.
           const messages = page.locator('[data-part="messages-open"]')
-          yield* Effect.promise(() => messages.waitFor({ timeout: 20_000 }))
+          yield* Effect.promise(() => messages.waitFor({ state: 'attached', timeout: 20_000 }))
           const four = yield* drawnRow(page)
-          assert.deepStrictEqual(four.wrong, [], 'four buttons, each whole')
-          assert.lengthOf(four.buttons, 4)
+          assert.deepStrictEqual(four.wrong, [], 'three buttons, each whole')
+          assert.lengthOf(four.buttons, 3)
           // Between two of the buttons the wheel turns the messages.
           const [first, second] = four.buttons
           if (first === undefined || second === undefined) return assert.fail('two buttons to point between')
@@ -249,7 +251,10 @@ describe("web: the composer's edge", () => {
           yield* Effect.promise(() =>
             page.waitForFunction(was => (document.querySelector('[id^="thread-scroll"]')?.scrollTop ?? was) < was, from, { timeout: 5_000 }),
           )
-          yield* Effect.promise(() => messages.click())
+          if (viewport.touch === true) {
+            yield* Effect.promise(() => page.locator('#composer-more').click())
+            yield* Effect.promise(() => page.locator('[data-more-entry="page:messages"]').click())
+          } else yield* Effect.promise(() => messages.click())
           yield* Effect.promise(() => page.locator('[data-part="message-list"] [role="option"]', { hasText: 'Plan the change' }).click())
           yield* seeVisible(page, '[data-part="jump-back"]', 20_000)
           yield* Effect.promise(() => page.locator('[data-part="thread-going"]').waitFor({ state: 'detached', timeout: 20_000 }))
@@ -257,11 +262,10 @@ describe("web: the composer's edge", () => {
           yield* seeGone(page, '[data-part="messages"]')
           const phone = viewport.touch === true
           const five = yield* drawnRow(page)
-          assert.deepStrictEqual(five.wrong, [], 'five buttons, each whole')
+          assert.deepStrictEqual(five.wrong, [], 'four buttons, each whole')
           assert.deepStrictEqual(
             five.buttons.map(({ word }) => word.replace(/ · \d+$/u, '')),
-            phone ? ['Needs you', 'Go back', 'Last sent', 'Newest', 'Sent'] : ['Go back', 'Needs you', 'Last sent', 'Newest', 'Sent'],
-            'Sent ends the row',
+            phone ? ['Needs you', 'Go back', 'Last sent', 'Newest'] : ['Go back', 'Needs you', 'Last sent', 'Newest'],
           )
           assert.deepStrictEqual(
             five.buttons.map(({ count }) => count).filter(count => count !== ''),
@@ -271,7 +275,7 @@ describe("web: the composer's edge", () => {
           yield* paths.shoot(page, `thread-edge/${viewport.name}-02-all-five.png`)
           yield* Effect.promise(() => page.emulateMedia({ colorScheme: 'dark' }))
           yield* Effect.promise(() => page.waitForFunction(() => document.documentElement.style.colorScheme === 'dark', undefined, { timeout: 5_000 }))
-          assert.deepStrictEqual((yield* drawnRow(page)).wrong, [], 'five buttons, each whole and solid in the dark')
+          assert.deepStrictEqual((yield* drawnRow(page)).wrong, [], 'four buttons, each whole and solid in the dark')
           yield* paths.shoot(page, `thread-edge/${viewport.name}-04-dark.png`)
           yield* Effect.promise(() => page.emulateMedia({ colorScheme: 'light' }))
           // A number of two digits has room as well.
@@ -286,8 +290,8 @@ describe("web: the composer's edge", () => {
               }, width),
             )
             const { buttons, wrong } = yield* drawnRow(page)
-            assert.deepStrictEqual(wrong, [], `five buttons, each whole in ${String(width)} px`)
-            assert.lengthOf(buttons, 5)
+            assert.deepStrictEqual(wrong, [], `four buttons, each whole in ${String(width)} px`)
+            assert.lengthOf(buttons, 4)
             if (phone) for (const { name, width: wide, height } of buttons) assert.isAtLeast(Math.min(wide, height), 44, `${name}: a 44 px target`)
             if (width === 400) yield* paths.shoot(page, 'thread-edge/desktop-03-narrow-pane.png')
           }
