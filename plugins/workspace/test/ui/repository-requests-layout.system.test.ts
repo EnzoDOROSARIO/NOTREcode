@@ -25,7 +25,7 @@ interface Shot {
 
 const shots: ReadonlyArray<Shot> = [
   {
-    scene: 'workspace-pull-requests-populated',
+    scene: 'workspace-project-pull-requests-populated',
     viewport: '1280',
     name: '34-pull-requests-desktop',
     root: '#repository-pull-requests',
@@ -34,7 +34,7 @@ const shots: ReadonlyArray<Shot> = [
     words: ['Count tax once in the cart', 'Seed calendar in French', 'Update the payment library', 'Merged', '+22 −4'],
   },
   {
-    scene: 'workspace-pull-requests-phone',
+    scene: 'workspace-project-pull-requests-phone',
     viewport: '390',
     name: '34-pull-requests-phone',
     root: '#repository-pull-requests',
