@@ -24,8 +24,18 @@ export interface ToastRaise {
   readonly action: ToastAction | null
 }
 
+/**
+ * Whether the toast has to draw in the top layer above what the page has open: the thread context's sheet, or on a
+ * phone any popover that is not a tooltip and not the toast itself (the account cards, a menu). A desktop keeps its
+ * corner toast whatever opens. A phone marks its root with `data-phone-nav`, as the stylesheet's rules do.
+ */
+const aboveSheetOf = (doc: { readonly querySelector: (selector: string) => Element | null }): boolean =>
+  doc.querySelector('[data-part="context-sheet-layer"][popover]') !== null ||
+  (doc.querySelector(':root[data-phone-nav]') !== null && doc.querySelector(':popover-open:not([role="tooltip"]):not(#toast)') !== null)
+
 /** The toast's own arithmetic and timing, beside its view: one home for what the update and the subscription share. */
 export class ShellToast {
+  static readonly aboveSheet = aboveSheetOf
   /** The toast a raise makes current, with the next id so an older timer never takes a newer toast away. */
   static readonly start = (model: ShellModel, input: ToastRaise): Pick<ShellModel, 'toast' | 'toastSeq'> => {
     const id = model.toastSeq + 1

@@ -11,6 +11,7 @@ import {
   quotaRing,
   routeChip,
   setupAccounts,
+  usageHiddenCommand,
 } from './ui-metadata.ts'
 import {
   agentExternalAccount,
@@ -2004,6 +2005,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             limitCard,
             accountsSettingsSection,
             harnessesSettingsSection,
+            usageHiddenCommand,
           ],
         }),
         unmapped,

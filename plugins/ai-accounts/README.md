@@ -62,6 +62,8 @@ for its fullest non-model window, the percent and the reset countdown when full,
 opens the account cards (each window's bar and reset, extra usage, the Enable toggle); a chip shows "N
 threads running" from `accounts.working`, the bar's "N running" for that account: a parked thread counts in neither.
 The server reads who works once per change for all open pages, and stops when the last one closes.
+A right click on a card (a long press, the menu key, its ⋯) opens the account menu, the one the AI accounts page has
+(`src/ui/account-menu.ts`), plus "Hide from this list": it writes `ai-accounts.usageHidden` and leaves the account on.
 A page hears what another server of the installation stored within `followOtherServersMs` (5 s). The cards popover's head and the bar's total working count wait in
 [plans/31](../../plans/31-deferred.md#the-thread-list-and-account-status-bar).
 

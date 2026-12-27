@@ -796,7 +796,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
                     ShellMessage.Toasted({
                       message: input.message,
                       action: input.action ?? null,
-                      aboveSheet: document.querySelector('[data-part="context-sheet-layer"][popover]') !== null,
+                      aboveSheet: ShellToast.aboveSheet(document),
                     }),
                   ),
                 ),

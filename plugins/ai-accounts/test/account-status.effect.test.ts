@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { Subscription } from '@effect/ui'
+import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
@@ -15,6 +17,9 @@ import {
   ResizeCards,
   SavePrefs,
   SetEnabled,
+  RenameAccount,
+  SaveUsageHidden,
+  CheckAccount,
   inUseBy,
   type QuotaChip,
 } from '../src/ui/status.ts'
@@ -48,6 +53,9 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
   checkedAt: now - 151 * hour,
   inUse: false,
   chosen: false,
+  launchCommand: null,
+  profileDir: null,
+  host: 'local',
   rules: [],
   ...over,
 })
@@ -56,8 +64,14 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
  * The chips a read answered with: every account drawn, the ones turned off included, unless a test asks for the `known`
  * bar (`ai-accounts.statusBar`).
  */
-const loaded = (chips: ReadonlyArray<QuotaChip>, hidden: ReadonlyArray<string> = [], bar: 'known' | 'all' = 'all', dueAt: number | null = null) =>
-  AccountStatusMessage.Loaded({ chips, now, dueAt, thread: '', prefs: { order: [], pinned: [], hidden, shortNames: true }, edits: 0, bar, off: 'show' })
+const loaded = (
+  chips: ReadonlyArray<QuotaChip>,
+  hidden: ReadonlyArray<string> = [],
+  bar: 'known' | 'all' = 'all',
+  dueAt: number | null = null,
+  usageHidden: ReadonlyArray<string> = [],
+) =>
+  AccountStatusMessage.Loaded({ chips, now, dueAt, thread: '', prefs: { order: [], pinned: [], hidden, shortNames: true }, edits: 0, bar, off: 'show', usageHidden })
 
 /** A read with no answer for `ai-accounts.statusBar`: the bar keeps its own default, `known`. */
 const readWithoutSetting = (chips: ReadonlyArray<QuotaChip>) =>
@@ -91,17 +105,21 @@ const many: ReadonlyArray<QuotaChip> = Array.from({ length: 20 }, (_, index) =>
 /** The chips' live read, after `asked` presses and writes that asked for a fresh one. */
 const chipsRead = (asked: number) => Subscription.keyOf('accounts', [asked])
 
-/** The cards open on three accounts, every first read answered. */
-const opened = (hidden: ReadonlyArray<string> = []) =>
+/** The cards open on the accounts, every first read answered. */
+const openedWith = (chips: ReadonlyArray<QuotaChip>, hidden: ReadonlyArray<string> = [], usageHidden: ReadonlyArray<string> = []) =>
   Effect.map(mounted(), s =>
     s
-      .resolve(RefreshAccounts, loaded([chip(), claude, mine], hidden))
+      .resolve(RefreshAccounts, loaded(chips, hidden, 'all', null, usageHidden))
       .click(Locator.attr('data-account-chip', hidden.includes('codex-default') ? 'claude-work' : 'codex-default'))
-      .resolve(RefreshAccounts, loaded([chip(), claude, mine], hidden))
+      .resolve(RefreshAccounts, loaded(chips, hidden, 'all', null, usageHidden))
       .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
       // The cards' corner grip: a drag reports one size on release.
       .expectMount(ResizeCards({})),
   )
+
+/** The cards open on three accounts, every first read answered. */
+const opened = (hidden: ReadonlyArray<string> = [], usageHidden: ReadonlyArray<string> = []) =>
+  openedWith([chip(), claude, mine], hidden, usageHidden)
 
 const mounted = () =>
   Effect.map(HtmlScene.make(AccountStatusNoDeps, {}), s =>
@@ -435,14 +453,14 @@ describe('the status bar account chips', () => {
     }),
   )
 
-  it.effect('scene: accounts hidden by the person fold into "N hidden by you", and Show brings one back', () =>
+  it.effect('scene: accounts hidden by the person fold into "N hidden", and Show brings one back', () =>
     Effect.gen(function* () {
       const s = yield* opened(['codex-default'])
       s.expect(Locator.attr('data-account-card', 'codex-default'))
         .toBeAbsent()
         .expect(Locator.attr('data-part', 'account-hidden-list'))
-        .toHaveText(/1 hidden by you/)
-        .click(Locator.text('1 hidden by you'))
+        .toHaveText(/1 hidden/)
+        .click(Locator.text('1 hidden'))
         .click(Locator.attr('data-account-show', 'codex-default'))
         .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true } }))
         .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
@@ -676,6 +694,257 @@ describe('the status bar account chips', () => {
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expect(Locator.attr('data-part', 'account-status'))
         .toHaveText(/off.*5%/su)
+    }),
+  )
+
+  it.effect('scene: a right click on a card opens its account menu, with copy and hide, and the cards stay open', () =>
+    Effect.gen(function* () {
+      const both = [
+        chip({ launchCommand: 'CODEX_HOME=/profiles/codex codex', profileDir: '/profiles/codex' }),
+        claude,
+        mine,
+      ]
+      const s = yield* openedWith(both)
+      const icons = {
+        rename: 'pencil',
+        check: 'refresh',
+        usage: 'chart',
+        'copy-command': 'terminal',
+        'copy-folder': 'folder',
+        hide: 'eyeOff',
+        remove: 'trash',
+      } as const
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu', { x: 12, y: 34 })
+        .expect(Locator.attr('data-account-card-menu-for', 'codex-default'))
+        .toExist()
+        .expect(Locator.attr('data-part', 'account-cards'))
+        .toExist()
+        .expect(Locator.attr('data-account-card-menu-for', 'codex-default'))
+        .toHaveText(/Rename account.*Check again.*Show usage.*Copy CLI command.*Copy folder path.*Hide from this list.*Remove profile…/su)
+      for (const [value, icon] of Object.entries(icons)) {
+        s.expect(Locator.attr('data-menu-item', value)).toExist()
+        s.expect(Locator.inside(Locator.attr('data-menu-item', value), Locator.attr('data-menu-icon', icon))).toExist()
+      }
+    }),
+  )
+
+  it.effect('scene: a card’s ⋯ button opens the same menu', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-account-card-menu', 'codex-default'))
+        .expect(Locator.attr('data-account-card-menu-for', 'codex-default'))
+        .toExist()
+        .expect(Locator.attr('data-menu-item', 'rename'))
+        .toExist()
+        .expect(Locator.attr('data-menu-item', 'hide'))
+        .toExist()
+        .expect(Locator.attr('data-menu-item', 'catalog'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-menu-item', 'earlier'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Hide from this list hides the card, saves `ai-accounts.usageHidden`, and says how many are hidden', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'hide' }))
+        .subscription('tick', AccountStatusMessage.SettledCardMenu({ open: false }))
+        .expectExact(
+          SaveUsageHidden.make({
+            accounts: ['codex-default'],
+            undo: { name: 'Codex (existing login)', enabled: true, accounts: [] },
+          }),
+          HtmlCommand.Focus,
+        )
+        .expect(Locator.attr('data-account-card', 'codex-default'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-hidden-list'))
+        .toHaveText(/1 hidden/)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(SaveUsageHidden, AccountStatusMessage.SavedPrefs())
+        .subscription(chipsRead(1), loaded([chip(), claude, mine], [], 'all', null, ['codex-default']))
+    }),
+  )
+
+  it.effect('scene: a hidden account in use reads in the bottom line and keeps no card', () =>
+    Effect.gen(function* () {
+      const used = chip({ inUse: true })
+      const s = yield* openedWith([used, claude, mine], [], ['codex-default'])
+      s.expect(Locator.attr('data-account-card', 'codex-default'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-hidden-list'))
+        .toHaveText(/1 hidden · 1 used by this thread/)
+    }),
+  )
+
+  it.effect('scene: Show takes an account out of both lists, saving only what changed', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith([chip(), claude, mine], [], ['codex-default'])
+      s.click(Locator.text('1 hidden'))
+        .click(Locator.attr('data-account-show', 'codex-default'))
+        .expectExact(SaveUsageHidden.make({ accounts: [], undo: null }))
+        .expect(Locator.attr('data-account-card', 'codex-default'))
+        .toExist()
+        .resolve(SaveUsageHidden, AccountStatusMessage.SavedPrefs())
+        .subscription(chipsRead(1), loaded([chip(), claude, mine]))
+    }),
+  )
+
+  it.effect('scene: Show all empties both hidden lists', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith([chip(), claude, mine], ['codex-default'], ['claude-work'])
+      s.expect(Locator.attr('data-part', 'account-hidden-list'))
+        .toHaveText(/2 hidden/)
+        .click(Locator.text('2 hidden'))
+        .click(Locator.attr('data-part', 'account-show-all'))
+        .expectExact(
+          SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true } }),
+          SaveUsageHidden.make({ accounts: [], undo: null }),
+        )
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+        .resolve(SaveUsageHidden, AccountStatusMessage.SavedPrefs())
+        .subscription(chipsRead(2), loaded([chip(), claude, mine]))
+    }),
+  )
+
+  it.effect('scene: Show usage closes the cards and opens the account’s usage panel', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'usage' }))
+        .emitted(IslandEvents.OpenPanel({ kind: 'usage', params: { account: 'codex-default' } }))
+        .expect(Locator.attr('data-part', 'account-cards'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: rename in place saves a changed name on Enter, and Escape cancels it without closing the cards', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'rename' }))
+        .expect(Locator.attr('data-rename', 'codex-default'))
+        .toExist()
+        .type(Locator.attr('data-rename', 'codex-default'), 'Codex renamed')
+        .keydown(Locator.attr('data-rename', 'codex-default'), 'Enter')
+        .expectExact(RenameAccount.make({ account: 'codex-default', displayName: 'Codex renamed' }))
+        .resolve(RenameAccount, AccountStatusMessage.Refreshed())
+        .subscription(chipsRead(1), loaded([chip(), claude, mine]))
+      const other = yield* opened()
+      other
+        .fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'rename' }))
+        .type(Locator.attr('data-rename', 'codex-default'), 'Nope')
+        .keydown(Locator.attr('data-rename', 'codex-default'), 'Escape')
+        .expectExact()
+        .expect(Locator.attr('data-rename', 'codex-default'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-cards'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: opening another card menu applies a Hide still waiting to settle', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'hide' }))
+        .fire(Locator.attr('data-account-card', 'claude-work'), 'contextmenu')
+        .expectExact(
+          SaveUsageHidden.make({
+            accounts: ['codex-default'],
+            undo: { name: 'Codex (existing login)', enabled: true, accounts: [] },
+          }),
+        )
+        .expect(Locator.attr('data-account-card', 'codex-default'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-account-card-menu-for', 'claude-work'))
+        .toExist()
+        .subscription('tick', AccountStatusMessage.ClosedCardMenu())
+        .subscription('tick', AccountStatusMessage.SettledCardMenu({ open: false }))
+        .resolve(SaveUsageHidden, AccountStatusMessage.SavedPrefs())
+        .subscription(chipsRead(1), loaded([chip(), claude, mine], [], 'all', null, ['codex-default']))
+    }),
+  )
+
+  it.effect('scene: a hide picked just before the cards close is saved once', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'hide' }))
+        .subscription('tick', AccountStatusMessage.ClosedCards())
+        .expectExact(
+          SaveUsageHidden.make({
+            accounts: ['codex-default'],
+            undo: { name: 'Codex (existing login)', enabled: true, accounts: [] },
+          }),
+        )
+        .subscription('tick', AccountStatusMessage.SettledCardMenu({ open: false }))
+        .expectExact(
+          SaveUsageHidden.make({
+            accounts: ['codex-default'],
+            undo: { name: 'Codex (existing login)', enabled: true, accounts: [] },
+          }),
+        )
+        .resolve(SaveUsageHidden, AccountStatusMessage.SavedPrefs())
+        .subscription(chipsRead(1), loaded([chip(), claude, mine], [], 'all', null, ['codex-default']))
+    }),
+  )
+
+  it.effect('scene: a read that started before a hide does not bring the card back', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'hide' }))
+        .subscription('tick', AccountStatusMessage.SettledCardMenu({ open: false }))
+        .expectHas(SaveUsageHidden.make({ accounts: ['codex-default'], undo: { name: 'Codex (existing login)', enabled: true, accounts: [] } }))
+        .expectHas(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .subscription(chipsRead(0), loaded([chip(), claude, mine]))
+        .expect(Locator.attr('data-account-card', 'codex-default'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-hidden-list'))
+        .toHaveText(/1 hidden/)
+        .resolve(SaveUsageHidden, AccountStatusMessage.SavedPrefs())
+        .subscription(chipsRead(1), loaded([chip(), claude, mine], [], 'all', null, ['codex-default']))
+    }),
+  )
+
+  it.effect('scene: a card menu keeps its rows while it closes, until it settles', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'check' }))
+        .expect(Locator.attr('data-account-card-menu-for', 'codex-default'))
+        .toExist()
+        .expect(Locator.attr('data-account-card-menu-for', 'codex-default'))
+        .toHaveText(/Rename account.*Checking….*Show usage/u)
+        .resolve(CheckAccount, AccountStatusMessage.Refreshed())
+        .subscription(chipsRead(1), loaded([chip(), claude, mine]))
+    }),
+  )
+
+  it.effect('scene: Show all with a provider chosen leaves the other provider’s hidden account hidden', () =>
+    Effect.gen(function* () {
+      const side = chip({ id: 'claude-side', name: 'Claude Side', kind: 'claude', windows: claude.windows, checkedAt: claude.checkedAt })
+      const s = yield* openedWith([chip(), claude, side, mine], [], ['codex-default', 'claude-work', 'claude-side'])
+      s.click(Locator.attr('data-account-provider', 'claude'))
+        .expect(Locator.attr('data-part', 'account-hidden-list'))
+        .toHaveText(/2 hidden/)
+        .click(Locator.text('2 hidden'))
+        .click(Locator.attr('data-part', 'account-show-all'))
+        .expectExact(SaveUsageHidden.make({ accounts: ['codex-default'], undo: null }))
+        .click(Locator.attr('data-account-provider', 'all'))
+        .expect(Locator.attr('data-account-card', 'codex-default'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-account-card', 'claude-work'))
+        .toExist()
+        .expect(Locator.attr('data-part', 'account-hidden-list'))
+        .toHaveText(/1 hidden/)
+        .resolve(SaveUsageHidden, AccountStatusMessage.SavedPrefs())
+        .subscription(chipsRead(1), loaded([chip(), claude, side, mine], [], 'all', null, ['codex-default']))
     }),
   )
 

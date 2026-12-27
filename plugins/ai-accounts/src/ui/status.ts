@@ -1,11 +1,14 @@
-import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
+import { Html, HtmlCommand } from '@effect/ui/html'
 import { MenuTrigger, Popover, Tooltip } from '@effect/ui-kit'
 import { pagePart } from '@notrecode/web-plugin/page-part'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
@@ -38,6 +41,8 @@ import { AccountParts } from './parts.ts'
 import { QuotaWindowView } from './quota-window.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { AccountRule, RuleWords } from './rule-words.ts'
+import { AccountActions } from './account-actions.ts'
+import { AccountMenu, type AccountMenuEntry } from './account-menu.ts'
 import { accountWatch } from './account-changes.ts'
 
 /**
@@ -78,6 +83,12 @@ const Chip = Schema.Struct({
   inUse: Schema.Boolean,
   /** A person chose it for the focused thread (`accounts.useForThread`). */
   chosen: Schema.Boolean,
+  /** The CLI command a profile selects its login by itself with (`accounts.list`), or null for an API key. */
+  launchCommand: Schema.NullOr(Schema.String),
+  /** The CLI's own config home, or null for an API key. */
+  profileDir: Schema.NullOr(Schema.String),
+  /** The machine the profile lives on (`local` or a fleet worker). */
+  host: Schema.String,
   /** The subscription plan its CLI names (`team`, `max`, `pro`), for the card's badge; `null` when none does. */
   plan: Schema.NullOr(Schema.String),
   /** The budget rules that hold its windows, each one sentence (`Keeps 10% of Weekly until Mon 09:00`). */
@@ -118,6 +129,10 @@ const OffMode = Schema.Literals(['hide', 'show'])
 type OffMode = typeof OffMode.Type
 const offKey = 'ai-accounts.statusBarOff'
 const defaultOff: OffMode = 'hide'
+/** `ai-accounts.usageHidden`: the accounts left out of the usage popover's cards, by id. */
+const usageHiddenKey = 'ai-accounts.usageHidden'
+const UsageHiddenUndo = Schema.Struct({ name: Schema.String, enabled: Schema.Boolean, accounts: Schema.Array(Schema.String) })
+const UsageHiddenIds = Schema.Array(Schema.String)
 
 const Message = UiSchema.TaggedEnum({
   /**
@@ -133,6 +148,7 @@ const Message = UiSchema.TaggedEnum({
     edits: Schema.Number,
     bar: Schema.optionalKey(BarMode),
     off: Schema.optionalKey(OffMode),
+    usageHidden: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   Failed: {},
   Refreshed: {},
@@ -160,10 +176,24 @@ const Message = UiSchema.TaggedEnum({
   PressedRefresh: {},
   /** The cards' settings: the AI accounts panel. */
   PressedSettings: {},
-  /** "N hidden by you" unfolds or folds its list. */
+  /** "N hidden" unfolds or folds its list. */
   ToggledHiddenList: {},
-  /** A hidden account's Show, in that list. */
-  ShowedHidden: { account: Schema.String },
+  /** Show, or Show all for the rows it stands under: takes these accounts out of both hidden lists. */
+  ShowedHidden: { accounts: Schema.Array(Schema.String) },
+  /** A card's account menu opened for one account, at a point (`0, 0`: against its ⋯ button). */
+  OpenedCardMenu: { account: Schema.String, x: Schema.Number, y: Schema.Number },
+  /** Escape or a press outside closed only a card's account menu. */
+  ClosedCardMenu: {},
+  /** An entry of a card's account menu. */
+  PickedCardMenu: { value: Schema.String },
+  /** A card's account menu finished closing: a Hide picked in it applies now. */
+  SettledCardMenu: { open: Schema.Boolean },
+  /** The card's in-place rename field changed. */
+  TypedRename: { value: Schema.String },
+  SubmittedRename: {},
+  CancelledRename: {},
+  /** A copy from a card ended (its toast is raised by the command). */
+  Copied: {},
   /** A card's Budgets: Settings › Budgets, where its rules are configured. */
   PressedBudgets: { account: Schema.String },
   /** A right click (or the Menu key) on a chip opens the chip menu for that account. */
@@ -223,7 +253,7 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
     client.invoke(accountsWorking, {}).pipe(Effect.orElseSucceed(() => [])),
     // Every setting in one read: `keys` answers one setting per key, in this order.
     client
-      .invokeById('config.get', { keys: [prefsKey, barKey, offKey] }, { readOnly: true })
+      .invokeById('config.get', { keys: [prefsKey, barKey, offKey, usageHiddenKey] }, { readOnly: true })
       .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Configured)), Effect.option),
     routedNow,
     Clock.currentTimeMillis,
@@ -233,6 +263,7 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
       const prefs = Option.getOrElse(Option.flatMap(valueOf(0), Schema.decodeUnknownOption(Prefs)), () => defaultPrefs)
       const bar = Option.getOrElse(Option.flatMap(valueOf(1), Schema.decodeUnknownOption(BarMode)), () => defaultBar)
       const off = Option.getOrElse(Option.flatMap(valueOf(2), Schema.decodeUnknownOption(OffMode)), () => defaultOff)
+      const usageHidden = Option.getOrElse(Option.flatMap(valueOf(3), Schema.decodeUnknownOption(UsageHiddenIds)), () => [])
       const due = views.flatMap(view => (view.readDueAt === null ? [] : [view.readDueAt]))
       return Message.Loaded({
         now,
@@ -241,6 +272,7 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
         prefs,
         bar,
         off,
+        usageHidden,
         edits,
         chips: views.map(view => ({
           id: view.account.id,
@@ -260,6 +292,9 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
           checkedAt: view.quota?.fullReadAt ?? view.quota?.checkedAt ?? null,
           inUse: inUseBy({ account: view.account, routed: routed.accounts }),
           chosen: routed.accounts.some(entry => entry.account === view.account.id && entry.pinned),
+          launchCommand: view.launchCommand ?? null,
+          profileDir: view.account.profileDir,
+          host: view.account.host,
           plan: view.quota?.plan ?? view.auth?.plan ?? null,
           rules: [],
         })),
@@ -305,7 +340,7 @@ const liveChips = (edits: number) =>
         changes: changeEvents({
           watch: [accountWatch(change => change !== 'checked' && change !== 'working')],
           reloads: true,
-          settings: key => key === prefsKey || key === barKey || key === offKey,
+          settings: key => key === prefsKey || key === barKey || key === offKey || key === usageHiddenKey,
         }),
         read: read({ edits }),
         failed: () => Message.Failed(),
@@ -396,6 +431,137 @@ export class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/
         client.invokeById('config.set', { key: prefsKey, value: prefsValue(prefs) }).pipe(
           Effect.as(Message.SavedPrefs()),
           Effect.orElseSucceed(() => Message.SavedPrefs()),
+        )
+    }),
+  )
+}
+
+/** Writes `ai-accounts.usageHidden`, and says what was hidden with Undo back to the previous list. */
+export class SaveUsageHidden extends Command.Service<SaveUsageHidden>()('ai-accounts-status/SaveUsageHidden', {
+  args: { accounts: Schema.Array(Schema.String), undo: Schema.NullOr(UsageHiddenUndo) },
+  success: Message,
+  mode: 'queue',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ accounts, undo }) =>
+        client.invokeById('config.set', { key: usageHiddenKey, value: accounts }).pipe(
+          Effect.tap(() =>
+            undo === null
+              ? Effect.void
+              : Effect.sync(() => {
+                  toasts.show({
+                    message: undo.enabled ? `${undo.name} is hidden from this list. It stays on.` : `${undo.name} is hidden from this list.`,
+                    action: { label: 'Undo', command: 'aiaccounts.usagehidden', input: { accounts: [...undo.accounts] } },
+                  })
+                }),
+          ),
+          Effect.as(Message.SavedPrefs()),
+          Effect.catch(error =>
+            Effect.sync(() => {
+              toasts.show({
+                message:
+                  undo === null
+                    ? `Could not change the hidden accounts: ${describeError(error)}. Try again.`
+                    : `Could not hide ${undo.name}: ${describeError(error)}. Try again.`,
+              })
+              return Message.SavedPrefs()
+            }),
+          ),
+        )
+    }),
+  )
+}
+
+/** A card menu's Check again: `accountsStatus` then `accountsQuota` for one account, then the chips read again. */
+export class CheckAccount extends Command.Service<CheckAccount>()('ai-accounts-status/CheckAccount', {
+  args: { account: Schema.String },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ account }) =>
+        AccountActions.check(client, account).pipe(
+          Effect.as(Message.Refreshed()),
+          Effect.catch(error =>
+            Effect.sync(() => {
+              toasts.show({ message: `Could not check: ${describeError(error)}` })
+              return Message.Refreshed()
+            }),
+          ),
+        )
+    }),
+  )
+}
+
+/** Copies a card menu's CLI command or folder path, with its toast. */
+export class CopyCardText extends Command.Service<CopyCardText>()('ai-accounts-status/CopyCardText', {
+  args: { text: Schema.String, notice: Schema.String },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(({ text, notice }) =>
+    Effect.gen(function* () {
+      if (!(yield* AccountActions.copy({ text, notice }))) {
+        toasts.show({ message: 'Could not copy. Allow clipboard access and try again.' })
+      }
+
+      return Message.Copied()
+    }),
+  )
+}
+
+/** A card menu's Remove profile: asks first, removes on a yes, then the chips read again. */
+export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts-status/RemoveAccount', {
+  args: { account: Schema.String, name: Schema.String },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const dialogs = yield* PageDialog
+
+      return ({ account, name }) =>
+        AccountActions.remove({ client, dialogs, account, name }).pipe(
+          Effect.flatMap(answer =>
+            Effect.sync(() => {
+              if (answer._tag === 'Busy') toasts.show({ message: answer.message })
+              return Message.Refreshed()
+            }),
+          ),
+          Effect.catch(error =>
+            Effect.sync(() => {
+              toasts.show({ message: describeError(error) })
+              return Message.Refreshed()
+            }),
+          ),
+        )
+    }),
+  )
+}
+
+/** A card's in-place rename: saves the new name with its notice, then the chips read again. */
+export class RenameAccount extends Command.Service<RenameAccount>()('ai-accounts-status/RenameAccount', {
+  args: { account: Schema.String, displayName: Schema.String },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ account, displayName }) =>
+        AccountActions.rename(client, { account, displayName }).pipe(
+          Effect.tap(notice => Effect.sync(() => toasts.show({ message: notice }))),
+          Effect.as(Message.Refreshed()),
+          Effect.catch(error =>
+            Effect.sync(() => {
+              toasts.show({ message: describeError(error) })
+              return Message.Refreshed()
+            }),
+          ),
         )
     }),
   )
@@ -974,6 +1140,45 @@ const styles = {
   }),
   cardBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
   cardHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
+  cardMenu: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '20px',
+    height: '20px',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    opacity: 0,
+    '[data-account-card]:hover &': { opacity: 1 },
+    '[data-account-card]:focus-within &': { opacity: 1 },
+    '&:focus': { opacity: 1 },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    '&[aria-expanded="true"]': { opacity: 1 },
+    touch: { opacity: 1, width: '44px', height: '44px' },
+    phone: { opacity: 1, width: '44px', height: '44px' },
+  }),
+  cardRename: css.class({
+    flex: 1,
+    minWidth: 0,
+    height: '24px',
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'xs',
+    fontWeight: 'semibold',
+    touch: { height: '44px' },
+    phone: { fontSize: 'sm', height: '44px' },
+  }),
   cardName: css.class({
     flex: 1,
     minWidth: 0,
@@ -1079,6 +1284,16 @@ const Model = Schema.Struct({
   followed: Schema.String,
   /** The list of accounts hidden by the person is unfolded. */
   hiddenOpen: Schema.Boolean,
+  /** `ai-accounts.usageHidden`: the accounts left out of the cards, by id. */
+  usageHidden: Schema.Array(Schema.String),
+  /** A card's account menu for one account, at a pointer point (`0, 0`: against its ⋯ button); `open` is false while it closes. */
+  cardMenu: Schema.NullOr(Schema.Struct({ account: Schema.String, x: Schema.Number, y: Schema.Number, open: Schema.Boolean })),
+  /** The account a Hide picked in a card's menu hides once its menu finished closing. */
+  pendingHide: Schema.NullOr(Schema.String),
+  /** The account a Check runs for, '' for none: its menu entry reads `Checking…` meanwhile. */
+  checking: Schema.String,
+  /** A card's name being renamed in place: the account and its draft. */
+  renaming: Schema.NullOr(Schema.Struct({ account: Schema.String, draft: Schema.String })),
   /** The budget rules on accounts, as sentences (`LoadRules`). */
   rules: Schema.Array(AccountRule),
   /** `ai-accounts.statusBar`: `known` hides the accounts whose quota the bar cannot name, `all` draws every account. */
@@ -1102,6 +1317,25 @@ const chipMark = <M>(h: Html.Tags<M>, each: Chip) =>
 
 const planLabel = AccountParts.planLabel
 
+/** The account menu of a card of the usage popover: the shared entries with Hide from this list before Remove. */
+const cardMenuEntriesOf = (chip: Chip | undefined, checking: string): ReadonlyArray<AccountMenuEntry> => {
+  if (chip === undefined) return []
+  const shared = AccountMenu.entries({
+    place: 'card',
+    checking: checking === chip.id,
+    launchCommand: chip.launchCommand,
+    profileDir: chip.profileDir,
+  })
+  const hide: AccountMenuEntry = {
+    value: 'hide',
+    label: 'Hide from this list',
+    icon: 'eyeOff',
+    ...(chip.enabled ? { note: 'The account stays on' } : {}),
+  }
+
+  return shared.flatMap(entry => (entry.value === 'remove' ? [hide, entry] : [entry]))
+}
+
 /**
  * One account as dshfiles' quota card draws it (`usage-overview.tsx` `AccountUsageCard`, owner round 35 r35-img5): the
  * mark, the name, OFF, the plan badge and the limit-reached badge; each window's label and what is left, its bar and
@@ -1115,6 +1349,12 @@ const quotaCard = <M>(
     readonly now: number
     readonly onToggleEnabled: M
     readonly onBudgets: M
+    /** Opens this card's account menu: a press on its ⋯ button (at `0, 0`) or a right click at the pointer. */
+    readonly onMenu?: (at: { readonly x: number; readonly y: number }) => M
+    /** The card's name replaced by an in-place rename field (the input the cards' view builds). */
+    readonly rename?: View.Content<M>
+    /** The card's account menu is open for it: its ⋯ button stays visible. */
+    readonly menuOpen?: boolean
     /**
      * Its own "Updated …" line: the cards say it once in their foot, and a card only when its reading lags (default on).
      * A card that reads amounts (Mistral's credit in EUR) always says it: an amount nobody spent from stays flat, and only
@@ -1124,12 +1364,13 @@ const quotaCard = <M>(
   },
 ) => {
   const each = input.chip
+  const onMenu = input.onMenu
   // `Limit reached` and the red border claim the whole account is out, so they read only once every lane the provider
   // bills is spent. A reading that spends one lane (`API credit`) names that lane instead: the Vibe allowance beside it
   // still answers, and painting the account blocked hid exactly that (owner, 2026-12-20).
   const full = each.exhausted || QuotaLanes.spentEverywhere({ windows: each.windows }, input.now)
   const lanes = full ? [] : each.windows.filter(window => QuotaSummary.isSpent(window, input.now) && QuotaLanes.lanesOf(window).length > 0)
-  return h.article
+  const card = h.article
     .key(each.id)
     .class(styles.card)
     .attr('data-account-card', each.id)
@@ -1139,7 +1380,9 @@ const quotaCard = <M>(
       // The switch ends the name's line, as a list of integrations toggles each row in place: no row of its own.
       h.div.class(styles.cardHead).children(
         chipMark(h, each),
-        h.p.class(styles.cardName).attr('data-part', 'account-card-name').children(each.name),
+        ...(input.rename === undefined
+          ? [h.p.class(styles.cardName).attr('data-part', 'account-card-name').children(each.name)]
+          : [input.rename]),
         ...(each.plan === null
           ? []
           : [
@@ -1160,6 +1403,20 @@ const quotaCard = <M>(
                 .children(`${QuotaWindowView.labelOf(window)} limited`),
             )
           : []),
+        ...(onMenu === undefined
+          ? []
+          : [
+              h.button
+                .attr('type', 'button')
+                .attr('id', `account-card-menu-${each.id}`)
+                .attr('data-account-card-menu', each.id)
+                .attr('aria-label', `Actions for ${each.name}`)
+                .attr('aria-haspopup', 'menu')
+                .attr('aria-expanded', input.menuOpen === true ? 'true' : 'false')
+                .class(styles.cardMenu)
+                .on('click', () => onMenu({ x: 0, y: 0 }))
+                .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true')),
+            ]),
         AccountParts.switchControl(h, {
           id: `account-enable-${each.id}`,
           label: each.enabled ? `Turn off ${each.name}` : `Turn on ${each.name}`,
@@ -1226,6 +1483,12 @@ const quotaCard = <M>(
               ]),
         ),
     )
+
+  return onMenu === undefined
+    ? card
+    : card
+        .attr('data-press-menu', '')
+        .on('contextmenu', ({ x, y }) => onMenu({ x, y }), { preventDefault: true })
 }
 
 /** The status bar's account card, for the pages and tests that draw one on its own. */
@@ -1235,6 +1498,29 @@ export class QuotaCard {
 
 /** One account's card data: what `QuotaCard.card` draws. */
 export type QuotaChip = Chip
+
+/** The save a pending Hide asks for, or null when none waits: shared by the menu settling and the cards closing. */
+const pendingHideSave = (model: typeof Model.Type) => {
+  if (model.pendingHide === null) return null
+  const account = model.pendingHide
+  const chip = model.chips.find(each => each.id === account)
+  if (chip === undefined) return { fields: { pendingHide: null } as const, command: null }
+  const accounts = model.usageHidden.includes(account) ? model.usageHidden : [...model.usageHidden, account]
+
+  return {
+    fields: {
+      pendingHide: null,
+      usageHidden: accounts,
+      prefsEdits: model.prefsEdits + 1,
+      prefsSaving: model.prefsSaving + 1,
+    } as const,
+    command: SaveUsageHidden.make({ accounts, undo: { name: chip.name, enabled: chip.enabled, accounts: model.usageHidden } }),
+  }
+}
+
+/** The "N hidden" line's button: the focus lands there when a Hide applied while the cards stay open. */
+const hiddenToggleRef = Html.ref('AccountHiddenToggle', 'button')
+const focusHiddenToggle = HtmlCommand.Focus.make({ ref: hiddenToggleRef }).pipe(Command.asNoop)
 
 const StatusDef = Html.component({ name: 'AccountStatus', model: Model, message: Message, events: IslandEvents })
 
@@ -1269,6 +1555,11 @@ export const AccountStatusNoDeps = StatusDef.make({
       asked: 0,
       followed: focusedThread.current(),
       hiddenOpen: false,
+      usageHidden: [],
+      cardMenu: null,
+      pendingHide: null,
+      checking: '',
+      renaming: null,
       rules: [],
       bar: defaultBar,
       off: defaultOff,
@@ -1278,17 +1569,20 @@ export const AccountStatusNoDeps = StatusDef.make({
     }).run(LoadRules.make(), RefreshAccounts.make({ edits: 0 })),
   update: {
     // A read that started before the page's last change was stored answers with the preferences that change replaced.
-    Loaded: ($, { chips, now, dueAt, thread, prefs, edits, bar, off }) =>
-      $.evolve({
+    Loaded: ($, { chips, now, dueAt, thread, prefs, edits, bar, off, usageHidden }) => {
+      const kept = edits === $.model.prefsEdits && $.model.prefsSaving === 0
+      return $.evolve({
         chips,
         now,
         dueAt,
         thread,
-        prefs: edits === $.model.prefsEdits && $.model.prefsSaving === 0 ? prefs : $.model.prefs,
+        prefs: kept ? prefs : $.model.prefs,
+        usageHidden: kept ? (usageHidden ?? []) : $.model.usageHidden,
         bar: bar ?? defaultBar,
         off: off ?? defaultOff,
         refreshing: false,
-      }),
+      })
+    },
     // The bar measured its own line: the chips past that count fold into "+N".
     Fitted: ($, { shown, of }) => $.evolve({ fit: { shown, of } }),
     ToggledOverflow: ($, { open }) => $.evolve({ overflowOpen: open }),
@@ -1325,9 +1619,9 @@ export const AccountStatusNoDeps = StatusDef.make({
             SavePrefs.make({ prefs: $.model.pending }),
           ),
     // The bar keeps the chips it draws: the next change, or the next reading due, reads again.
-    Failed: $ => $.evolve({ refreshing: false }),
+    Failed: $ => $.evolve({ refreshing: false, checking: '' }),
     Followed: ($, { thread }) => (thread === $.model.followed ? $ : $.evolve({ followed: thread, asked: $.model.asked + 1 })),
-    Refreshed: $ => $.evolve({ asked: $.model.asked + 1 }),
+    Refreshed: $ => $.evolve({ asked: $.model.asked + 1, checking: '' }),
     SavedPrefs: $ => $.evolve({ prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving - 1, asked: $.model.asked + 1 }),
     Ticked: ($, { now }) =>
       $.model.dueAt !== null && now >= $.model.dueAt ? $.evolve({ now }).run(RefreshAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ now }),
@@ -1337,7 +1631,18 @@ export const AccountStatusNoDeps = StatusDef.make({
       $.model.open && $.model.cardsFor === account
         ? $.evolve({ open: false })
         : $.evolve({ open: true, cardsFor: account, tip: '', overflowOpen: false }).run(RefreshAccounts.make({ edits: $.model.prefsEdits }), LoadRules.make()),
-    ClosedCards: $ => $.evolve({ open: false, hiddenOpen: false }),
+    ClosedCards: $ => {
+      const saved = pendingHideSave($.model)
+      const closed = $.evolve({
+        open: false,
+        hiddenOpen: false,
+        cardMenu: null,
+        pendingHide: null,
+        renaming: null,
+        ...(saved === null ? {} : saved.fields),
+      })
+      return saved === null || saved.command === null ? closed : closed.run(saved.command)
+    },
     PressedAddAccount: $ => $.evolve({ open: false, adding: true, tip: '' }),
     ClosedAddAccount: ($, { added }) => $.evolve({ adding: false, asked: added === '' ? $.model.asked : $.model.asked + 1 }),
     Hovered: ($, { account }) => ($.model.open || $.model.menuOpen ? $.evolve({}) : $.evolve({ tip: account })),
@@ -1350,10 +1655,67 @@ export const AccountStatusNoDeps = StatusDef.make({
     PressedRefresh: $ => ($.model.refreshing ? $.evolve({}) : $.evolve({ refreshing: true }).run(RefreshAccounts.make({ edits: $.model.prefsEdits }))),
     PressedSettings: $ => $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
     ToggledHiddenList: $ => $.evolve({ hiddenOpen: !$.model.hiddenOpen }),
-    ShowedHidden: ($, { account }) => {
-      const prefs = { ...$.model.prefs, hidden: $.model.prefs.hidden.filter(id => id !== account) }
-      return $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving + 1 }).run(SavePrefs.make({ prefs }))
+    ShowedHidden: ($, { accounts }) => {
+      const ids = new Set(accounts)
+      const hadPrefs = $.model.prefs.hidden.some(id => ids.has(id))
+      const hadUsage = $.model.usageHidden.some(id => ids.has(id))
+      if (!hadPrefs && !hadUsage) return $.evolve({})
+      const prefs = hadPrefs ? { ...$.model.prefs, hidden: $.model.prefs.hidden.filter(id => !ids.has(id)) } : $.model.prefs
+      const usageHidden = hadUsage ? $.model.usageHidden.filter(id => !ids.has(id)) : $.model.usageHidden
+      const writes = (hadPrefs ? 1 : 0) + (hadUsage ? 1 : 0)
+      return $.evolve({
+        prefs,
+        usageHidden,
+        prefsEdits: $.model.prefsEdits + writes,
+        prefsSaving: $.model.prefsSaving + writes,
+      }).run(
+        ...(hadPrefs ? [SavePrefs.make({ prefs })] : []),
+        ...(hadUsage ? [SaveUsageHidden.make({ accounts: usageHidden, undo: null })] : []),
+      )
     },
+    OpenedCardMenu: ($, { account, x, y }) => {
+      const saved = pendingHideSave($.model)
+      const opened = $.evolve({ cardMenu: { account, x, y, open: true }, ...(saved === null ? {} : saved.fields) })
+      return saved === null || saved.command === null ? opened : opened.run(saved.command)
+    },
+    ClosedCardMenu: $ =>
+      $.model.cardMenu === null ? $.evolve({}) : $.evolve({ cardMenu: { ...$.model.cardMenu, open: false } }),
+    PickedCardMenu: ($, { value }) => {
+      const menu = $.model.cardMenu
+      const account = menu?.account ?? ''
+      const chip = $.model.chips.find(each => each.id === account)
+      const closed = menu === null ? $.evolve({ cardMenu: null }) : $.evolve({ cardMenu: { ...menu, open: false } })
+      if (account === '' || chip === undefined) return closed
+      if (value === 'hide') return closed.evolve({ pendingHide: account })
+      if (value === 'check') return closed.evolve({ checking: account }).run(CheckAccount.make({ account }))
+      if (value === 'usage') return closed.evolve({ open: false, hiddenOpen: false }).emit(IslandEvents.OpenPanel({ kind: 'usage', params: { account } }))
+      if (value === 'copy-command' || value === 'copy-folder') {
+        const copied = AccountMenu.copyOf({ value, launchCommand: chip.launchCommand, profileDir: chip.profileDir, host: chip.host })
+        if (copied === null) return closed
+        return closed.run(CopyCardText.make(copied))
+      }
+      if (value === 'rename') return closed.evolve({ renaming: { account, draft: chip.name } })
+      if (value === 'remove') return closed.evolve({ open: false, hiddenOpen: false, renaming: null }).run(RemoveAccount.make({ account, name: chip.name }))
+      return closed
+    },
+    // Drawn as the menu settles closed, then hidden: Hide takes away the card the menu hangs from.
+    SettledCardMenu: ($, { open }) => {
+      if (open) return $.evolve({})
+      const saved = pendingHideSave($.model)
+      const closed = $.evolve({ cardMenu: null, ...(saved === null ? {} : saved.fields) })
+      return saved === null || saved.command === null ? closed : closed.run(saved.command, focusHiddenToggle)
+    },
+    TypedRename: ($, { value }) => ($.model.renaming === null ? $.evolve({}) : $.evolve({ renaming: { ...$.model.renaming, draft: value } })),
+    CancelledRename: $ => $.evolve({ renaming: null }),
+    SubmittedRename: $ => {
+      const renaming = $.model.renaming
+      if (renaming === null) return $.evolve({})
+      const name = renaming.draft.trim()
+      const chip = $.model.chips.find(each => each.id === renaming.account)
+      if (name === '' || chip === undefined || name === chip.name) return $.evolve({ renaming: null })
+      return $.evolve({ renaming: null }).run(RenameAccount.make({ account: renaming.account, displayName: name }))
+    },
+    Copied: $ => $.evolve({}),
     PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
   },
   subscriptions: ({ model }) => [
@@ -1566,19 +1928,69 @@ export const AccountStatusNoDeps = StatusDef.make({
           ),
     })
     // The cards (dshfiles' UsageOverview): the provider filter, grouped by provider with the least left first; the
-    // accounts the person hid fold into "N hidden by you".
+    // accounts the person hid fold into "N hidden".
     const providers = accountKinds.filter(kind => model.chips.some(chip => chip.kind === kind))
     const activeProvider = model.provider !== 'all' && !providers.some(kind => kind === model.provider) ? 'all' : model.provider
     const inProvider = model.chips.filter(chip => activeProvider === 'all' || chip.kind === activeProvider)
+    const hiddenByPerson = (chip: Chip) => model.prefs.hidden.includes(chip.id) || model.usageHidden.includes(chip.id)
     const shownCards = byRemaining(
-      inProvider.filter(chip => !model.prefs.hidden.includes(chip.id)),
+      inProvider.filter(chip => !hiddenByPerson(chip)),
       model.now,
     )
-    const hiddenCards = inProvider.filter(chip => model.prefs.hidden.includes(chip.id))
+    const hiddenCards = inProvider.filter(hiddenByPerson)
+    const hiddenInUse = hiddenCards.filter(each => each.inUse).length
+    const hiddenWords = `${hiddenCards.length} hidden${hiddenInUse === 0 ? '' : ` · ${hiddenInUse} used by this thread`}`
     // One "Updated …" for the cards, from the newest reading; a card whose reading lags it by more than a refresh says
     // its own (Opus, council r1: every card repeated the same line), and so does one older than an hour (owner 2026-12-24).
     const newest = Math.max(0, ...shownCards.map(each => each.checkedAt ?? 0))
     const lags = (each: Chip) => each.checkedAt !== null && (newest - each.checkedAt > lagAllowance || model.now - each.checkedAt > oldReading)
+    const hiddenToggle = h.button
+      .attr('type', 'button')
+      .ref(hiddenToggleRef)
+      .attr('aria-expanded', String(model.hiddenOpen))
+      .class(styles.hiddenToggle)
+      .on('click', Message.ToggledHiddenList())
+      .children(
+        h.span.children(hiddenWords),
+        h.span.class(panelGlyphs.chevronDown, styles.chevron).attr('aria-hidden', 'true'),
+      )
+    // The card's account menu, drawn inside the cards popover so the focus stays there and the cards stay open.
+    const cardMenuAt = model.cardMenu
+    const cardMenuChip = cardMenuAt === null ? undefined : model.chips.find(each => each.id === cardMenuAt.account)
+    const cardMenuEntries = cardMenuEntriesOf(cardMenuChip, model.checking)
+    const anchorProps =
+      cardMenuAt === null
+        ? {}
+        : cardMenuAt.x === 0 && cardMenuAt.y === 0
+          ? { anchor: `account-card-menu-${cardMenuAt.account}` }
+          : { anchor: { x: cardMenuAt.x, y: cardMenuAt.y, width: 0, height: 0 } }
+    const cardMenu = Menu(h, {
+      key: 'account-card-menu',
+      props: {
+        open: cardMenuAt?.open === true,
+        id: 'account-card-menu',
+        triggerId: cardMenuAt === null ? null : `account-card-menu-${cardMenuAt.account}`,
+        ...anchorProps,
+        items: cardMenuEntries.map(entry => ({ value: entry.value, label: entry.label, disabled: entry.disabled === true })),
+        side: 'bottom',
+        align: 'end',
+      },
+      onEmit: {
+        Picked: ({ value }) => Message.PickedCardMenu({ value }),
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: ({ open }) => Message.SettledCardMenu({ open }),
+        RequestedOpen: () => undefined,
+        RequestedClose: () => Message.ClosedCardMenu(),
+      },
+      view: parts =>
+        parts.positioner(h.div.class(headerChip.positioner)).children(
+          parts
+            .popup(h.div.class(headerChip.popup))
+            .attr('data-account-card-menu-for', cardMenuAt?.account ?? '')
+            .children(...AccountMenu.rows(h, parts, cardMenuEntries)),
+        ),
+    })
     // The account cards: a popover in the top layer, against the row as DSH's opens against its strip.
     const cards = Popover(h, {
       key: 'account-cards',
@@ -1706,6 +2118,33 @@ export const AccountStatusNoDeps = StatusDef.make({
                                     now: model.now,
                                     onToggleEnabled: Message.ToggledEnabled({ account: each.id }),
                                     onBudgets: Message.PressedBudgets({ account: each.id }),
+                                    onMenu: at => Message.OpenedCardMenu({ account: each.id, x: at.x, y: at.y }),
+                                    menuOpen: model.cardMenu !== null && model.cardMenu.open && model.cardMenu.account === each.id,
+                                    ...(model.renaming !== null && model.renaming.account === each.id
+                                      ? {
+                                          rename: h.input
+                                            .attr('type', 'text')
+                                            .attr('aria-label', 'Display name')
+                                            .attr('data-rename', each.id)
+                                            .attr('data-final-focus', 'account-card-menu')
+                                            .attr('maxlength', '120')
+                                            .attr('autofocus', '')
+                                            .class(styles.cardRename)
+                                            .value(model.renaming.draft)
+                                            .on('input', ({ value }) => Message.TypedRename({ value }))
+                                            .on(
+                                              'keydown',
+                                              ({ key, composing }) => {
+                                                if (composing) return undefined
+                                                if (key === 'Enter') return Message.SubmittedRename()
+                                                if (key === 'Escape') return Message.CancelledRename()
+
+                                                return undefined
+                                              },
+                                              { preventDefault: true },
+                                            ),
+                                        }
+                                      : {}),
                                     updated: lags(each),
                                   }),
                                 )),
@@ -1725,15 +2164,7 @@ export const AccountStatusNoDeps = StatusDef.make({
                                 .class(styles.hiddenFoot)
                                 .attr('data-part', 'account-hidden-list')
                                 .children(
-                                  h.button
-                                    .attr('type', 'button')
-                                    .attr('aria-expanded', String(model.hiddenOpen))
-                                    .class(styles.hiddenToggle)
-                                    .on('click', Message.ToggledHiddenList())
-                                    .children(
-                                      h.span.children(`${hiddenCards.length} hidden by you`),
-                                      h.span.class(panelGlyphs.chevronDown, styles.chevron).attr('aria-hidden', 'true'),
-                                    ),
+                                  hiddenToggle,
                                   ...(model.hiddenOpen
                                     ? [
                                         h.ul.class(styles.hiddenRows).children(
@@ -1748,15 +2179,29 @@ export const AccountStatusNoDeps = StatusDef.make({
                                                   .attr('type', 'button')
                                                   .attr('data-account-show', each.id)
                                                   .class(styles.footLink)
-                                                  .on('click', Message.ShowedHidden({ account: each.id }))
+                                                  .on('click', Message.ShowedHidden({ accounts: [each.id] }))
                                                   .children('Show'),
                                               ),
                                           ),
+                                          ...(hiddenCards.length >= 2
+                                            ? [
+                                                h.li.key('show-all').class(styles.hiddenRow).children(
+                                                  h.span.class(styles.hiddenName),
+                                                  h.button
+                                                    .attr('type', 'button')
+                                                    .attr('data-part', 'account-show-all')
+                                                    .class(styles.footLink)
+                                                    .on('click', Message.ShowedHidden({ accounts: hiddenCards.map(each => each.id) }))
+                                                    .children('Show all'),
+                                                ),
+                                              ]
+                                            : []),
                                         ),
                                       ]
                                     : []),
                                 ),
                             ]),
+                        cardMenu,
                       ),
                   ),
                 ),
@@ -1841,6 +2286,11 @@ export const AccountStatus = AccountStatusNoDeps.pipe(
       LoadRules.layer,
       SetEnabled.layer,
       SavePrefs.layer,
+      SaveUsageHidden.layer,
+      CheckAccount.layer,
+      CopyCardText.layer,
+      RenameAccount.layer,
+      RemoveAccount.layer.pipe(Layer.provide(PageDialog.layer)),
       UseForThread.layer,
     ],
     { local: true },
