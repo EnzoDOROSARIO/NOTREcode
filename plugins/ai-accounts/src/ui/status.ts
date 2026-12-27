@@ -44,6 +44,7 @@ import { AccountRule, RuleWords } from './rule-words.ts'
 import { AccountActions } from './account-actions.ts'
 import { AccountMenu, type AccountMenuEntry } from './account-menu.ts'
 import { accountWatch } from './account-changes.ts'
+import { AccountOrder } from './account-order.ts'
 
 /**
  * DSH's account chips in the status bar (`statusbar.items`), ported from `@dshfiles/ai-accounts`' `QuotaStatusLine`: one
@@ -107,6 +108,7 @@ const Prefs = Schema.Struct({
   pinned: Schema.Array(Schema.String),
   hidden: Schema.Array(Schema.String),
   shortNames: Schema.Boolean,
+  sort: Schema.optionalKey(Schema.Literals(['most-left', 'mine'])),
   size: Schema.optionalKey(CardsSize),
 })
 type Prefs = typeof Prefs.Type
@@ -165,6 +167,13 @@ const Message = UiSchema.TaggedEnum({
   Clicked: { account: Schema.String },
   /** The cards asked to close: Escape, a press outside, focus leaving. */
   ClosedCards: {},
+  /** The sort line switches the order: most quota left first, or the person's own order. */
+  ChangedSort: { sort: Schema.Literals(['most-left', 'mine']) },
+  /** The pointer entered or left the chips' row. */
+  EnteredBar: {},
+  LeftBar: {},
+  /** A pointer pressed the chips' row: a finger never holds the bar's order. */
+  PressedBar: { touch: Schema.Boolean },
   /** The pointer rested on a chip (or focus reached it): its hover card shows. */
   Hovered: { account: Schema.String },
   Unhovered: { account: Schema.String },
@@ -410,16 +419,24 @@ export class SetEnabled extends Command.Service<SetEnabled>()('ai-accounts-statu
 
 /** The chip preferences as `web.statusChips` stores them: the size only once the cards were dragged. */
 const prefsValue = (prefs: Prefs) => {
-  const value = { order: [...prefs.order], pinned: [...prefs.pinned], hidden: [...prefs.hidden], shortNames: prefs.shortNames }
+  const value = {
+    order: [...prefs.order],
+    pinned: [...prefs.pinned],
+    hidden: [...prefs.hidden],
+    shortNames: prefs.shortNames,
+    ...(prefs.sort === undefined ? {} : { sort: prefs.sort }),
+  }
   return prefs.size === undefined ? value : { ...value, size: { width: prefs.size.width, height: prefs.size.height } }
 }
+
+const moveOrderNotice = 'Accounts keep your order now. "Sort by most left" in this menu changes it back.'
 
 /**
  * Writes the chip preferences (`config.set`, the owner's page), then the chips read them back. One write at a time, in
  * the order they were made: each holds every preference, so an earlier one that arrives last would undo the later ones.
  */
 export class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/SavePrefs', {
-  args: { prefs: Prefs },
+  args: { prefs: Prefs, notice: Schema.optionalKey(Schema.String) },
   success: Message,
   mode: 'queue',
 }) {
@@ -427,8 +444,9 @@ export class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ prefs }) =>
+      return ({ prefs, notice }) =>
         client.invokeById('config.set', { key: prefsKey, value: prefsValue(prefs) }).pipe(
+          Effect.tap(() => (notice === undefined ? Effect.void : Effect.sync(() => toasts.show({ message: notice })))),
           Effect.as(Message.SavedPrefs()),
           Effect.orElseSucceed(() => Message.SavedPrefs()),
         )
@@ -739,37 +757,50 @@ export const ResizeCards = Mount.makeStream('ResizeAccountCards', { args: {} }, 
 
 const quotaOf = (each: Chip) => ({ windows: each.windows, enabled: each.enabled, exhausted: each.exhausted, signedOut: each.signedOut })
 
-/** Where a chip sits on the bar: 0 a reading (percent or limit), 1 on without one (sign in, unread), 2 off. */
-const tierOf = (chip: Chip, now: number) => (!chip.enabled ? 2 : QuotaSummary.segment(quotaOf(chip), now).metered ? 0 : 1)
-
-/** The chips in the order the bar shows them: pinned first; then accounts with a reading, then on without one, then off; inside each, the person's order, then routing priority. */
-const orderedChips = (chips: ReadonlyArray<Chip>, prefs: Prefs, now: number) => {
-  const rank = (chip: Chip) => {
-    const at = prefs.order.indexOf(chip.id)
-    return at === -1 ? prefs.order.length + chips.indexOf(chip) : at
+/** The chips in an order the bar or the cards keep while held: held ids first, accounts new since then at the end. */
+const keepHeldOrder = (ordered: ReadonlyArray<Chip>, held: ReadonlyArray<string>): ReadonlyArray<Chip> => {
+  if (held.length === 0) return ordered
+  const byId = new Map(ordered.map(each => [each.id, each] as const))
+  const kept: Array<Chip> = []
+  for (const id of held) {
+    const chip = byId.get(id)
+    if (chip !== undefined) kept.push(chip)
   }
-  return chips.toSorted(
-    (a, b) =>
-      Number(prefs.pinned.includes(b.id)) - Number(prefs.pinned.includes(a.id)) ||
-      (prefs.pinned.includes(a.id) || prefs.pinned.includes(b.id) ? 0 : tierOf(a, now) - tierOf(b, now)) ||
-      rank(a) - rank(b),
-  )
+  const seen = new Set(kept.map(each => each.id))
+  return [...kept, ...ordered.filter(each => !seen.has(each.id))]
 }
 
-/** The preferences once the chip menu's `value` ran on `account` (`shown`: the chips drawn, in order). */
-const nextPrefs = (prefs: Prefs, value: string, account: string, shown: ReadonlyArray<string>): Prefs => {
+const orderIds = (chips: ReadonlyArray<Chip>, prefs: Prefs, now: number) =>
+  AccountOrder.sorted({ accounts: chips, prefs, now }).map(each => each.id)
+
+const barOrder = (chips: ReadonlyArray<Chip>, prefs: Prefs, now: number, held: ReadonlyArray<string>) =>
+  keepHeldOrder(AccountOrder.sorted({ accounts: chips, prefs, now }), held)
+
+/** The preferences once the chip menu's `value` ran on `account` (`displayed`: every account id in shown order, `visible`: drawn ids). */
+const nextPrefs = (options: {
+  readonly chips: ReadonlyArray<Chip>
+  readonly prefs: Prefs
+  readonly now: number
+  readonly value: string
+  readonly account: string
+  readonly displayed: ReadonlyArray<string>
+  readonly visible: ReadonlyArray<string>
+}): Prefs => {
+  const { chips, prefs, now, value, account, displayed, visible } = options
+  if (value === 'sort') return { ...prefs, sort: 'most-left' }
+  if (value === 'mine') return { ...prefs, sort: 'mine' }
   if (value === 'pin') return { ...prefs, pinned: [...prefs.pinned, account] }
   if (value === 'unpin') return { ...prefs, pinned: prefs.pinned.filter(id => id !== account) }
   if (value === 'hide') return { ...prefs, hidden: [...prefs.hidden, account] }
   if (value === 'show-hidden') return { ...prefs, hidden: [] }
   if (value === 'short-names') return { ...prefs, shortNames: !prefs.shortNames }
-  const at = shown.indexOf(account)
-  const to = value === 'left' ? at - 1 : value === 'right' ? at + 1 : -1
-  if (at === -1 || to < 0 || to >= shown.length) return prefs
-  const order = [...shown]
-  order[at] = shown[to] ?? account
-  order[to] = account
-  return { ...prefs, order }
+  if (value !== 'left' && value !== 'right') return prefs
+  const at = visible.indexOf(account)
+  if (at === -1) return prefs
+  const target = visible[value === 'left' ? at - 1 : at + 1]
+  if (target === undefined) return prefs
+  const edge: 'before' | 'after' = value === 'left' ? 'before' : 'after'
+  return AccountOrder.moved({ accounts: chips, prefs, now, shown: displayed, account, target, edge })
 }
 
 const money = (value: number, currency: string | null) =>
@@ -837,22 +868,6 @@ const unreadWords = (chip: Chip) => {
 
 /** The provider tabs' order, as dshfiles' KIND_GROUPS. */
 const accountKinds = ['claude', 'codex', 'copilot', 'opencode', 'vibe', 'antigravity', 'api'] as const
-
-/**
- * dshfiles' `byRemaining` (b:4v6p): grouped by provider, the provider with the most constrained account first, and the
- * least left first inside a group; accounts that are off or read nothing close their group.
- */
-const byRemaining = (chips: ReadonlyArray<Chip>, now: number) => {
-  const remaining = (chip: Chip) => {
-    if (!chip.enabled) return Number.POSITIVE_INFINITY
-    const window = QuotaSummary.bindingWindow(chip.windows, now)
-    return window === undefined ? Number.MAX_VALUE : QuotaSummary.percentLeft(window)
-  }
-  const low = new Map<string, number>()
-  for (const chip of chips) low.set(chip.kind, Math.min(low.get(chip.kind) ?? Number.POSITIVE_INFINITY, remaining(chip)))
-  const kinds = [...low.entries()].toSorted((left, right) => left[1] - right[1]).map(([kind]) => kind)
-  return kinds.flatMap(kind => chips.filter(chip => chip.kind === kind).toSorted((left, right) => remaining(left) - remaining(right)))
-}
 
 const kindNames = {
   claude: 'Claude',
@@ -1073,11 +1088,13 @@ const styles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
   }),
+  cardsTailRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, flexWrap: 'wrap' }),
   hiddenToggle: css.class({
     display: 'flex',
     alignItems: 'center',
     gap: 0.5,
-    width: '100%',
+    flex: 1,
+    minWidth: 0,
     padding: 0,
     borderWidth: 0,
     backgroundColor: 'transparent',
@@ -1089,6 +1106,35 @@ const styles = {
     _hover: { color: 'fg' },
     '& > span:first-child': { flex: 1, minWidth: 0 },
     touch: { minHeight: '44px' },
+  }),
+  sortRow: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flex: 'none',
+    marginLeft: 'auto',
+    fontSize: '3xs',
+    color: 'fg-muted',
+    fontVariantNumeric: 'tabular-nums',
+    phone: { fontSize: '2xs' },
+  }),
+  sortLabel: css.class({ whiteSpace: 'nowrap' }),
+  sortButton: css.class({
+    flex: 'none',
+    minHeight: '24px',
+    paddingInline: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'accent-ink',
+    font: 'inherit',
+    fontSize: 'inherit',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    touch: { minHeight: '44px' },
+    phone: { minHeight: '44px' },
   }),
   chevron: css.class({ '[aria-expanded="true"] > &': { transform: 'rotate(180deg)' } }),
   hiddenRows: css.class({
@@ -1269,6 +1315,16 @@ const Model = Schema.Struct({
   menuOpen: Schema.Boolean,
   /** Preferences picked in the menu, applied when it has closed (Hide takes away the chip the menu is anchored to). */
   pending: Schema.NullOr(Prefs),
+  /** A move picked in the menu switched the sort: its notice shows once when the move applies. */
+  pendingToast: Schema.Boolean,
+  /** The account order the open cards keep (ids, `[]` none). */
+  heldCards: Schema.Array(Schema.String),
+  /** The account order the bar keeps while the pointer or its menu is on it (ids, `[]` none). */
+  heldBar: Schema.Array(Schema.String),
+  /** The pointer is on the chips' row. */
+  pointerOnBar: Schema.Boolean,
+  /** The last pointer that pressed the chips' row was a finger: a touch pointer never holds the bar. */
+  barTouch: Schema.Boolean,
   /** The page's own preference changes and their finished writes so far: a read that started before the last one keeps the page's preferences. */
   prefsEdits: Schema.Number,
   /** The preference writes not answered yet: until the last one is, a read may answer with what it replaces. */
@@ -1547,6 +1603,11 @@ export const AccountStatusNoDeps = StatusDef.make({
       menuFor: '',
       menuOpen: false,
       pending: null,
+      pendingToast: false,
+      heldCards: [],
+      heldBar: [],
+      pointerOnBar: false,
+      barTouch: false,
       prefsEdits: 0,
       prefsSaving: 0,
       adding: false,
@@ -1597,7 +1658,33 @@ export const AccountStatusNoDeps = StatusDef.make({
       return $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving + 1 }).run(SavePrefs.make({ prefs }))
     },
     LoadedRules: ($, { rules }) => $.evolve({ rules }),
-    OpenedChipMenu: ($, { account }) => $.evolve({ menuFor: account, menuOpen: true, open: false, tip: '' }),
+    ChangedSort: ($, { sort }) => {
+      const prefs = { ...$.model.prefs, sort }
+      const held = orderIds($.model.chips, prefs, $.model.now)
+      return $.evolve({
+        prefs,
+        heldCards: $.model.open ? held : [],
+        heldBar: $.model.pointerOnBar ? held : [],
+        prefsEdits: $.model.prefsEdits + 1,
+        prefsSaving: $.model.prefsSaving + 1,
+      }).run(SavePrefs.make({ prefs }))
+    },
+    EnteredBar: $ => {
+      if ($.model.barTouch) return $.evolve({})
+      const held = barOrder($.model.chips, $.model.prefs, $.model.now, $.model.heldBar).map(each => each.id)
+      return $.evolve({ pointerOnBar: true, heldBar: held })
+    },
+    LeftBar: $ => $.evolve({ pointerOnBar: false, ...($.model.menuOpen ? {} : { heldBar: [] }) }),
+    PressedBar: ($, { touch }) =>
+      touch ? $.evolve({ barTouch: true, pointerOnBar: false, heldBar: [] }) : $.evolve({ barTouch: false }),
+    OpenedChipMenu: ($, { account }) => {
+      const held = $.model.barTouch
+        ? []
+        : $.model.heldBar.length > 0
+          ? $.model.heldBar
+          : orderIds($.model.chips, $.model.prefs, $.model.now)
+      return $.evolve({ menuFor: account, menuOpen: true, open: false, tip: '', heldBar: held })
+    },
     ToggledChipMenu: ($, { open }) => $.evolve({ menuOpen: open && $.model.menuFor !== '' }),
     PickedChipAction: ($, { value }) => {
       const account = $.model.menuFor
@@ -1605,19 +1692,40 @@ export const AccountStatusNoDeps = StatusDef.make({
       if (account === '') return closed
       if (value === 'use' || value === 'release')
         return $.model.thread === '' ? closed : closed.run(UseForThread.make({ thread: $.model.thread, account, release: value === 'release' }))
-      const shown = orderedChips($.model.chips, $.model.prefs, $.model.now)
-        .filter(chip => !$.model.prefs.hidden.includes(chip.id))
-        .map(chip => chip.id)
-      const prefs = nextPrefs($.model.prefs, value, account, shown)
-      return $.evolve({ menuOpen: false, pending: prefs })
+      const bar = barOrder($.model.chips, $.model.prefs, $.model.now, $.model.heldBar)
+      const displayed = bar.map(chip => chip.id)
+      const visible = displayed.filter(id => !$.model.prefs.hidden.includes(id))
+      const prefs = nextPrefs({ chips: $.model.chips, prefs: $.model.prefs, now: $.model.now, value, account, displayed, visible })
+      if (prefs === $.model.prefs) return closed
+      const switched = (value === 'left' || value === 'right') && $.model.prefs.sort !== 'mine' && prefs.sort === 'mine'
+      return $.evolve({ menuOpen: false, pending: prefs, pendingToast: switched })
     },
     // Drawn as the menu settles closed, then written: the read after the write answers with the same preferences.
-    SettledChipMenu: ($, { open }) =>
-      open || $.model.pending === null
-        ? $.evolve({})
-        : $.evolve({ prefs: $.model.pending, pending: null, prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving + 1 }).run(
-            SavePrefs.make({ prefs: $.model.pending }),
-          ),
+    SettledChipMenu: ($, { open }) => {
+      if (open) return $.evolve({})
+      const pending = $.model.pending
+      if (pending === null) return $.evolve({ heldBar: $.model.pointerOnBar ? $.model.heldBar : [] })
+      const moved = pending.order !== $.model.prefs.order || pending.pinned !== $.model.prefs.pinned || pending.sort !== $.model.prefs.sort
+      const nextOrder = moved ? orderIds($.model.chips, pending, $.model.now) : null
+      return $.evolve({
+        prefs: pending,
+        pending: null,
+        pendingToast: false,
+        prefsEdits: $.model.prefsEdits + 1,
+        prefsSaving: $.model.prefsSaving + 1,
+        ...(nextOrder === null
+          ? $.model.open
+            ? {}
+            : { heldCards: [] }
+          : { heldCards: $.model.open ? nextOrder : [] }),
+        heldBar: $.model.pointerOnBar ? (nextOrder ?? $.model.heldBar) : [],
+      }).run(
+        SavePrefs.make({
+          prefs: pending,
+          ...($.model.pendingToast ? { notice: moveOrderNotice } : {}),
+        }),
+      )
+    },
     // The bar keeps the chips it draws: the next change, or the next reading due, reads again.
     Failed: $ => $.evolve({ refreshing: false, checking: '' }),
     Followed: ($, { thread }) => (thread === $.model.followed ? $ : $.evolve({ followed: thread, asked: $.model.asked + 1 })),
@@ -1629,12 +1737,19 @@ export const AccountStatusNoDeps = StatusDef.make({
       $.evolve({ chips: $.model.chips.map(chip => ({ ...chip, working: working.find(entry => entry.account === chip.id)?.count ?? 0 })) }),
     Clicked: ($, { account }) =>
       $.model.open && $.model.cardsFor === account
-        ? $.evolve({ open: false })
-        : $.evolve({ open: true, cardsFor: account, tip: '', overflowOpen: false }).run(RefreshAccounts.make({ edits: $.model.prefsEdits }), LoadRules.make()),
+        ? $.evolve({ open: false, heldCards: [] })
+        : $.evolve({
+            open: true,
+            cardsFor: account,
+            tip: '',
+            overflowOpen: false,
+            ...($.model.open ? {} : { heldCards: barOrder($.model.chips, $.model.prefs, $.model.now, $.model.heldBar).map(each => each.id) }),
+          }).run(RefreshAccounts.make({ edits: $.model.prefsEdits }), LoadRules.make()),
     ClosedCards: $ => {
       const saved = pendingHideSave($.model)
       const closed = $.evolve({
         open: false,
+        heldCards: [],
         hiddenOpen: false,
         cardMenu: null,
         pendingHide: null,
@@ -1643,7 +1758,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       })
       return saved === null || saved.command === null ? closed : closed.run(saved.command)
     },
-    PressedAddAccount: $ => $.evolve({ open: false, adding: true, tip: '' }),
+    PressedAddAccount: $ => $.evolve({ open: false, heldCards: [], adding: true, tip: '' }),
     ClosedAddAccount: ($, { added }) => $.evolve({ adding: false, asked: added === '' ? $.model.asked : $.model.asked + 1 }),
     Hovered: ($, { account }) => ($.model.open || $.model.menuOpen ? $.evolve({}) : $.evolve({ tip: account })),
     Unhovered: ($, { account }) => ($.model.tip === account ? $.evolve({ tip: '' }) : $.evolve({})),
@@ -1653,7 +1768,7 @@ export const AccountStatusNoDeps = StatusDef.make({
     },
     PickedProvider: ($, { provider }) => $.evolve({ provider }),
     PressedRefresh: $ => ($.model.refreshing ? $.evolve({}) : $.evolve({ refreshing: true }).run(RefreshAccounts.make({ edits: $.model.prefsEdits }))),
-    PressedSettings: $ => $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
+    PressedSettings: $ => $.evolve({ open: false, heldCards: [] }).emit(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
     ToggledHiddenList: $ => $.evolve({ hiddenOpen: !$.model.hiddenOpen }),
     ShowedHidden: ($, { accounts }) => {
       const ids = new Set(accounts)
@@ -1688,14 +1803,14 @@ export const AccountStatusNoDeps = StatusDef.make({
       if (account === '' || chip === undefined) return closed
       if (value === 'hide') return closed.evolve({ pendingHide: account })
       if (value === 'check') return closed.evolve({ checking: account }).run(CheckAccount.make({ account }))
-      if (value === 'usage') return closed.evolve({ open: false, hiddenOpen: false }).emit(IslandEvents.OpenPanel({ kind: 'usage', params: { account } }))
+      if (value === 'usage') return closed.evolve({ open: false, heldCards: [], hiddenOpen: false }).emit(IslandEvents.OpenPanel({ kind: 'usage', params: { account } }))
       if (value === 'copy-command' || value === 'copy-folder') {
         const copied = AccountMenu.copyOf({ value, launchCommand: chip.launchCommand, profileDir: chip.profileDir, host: chip.host })
         if (copied === null) return closed
         return closed.run(CopyCardText.make(copied))
       }
       if (value === 'rename') return closed.evolve({ renaming: { account, draft: chip.name } })
-      if (value === 'remove') return closed.evolve({ open: false, hiddenOpen: false, renaming: null }).run(RemoveAccount.make({ account, name: chip.name }))
+      if (value === 'remove') return closed.evolve({ open: false, heldCards: [], hiddenOpen: false, renaming: null }).run(RemoveAccount.make({ account, name: chip.name }))
       return closed
     },
     // Drawn as the menu settles closed, then hidden: Hide takes away the card the menu hangs from.
@@ -1716,7 +1831,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       return $.evolve({ renaming: null }).run(RenameAccount.make({ account: renaming.account, displayName: name }))
     },
     Copied: $ => $.evolve({}),
-    PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
+    PressedBudgets: $ => $.evolve({ open: false, heldCards: [] }).emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
   },
   subscriptions: ({ model }) => [
     Subscription.make('tick', refreshTicks),
@@ -1731,7 +1846,8 @@ export const AccountStatusNoDeps = StatusDef.make({
     Subscription.make('working', workingRead),
   ],
   view: (h, model) => {
-    const ordered = orderedChips(model.chips, model.prefs, model.now)
+    const sorted = AccountOrder.sorted({ accounts: model.chips, prefs: model.prefs, now: model.now })
+    const ordered = keepHeldOrder(sorted, model.heldBar)
     const shown = ordered.filter(chip => !model.prefs.hidden.includes(chip.id))
     const hiddenCount = ordered.length - shown.length
     if (ordered.length === 0) return h.span([])
@@ -1843,9 +1959,12 @@ export const AccountStatusNoDeps = StatusDef.make({
     }
     const target = model.chips.find(chip => chip.id === model.menuFor)
     const at = shown.findIndex(chip => chip.id === model.menuFor)
-    const pinned = (chip: Chip) => model.prefs.pinned.includes(chip.id)
-    const sameBand = (a?: Chip, b?: Chip) =>
-      a !== undefined && b !== undefined && pinned(a) === pinned(b) && (pinned(a) || tierOf(a, model.now) === tierOf(b, model.now))
+    const placementOf = (chip: Chip) => ({
+      pinned: model.prefs.pinned.includes(chip.id),
+      group: AccountOrder.groupOf(chip, model.now),
+    })
+    const canMoveTo = (from: Chip | undefined, to: Chip | undefined) =>
+      from !== undefined && to !== undefined && AccountOrder.canMove(placementOf(from), placementOf(to))
     const entries = [
       ...(target === undefined || model.thread === ''
         ? []
@@ -1855,11 +1974,16 @@ export const AccountStatusNoDeps = StatusDef.make({
               : { value: 'use', label: 'Use this account for this thread', disabled: !target.enabled },
           ]),
       model.prefs.pinned.includes(model.menuFor) ? { value: 'unpin', label: 'Unpin from the status bar' } : { value: 'pin', label: 'Pin to the status bar' },
-      { value: 'left', label: 'Move left', disabled: at <= 0 || !sameBand(shown[at], shown[at - 1]) },
-      { value: 'right', label: 'Move right', disabled: at === -1 || at >= shown.length - 1 || !sameBand(shown[at], shown[at + 1]) },
+      { value: 'left', label: 'Move left', disabled: at <= 0 || !canMoveTo(target, shown[at - 1]) },
+      { value: 'right', label: 'Move right', disabled: at === -1 || at >= shown.length - 1 || !canMoveTo(target, shown[at + 1]) },
       { value: 'hide', label: `Hide ${target?.name ?? 'this account'}` },
       { value: 'show-hidden', label: `Show all hidden (${hiddenCount})`, disabled: hiddenCount === 0 },
       { value: 'short-names', label: model.prefs.shortNames ? 'Hide short names' : 'Show short names' },
+      ...(model.prefs.sort === 'mine'
+        ? [{ value: 'sort', label: 'Sort by most left' }]
+        : model.prefs.order.length > 0
+          ? [{ value: 'mine', label: 'Use my order' }]
+          : []),
     ]
     const menu = Menu(h, {
       key: 'chip-menu',
@@ -1885,6 +2009,9 @@ export const AccountStatusNoDeps = StatusDef.make({
           .attr('id', rowId)
           .attr('data-part', 'account-status')
           .attr('data-chips', JSON.stringify(listed.map(each => each.id)))
+          .on('mouseenter', Message.EnteredBar())
+          .on('mouseleave', Message.LeftBar())
+          .on('pointerdown', ({ pointerType }) => Message.PressedBar({ touch: pointerType === 'touch' }))
           .children(
             ...drawn.map(chip),
             // The chips the one line has no room for: one "+N" chip names them, and its popover lists them.
@@ -1927,16 +2054,14 @@ export const AccountStatusNoDeps = StatusDef.make({
             ),
           ),
     })
-    // The cards (dshfiles' UsageOverview): the provider filter, grouped by provider with the least left first; the
-    // accounts the person hid fold into "N hidden".
+    // The cards (dshfiles' UsageOverview): the provider filter only narrows the shared order; the accounts the person
+    // hid fold into "N hidden".
     const providers = accountKinds.filter(kind => model.chips.some(chip => chip.kind === kind))
     const activeProvider = model.provider !== 'all' && !providers.some(kind => kind === model.provider) ? 'all' : model.provider
-    const inProvider = model.chips.filter(chip => activeProvider === 'all' || chip.kind === activeProvider)
+    const cardsOrdered = keepHeldOrder(sorted, model.heldCards)
+    const inProvider = cardsOrdered.filter(chip => activeProvider === 'all' || chip.kind === activeProvider)
     const hiddenByPerson = (chip: Chip) => model.prefs.hidden.includes(chip.id) || model.usageHidden.includes(chip.id)
-    const shownCards = byRemaining(
-      inProvider.filter(chip => !hiddenByPerson(chip)),
-      model.now,
-    )
+    const shownCards = inProvider.filter(chip => !hiddenByPerson(chip))
     const hiddenCards = inProvider.filter(hiddenByPerson)
     const hiddenInUse = hiddenCards.filter(each => each.inUse).length
     const hiddenWords = `${hiddenCards.length} hidden${hiddenInUse === 0 ? '' : ` · ${hiddenInUse} used by this thread`}`
@@ -1954,6 +2079,24 @@ export const AccountStatusNoDeps = StatusDef.make({
         h.span.children(hiddenWords),
         h.span.class(panelGlyphs.chevronDown, styles.chevron).attr('aria-hidden', 'true'),
       )
+    const sortSwitch: { readonly sort: 'most-left' | 'mine'; readonly label: string } | undefined =
+      model.prefs.sort === 'mine'
+        ? { sort: 'most-left', label: 'Most left first' }
+        : model.prefs.order.length > 0
+          ? { sort: 'mine', label: 'Use my order' }
+          : undefined
+    const sortLine = h.div.class(styles.sortRow).attr('data-part', 'account-sort').children(
+      h.span.class(styles.sortLabel).children(model.prefs.sort === 'mine' ? 'My order' : 'Most left first'),
+      ...(sortSwitch === undefined
+        ? []
+        : [
+            h.button
+              .attr('type', 'button')
+              .class(styles.sortButton)
+              .on('click', Message.ChangedSort({ sort: sortSwitch.sort }))
+              .children(sortSwitch.label),
+          ]),
+    )
     // The card's account menu, drawn inside the cards popover so the focus stays there and the cards stay open.
     const cardMenuAt = model.cardMenu
     const cardMenuChip = cardMenuAt === null ? undefined : model.chips.find(each => each.id === cardMenuAt.account)
@@ -2157,50 +2300,49 @@ export const AccountStatusNoDeps = StatusDef.make({
                                 .attr('data-part', 'account-cards-updated')
                                 .children(QuotaWindowView.updated({ checkedAt: newest, now: model.now })),
                             ]),
-                        ...(hiddenCards.length === 0
-                          ? []
-                          : [
-                              h.div
-                                .class(styles.hiddenFoot)
-                                .attr('data-part', 'account-hidden-list')
-                                .children(
-                                  hiddenToggle,
-                                  ...(model.hiddenOpen
-                                    ? [
-                                        h.ul.class(styles.hiddenRows).children(
-                                          ...hiddenCards.map(each =>
-                                            h.li
-                                              .key(each.id)
-                                              .class(styles.hiddenRow)
-                                              .children(
-                                                chipMark(h, each),
-                                                h.span.class(styles.hiddenName).children(each.name),
-                                                h.button
-                                                  .attr('type', 'button')
-                                                  .attr('data-account-show', each.id)
-                                                  .class(styles.footLink)
-                                                  .on('click', Message.ShowedHidden({ accounts: [each.id] }))
-                                                  .children('Show'),
-                                              ),
-                                          ),
-                                          ...(hiddenCards.length >= 2
-                                            ? [
-                                                h.li.key('show-all').class(styles.hiddenRow).children(
-                                                  h.span.class(styles.hiddenName),
-                                                  h.button
-                                                    .attr('type', 'button')
-                                                    .attr('data-part', 'account-show-all')
-                                                    .class(styles.footLink)
-                                                    .on('click', Message.ShowedHidden({ accounts: hiddenCards.map(each => each.id) }))
-                                                    .children('Show all'),
-                                                ),
-                                              ]
-                                            : []),
+                        h.div
+                          .class(styles.hiddenFoot)
+                          .attr('data-part', hiddenCards.length === 0 ? 'account-sort-row' : 'account-hidden-list')
+                          .children(
+                            h.div.class(styles.cardsTailRow).children(
+                              ...(hiddenCards.length === 0 ? [] : [hiddenToggle]),
+                              sortLine,
+                            ),
+                            ...(hiddenCards.length === 0 || !model.hiddenOpen
+                              ? []
+                              : [
+                                  h.ul.class(styles.hiddenRows).children(
+                                    ...hiddenCards.map(each =>
+                                      h.li
+                                        .key(each.id)
+                                        .class(styles.hiddenRow)
+                                        .children(
+                                          chipMark(h, each),
+                                          h.span.class(styles.hiddenName).children(each.name),
+                                          h.button
+                                            .attr('type', 'button')
+                                            .attr('data-account-show', each.id)
+                                            .class(styles.footLink)
+                                            .on('click', Message.ShowedHidden({ accounts: [each.id] }))
+                                            .children('Show'),
                                         ),
-                                      ]
-                                    : []),
-                                ),
-                            ]),
+                                    ),
+                                    ...(hiddenCards.length >= 2
+                                      ? [
+                                          h.li.key('show-all').class(styles.hiddenRow).children(
+                                            h.span.class(styles.hiddenName),
+                                            h.button
+                                              .attr('type', 'button')
+                                              .attr('data-part', 'account-show-all')
+                                              .class(styles.footLink)
+                                              .on('click', Message.ShowedHidden({ accounts: hiddenCards.map(each => each.id) }))
+                                              .children('Show all'),
+                                          ),
+                                        ]
+                                      : []),
+                                  ),
+                                ]),
+                          ),
                         cardMenu,
                       ),
                   ),

@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
-import { Subscription } from '@effect/ui'
-import { HtmlCommand } from '@effect/ui/html'
+import { Query, Renderer, Subscription } from '@effect/ui'
+import { Html, HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { toasts } from '@notrecode/web-plugin/toast'
+import { OperationDenied } from '@notrecode/kernel/errors'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, Layer, Stream } from 'effect'
 import {
   AccountStatusMessage,
   AccountStatusNoDeps,
@@ -33,6 +36,23 @@ import {
 const hour = 3_600_000
 const day = 24 * hour
 const now = 1_765_000_000_000
+const moveNotice = 'Accounts keep your order now. "Sort by most left" in this menu changes it back.'
+
+/** What a command body may read from the page's framework; showing a toast uses none of it. */
+const nowhere = { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 }
+const framework = Layer.mergeAll(
+  Query.layer(),
+  Layer.succeed(Renderer.Refs, { lookup: () => Effect.succeedNone }),
+  Layer.succeed(Html.Host, {
+    focus: () => undefined,
+    blur: () => undefined,
+    scrollIntoView: () => undefined,
+    measure: () => nowhere,
+    select: () => undefined,
+    requestSubmit: () => false,
+    showPicker: () => false,
+  }),
+)
 
 const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
   id: 'codex-default',
@@ -641,7 +661,7 @@ describe('the status bar account chips', () => {
     }),
   )
 
-  it.effect('scene: chips with a reading come first, then signed-out, and off accounts last, whatever the list order', () =>
+  it.effect('scene: chips with the most quota left come first, then signed-out, and off accounts last, whatever the list order', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
       s.subscription(chipsRead(0), loaded([off, out, low, mine], [], 'all'))
@@ -650,7 +670,7 @@ describe('the status bar account chips', () => {
         .mounted(FindBar, 'page-statusbar')
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expect(Locator.attr('data-part', 'account-status'))
-        .toHaveText(/5%.*80%.*sign in.*off/su)
+        .toHaveText(/80%.*5%.*sign in.*off/su)
     }),
   )
 
@@ -966,9 +986,218 @@ describe('the status bar account chips', () => {
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
-        .fire(Locator.attr('data-account-chip', 'codex-low'), 'contextmenu')
+        .fire(Locator.attr('data-account-chip', 'codex-work'), 'contextmenu')
         .expect(Locator.attr('data-menu-item', 'left'))
         .toHaveAttribute('data-disabled', '')
     }),
+  )
+
+  it.effect('scene: the bar and the popover show the same most-left order', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.expect(Locator.attr('data-part', 'account-status'))
+        .toHaveText(/80%.*5%/su)
+        .expect(Locator.attr('data-part', 'account-cards-grid'))
+        .toHaveText(/Codex work.*ClaudeWork.*Codex \(existing login\)/su)
+    }),
+  )
+
+  it.effect('scene: a new reading does not move a card while the cards stay open, and closing and opening applies the new order', () =>
+    Effect.gen(function* () {
+      const alpha = (used: number) =>
+        chip({
+          id: 'codex-default',
+          name: 'Alpha',
+          windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: used, resetsAt: now + hour, windowMinutes: 300 }],
+        })
+      const beta = (used: number) =>
+        chip({
+          id: 'claude-work',
+          name: 'Beta',
+          kind: 'claude',
+          windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: used, resetsAt: now + 2 * hour, windowMinutes: 300 }],
+        })
+      const reading = (alphaUsed: number, betaUsed: number) =>
+        AccountStatusMessage.Loaded({
+          chips: [alpha(alphaUsed), beta(betaUsed)],
+          now,
+          dueAt: null,
+          thread: '',
+          prefs: { order: [], pinned: [], hidden: [], shortNames: true },
+          edits: 0,
+          bar: 'all',
+          off: 'show',
+        })
+      const s = yield* openedWith([alpha(60), beta(20)])
+      s.expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Beta.*Alpha/su)
+      // The new reading makes Alpha the one with the most left; the open cards keep Beta in front.
+      s.subscription(chipsRead(0), reading(10, 80)).expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Beta.*Alpha/su)
+      // Closing and opening again takes the new order.
+      s.click(Locator.attr('data-account-chip', 'codex-default'))
+        .click(Locator.attr('data-account-chip', 'codex-default'))
+        .resolve(RefreshAccounts, reading(10, 80))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expectMount(ResizeCards({}))
+        .expect(Locator.attr('data-part', 'account-cards-grid'))
+        .toHaveText(/Alpha.*Beta/su)
+    }),
+  )
+
+  it.effect('scene: the sort line switches both ways and keeps the saved order', () =>
+    Effect.gen(function* () {
+      const reading = (sort: 'most-left' | 'mine') =>
+        AccountStatusMessage.Loaded({
+          chips: [chip(), claude, mine],
+          now,
+          dueAt: null,
+          thread: '',
+          prefs: { order: ['claude-work', 'codex-default'], pinned: [], hidden: [], shortNames: true, sort },
+          edits: 0,
+          bar: 'all',
+          off: 'show',
+        })
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      s.subscription(chipsRead(0), reading('most-left'))
+        .resolve(RefreshAccounts, reading('most-left'))
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .click(Locator.attr('data-account-chip', 'codex-default'))
+        .resolve(RefreshAccounts, reading('most-left'))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expectMount(ResizeCards({}))
+        .expect(Locator.attr('data-part', 'account-sort'))
+        .toHaveText(/Most left first.*Use my order/su)
+        .click(Locator.inside(Locator.attr('data-part', 'account-sort'), Locator.text('Use my order')))
+        .expectHas(
+          SavePrefs.make({
+            prefs: { order: ['claude-work', 'codex-default'], pinned: [], hidden: [], shortNames: true, sort: 'mine' },
+          }),
+        )
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+        .expect(Locator.attr('data-part', 'account-sort'))
+        .toHaveText(/My order.*Most left first/su)
+        .click(Locator.inside(Locator.attr('data-part', 'account-sort'), Locator.text('Most left first')))
+        .expectHas(
+          SavePrefs.make({
+            prefs: { order: ['claude-work', 'codex-default'], pinned: [], hidden: [], shortNames: true, sort: 'most-left' },
+          }),
+        )
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+        .expect(Locator.attr('data-part', 'account-sort'))
+        .toHaveText(/Most left first.*Use my order/su)
+    }),
+  )
+
+  it.effect('scene: a sort from the cards leaves the bar free to follow a new reading', () =>
+    Effect.gen(function* () {
+      const alpha = (used: number) =>
+        chip({
+          id: 'codex-default',
+          name: 'Alpha',
+          windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: used, resetsAt: now + hour, windowMinutes: 300 }],
+        })
+      const beta = (used: number) =>
+        chip({
+          id: 'claude-work',
+          name: 'Beta',
+          kind: 'claude',
+          windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: used, resetsAt: now + 2 * hour, windowMinutes: 300 }],
+        })
+      const reading = (sort: 'most-left' | 'mine', alphaUsed: number, betaUsed: number) =>
+        AccountStatusMessage.Loaded({
+          chips: [alpha(alphaUsed), beta(betaUsed)],
+          now,
+          dueAt: null,
+          thread: '',
+          prefs: { order: ['codex-default', 'claude-work'], pinned: [], hidden: [], shortNames: true, sort },
+          edits: 0,
+          bar: 'all',
+          off: 'show',
+        })
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      s.subscription(chipsRead(0), reading('mine', 80, 60))
+        .resolve(RefreshAccounts, reading('mine', 80, 60))
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-part', 'account-status'))
+        .toHaveText(/20%.*40%/su)
+        .click(Locator.attr('data-account-chip', 'codex-default'))
+        .resolve(RefreshAccounts, reading('mine', 80, 60))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expectMount(ResizeCards({}))
+        .click(Locator.inside(Locator.attr('data-part', 'account-sort'), Locator.text('Most left first')))
+        .expectHas(
+          SavePrefs.make({
+            prefs: { order: ['codex-default', 'claude-work'], pinned: [], hidden: [], shortNames: true, sort: 'most-left' },
+          }),
+        )
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+        .subscription(chipsRead(1), reading('most-left', 20, 95))
+        .expect(Locator.attr('data-part', 'account-status'))
+        .toHaveText(/80%.*5%/su)
+    }),
+  )
+
+  it.effect('story: a Move right in the chip menu switches to mine and carries the notice once', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountStatusNoDeps, {})
+      s.subscription(chipsRead(0), loaded([claude, mine]))
+        .resolve(RefreshAccounts, loaded([claude, mine]))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+      s.send(AccountStatusMessage.OpenedChipMenu({ account: 'codex-work' }))
+        .send(AccountStatusMessage.PickedChipAction({ value: 'right' }))
+        .send(AccountStatusMessage.SettledChipMenu({ open: false }))
+        .expectHas(
+          SavePrefs.make({
+            prefs: { order: ['claude-work', 'codex-work'], pinned: [], hidden: [], shortNames: true, sort: 'mine' },
+            notice: moveNotice,
+          }),
+        )
+      assert.deepStrictEqual(s.model.heldCards, [])
+      s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+        .send(AccountStatusMessage.OpenedChipMenu({ account: 'claude-work' }))
+        .send(AccountStatusMessage.PickedChipAction({ value: 'right' }))
+        .send(AccountStatusMessage.SettledChipMenu({ open: false }))
+        .expectHas(
+          SavePrefs.make({
+            prefs: { order: ['codex-work', 'claude-work'], pinned: [], hidden: [], shortNames: true, sort: 'mine' },
+          }),
+        )
+      s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+    }),
+  )
+
+  it.effect('SavePrefs shows a move notice only after the write succeeded', () =>
+    Effect.gen(function* () {
+      const heard: Array<string> = []
+      const stop = toasts.subscribe(input => heard.push(input.message))
+      let refuse = true
+      const client = KernelClient.of({
+        participant: { id: 'local', kind: 'human' },
+        invoke: () => Effect.die('no invoke'),
+        invokeById: () =>
+          refuse ? Effect.fail(new OperationDenied({ operationId: 'config.set', by: 'guard', reason: 'not allowed' })) : Effect.succeed({}),
+        stream: () => Stream.empty,
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(2),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      })
+      const save = yield* SavePrefs.pipe(Effect.provide(SavePrefs.layer), Effect.provideService(KernelClient, client))
+      const prefs = { order: [], pinned: [], hidden: [], shortNames: true }
+      const failed = yield* save({ prefs, notice: moveNotice })
+      assert.strictEqual(failed._tag, 'SavedPrefs')
+      assert.deepStrictEqual(heard, [])
+      refuse = false
+      yield* save({ prefs, notice: moveNotice })
+      assert.deepStrictEqual(heard, [moveNotice])
+      yield* save({ prefs })
+      assert.deepStrictEqual(heard, [moveNotice])
+      stop()
+    }).pipe(Effect.scoped, Effect.provide(framework)),
   )
 })

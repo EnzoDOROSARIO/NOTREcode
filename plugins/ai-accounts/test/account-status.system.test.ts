@@ -315,7 +315,8 @@ describe('web: the account chips in the status bar', () => {
           yield* seeText(page, '#account-chip-menu', 'Stop using it for this thread')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
 
-          // Pin puts it first; Move right puts it back; Hide takes it off the bar until Show all hidden.
+          // Pin puts it first; Unpin puts it back; Move right is disabled next to the spent account; Hide takes it off
+          // the bar until Show all hidden.
           assert.deepStrictEqual(yield* order, ['claude-mine', 'codex-team'])
           yield* chipMenu('codex-team')
           yield* pick('pin')
@@ -326,13 +327,21 @@ describe('web: the account chips in the status bar', () => {
           )
           yield* chipMenu('codex-team')
           yield* pick('unpin')
-          yield* chipMenu('claude-mine')
-          yield* pick('right')
           yield* Effect.promise(() =>
-            page.waitForFunction(() => document.querySelector('[data-account-chip]')?.getAttribute('data-account-chip') === 'codex-team', null, {
+            page.waitForFunction(() => document.querySelector('[data-account-chip]')?.getAttribute('data-account-chip') === 'claude-mine', null, {
               timeout: 5_000,
             }),
           )
+          yield* chipMenu('claude-mine')
+          yield* Effect.promise(() =>
+            page.locator('#account-chip-menu [data-chip-action="right"]').waitFor({ state: 'visible', timeout: 5_000 }),
+          )
+          assert.strictEqual(
+            yield* Effect.promise(() => page.locator('#account-chip-menu [data-chip-action="right"]').getAttribute('data-disabled')),
+            '',
+            'Move right is disabled next to the spent account',
+          )
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* chipMenu('codex-team')
           yield* pick('hide')
           yield* Effect.promise(() => page.locator('[data-account-chip="codex-team"]').waitFor({ state: 'detached', timeout: 5_000 }))
@@ -345,7 +354,7 @@ describe('web: the account chips in the status bar', () => {
           yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
           // The preferences are the installation's setting, so a reload (or another page) draws the same bar.
           const prefs = yield* chipsSaved(home, '"hidden":[],"shortNames":false')
-          assert.include(prefs.replace(/\s+/gu, ''), '"order":["codex-team","claude-mine"],"pinned":[],"hidden":[],"shortNames":false')
+          assert.include(prefs.replace(/\s+/gu, ''), '"order":[],"pinned":[],"hidden":[],"shortNames":false')
           yield* Effect.promise(() => page.reload())
           assert.deepStrictEqual(
             yield* Effect.promise(() =>
@@ -355,7 +364,7 @@ describe('web: the account chips in the status bar', () => {
                 .waitFor()
                 .then(() => page.locator('[data-account-chip]').evaluateAll(chips => chips.map(chip => chip.getAttribute('data-account-chip')))),
             ),
-            ['codex-team', 'claude-mine'],
+            ['claude-mine', 'codex-team'],
           )
 
           // A phone: the chips are 44 px targets, a tap opens the cards inside the 390 px screen.

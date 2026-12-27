@@ -243,6 +243,7 @@ const WebConfig = Schema.Struct({
       pinned: Schema.Array(Schema.String),
       hidden: Schema.Array(Schema.String),
       shortNames: Schema.Boolean,
+      sort: Schema.optionalKey(Schema.Literals(['most-left', 'mine'])),
       size: Schema.optionalKey(
         Schema.Struct({
           width: Schema.Number.check(Schema.isBetween({ minimum: 280, maximum: 960 })),
@@ -251,7 +252,7 @@ const WebConfig = Schema.Struct({
       ),
     }).annotate({
       description:
-        "The status bar's chips (an AI account's id for the account chips): their order, the pinned ones drawn first, the hidden ones, whether a chip shows its short name, and the size the account cards were dragged to. Set from a chip's menu and the cards' corner grip; every open page follows at once.",
+        "The status bar's chips (an AI account's id for the account chips): their order, the pinned ones drawn first, the hidden ones, whether a chip shows its short name, and the size the account cards were dragged to. Set from a chip's menu and the cards' corner grip; every open page follows at once. `sort`: `most-left` (default) puts the accounts with the most quota left first, `mine` keeps the order you arranged.",
       default: { order: [], pinned: [], hidden: [], shortNames: true },
       // The chips the status bar has are the AI accounts: Settings lists them to drag into order, pin and hide.
       [settingSourceKey]: { operation: 'accounts.list', id: 'account.id', label: 'account.displayName', order: 'order', flags: ['pinned', 'hidden'] },
