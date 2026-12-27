@@ -340,6 +340,14 @@ const heatOf = (args: ReadonlyArray<Value>) => {
 
 /** The readers as one namespace: importers destructure what they read (`const { pairsOf } = Shapes`). */
 export class Shapes {
+  static readonly reference = (row: Value) => {
+    if (!Coerce.isList(row) || row.length < 2 || row.length > 3) return null
+    const [label, reference, detail = ''] = row
+    if (typeof label !== 'string' || typeof reference !== 'string' || typeof detail !== 'string') return null
+    return label.trim() && reference.trim() ? { label, reference, detail } : null
+  }
+
+
   static readonly grouped = grouped
   static readonly toneNamed = toneNamed
   static readonly field = field

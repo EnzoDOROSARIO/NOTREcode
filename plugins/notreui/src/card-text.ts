@@ -171,6 +171,8 @@ const forms: ReadonlyMap<string, (args: Args) => Blocks> = new Map([
           .join(' → '),
       ]),
   ],
+  ['Runs', (args: Args) => rows(args, 3)],
+  ['Changes', (args: Args) => rows(args, 3)],
   ['List', (args: Args) => rows(args, 3)],
   ['Item', (args: Args) => bullets([row([...args], 3)])],
   ['Timeline', (args: Args) => rows(args, 3)],

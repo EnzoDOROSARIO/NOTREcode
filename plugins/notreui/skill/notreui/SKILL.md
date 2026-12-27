@@ -106,6 +106,7 @@ Content
 - `Notice(title, body?, tone?)` — tinted callout
 - `Badge("text", tone?)`, `Status("Deploying", tone?)` (the dot blinks when the text or tone says working, running, building, deploying, loading, syncing or in progress), `Tags(["a", "b"], tone?)`
 - `KeyValue([["Owner", "Ana"], ["Status", "In review", "warning"]])`
+- `Runs([[label, runOrThreadId, result?]])`, `Changes([[label, pathOrRevision, detail?]])`. Quote all fields. Copy takes only the full reference.
 - `List("Title"?, [Item(title, subtitle?, trailing?, icon|name|imageUrl?, action?)])`
 - `Timeline([Event(title, time?, detail?, tone?)])`, `Steps(["Plan", "Build", Step("Ship", "detail?")], currentIndex)`
 - `Avatar("Ana Ruiz", "Design")`, `Image("https://…", "caption"?)`, `Gallery([urls], cols?)`

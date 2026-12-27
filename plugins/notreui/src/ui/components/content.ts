@@ -4,6 +4,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { markdownNodes } from '@notrecode/web-plugin/markdown'
 import { codeBar, codeBlock, codeFrame, diffBlock, diffRow, prose } from '@notrecode/web-plugin/markdown-blocks'
+import { Shapes } from '../../lang/shapes.ts'
 import { Coerce } from '../../lang/coerce.ts'
 import type { ActionValue, Value } from '../../lang/types.ts'
 import type { Drawn, RenderContext, Renderers } from '../render-types.ts'
@@ -619,6 +620,23 @@ const List = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> =>
   return h.div.class(styles.listBlock).children(title !== null && h.div.class(styles.listTitle).children(title), h.ul.class(styles.rows).children(...items))
 }
 
+const references = (title: string) => <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => {
+  const { h } = ctx
+  const items = list(args[0]).flatMap(value => {
+    const row = Shapes.reference(value)
+    if (row === null) return []
+    const { label, reference, detail } = row
+    const description = h.span.class(styles.itemText).children(
+      h.span.class(styles.itemTitle).children(label),
+      detail !== '' && h.span.class(styles.itemSubtitle).children(detail),
+      h.span.class(styles.itemSubtitle).children(reference),
+    )
+    return [h.li.class(styles.item).children(description, copyButton(ctx, reference, `Copy ${label} reference`))]
+  })
+  if (items.length === 0) return null
+  return h.div.class(styles.listBlock).children(h.div.class(styles.listTitle).children(title), h.ul.class(styles.rows).children(...items))
+}
+
 const Item = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => itemRow(ctx, args, 'item', true)
 
 // --- timeline and steps -------------------------------------------------------------------------------------------
@@ -949,6 +967,8 @@ export const contentRenderers = {
   Tags,
   KeyValue,
   Comparison,
+  Runs: references('Runs'),
+  Changes: references('Changes'),
   List,
   Item,
   Timeline,

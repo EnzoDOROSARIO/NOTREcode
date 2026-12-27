@@ -467,3 +467,20 @@ describe('content', () => {
     }),
   )
 })
+
+it.effect('Runs and Changes keep the result visible and copy the full reference alone', () =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(
+      previewOf(c('Card', 'Report', [c('Runs', [['Unit', '1234567890abcdef', 'failed']]), c('Changes', [['Fix', 'src/a.ts', 'edited']])])),
+      {},
+    )
+    s.expect(exact('failed'))
+      .toExist()
+      .expect(exact('edited'))
+      .toExist()
+      .click(button('Copy Unit reference'))
+      .click(button('Copy Fix reference'))
+      .expect(logged({ copy: '1234567890abcdef' }, { copy: 'src/a.ts' }))
+      .toExist()
+  }),
+)

@@ -25,6 +25,7 @@ export const instructionsText = (options: { readonly advises: boolean } = { advi
     '- a status with numbers: `Metrics`',
     '- options compared, or values before and after: `Table`, at most 4 columns of short cells',
     '- the progress of several agents or jobs: one `Progress` each',
+    '- copyable references: `Runs([["Unit","run ID","passed"]])` or `Changes([["Fix","path or revision"]])`',
     '- a change over time: `LineChart("Title", ["Mon", "Tue"], [Series("Runs", [3, 5])])`',
     '',
     `<!--notreui\n${exampleProgram}\n-->`,

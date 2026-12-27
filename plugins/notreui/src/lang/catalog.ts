@@ -34,6 +34,8 @@ const componentNames = [
   'Tags',
   'KeyValue',
   'Comparison',
+  'Runs',
+  'Changes',
   'List',
   'Item',
   'Timeline',

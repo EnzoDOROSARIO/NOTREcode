@@ -101,7 +101,16 @@ const table =
     return (tableData(rest)?.head.length ?? 0) > 0 ? [] : shapeless(name, rest[0], `${name}(["Column", …], [[cell, …], …])`)
   }
 
+const references = (name: string) => (args: Args): ReadonlyArray<string> => {
+  const data = args[0]
+  return args.length === 1 && isList(data) && data.every(row => Shapes.reference(row) !== null)
+    ? []
+    : [`${name}: use ${name}([["Label", "Reference", "Detail"]]). Quote identifiers to keep every digit.`]
+}
+
 const rules = new Map<ComponentName, (args: Args) => ReadonlyArray<string>>([
+  ['Runs', references('Runs')],
+  ['Changes', references('Changes')],
   ['Metric', metric],
   // A metric may be a bare `[label, value]`; a `Metric(…)` in the list is checked on its own.
   ['Metrics', args => (isOptions(unbind(args[0])) ? [] : list(args[0]).flatMap(item => (isList(unbind(item)) ? metric(list(item)) : [])))],

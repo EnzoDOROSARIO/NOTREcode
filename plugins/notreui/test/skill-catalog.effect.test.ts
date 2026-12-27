@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem } from 'effect'
 import { iconClass, toneOf } from '../src/ui/components/content-rich.ts'
+import { ProgramCheck } from '../src/check.ts'
 import { Catalog } from '../src/lang/catalog.ts'
 
 /**
@@ -19,6 +20,13 @@ const lineOf = (section: string, start: string) => section.split('\n').find(line
 const codeWords = (line: string) => [...line.matchAll(/`([^`]+)`/gu)].map(match => match[1] ?? '')
 
 describe('the catalog the skill teaches', () => {
+  it('accepts copyable report rows and flags numeric references that could lose digits', () => {
+    for (const name of ['Runs', 'Changes']) {
+      assert.isTrue(ProgramCheck.check(`root = Card("Work", [${name}([["Unit", "000123", "done"]])])`).ok)
+      assert.isNotEmpty(ProgramCheck.check(`root = Card("Work", [${name}([["Unit", 123]])])`).problems)
+    }
+  })
+
   it.effect('shows a signature for every component the catalog names, and for nothing else', () =>
     Effect.gen(function* () {
       const section = yield* catalogSection
