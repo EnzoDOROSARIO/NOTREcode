@@ -33,6 +33,8 @@ interface LoadRecord {
     readonly around?: string
     readonly above?: string
     readonly drawn?: string
+    /** The timeline island and its rows by height, when a load painted it taller for a moment. */
+    readonly island?: string
   }>
   readonly frames: Array<{ readonly at: number; readonly background: string; readonly scheme: string }>
   /** The first frame's page: the body's computed margin, how many stylesheets had applied, what `#app` held, the boxes
@@ -101,6 +103,20 @@ const recorder = () => {
   }
   /** The children of the box that holds the conversation: which one takes the room at that instant, and how it flexes. */
   const childrenOf = (element: Element | null) => (element === null ? 'none' : [...element.children].map(describes).join(' | '))
+  /**
+   * The timeline island and the rows under it, by height alone: a reload paints the island short and then fills it, and
+   * the child that takes the difference (44 to 212 to 191 on a phone) is what the fix has to hold or leave out.
+   */
+  const islandOf = () => {
+    const island = document.querySelector('[data-timeline-island]')
+    if (island === null) return 'none'
+    const tall = (element: Element) => Math.round(element.getBoundingClientRect().height)
+    const rows = (element: Element | null) =>
+      element === null ? 'none' : [...element.children].map(child => `${describes(child).split(' ')[0]} ${tall(child)}`).join(' | ')
+    const messages = island.querySelector('#messages')
+    const row = messages === null ? null : [...messages.children].find(child => child.id.startsWith('msg-')) ?? null
+    return `island ${tall(island)}: ${rows(island)} :: messages ${messages === null ? 0 : tall(messages)}: ${rows(messages)} :: row ${row === null ? 0 : tall(row)}: ${rows(row)}`
+  }
   /** What a body child is laid out in, one first-child step at a time: the margin that a box cannot show is here. */
   const chainOf = (element: Element | null, depth = 0): ReadonlyArray<string> => {
     if (element === null || depth > 4) return []
@@ -139,6 +155,7 @@ const recorder = () => {
         around: childrenOf(document.querySelector('[data-part="conversation"]')),
         above: aboveOf(),
         drawn: drawnNow(),
+        island: islandOf(),
       })
     }
   }).observe({ type: 'layout-shift', buffered: true })
@@ -224,6 +241,9 @@ const probe = (record: Pick<LoadRecord, 'shifts' | 'boot'>): ReadonlyArray<strin
       }),
     )
     if (shift.drawn !== undefined) lines.push(`at ${shift.at} ms, drawn: ${shift.drawn}`)
+    // The island's own growth is the phone's biggest move: its rows by height say which child takes the difference.
+    if (shift.island !== undefined && shift.sources.some(source => source.includes('data-timeline-island')))
+      lines.push(`at ${shift.at} ms, island: ${shift.island}`)
     if (shift.above !== undefined && shift.above !== above) {
       above = shift.above
       lines.push(`at ${shift.at} ms, above the conversation: ${shift.above}`)
