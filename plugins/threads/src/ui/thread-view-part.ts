@@ -109,7 +109,7 @@ import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { pageUrl } from '@notrecode/web-plugin/page-url'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '@notrecode/threads/web/thread-replay'
-import { onServerMachine } from '@notrecode/web-plugin/viewer'
+import { onServerMachine, viewer } from '@notrecode/web-plugin/viewer'
 
 /** The setting a thread's model route lives in (the models picker writes it with `models.route.set`). */
 const routeSetting = 'agent-loop.modelRoute'
@@ -6132,11 +6132,18 @@ const rememberedRoute = (): Partial<ThreadViewModel> => {
   }
 }
 
+/**
+ * Who this page speaks for, as the shell already knows it: the connection's welcome names the participant before any
+ * server read can answer (`page-mount.ts`), so the first timeline draw has it. Without it, my own message is drawn as
+ * someone else's until `LoadContext`'s agents read lands, and its author line and "Since" line come and go.
+ */
+const meNow = () => Option.getOrElse(viewer.participant, () => '')
+
 /** A fresh view with the New thread page's kept draft, and its open-time read of who this page is and the default agent. */
 const init = (): ThreadViewStep => {
   // The folder and machine this device chose last, never the server's own folder.
   const remembered = readStart()
-  const started = { ...emptyModel, project: remembered.project, start: { ...emptyModel.start, host: remembered.host } }
+  const started = { ...emptyModel, me: meNow(), project: remembered.project, start: { ...emptyModel.start, host: remembered.host } }
   return { model: { ...started, ...draftFrom(Drafts.read('')) }, commands: [LoadContext.make()] }
 }
 
@@ -6172,6 +6179,9 @@ export const openThread = (
   const remembered = threadId === '' && project === '' ? readStart() : { project, host: '' }
   return {
     ...emptyModel,
+    // The page's identity with the view, as `init` gives it: another thread's messages are told apart from mine from the
+    // first draw, without waiting on this thread's reads.
+    me: current.me === '' ? meNow() : current.me,
     start: { ...emptyModel.start, host: remembered.host },
     ...(threadId === '' && draftKey !== '' ? { draftKey } : {}),
     ...draftFrom(Drafts.read(threadId || draftKey)),
@@ -6201,7 +6211,6 @@ export const openThread = (
     opened: current.opened + 1,
     // The same thread shown again while idle keeps what was read; a turn that ran is asked about again.
     turnKnown: current.threadId === threadId && current.turnKnown && !current.busy,
-    me: current.me,
     agentNames: current.agentNames,
     defaultAgent: current.defaultAgent,
     profiles: current.profiles,
