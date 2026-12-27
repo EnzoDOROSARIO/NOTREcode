@@ -99,6 +99,8 @@ const Log = Schema.Struct({
   landedHidden: Schema.optionalKey(Schema.Int),
   landmarks: Schema.Array(VcsLandmark),
   checkout: VcsCheckout,
+  /** The thread's workspace folder when it was removed and the graph read its project instead; null otherwise. */
+  workspaceRemoved: Schema.NullOr(Schema.String),
 })
 type Log = typeof Log.Type
 
@@ -1273,6 +1275,12 @@ interface MenuEntry {
  */
 const rowMenuEntries = (log: Log, revision: VcsRevision): ReadonlyArray<ReadonlyArray<MenuEntry>> => {
   const entry = (value: string, label: string, disabled = false): MenuEntry => ({ value, label, disabled })
+  // The project stands in for a removed workspace's reads alone: it is never rewritten from here.
+  if (standsInForReads(log))
+    return [
+      [entry('full-diff', 'Show full diff'), entry('focus', 'Focus history leading here')],
+      [entry('copy', log.vcs === 'git' ? 'Copy commit ID' : 'Copy revision ID')],
+    ]
   if (log.vcs === 'git') {
     if (revision.changeId === uncommittedId) return [[entry('full-diff', 'Show full diff')]]
     return [
@@ -1366,7 +1374,14 @@ const rowMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
 })
 
 const writeLabel = { fetch: 'Fetch', push: 'Push', undo: 'Undo' } satisfies Record<Write, string>
-const writesFor = (vcs: VcsKind | undefined): ReadonlyArray<Write> => (vcs === 'git' ? ['fetch', 'push'] : ['fetch', 'push', 'undo'])
+
+/**
+ * The graph reads the thread's project because its workspace folder was removed (owner ask00050): the project stands in
+ * for reads alone, so no write is offered here and the server refuses one aimed at it.
+ */
+const standsInForReads = (log: Log | null): boolean => log !== null && log.workspaceRemoved !== null
+
+const writesFor = (log: Log | null): ReadonlyArray<Write> => (standsInForReads(log) ? [] : log?.vcs === 'git' ? ['fetch', 'push'] : ['fetch', 'push', 'undo'])
 const isWrite = Schema.is(Write)
 
 /**
@@ -1387,7 +1402,7 @@ interface ActionItem {
 }
 
 const actionsMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
-  const writes = writesFor(model.log?.vcs)
+  const writes = writesFor(model.log)
   const disabled = model.writing !== null || model.log === null
   const hidden = landedHiddenLabel(model)
   const landedLabel = model.showLanded ? 'Hide landed revisions' : `Show landed revisions${hidden === '' ? '' : ` (${hidden} hidden)`}`
@@ -1563,7 +1578,7 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
           .children(log.vcs),
     ),
     h.div.class(styles.actions).children(
-      ...writesFor(log?.vcs).map(writeButton),
+      ...writesFor(log).map(writeButton),
       Button(h, { props: { type: 'button', disabled: model.loading }, onPress: VcsHistoryMessage.ClickedRefresh() })
         .attr('data-vcs-action', 'refresh')
         .attr('aria-label', 'Refresh')
@@ -2031,6 +2046,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const closed = $.evolve({ rowMenu: null })
       const revision = log?.revisions.find(each => each.changeId === changeId)
       if (log === null || revision === undefined) return closed
+      // A removed workspace leaves the project to reads: a write never starts on what stands in for it.
+      if (standsInForReads(log) && !['full-diff', 'focus', 'copy'].includes(action)) return closed
       const added = revisionEntries(log, revision).find(entry => entry.value === action)
       if (added !== undefined) return closed.emit(IslandEvents.RunCommand(pageMenuItems.runArgs(added)))
       return rowAction(closed, log.root, revision, action)
@@ -2055,7 +2072,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     Dropped: ($, { changeId, data }) => {
       const log = $.model.log
       const step = $.evolve({ dropOver: null })
-      if (log === null) return step
+      if (log === null || standsInForReads(log)) return step
       const change = droppedChange(log, changeId, data)
       return change === null ? step : ask(step, log.root, change)
     },
@@ -2144,6 +2161,14 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
               problem.hint === '' ? false : h.p.attr('data-vcs-hint', '').class(styles.hint).children(problem.hint),
             ],
         model.notice === '' ? [] : h.p.attr('role', 'status').attr('data-vcs-notice', '').class(styles.status).children(model.notice),
+        // One plain line, no button: the project's graph instead of an error about a folder that is gone (ask00050).
+        log === null || log.workspaceRemoved === null
+          ? []
+          : h.p
+              .attr('role', 'status')
+              .attr('data-vcs-removed', log.workspaceRemoved)
+              .class(styles.status)
+              .children("This thread's workspace folder was removed, so this is the project's graph."),
         chipsRow(h, model),
         fields(h, model),
         model.picking !== null &&

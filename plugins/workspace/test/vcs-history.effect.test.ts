@@ -113,7 +113,7 @@ const unplaced: ReadonlyArray<Unplaced> = [
 ]
 
 /** The log as `vcs.log` answers it: the same layout the operation runs, so the rows carry real lanes. */
-const logOf = (vcs: VcsKind, landmarks: ReadonlyArray<VcsLandmark> = defaultLandmarks) => {
+const logOf = (vcs: VcsKind, landmarks: ReadonlyArray<VcsLandmark> = defaultLandmarks, workspaceRemoved: string | null = null) => {
   const byCommit = new Map(unplaced.map(entry => [entry.commitId, entry]))
   const rows = layoutGraph(
     unplaced.map(entry => ({
@@ -130,6 +130,7 @@ const logOf = (vcs: VcsKind, landmarks: ReadonlyArray<VcsLandmark> = defaultLand
     landedHidden: 0,
     landmarks: [...landmarks],
     checkout: { kind: 'root' as const, name: 'app', repository: root },
+    workspaceRemoved,
     revisions: rows.flatMap(row => {
       const entry = byCommit.get(row.commitId)
       return entry === undefined ? [] : [{ ...entry, graph: row.graph }]
@@ -398,6 +399,44 @@ describe('VCS graph on Effect UI', () => {
       const s = yield* opened('jj', { ...logOf('jj'), landedHidden: 201 })
       s.expect(Locator.attr('data-vcs-landed-hidden', '200+')).toExist()
       s.expect(Locator.attr('data-vcs-action', 'landed-count')).toHaveText('200+ hidden')
+    }),
+  )
+
+  it.effect('scene: a removed workspace folder reads the project, says so in one line and offers no write', () =>
+    Effect.gen(function* () {
+      const gone = '/work/app-threads/thread-1'
+      const log = logOf('jj', defaultLandmarks, gone)
+      const s = yield* opened('jj', log)
+      // The rows are the project's, and one plain line says why they are not the thread workspace's (owner ask00050).
+      s.expect(Locator.attr('data-vcs-rows', '6')).toExist()
+      s.expect(Locator.attr('data-vcs-removed', gone)).toHaveText("This thread's workspace folder was removed, so this is the project's graph.")
+      // Nothing here writes into the project's checkout: no Fetch, Push or Undo, and no rewrite on a row.
+      s.expect(Locator.attr('data-vcs-action', 'fetch')).toBeAbsent()
+      s.expect(Locator.attr('data-vcs-action', 'push')).toBeAbsent()
+      s.expect(Locator.attr('data-vcs-action', 'undo')).toBeAbsent()
+      const merge = log.revisions.find(entry => entry.changeId === 'mmmmmmmm')
+      assert.deepStrictEqual(
+        merge === undefined
+          ? []
+          : VcsRowMenu.entries(log, merge)
+              .flat()
+              .map(entry => entry.value),
+        ['full-diff', 'focus', 'copy'],
+        'the row menu keeps its reads and offers no rewrite',
+      )
+      const story = yield* Story.make(VcsHistoryNoDeps, {})
+      story
+        .resolve(ReadOpening, opening())
+        .resolve(LoadLog, VcsHistoryMessage.Loaded({ log, now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
+      story.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'mmmmmmmm', x: 0, y: 0 }))
+      story.send(VcsHistoryMessage.PickedRowAction({ action: 'describe' }))
+      assert.isNull(story.model.draft, 'no rewrite form opens for the project')
+      // A workspace that is still there says nothing.
+      const kept = yield* opened('jj')
+      kept.expect(Locator.attr('data-vcs-removed')).toBeAbsent()
+      kept.expect(Locator.attr('data-vcs-action', 'fetch')).toExist()
     }),
   )
 

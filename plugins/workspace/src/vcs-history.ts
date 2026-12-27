@@ -25,6 +25,7 @@ import {
   type VcsRevision,
   type VcsWorkspace,
   VcsUnsupported,
+  VcsWorkspaceRemoved,
   vcsFetch,
   vcsLog,
   vcsPush,
@@ -373,9 +374,14 @@ export const vcsHistoryContributions = ({
    * The directory a call names: its root, else the thread's workspace, else the folder the thread was started in, else
    * the installation's workspace root, else (a server started without a project) the project folder used last. A
    * thread's folder needs no `--project`: a server without one reads it the same.
+   *
+   * A recorded workspace whose folder was removed keeps `workspace.root`, so the file and shell tools refuse instead of
+   * writing into the project. The graph then reads the thread's project folder, and `removed` carries the gone folder so
+   * the panel can name it (owner ask00050).
    */
   const startOf = Effect.fn('vcs start resolve')(function* (input: { readonly root?: string | undefined; readonly thread?: string | undefined }) {
-    if (input.root !== undefined) return path.resolve(input.root)
+    const named = (start: string, removed: string | null) => ({ start, removed })
+    if (input.root !== undefined) return named(path.resolve(input.root), null)
     const kernel = yield* Kernel
     const invocation = yield* CurrentInvocation
     const thread = input.thread ?? invocation.scope.thread
@@ -383,10 +389,19 @@ export const vcsHistoryContributions = ({
     const threadScope = thread === undefined ? invocation.scope : { ...invocation.scope, thread }
     const scope = folder === undefined ? threadScope : { ...threadScope, project: folder }
     const answer = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation({ ...invocation, scope }), Effect.exit)
-    if (Exit.isSuccess(answer)) return answer.value.root
-    if (folder !== undefined) return folder
+    if (Exit.isSuccess(answer)) {
+      const root = answer.value.root
+      if (yield* fs.exists(root).pipe(Effect.orElseSucceed(() => false))) return named(root, null)
+      if (folder !== undefined) return named(folder, root)
+      return yield* notFound(
+        root,
+        `The workspace folder of this thread is gone (${root}).`,
+        'Recreate the workspace (the thread notice’s Recreate workspace), then retry.',
+      )
+    }
+    if (folder !== undefined) return named(folder, null)
     const recent = thread === undefined ? yield* newestProject : undefined
-    if (recent !== undefined) return recent
+    if (recent !== undefined) return named(recent, null)
     return yield* notFound(
       '(none)',
       'No repository to read: this thread has no project folder, and the server was started without one.',
@@ -423,19 +438,34 @@ export const vcsHistoryContributions = ({
    * The repository the directory is in, asked of the CLIs themselves so a workspace's subfolder finds its root: jj first
    * when its backend is on, because a colocated checkout is Jujutsu's, then git. The commands run in the checkout the
    * folder is in, so `@` and HEAD are that workspace's or worktree's.
+   *
+   * `workspaceRemoved` names the thread workspace whose folder is gone when the repository read is its project's instead.
    */
   const locate = Effect.fn('vcs locate')(function* (input: { readonly root?: string | undefined; readonly thread?: string | undefined }) {
-    const start = yield* startOf(input)
+    const { start, removed } = yield* startOf(input)
     // No `jj` on this machine fails the probe the same way: the repository reads through git.
     const jjRoot = jjBackend ? yield* jj.root({ cwd: start }).pipe(Effect.option) : Option.none()
-    if (Option.isSome(jjRoot)) return { root: jjRoot.value, vcs: 'jj' as const }
+    if (Option.isSome(jjRoot)) return { root: jjRoot.value, vcs: 'jj' as const, workspaceRemoved: removed }
     const gitRoot = yield* git.text(['rev-parse', '--show-toplevel'], { cwd: start }).pipe(Effect.option)
-    if (Option.isSome(gitRoot)) return { root: gitRoot.value, vcs: 'git' as const }
+    if (Option.isSome(gitRoot)) return { root: gitRoot.value, vcs: 'git' as const, workspaceRemoved: removed }
     return yield* notFound(
       start,
       `${start} is not inside a git or jj repository.`,
       `Run \`git init\` (or \`jj git init\`) in ${start}, or pick another repository (\`--root <path>\`).`,
     )
+  })
+
+  /**
+   * A write runs only in the workspace the thread holds: the project's checkout stands in for reads alone, so a Fetch, a
+   * Push, an Undo or a rewrite refuses rather than changing the person's own work.
+   */
+  const writable = Effect.fn('vcs write guard')(function* (located: { readonly workspaceRemoved: string | null }) {
+    if (located.workspaceRemoved === null) return
+    return yield* new VcsWorkspaceRemoved({
+      path: located.workspaceRemoved,
+      message: `The workspace folder of this thread is gone (${located.workspaceRemoved}): this write would change the project's checkout instead.`,
+      hint: 'Recreate the workspace (the thread notice’s Recreate workspace), then retry.',
+    })
   })
 
   const jjLog = Effect.fn('vcs log jj')(function* (root: string, revset: string, limit: number, recordedOnly: boolean) {
@@ -897,6 +927,7 @@ export const vcsHistoryContributions = ({
       run: input =>
         Effect.gen(function* () {
           const located = yield* locate(input)
+          yield* writable(located)
           if (located.vcs === 'jj') return written(located, yield* jj.report([...backends.jj(input)], { cwd: located.root }))
           const gitArgs = backends.git
           if (gitArgs === undefined)
@@ -965,6 +996,7 @@ export const vcsHistoryContributions = ({
             landedHidden: read.landedHidden,
             landmarks,
             checkout: read.checkout,
+            workspaceRemoved: located.workspaceRemoved,
           }
         }),
     }),
@@ -1003,7 +1035,7 @@ export const vcsHistoryContributions = ({
           const at = yield* atRevision(located, input)
           const present = yield* filesAt(located, at.commitId, input.paths)
 
-          return { ...located, ...at, present }
+          return { root: located.root, vcs: located.vcs, ...at, present }
         }),
     }),
     contribute(vcsFile).impl({
@@ -1039,7 +1071,7 @@ export const vcsHistoryContributions = ({
           const truncated = new TextEncoder().encode(text).length > fileBytes
           const binary = !truncated && text.includes('\u0000')
 
-          return { ...located, ...at, path: input.path, text: truncated || binary ? '' : text, binary, truncated }
+          return { root: located.root, vcs: located.vcs, ...at, path: input.path, text: truncated || binary ? '' : text, binary, truncated }
         }),
     }),
     contribute(vcsFetch).impl({
@@ -1047,6 +1079,7 @@ export const vcsHistoryContributions = ({
       run: input =>
         Effect.gen(function* () {
           const located = yield* locate(input)
+          yield* writable(located)
           const remote = input.remote === undefined ? [] : [input.remote]
           if (located.vcs === 'jj') {
             const output = yield* jj.report(['git', 'fetch', ...(input.remote === undefined ? [] : ['--remote', input.remote])], {
@@ -1063,6 +1096,7 @@ export const vcsHistoryContributions = ({
       run: input =>
         Effect.gen(function* () {
           const located = yield* locate(input)
+          yield* writable(located)
           if (located.vcs === 'jj') {
             const output = yield* jj.report(['git', 'push', ...(input.bookmark === undefined ? [] : ['--bookmark', input.bookmark])], {
               cwd: located.root,
@@ -1095,6 +1129,7 @@ export const vcsHistoryContributions = ({
       run: input =>
         Effect.gen(function* () {
           const located = yield* locate(input)
+          yield* writable(located)
           if (located.vcs === 'git')
             return yield* new VcsUnsupported({
               vcs: 'git',

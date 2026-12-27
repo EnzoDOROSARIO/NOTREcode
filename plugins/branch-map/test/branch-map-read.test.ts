@@ -56,6 +56,7 @@ const log = (vcs: 'jj' | 'git'): LogOutput => ({
   truncated: false,
   landmarks: [{ id: 'trunk', label: 'main', changeId: 'change-aa01' }],
   checkout: { kind: 'root', name: 'default', repository: '/repo' },
+  workspaceRemoved: null,
   revisions: [
     revision('aa01', 'root', 300, { immutable: true, bookmarks: [{ name: 'main', remote: null }] }),
     revision('ab01', 'aa01', 390, { workspaces: workspace('t-ask', 'Palette row plate') }),
