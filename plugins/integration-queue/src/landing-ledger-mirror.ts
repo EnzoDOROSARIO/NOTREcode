@@ -80,6 +80,7 @@ export interface LedgerWrite {
 }
 
 export interface LedgerMirror {
+  readonly latestFor: (seq: number) => Effect.Effect<ReadonlyArray<MirrorRow>, LandingQueueUnavailable>
   readonly importNow: Effect.Effect<MirrorReport, LandingQueueUnavailable>
   /**
    * R3b: one event written into the table and exported to `ledger.tsv` in one transaction. The caller holds the ledger's
@@ -197,6 +198,14 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
       Effect.flatMap(found => decodeCursor(found)),
       Effect.map(found => found[0]),
       Effect.mapError(storageFailure('read its cursor')),
+    )
+
+  // The parser admits only statuses and notes. Walk (seq, ordinal) backwards past any trailing notes.
+  const latestFor = (seq: number) =>
+    sql`SELECT ordinal, seq, time, bookmark, state, detail FROM integration_fleet_events
+        WHERE seq = ${seq} AND state <> 'note' ORDER BY ordinal DESC LIMIT 1`.pipe(
+      Effect.flatMap(found => decodeRows(found)),
+      Effect.mapError(storageFailure('read the latest status')),
     )
 
   const writeCursor = (next: Cursor) =>
@@ -487,5 +496,5 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
 
   const reconcile = importing.withPermits(1)(reconcilePass())
 
-  return { importNow, write, events, notesFor, rows: rows(), compare: compareRead(), reconcile } satisfies LedgerMirror
+  return { importNow, write, events, latestFor, notesFor, rows: rows(), compare: compareRead(), reconcile } satisfies LedgerMirror
 })

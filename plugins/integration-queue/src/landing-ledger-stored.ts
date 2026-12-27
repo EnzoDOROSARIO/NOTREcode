@@ -115,7 +115,15 @@ export const makeStoredLandingLedger = Effect.fnUntraced(function* (input: {
 
   // The export grows in the transaction that writes the row, so its size says when to read the table again
   // (a read between that write and its commit, a few milliseconds, waits for the poll).
-  const wait = LedgerWait.of({ fs, file: files.file, latest })
+  const wait: LandingLedger<LandingQueueUnavailable>['wait'] = (seq, options) =>
+    LedgerWait.of({
+      fs,
+      file: files.file,
+      latest: mirror.importNow.pipe(
+        Effect.andThen(mirror.latestFor(seq)),
+        Effect.map(found => found.flatMap(asRow)),
+      ),
+    })(seq, options)
 
   return {
     file: files.file,
