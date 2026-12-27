@@ -162,7 +162,7 @@ processes can save at most about 30 % of unit test time.
 Each is `CANDIDATE`, useful alone, and stops there if its number is bad.
 
 - [ ] **1. No silent cut.** The gate's verdict line says how many picked tests were cut and names them, and those run first on main after the push. Today it counts them and names three; cut `system` tests are only counted, and the run after the push waits for the hold on main-check to be lifted. The time limit stays (5 to 10 minutes, 15 at most) and a cut test does not block the landing. *Gain:* the six known cut cases become visible at once. *Risk:* such a red still reaches main, but is found first. *Proof:* replay the six cases; drop a share and hit the time limit in a test, and see each cut file named and then run first ^qf4n8wzt state:open owner:agent #internal
-- [ ] **2. Shadow rule.** Write down, beside each gate, what the strict rule would skip: a trusted green pass, a complete recording, every content, listing, missing path, link, tool version and variable the same. Missing, old or incomplete means run. It skips nothing and starts no extra test run; today's selection decides. Waits for `e96b6234b78a` and `ac6f454ddb7d` on main. *Gain:* the real number of tests and seconds saved, without risk. *Proof:* all 18 known cases and at least 200 gates; **one red it would have skipped stops the plan** ^h7c2xv9m state:open owner:agent #internal
+- [ ] **2. Shadow rule.** Write down, beside each gate, what the strict rule would skip: a trusted green pass, a complete recording, every content, listing, missing path, link, tool version and variable the same. Missing, old or incomplete means run. **Correction: the gates already skip on this rule; removing picks is not built.** Open: the check of 30 landings, see the results below. *Gain:* the real number of tests and seconds saved, without risk. *Proof:* all 18 known cases and at least 200 gates; **one red it would have skipped stops the plan** ^h7c2xv9m state:open owner:agent #internal
 - [ ] **3. Record child processes.** In the recording run on main (Linux), not in gates, trace the files marked incomplete with `strace`, and note network use and reads outside the checkout: those files always run. *Gain:* raises the 30 % ceiling; replaces name guesses. *Risk:* lost events and a slower recording run. *Proof:* the recorder's 22 changes, plus dropped events on purpose: each must turn into "unknown" ^k3p9sd6j state:open owner:agent #internal
 - [ ] **4. Let it remove guesses only.** For a file with a complete recording, drop picks that rest on a name match alone; keep every import and read. Then reuse passes for those files. *Gain:* the picks behind the cases of too many tests (up to 1,090 in one gate). *Risk:* a wrong skip. *Proof:* the planted bugs below, zero misses; run one in 50 skipped tests anyway, and switch off at the first that is red ^w8t5rb2g state:open owner:agent #internal
 - [ ] **5. One signed record per landing**, only if someone needs to check a landing without our logs: exact tree, tests run, reused, left out and removed. *Gain:* a removed test can no longer go unnoticed. *Risk:* a record reused after a rebase. *Proof:* change the tree, a result or the list, and see it refused ^n6y4jq7c state:open owner:agent #internal
@@ -178,6 +178,35 @@ Each is `CANDIDATE`, useful alone, and stops there if its number is bad.
 | Too many: five kinds of false name match (`main.ts`, `features.json`, documents, text between strings, small words) | Step 4, for files with a complete recording | Files with children, until step 3 |
 | Too many: modules only an earlier test loaded | One test file per process while recording | What that costs |
 | Too many: a manifest's `extends`; the runner's setup files | **Not answered.** Every test did read them, so the strict rule runs them all | The selection's own queued repairs |
+
+**Step 2, results so far (orchestrator, 2026-12-27; the owner may veto).**
+
+*Correction.* The gates already skip on this rule: a picked test with a valid stored pass and unchanged inputs is not run again
+(`tooling/cache`, AGENTS.md Toolchain 11). So step 2 describes a rule that is on, not a shadow. The further step, letting the rule remove
+picks (step 4), is **not built**.
+
+*Known cases.* Each was run once on m1, unchanged version first, with the tool of main `5f567642cd7b`. "Skip" is what the rule would do on the changed version.
+
+| Known case | Skip? | Why |
+| --- | --- | --- |
+| 1 operation added to a phase; 2 recorded output of all settings; 8 changed script; 18 doctor | no | never stored: a child process or native module ran |
+| 3 scene without picture; 4 reading-kept | not covered | system tests |
+| 5 new plugin with panel metadata | no | the tests walk the whole tree, which has new files |
+| 6 landing 3890; 7 landing 3913 | no | files they read changed; one test of 6 was never stored |
+| 9 program named here, started there | unknown | the exact form cannot be rebuilt; the nearest one is never stored |
+| 10, 13 picked needlessly | no | never stored |
+| 11, 14, 15 picked needlessly | no | a manifest or barrel they read changed |
+| 12, 16 picked needlessly | **yes**, wanted | no input changed, and the test was green |
+| 17 picked needlessly | unknown | not run |
+
+*Gates.* In 215 gates on m1 since 2026-12-26 04:01, unit files only: 18,503 of 94,978 picks (19 %) were skipped. Of 89 red files in 66
+versions none would have been skipped. The recorded test time saved per gate with a skip is 30 s in the middle and 64 s on average; on the
+clock about a quarter of that (calculated for 4 workers).
+
+*Decision.* The gates keep skipping as they do today, because no wrong skip was found. Removing picks waits for one more check: for the next
+30 landings with a skip, the skipped files (at most 100 per landing, a random sample above that) run once by name on another host, on the
+revision the gate tested. Red on m1 too, with a valid stored pass, is a wrong skip: the store then stops serving that kind of file until the
+cause is fixed. Red only on the other host is a difference between hosts and is listed apart.
 
 **How step 4 plants bugs.** Take real landings. In a scratch checkout, run the named tests without cache and see green, plant one fault in the
 changed code, and see which tests turn red. Then ask the rule. A red test it would skip is a miss. Count apart: never picked, wrongly reused,
