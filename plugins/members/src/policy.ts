@@ -186,6 +186,13 @@ export const defaultOperationRights = {
   // names a trigger, an ask, a review or a queued landing are decided on the thread it belongs to (thread-writes.ts).
   'todos.write': 'steer',
   'processes.start': 'steer',
+  'processes.stop': 'steer',
+  'processes.restart': 'steer',
+  // What a process prints and is typed is what the thread's tools say and are asked.
+  'processes.logs': 'approve',
+  'processes.follow': 'approve',
+  'processes.input': 'approve',
+  'processes.resize': 'approve',
   'triggers.create': 'steer',
   'triggers.update': 'steer',
   'triggers.enable': 'steer',

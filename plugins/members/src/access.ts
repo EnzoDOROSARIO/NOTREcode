@@ -57,6 +57,7 @@ import { makeJobNames } from './job-names.ts'
 import { makeReviewReads } from './review-reads.ts'
 import { makeThreadContent } from './thread-content.ts'
 import { makeThreadLists } from './thread-lists.ts'
+import { makeProcessGuards, makeProcessReads } from './thread-processes.ts'
 import { makeThreadWork } from './thread-work.ts'
 import { hiddenRun, makeThreadWrites } from './thread-writes.ts'
 import { makeTriggerReads } from './trigger-reads.ts'
@@ -98,6 +99,12 @@ const portalOperations = ['portals.close', 'portals.extend', 'portals.ticket', '
 const lookedUpWrites = [
   'todos.write',
   'processes.start',
+  'processes.stop',
+  'processes.restart',
+  'processes.input',
+  'processes.resize',
+  'processes.logs',
+  'processes.follow',
   'triggers.create',
   'triggers.update',
   'triggers.enable',
@@ -1926,7 +1933,9 @@ export const makeAccess = (options: AccessOptions) => {
     ...makeReviewReads(threadReads),
     ...makeAskReads(threadReads),
     ...makeThreadLists(threadReads),
+    ...makeProcessReads(threadReads),
     ...makeThreadContent({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
+    ...makeProcessGuards({ current, exempt, administers, actsForNobody, decide, factsOf, threadOfRun, asLookup }),
     whenLoaded(
       contribute(threadsWatch).around({
         name: 'filter-threads-watch',

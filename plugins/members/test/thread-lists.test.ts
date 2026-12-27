@@ -3,10 +3,10 @@ import { contributeEach } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
-import { membersAdd, threadsShare } from '@notrecode/members/contracts'
+import { membersAdd, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
 import { builtin } from '@notrecode/runtime'
 import { redactedArguments } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Fiber, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, Equal, Fiber, Option, Ref, Schema, Stream } from 'effect'
 import { agentOf, alice, bob, boot, type Calls, calls, carol, dave, everyone, guest, job, root, sceneWith, type Threads } from './thread-scene.ts'
 
 /** A list over many threads shows the rows of the threads its caller reads, and no number that counts the others. */
@@ -70,9 +70,97 @@ const processOf = (name: string, thread: string | null) => ({
   note: null,
   terminal: false,
 })
+type Table = ReadonlyArray<ReturnType<typeof processOf>>
+const hostRow = ({ name, thread }: Table[number]) => ({
+  pid: 41,
+  ppid: 1,
+  name,
+  command: `serve ${name}`,
+  cpuPercent: 1,
+  memoryBytes: 1,
+  cpuTimeMs: 1,
+  owner: { kind: 'supervised', label: name, thread },
+  killable: true,
+})
+const usage = { processes: 1, cpuPercent: 1, memoryBytes: 1 }
+const numbers = { host: { name: 'box', platform: 'linux', cores: 8 }, cpuPercent: 5, load: null, memory: null }
+const disk = { path: '/home/scratch', totalBytes: 10, availableBytes: 4 }
+const limitsOf = (rows: Table) => ({
+  limits: [
+    {
+      command: 'serve',
+      max: 1,
+      running: rows.length,
+      surplus: rows.filter(({ thread }) => thread !== null).map(hostRow),
+      leftAlone: rows.filter(({ thread }) => thread === null).map(hostRow),
+    },
+  ],
+})
+const metricsOf = (rows: Table) => ({
+  ...numbers,
+  at: 1,
+  disk,
+  network: null,
+  history: [],
+  notrecode: rows.map(row => ({ owner: hostRow(row).owner, ...usage })),
+  threads: rows.flatMap(({ name, thread }) => (thread === null ? [] : [{ thread, title: name, ...usage }])),
+  unavailable: [],
+})
+/** What each operation on a process or on the machine answers here, by the name it was given: nothing is started or ended. */
+const answers = (rows: Table, name: string) => {
+  const process = rows.find(row => row.name === name) ?? processOf(name, null)
+
+  return new Map<string, Effect.Effect<unknown> | Stream.Stream<unknown>>([
+    ['processes.list', Effect.succeed(rows)],
+    ['processes.logs', Effect.succeed({ process, text: 'ready', cursor: 5, truncated: false })],
+    ['processes.follow', Stream.succeed({ _tag: 'Snapshot', process, text: 'ready', cursor: 5 })],
+    ['processes.stop', Effect.succeed(process)],
+    ['processes.restart', Effect.succeed(process)],
+    ['processes.input', Effect.succeed({})],
+    ['processes.resize', Effect.succeed({})],
+    ['processes.shutdown', Effect.succeed({ stopped: [] })],
+    ['host.processes', Effect.succeed({ at: 1, scope: 'all', matched: 0, processes: [] })],
+    ['host.limits', Effect.succeed(limitsOf(rows))],
+    ['host.metrics', Effect.succeed(metricsOf(rows))],
+    ['host.status', Stream.succeed({ ...numbers, disk })],
+    ['host.watch', Stream.succeed({ metrics: metricsOf(rows), kept: 0, scope: 'all', matched: 0, pids: [], changed: [], ...limitsOf(rows) })],
+  ])
+}
+const streamed = new Set(['processes.follow', 'host.status', 'host.watch'])
+const Refused = Schema.Struct({ _tag: Schema.Literals(['OperationDenied', 'ApprovalRequired']), reason: Schema.String })
+const decodeNamed = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String }))
+/** `done`, also when only a person's yes is left to ask for, or why the call was refused. */
+const outcome = ({ kernel }: Pick<Calls, 'kernel'>, who: Invocation, operation: string, input: Schema.Json) =>
+  Effect.gen(function* () {
+    if (streamed.has(operation)) yield* Stream.runHead(kernel.streamEncoded(operation, input))
+    else yield* kernel.invokeEncoded(operation, input)
+  }).pipe(
+    withInvocation(who),
+    Effect.match({
+      onSuccess: () => 'done',
+      onFailure: error =>
+        Option.match(Schema.decodeUnknownOption(Refused)(error), {
+          onNone: () => 'failed',
+          onSome: ({ _tag, reason }) => (_tag === 'ApprovalRequired' ? 'done' : reason),
+        }),
+    }),
+  )
+/** What names one process, by what its caller needs in the thread that started it. */
+const reading = [
+  ['processes.logs', {}],
+  ['processes.follow', {}],
+] as const
+const steering = [
+  ['processes.stop', {}],
+  ['processes.restart', {}],
+] as const
+const typing = [
+  ['processes.input', { data: 'q' }],
+  ['processes.resize', { size: { cols: 80, rows: 24 } }],
+] as const
 /** A machine whose processes are the ones a case names, once it knows its threads. */
-const withProcesses = (table: Ref.Ref<ReadonlyArray<ReturnType<typeof processOf>>>) => ({
-  also: ['processes', 'host-monitor'],
+const withProcesses = (table: Ref.Ref<Table>) => ({
+  also: ['processes', 'processes-supervisor', 'host-monitor'],
   own: [
     builtin({
       id: 'fixture-processes',
@@ -85,12 +173,18 @@ const withProcesses = (table: Ref.Ref<ReadonlyArray<ReturnType<typeof processOf>
           version: '1.0.0',
           setup: Effect.succeed([
             contributeEach({
-              select: ({ id }) => id === 'processes.list',
-              build: () => ({ phase: 'around', name: 'fixture-processes', wrap: () => () => Ref.get(table) }),
-            }),
-            contributeEach({
-              select: ({ id }) => id === 'host.processes',
-              build: () => ({ phase: 'around', name: 'fixture-host', wrap: () => () => Effect.succeed({ at: 1, scope: 'all', matched: 0, processes: [] }) }),
+              select: ({ id }) => answers([], '').has(id),
+              build: ({ id }) => ({
+                phase: 'around',
+                name: 'fixture-processes',
+                wrap: () => input => {
+                  const name = Option.match(decodeNamed(input), { onNone: () => '', onSome: named => named.name })
+                  const answered = Effect.map(Ref.get(table), rows => answers(rows, name).get(id))
+                  if (streamed.has(id)) return Stream.unwrap(Effect.map(answered, answer => (Stream.isStream(answer) ? answer : Stream.empty)))
+
+                  return Effect.flatMap(answered, answer => (Effect.isEffect(answer) ? answer : Effect.die(`${id} answers a stream`)))
+                },
+              }),
             }),
           ]),
         }),
@@ -280,7 +374,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
 
   it.live('processes: those of the threads the caller reads, and what one runs to whoever may approve there', () =>
     Effect.gen(function* () {
-      const table = yield* Ref.make<ReadonlyArray<ReturnType<typeof processOf>>>([])
+      const table = yield* Ref.make<Table>([])
       yield* boot(
         Effect.gen(function* () {
           const { kernel, read, said, secret, shared } = yield* lists
@@ -328,7 +422,7 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
 
   it.live('without an organization, processes are whole for the people of the installation and a guest reads those of its thread', () =>
     Effect.gen(function* () {
-      const table = yield* Ref.make<ReadonlyArray<ReturnType<typeof processOf>>>([])
+      const table = yield* Ref.make<Table>([])
       yield* boot(
         Effect.gen(function* () {
           const { kernel, read, said, threadOf } = yield* calls
@@ -344,6 +438,189 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
           const rows = yield* read(guest, 'processes.list', {}).pipe(Effect.flatMap(decodeRunning))
           assert.deepStrictEqual(rows, [{ name: 'Shared', command: redactedArguments, cwd: '', log: '', env: {}, status: 'running' }])
           assert.strictEqual(yield* said(guest, 'host.processes'), 'OperationDenied')
+        }),
+        withProcesses(table),
+      )
+    }),
+  )
+
+  it.live('one process: its output and its keys to whoever may approve in its thread, its run to whoever may steer there', () =>
+    Effect.gen(function* () {
+      const table = yield* Ref.make<Table>([])
+      yield* boot(
+        Effect.gen(function* () {
+          const made = yield* lists
+          const { kernel, read, secret, shared } = made
+          yield* Ref.set(table, [processOf('Secret', secret.id), processOf('Shared', shared.id), processOf('Nobody', null), processOf('Gone', 'thr_gone')])
+          yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'erin', role: 'admin' }).pipe(withInvocation(root))
+          const forDave: Invocation = { ...job, participant: { ...job.participant, onBehalfOf: dave.participant } }
+          const all = ['Secret', 'Shared', 'Nobody']
+          const wrong: Array<string> = []
+          const cases: ReadonlyArray<{
+            readonly name: string
+            readonly who: Invocation
+            readonly acts: ReadonlyArray<string>
+            readonly knows: ReadonlyArray<string>
+          }> = [
+            { name: 'owner', who: root, acts: [...all, 'Gone', 'Unknown'], knows: [] },
+            { name: 'job', who: job, acts: [...all, 'Gone', 'Unknown'], knows: [] },
+            { name: 'admin', who: human('erin'), acts: all, knows: [] },
+            { name: 'creator', who: alice, acts: ['Secret', 'Shared'], knows: [] },
+            { name: 'member', who: dave, acts: ['Shared'], knows: [] },
+            { name: 'agent of a member', who: agentOf(dave), acts: ['Shared'], knows: [] },
+            { name: 'job of a member', who: forDave, acts: ['Shared'], knows: [] },
+            { name: 'viewer', who: bob, acts: [], knows: ['Shared'] },
+            { name: 'agent of a viewer', who: agentOf(bob), acts: [], knows: ['Shared'] },
+            { name: 'no organization', who: carol, acts: [], knows: [] },
+            { name: 'guest', who: guest, acts: [], knows: ['Shared'] },
+          ]
+          for (const { name, who, acts, knows } of cases) {
+            for (const [operation, input] of [...reading, ...steering, ...typing]) {
+              const on = (process: string) => outcome(made, who, operation, { ...input, name: process })
+              const unknown = yield* on('Unknown')
+              for (const process of [...all, 'Gone']) {
+                const said = yield* on(process)
+                const label = `${name}: ${operation} ${process}`
+                if ((said === 'done') !== acts.includes(process) || said === 'failed') wrong.push(`${label} → ${said}`)
+                // One the caller may not know of is answered as one that does not exist; one it reads says which right is missing.
+                const alike = said.replaceAll(process, 'X') === unknown.replaceAll('Unknown', 'X')
+                if (said !== 'done' && unknown !== 'done' && alike === knows.includes(process)) wrong.push(`${label} → ${said}, unknown → ${unknown}`)
+              }
+            }
+            const ends = yield* outcome(made, who, 'processes.shutdown', { confirm: true })
+            if ((ends === 'done') !== ['owner', 'job', 'admin'].includes(name)) wrong.push(`${name}: processes.shutdown → ${ends}`)
+          }
+          assert.deepStrictEqual(wrong, [])
+          const share = (rights: ReadonlyArray<'read' | 'steer' | 'approve'>) =>
+            kernel.invoke(threadsShare, { thread: shared.id, with: 'guest:inv_a:*', rights: [...rights] }).pipe(withInvocation(root))
+          const may = (operations: ReadonlyArray<readonly [string, Record<string, Schema.Json>]>) =>
+            Effect.forEach(operations, ([operation, input]) =>
+              Effect.map(outcome(made, guest, operation, { ...input, name: 'Shared' }), said => said === 'done'),
+            )
+          yield* share(['read', 'approve'])
+          assert.deepStrictEqual(
+            [yield* may([...reading, ...typing]), yield* may(steering)],
+            [
+              [true, true, true, true],
+              [false, false],
+            ],
+          )
+          yield* kernel.invoke(threadsUnshare, { thread: shared.id, with: 'guest:inv_a:*' }).pipe(withInvocation(root))
+          yield* share(['read', 'steer'])
+          assert.deepStrictEqual(
+            [yield* may([...reading, ...typing]), yield* may(steering)],
+            [
+              [false, false, false, false],
+              [true, true],
+            ],
+          )
+          // What it runs stays with whoever may approve there, also in the answer to a change.
+          for (const [operation] of steering) {
+            const { command, cwd, env, log } = yield* read(guest, operation, { name: 'Shared' }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Running)))
+            assert.deepStrictEqual({ command, cwd, env, log }, { command: redactedArguments, cwd: '', env: {}, log: '' }, operation)
+            const whole = yield* read(dave, operation, { name: 'Shared' }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Running)))
+            assert.strictEqual(whole.command, 'serve Shared', operation)
+          }
+        }),
+        { ...withLists, also: [...withLists.also, ...withProcesses(table).also], own: withProcesses(table).own },
+      )
+    }),
+  )
+
+  it.live('the machine: its numbers to everyone, what names a process, a thread or a folder to whoever may read that', () =>
+    Effect.gen(function* () {
+      const table = yield* Ref.make<Table>([])
+      yield* boot(
+        Effect.gen(function* () {
+          const made = yield* lists
+          const { kernel, read, secret, shared } = made
+          const rows = [processOf('Secret', secret.id), processOf('Shared', shared.id), processOf('Nobody', null)]
+          yield* Ref.set(table, rows)
+          yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'erin', role: 'admin' }).pipe(withInvocation(root))
+          // Compared at the end, so a failure names every answer that differs.
+          const answered: Array<readonly [string, unknown]> = []
+          const expected: Array<readonly [string, unknown]> = []
+          const admins = new Set(['owner', 'admin', 'job'])
+          const approving = new Set(['owner', 'admin', 'job', 'creator', 'member', 'agent of a member'])
+          for (const { name, reads, who } of [
+            ...everyone,
+            { name: 'admin', who: human('erin'), reads: ['Secret', 'Shared'] },
+            { name: 'job', who: job, reads: ['Secret', 'Shared'] },
+          ]) {
+            const admin = admins.has(name)
+            const readable = rows.filter(row => reads.includes(row.name))
+            const command = (row: Table[number]) => (approving.has(name) ? `serve ${row.name}` : redactedArguments)
+            const whole = metricsOf(rows)
+            const shownDisk = admin ? disk : { ...disk, path: '~' }
+            const status = yield* kernel.streamEncoded('host.status', {}).pipe(Stream.runHead, withInvocation(who))
+            answered.push(
+              [`${name}: host.limits`, yield* read(who, 'host.limits')],
+              [`${name}: host.metrics`, yield* read(who, 'host.metrics')],
+              [`${name}: host.status`, Option.getOrUndefined(status)],
+              [`${name}: host.watch`, (yield* outcome(made, who, 'host.watch', {})) === 'done'],
+            )
+            const limit = {
+              command: 'serve',
+              max: 1,
+              running: 3,
+              surplus: readable.map(row => ({ ...hostRow(row), command: command(row) })),
+              leftAlone: admin ? [hostRow(processOf('Nobody', null))] : [],
+            }
+            const narrowed = {
+              ...whole,
+              disk: shownDisk,
+              notrecode: [
+                ...readable.map(row => ({ owner: hostRow(row).owner, ...usage })),
+                { owner: { kind: 'supervised', label: 'supervised', thread: null }, ...usage },
+              ],
+              threads: readable.map(row => ({ thread: row.thread, title: row.name, ...usage })),
+            }
+            expected.push(
+              [`${name}: host.limits`, { limits: [limit] }],
+              [`${name}: host.metrics`, admin ? whole : narrowed],
+              [`${name}: host.status`, { ...numbers, disk: shownDisk }],
+              [`${name}: host.watch`, admin],
+            )
+          }
+          const differs = expected.flatMap((row, at) => (Equal.equals(row, answered[at]) ? [] : [row[0]]))
+          assert.deepStrictEqual(differs, [])
+        }),
+        { ...withLists, also: [...withLists.also, ...withProcesses(table).also], own: withProcesses(table).own },
+      )
+    }),
+  )
+
+  it.live('without an organization, a process and the machine are open to the people of the installation, and to a guest by its thread', () =>
+    Effect.gen(function* () {
+      const table = yield* Ref.make<Table>([])
+      yield* boot(
+        Effect.gen(function* () {
+          const made = yield* calls
+          const { kernel, read, threadOf } = made
+          const secret = yield* threadOf(alice, 'Secret')
+          const shared = yield* threadOf(alice, 'Shared')
+          const rows = [processOf('Secret', secret.id), processOf('Shared', shared.id), processOf('Nobody', null)]
+          yield* Ref.set(table, rows)
+          const all: ReadonlyArray<readonly [string, Schema.Json]> = [
+            ...[...reading, ...steering, ...typing].flatMap(([operation, input]) => rows.map(({ name }) => [operation, { ...input, name }] as const)),
+            ['processes.shutdown', { confirm: true }],
+            ['host.watch', {}],
+          ]
+          for (const who of [root, agentOf(root), carol]) {
+            for (const [operation, input] of all) assert.strictEqual(yield* outcome(made, who, operation, input), 'done', operation)
+            assert.deepStrictEqual(yield* read(who, 'host.limits'), limitsOf(rows))
+            assert.deepStrictEqual(yield* read(who, 'host.metrics'), metricsOf(rows))
+          }
+          yield* kernel.invoke(threadsShare, { thread: shared.id, with: 'guest:inv_a:*', rights: ['read', 'approve'] }).pipe(withInvocation(root))
+          const done: Array<string> = []
+          for (const [operation, input] of all) {
+            const name = Option.match(decodeNamed(input), { onNone: () => '', onSome: named => named.name })
+            if ((yield* outcome(made, guest, operation, input)) === 'done') done.push(`${operation} ${name}`)
+          }
+          assert.deepStrictEqual(
+            done,
+            [...reading, ...typing].map(([operation]) => `${operation} Shared`),
+          )
         }),
         withProcesses(table),
       )

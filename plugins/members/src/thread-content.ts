@@ -101,7 +101,9 @@ export const makeThreadContent = (options: ThreadGuardsOptions): ReadonlyArray<E
       }),
     ),
 
-    guarded('host.processes', Schema.Unknown, (_input, who) => Effect.succeed(options.administers(who) ? Verdict.allow : ofTheMachine)),
+    ...['host.processes', 'host.watch'].map(id =>
+      guarded(id, Schema.Unknown, (_input, who) => Effect.succeed(options.administers(who) ? Verdict.allow : ofTheMachine)),
+    ),
 
     // A page hears of a source somebody opens only when it may read it; moving inside a panel names none.
     contributeEach({

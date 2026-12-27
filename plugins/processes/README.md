@@ -159,7 +159,8 @@ Evidence: [desktop](artifacts/preview-desktop.png), [phone](artifacts/preview-ph
 Running first with a state dot (Docker Desktop); a process is named by what it is and the thread that started it, never
 by an id (VS Code's terminals), the command muted, its port a link to `http://localhost:<port>`, the restart count when
 above zero (PM2). Exited, failed and stopped processes fold into one "N finished" group whose rows keep the line saying
-why they ended, with Restart and Logs and no Stop. CPU and memory graphs belong to the Host panel.
+why they ended, with Restart and Logs and no Stop. CPU and memory graphs belong to the Host panel. Start starts the process
+for the thread the page acts on, the last one in front, and for none while there is none.
 
 ## Tests
 
