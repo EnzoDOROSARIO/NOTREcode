@@ -422,13 +422,15 @@ const styles = {
     composerPaneSends: { minWidth: '32px', width: '32px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
     composerPaneBare: { minWidth: '32px', width: '32px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
   }),
-  // Keep the active model readable beside Send. The provider mark already identifies the picker.
+  // Keep the active model readable beside Send. Keep both the provider mark and the picker arrow.
   runningChip: css.class({
     paneCompact: {
-      '&:not([data-part="composer-bar"][data-every-send] *):not([data-part="composer-bar"]:has([data-mode="plan"]) *)': { minWidth: '110px !important' },
-      paddingInline: 0.5,
-      gap: 0.5,
-      '& > i:last-child': { display: 'none' },
+      '&:not([data-part="composer-bar"][data-every-send] *):not([data-part="composer-bar"]:has([data-mode="plan"]) *)': { minWidth: '104px !important' },
+      paddingInline: 0,
+      gap: 'px',
+      justifyContent: 'center',
+      '& [data-maker]': { width: '14px', height: '14px' },
+      '& > i:last-child': { width: '12px', height: '12px' },
       '& [data-part="chip-label"]': { fontSize: 'xs' },
     },
   }),

@@ -279,5 +279,5 @@ Flash follow-up after the Opus changes scored 8.25/8.0. Physical-device and dark
 ### Routed turns and model history
 
 - [x] Show the running model separately from the next turn, match the account provider and display recorded efforts (wggwxs8d, ydthz9x0). emi b73c387bcc88e6c2 passed 36 picker and header tests.
-- [x] Compare the picker and model history at 1280 and 390 with synthetic Codex data, high and unknown effort. emi de4a14410ab3f08f, .tmp/route-proof/2026-12-27/review/.
+- [x] Compare the picker and model history at 1280 and 390 with synthetic Codex data, high and unknown effort. Picker opened at both widths with its arrow and Send inset intact. emi 135e8e08fc663574, .tmp/route-proof/2026-12-27/ready/.
 - [ ] Verify wggwxs8d and ydthz9x0 on a scratch CLI turn with two efforts and a queued message, check SQL and memory history and run handover. The browser fixture supplied the route data. Resume with the combined verification pass. ^r7h3m8xa
