@@ -2832,6 +2832,8 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
             threadId: model.threadView.threadId,
             away: !isFollowing(model.reading),
             fresh: freshSince(model),
+            scroller: scopedId('thread-scroll'),
+            partial: model.threadView.later !== null,
             // A side chat is a few turns: the way back to the newest is enough, and one button covers less of a narrow column.
             own: inputs.label === null && ThreadViewPart.ownNewest(model.threadView) !== null,
             going: ThreadViewPart.goingWords(model.threadView),

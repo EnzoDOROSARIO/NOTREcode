@@ -11,7 +11,7 @@ import { ThreadEdge, ThreadEdgeEvents, ThreadEdgeMessage } from '../src/ui/threa
 
 /**
  * The buttons on the composer's top edge (plans/work/web-thread-ux.md RM-6): the way back to the newest message, which
- * counts what arrived since, and what failed or needs the person by its name.
+ * counts the messages below, and what failed or needs the person by its name.
  */
 
 const edge = Locator.attr('data-part', 'thread-edge')
@@ -31,6 +31,8 @@ const scene = (threadId: string, views: ReadonlyArray<ThreadBandView>, props: Pa
     threadId,
     away: true,
     fresh: 0,
+    scroller: threadId,
+    partial: false,
     own: false,
     going: '',
     working: '',
@@ -45,16 +47,16 @@ const scene = (threadId: string, views: ReadonlyArray<ThreadBandView>, props: Pa
 }
 
 describe("the composer's edge", () => {
-  it.effect('back in the messages, one button says how many are new and goes to the newest', () =>
+  it.effect('back in the messages, one button goes to the newest and says how many are new to a screen reader', () =>
     Effect.gen(function* () {
       const s = yield* scene('e-new', [quiet, live], { fresh: 2, working: 'Working' })
 
       s.expect(edge).toHaveAttribute('data-away', '')
       // A row with room and a phone each draw their own words: here they are the same.
-      s.expect(shown(Locator.attr('id', 'bottom'), 'long')).toHaveText('2 new')
-      s.expect(shown(Locator.attr('id', 'bottom'), 'short')).toHaveText('2 new')
+      s.expect(shown(Locator.attr('id', 'bottom'), 'long')).toHaveText('Newest')
+      s.expect(shown(Locator.attr('id', 'bottom'), 'short')).toHaveText('Newest')
       s.expect(urgent).toBeAbsent()
-      s.click(HtmlLocator.role('button', { name: '2 new since you scrolled up: back to the newest message' })).emitted(ThreadEdgeEvents.Returned())
+      s.click(HtmlLocator.role('button', { name: 'Newest, 2 new since you scrolled up: back to the newest message' })).emitted(ThreadEdgeEvents.Returned())
     }),
   )
 
@@ -115,7 +117,7 @@ describe("the composer's edge", () => {
     }),
   )
 
-  it.effect('with nothing new to count the button says Newest, and what the run does where nothing else shows it', () =>
+  it.effect('with nothing to count the button says Newest, and what the run does where nothing else shows it', () =>
     Effect.gen(function* () {
       const bottom = Locator.attr('id', 'bottom')
       const s = yield* scene('e-quiet', [])
@@ -126,6 +128,9 @@ describe("the composer's edge", () => {
       s.expect(shown(bottom, 'long')).toHaveText('Newest')
       s.expect(shown(bottom, 'short')).toHaveText('Working')
       s.expect(bottom).toHaveAttribute('aria-label', 'Working: back to the newest message')
+      s.subscription(Subscription.keyOf('below', 'e-quiet'), ThreadEdgeMessage.Counted({ below: 3 }))
+      s.expect(shown(bottom, 'short')).toHaveText('Newest')
+      s.expect(bottom).toHaveAttribute('aria-label', 'Newest, 3 messages below: back to the newest message')
     }),
   )
 
@@ -216,9 +221,26 @@ describe("the composer's edge", () => {
   it.effect('the count is short on screen and says since when to a screen reader', () =>
     Effect.gen(function* () {
       const bottom = Locator.attr('id', 'bottom')
-      const s = yield* scene('e-full', [], { fresh: 160 })
-      s.expect(shown(bottom, 'long')).toHaveText('160 new')
-      s.expect(bottom).toHaveAttribute('aria-label', '160 new since you scrolled up: back to the newest message')
+      const s = yield* scene('e-full', [], { fresh: 160, partial: true })
+      s.subscription(Subscription.keyOf('below', 'e-full'), ThreadEdgeMessage.Counted({ below: 182 }))
+      s.expect(shown(bottom, 'long')).toHaveText('Newest')
+      s.expect(bottom).toHaveAttribute('data-tip', 'Newest, at least 182 messages below, 160 new since you scrolled up: back to the newest message')
+      s.expect(bottom).toHaveAttribute('aria-label', 'Newest, at least 182 messages below, 160 new since you scrolled up: back to the newest message')
+      s.props(current => ({ ...current, partial: false }))
+      s.subscription(Subscription.keyOf('below', 'e-full'), ThreadEdgeMessage.Counted({ below: 1 }))
+      s.expect(bottom).toHaveAttribute('aria-label', 'Newest, 1 message below, 160 new since you scrolled up: back to the newest message')
+      s.expect(said('new')).toHaveText('New messages below')
+    }),
+  )
+
+  it.effect('a page not loaded is never counted as nothing, and no count is drawn at the newest message', () =>
+    Effect.gen(function* () {
+      const bottom = Locator.attr('id', 'bottom')
+      const s = yield* scene('e-gap', [], { partial: true })
+      s.expect(bottom).toHaveAttribute('aria-label', 'Newest, at least 1 message below: back to the newest message')
+      s.expect(said('new')).toHaveText('')
+      s.props(current => ({ ...current, away: false }))
+      s.expect(bottom).toBeAbsent()
     }),
   )
 })

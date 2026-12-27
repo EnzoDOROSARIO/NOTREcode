@@ -5,12 +5,12 @@ import { ThreadBands, ThreadBandView } from '@notrecode/runtime-contracts/thread
 import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { Schema, Stream } from 'effect'
+import { Effect, Queue, Schema, Stream } from 'effect'
 import { lineViews } from './line-views.ts'
 
 /**
  * The buttons on the composer's top edge while the reader is back in the messages (plans/work/web-thread-ux.md RM-6): the
- * way back to the newest message, which says how many arrived since, and what failed or needs the person, by its name,
+ * way back to the newest message, which counts the messages below, and what failed or needs the person, by its name,
  * which opens Status. Between them, the way to the person's own last message (Telegram's and Slack's one press to a place
  * far off), or what a jump under way waits for. At the row's start stand Your messages (where `web.threadMarks` asks for it) and
  * Back after a jump. They float over the messages, which run on behind them and between them; the row (`jumps` in
@@ -34,6 +34,10 @@ const ThreadEdgeProps = Schema.Struct({
   away: Schema.Boolean,
   /** Messages that arrived since the reader left the newest one. */
   fresh: Schema.Number,
+  /** The id of the element the messages scroll in: the count of those below is read from its rows. */
+  scroller: Schema.String,
+  /** The messages stop before the newest one, whose page is not loaded: the count is the least there is, with a `+`. */
+  partial: Schema.Boolean,
   /** The person sent a message in this thread: one press goes to the last one. */
   own: Schema.Boolean,
   /** What a jump under way waits for. Empty when none is. */
@@ -53,6 +57,7 @@ const ThreadEdgeProps = Schema.Struct({
 })
 
 export const ThreadEdgeMessage = UiSchema.TaggedEnum({
+  Counted: { below: Schema.Number },
   Said: { views: Schema.Array(ThreadBandView) },
   /** The keyboard's focus came to one of the row's buttons. */
   Held: {},
@@ -187,7 +192,8 @@ const styles = {
     width: '14px',
     height: '14px',
     color: 'fg-muted',
-    '[data-new] > &': { color: 'fg' },
+    '[data-crowded] [data-part="thread-own"] > &': { paneCompact: { display: 'none' }, paneNarrow: { display: 'block' }, phoneLayout: { display: 'block' } },
+    '[data-new] &': { color: 'fg' },
     '[data-state="needs"] > &': { color: 'warning-ink' },
     '[data-state="failed"] > &': { color: 'danger-ink' },
     paneNarrow: { width: '16px', height: '16px' },
@@ -195,13 +201,21 @@ const styles = {
   }),
   word: css.class({ maxWidth: '100%' }),
   count: css.class({ color: 'fg-muted' }),
-  /** Holds "Newest" and a count of three digits alike, so the button before it stays where it is as messages arrive. */
+  /** The arrow, with the count beside it where the word stands under it. */
+  down: css.class({
+    '[data-crowded] &': { display: 'none', paneNarrow: { display: 'flex' }, phoneLayout: { display: 'flex' } },
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+  }),
+  mobileCount: css.class({ display: 'none', paneNarrow: { display: 'inline' }, phoneLayout: { display: 'inline' } }),
+  desktopCount: css.class({ paneNarrow: { display: 'none' }, phoneLayout: { display: 'none' } }),
+  /** Holds "Newest" and a count of three digits alike, so the button before it stays where it is as the count changes. */
   newest: css.class({
-    minWidth: '92px',
-    paneCompact: { minWidth: '84px' },
+    '[data-crowded] &': { minWidth: '88px', paddingInline: 0.5, paneNarrow: { minWidth: 0 }, phoneLayout: { minWidth: 0 } },
+    minWidth: '120px',
     paneNarrow: { minWidth: 0 },
     phoneLayout: { minWidth: 0 },
-    '[data-crowded] &': { paneCompact: { minWidth: '76px' }, paneNarrow: { minWidth: 0 }, phoneLayout: { minWidth: 0 } },
   }),
   /** The whole words, and the short ones a phone, a small pane and a row of four or five have room for. */
   long: css.class({ paneCompact: { display: 'none' }, phoneLayout: { display: 'none' }, '[data-crowded] &': { display: 'none' } }),
@@ -245,10 +259,83 @@ const places = {
   newest: css.class({ gridColumn: '-2 / -1', gridRow: '1' }),
 }
 
+/**
+ * How many messages are below the last one in view: each drawn message once, at its first row. Tool rows, folded steps and
+ * an answer still being written carry no message id, so they are not counted. The browser reports only rows that cross the
+ * bottom edge (the margin above keeps every row further up inside), so a scroll that crosses none runs nothing here.
+ */
+const countBelow = (id: string) =>
+  Stream.callback<number>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const root = globalThis.document?.getElementById(id)
+        if (!root) return
+        const rows = new Set<Element>()
+        const below = new Set<Element>()
+        const publish = () => Queue.offerUnsafe(queue, below.size)
+        const observer = new IntersectionObserver(
+          entries => {
+            for (const entry of entries) {
+              if (!rows.has(entry.target)) continue
+              // Its height is not asked: a card whose words come later is empty at first, and growing below the edge reports nothing.
+              if (!entry.isIntersecting) below.add(entry.target)
+              else below.delete(entry.target)
+            }
+            publish()
+          },
+          { root, rootMargin: '10000000px 0px -1px' },
+        )
+        const sync = () => {
+          const first = new Map<string, Element>()
+          for (const row of root.querySelectorAll('[data-message-id]')) {
+            const key = row.getAttribute('data-message-id')
+            if (key && !first.has(key)) first.set(key, row)
+          }
+          const current = new Set(first.values())
+          for (const row of rows)
+            if (!current.has(row)) {
+              observer.unobserve(row)
+              rows.delete(row)
+              below.delete(row)
+            }
+          for (const row of current)
+            if (!rows.has(row)) {
+              rows.add(row)
+              observer.observe(row)
+            }
+          publish()
+        }
+        const changes = new MutationObserver(records => {
+          if (
+            records.some(
+              record =>
+                record.type === 'attributes' ||
+                [...record.addedNodes, ...record.removedNodes].some(
+                  node => node instanceof Element && (node.matches('[data-message-id]') || node.querySelector('[data-message-id]') !== null),
+                ),
+            )
+          )
+            sync()
+        })
+        changes.observe(root, { subtree: true, childList: true, attributeFilter: ['data-message-id'] })
+        sync()
+        return () => {
+          changes.disconnect()
+          observer.disconnect()
+        }
+      }),
+      stop => Effect.sync(() => stop?.()),
+    ).pipe(Effect.andThen(Effect.never)),
+  ).pipe(
+    Stream.changes,
+    Stream.map(below => ThreadEdgeMessage.Counted({ below })),
+  )
+
 export const ThreadEdge = Html.component({
   name: 'ThreadEdge',
   props: ThreadEdgeProps,
   model: Schema.Struct({
+    below: Schema.Number,
     views: Schema.Array(ThreadBandView),
     /**
      * The keyboard's focus is on one of the row's buttons. The reader reaching the newest message takes those buttons
@@ -259,12 +346,14 @@ export const ThreadEdge = Html.component({
   message: ThreadEdgeMessage,
   events: ThreadEdgeEvents,
 }).make({
-  init: $ => $.set({ views: lineViews.of($.props.threadId).current(), held: false }),
+  init: $ => $.set({ views: lineViews.of($.props.threadId).current(), held: false, below: 0 }),
   // What the thread's line read last: it stays mounted at the end of the messages, so nothing is read twice.
   subscriptions: $ => [
+    ...($.props.away ? [Subscription.make('below', $.props.scroller, countBelow)] : []),
     Subscription.make('said', $.props.threadId, id => lineViews.of(id).changes.pipe(Stream.map(views => ThreadEdgeMessage.Said({ views })))),
   ],
   update: {
+    Counted: ($, { below }) => $.evolve({ below }),
     Said: ($, { views }) => $.evolve({ views }),
     Held: $ => $.evolve({ held: true }),
     Released: $ => $.evolve({ held: false }),
@@ -284,8 +373,19 @@ export const ThreadEdge = Html.component({
     const stay = away || model.held
     const urgent = ThreadBands.pick(model.views, 1).facts.find(fact => fact.state === 'failed' || fact.state === 'needs')
     const needing = urgent?.count ?? 0
-    const words = fresh > 0 ? `${String(fresh)} new` : working
-    const since = fresh > 0 ? ' since you scrolled up' : ''
+    const partial = reading && h.props.partial
+    // A page not loaded holds one message at the least.
+    const below = reading ? Math.max(model.below, partial ? 1 : 0) : 0
+    const count = below > 0 ? `${String(below)}${partial ? '+' : ''}` : ''
+    // A phone with nothing below to count says what the run does; a wider screen has it in sight elsewhere.
+    const short = count === '' && fresh === 0 && working !== '' ? working : 'Newest'
+    const description = `${[
+      short,
+      count !== '' && `${partial ? 'at least ' : ''}${String(below)} ${below === 1 ? 'message' : 'messages'} below`,
+      fresh > 0 && `${String(fresh)} new since you scrolled up`,
+    ]
+      .filter(part => part !== false)
+      .join(', ')}: back to the newest message`
     const givesWay = going === '' ? undefined : ''
     const icon = (mask: string) => h.span.class(classes(mask, styles.icon)).attr('aria-hidden', 'true')
     const word = (long: string, short: string, count = '') =>
@@ -345,12 +445,15 @@ export const ThreadEdge = Html.component({
             .attr('id', bottomId)
             .class(classes(styles.button, styles.newest, places.newest))
             .attr('data-new', fresh > 0 ? '' : undefined)
-            .attr('aria-label', `${words === '' ? 'Newest' : `${words}${since}`}: back to the newest message`)
-            .attr('data-tip', 'Back to the newest message')
+            .attr('aria-label', description)
+            .attr('data-tip', description)
             .on('click', ThreadEdgeMessage.PressedBottom())
             .on('focus', ({ focusVisible }) => (focusVisible ? ThreadEdgeMessage.Held() : undefined))
-            // A phone with nothing new to count says what the run does; a wider screen has it in sight elsewhere.
-            .children(icon(iconMasks.arrowDown), word(fresh > 0 ? words : 'Newest', words === '' ? 'Newest' : words)),
+            .children(
+              h.span.class(styles.down).children(icon(iconMasks.arrowDown), count !== '' && h.span.class(styles.mobileCount).children(count)),
+              word('Newest', short),
+              count !== '' && h.span.class(styles.desktopCount).children(`(${count})`),
+            ),
       )
     // Said once each, whatever is drawn: that something is new, never each count; what needs the person, never a clock.
     const announced = (key: string, text: string) => h.span.key(key).class(srOnly).attr('role', 'status').attr('data-announced', key).children(text)
