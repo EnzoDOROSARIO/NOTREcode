@@ -27,7 +27,7 @@ const PhoneBar = Schema.Struct({
   icons: Schema.optionalKey(Schema.Record(PhonePlace, Schema.String)),
   /** Place → extra panel kinds that keep it marked as the current place (a thread keeps Threads current). */
   current: Schema.optionalKey(Schema.Record(PhonePlace, Schema.Array(Schema.String))),
-  /** What hides the bar: under the keyboard (the default), or on scrolling down too. */
+  /** What hides the bar: under the keyboard (the default), or on scrolling a thread up to older messages too. */
   hides: Schema.optionalKey(Schema.Literals(['keyboard', 'scroll'])),
 })
 
@@ -129,7 +129,7 @@ const WebConfig = Schema.Struct({
   phoneBar: Schema.optionalKey(
     PhoneBar.annotate({
       description:
-        "The places the phone's bottom bar holds, west to east: `new` (the quick actions), `search`, `more`, `inbox` (the notifications), or any panel kind id. Unset, it is today's bar: Threads, Inbox, New, Search and More. Fewer than two places left falls back to today's bar. `badges` names the kind whose count a place shows, or declares the count itself with the operation to read, the field of its answer and an optional tone (`{ operation, field, tone }`, with optional `input`, `watch` and `tone` one of accent, danger, success or attention), `icons` the icon each place draws instead of its own (`plus`, `grid`… from the page's icon set), `current` the extra panel kinds that keep a place marked current, and `hides` whether it hides under the keyboard only or on scrolling down too. Every open page follows a change.",
+        "The places the phone's bottom bar holds, west to east: `new` (the quick actions), `search`, `more`, `inbox` (the notifications), or any panel kind id. Unset, it is today's bar: Threads, Inbox, New, Search and More. Fewer than two places left falls back to today's bar. `badges` names the kind whose count a place shows, or declares the count itself with the operation to read, the field of its answer and an optional tone (`{ operation, field, tone }`, with optional `input`, `watch` and `tone` one of accent, danger, success or attention), `icons` the icon each place draws instead of its own (`plus`, `grid`… from the page's icon set), `current` the extra panel kinds that keep a place marked current, and `hides` whether it hides under the keyboard only or folds to a handle on scrolling a thread up to older messages too. Every open page follows a change.",
     }),
   ),
   searchOpensIn: Schema.optionalKey(

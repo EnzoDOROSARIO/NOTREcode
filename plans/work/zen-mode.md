@@ -29,6 +29,7 @@ One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects a
 | ZM17 | Machines | `PREFERRED` (_lead_) | "Runs on" shows free slots and memory for everyone, "?" when a machine does not say. The council would keep the numbers behind a tap; the approved mockup shows them, so they stay. |
 | ZM18 | Project picture on a row | `DECIDED` (owner, 2026-12-26: "oui") | The project's picture leads each thread's row by default, outside zen too; two letters when it has none. Rows under a project's own header do not repeat it. Display turns it off. |
 | ZM19 | Definitions and references | `PREFERRED` (_lead_, from ZM5) | Zen turns `code-intel` on with `fileMutations: false`: the viewer answers definitions and references, a language server starts only when one is asked for, and what an agent writes is neither formatted nor checked by it. |
+| ZM20 | The bar while reading | `DECIDED` (owner, 2026-12-27) | It may fold, but only after a real scroll (160 px up to older messages), with a smooth move, and a handle stays that brings it back in one tap. The bar itself stays compact (56 px). Scrolling 48 px down again, the thread's end and another view bring it back too. |
 
 The council (Opus and Flash; no Astra account here) read ZM8 to ZM12 and ZM14 to ZM17 on 2026-12-26 and kept the rows it is not named in.
 

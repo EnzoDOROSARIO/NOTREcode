@@ -237,27 +237,57 @@ describe('the phone bar drawn from web.phoneBar', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('hides on a thread’s scroll down, and comes back on scrolling up and on another view', () =>
+  it.effect('folds after a real scroll up, and comes back by its handle, scrolling down, the end and another view', () =>
     Effect.gen(function* () {
       const page = yield* bootConfigured({ places: ['threads', 'new', 'projects', 'search'], hides: 'scroll' })
       const nav = yield* appeared(page.element, '#phone-nav')
       const thread = yield* appeared(page.element, '#thread-view')
       const list = document.createElement('div')
+      list.setAttribute('data-part', 'thread-scroll')
       thread.append(list)
-      const scrollTo = (top: number) => {
-        list.scrollTop = top
+      // The thread counts its offset from its end: 0 at the newest message, negative above it.
+      let top = 0
+      Object.defineProperty(list, 'scrollTop', { get: () => top })
+      const scrollBy = (by: number) => {
+        top += by
         list.dispatchEvent(new Event('scroll'))
       }
+      const drag = (by: number) => {
+        list.dispatchEvent(new WheelEvent('wheel', { deltaY: by, bubbles: true }))
+        scrollBy(by)
+      }
+      const folded = () => nav.hasAttribute('data-hidden')
       yield* untilDrawn(page.element, () => itemIds(page.element).length === 4)
-      scrollTo(100)
-      scrollTo(200)
-      assert.isTrue(nav.hasAttribute('data-hidden'), 'scrolling down hides it')
-      scrollTo(150)
-      assert.isFalse(nav.hasAttribute('data-hidden'), 'scrolling up brings it back')
-      scrollTo(300)
-      assert.isTrue(nav.hasAttribute('data-hidden'))
+      scrollBy(0)
+      drag(-100)
+      assert.isFalse(folded(), 'a nudge keeps it')
+      drag(20)
+      drag(-100)
+      assert.isFalse(folded(), 'turning back starts the count again')
+      drag(-100)
+      assert.isTrue(folded(), 'a real scroll up folds it')
+      scrollBy(-100)
+      scrollBy(60)
+      assert.isTrue(folded(), 'the thread moving its own offset is no scroll of the reader’s')
+      drag(20)
+      assert.isTrue(folded(), 'a nudge down keeps it folded')
+      drag(40)
+      assert.isFalse(folded(), 'scrolling down brings it back')
+
+      drag(-200)
+      assert.isTrue(folded())
+      nav.querySelector<HTMLElement>('[data-phone-bar-show]')?.click()
+      assert.isFalse(folded(), 'one press of the handle brings it back')
+
+      drag(-200)
+      assert.isTrue(folded())
+      scrollBy(-top)
+      assert.isFalse(folded(), 'the end of the thread brings it back')
+
+      drag(-200)
+      assert.isTrue(folded())
       page.element.querySelector<HTMLElement>('#phone-nav-projects')?.click()
-      yield* untilDrawn(page.element, () => !nav.hasAttribute('data-hidden'))
+      yield* untilDrawn(page.element, () => !folded())
     }).pipe(Effect.scoped),
   )
 })
