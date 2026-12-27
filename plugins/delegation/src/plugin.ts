@@ -348,6 +348,11 @@ const migrations: ReadonlyArray<Migration> = [
     ),
   },
   {
+    // migration-guard-allow: this table holds at most one row
+    id: '017-pool-pause-minimum',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE delegation_pool_pause ADD COLUMN minimum INTEGER`.pipe(Effect.asVoid)),
+  },
+  {
     // A coordinator's message handed to a running turn: that turn, when it put the message back in the queue unread, and
     // the turn that read it then.
     id: '018-delegation-steered-briefs',
@@ -3586,18 +3591,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
           return answered
         })
-      /**
-       * Serialized process-wide: two fills never see the same deficit, and active turns are read again after the lock
-       * is held. A load reading that failed or answered no load is unknown and starts nothing.
-       */
+      const clearPause = sql`DELETE FROM delegation_pool_pause WHERE id = 1`.pipe(Effect.mapError(storage('clear the pool pause')))
+      // The persisted timestamp survives a restart. This deadline only shortens the loop's next safety tick.
+      let retryAt: number | undefined
+      const pauseWords = (reason: string, deadline: number) =>
+        `Automatic starts paused because ${reason}. The pool will retry one task at ${new Date(deadline).toISOString()}.`
+      // The permit covers backlog.start until its run is journaled. An event during a start therefore
+      // waits for that reservation to appear in the next pass as a queued or working turn.
       const fill = (input: typeof delegationFill.input.Type) =>
         Semaphore.withPermit(fillLock)(
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const excluded = new Set(input.exclude ?? [])
-            // One read of the turns that hold a place or wait for one, so both counts come from the same answer: `working`
-            // is what the minimum keeps up (a parked turn does not work), `occupied` is what the maximum stops (a parked
-            // turn still holds its slot, and a queued one is in line).
+            // One snapshot: working and queued turns cover the minimum. Parked turns only count against the ceiling.
             const turns = yield* kernel
               .invokeEncoded('runs.list', {
                 states: ['running', 'queued', 'waitingApproval', 'paused'],
@@ -3608,15 +3614,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 Effect.mapError(failure('reading active turns')),
                 Effect.map(runs => runs.filter(run => (run.kind ?? '').startsWith('agent.'))),
               )
-            const working = turns.filter(run => {
-              const thread = run.threadId ?? null
-              return (
-                run.state === 'running' &&
-                (run.pendingWait ?? null) === null &&
-                (run.pendingApproval ?? null) === null &&
-                (thread === null || !excluded.has(thread))
-              )
-            }).length
+            const active = turns.filter(run => run.pendingWait == null && run.pendingApproval == null && (run.threadId == null || !excluded.has(run.threadId)))
+            const working = active.filter(run => run.state === 'running').length
+            const queued = active.filter(run => run.state === 'queued').length
             const occupied = turns.length
             // One machine read answers both guards: the load average a busy host crosses, and the free space a full one
             // leaves. A read nobody answered is no gate at all; the load gate still refuses its own unknown.
@@ -3665,13 +3665,17 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
               return row.failures >= maxFailures || now - row.last_at < retryAfterMs
             }
-            // A call somebody made is the way back from a pause a fault left: the person asking now outranks it.
-            if (trigger === 'request')
-              yield* sql`DELETE FROM delegation_pool_pause WHERE id = 1`.pipe(Effect.mapError(storage('clear the pool pause a person overrode')))
-            const leftPaused = yield* sql<{ readonly reason: string }>`SELECT reason FROM delegation_pool_pause WHERE id = 1`.pipe(
-              Effect.mapError(storage('read the pool pause')),
-            )
-            const paused = (pool.paused ?? false) || leftPaused.length > 0
+            const configured = Option.getOrElse(yield* resolveSetting({ key: 'runs.minRunningTurns', schema: Schema.Int }), () => 0)
+            const minimum = input.target ?? configured
+            const [pause] = yield* sql<{ readonly reason: string; readonly at: number; readonly minimum: number | null }>`
+              SELECT reason, at, minimum FROM delegation_pool_pause WHERE id = 1`.pipe(Effect.mapError(storage('read the pool pause')))
+            const reset = trigger === 'request' || (pause?.minimum != null && pause.minimum !== configured)
+            if (pause && reset) yield* clearPause
+            const heldFault = reset ? undefined : pause
+            const deadline = heldFault ? heldFault.at + retryAfterMs : 0
+            const probing = heldFault !== undefined && now >= deadline
+            const paused = pool.paused === true || (heldFault !== undefined && !probing)
+            retryAt = !pool.paused && deadline > now ? deadline : undefined
             // Only an item no person made needs an ask read, and only through a thread it links: a queue of a person's own
             // items asks the workstream nothing.
             const needsAsk =
@@ -3684,7 +3688,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 .find(id => id !== undefined) ?? null
             // The band is the installation's own when nobody named a target: `runs.minRunningTurns` keeps that many turns
             // working, and `runs.maxRunningTurns` is the ceiling the runs journal already enforces where a turn starts.
-            const minimum = input.target ?? Option.getOrElse(yield* resolveSetting({ key: 'runs.minRunningTurns', schema: Schema.Int }), () => 0)
             const maximum = Option.getOrElse(yield* resolveSetting({ key: 'runs.maxRunningTurns', schema: Schema.NullOr(Schema.Int) }), () => null)
             const plan = yield* kernel
               .invoke(runsPool, {
@@ -3693,7 +3696,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 maximum,
                 occupied,
                 working,
-                cap: input.max,
+                queued,
+                cap: probing ? 1 : input.max,
                 load,
                 loadBelow: input.loadBelow,
                 paused,
@@ -3717,7 +3721,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
               return ''
             }
-            const opening = `${plan.words}${whyNotRead(asks.read)}`
+            const opening =
+              heldFault && !pool.paused && plan.idle === 'paused' ? pauseWords(heldFault.reason, deadline) : `${plan.words}${whyNotRead(asks.read)}`
             // Exactly the ids the pool answered, in the queue's order: no caller slices a list any more, so the items a
             // minimum may start are the items that start.
             const wanted = new Set(plan.start)
@@ -3746,8 +3751,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   stoppedEarly = 'Stopped early: the band could not be read again, so nobody knows what the pool keeps.'
                   break
                 }
-                if (current.value.minimum <= 0) {
-                  stoppedEarly = 'Stopped early: the minimum was set to 0 during the pass.'
+                if (current.value.minimum <= working + queued + started.length) {
+                  stoppedEarly = 'The lower minimum needs no more starts.'
                   break
                 }
                 if (current.value.paused) {
@@ -3772,9 +3777,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   )
                   continue
                 }
-                pausedBy = fault.message
-                yield* sql`INSERT INTO delegation_pool_pause (id, reason, at) VALUES (1, ${fault.message}, ${now})
-                  ON CONFLICT (id) DO UPDATE SET reason = excluded.reason, at = excluded.at`.pipe(Effect.mapError(storage('record the pool pause')))
+                const at = yield* Clock.currentTimeMillis
+                const next = at + retryAfterMs
+                pausedBy = pauseWords(fault.message, next)
+                yield* sql`INSERT INTO delegation_pool_pause (id, reason, at, minimum) VALUES (1, ${fault.message}, ${at}, ${configured})
+                  ON CONFLICT (id) DO UPDATE SET reason = excluded.reason, at = excluded.at, minimum = excluded.minimum`.pipe(
+                  Effect.mapError(storage('record the pool pause')),
+                )
+                retryAt = retryAfterMs > 0 ? next : undefined
                 // A fault that is nobody's item's own is known to hit every start: a pool does not spend the rest of its pass
                 // on them, while a call somebody made still tries each item it was asked for.
                 if (trigger === 'minimum') break
@@ -3785,6 +3795,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 failed.push({ itemId: item.id, message: 'backlog.start answered without a thread id' })
                 continue
               }
+              if (probing) yield* clearPause
               // A start that worked is the item's own answer: it forgets every failed one before it.
               yield* sql`DELETE FROM delegation_pool_items WHERE item_id = ${item.id}`.pipe(Effect.mapError(storage('clear a failed start')))
               started.push({ itemId: item.id, threadId: read.value.threadId })
@@ -3792,12 +3803,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
             // A fault that hit every start is said in the same line, after the reason the decision itself gave, and so is a
             // pass that stopped with items still to try: a person reads one line, not a count they have to explain.
-            const pausedPart =
-              pausedBy === null
-                ? ''
-                : trigger === 'minimum'
-                  ? ` The pool is paused now: a fault hit every start (${pausedBy}), so no other item was tried.`
-                  : ` The pool is paused now: a fault hit every start (${pausedBy}).`
+            const pausedPart = pausedBy === null ? '' : ` ${pausedBy}`
             const words = `${opening}${stoppedEarly === null ? '' : ` ${stoppedEarly}`}${pausedPart}`
 
             return { active: working, load, ready: ready.length, started, refused, words, failed }
@@ -3906,10 +3912,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 { startImmediately: true },
               )
             /** The tick while the pool is on, and none while it is off: read again after every settings change. */
+            let lastMinimum: number | undefined
             const armed = Effect.gen(function* () {
               const minimum = Option.getOrElse(yield* resolveSetting({ key: 'runs.minRunningTurns', schema: Schema.Int }), () => 0)
               const pool: typeof FillPoolSettings.Type = Option.getOrElse(yield* resolveSetting({ key: 'runs.pool', schema: FillPoolSettings }), () => ({}))
               const every = pool.every ?? 300
+
+              // Turning the minimum off disarms the loop, so no fill would see that change.
+              if (lastMinimum !== undefined && lastMinimum !== minimum && (minimum === 0 || every === 0)) {
+                yield* Semaphore.withPermit(fillLock)(clearPause)
+                retryAt = undefined
+              }
+
+              lastMinimum = minimum
 
               return minimum > 0 && every > 0 ? Option.some(every) : Option.none<number>()
             }).pipe(
@@ -3941,13 +3956,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 )
             /** One pass, finished once begun: a settings change wakes the loop but never interrupts work already started. */
             const pass = unlessServed(fill({ loadBelow: options.loadBelow ?? Number.POSITIVE_INFINITY, max: 20 })).pipe(
-              Effect.catchCause(cause => Effect.logWarning('delegation: a pool pass failed; the next one retries', { cause: String(cause) })),
+              Effect.catchCause(cause => {
+                // A failed read must not leave an expired deadline spinning the loop.
+                retryAt = undefined
+                return Effect.logWarning('delegation: a pool pass failed; the next one retries', { cause: String(cause) })
+              }),
             )
             /** What a period waits on between two decisions: the next tick, one event, or the next settings change. */
             const reason = (every: number, wakes: Queue.Queue<void>) =>
               Effect.race(
                 Effect.race(
-                  Stream.runHead(Stream.drop(Stream.tick(Duration.seconds(every)), 1)).pipe(Effect.as('tick' as const)),
+                  Effect.flatMap(Clock.currentTimeMillis, now =>
+                    Effect.sleep(Duration.millis(retryAt === undefined ? every * 1000 : Math.min(every * 1000, Math.max(0, retryAt - now)))),
+                  ).pipe(Effect.as('tick' as const)),
                   Queue.take(wakes).pipe(Effect.as('event' as const)),
                 ),
                 Queue.take(changes).pipe(Effect.as('change' as const)),

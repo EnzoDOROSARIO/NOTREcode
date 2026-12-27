@@ -31,7 +31,8 @@ import { delegationPlugin, PoolRules } from '../src/plugin.ts'
  */
 
 interface PoolState {
-  runs: Array<{ readonly threadId: string }>
+  readonly keepQueued?: boolean
+  runs: Array<{ readonly threadId: string; readonly queued?: boolean }>
   /** What `config.resolve` answers, by key: the band, and the guard object a decision reads. */
   readonly settings: Record<string, Schema.Json | null>
   load: number | null
@@ -94,11 +95,11 @@ const itemOf = (id: string): Item => ({
   updatedAt: 1,
 })
 
-const runOf = (entry: { readonly threadId: string }, index: number): RunSummary => ({
+const runOf = (entry: PoolState['runs'][number], index: number): RunSummary => ({
   runId: `run-${index}`,
   kind: 'agent.turn',
   threadId: entry.threadId,
-  state: 'running',
+  state: entry.queued ? 'queued' : 'running',
   reason: null,
   pendingApproval: null,
   pendingWait: null,
@@ -191,7 +192,7 @@ const fixture = (state: PoolState) =>
               yield* Deferred.await(gate)
             }
             state.starts.push(input.id)
-            state.runs.push({ threadId: `thread-${input.id}` })
+            state.runs.push({ queued: state.keepQueued ?? false, threadId: `thread-${input.id}` })
 
             return {
               item: itemOf(input.id),
@@ -580,6 +581,7 @@ describe('the pool that runs itself', () => {
       const watch = yield* PubSub.unbounded<BacklogChange>()
       const state: PoolState = {
         runs: [{ threadId: 'thread-working' }],
+        keepQueued: true,
         settings: { 'runs.minRunningTurns': 3, 'runs.pool': { every: 2 } },
         load: 1,
         ready: readyIds.map(id => ({ id })),
@@ -603,20 +605,25 @@ describe('the pool that runs itself', () => {
           assert.isTrue(yield* until(() => state.startWaits >= 1))
           state.runs.length = 0
           yield* Effect.forEach(
-            Array.from({ length: 50 }, (_, index) => changed(`item-${String(index)}`)),
+            Array.from({ length: 50 }, (_, index) => changed(readyIds[index % readyIds.length]!)),
             event => PubSub.publish(watch, event),
           )
+          // Publishing only enqueues the changes. Keep the start held until the watcher takes the whole burst.
+          assert.isTrue(yield* until(() => PubSub.sizeUnsafe(watch) === 0))
           state.holdStart = undefined
           yield* Deferred.succeed(gate, undefined)
 
           // The held pass starts two (one turn already worked), the one more that the burst earns starts the third.
           assert.isTrue(yield* until(() => state.starts.length >= 3))
-          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- proves an absence: no signal says a third pass will not come
-          yield* Effect.sleep('600 millis')
+          assert.deepStrictEqual(state.starts, ['aaaa', 'aaab', 'aaac'])
           assert.strictEqual(state.reads, 2, 'the pass under way, and one more for the burst it carried')
 
           // And the burst left the loop able to decide again: the next tick still decides, so the round did not stall.
           assert.isTrue(yield* within(2500, () => state.reads >= 3), 'the burst did not wedge the loop')
+          // A fourth read proves the third pass saw the queued turns and did not fill the gap again.
+          yield* PubSub.publish(watch, changed('aaad'))
+          assert.isTrue(yield* until(() => state.reads >= 4))
+          assert.deepStrictEqual(state.attempts, ['aaaa', 'aaab', 'aaac'])
         }),
       )
     }),

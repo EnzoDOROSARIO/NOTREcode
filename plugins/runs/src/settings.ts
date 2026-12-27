@@ -23,7 +23,7 @@ export const RunsConfig = Schema.Struct({
   }),
   minRunningTurns: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))).annotate({
     description:
-      'How many agent turns this installation keeps running: while fewer work, `delegation.fill` starts ready backlog items a person asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the default) turns it off: nothing starts on its own. A start it makes is an ordinary turn, cancelled with `runs.cancel`. `runs.pool` is the decision it follows, and its answer names why nothing started.',
+      'Working and queued turns count toward this minimum. Parked turns do not. Below the minimum, `delegation.fill` starts ready backlog items a person asked for, up to this many and never past `runs.maxRunningTurns`. 0 (the default) turns it off: nothing starts on its own. A start it makes is an ordinary turn, cancelled with `runs.cancel`. `runs.pool` is the decision it follows, and its answer names why nothing started.',
   }),
   pool: Schema.optionalKey(
     Schema.Struct({
@@ -40,7 +40,7 @@ export const RunsConfig = Schema.Struct({
           'Seconds between the automatic pool’s safety decisions, beside the ones an event brings (a turn settled, an item readied). 0 turns the timer and the listener off: nothing starts on its own. Default 300.',
       }),
       retryAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1440 }))).annotate({
-        description: 'How long one item whose own start failed waits before the pool may try it again. Default 10.',
+        description: 'Minutes to wait after a failed start. After a shared fault the pool retries one task before resuming. Default 10.',
       }),
       maxFailures: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 }))).annotate({
         description:

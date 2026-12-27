@@ -17,6 +17,7 @@ import { delegationFill } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
 interface FillRun {
+  readonly queued?: boolean
   readonly threadId: string
   readonly parked?: 'wait' | 'approval'
 }
@@ -29,6 +30,7 @@ interface FillAsk {
 }
 
 interface FillState {
+  readonly queued?: boolean
   readonly runs: Array<FillRun>
   /**
    * What `config.resolve` answers: `runs.minRunningTurns`, `runs.maxRunningTurns`, and the `runs.pool` object a decision
@@ -88,7 +90,7 @@ const runOf = (entry: FillRun, index: number): RunSummary => ({
   runId: `run-${index}`,
   kind: 'agent.turn',
   threadId: entry.threadId,
-  state: 'running',
+  state: entry.queued ? 'queued' : 'running',
   reason: null,
   pendingApproval: entry.parked === 'approval' ? { key: 'approval', reason: 'waits for a person' } : null,
   pendingWait: entry.parked === 'wait' ? { key: 'wait', kind: 'event', until: null, event: null } : null,
@@ -186,7 +188,7 @@ const fixture = (state: FillState) =>
             return Effect.fail(new TrackerFailure({ source: 'github', message: 'the tracker could not be reached', hint: 'Retry once the tracker answers.' }))
           if (state.failOn === input.id) return Effect.fail(new BacklogFailure({ message: 'the item cannot start', hint: 'Fix the item, then retry.' }))
           state.starts.push(input.id)
-          state.runs.push({ threadId: `thread-${input.id}` })
+          state.runs.push({ queued: state.queued ?? false, threadId: `thread-${input.id}` })
           return Effect.succeed({
             item: itemOf(input.id),
             threadId: `thread-${input.id}`,
@@ -646,12 +648,88 @@ describe('delegation.fill', () => {
     }),
   )
 
+  live('three queued starts cover the minimum across repeated passes even with no maximum', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: [{ threadId: 'parked', parked: 'approval' }],
+        queued: true,
+        load: 1,
+        settings: { 'runs.minRunningTurns': 3 },
+        ready: readyIds.map(id => ({ id })),
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          for (const id of ['first', 'claim', 'tick']) {
+            const pass = yield* kernel.invoke(delegationFill, { loadBelow: 14, max: 6 }).pipe(withInvocation(agent('executor', { correlationId: id })))
+            assert.deepStrictEqual(state.starts, ['aaaa', 'aaab', 'aaac'])
+            if (id !== 'first') assert.include(pass.words, '3 in line')
+          }
+        }),
+      )
+    }),
+  )
+
+  live('a shared fault waits, retries one item, waits again on failure and recovers after success', () =>
+    Effect.gen(function* () {
+      const pool = { every: 0, retryAfterMinutes: 10, paused: false }
+      const settings = { 'runs.minRunningTurns': 4, 'runs.pool': pool }
+      const state: FillState = { runs: [], load: 1, settings, ready: readyIds.map(id => ({ id })), starts: [], failSharedOn: 'aaaa' }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const pass = (correlationId: string) =>
+            kernel.invoke(delegationFill, { loadBelow: 14, max: 6 }).pipe(withInvocation(agent('executor', { correlationId })))
+          const first = yield* pass('fault')
+          assert.lengthOf(first.failed, 1)
+          const held = yield* pass('held')
+          assert.include(held.words, 'tracker could not be reached')
+          assert.match(held.words, /retry one task at \d{4}-\d{2}-\d{2}T/)
+          pool.retryAfterMinutes = 0
+          assert.lengthOf((yield* pass('still-down')).failed, 1)
+          pool.retryAfterMinutes = 10
+          state.failSharedOn = undefined
+          assert.strictEqual((yield* pass('held-again')).refused, 'paused')
+          pool.retryAfterMinutes = 0
+          assert.lengthOf((yield* pass('probe')).started, 1)
+          assert.lengthOf((yield* pass('recovered')).started, 3)
+        }),
+      )
+    }),
+  )
+
+  live('changing the minimum forgets a fault but respects a manual pause', () =>
+    Effect.gen(function* () {
+      const pool = { every: 0, paused: false }
+      const settings = { 'runs.minRunningTurns': 2, 'runs.pool': pool }
+      const state: FillState = { runs: [], load: 1, settings, ready: readyIds.map(id => ({ id })), starts: [], failSharedOn: 'aaaa' }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const pass = (correlationId: string) =>
+            kernel.invoke(delegationFill, { loadBelow: 14, max: 6 }).pipe(withInvocation(agent('executor', { correlationId })))
+          assert.lengthOf((yield* pass('fault')).failed, 1)
+          state.failSharedOn = undefined
+          settings['runs.minRunningTurns'] = 3
+          pool.paused = true
+          assert.strictEqual((yield* pass('manual')).refused, 'paused')
+          pool.paused = false
+          assert.lengthOf((yield* pass('resumed')).started, 3)
+        }),
+      )
+    }),
+  )
+
   live('a fault that hit every start pauses the pool without charging an item, and a call somebody made lifts it', () =>
     Effect.gen(function* () {
       const state: FillState = {
         runs: activeRuns(8),
         load: 1,
-        settings: { 'runs.minRunningTurns': 12, 'runs.pool': { retryAfterMinutes: 0 } },
+        settings: { 'runs.minRunningTurns': 12, 'runs.pool': { every: 0, retryAfterMinutes: 10 } },
         ready: [{ id: 'aaaa' }],
         starts: [],
         failSharedOn: 'aaaa',
@@ -664,7 +742,7 @@ describe('delegation.fill', () => {
             kernel.invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor', ...overrides }).pipe(withInvocation(agent('executor', { correlationId })))
           const first = yield* call('test-fill-shared-1')
           assert.deepStrictEqual(first.started, [])
-          assert.include(first.words, 'The pool is paused now')
+          assert.include(first.words, 'retry one task at')
 
           // The fault passed, but the pause it left holds: the item was not charged, so nothing about it changed.
           state.failSharedOn = undefined

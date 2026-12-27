@@ -22,6 +22,7 @@ const request = (overrides: Partial<PoolInput> = {}): PoolInput => ({
   maximum: null,
   occupied: 8,
   working: 8,
+  queued: 0,
   cap: 6,
   load: 1,
   loadBelow: 14,

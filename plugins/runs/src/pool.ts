@@ -44,6 +44,9 @@ export const PoolInput = Schema.Struct({
     description:
       'Turns that work right now: state running with no pending wait and no pending approval, the caller’s excluded threads left out. What the minimum keeps up.',
   }),
+  queued: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+    description: 'Turns already in line for a slot. They cover the minimum alongside working turns.',
+  }),
   cap: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The most one call may start.' }),
   load: Schema.NullOr(Schema.Number).annotate({ description: 'The host 1-minute load, or null when it could not be read.' }),
   loadBelow: Schema.NullOr(Schema.Number).annotate({
@@ -91,7 +94,9 @@ export const planPool = (input: PoolInput): PoolPlan => {
   // An item whose start failed inside the window, or one that failed too often, takes no place and no count: the queue is
   // read again for it once the wait is over or a person starts it by hand.
   const startable = input.items.filter(item => !item.waiting && (input.trigger === 'minimum' ? onBoard(item) && askedFor(item) : onBoard(item)))
-  const band = `${input.working} working, minimum ${input.minimum}${input.maximum === null ? '' : `, maximum ${input.maximum}`}`
+  const gap = input.minimum - (input.working + input.queued)
+  const line = input.queued === 0 ? '' : `, ${input.queued} in line`
+  const band = `${input.working} working${line}, minimum ${input.minimum}${input.maximum === null ? '' : `, maximum ${input.maximum}`}`
   if (input.trigger === 'minimum' && input.minimum <= 0) return { start: [], idle: 'off', words: 'Minimum is off: nothing starts on its own.' }
   // The guards a person can see and work on, before the arithmetic: a paused pool and a full disk both start nothing, and
   // each says which one it was. Account room and a day's spend are routing's and `budgets`' own refusals, not the pool's.
@@ -109,9 +114,14 @@ export const planPool = (input: PoolInput): PoolPlan => {
     return {
       start: [],
       idle: 'atMaximum',
-      words: input.occupied === 1 ? 'All places are taken.' : `${input.occupied} of ${input.maximum} places are taken: nothing starts.`,
+      words:
+        input.queued > 0
+          ? `All places are taken (${band}).`
+          : input.occupied === 1
+            ? 'All places are taken.'
+            : `${input.occupied} of ${input.maximum} places are taken: nothing starts.`,
     }
-  if (input.minimum - input.working <= 0) return { start: [], idle: 'atMinimum', words: `${band}: nothing to start.` }
+  if (gap <= 0) return { start: [], idle: 'atMinimum', words: `${band}: nothing to start.` }
   if (startable.length === 0) {
     // An item this board may start but no person asked for waits on somebody, and says so; one this board may never start
     // (an imported or tracker-synced item) is not waiting on a person at all. An item held back by a failed start waits on
@@ -139,7 +149,7 @@ export const planPool = (input: PoolInput): PoolPlan => {
   // The places left under the maximum are the third cap: the minimum may ask for more than the band can hold, and a
   // start that took them would bring `occupied` past the ceiling every other surface enforces.
   const places = input.maximum === null ? startable.length : Math.max(0, input.maximum - input.occupied)
-  const start = startable.slice(0, Math.max(0, Math.min(input.minimum - input.working, places, input.cap)))
+  const start = startable.slice(0, Math.max(0, Math.min(gap, places, input.cap)))
 
   const what = input.trigger === 'minimum' ? 'requested' : 'ready'
 
