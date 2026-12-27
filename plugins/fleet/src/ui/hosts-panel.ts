@@ -1066,7 +1066,7 @@ const styles = {
   // Two columns where both have room, one under the other in a narrow pane and on a phone.
   columns: css.class({
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) 22rem',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
     alignItems: 'start',
     columnGap: 4,
     rowGap: 2,
@@ -1074,6 +1074,9 @@ const styles = {
     '@container (inline-size < 44rem)': { gridTemplateColumns: 'minmax(0, 1fr)' },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
+  flow: css.class({ phone: { display: 'contents' } }),
+  afterTools: css.class({ phone: { order: 2 } }),
+  phoneOnly: css.class({ display: 'none', phone: { display: 'inline-flex', alignItems: 'center', gap: 1 } }),
   column: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }),
   part: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
   partHead: css.class({
@@ -1796,6 +1799,8 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       )
     }
 
+    const current = (report: HostToolsReport) => report.tools.length > 0 && report.tools.every(tool => isFine(tool) && !tool.updates)
+
     const toolList = (report: HostToolsReport, now: boolean) => {
       const fine = report.tools.filter(isFine)
       const listed = [...problemsOf(report), ...report.tools.filter(tool => tool.finding === 'unknown')]
@@ -1819,7 +1824,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                       .class(styles.fineLine)
                       .children(
                         ...(listed.length === 0 ? [iconOf(`${iconMasks.check} ${styles.toolMark}`, now ? styles.markSuccess : styles.markMuted)] : []),
-                        h.span.class(styles.fineName).children(fineWords(fine, listed.length > 0, now)),
+                        h.span.class(styles.fineName).children(now && current(report) ? 'Tools: all up to date' : fineWords(fine, listed.length > 0, now)),
                         fold(model.fineOpen),
                       ),
                   ),
@@ -2125,39 +2130,43 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         .attr('data-fleet-tools', report.host)
         .class(styles.part)
         .children(
-          h.div.class(styles.partHead).children(
-            h.span.class(styles.partTitle).children('Tools'),
-            h.span
-              .attr('data-fleet-tools-age', '')
-              .attr('role', 'status')
-              .children(checking ? `${checked} · checking now…` : checked),
-            ...(connected
-              ? [
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-fleet-tools-check', report.host)
-                    .attr('aria-label', check)
-                    .attr('data-tip', check)
-                    .disabled(checking)
-                    .on('click', HostsMessage.ToolsAsked({ host: report.host }))
-                    .class(`${buttonClasses.iconSm} ${phoneTargets}`)
-                    .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
-                ]
-              : []),
-            // An update that did not end well offers the same plan itself.
-            ...(connected && report.tools.some(tool => tool.updates) && (report.update === undefined || report.update.state === 'done')
-              ? [
-                  h.span.class(styles.push).children(
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-fleet-update-ask', report.host)
-                      .on('click', HostsMessage.PlanAsked({ host: report.host }))
-                      .class(buttonClasses.secondarySm)
-                      .children('Update all…'),
-                  ),
-                ]
-              : []),
-          ),
+          ...(current(report) && (connected || host === null) && !checking && waiting === null && !model.fineOpen
+            ? []
+            : [
+                h.div.class(styles.partHead).children(
+                  h.span.class(styles.partTitle).children('Tools'),
+                  h.span
+                    .attr('data-fleet-tools-age', '')
+                    .attr('role', 'status')
+                    .children(checking ? `${checked} · checking now…` : checked),
+                  ...(connected
+                    ? [
+                        h.button
+                          .attr('type', 'button')
+                          .attr('data-fleet-tools-check', report.host)
+                          .attr('aria-label', check)
+                          .attr('data-tip', check)
+                          .disabled(checking)
+                          .on('click', HostsMessage.ToolsAsked({ host: report.host }))
+                          .class(`${buttonClasses.iconSm} ${phoneTargets}`)
+                          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
+                      ]
+                    : []),
+                  // An update that did not end well offers the same plan itself.
+                  ...(connected && report.tools.some(tool => tool.updates) && (report.update === undefined || report.update.state === 'done')
+                    ? [
+                        h.span.class(styles.push).children(
+                          h.button
+                            .attr('type', 'button')
+                            .attr('data-fleet-update-ask', report.host)
+                            .on('click', HostsMessage.PlanAsked({ host: report.host }))
+                            .class(buttonClasses.secondarySm)
+                            .children('Update all…'),
+                        ),
+                      ]
+                    : []),
+                ),
+              ]),
           ...(waiting === null
             ? []
             : [
@@ -2229,6 +2238,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     const opened = (input: {
       readonly id: string
       readonly first?: ReadonlyArray<View.Content<HostsMsg>>
+      readonly below?: ReadonlyArray<View.Content<HostsMsg>>
       readonly left: ReadonlyArray<View.Content<HostsMsg>>
       readonly right: ReadonlyArray<View.Content<HostsMsg>>
     }) =>
@@ -2238,11 +2248,24 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         .class(styles.controls)
         .children(
           ...(input.first ?? []),
-          h.div.class(styles.columns).children(h.div.class(styles.column).children(...input.left), h.div.class(styles.column).children(...input.right)),
+          h.div
+            .class(styles.columns)
+            .children(
+              h.div
+                .class(`${styles.column} ${styles.flow}`)
+                .children(...input.left, ...(input.below?.length ? [h.div.class(`${styles.column} ${styles.afterTools}`).children(...input.below)] : [])),
+              ...(input.right.length ? [h.div.class(styles.column).children(...input.right)] : []),
+            ),
         )
 
-    const controls = (host: FleetHost) =>
-      opened({
+    const controls = (host: FleetHost) => {
+      const report = model.tools[host.id]
+      const tools = toolsSide(host, report)
+      const priority =
+        report?.tools.some(tool => tool.updates || (!isDisk(tool) && !isFine(tool) && tool.finding !== 'unknown')) ||
+        report?.update !== undefined ||
+        model.plan?.host === host.id
+      return opened({
         id: host.id,
         first: [
           ...(model.forget?.host === host.id ? [forgetPreview(host, model.forget.summary)] : []),
@@ -2258,15 +2281,16 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                   .children(`The numbers above are from ${ago(host.lastReading.at, model.now)}.`),
               ]),
         ],
-        left: [...toolsSide(host, model.tools[host.id]), ...nowPart(host)],
-        right: [
-          settingsPart(host),
+        left: [
           ...machinePart([
             { mask: iconMasks.monitor, label: 'System', text: [systemOf(host), host.cpus > 0 ? plural(host.cpus, 'cpu') : ''].filter(Boolean).join(' · ') },
             { mask: iconMasks.at, label: 'Id', text: host.name === '' ? '' : host.id },
           ]),
         ],
+        below: [settingsPart(host), ...(priority ? [] : tools), ...nowPart(host)],
+        right: priority ? tools : [],
       })
+    }
 
     const rowChevron = (open: boolean) => h.span.attr('aria-hidden', 'true').class(open ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron)
 
@@ -2396,8 +2420,9 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
             ? [
                 opened({
                   id: localId,
-                  left: model.here === null ? [] : [toolsPart(model.here, null)],
-                  right: machinePart([{ mask: iconMasks.monitor, label: 'System', text: [reading.host.platform ?? '', cores].filter(Boolean).join(' · ') }]),
+                  left: machinePart([{ mask: iconMasks.monitor, label: 'System', text: [reading.host.platform ?? '', cores].filter(Boolean).join(' · ') }]),
+                  below: model.here !== null && current(model.here) ? [toolsPart(model.here, null)] : [],
+                  right: model.here === null || current(model.here) ? [] : [toolsPart(model.here, null)],
                 }),
               ]
             : []),
@@ -2463,15 +2488,16 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           .attr('aria-label', `${label} ${name}`)
           .attr(`data-fleet-quick-${step}`, host.id)
           .on('click', asked)
-          .class(`${buttonClasses.secondarySm} ${styles.quick}`)
+          .attr('data-tip', label)
+          .class(step === 'pause' || step === 'reconnect' ? `${buttonClasses.iconSm} ${phoneTargets}` : `${buttonClasses.secondarySm} ${styles.quick}`)
         return step === 'pause'
           ? [
               button
                 .attr('aria-haspopup', 'menu')
                 .attr('aria-expanded', menuOpen('pause') ? 'true' : 'false')
-                .children(label, h.span.attr('aria-hidden', 'true').class(headerChip.chevron)),
+                .children(iconOf(iconMasks.pause)),
             ]
-          : [button.children(label)]
+          : [button.children(step === 'reconnect' ? iconOf(iconMasks.link) : label)]
       }
       return h.div.class(styles.actions).children(
         ...quick(),
@@ -2861,7 +2887,12 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                       .attr('data-fleet-update-every', '')
                       .on('click', HostsMessage.PlanAsked({ host: null }))
                       .class(buttonClasses.secondary)
-                      .children('Update every machine…'),
+                      .attr('data-tip', 'Update the tools on every machine')
+                      .attr('aria-label', 'Update the tools on every machine')
+                      .children(
+                        h.span.class(styles.wideOnly).children('Update every machine…'),
+                        h.span.class(styles.phoneOnly).children(iconOf(iconMasks.refresh), 'Update all'),
+                      ),
                   ]
                 : []),
               h.button
@@ -2869,7 +2900,9 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                 .attr('data-fleet-add', '')
                 .on('click', HostsMessage.JoinAsked())
                 .class(buttonClasses.secondary)
-                .children('Add a machine'),
+                .attr('aria-label', 'Add a machine')
+                .attr('data-tip', 'Add a machine')
+                .children(h.span.class(styles.wideOnly).children('Add a machine'), h.span.class(styles.phoneOnly).children(iconOf(iconMasks.plus))),
             ),
           ),
         // The command for a machine already in the list stands in its own row.

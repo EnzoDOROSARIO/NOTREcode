@@ -220,7 +220,7 @@ describe('web: the opened machine of the fleet', () => {
               .first()
               .click(),
           )
-          yield* seeText(page, `${rowOf('laptop')} [data-fleet-tools-fine]`, 'are fine')
+          yield* seeText(page, `${rowOf('laptop')} [data-fleet-tools-fine]`, 'all up to date')
           yield* Effect.promise(() =>
             page
               .locator(`${rowOf('laptop')} button[aria-controls]`)
@@ -287,7 +287,7 @@ describe('web: the opened machine of the fleet', () => {
           assert.isAtMost((end?.y ?? Infinity) + (end?.height ?? 0), round?.y ?? 0, 'nothing ends under the round button')
 
           yield* toggle(rowOf('mini'))
-          yield* both(on => seeText(on, `${rowOf('mini')} [data-fleet-tools-fine]`, 'tools and disk are fine'))
+          yield* both(on => seeText(on, `${rowOf('mini')} [data-fleet-tools-fine]`, 'Tools: all up to date'))
           yield* seeGone(page, `${rowOf('mini')} [data-fleet-update-ask]`)
           yield* shoot('07-fine', rowOf('mini'))
           yield* toggle(rowOf('laptop'))
@@ -351,7 +351,7 @@ describe('web: the opened machine of the fleet', () => {
           yield* repair(tower, here)
           yield* Ref.set(free, 220 * gib)
           yield* press(page, `${row} [data-fleet-tools-check]`)
-          yield* both(on => seeText(on, `${row} [data-fleet-tools-fine]`, 'tools and disk are fine'))
+          yield* both(on => seeText(on, `${row} [data-fleet-tools-fine]`, 'Tools: all up to date'))
           yield* both(on => seeGone(on, '[data-fleet-update-every]'))
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeCrypto.layerDigest, NodeSocket.layerWebSocketConstructor))),

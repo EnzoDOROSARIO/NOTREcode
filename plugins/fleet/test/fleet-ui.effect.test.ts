@@ -1175,7 +1175,7 @@ describe('fleet: updating tools from the panel', () => {
         .click(toggle('linux-tower'))
         .resolve(CheckTools, HostsMessage.ToolsSeen({ reports: fine, asked: null, now: at }))
         .expect(inTower(Locator.attr('data-fleet-tools-fine')))
-        .toHaveText('8 tools and disk are fine')
+        .toHaveText('Tools: all up to date')
         .expect(inTower(Locator.attr('data-fleet-now')))
         .toBeAbsent()
         .expect(inTower(Locator.attr('data-fleet-slots')))
