@@ -283,7 +283,3 @@ and says which of its own lines it retracts.
       Starts again: one kind at a time, its docs and a scratch profile. ^pm2w8nqf
 - [ ] API-key providers get a provider-level list, in the models plugin (step 7, OpenRouter/LiteLLM shape). Waits: it is a
       second system for one concern until step 6 lands. Starts again: after step 6, with `plans/31-deferred.md`. ^pm5c1jyd
-
-## Removing a model added by hand
-
-- [x] Before removing a custom model, name the threads, defaults and fallbacks that use it and require explicit consent to leave those routes unchanged. Follow-up to ask00041. Verified by account-panel-ops.test.ts on emi, red 4043af01ead4f08e then green e2aef8c0a1505c7f. ^md7r2x9a
