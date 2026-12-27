@@ -581,18 +581,16 @@ describe('the thread list tells the shell what was picked', () => {
     }),
   )
 
-  it.effect("a project's + starts a thread in that folder; Add project groups by project; Remove forgets the folder only", () =>
+  it.effect("a project's + starts a thread in that folder; Add project opens a fresh draft; Remove forgets the folder only", () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
       s.send(ThreadListMessage.StartedIn({ project: '/srv/app' })).emitted(IslandEvents.RunCommand({ command: 'thread.new', input: { project: '/srv/app' } }))
       s.send(ThreadListMessage.ReceivedKnownProjects({ paths: ['/srv/app', '/srv/docs'] }))
       assert.deepStrictEqual(s.model.known, ['/srv/app', '/srv/docs'])
-      s.send(ThreadListMessage.AddedProject({ path: '/srv/new' }))
-        .expectExact(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2)], next: null, append: false, empty: [] }))
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-      assert.strictEqual(s.model.group, 'project', 'a folder just added shows under its own header')
-      assert.strictEqual(s.model.knownVersion, 1, 'projects.list is read again')
+      s.send(ThreadListMessage.AskedProject()).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', add: 'project' } }))
+      s.send(ThreadListMessage.ChoseListAction({ value: 'add-project' })).emitted(
+        IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', add: 'project' } }),
+      )
       s.send(ThreadListMessage.RemovedProject({ project: '/srv/docs' })).expectExact(RemoveProject.make({ project: '/srv/docs' }))
       s.resolve(RemoveProject, ThreadListMessage.ProjectRemoved({ project: '/srv/docs', error: '' }))
       assert.deepStrictEqual(s.model.known, ['/srv/app'])

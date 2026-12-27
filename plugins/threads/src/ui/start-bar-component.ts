@@ -162,6 +162,7 @@ const StartBarProps = Schema.Struct({
   pending: Schema.NullOr(Schema.Struct({ name: Schema.String, failed: Schema.Boolean, starts: Schema.Boolean })),
   /** Back from Add a machine…: the bar is drawn with Runs on open. */
   openHost: Schema.Boolean,
+  addingProject: Schema.optionalKey(Schema.Boolean),
   /**
    * A phone's New page with `threads.newPageHeading` on: its two choosers are bordered 44 px controls, and the default
    * works choice leaves the row for the page's ⋯ menu.
@@ -621,10 +622,17 @@ const whereChoice = (input: { readonly value: string; readonly base: string }) =
 
 export const StartBarNoDeps = StartBarDef.make({
   init: $ =>
-    $.set({ options: null, now: 0, refs: 'local', hosts: [], hover: hoverIntent.idle, whereOpen: false, hostOpen: $.props.openHost, query: '', error: '' }).run(
-      LoadOptions.make({ project: $.props.project, host: $.props.host }),
-      LoadHosts.make(),
-    ),
+    $.set({
+      options: null,
+      now: 0,
+      refs: 'local',
+      hosts: [],
+      hover: hoverIntent.idle,
+      whereOpen: false,
+      hostOpen: $.props.openHost && !$.props.addingProject,
+      query: '',
+      error: '',
+    }).run(LoadOptions.make({ project: $.props.project, host: $.props.host }), LoadHosts.make()),
   subscriptions: $ => [
     // The rest, the linger and the way to a card the pointer travels to: one card shared by the menu's rows, as a list's rows have.
     ...hoverIntent.subscriptions({
@@ -648,7 +656,8 @@ export const StartBarNoDeps = StartBarDef.make({
         }),
       )
     },
-    LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
+    // Opening the draft moves focus. Let that finish before the machine menu takes focus.
+    LoadedHosts: ($, { hosts }) => $.evolve({ hosts, hostOpen: $.model.hostOpen || ($.props.addingProject === true && $.props.openHost) }),
     // The arrow keys move the menu's highlight: the row they reach opens its card at once, as a focused trigger's does.
     PointedHost: ($, { host }) => $.evolve({ hover: hoverIntent.pointed($.model.hover, host) }),
     LeftHost: ($, { host, at }) => $.evolve({ hover: hoverIntent.left($.model.hover, host, at) }),
@@ -673,8 +682,8 @@ export const StartBarNoDeps = StartBarDef.make({
         const host = value.slice('host:'.length)
         const entry = $.model.hosts.find(each => each.id === host)
         if (entry?.disabled === true) return $
-        return $.evolve({ hostOpen: false })
-          .run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused()))
+        const closed = $.evolve({ hostOpen: false })
+        return ($.props.addingProject ? closed : closed.run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused())))
           .emit(StartBarEvents.AnsweredHost())
           .emit(
             entry === undefined || entry.starts === ''

@@ -136,6 +136,7 @@ const joinMachine = Effect.fn('scratch machine join')(function* (session: Sessio
   yield* fs.writeFileString(config, '{"plugins": "none"}')
 
   return {
+    home,
     repair: fs.writeFileString(config, working),
     /** Whether anything of a start is still there: its record, or an address it serves. */
     started: Effect.map(Effect.all([fs.exists(path.join(workerHome, 'notrecode-start.json')), fs.exists(path.join(home, 'servers', 'served.json'))]), found =>
@@ -337,6 +338,54 @@ const runsOn = (options: { readonly session: Session; readonly viewport: Viewpor
     yield* shoot(again, '05-approval')
     const thread = new URL(again.url()).searchParams.get('thread') ?? ''
     assert.match(thread, new RegExp(`^server:${id}/`, 'u'))
+
+    // A folder that only the second server can resolve through its home. Use the real Add project control.
+    const add = yield* session.open(viewport, 'add-project')
+    const folders = yield* watchesCalls(add)
+    yield* signedIn(session, add)
+    const atlas = path.join(machine.home, 'atlas')
+    yield* (yield* FileSystem.FileSystem).makeDirectory(atlas)
+    if (viewport.name === 'phone') yield* clickOn(add, '#phone-nav-threads')
+    yield* clickOn(add, '#add-project-trigger')
+    yield* seeText(add, row('attic'), 'Offline')
+    yield* seeVisible(add, row(id))
+    yield* shoot(add, 'project-01-machine')
+    folders.hold(operation => operation === 'web.serverInvoke')
+    yield* clickOn(add, row(id))
+    const input = '[data-project-picker="choose"] input'
+    yield* seeVisible(add, input)
+    // The waiting remote read leaves the machine picker usable.
+    yield* seeText(add, '[data-project-picker="choose"]', 'Reading folders')
+    yield* press(add, input, 'Escape')
+    yield* clickOn(add, chip)
+    yield* seeVisible(add, row(''))
+    yield* seeText(add, row('attic'), 'Offline')
+    yield* clickOn(add, row(id))
+    folders.release()
+    const open = `[data-open-project="${atlas}"]`
+    const browse = `[data-folder-option="open:${atlas}"]`
+    yield* seeVisible(add, open)
+    if (viewport.name === 'phone')
+      for (const selector of [open, browse]) {
+        const box = yield* Effect.promise(() => add.locator(selector).boundingBox())
+        assert.isAtLeast(box?.width ?? 0, 44)
+        assert.isAtLeast(box?.height ?? 0, 44)
+      }
+    yield* shoot(add, 'project-02-folder')
+    yield* fill(add, input, 'https://github.com/example/atlas.git')
+    yield* clickOn(add, '[data-folder-option="clone"]')
+    yield* seeAttached(add, `[data-clone-dialog="${id}"]`)
+    yield* seeVisible(add, '[data-clone-source]')
+    yield* shoot(add, 'project-03-clone')
+    yield* clickOn(add, '[data-clone-cancel]')
+    yield* clickOn(add, folder)
+    yield* fill(add, input, '~/')
+    yield* clickOn(add, open)
+    yield* seeVisible(add, `[data-project-chip="${atlas}"]`)
+    yield* seeAttached(add, `[data-start-host="${id}"]`)
+    yield* seeVisible(add, '#message-draft')
+    yield* shoot(add, 'project-04-draft')
+    yield* Effect.promise(() => add.close())
 
     return { page: again, shoot, thread, project }
   })

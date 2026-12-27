@@ -44,6 +44,7 @@ type Browse = typeof Browse.Type
 const PickerProps = Schema.Struct({
   id: Schema.String,
   mode: PickerMode,
+  openInitially: Schema.optionalKey(Schema.Boolean),
   project: Schema.String,
   threadId: Schema.String,
   host: Schema.optionalKey(Schema.String),
@@ -334,6 +335,16 @@ const styles = {
   }),
   list: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', minHeight: 0, overflowY: 'auto' }),
   heading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  folderRow: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, paddingInlineStart: '10px' }),
+  folderName: css.class({ flex: 1, minWidth: 0 }),
+  folderAction: css.class({
+    minWidth: '44px',
+    minHeight: '32px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    phone: { minHeight: '44px' },
+  }),
   entry: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -543,6 +554,14 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
   return [...known.filter(row => row.detail.toLowerCase().includes(needle)), ...folders]
 }
 
+// The host menu owns focus until its closing draw. Open the combobox on the next frame.
+export const OpenAfterHost = Command.make('project-picker/OpenAfterHost', { args: {} }, () =>
+  Effect.callback<typeof PickerMessage.Type>(resume => {
+    const frame = requestAnimationFrame(() => resume(Effect.succeed(PickerMessage.Toggled({ open: true }))))
+    return Effect.sync(() => cancelAnimationFrame(frame))
+  }),
+)
+
 export const ProjectPickerNoDeps = PickerDef.make({
   init: $ => {
     const base = $.set({
@@ -562,6 +581,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
     // A paired server's thread draws its machine, never a folder of this one: nothing to read.
     if (ThreadRow.hostOf($.props.threadId) !== '') return base
     if ($.props.threadId !== '') return base.run(LoadThread.make({ threadId: $.props.threadId }))
+    if ($.props.openInitially) return base.run(OpenAfterHost.make({}))
     // The chip names the server's own folder before it is ever opened.
     return $.props.mode === 'choose' ? base.run(LoadProjects.make({ host: $.props.host ?? '' })) : base
   },
@@ -583,6 +603,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
   update: {
     Toggled: ($, { open }) => {
       if (!open) return $.evolve({ open })
+      if ($.props.openInitially && !$.model.open)
+        return $.evolve({ open, query: '~/', error: '' }).run(BrowseFolders.make({ host: $.props.host ?? '', query: '~/' }))
       return $.model.open ? $ : $.evolve({ open, query: '', error: '' }).run(LoadProjects.make({ host: $.props.host ?? '' }))
     },
     Loaded: ($, { projects, server, home, icons }) => $.evolve({ projects, server, home, icons }),
@@ -595,7 +617,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
       if (request === '' || request === $.model.browsed || isCloneAddress(value.trim())) return next
       return next.run(BrowseFolders.make({ query: request, host: $.props.host ?? '' }))
     },
-    Browsed: ($, { query, result, error }) => (query === browseRequest($.model.query.trim()) ? $.evolve({ browse: result, browsed: query, error }) : $),
+    Browsed: ($, { query, result, error }) =>
+      query === browseRequest($.model.query.trim()) ? $.evolve({ browse: result, home: result?.home ?? $.model.home, browsed: query, error }) : $,
     Picked: ($, { value }) => {
       const browsed = $.model.browse
       const typed = $.model.query.trim()
@@ -608,7 +631,12 @@ export const ProjectPickerNoDeps = PickerDef.make({
       if (value === noFolderValue) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: '' }))
       if (value === cloneValue) {
         const typed = $.model.query.trim()
-        return $.evolve({ open: false }).emit(ProjectPickerEvents.RequestedClone({ source: isCloneAddress(typed) ? typed : '', parent: cloneParent($.model) }))
+        return $.evolve({ open: false }).emit(
+          ProjectPickerEvents.RequestedClone({
+            source: isCloneAddress(typed) ? typed : '',
+            parent: $.props.openInitially && $.model.browse ? tilde($.model.browse.directory, $.model.home) : cloneParent($.model),
+          }),
+        )
       }
       if (!value.startsWith('pick:') && !opensOpenFolder) return $
       const path = value.slice(value.indexOf(':') + 1)
@@ -656,10 +684,37 @@ export const ProjectPickerNoDeps = PickerDef.make({
     const items = rows.map(row => ({ value: row.value, label: row.label }))
     const chosen = props.project
     const triggerLabel = forThread ? 'Pick a folder' : chosen === '' ? 'No folder' : projectName(chosen).name
-    const placeholder = props.mode === 'add' ? 'Type a path: ~/dev/…' : 'Search projects or type a path…'
+    const placeholder = props.openInitially
+      ? 'Find a folder or paste a Git URL'
+      : props.mode === 'add'
+        ? 'Type a path: ~/dev/…'
+        : 'Search projects or type a path…'
     const rowView = (combobox: Component.Headless.Parts<typeof Combobox>, row: Row, index: number) => {
       const heading =
         row.section !== '' && row.section !== rows[index - 1]?.section ? [h.div.class(styles.heading).attr('aria-hidden', 'true').children(row.section)] : []
+      if (props.openInitially && query !== '' && row.value.startsWith('open:') && row.icon === iconMasks.folder) {
+        const path = row.value.slice(5)
+        return [
+          ...heading,
+          h.div.class(styles.folderRow).children(
+            h.span.class(iconMasks.folder).attr('aria-hidden', 'true'),
+            h.span.class(classes(styles.folderName, truncate)).children(row.label),
+            h.button
+              .attr('type', 'button')
+              .class(classes(buttonClasses.ghostSm, styles.folderAction))
+              .attr('data-open-project', path)
+              .attr('aria-label', `Open ${row.label}`)
+              .on('click', PickerMessage.Picked({ value: pick(path) }))
+              .children('Open'),
+            combobox
+              .item({ element: h.div, value: row.value })
+              .class(classes(styles.entry, styles.folderAction))
+              .attr('data-folder-option', row.value)
+              .attr('aria-label', `Browse ${row.label}`)
+              .children(h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
+          ),
+        ]
+      }
       // Add mode's Browse folders… sits apart from the recent projects, under a hairline.
       const apart = props.mode === 'add' && row.project === undefined && rows[index - 1]?.project !== undefined && query === ''
       return [
@@ -803,6 +858,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
               .attr('id', `${props.id}-popup`)
               .attr('data-project-picker', props.mode)
               .children(
+                props.openInitially && h.div.class(styles.heading).children(props.host || 'This machine'),
                 h.div.class(styles.searchBox).children(
                   h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
                   combobox
@@ -823,6 +879,15 @@ export const ProjectPickerNoDeps = PickerDef.make({
                 model.browse?.truncated === true &&
                   model.browsed === browseRequest(model.query.trim()) &&
                   h.p.class(styles.note).children('More folders match: type more of the name.'),
+                props.openInitially &&
+                  query !== '' &&
+                  !isCloneAddress(query) &&
+                  h.button
+                    .attr('type', 'button')
+                    .class(classes(styles.entry, buttonClasses.ghostSm))
+                    .attr('data-folder-option', cloneValue)
+                    .on('click', PickerMessage.Picked({ value: cloneValue }))
+                    .children(h.span.class(iconMasks.download).attr('aria-hidden', 'true'), 'Clone a repository…'),
                 model.error !== '' && h.p.class(styles.error).attr('role', 'alert').children(model.error),
               ),
           ),

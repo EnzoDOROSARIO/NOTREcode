@@ -1102,13 +1102,19 @@ export const showThread = (
     /** The folder a new-thread tab opened in (`page.thread.new { project }`, a project's `+` in the thread list). */
     readonly project?: string
     /** A new-thread tab opened on its Clone a repository… form (the launcher's New project). */
+    readonly addingProject?: boolean
     readonly cloning?: boolean
   },
 ): ThreadPanelModel => {
   const opened = openThread(model.threadView, thread.threadId, thread.title, thread.choice, thread.project, thread.draftKey)
   return {
     ...model,
-    threadView: thread.cloning === true && thread.threadId === '' ? { ...opened, adding: { flow: 'clone', source: '', parent: '~' } } : opened,
+    threadView:
+      thread.addingProject && !thread.threadId
+        ? { ...opened, project: '', start: { ...opened.start, host: '' }, addProject: 'machine', reopenHost: true }
+        : thread.cloning === true && thread.threadId === ''
+          ? { ...opened, adding: { flow: 'clone', source: '', parent: '~' } }
+          : opened,
     runControl: RunControlPart.init(thread.runId),
     reading: null,
     leftSeq: 0,
@@ -2968,6 +2974,7 @@ const folderChip = <M>(
         key: `folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`,
         props: {
           id: scopedId('thread-folder'),
+          openInitially: model.threadView.addProject === 'folder',
           mode: 'choose',
           project: model.threadView.project,
           threadId: model.threadView.threadId,
@@ -3008,6 +3015,7 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
           base: start.base,
           pending: starting === null ? pairing : { name: starting.name, failed: starting.error !== '', starts: true },
           openHost: model.threadView.reopenHost,
+          addingProject: model.threadView.addProject === 'machine',
           newPage,
         },
         onEmit: event =>

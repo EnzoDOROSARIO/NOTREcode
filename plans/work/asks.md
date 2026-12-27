@@ -150,7 +150,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Configurable keybindings for any operation or composition (megacook) ^ask00042 state:open owner:agent
 - [ ] Backlog issue versioning ^ask00043 state:built rev:ff12dd352aff owner:agent
 - [ ] Integrate work onto a branch other than main (for a long-lived branch), and recognize workspaces integrated into other bookmarks ^ask00044 state:open owner:agent
-- [ ] Super easy way to add a project on a remote host (t3code-style setup) ^ask00045 state:open owner:agent
+- [ ] Super easy way to add a project on a remote host (t3code-style setup) ^ask00045 state:built owner:agent
 - [ ] Make jj workspace deletion async with a task trail so the person does not wait on it ^ask00046 state:built rev:2aacdab18ad0 owner:agent
 - [ ] Link the version number to our version and latest, with pretty release timestamps for both ^ask00047 state:landed rev:23f63b340516 owner:agent
 - [ ] Backlog always keeps the composer at the bottom to add more quickly ^ask00048 state:landed rev:131d7fe8d13a owner:agent

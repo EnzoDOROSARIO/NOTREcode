@@ -221,7 +221,7 @@ export const CloneDialogNoDeps = CloneDialogDef.make({
         destination: destination => ($.model.destinationEdited ? destination : join($.props.parent, cloneSourceOf(value).name)),
       }),
     TypedDestination: ($, { value }) => $.evolve({ destination: value, destinationEdited: true, error: '' }),
-    PickedVcs: ($, { vcs }) => ($.model.cloning === '' ? $.evolve({ vcs }) : $),
+    PickedVcs: ($, { vcs }) => ($.model.cloning === '' ? $.evolve({ vcs, error: '' }) : $),
     PressedClone: $ => {
       const model: CloneDialogModel = $.model
       if (model.cloning !== '') return $
@@ -380,7 +380,7 @@ export const CloneDialogNoDeps = CloneDialogDef.make({
                       .attr('disabled', busy ? '' : undefined)
                       .class(buttonClasses.primary)
                       .on('click', CloneDialogMessage.PressedClone())
-                      .children(busy ? 'Cloning…' : 'Clone'),
+                      .children(busy ? 'Cloning…' : model.error.includes('Git is missing.') ? 'Check again' : 'Clone'),
                   ),
                 ),
             ),

@@ -1,5 +1,5 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
-import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { Link } from '@notrecode/web-plugin/link'
 import { ListKeys } from '@notrecode/web-plugin/list-keys'
@@ -66,7 +66,6 @@ import { type CreatorNaming, ThreadRow, type ThreadProjectGroup } from './thread
 import { RowUsage, rowCardLines } from './thread-row-card.ts'
 import { projectNames } from './project-names.ts'
 import { projectDragData, projectDragSource } from '@notrecode/web-plugin/project-drag'
-import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { maxActiveSubagents, reviewWait, reviewWaitWords, type ThreadSection, ThreadSections } from '../thread-sections.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { SlotWords } from '@notrecode/runs/slot-place'
@@ -84,9 +83,6 @@ import {
 } from './title-generation.ts'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { type BandStep, DragBand } from './drag-select.ts'
-
-/** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
-const ProjectPicker = pagePart('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
 
 /**
  * The sidebar's thread list as an Effect UI component (`plans/30-effect-ui.md`, phase 3): one `threads.list` page, more
@@ -398,8 +394,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** `projects.list` answered: the folders threads run in, newest use first. */
   /** `projects.list`: the known paths, and each one's picture (`image`, set or found in its folder), `null` for none. */
   ReceivedKnownProjects: { paths: Schema.Array(Schema.String), icons: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))) },
-  /** The Add project picker added a folder (`projects.add`). */
-  AddedProject: { path: Schema.String },
+  /** Open a draft with Runs on ready to pick a machine. */
+  AskedProject: {},
   /** A project's Remove from the list: its threads stay (`projects.remove`). */
   RemovedProject: { project: Schema.String },
   ProjectRemoved: { project: Schema.String, error: Schema.String },
@@ -3180,8 +3176,7 @@ const styles = {
   }),
   quietSortWords: css.class({ flex: 1, minWidth: 0 }),
   quietActiveCount: css.class({ flex: 'none', color: 'fg-muted', paddingInline: 0.5, fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  /** The quiet head's Add project picker trigger stays unseen: its row lives in the view menu. */
-  quietPicker: css.class({ '& #add-project-trigger': { display: 'none' } }),
+
   /** The phone's bar floats its own New (`#phone-nav-new`) over the list: the head's would be a second one. */
   newThread: css.class({ flex: 'none', marginInlineEnd: 'auto', gap: 0.5, paddingInline: 1, phone: { display: 'none' } }),
   /**
@@ -3720,11 +3715,6 @@ const styles = {
  */
 const rowActionsRef = (threadId: string) => Html.ref(`thread-row-actions-${threadId}`, 'button')
 const searchFieldRef = Html.ref('thread-list-search-field', 'input')
-/** Opens the quiet head's hidden Add project picker from its view menu row. */
-const OpenFolderPicker = Command.make('thread-list/OpenFolderPicker', { args: { pickerId: Schema.String } }, ({ pickerId }) =>
-  Effect.sync(() => folderPicker.open(pickerId)).pipe(Effect.as(Component.noop)),
-)
-
 /** Puts the caret back on the row's own control; a row that left the list answers `found: false` and nothing moves. */
 const returnFocus = (threadId: string) => HtmlCommand.Focus.make({ ref: rowActionsRef(threadId) }).pipe(Command.asNoop)
 
@@ -4491,17 +4481,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       ReceivedKnownProjects: ($, { paths, icons }) =>
         $.evolve({ known: paths, projects: [...new Set([...$.model.projects, ...paths])].sort(), ...(icons === undefined ? {} : { icons }) }),
       // A folder just added shows under its own header: the list groups by project, as t3code's sidebar does.
-      AddedProject: $ => {
-        if (!pinnedMode) ListUrl.write({ group: 'project' }, 'push')
-        const next = $.evolve({ group: 'project', knownVersion: $.model.knownVersion + 1 })
-        return crossesPage($.model, { ...$.model, group: 'project' })
-          ? next.run(
-              LoadThreadsPage.make(
-                pageRequest({ filter: $.model.filter, by: $.model.by, group: 'project', feed: $.model.feed }, $.model.project, $.model.layoutProjects),
-              ),
-            )
-          : next
-      },
+      AskedProject: $ => $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', add: 'project' } })),
       RemovedProject: ($, { project }) => $.run(RemoveProject.make({ project })),
       ProjectRemoved: ($, { project, error }) =>
         error === ''
@@ -4864,7 +4844,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       ChoseListAction: ($, { value }) => {
         if (value === 'search')
           return $.evolve({ filtersOpen: false, viewSubmenu: '', searchOpen: true }).run(HtmlCommand.Focus.make({ ref: searchFieldRef }).pipe(Command.asNoop))
-        if (value === 'add-project') return $.evolve({ filtersOpen: false, viewSubmenu: '' }).run(OpenFolderPicker.make({ pickerId: domId('add-project') }))
+        if (value === 'add-project')
+          return $.evolve({ filtersOpen: false, viewSubmenu: '' }).emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', add: 'project' } }))
         if (value === 'select') return $.evolve({ filtersOpen: false, viewSubmenu: '', selecting: !$.model.selecting, selected: [] })
         const filter = ListScope.onlyArchived($.model.filter) ? '' : 'archived'
         if (!pinnedMode) {
@@ -6885,18 +6866,14 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               .class(styles.headControl)
               .attr('data-add-project', '')
               .children(
-                ProjectPicker(h, {
-                  key: 'add-project',
-                  props: {
-                    id: domId('add-project'),
-                    mode: 'add',
-                    project: '',
-                    threadId: '',
-                    headTrigger: classes(styles.headButton, styles.headIcon, styles.headGhost),
-                    besideAnchor: domId('thread-list-toolbar'),
-                  },
-                  onEmit: event => (event._tag === 'Added' ? ThreadListMessage.AddedProject({ path: event.path }) : undefined),
-                }),
+                h.button
+                  .attr('type', 'button')
+                  .attr('id', domId('add-project-trigger'))
+                  .attr('aria-label', 'Add project')
+                  .attr('data-tip', 'Add project')
+                  .class(classes(styles.headButton, styles.headIcon, styles.headGhost))
+                  .on('click', ThreadListMessage.AskedProject())
+                  .children(h.span.class(iconMasks.folderPlus).attr('aria-hidden', 'true')),
               )
 
       /**
@@ -8511,24 +8488,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                     .class(classes(styles.toolbar, styles.quietToolbar))
                     .children(filters, ...toolbarItems),
                   display,
-                  ...(model.startsThreads && !pinnedMode
-                    ? [
-                        h.span.class(styles.quietPicker).children(
-                          ProjectPicker(h, {
-                            key: 'add-project',
-                            props: {
-                              id: domId('add-project'),
-                              mode: 'add',
-                              project: '',
-                              threadId: '',
-                              returnFocus: domId('thread-filters'),
-                              besideAnchor: domId('thread-list-toolbar'),
-                            },
-                            onEmit: event => (event._tag === 'Added' ? ThreadListMessage.AddedProject({ path: event.path }) : undefined),
-                          }),
-                        ),
-                      ]
-                    : []),
                 ]
               return h.div
                 .attr('id', domId('thread-list-toolbar'))

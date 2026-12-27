@@ -878,6 +878,7 @@ export const ThreadViewModel = Schema.Struct({
   elsewhere: Schema.NullOr(Elsewhere),
   /** Bumped when this thread got its folder (`threads.setProject`): its folder chip reads the thread again. */
   folderSet: Schema.Number,
+  addProject: Schema.Literals(['', 'machine', 'folder']),
   adding: Schema.NullOr(AddFlow),
   /** What Add a machine… held when it was last dismissed: the next open restores it, a pairing clears it (owner round 37 #7). */
   machineDraft: AddMachineDraft,
@@ -3475,6 +3476,7 @@ const withoutStart = (model: ThreadViewModel): ThreadViewStep =>
  * on one machine, and said on the page when it does not (`folderMissing`). Going back finds the folder left behind.
  */
 const onHost = (model: ThreadViewModel, host: string): ThreadViewStep => {
+  if (model.addProject) model = { ...model, addProject: 'folder', folderSet: model.folderSet + 1, reopenHost: false }
   const project = model.project === '' ? model.folderMissing : model.project
   const start = { mode: 'folder' as const, base: '', host, vcs: null }
   if (project === '') return { model: { ...model, start, folderMissing: '', checkingFolder: false }, commands: [KeepStart.make({ project: '', host })] }
@@ -4741,6 +4743,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             model: {
               ...model,
               project: message.project,
+              // Leave the add flow's directory listing behind. The normal chip reads the newly added project.
+              folderSet: model.addProject === 'folder' ? model.folderSet + 1 : model.folderSet,
+              addProject: '',
               folderMissing: '',
               // The folder a held press waited on is no longer the one asked about: the person presses Send again.
               ...(model.checkingFolder ? { checkingFolder: false, held: '' as const } : {}),
@@ -4766,7 +4771,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     ChoseHost: (message): ThreadViewStep => {
       if (model.threadId !== '') return only(model)
       const ended = withoutStart(model)
-      if (message.host === model.start.host) return ended
+      if (message.host === model.start.host && !model.addProject) return ended
       const picked = onHost(ended.model, message.host)
       return { ...picked, commands: [...ended.commands, ...picked.commands] }
     },
@@ -6569,6 +6574,7 @@ const emptyModel: ThreadViewModel = {
   start: { mode: 'folder', base: '', host: '', vcs: null },
   elsewhere: null,
   folderSet: 0,
+  addProject: '',
   adding: null,
   machineDraft: emptyMachineDraft,
   cloneDraft: emptyCloneDraft,
