@@ -1,6 +1,6 @@
 import type { PaletteFallback, PaletteScope, RowKind } from '@notrecode/runtime-contracts/ui'
 import { Record, type Schema } from 'effect'
-import { fuzzyRank } from '@notrecode/threads/web/fuzzy'
+import { fuzzyRank } from '@notrecode/web-plugin/fuzzy'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
 import type { PaletteContext, PaletteRow, PaletteRowAction } from './palette.ts'
 import { QuickActionBinding } from './quick-action-binding.ts'

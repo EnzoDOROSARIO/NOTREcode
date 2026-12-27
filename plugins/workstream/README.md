@@ -93,6 +93,7 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 | `workstream.changelog`    | query        | the window's `Changelog:` sentences by area, subjects of `feat`/`fix`/`perf` revisions with none, and `missing`                                                                            |
 | `workstream.check`        | query        | the `plans:check` rules over the working copy and `trunk()..@`                                                                                                                             |
 | `workstream.link`         | mutation     | a thread works on these workstreams, phases, plans or items (several at once); an id the project's files lack is looked up on `main`                                                       |
+| `workstream.start`        | mutation     | creates a thread titled after this work and links it in one step; no agent starts, nobody is invited, and a failed link leaves the thread archived                                         |
 | `workstream.unlink`       | mutation     | removes links                                                                                                                                                                              |
 | `workstream.thread`       | query        | a thread's links; the context column's **Work** card reads it                                                                                                                              |
 | `workstream.asks.capture` | mutation     | proposes asks from what a person wrote: the newest message of the calling thread, or every one after `cursor`, with whether each was answered; `apply: true` appends them to the asks file |
@@ -149,6 +150,15 @@ An answer to question cards is no ask: the message repeats our own question, so 
 choice are captured, with that question as their context. When the question is linked to an open ask (`questions.link` with
 kind `ask`), the capture moves that ask to `decided` with the message as its `answer:` and names it in `decided`. A
 question linked to nothing changes no ask.
+
+## A task's threads
+
+An item's sheet lists the threads linked to it: title, who started it, whether it runs or waits for an answer, and who is
+in it now. **Start a thread** makes one on the task (`workstream.start`) and opens it with the task's text in the message
+box; nothing runs before a person sends it. **Link a thread…** picks an existing one. A link changes no one's access: the
+sheet names only threads the reader may open, and the **Share this thread…** icon beside the × (for who may share it)
+opens the thread's own Share sheet.
+**Unlink** leaves Undo in the row. With members, participants, presence or runs off, that part of the row is missing.
 
 ## History and restore
 

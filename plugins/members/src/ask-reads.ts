@@ -167,7 +167,7 @@ export const makeAskReads = (options: ThreadReadsOptions): ReadonlyArray<EachCon
 
   return [
     ...['workstream.board', 'workstream.asks.list'].map(board),
-    ...['workstream.thread', 'workstream.link', 'workstream.unlink'].map(threadWork),
+    ...['workstream.thread', 'workstream.link', 'workstream.start', 'workstream.unlink'].map(threadWork),
     contributeEach({
       select: operation => operation.id === 'workstream.asks.get',
       build: () => ({

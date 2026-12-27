@@ -60,6 +60,8 @@
     "./ask-person": "./src/ask-person.ts",
     "./select-field": "./src/select-field.ts",
     "./combo-field": "./src/combo-field.ts",
+    "./fuzzy": "./src/fuzzy.ts",
+    "./thread-picker": "./src/thread-picker.ts",
     "./page-panels": "./src/page-panels.ts",
     "./focused-thread": "./src/focused-thread.ts",
     "./scoped-project": "./src/scoped-project.ts",

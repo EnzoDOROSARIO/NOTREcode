@@ -82,7 +82,6 @@
     "./web/mention-templates": "./src/ui/mention-templates.ts",
     "./web/queue-change": "./src/ui/queue-change.ts",
     "./web/uploading": "./src/ui/uploading.ts",
-    "./web/fuzzy": "./src/ui/fuzzy.ts",
     "./web/markdown-lists": "./src/ui/markdown-lists.ts",
     "./web/mention-card": "./src/ui/mention-card.ts",
     "./web/mention-asked": "./src/ui/mention-asked.ts",

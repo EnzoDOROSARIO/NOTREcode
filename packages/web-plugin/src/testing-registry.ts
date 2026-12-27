@@ -138,6 +138,8 @@ interface WebServedSession {
   readonly loginLink: (participant: string) => Effect.Effect<string, never, never>
   readonly open: (viewport: Viewport, label: string) => WebEffect<Page>
   readonly pageErrors: Array<string>
+  /** The folder the server runs in, for a test that seeds files. */
+  readonly project: string
 }
 
 /** What a checkout's `apps/web/test/web-boot.ts` registers: the browser harness a plugin's `test/` drives. */

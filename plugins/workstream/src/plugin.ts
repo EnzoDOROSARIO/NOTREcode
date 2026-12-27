@@ -2,7 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { callerDecides } from '@notrecode/runtime-contracts/person-only'
-import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { isLoaded, Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { makeSharedReads } from '@notrecode/kernel/shared-reads'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -53,6 +53,7 @@ import {
   workstreamLink,
   WorkstreamOptions,
   workstreamRecap,
+  workstreamStart,
   SyncPassInput,
   SyncPassResult,
   workstreamSync,
@@ -73,6 +74,7 @@ import { type CaptureMessage, proposeCaptures } from './asks.ts'
 import { QuestionAnswerCaptures } from './question-answer-captures.ts'
 import { type FieldChange, WorkstreamHistory } from './history.ts'
 import { AskLanguage } from './ask-language.ts'
+import { WorkstreamHeadline } from './headline.ts'
 import { askRowsOf } from './question-rows.ts'
 import { linkedWorkId, waitingQuestionsOf } from './waiting-questions.ts'
 import { WorkstreamStale } from './stale.ts'
@@ -243,6 +245,11 @@ const exposures = exposeTools({
           { each: 'sources', lines: ['{id}: found in the files of {source}'] },
         ],
       },
+    },
+    {
+      _tag: 'Tool',
+      operation: workstreamStart.id,
+      render: { _tag: 'Text', lines: ['{threadId} {title}', { each: 'nodes', lines: ['{kind} {title}'] }] },
     },
     {
       _tag: 'Tool',
@@ -429,6 +436,18 @@ const readOptional = Effect.fn('workstream board read')(function* (operation: st
   if (Option.isNone(yield* Effect.option(kernel.operation(operation)))) return Option.none<unknown>()
   return yield* Effect.option(kernel.invokeEncoded(operation, payload))
 })
+
+const decodeCreatedThread = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, title: Schema.String }))
+/** The longest title a started thread takes from its work: the whole line stays one press away in the task's sheet. */
+const startedTitleLimit = 120
+
+const decodeSaid = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }))
+/** What went wrong in a call to another operation: its own error's words, which a by-id call wraps. */
+const causeOf = (error: { readonly _tag: string; readonly error?: unknown }): string =>
+  Option.match(
+    Option.orElse(decodeSaid(error.error), () => decodeSaid(error)),
+    { onNone: () => error._tag, onSome: ({ message }) => message },
+  )
 
 const day = 24 * 3_600_000
 
@@ -1700,6 +1719,53 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
 
               return { ...(yield* view(threadId)), sources: found.map(({ node, source }) => ({ id: node.id, source })) }
             }).pipe(Effect.withSpan('workstream link', { attributes: { nodes: input.nodes.length } })),
+        }),
+        contribute(workstreamStart).impl({
+          name: 'threads',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              if (!(yield* isLoaded(kernel, 'threads.create')))
+                return yield* new WorkstreamFailure({
+                  message: 'no thread can be started: the threads plugin is off',
+                  hint: 'Turn it on with `notre plugins enable threads`, then start again.',
+                })
+              const root = yield* rootOf(input.root)
+              const project = yield* projectOf(root)
+              // Read first: an unknown id leaves no thread behind.
+              const [first] = yield* resolve(root, [...new Set(input.nodes)], yield* Clock.currentTimeMillis)
+              const named =
+                input.title ??
+                WorkstreamHeadline.of(first?.node.title ?? '')
+                  .title.slice(0, startedTitleLimit)
+                  .trim()
+              const created = yield* kernel.invokeEncoded('threads.create', { title: named === '' ? input.nodes[0] : named, project: project.root }).pipe(
+                Effect.flatMap(decodeCreatedThread),
+                Effect.mapError(
+                  error =>
+                    new WorkstreamFailure({ message: `no thread was started: ${causeOf(error)}`, hint: 'Nothing was changed. Fix that, then start again.' }),
+                ),
+              )
+              const archive = Effect.option(kernel.invokeEncoded('threads.archive', { thread: created.id }))
+              const linked = yield* kernel.invoke(workstreamLink, { threadId: created.id, nodes: input.nodes, root }).pipe(
+                Effect.onInterrupt(() => archive),
+                Effect.catch(error =>
+                  Effect.flatMap(archive, archived =>
+                    Effect.fail(
+                      new WorkstreamFailure({
+                        message: `${causeOf(error)}; the thread made for it, ${created.id}, ${Option.isSome(archived) ? 'is archived' : 'is still there, linked to nothing'}`,
+                        hint: Option.isSome(archived)
+                          ? 'Fix that, then start again.'
+                          : `Archive it with \`notre threads archive ${created.id}\`, then start again.`,
+                      }),
+                    ),
+                  ),
+                ),
+              )
+
+              return { ...linked, title: created.title }
+            }).pipe(Effect.withSpan('workstream start', { attributes: { nodes: input.nodes.length } })),
         }),
         contribute(workstreamUnlink).impl({
           name: 'sqlite',

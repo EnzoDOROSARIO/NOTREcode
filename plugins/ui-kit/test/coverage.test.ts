@@ -76,6 +76,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/id-picker-component':
       "the shell's picker for a model, account or secret setting, fed by the installation's own lists; its popup is the Combobox entry's",
     '@notrecode/web-plugin/id-picker-control': "registers the shell's picker as a setting control",
+    '@notrecode/web-plugin/fuzzy': 'ranks rows by what was typed',
     '@notrecode/web-plugin/share-intent': 'a hand-off between two dialogs',
     '@notrecode/web-plugin/hovered-row': 'what a row drawn by a slot item tells the list whose hover card shows it',
     '@notrecode/web-plugin/hover-intent': 'the open and close timing of a shared hover card; the card is the Preview card entry',

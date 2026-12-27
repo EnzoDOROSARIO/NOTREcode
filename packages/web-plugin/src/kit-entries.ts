@@ -6,6 +6,7 @@ import { codeViewKit } from './code-view.kit.ts'
 import { choiceMarkKit } from './choice-mark.kit.ts'
 import { columnHandleKit } from './column-handle.kit.ts'
 import { comboFieldKit } from './combo-field.kit.ts'
+import { threadPickerKit } from './thread-picker.kit.ts'
 import { dotKits } from './charts.kit.ts'
 import { countBadgeKit } from './count-badge.kit.ts'
 import { meterBarKit } from './meter-bar.kit.ts'
@@ -57,6 +58,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   selectFieldKit,
   searchFieldKit,
   comboFieldKit,
+  threadPickerKit,
   countBadgeKit,
   ...dotKits,
   meterBarKit,

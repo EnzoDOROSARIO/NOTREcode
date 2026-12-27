@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
+import { threadsShare } from '../src/contracts.ts'
 import { agentOf, alice, bob, boot, type Calls, carol, dave, decodeId, guest, job, reviewsOf, root, sceneWith, type Threads } from './thread-scene.ts'
 
 /**
@@ -290,6 +291,8 @@ describe('a change to a thread needs the right to make it there', () => {
             ['workstream.asks.subject', { id: between, subject: 'the table' }],
             ['workstream.asks.merge', { id: between, into: own }],
             ['workstream.link', { threadId: shared.id, nodes: [own] }],
+            ['workstream.start', { nodes: [own] }],
+            ['workstream.start', { nodes: ['abcd2345', own] }],
             ['workstream.asks.export', {}],
           ],
           true,
@@ -299,6 +302,22 @@ describe('a change to a thread needs the right to make it there', () => {
         yield* read(root, 'workstream.unlink', { threadId: secret.id, nodes: [between] })
         yield* refused(made, dave, [['workstream.asks.subject', { id: between, subject: 'the table' }]], false, 'member')
         yield* refused(made, dave, [['workstream.asks.subject', { id: 'zzzz2345', subject: 'none' }]], false, 'an id no file holds')
+      }),
+      { inProject: true },
+    ),
+  )
+
+  it.live('a thread is started on an ask by who may queue in the project and read every thread it is linked to', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* scene
+        const { kernel, prepared, said, secret } = made
+        const start: Call = ['workstream.start', { nodes: [prepared.secret.ask] }]
+        yield* refused(made, dave, [start], true, 'a member who does not read it')
+        yield* kernel.invoke(threadsShare, { thread: secret.id, with: 'dave', rights: ['read'] }).pipe(withInvocation(root))
+        yield* refused(made, dave, [['workstream.unlink', { threadId: secret.id, nodes: [prepared.secret.ask] }]], true, 'a member who only reads it')
+        assert.include(yield* said(dave, ...start), 'threadId', 'reading it is enough to start one’s own')
+        yield* refused(made, bob, [['workstream.start', { nodes: [prepared.shared.ask] }]], true, 'a viewer, who may not queue')
       }),
       { inProject: true },
     ),

@@ -181,13 +181,32 @@ const Nodes = Schema.NonEmptyArray(WorkId)
   .check(Schema.isMaxLength(50))
   .annotate({ description: 'Ids of workstreams, phases, plans or checklist items (`^id`).' })
 
+/** A thread's links after a write, and where each of the ids just linked was found. */
+const LinkedWork = Schema.Struct({ ...ThreadWork.fields, sources: Schema.Array(Schema.Struct({ id: WorkId, source: LinkSource })) })
+
 export const workstreamLink = defineOperation({
   id: 'workstream.link',
   kind: 'mutation',
   description:
     'Record that a thread works on these workstreams, phases, plans or items (a thread may work on several at once). Each id must be held by a work file of the repository; an id already linked keeps its first time. An id missing from the files of the project is looked up on `main`; `sources` says where each was found. It changes nothing but these links. Runs only when the user asked, or when the agent starts work it was given on these nodes.',
   input: Schema.Struct({ threadId: ThreadId, nodes: Nodes, root: Root }),
-  output: Schema.Struct({ ...ThreadWork.fields, sources: Schema.Array(Schema.Struct({ id: WorkId, source: LinkSource })) }),
+  output: LinkedWork,
+  error: WorkstreamFailure,
+})
+
+export const workstreamStart = defineOperation({
+  id: 'workstream.start',
+  kind: 'mutation',
+  description:
+    'Start a thread on work: create one thread in the project, titled after the first node, and link it to these workstreams, phases, plans, items or asks. Nothing is created when an id is unknown; when the link fails, the new thread is archived and named. The thread holds no message and no agent starts until somebody sends one, and nobody is invited to it. Runs only when the user asked.',
+  input: Schema.Struct({
+    nodes: Nodes,
+    root: Root,
+    title: Schema.optionalKey(
+      Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: "The thread's title. Default: the first node's title." }),
+    ),
+  }),
+  output: Schema.Struct({ ...LinkedWork.fields, title: Schema.String }),
   error: WorkstreamFailure,
 })
 
@@ -1088,6 +1107,7 @@ export const operations = [
   workstreamChangelog,
   workstreamCheck,
   workstreamLink,
+  workstreamStart,
   workstreamUnlink,
   workstreamThread,
   workstreamAsksGet,

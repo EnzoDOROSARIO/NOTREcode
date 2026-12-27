@@ -105,5 +105,11 @@ export const makeThreadGuards = (options: ThreadGuardsOptions) => {
     return thread === undefined ? Effect.succeed(administers(who) ? Verdict.allow : without) : judge(who, thread, { operation, right: 'steer' })
   }
 
-  return { judge, worst, guarded, asked, lookedUp, known, calling, asReader }
+  /** By the role in the project, as a new thread there is. */
+  const byRole = (who: Who, needs: Needs, project: string | undefined) => {
+    const decision = options.decide({ ...who, ...needs, thread: undefined, project: project ?? who.invocation.scope.project ?? null })
+    return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
+  }
+
+  return { judge, worst, guarded, asked, lookedUp, known, calling, asReader, byRole }
 }

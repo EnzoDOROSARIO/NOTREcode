@@ -130,7 +130,7 @@ assigns one; the recap counts it as "no id" and cannot link it.
 | `workstream.tick`      | mutation | Writes the projection revision of WH8 for a landed batch; preview unless `apply: true`; lander-only by default                              |
 
 Built (2026-12-07): `workstream.recap`, `workstream.changelog`, `workstream.check`, and the thread links
-`workstream.link`, `workstream.unlink`, `workstream.thread` (WH24). The repository is read with jj directly (WH26).
+`workstream.link`, `workstream.start`, `workstream.unlink`, `workstream.thread` (WH24). The repository is read with jj directly (WH26).
 
 ## 5. Recap, step by step
 

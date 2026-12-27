@@ -203,6 +203,7 @@ export const defaultOperationRights = {
   'integrations.cancel': 'approve',
   'integrations.retry': 'approve',
   'workstream.link': 'steer',
+  'workstream.start': 'queue',
   'workstream.unlink': 'steer',
   'workstream.asks.capture': 'steer',
   'workstream.asks.merge': 'steer',

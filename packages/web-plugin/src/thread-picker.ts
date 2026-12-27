@@ -1,28 +1,45 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
-import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
-import { closeButton, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
-import { describeError } from '@notrecode/web-plugin/errors'
-import { iconMasks } from '@notrecode/web-plugin/icons'
+import { classes, inlineError, truncate } from './design.ts'
+import { closeButton, dialogClasses } from './dialog-chrome.ts'
+import { describeError } from './errors.ts'
+import { iconMasks } from './icons.ts'
 import { css } from '@notrecode/design/css'
 import { Effect, Schema, Stream } from 'effect'
-import { KernelClient } from '@notrecode/web-plugin/client'
-import { threadsList } from '../contracts.ts'
+import { KernelClient } from './client.ts'
 import { fuzzyRank } from './fuzzy.ts'
 
 /**
- * The dialog a queued message's row opens to move it to another thread (`agent.queue.transfer`): every other thread the
- * caller can list, ranked by `fuzzyRank` as the person types, each row naming its project's last folder. A pick answers
- * the chosen thread's id; Escape, the close button or a press outside closes without a change.
+ * The dialog that asks for one thread (where a queued message moves, which thread works on a task): every thread the caller
+ * can list but the ones `without` names, ranked by `fuzzyRank` as the person types, each row naming its project's last
+ * folder. A pick answers the chosen thread's id and title and changes nothing itself; Escape, the close button or a press outside
+ * closes without one. The view that opens it names the operation that lists the threads, so a page without that plugin says why
+ * it is empty.
  */
 
 const PickerThread = Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.NullOr(Schema.String) })
 
-const PickerProps = Schema.Struct({ threadId: Schema.String, id: Schema.String })
+const Listed = Schema.Struct({ threads: Schema.Array(PickerThread) })
 
-const QueueThreadPickerEvents = UiSchema.TaggedEnum({
-  Chosen: { toThreadId: Schema.String },
+const PickerProps = Schema.Struct({
+  /** Names its DOM ids: one per open picker. */
+  id: Schema.String,
+  title: Schema.String,
+  /** What it says when there is no thread to offer. */
+  empty: Schema.String,
+  /** A line under the title, for what a pick does and does not do. */
+  note: Schema.optionalKey(Schema.String),
+  /** The operation that lists the threads it offers; left out when the caller has them already. */
+  from: Schema.optionalKey(Schema.String),
+  /** The threads themselves, without `from`. */
+  threads: Schema.optionalKey(Schema.Array(PickerThread)),
+  /** The threads it does not offer. */
+  without: Schema.Array(Schema.String),
+})
+
+const ThreadPickerEvents = UiSchema.TaggedEnum({
+  Chosen: { threadId: Schema.String, title: Schema.String },
   Closed: {},
 })
 
@@ -41,20 +58,24 @@ const PickerModel = Schema.Struct({
   error: Schema.String,
 })
 
-/** The threads a person may move a message to: the first page of `threads.list`, most recently updated first. */
-const watchThreads = (_: readonly [string]) =>
+/** The threads a person may pick: the first page the named operation lists, in its order (most recently updated first). */
+const watchThreads = ([, from]: readonly [string, string]) =>
   Stream.fromEffect(
     KernelClient.use(client =>
-      client.invoke(threadsList, { limit: 100 }).pipe(
-        Effect.map(listed =>
-          PickerMessage.Loaded({
-            threads: listed.threads.map(thread => ({ id: thread.id, title: thread.title, project: thread.project })),
-          }),
-        ),
+      client.invokeById(from, { limit: 100 }, { readOnly: true }).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Listed)),
+        Effect.map(PickerMessage.Loaded),
         Effect.catch(error => Effect.succeed(PickerMessage.Failed({ message: describeError(error) }))),
       ),
     ),
   )
+
+/** What the dialog says when no thread is listed. */
+const emptyWords = (model: typeof PickerModel.Type, empty: string) => {
+  if (model.error !== '') return model.error
+  if (!model.loaded) return 'Reading threads…'
+  return model.query.trim() === '' ? empty : 'No thread matches'
+}
 
 /** A project's last folder, the muted detail beside a thread's title (`''` when it has none). */
 const projectTail = (project: string | null) => {
@@ -110,20 +131,20 @@ const styles = {
   note: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'sm' }),
 }
 
-const PickerDef = Html.component({ name: 'QueueThreadPicker', props: PickerProps, model: PickerModel, message: PickerMessage, events: QueueThreadPickerEvents })
+const PickerDef = Html.component({ name: 'ThreadPicker', props: PickerProps, model: PickerModel, message: PickerMessage, events: ThreadPickerEvents })
 
-export const QueueThreadPicker = PickerDef.make({
-  init: $ => $.set({ loaded: false, threads: [], query: '', error: '' }),
-  subscriptions: $ => [Subscription.make('queue-threads', [$.props.threadId] as const, watchThreads)],
+export const ThreadPicker = PickerDef.make({
+  init: $ => $.set({ loaded: $.props.from === undefined, threads: [...($.props.threads ?? [])], query: '', error: '' }),
+  subscriptions: $ => ($.props.from === undefined ? [] : [Subscription.make('pickable-threads', [$.props.id, $.props.from] as const, watchThreads)]),
   update: {
     Loaded: ($, { threads }) => $.evolve({ threads: [...threads], loaded: true, error: '' }),
     Failed: ($, { message }) => $.evolve({ loaded: true, error: message }),
     Typed: ($, { value }) => $.evolve({ query: value }),
-    Picked: ($, { value }) => $.emit(QueueThreadPickerEvents.Chosen({ toThreadId: value })),
-    Cancelled: $ => $.emit(QueueThreadPickerEvents.Closed()),
+    Picked: ($, { value }) => $.emit(ThreadPickerEvents.Chosen({ threadId: value, title: $.model.threads.find(thread => thread.id === value)?.title ?? '' })),
+    Cancelled: $ => $.emit(ThreadPickerEvents.Closed()),
   },
   view: (h, model) => {
-    const others = model.threads.filter(thread => thread.id !== h.props.threadId)
+    const others = model.threads.filter(thread => !h.props.without.includes(thread.id))
     const ranked = fuzzyRank(
       others,
       model.query,
@@ -131,9 +152,9 @@ export const QueueThreadPicker = PickerDef.make({
       thread => thread.title,
     )
     const items = ranked.map(thread => ({ value: thread.id, label: thread.title }))
-    const inputId = `queue-thread-picker-${h.props.threadId}`
+    const inputId = `thread-picker-${h.props.id}`
     return Combobox(h, {
-      key: `queue-thread-picker-${h.props.id}`,
+      key: inputId,
       props: {
         open: true,
         inputValue: model.query,
@@ -158,20 +179,20 @@ export const QueueThreadPicker = PickerDef.make({
       view: combobox =>
         h.div
           .class(dialogClasses.layer)
-          .attr('data-part', 'queue-transfer')
+          .attr('data-part', 'thread-picker')
           .children(
             h.div.class(dialogClasses.backdrop).attr('aria-hidden', 'true').on('click', PickerMessage.Cancelled()),
             h.div
               .class(dialogClasses.sheet)
               .attr('role', 'dialog')
               .attr('aria-modal', 'true')
-              .attr('aria-label', 'Move to thread')
-              .attr('data-row', h.props.id)
+              .attr('aria-label', h.props.title)
               .on('keydown', ({ key }) => (key === 'Escape' ? PickerMessage.Cancelled() : undefined))
               .children(
                 h.div
                   .class(dialogClasses.head)
-                  .children(h.h2.class(dialogClasses.title).children('Move to thread'), closeButton(h, { onPress: PickerMessage.Cancelled(), label: 'Close' })),
+                  .children(h.h2.class(dialogClasses.title).children(h.props.title), closeButton(h, { onPress: PickerMessage.Cancelled(), label: 'Close' })),
+                h.props.note !== undefined && h.p.attr('data-thread-picker-note', '').class(styles.note).children(h.props.note),
                 h.div
                   .class(styles.searchBox)
                   .children(
@@ -202,7 +223,7 @@ export const QueueThreadPicker = PickerDef.make({
                   h.p
                     .class(model.error === '' ? styles.note : inlineError)
                     .attr('role', model.error === '' ? undefined : 'alert')
-                    .children(model.error !== '' ? model.error : !model.loaded ? 'Reading threads…' : 'No other thread to move it to.'),
+                    .children(emptyWords(model, h.props.empty)),
               ),
           ),
     })

@@ -37,6 +37,7 @@ import {
   workstreamItemsMove,
 } from '../contracts.ts'
 import { WorkstreamFilters } from '../filters.ts'
+import { WorkThreads } from './work-threads.ts'
 
 /**
  * The Workstreams panel (owner 2026-12-07; redesigned 2026-12-08, plugins/workstream/README.md): every
@@ -143,6 +144,8 @@ export const WorkMessage = UiSchema.TaggedEnum({
   ClickedCopyLink: {},
   Focused: {},
   ClosedDetail: {},
+  StartedThread: { threadId: Schema.String, text: Schema.String },
+  LinksChanged: {},
   OpenedThread: { threadId: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   ClickedCopy: { text: Schema.String, what: Schema.String },
   Copied: { what: Schema.String, ok: Schema.Boolean },
@@ -1377,7 +1380,6 @@ const styles = {
   /** The kind's glyph before the sheet's title, centred on its first line. */
   kindGlyph: css.class({ display: 'inline-flex', flex: 'none', width: '18px', height: '18px', marginTop: 0.75, color: 'fg-subtle' }),
   closeX: css.class({ phone: { display: 'none' } }),
-  barActions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, flex: 'none', phone: { display: 'none' } }),
   /** The sheet's footer: the person's verbs in words, the primary first; on a phone it stays in thumb reach. */
   peekFooter: css.class({
     position: 'sticky',
@@ -1957,7 +1959,8 @@ interface SheetFact {
 
 /**
  * The sheet's properties under the title (Stage · Owner · Age · Source · File · Id · Note, council rounds 16, 18). An
- * unknown Owner or Age is left out rather than drawn as a dash. Every value is whole (council round 12): the source is its
+ * unknown Owner or Age is left out rather than drawn as a dash; Owner names the person a row waits on, the threads on it have
+ * a section of their own. Every value is whole (council round 12): the source is its
  * full title. Raw ledger shorthand (`queue C; no workspace`) is a quiet Note property, never a body section.
  */
 const sheetFacts = (row: BoardRow): ReadonlyArray<SheetFact> => {
@@ -1966,7 +1969,7 @@ const sheetFacts = (row: BoardRow): ReadonlyArray<SheetFact> => {
   const file = `${row.path.split('/').at(-1) ?? row.path}:${String(row.line)}`
   return [
     { key: 'stage', label: 'Stage', value: `${row.stageText}${row.stalled === null ? '' : ` · ${stalledWords[row.stalled.kind]}`}` },
-    ...(owner === null ? [] : [{ key: 'owner' as const, label: 'Owner', value: owner.name, tip: owner.name }]),
+    ...(owner?.you === true ? [{ key: 'owner' as const, label: 'Owner', value: owner.name, tip: owner.name }] : []),
     { key: 'source', label: 'Source', value: sourceTitle(row) },
     { key: 'file', label: 'File', value: file, copy: `${row.path}:${String(row.line)}` },
     { key: 'id', label: 'Id', value: row.id, copy: row.id },
@@ -3257,43 +3260,6 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
   const previous = steppedFrom({ rows: shown, view: model, from: keyOf(row), step: -1 })
   const next = steppedFrom({ rows: shown, view: model, from: keyOf(row), step: 1 })
   const related = relatedOf(model.board?.rows ?? [], row)
-  /**
-   * The header's verbs are icons with their names in tooltips, so they never squeeze the id (council round 10); the
-   * footer, on every viewport, holds the same verbs in words with the primary one first.
-   */
-  const iconAction = (input: { readonly action: string; readonly label: string; readonly icon: string; readonly onPress: typeof WorkMessage.Type }) =>
-    h.button
-      .attr('type', 'button')
-      .attr('data-work-action', input.action)
-      .attr('aria-label', input.label)
-      .attr('data-tip', input.label)
-      .class(buttonClasses.iconSm)
-      .on('click', input.onPress)
-      .children(h.span.attr('aria-hidden', 'true').class(input.icon))
-  const threadId = row.threads[0]?.id ?? ''
-  // The header keeps its icons, Copy id, Copy link and Open in thread (council rounds 11, 13): the person's verbs live in
-  // the footer only.
-  const barThread =
-    row.threads.length === 0
-      ? []
-      : h.span
-          .attr('data-work-actions', 'bar')
-          .class(styles.barActions)
-          .children(iconAction({ action: 'open-thread', label: 'Open in thread', icon: iconMasks.chat, onPress: WorkMessage.OpenedThread({ threadId }) }))
-  const itemActions = () =>
-    row.kind !== 'item' || row.threads.length === 0
-      ? []
-      : h.span
-          .attr('data-work-actions', 'footer')
-          // It owns the phone's bottom right corner: the shell's New button would cover the last verb.
-          .attr('data-panel-bottom-bar', '')
-          .class(styles.peekFooter)
-          .children(
-            Button(h, { props: { type: 'button' }, onPress: WorkMessage.OpenedThread({ threadId }) })
-              .attr('data-work-footer-action', 'open-thread')
-              .class(buttonClasses.primarySm)
-              .children('Open in thread'),
-          )
   const resolveActions = () =>
     resolvable && model.resolving === ''
       ? h.span
@@ -3338,7 +3304,6 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
           .class(buttonClasses.iconSm)
           .on('click', WorkMessage.ClickedCopyLink())
           .children(h.span.attr('aria-hidden', 'true').class(iconMasks.link)),
-        barThread,
         // Previous and next step through the rows without closing the sheet: the same move as k and j.
         h.span
           .attr('data-work-stepper', '')
@@ -3441,6 +3406,27 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
                 ),
               )
           : [],
+        h.section
+          .key('threads')
+          .attr('data-work-section', 'threads')
+          .class(styles.peekSection)
+          .children(
+            WorkThreads(h, {
+              key: `threads:${keyOf(row)}`,
+              props: {
+                id: row.id,
+                root: row.project,
+                text: [row.text.trim(), row.body?.trim() ?? ''].filter(part => part !== '').join('\n\n'),
+                threads: row.threads.map(({ id, title }) => ({ id, title })),
+                lead: row.kind === 'item' && row.stage === 'queued',
+              },
+              onEmit: {
+                Opened: ({ threadId, intent }) => WorkMessage.OpenedThread({ threadId, intent }),
+                Started: ({ threadId, text }) => WorkMessage.StartedThread({ threadId, text }),
+                Changed: () => WorkMessage.LinksChanged(),
+              },
+            }),
+          ),
         // The questions the item waits on, before Related: the person's answer is what unblocks it, and the words are
         // enough to answer from. The ids come from the Questions record's own links, never from a field on the ledger.
         row.waitingQuestions.length === 0
@@ -3584,7 +3570,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
                   ),
           ),
       ),
-      row.kind === 'ask' ? resolveActions() : itemActions(),
+      row.kind === 'ask' ? resolveActions() : [],
     )
 })
 
@@ -4221,6 +4207,13 @@ export const WorkNoDeps = WorkDef.make({
             : IslandEvents.RunCommand({ command: 'thread.open', input: base }),
       )
     },
+    // The thread opens in front with the task's words in its message box: nothing is sent until the person sends it.
+    StartedThread: ($, { threadId, text }) =>
+      $.emit(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId, newTab: true } }),
+        IslandEvents.RunCommand({ command: 'composer.type', input: { text, thread: threadId } }),
+      ),
+    LinksChanged: $ => $.run(LoadBoard.make({ window: $.model.window })),
     ClickedCopy: ($, { text, what }) => $.evolve({ rowMenu: '' }).run(CopyValue.make({ text, what })),
     Copied: ($, { what, ok }) => {
       // A transient receipt takes no layout space (owner round D8 item 2): the page's one toast says it, and the list

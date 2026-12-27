@@ -65,7 +65,7 @@ const StartBar = pagePart('StartBar', () => import('@notrecode/threads/web/start
 const SlotWait = pagePart('SlotWait', () => import('@notrecode/runs/web/slot-wait-component').then(module => module.SlotWait))
 const TurnRail = pagePart('TurnRail', () => import('@notrecode/threads/web/turn-rail-component').then(module => module.TurnRail))
 const MessageList = pagePart('MessageList', () => import('@notrecode/threads/web/message-list-component').then(module => module.MessageList))
-const QueueThreadPicker = pagePart('QueueThreadPicker', () => import('./queue-thread-picker.ts').then(module => module.QueueThreadPicker))
+const ThreadPicker = pagePart('ThreadPicker', () => import('@notrecode/web-plugin/thread-picker').then(module => module.ThreadPicker))
 // The buttons on the composer's edge, with what reads the bands: drawn only for a reader back in the messages.
 const ThreadEdge = pagePart('ThreadEdge', () => import('./thread-edge.ts').then(module => module.ThreadEdge))
 const Scrubber = pagePart('Scrubber', () => import('@notrecode/threads/web/scrubber').then(module => module.Scrubber))
@@ -2312,11 +2312,17 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                         },
                                       }),
                                       model.queuePicking !== null &&
-                                        QueueThreadPicker(h, {
+                                        ThreadPicker(h, {
                                           key: `queue-transfer:${inputs.panel}:${model.queuePicking}`,
-                                          props: { threadId: view.threadId, id: model.queuePicking },
+                                          props: {
+                                            id: `queue-${view.threadId}`,
+                                            title: 'Move to thread',
+                                            empty: 'No other thread to move it to.',
+                                            from: 'threads.list',
+                                            without: [view.threadId],
+                                          },
                                           onEmit: {
-                                            Chosen: ({ toThreadId }) =>
+                                            Chosen: ({ threadId: toThreadId }) =>
                                               inputs.wrap(
                                                 ThreadPanelMessage.ChangedQueue({ id: model.queuePicking ?? '', change: { _tag: 'Transfer', toThreadId } }),
                                               ),

@@ -103,6 +103,7 @@ const lookedUpWrites = [
   'integrations.cancel',
   'integrations.retry',
   'workstream.link',
+  'workstream.start',
   'workstream.unlink',
   'workstream.asks.capture',
   'workstream.asks.merge',

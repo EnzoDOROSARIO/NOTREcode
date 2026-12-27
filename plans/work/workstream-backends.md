@@ -77,8 +77,14 @@ on the next batch instead of blocking (decision 7).
       run. It waits for whoever owns thread moves, apart from the shared-task work it was found beside (ask `htg0mt0z`);
       they start with a test that writes between the two steps and fails. ^t6hnw3ec
 - [ ] A task's thread, shared from the task: start or link it, invite people with today's roles, see who is in it
-      (section "A shared task and its threads"; ask `ehmyszb2`). No online service. It waits for the orchestrator's go on
-      the brief and for two open lines in the same files. ^rm4x7dqa
+      (section "A shared task and its threads"; ask `ehmyszb2`). No online service. Built 2026-12-27: the task's sheet
+      lists its threads and starts, links, shares (an icon named "Share this thread…", on the owner's review) and unlinks
+      them (`plugins/workstream/src/ui/work-threads.ts`, `plugins/workstream/test/work-threads.system.test.ts`); it waits
+      for the landing queue. ^rm4x7dqa
+- [ ] No commit can close an item of this plan by its id: `workstream.check` and the board know none of this file's items,
+      so a `Work-Done:` naming one is an `unknown-id` error, and only landing proves the work (found 2026-12-27 while
+      closing ^rm4x7dqa; the front matter matches a plan the reader does read). It waits for whoever owns the work files'
+      reading, and starts with a check that this file's ids reach `seen`. ^wbrd7xk2
 - [ ] A shared task's branch pushes by itself: secret scan first, own unpushed commits rebased on top of the others', never
       a forced push, stop on a conflict (ask `ehmyszb2`). It starts after ^rm4x7dqa, and after an answer to the open
       point "Whom a commit credits" below. ^c7wd3hsn

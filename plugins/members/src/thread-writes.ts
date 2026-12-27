@@ -76,7 +76,7 @@ const armedBy = ({ source, action }: Pick<TriggerRow, 'source' | 'action'>): Arm
  */
 export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<EachContribution> => {
   const { administers } = options
-  const { judge, worst, guarded, lookedUp, known, calling, asReader } = makeThreadGuards(options)
+  const { judge, worst, guarded, lookedUp, known, calling, asReader, byRole } = makeThreadGuards(options)
 
   /**
    * The thread of a run: its own, or the one a subagent was given that has not started yet, whose report is armed before
@@ -229,6 +229,10 @@ export const makeThreadWrites = (options: ThreadGuardsOptions): ReadonlyArray<Ea
     }),
     guarded('todos.write', MaybeThread, ({ threadId }, who) => calling('todos.write', threadId, who)),
     ...['workstream.link', 'workstream.unlink'].map(changesLinks),
+    // What a new thread in the project needs, and to read each ask it starts on; the thread it makes is the caller's own.
+    guarded('workstream.start', Links, ({ nodes, root }, who) =>
+      worst([Effect.succeed(byRole(who, { operation: 'threads.create', right: 'queue' }, root)), ...nodes.map(id => onAsk(who, { id, root }, asReader))]),
+    ),
     guarded('workstream.asks.capture', Capture, ({ thread }, who) => calling('workstream.asks.capture', thread, who, namesNone)),
     ...['merge', 'close', 'built', 'subject'].map(verb => {
       const operation = `workstream.asks.${verb}`

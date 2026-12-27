@@ -39,16 +39,11 @@ const nearest = <Row extends { readonly path: string }>(rows: ReadonlyArray<Row>
 export const makeThreadFinders = (options: ThreadGuardsOptions) => {
   const { administers, factsOf } = options
   const guards = makeThreadGuards(options)
-  const { judge, worst, guarded, asked, lookedUp, known, asReader } = guards
+  const { judge, worst, guarded, asked, lookedUp, known, asReader, byRole } = guards
   /** A read is decided as reading the thread is, whatever the operation; a change under its own name. */
   const needsOf = (operation: string, right: Right): Needs => (right === 'read' ? asReader : { operation, right })
   const only = (who: Who, otherwise: Verdict) => (administers(who) ? Verdict.allow : otherwise)
 
-  /** By the role in the project, as a new thread there is. */
-  const byRole = (who: Who, needs: Needs, project: string | undefined) => {
-    const decision = options.decide({ ...who, ...needs, thread: undefined, project: project ?? who.invocation.scope.project ?? null })
-    return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
-  }
   /** The thread the call names, else the calling one, as the operation itself takes it; without either, the project's role. */
   const own = (operation: string, right: Right) =>
     guarded(operation, Threaded, ({ thread, threadId, project, repository }, who) => {
