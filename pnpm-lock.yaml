@@ -5477,6 +5477,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:../../config
       '@notrecode/delegation':
         specifier: workspace:*
         version: link:..

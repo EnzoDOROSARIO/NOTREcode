@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -101,7 +102,7 @@ const session = <A, E>(input: { readonly home: string; readonly children: Ref.Re
 const alice = human('alice', { correlationId: 'test' })
 
 /** The whole installation with its real workspace plugin and settings, where every new thread gets a folder of its own. */
-const automatic = <A, E>(input: { readonly home: string }, use: Effect.Effect<A, E, Kernel | Scope.Scope>) =>
+const automatic = <A, E>(input: { readonly home: string; readonly minFreeGb?: number }, use: Effect.Effect<A, E, Kernel | Scope.Scope>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -109,9 +110,9 @@ const automatic = <A, E>(input: { readonly home: string }, use: Effect.Effect<A,
     yield* fs.writeFileString(jjConfig, '[user]\nname = "Notrecode Test"\nemail = "test@notrecode.local"\n')
     yield* fs.writeFileString(
       path.join(input.home, 'config.json'),
-      `${JSON.stringify({ plugins: { builtin: { workspace: { config: { autoWorkspace: true } }, delegation: { config: { stagger: { enabled: false } } } } } })}\n`,
+      `${JSON.stringify({ plugins: { builtin: { workspace: { config: { autoWorkspace: true, minFreeGb: input.minFreeGb ?? 0 } }, delegation: { config: { stagger: { enabled: false } } } } } })}\n`,
     )
-    const runtime = local({ project: null, pluginLoad: 'off', builtins: distribution => [...distribution, ...scriptedAgent] })
+    const runtime = local({ project: null, pluginLoad: 'off', builtins: distribution => withConfigBuiltin([...distribution, ...scriptedAgent]) })
     const environment = Layer.mergeAll(
       NodeServices.layer,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...process.env, JJ_CONFIG: jjConfig, NOTRECODE_HOME: input.home } })),
@@ -166,6 +167,43 @@ describe('a delegated batch in the shared workspace', () => {
             assert.notInclude([folder, root], yield* folderOf(child.threadId), 'a folder made for it later is the one it works in')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    120_000,
+  )
+})
+
+describe('a turn whose own workspace cannot be made', () => {
+  /** The first turn is refused; the command its hint names is run as written, and the next turn starts. */
+  const refusedThenTurnedOff = (input: { readonly home: string; readonly minFreeGb?: number }, root: string, cause: string) =>
+    automatic(
+      input,
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'parent', project: root })
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Count the fruit.' }] })
+        const refused = JSON.stringify(yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true }).pipe(Effect.flip))
+        assert.include(refused, cause)
+        const [, key = '', value = '', named = ''] = /`notre config set (\S+) (\S+) --thread ([^\s`]+)`/.exec(refused) ?? []
+        assert.strictEqual(named, thread.id, refused)
+
+        yield* kernel.invokeEncoded('config.set', { key, value: JSON.parse(value), thread: named })
+        const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+        assert.strictEqual(run.state, 'completed')
+        assert.isTrue(Option.isNone(yield* ownWorkspace(thread.id)), 'and no workspace was made')
+      }).pipe(Effect.provideService(CurrentInvocation, alice)),
+    )
+
+  it.live(
+    'names a command that lets the next turn start, on a full disk and for a broken repository',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const homes = yield* Effect.all([
+          fs.makeTempDirectoryScoped({ prefix: 'notrecode-refused-home-' }),
+          fs.makeTempDirectoryScoped({ prefix: 'notrecode-refused-home-' }),
+        ])
+        yield* refusedThenTurnedOff({ home: homes[0], minFreeGb: 1_000_000_000 }, yield* project, 'GB free')
+        yield* refusedThenTurnedOff({ home: homes[1] }, yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-not-a-repo-' }), 'Fix the repository')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,
   )

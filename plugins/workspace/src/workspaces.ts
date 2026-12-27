@@ -1018,7 +1018,7 @@ export const workspaceContributions = ({
                         : Effect.fail(
                             new ThreadsStorageFailure({
                               message: `the thread asks for its own workspace, which could not be created: ${reasonOf(error)}`,
-                              hint: `${error._tag === 'WorkspaceDiskLow' ? hintOf(error) : `Fix the repository (${hintOf(error)})`}${error._tag === 'WorkspaceDiskLow' ? ' Or' : ', or'} turn it off with \`notre config unset workspace.autoWorkspace --thread ${input.threadId}\`, then send again.`,
+                              hint: `${error._tag === 'WorkspaceDiskLow' ? hintOf(error) : `Fix the repository (${hintOf(error)})`}${error._tag === 'WorkspaceDiskLow' ? ' Or' : ', or'} turn it off with \`notre config set workspace.autoWorkspace false --thread ${input.threadId}\`, then send again.`,
                             }),
                           ),
                     ),

@@ -495,8 +495,8 @@ program.pipe(
    workspace before the next implementation runs, so the thread still comes from the threads plugin and the workspace
    from this one, while `threads.create` returns at once and does no workspace work. A failure fails the run with
    `ThreadsStorageFailure` (which `agent.run` shares with `threads.create`): the message names the repository and the
-   JJ reason, and the hint gives the way back and how to turn it off for the thread (`notre config unset
-   workspace.autoWorkspace --thread <id>`). Nothing is archived on failure: archiving would close the tab and hide the
+   JJ reason, and the hint gives the way back and how to turn it off for the thread (`notre config set
+   workspace.autoWorkspace false --thread <id>`; `unset` would only bring the installation's setting back). Nothing is archived on failure: archiving would close the tab and hide the
    error, so the thread stays open and the client sends again. A `WorkspaceExists` from another provisioning in flight
    is treated as success. Repository base state never fails a send: `resolveJjBase` picks the remote-tracking tip when
    local `main` is conflicted or ahead, and the notice's one-press repair is separate from creation.
