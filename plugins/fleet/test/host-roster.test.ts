@@ -93,19 +93,26 @@ const landingFixture = definePlugin({
 describe('fleet host roster', () => {
   it('a pause holds until its end or until resumed, and a weight of 4 is never below 1', () => {
     const now = 1_000_000
-    const paused = HostRoster.policyAt({ weight: 2, hours: null, pause: { at: now, until: now + 60_000 } }, now + 59_999)
-    assert.deepStrictEqual(paused, { weight: 2, paused: true, leftMs: null })
-    assert.deepStrictEqual(HostRoster.policyAt({ weight: 2, hours: null, pause: { at: now, until: now + 60_000 } }, now + 60_000), {
+    const paused = HostRoster.policyAt({ weight: 2, hours: null, pause: { at: now, until: now + 60_000 }, updatingUntil: null }, now + 59_999)
+    assert.deepStrictEqual(paused, { weight: 2, paused: true, updating: false, leftMs: null })
+    assert.deepStrictEqual(HostRoster.policyAt({ weight: 2, hours: null, pause: { at: now, until: now + 60_000 }, updatingUntil: null }, now + 60_000), {
       weight: 2,
       paused: false,
+      updating: false,
       leftMs: null,
     })
-    assert.deepStrictEqual(HostRoster.policyAt({ weight: 4, hours: null, pause: { at: now, until: null } }, now + 10 ** 12), {
+    assert.deepStrictEqual(HostRoster.policyAt({ weight: 4, hours: null, pause: { at: now, until: null }, updatingUntil: null }, now + 10 ** 12), {
       weight: 4,
       paused: true,
+      updating: false,
       leftMs: null,
     })
-    assert.deepStrictEqual(HostRoster.policyAt({ weight: 1, hours: null, pause: null }, now), { weight: 1, paused: false, leftMs: null })
+    assert.deepStrictEqual(HostRoster.policyAt({ weight: 1, hours: null, pause: null, updatingUntil: null }, now), {
+      weight: 1,
+      paused: false,
+      updating: false,
+      leftMs: null,
+    })
   })
 
   // 20 s: two in-process workers on a real coordinator; each placement runs `true` in a real shell.
@@ -278,7 +285,7 @@ describe('fleet host roster', () => {
           const preview = yield* cluster.kernel.invoke(fleetHostForget, { host: 'wsl-box' })
           assert.isFalse(preview.forgotten)
           assert.include(preview.summary, 'WSL Windows box')
-          assert.include(preview.summary, 'fresh `notre fleet enroll`')
+          assert.include(preview.summary, 'a new token from notre fleet enroll')
           hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'wsl-box')
 
           const connected = yield* Effect.flip(cluster.kernel.invoke(fleetHostForget, { host: 'worker-1', confirm: true }))

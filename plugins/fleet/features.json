@@ -141,7 +141,7 @@
     {
       "id": "hosts-panel",
       "title": "See, name, weigh, pause, annotate, forget and add the fleet's machines from the web",
-      "summary": "The Fleet panel lists this machine and every host the coordinator knows with its status, CPU, memory, load, disk and slot meters, the threads it works on and its note; a row opens Name, Auto weight, Pause, Not for threads, Note and Forget (previewed first). Add a machine shows the join command with a countdown to the token's lifetime, renews it when it runs out and names a tailnet machine picked from the list. The status bar counts connected and paused hosts and opens the panel.",
+      "summary": "The Fleet panel lists this machine and every host the coordinator knows with its status, CPU, memory, load, disk and slot meters. A row opens in two columns, one under the other on a phone: its tools and what it does now, then its settings (Share of work, Hours, Threads, Note) and what it is. Pause sits on the row with how long; Rename, Copy id and Forget (previewed first) are in the row's menu. A machine that is away keeps its last numbers, dimmed, and says how old they are, also after a restart. Add a machine shows the join command with a countdown to the token's lifetime, renews it when it runs out and names a tailnet machine picked from the list. The status bar counts connected and paused hosts and opens the panel.",
       "surfaces": ["web"],
       "operations": ["fleet.enroll"],
       "evidence": {
@@ -158,10 +158,12 @@
             "fleet-hosts-error"
           ],
           "screenshots": [
-            "plugins/fleet/artifacts/fleet-desktop-01-hosts.png",
-            "plugins/fleet/artifacts/fleet-phone-01-hosts.png",
-            "plugins/fleet/artifacts/fleet-desktop-04-resources.png",
-            "plugins/fleet/artifacts/fleet-phone-04-resources.png"
+            "plugins/fleet/artifacts/fleet-desktop-01-hosts.webp",
+            "plugins/fleet/artifacts/fleet-phone-01-hosts.webp",
+            "plugins/fleet/artifacts/fleet-desktop-08-offline.webp",
+            "plugins/fleet/artifacts/fleet-phone-08-offline.webp",
+            "plugins/fleet/artifacts/fleet-desktop-09-this-machine.webp",
+            "plugins/fleet/artifacts/fleet-phone-09-this-machine.webp"
           ],
           "recordings": []
         }
@@ -185,6 +187,31 @@
         {
           "kind": "scene",
           "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "is short when everything is fine: one line of tools, no empty part, nothing to update"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "opens this machine with its tools, which nothing here updates"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "keeps the last numbers of a machine that is away, dimmed, and says how old they are"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/fleet/artifacts/fleet-desktop-08-offline.webp",
+          "phone": "plugins/fleet/artifacts/fleet-phone-08-offline.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/fleet/artifacts/fleet-desktop-09-this-machine.webp",
+          "phone": "plugins/fleet/artifacts/fleet-phone-09-this-machine.webp"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
           "test": "tells a machine that does not answer from one outside its hours by its words, its color and its button"
         },
         {
@@ -204,8 +231,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/fleet/artifacts/fleet-desktop-01-hosts.png",
-          "phone": "plugins/fleet/artifacts/fleet-phone-01-hosts.png"
+          "desktop": "plugins/fleet/artifacts/fleet-desktop-01-hosts.webp",
+          "phone": "plugins/fleet/artifacts/fleet-phone-01-hosts.webp"
         },
         {
           "kind": "unit",
@@ -276,7 +303,7 @@
     {
       "id": "host-tools",
       "title": "See which tools a machine lacks or has too old, and the next step for each",
-      "summary": "Each machine is asked which git, jj, Node, pnpm, flock, perl, Chromium and bun it has and how much disk is free: when it joins, when its row is opened and every few hours. Its row on the Fleet page says how many tools need attention; opened, it lists those first, one line each with the version and what it needs, and the fine ones behind one line. A line's one next step opens beside it under the pointer, or under it when pressed. A jj that differs from this machine's is its own finding. A machine that runs a landing or tests is not asked, the last answer stays with its age, and what was not read is unknown, never missing. Nothing is installed from here.",
+      "summary": "Each machine is asked which git, jj, Node, pnpm, flock, perl, Chromium and bun it has and how much disk is free: when it joins, when its row is opened and every few hours. Its row on the Fleet page says what needs attention (`2 tools need attention`, and `Low disk` as its status); opened, it lists those first, one line each with the version and what it needs, and the fine ones behind one line. A line's one next step opens beside it under the pointer, or under it when pressed. A jj that differs from this machine's is its own finding. A machine that runs a landing or tests is not asked, the last answer stays with its age, and what was not read is unknown, never missing. Reading installs nothing.",
       "surfaces": ["web"],
       "operations": ["fleet.hostTools"],
       "evidence": {
@@ -287,12 +314,18 @@
             "plugins/fleet/artifacts/fleet-phone-05-tools.webp",
             "plugins/fleet/artifacts/fleet-desktop-06-tool-step.webp",
             "plugins/fleet/artifacts/fleet-phone-06-tool-step.webp",
-            "plugins/fleet/artifacts/fleet-desktop-07-tools-fine.webp"
+            "plugins/fleet/artifacts/fleet-desktop-07-fine.webp",
+            "plugins/fleet/artifacts/fleet-phone-07-fine.webp"
           ],
           "recordings": []
         }
       },
       "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/fleet/test/host-tools-page.system.test.ts",
+          "test": "shows a machine that needs something, a healthy one, one that is away and this one, and updates its tools after one confirm, at 1280 and 390 px"
+        },
         {
           "kind": "unit",
           "file": "plugins/fleet/test/host-tools.test.ts",
@@ -322,6 +355,99 @@
           "kind": "screenshot",
           "desktop": "plugins/fleet/artifacts/fleet-desktop-05-tools.webp",
           "phone": "plugins/fleet/artifacts/fleet-phone-05-tools.webp"
+        }
+      ]
+    },
+    {
+      "id": "tools-update",
+      "title": "Update a machine's tools, or every machine's, after one look at the plan",
+      "summary": "`Update all…` in an opened machine and `Update every machine…` above the list first show the plan: tool, from, to, the command, by which rule, whether it can be put back, and the steps only a person can do (Nix, sudo, an unknown origin) with the command to copy. One confirm starts exactly that plan; if something changed since, nothing starts and the new plan is shown. Each tool is raised by the package manager that installed it there, up to what NOTREcode needs and never past a pin. One machine waits until no landing, test run or fleet work uses it and can be cancelled; the update of every machine takes one after the other and skips a busy one. A failure stops that machine only, each tool is read again and the version found is shown, and an update cut off by a restart is read again before anything is said. This machine is shown and not updated.",
+      "surfaces": ["cli", "web"],
+      "operations": ["fleet.toolsUpdate", "fleet.toolsUpdateAll", "fleet.toolsUpdateStop"],
+      "evidence": {
+        "web": {
+          "scenes": ["fleet-hosts-updating"],
+          "screenshots": [
+            "plugins/fleet/artifacts/fleet-desktop-10-plan-every.webp",
+            "plugins/fleet/artifacts/fleet-phone-10-plan-every.webp",
+            "plugins/fleet/artifacts/fleet-desktop-11-plan.webp",
+            "plugins/fleet/artifacts/fleet-phone-11-plan.webp",
+            "plugins/fleet/artifacts/fleet-desktop-12-waiting.webp",
+            "plugins/fleet/artifacts/fleet-phone-12-waiting.webp",
+            "plugins/fleet/artifacts/fleet-desktop-13-running.webp",
+            "plugins/fleet/artifacts/fleet-phone-13-running.webp",
+            "plugins/fleet/artifacts/fleet-desktop-14-failed.webp",
+            "plugins/fleet/artifacts/fleet-phone-14-failed.webp",
+            "plugins/fleet/artifacts/fleet-desktop-15-updated.webp",
+            "plugins/fleet/artifacts/fleet-phone-15-updated.webp"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/fleet/artifacts/tools-update-cli.txt"]
+        }
+      },
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/fleet/test/host-tools-page.system.test.ts",
+          "test": "shows a machine that needs something, a healthy one, one that is away and this one, and updates its tools after one confirm, at 1280 and 390 px"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-tool-updates.test.ts",
+          "test": "changes nothing before the approval, then raises the tool, reads it again and lets work in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-tool-updates.test.ts",
+          "test": "one machine waits for a landing and takes no new work meanwhile, and can be cancelled"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-tool-updates.test.ts",
+          "test": "every machine: one at a time, a busy one is skipped and says so, a failure ends that one only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-tool-updates.test.ts",
+          "test": "a server that restarts during a step reads the machine again before it says anything, and runs nothing twice"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "shows the plan in the place of the list, and starts exactly that plan on one confirm"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "says what a waiting update waits for, cancels it, and ends a running one after its tool"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "shows the version found and how to go back, or why a tool failed, until the result is dismissed"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "plans every machine above the list, names the busy one it may skip, and stops them together"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/fleet/artifacts/fleet-desktop-11-plan.webp",
+          "phone": "plugins/fleet/artifacts/fleet-phone-11-plan.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/fleet/artifacts/fleet-desktop-14-failed.webp",
+          "phone": "plugins/fleet/artifacts/fleet-phone-14-failed.webp"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/fleet/artifacts/tools-update-cli.txt"
         }
       ]
     }

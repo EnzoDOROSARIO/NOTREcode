@@ -1,17 +1,19 @@
 import { Subscription } from '@effect/ui'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { Effect, Schema } from 'effect'
 import { HostHours } from '../src/allowed-hours.ts'
-import { FleetHost, HostToolsReport } from '../src/contracts.ts'
+import { FleetHost, fleetToolsUpdate, HostToolsReport, type HostToolsPlan, type HostToolsUpdate } from '../src/contracts.ts'
 import { type HostAbsence, hostAbsence, type RefusalCause } from '../src/host-absence.ts'
 import { FleetChipMessage, FleetChipNoDeps, RetryLater } from '../src/ui/fleet-chip.ts'
 import {
   CheckTools,
   CopyCommand,
+  EndUpdate,
   Enroll,
   ForgetHost,
   HostsMessage,
@@ -21,6 +23,7 @@ import {
   LoadHosts,
   LoadReadings,
   LoadTitles,
+  PlanUpdate,
   SetHost,
   Tick,
 } from '../src/ui/hosts-panel.ts'
@@ -39,11 +42,14 @@ const answer = populated?.fixtures.find(fixture => fixture.operation === 'fleet.
 const roster = Schema.decodeUnknownSync(Hosts)(answer?.ok === true ? answer.output : null).hosts
 
 const toolsAnswer = populated?.fixtures.find(fixture => fixture.operation === 'fleet.hostTools')?.reply
-const reports = Schema.decodeUnknownSync(Schema.Struct({ hosts: Schema.Array(HostToolsReport) }))(toolsAnswer?.ok === true ? toolsAnswer.output : null).hosts
+const { hosts: reports, here: hereReport } = Schema.decodeUnknownSync(Schema.Struct({ hosts: Schema.Array(HostToolsReport), here: HostToolsReport }))(
+  toolsAnswer?.ok === true ? toolsAnswer.output : null,
+)
 
 const host = (id: string) => Locator.attr('data-fleet-host', id)
 const inHost = (id: string, locator: Locator.Locator) => Locator.inside(host(id), locator)
-const toggle = (id: string) => inHost(id, Locator.attr('aria-expanded'))
+const toggle = (id: string) => inHost(id, Locator.attr('aria-controls', `fleet-controls-${id}`))
+const edit = (id: string, editor: 'hours' | 'note') => inHost(id, Locator.attr('data-fleet-edit', editor))
 const join = 'notre worker join ws://100.64.0.7:7341 --token 0f1e2d'
 const untitled = HostsMessage.Titled({ titles: { 't-1': '' } })
 const unread = HostsMessage.Read({ readings: {}, missed: [], at, local: null })
@@ -98,6 +104,7 @@ describe('fleet: declared as islands', () => {
       'populated',
       'populated',
       'populated',
+      'populated',
     ])
     assert.deepStrictEqual(
       roster.map(entry => entry.status),
@@ -147,7 +154,7 @@ describe('fleet: a dash in the Fleet panel', () => {
     }),
   )
 
-  it.effect('names the update when an older worker sends no reason, and says why a paused machine shows no slots', () =>
+  it.effect('names the update when an older worker sends no reason, and hides slots on a paused machine', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
       s.resolve(LoadHosts, HostsMessage.Seen({ hosts: [{ ...machine, status: 'paused', paused: true }], now: at }))
@@ -155,9 +162,9 @@ describe('fleet: a dash in the Fleet panel', () => {
         .expect(meter('my-machine', 'load'))
         .toHaveAttribute('data-tip', 'That machine sent no number and did not say why. Update NOTREcode on it to see the reason.')
         .expect(meter('my-machine', 'slots'))
-        .toHaveAttribute('data-tip', 'Paused, so it takes no work.')
+        .toBeAbsent()
         .expect(lines)
-        .toHaveCount(2)
+        .toHaveCount(1)
         // A failed poll polls no more.
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'done' }))
     }),
@@ -327,7 +334,7 @@ describe('fleet: the Fleet panel', () => {
         .expect(inHost('family-mac', Locator.attr('data-fleet-absence')))
         .toBeAbsent()
         .expect(inHost('family-mac', Locator.attr('data-fleet-hours-line')))
-        .toHaveText('Allowed 00:00–08:00')
+        .toHaveText('00:00–08:00')
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
 
       const outdated = roster.map(entry =>
@@ -344,7 +351,7 @@ describe('fleet: the Fleet panel', () => {
         .expect(inHost('family-mac', Locator.attr('data-fleet-absence', 'worker-outdated')))
         .toHaveText(/notre upgrade/)
         .expect(inHost('family-mac', Locator.attr('data-fleet-hours-line')))
-        .toHaveText('Allowed 00:00–08:00')
+        .toHaveText('00:00–08:00')
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
     }),
   )
@@ -371,6 +378,9 @@ describe('fleet: the Fleet panel', () => {
         .resolve(LoadReadings, unread)
         .click(toggle('family-mac'))
         .expect(inHost('family-mac', Locator.attr('data-fleet-hours', 'from')))
+        .toBeAbsent()
+        .click(edit('family-mac', 'hours'))
+        .expect(inHost('family-mac', Locator.attr('data-fleet-hours', 'from')))
         .toHaveValue('00:00')
         .expect(inHost('family-mac', Locator.attr('data-fleet-hours-note')))
         .toHaveText('every day, Europe/Paris time')
@@ -382,6 +392,10 @@ describe('fleet: the Fleet panel', () => {
           SetHost.make({ input: { host: 'family-mac', hours: { days: HostHours.days, from: '00:00', to: '07:30', timeZone: 'Europe/Paris' } } }),
           HostsMessage.Failed({ message: 'kept' }),
         )
+        // Saving folds the editor; opened again it lifts the hours.
+        .expect(inHost('family-mac', Locator.attr('data-fleet-hours-save')))
+        .toBeAbsent()
+        .click(edit('family-mac', 'hours'))
         .click(inHost('family-mac', Locator.attr('data-fleet-hours-lift')))
         .resolve(SetHost.make({ input: { host: 'family-mac', hours: null } }), HostsMessage.Failed({ message: 'kept' }))
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
@@ -402,9 +416,9 @@ describe('fleet: the Fleet panel', () => {
         .expect(
           Locator.inside(Locator.attr('data-fleet-local'), Locator.inside(Locator.attr('data-fleet-meter', 'slots'), Locator.attr('data-fleet-meter-value'))),
         )
-        .toHaveText('—')
+        .toBeAbsent()
         .expect(meter('mac-mini', 'slots'))
-        .toHaveText('—')
+        .toBeAbsent()
         .expect(Locator.attr('data-fleet-count'))
         .toHaveText('5 hosts · 3 connected · 1 paused')
         .expect(meter('linux-tower', 'cpu'))
@@ -472,7 +486,8 @@ describe('fleet: the Fleet panel', () => {
       s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at }))
         .resolve(LoadTitles, untitled)
         .resolve(LoadReadings, unread)
-        .click(toggle('wsl-box'))
+        .click(Locator.attr('data-fleet-more', 'wsl-box'))
+        .childEmit(Menu, 'fleet-menu-more-wsl-box', MenuEvents.Picked({ value: 'rename' }))
         .expect(Locator.attr('data-fleet-controls', 'wsl-box'))
         .toHaveCount(1)
         .expect(Locator.attr('data-fleet-name-save', 'wsl-box'))
@@ -484,22 +499,24 @@ describe('fleet: the Fleet panel', () => {
         .expectExact(LoadHosts.make({ delayMillis: 0 }))
         .click(inHost('wsl-box', Locator.attr('data-fleet-weight', '4')))
         .resolve(SetHost.make({ input: { host: 'wsl-box', weight: 4 } }), HostsMessage.Changed())
-        .click(inHost('wsl-box', Locator.attr('data-fleet-pause', '0')))
+        .click(Locator.attr('data-fleet-more', 'wsl-box'))
+        .childEmit(Menu, 'fleet-menu-more-wsl-box', MenuEvents.Picked({ value: 'pause' }))
         .resolve(SetHost.make({ input: { host: 'wsl-box', pauseMinutes: 0 } }), HostsMessage.Changed())
+        .click(edit('wsl-box', 'note'))
         .type(Locator.attr('data-fleet-note-input', 'wsl-box'), 'Windows; never lands')
         .click(Locator.attr('data-fleet-note-save', 'wsl-box'))
         .resolve(SetHost.make({ input: { host: 'wsl-box', note: 'Windows; never lands' } }), HostsMessage.Changed())
         .click(toggle('mac-mini'))
         .expect(Locator.attr('data-fleet-controls', 'wsl-box'))
         .toBeAbsent()
-        .click(Locator.attr('data-fleet-resume', 'mac-mini'))
+        .click(Locator.attr('data-fleet-quick-resume', 'mac-mini'))
         .resolve(SetHost.make({ input: { host: 'mac-mini', resume: true } }), HostsMessage.Changed())
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
         .expectNone()
     }),
   )
 
-  it.effect('pauses and resumes a host with one press on its row, without opening it, and offers no Pause to one that never joined', () =>
+  it.effect('pauses a host for as long as asked and resumes it from its row, without opening it, and offers no Pause to one that never joined', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
       s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at }))
@@ -510,7 +527,12 @@ describe('fleet: the Fleet panel', () => {
         .expect(Locator.attr('data-fleet-quick-resume', 'linux-tower'))
         .toBeAbsent()
         .click(Locator.attr('data-fleet-quick-pause', 'linux-tower'))
-        .resolve(SetHost.make({ input: { host: 'linux-tower', pauseMinutes: 0 } }), HostsMessage.Changed())
+        .expect(Locator.attr('data-fleet-pause'))
+        .toHaveCount(4)
+        .childEmit(Menu, 'fleet-menu-pause-linux-tower', MenuEvents.Picked({ value: '480' }))
+        .resolve(SetHost.make({ input: { host: 'linux-tower', pauseMinutes: 480 } }), HostsMessage.Changed())
+        .expect(Locator.attr('data-fleet-pause'))
+        .toBeAbsent()
         .expect(Locator.attr('data-fleet-controls', 'linux-tower'))
         .toBeAbsent()
         .click(Locator.attr('data-fleet-quick-resume', 'mac-mini'))
@@ -537,7 +559,7 @@ describe('fleet: the Fleet panel', () => {
         .toHaveText('Outside its hours')
         .expect(inHost('family-mac', Locator.attr('data-fleet-status')))
         .toHaveAttribute('data-tone', 'muted')
-        // It gets no work now, so a Pause on its row would change nothing; the opened row still has it.
+        // It gets no work now, so a Pause on its row would change nothing; the dots still have it.
         .expect(Locator.attr('data-fleet-quick-pause', 'family-mac'))
         .toBeAbsent()
         .click(toggle('family-mac'))
@@ -579,22 +601,22 @@ describe('fleet: the Fleet panel', () => {
       s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at }))
         .resolve(LoadTitles, untitled)
         .resolve(LoadReadings, unread)
-        .click(toggle('wsl-box'))
-        .click(Locator.attr('data-fleet-forget', 'wsl-box'))
+        .click(Locator.attr('data-fleet-more', 'wsl-box'))
+        .childEmit(Menu, 'fleet-menu-more-wsl-box', MenuEvents.Picked({ value: 'forget' }))
         .resolve(
           ForgetHost.make({ host: 'wsl-box', confirm: false }),
-          HostsMessage.ForgetPreviewed({ host: 'wsl-box', summary: 'would forget WSL box (wsl-box) with its note' }),
+          HostsMessage.ForgetPreviewed({ host: 'wsl-box', summary: 'Forget WSL box (wsl-box)? Its note goes too.' }),
         )
         .expect(Locator.attr('data-fleet-forget-preview', 'wsl-box'))
-        .toHaveText('Would forget WSL box (wsl-box) with its note.ForgetCancel')
+        .toHaveText('Forget WSL box (wsl-box)? Its note goes too.ForgetCancel')
         .click(Locator.attr('data-fleet-forget-confirm', 'wsl-box'))
         .resolve(ForgetHost.make({ host: 'wsl-box', confirm: true }), HostsMessage.Changed())
         .expect(Locator.attr('data-fleet-controls'))
         .toBeAbsent()
         .resolve(LoadHosts, HostsMessage.Seen({ hosts: roster.filter(entry => entry.id !== 'wsl-box'), now: at }))
         .resolve(LoadReadings, unread)
-        .click(toggle('linux-tower'))
-        .click(Locator.attr('data-fleet-forget', 'linux-tower'))
+        .click(Locator.attr('data-fleet-more', 'linux-tower'))
+        .childEmit(Menu, 'fleet-menu-more-linux-tower', MenuEvents.Picked({ value: 'forget' }))
         .resolve(ForgetHost, HostsMessage.Failed({ message: 'linux-tower is connected — notre fleet drain linux-tower --confirm' }))
         .expect(Locator.attr('data-fleet-state', 'error'))
         .toHaveText('linux-tower is connected — notre fleet drain linux-tower --confirm')
@@ -729,22 +751,28 @@ describe('fleet: the Fleet panel', () => {
       const step = (name: string) => Locator.inside(tool(name), Locator.attr('data-fleet-tool-step', name))
       const card = (name: string) => Locator.attr('data-fleet-tool-card', name)
       const age = inTower(Locator.attr('data-fleet-tools-age'))
-      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at, tools: reports }))
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at, tools: reports, here: hereReport }))
         .resolve(LoadTitles, untitled)
         .resolve(LoadReadings, unread)
         .expect(inTower(Locator.attr('data-fleet-tool-line')))
         .toHaveText('2 tools need attention')
         .expect(inHost('mac-mini', Locator.attr('data-fleet-tool-line')))
-        .toHaveText('Its disk is nearly full')
+        .toHaveText('Low disk')
         .expect(inHost('family-mac', Locator.attr('data-fleet-tool-line')))
         .toBeAbsent()
         .click(toggle('linux-tower'))
         .resolve(CheckTools, HostsMessage.ToolsSeen({ reports: [tower], asked: null, now: at }))
-        // Its row says what it works on, so the opened part says only what the row leaves out.
-        .expect(inTower(Locator.attr('data-fleet-fact', 'Working on')))
+        // Opened, each thing is said once: what it does and what needs attention left the row for their parts.
+        .expect(inTower(Locator.attr('data-fleet-threads')))
         .toBeAbsent()
-        .expect(inTower(Locator.attr('data-fleet-fact', 'Machine')))
-        .toHaveText(/cpus/)
+        .expect(inTower(Locator.attr('data-fleet-tool-line')))
+        .toBeAbsent()
+        .expect(inTower(Locator.attr('data-fleet-now', 'Over ssh')))
+        .toExist()
+        .expect(inTower(Locator.attr('data-fleet-slots')))
+        .toHaveText('3 of 4 slots')
+        .expect(inTower(Locator.attr('data-fleet-fact', 'System')))
+        .toHaveText('linux x64 · 16 cpus')
         .expect(age)
         .toHaveText('Checked 25m ago')
         .expect(inTower(Locator.attr('data-fleet-tools-waiting', 'fleet-work')))
@@ -752,7 +780,7 @@ describe('fleet: the Fleet panel', () => {
         .expect(line('git'))
         .toHaveText('git2.43.0needs 2.45.0')
         .expect(line('jj'))
-        .toHaveText('jj0.47.1this machine has 0.48.0')
+        .toHaveText('jj0.47.1studio has 0.48.0')
         .expect(tool('bun'))
         .toBeAbsent()
         .expect(inTower(Locator.attr('data-fleet-tools-fine')))
@@ -768,7 +796,7 @@ describe('fleet: the Fleet panel', () => {
       s.fire(line('jj'), 'mouseenter')
       s.subscription(Subscription.keyOf('fleet-tool-rest', 'jj'), HostsMessage.ToolRested({ tool: 'jj' }))
       s.expect(card('jj'))
-        .toHaveText(/^Work that uses jj is not sent there\.Upgrade jj to 0\.48\.0 on that machine/)
+        .toHaveText(/^Work that uses jj is not sent there\./)
         .click(line('jj'))
         .expect(card('jj'))
         .toBeAbsent()
@@ -838,6 +866,7 @@ describe('fleet: the Fleet panel', () => {
           .resolve(LoadReadings, unread)
       one
         .click(toggle('wsl-box'))
+        .click(edit('wsl-box', 'note'))
         .type(Locator.attr('data-fleet-note-input', 'wsl-box'), 'draft in one')
         .click(Locator.attr('data-fleet-add'))
         .resolve(LoadCandidates, HostsMessage.CandidatesSeen({ candidates: { candidates: [], notes: [] } }))
@@ -850,11 +879,345 @@ describe('fleet: the Fleet panel', () => {
         .expect(Locator.attr('data-fleet-join'))
         .toBeAbsent()
         .click(toggle('wsl-box'))
+        .click(edit('wsl-box', 'note'))
         .expect(Locator.attr('data-fleet-note-input', 'wsl-box'))
         .toHaveValue('Windows; at most one suite')
       one.expect(Locator.attr('data-fleet-note-input', 'wsl-box')).toHaveValue('draft in one')
       one.click(Locator.text('Done')).resolve(Tick, HostsMessage.Ticked({ now: at + 1_000 }))
       for (const s of [one, two]) s.resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' })).expectNone()
+    }),
+  )
+})
+
+describe('fleet: updating tools from the panel', () => {
+  const [tower, mini] = reports
+  if (tower === undefined || mini === undefined) throw new Error('the scene has no tools')
+  const inTower = (locator: Locator.Locator) => inHost('linux-tower', locator)
+  const plan = (over: Partial<HostToolsPlan> = {}): HostToolsPlan => ({
+    host: 'linux-tower',
+    name: 'Linux tower',
+    checkedAt: at,
+    blocked: null,
+    busy: null,
+    steps: [
+      {
+        tool: 'jj',
+        command: 'cargo install --locked jj-cli@0.48.0',
+        by: 'notrecode',
+        manager: 'cargo',
+        from: '0.47.1',
+        to: '0.48.0',
+        undo: 'cargo install --locked jj-cli@0.47.1',
+        needsBytes: 0,
+        note: '',
+        rule: 'the same as studio',
+      },
+      {
+        tool: 'git',
+        command: 'sudo apt-get install --only-upgrade -y git',
+        by: 'person',
+        manager: 'apt-get',
+        from: '2.43.0',
+        to: null,
+        undo: null,
+        needsBytes: 0,
+        note: 'It needs the password of an administrator there.',
+        rule: '2.45.0 or newer works',
+      },
+    ],
+    ...over,
+  })
+  const answered = (planId: string, over: Partial<typeof fleetToolsUpdate.output.Type> = {}) => ({
+    planId,
+    started: false,
+    machines: [plan()],
+    summary: '',
+    ...over,
+  })
+  const updateOf = (over: Partial<HostToolsUpdate> = {}): HostToolsUpdate => ({
+    host: 'linux-tower',
+    group: null,
+    askedAt: at,
+    endedAt: null,
+    state: 'running',
+    sentence: null,
+    stopping: false,
+    steps: [
+      {
+        tool: 'jj',
+        from: '0.47.1',
+        to: '0.48.0',
+        command: 'cargo install',
+        undo: 'cargo install --locked jj-cli@0.47.1',
+        state: 'running',
+        found: null,
+        problem: null,
+      },
+    ],
+    ...over,
+  })
+  const [step] = updateOf().steps
+  if (step === undefined) throw new Error('an update has a step')
+  const withUpdate = (update: HostToolsUpdate) => reports.map(report => (report.host === update.host ? { ...report, update } : report))
+  const seen = (tools: ReadonlyArray<HostToolsReport>) => HostsMessage.Seen({ hosts: roster, now: at, tools, here: hereReport })
+  /** The panel with the roster and these tools read; `open` has its row opened too. */
+  const panel = Effect.fnUntraced(function* (tools: ReadonlyArray<HostToolsReport>, open?: string) {
+    const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+    s.resolve(LoadHosts, seen(tools)).resolve(LoadTitles, untitled).resolve(LoadReadings, read)
+    if (open !== undefined) s.click(toggle(open)).resolve(CheckTools, HostsMessage.ToolsSeen({ reports: tools, asked: null, now: at }))
+
+    return s
+  })
+
+  it.effect('shows the plan in the place of the list, and starts exactly that plan on one confirm', () =>
+    Effect.gen(function* () {
+      const s = yield* panel(reports, 'linux-tower')
+      const planned = (tool: string) => inTower(Locator.attr('data-fleet-plan-step', tool))
+      s.click(inTower(Locator.attr('data-fleet-update-ask')))
+        .expect(inTower(Locator.attr('data-fleet-plan-reading')))
+        .toExist()
+        .expect(inTower(Locator.attr('data-fleet-plan-approve')))
+        .toBeAbsent()
+        .resolve(PlanUpdate.make({ host: 'linux-tower', approve: null }), HostsMessage.Planned({ host: 'linux-tower', approved: false, plan: answered('p1') }))
+        .expect(planned('jj'))
+        .toHaveText('jj0.47.1 → 0.48.0with cargo · the same as studio · can be put back')
+        // What needs a password names its command, and is not in the count.
+        .expect(planned('git'))
+        .toHaveText(/^git2\.43\.0you do this oneIt needs the password.*sudo apt-get install/u)
+        .expect(inTower(Locator.attr('data-fleet-plan-approve')))
+        .toHaveText('Update 1 tool')
+        .expect(inTower(Locator.attr('data-fleet-tools')))
+        .toBeAbsent()
+        .click(inTower(Locator.attr('data-fleet-plan-approve')))
+        .expect(inTower(Locator.attr('data-fleet-plan-approve')))
+        .toBeDisabled()
+        // Something changed on the machine meanwhile: nothing starts, the new plan asks again.
+        .resolve(PlanUpdate.make({ host: 'linux-tower', approve: 'p1' }), HostsMessage.Planned({ host: 'linux-tower', approved: true, plan: answered('p2') }))
+        .expect(inTower(Locator.attr('data-fleet-plan-changed')))
+        .toHaveText(/nothing was started/)
+        .click(inTower(Locator.attr('data-fleet-plan-approve')))
+        .resolve(
+          PlanUpdate.make({ host: 'linux-tower', approve: 'p2' }),
+          HostsMessage.Planned({ host: 'linux-tower', approved: true, plan: answered('p2', { started: true }) }),
+        )
+        .expect(inTower(Locator.attr('data-fleet-plan')))
+        .toBeAbsent()
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('a plan nobody confirms changes nothing, and a refused read says why', () =>
+    Effect.gen(function* () {
+      const s = yield* panel(reports, 'linux-tower')
+      s.click(inTower(Locator.attr('data-fleet-update-ask')))
+        .resolve(PlanUpdate, HostsMessage.Planned({ host: 'linux-tower', approved: false, plan: answered('p1') }))
+        .click(inTower(Locator.attr('data-fleet-plan-close')))
+        .expect(inTower(Locator.attr('data-fleet-tools')))
+        .toExist()
+        .click(inTower(Locator.attr('data-fleet-update-ask')))
+        .resolve(PlanUpdate, HostsMessage.PlanFailed({ message: 'linux-tower was not read yet' }))
+        .expect(inTower(Locator.attr('data-fleet-plan')))
+        .toBeAbsent()
+        .expect(Locator.attr('data-fleet-state', 'error'))
+        .toHaveText('linux-tower was not read yet')
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('says what a waiting update waits for, cancels it, and ends a running one after its tool', () =>
+    Effect.gen(function* () {
+      const waiting = withUpdate(updateOf({ state: 'waiting', sentence: 'Waits: it is running fleet work.', steps: [{ ...step, state: 'waiting' }] }))
+      const s = yield* panel(waiting)
+      s.expect(inTower(Locator.attr('data-fleet-update-line')))
+        .toHaveText('Update waits: it is running fleet work')
+        .click(toggle('linux-tower'))
+        .resolve(CheckTools, HostsMessage.ToolsSeen({ reports: waiting, asked: null, now: at }))
+        .expect(inTower(Locator.attr('data-fleet-update', 'waiting')))
+        .toHaveText(/^Update waitsCancelIt is running fleet work\. It takes no new work until the update is done\./u)
+        .expect(inTower(Locator.attr('data-fleet-tools')))
+        .toBeAbsent()
+        .click(inTower(Locator.attr('data-fleet-update-stop')))
+        .resolve(EndUpdate.make({ hosts: ['linux-tower'] }), HostsMessage.Changed())
+        .resolve(LoadHosts, seen(withUpdate(updateOf())))
+        .resolve(LoadReadings, read)
+        .expect(inTower(Locator.attr('data-fleet-update-step', 'jj')))
+        .toHaveText('jj0.47.1 → 0.48.0updating…')
+        // Its only tool runs: a stop would stop nothing.
+        .expect(inTower(Locator.attr('data-fleet-update-stop')))
+        .toBeAbsent()
+        .resolve(LoadHosts, seen(withUpdate(updateOf({ steps: [step, { ...step, tool: 'git', state: 'waiting' }] }))))
+        .resolve(LoadReadings, read)
+        .expect(inTower(Locator.attr('data-fleet-update-stop')))
+        .toHaveText('Stop after this one')
+        // Its machine went away meanwhile: unknown, never called failed.
+        .resolve(LoadHosts, seen(withUpdate(updateOf({ steps: [{ ...step, state: 'unknown' }] }))))
+        .resolve(LoadReadings, read)
+        .expect(inTower(Locator.attr('data-fleet-update-step', 'jj')))
+        .toHaveText('jj0.47.1unknown, checking again')
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('shows the version found and how to go back, or why a tool failed, until the result is dismissed', () =>
+    Effect.gen(function* () {
+      const done = withUpdate(updateOf({ state: 'done', endedAt: at, steps: [{ ...step, state: 'done', found: '0.48.0' }] }))
+      const s = yield* panel(done, 'linux-tower')
+      s.expect(inTower(Locator.attr('data-fleet-update', 'done')))
+        .toHaveText(/^1 tool updated.*jj0\.47\.1 → 0\.48\.0updated.*Puts 0\.47\.1 back:cargo install --locked jj-cli@0\.47\.1/u)
+        // The list is back below the result.
+        .expect(inTower(Locator.attr('data-fleet-tools')))
+        .toExist()
+        .resolve(
+          LoadHosts,
+          seen(
+            withUpdate(
+              updateOf({ state: 'failed', endedAt: at, steps: [{ ...step, state: 'failed', found: '0.47.1', problem: 'error: could not compile jj-cli' }] }),
+            ),
+          ),
+        )
+        .resolve(LoadReadings, read)
+        .expect(inTower(Locator.attr('data-fleet-update-step', 'jj')))
+        .toHaveText('jjStill 0.47.1failederror: could not compile jj-cli')
+        .click(inTower(Locator.attr('data-fleet-update-dismiss')))
+        .resolve(EndUpdate.make({ hosts: ['linux-tower'] }), HostsMessage.Changed())
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('plans every machine above the list, names the busy one it may skip, and stops them together', () =>
+    Effect.gen(function* () {
+      const s = yield* panel(reports)
+      const every = Locator.attr('data-fleet-plan', 'every')
+      const machines = [
+        plan({ busy: 'It is running fleet work.' }),
+        plan({ host: 'mac-mini', name: 'mac-mini' }),
+        plan({ host: 'studio-2', name: 'studio-2', steps: [] }),
+      ]
+      s.click(Locator.attr('data-fleet-update-every'))
+        .resolve(PlanUpdate.make({ host: null, approve: null }), HostsMessage.Planned({ host: null, approved: false, plan: answered('all', { machines }) }))
+        .expect(Locator.inside(every, Locator.attr('data-fleet-plan-busy')))
+        .toHaveText('It is running fleet work: skipped if it still is')
+        .expect(Locator.inside(every, Locator.attr('data-fleet-plan-rest')))
+        .toHaveText('Nothing to update on studio-2.')
+        .expect(Locator.inside(every, Locator.attr('data-fleet-plan-approve')))
+        .toHaveText('Update 1 tool on 1 machine anyway')
+        // Opening a row leaves the plan above the list alone.
+        .click(toggle('wsl-box'))
+        .expect(every)
+        .toExist()
+        .click(Locator.inside(every, Locator.attr('data-fleet-plan-approve')))
+        .resolve(
+          PlanUpdate.make({ host: null, approve: 'all' }),
+          HostsMessage.Planned({ host: null, approved: true, plan: answered('all', { started: true, machines }) }),
+        )
+        .resolve(
+          LoadHosts,
+          seen(
+            reports.map(report => {
+              if (report.host === 'linux-tower') return { ...report, update: updateOf({ group: 'g' }) }
+              return report.host === 'mac-mini' ? { ...report, update: updateOf({ host: 'mac-mini', group: 'g', askedAt: at + 1, state: 'waiting' }) } : report
+            }),
+          ),
+        )
+        .resolve(LoadReadings, read)
+        .expect(Locator.attr('data-fleet-update-every-line', 'live'))
+        .toHaveText('Updating Linux tower, 1 of 2 machinesStop')
+        .click(Locator.attr('data-fleet-update-every-stop'))
+        .resolve(EndUpdate.make({ hosts: ['linux-tower', 'mac-mini'] }), HostsMessage.Changed())
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('a machine low on disk is not called ready, and its plan says how to free some before it updates anyway', () =>
+    Effect.gen(function* () {
+      const low = reports.map(report =>
+        report.host === 'linux-tower' ? { ...report, waiting: null, tools: [...tower.tools, ...mini.tools.filter(tool => tool.finding === 'low')] } : report,
+      )
+      const idle = roster.map(entry => ({ ...entry, status: entry.id === 'linux-tower' ? ('online' as const) : entry.status, threads: [], outstanding: 0 }))
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      const planned = answered('p1')
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: idle, now: at, tools: low, here: hereReport }))
+        .resolve(LoadReadings, read)
+        .expect(inTower(Locator.attr('data-fleet-status')))
+        .toHaveText('Low disk')
+        // The status says the disk, so the line beside it counts only the tools.
+        .expect(inTower(Locator.attr('data-fleet-tool-line')))
+        .toHaveText('2 tools need attention')
+        .click(Locator.attr('data-fleet-update-every'))
+        .resolve(PlanUpdate, HostsMessage.Planned({ host: null, approved: false, plan: planned }))
+        .expect(Locator.attr('data-fleet-plan-disk'))
+        .toHaveText(/^Its disk is low: .* can fill it\..*Run on .*linux-tower.*notre leftovers list/u)
+        .expect(Locator.attr('data-fleet-plan-approve'))
+        .toHaveText('Update 1 tool on 1 machine anyway')
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('is short when everything is fine: one line of tools, no empty part, nothing to update', () =>
+    Effect.gen(function* () {
+      const fine = reports.map(report => ({
+        ...report,
+        waiting: null,
+        tools: mini.tools.map(tool => ({ ...tool, finding: 'ok' as const, severity: 'none' as const, updates: false })),
+      }))
+      const idle = roster.map(entry => ({ ...entry, threads: [], outstanding: 0, usedOverSsh: null }))
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: idle, now: at, tools: fine, here: hereReport }))
+        .resolve(LoadReadings, read)
+        .expect(Locator.attr('data-fleet-update-every'))
+        .toBeAbsent()
+        .click(toggle('linux-tower'))
+        .resolve(CheckTools, HostsMessage.ToolsSeen({ reports: fine, asked: null, now: at }))
+        .expect(inTower(Locator.attr('data-fleet-tools-fine')))
+        .toHaveText('8 tools and disk are fine')
+        .expect(inTower(Locator.attr('data-fleet-now')))
+        .toBeAbsent()
+        .expect(inTower(Locator.attr('data-fleet-slots')))
+        .toBeAbsent()
+        .expect(inTower(Locator.attr('data-fleet-update-ask')))
+        .toBeAbsent()
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('opens this machine with its tools, which nothing here updates', () =>
+    Effect.gen(function* () {
+      const s = yield* panel(reports)
+      const local = (locator: Locator.Locator) => Locator.inside(Locator.attr('data-fleet-local'), locator)
+      s.click(local(Locator.attr('aria-controls')))
+        .resolve(CheckTools.make({ host: null, check: 'stale' }), HostsMessage.ToolsSeen({ reports, asked: null, now: at, here: hereReport }))
+        .expect(local(Locator.attr('data-fleet-tools', 'local')))
+        .toExist()
+        .expect(local(Locator.attr('data-fleet-update-ask')))
+        .toBeAbsent()
+        .expect(local(Locator.attr('data-fleet-fact', 'System')))
+        .toHaveText('darwin · 12 cpus')
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('keeps the last numbers of a machine that is away, dimmed, and says how old they are', () =>
+    Effect.gen(function* () {
+      const s = yield* panel(reports)
+      s.expect(meter('family-mac', 'cpu'))
+        .toHaveText('12%')
+        .expect(inHost('family-mac', Locator.attr('data-fleet-meters', 'stale')))
+        .toHaveCount(1)
+        .click(toggle('family-mac'))
+        .expect(inHost('family-mac', Locator.attr('data-fleet-reading-age')))
+        .toHaveText('The numbers above are from 4h ago.')
+        .expect(inHost('family-mac', Locator.attr('data-fleet-settings-kept')))
+        .toExist()
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
     }),
   )
 })

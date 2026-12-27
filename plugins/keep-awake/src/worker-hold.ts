@@ -7,6 +7,7 @@ const workingFrames: ReadonlyMap<string, { readonly label: string; readonly oper
   ['RunShard', { label: 'a test shard running on this worker', operation: 'tests.run' }],
   ['RunCommand', { label: 'a command running on this worker', operation: 'fleet.exec' }],
   ['RunKept', { label: 'a command running on this worker', operation: 'fleet.exec' }],
+  ['UpdateTool', { label: 'a tool update running on this worker', operation: 'fleet.toolsUpdate' }],
   ['RunStream', { label: 'a remote turn running on this worker', operation: 'runs.drive' }],
 ])
 

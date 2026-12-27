@@ -1,0 +1,11 @@
+$ notre fleet tools-update --host box-1
+box-1
+  jj         0.47.1 → 0.48.0  NOTREcode runs cargo install --locked jj-cli@0.48.0 (0.40.0 or newer works; raised to what box-2 has) · back with cargo install --locked jj-cli@0.47.1
+  node       24.12.0 → 24.22.3  you run nix profile upgrade 'nixpkgs#nodejs_24' · Nix owns this copy; change it where Nix is configured. (24.12.0 or newer works; raised to what box-2 has)
+would update 1 tool on 1 machine (box-1: jj 0.47.1 → 0.48.0). Nothing was changed; approve with 3f9a2c7d1e4b6085
+
+$ notre fleet tools-update --host box-1 --approve 3f9a2c7d1e4b6085
+box-1
+  jj         0.47.1 → 0.48.0  NOTREcode runs cargo install --locked jj-cli@0.48.0 (0.40.0 or newer works; raised to what box-2 has) · back with cargo install --locked jj-cli@0.47.1
+  node       24.12.0 → 24.22.3  you run nix profile upgrade 'nixpkgs#nodejs_24' · Nix owns this copy; change it where Nix is configured. (24.12.0 or newer works; raised to what box-2 has)
+updating 1 tool on 1 machine (box-1: jj 0.47.1 → 0.48.0)

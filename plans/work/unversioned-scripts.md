@@ -48,6 +48,7 @@ itself, which retires the hand-run `install-lander.sh`.
 - [ ] A batch that ends in HOST_FAILED leaves a row in gates.jsonl on its lander: today `land-git.sh` sends that row to /dev/null, so the failed host's minutes are missing from every count (found with `^b7t3nw9r`, asked in mail a877ebe9) ^hstfrxw4
 - [ ] The queue's status says "gated again" when a whole batch runs again without a withdrawn line, not "bisecting", and a withdrawn line's row says "withdrawn" with its word, `hold` or `replaced` (found with `^b7t3nw9r`, asked in mail f74f1962) ^bsctsay5
 - [ ] Withdraw a line whose gate runs on a shared queue (`hold` or `replaced`, as ask `^b7t3nw9r` has it for one host): the store needs a word on the line that every host reads before its push, and the deployed worker an update. Until then `cancel` refuses a running line there and says so ^shrdwdrw
+- [ ] Show one clean `opencode run` seat, then use it again. It sends the global rules of whoever runs it (`~/.config/opencode/AGENTS.md`) to the model's provider with the question: on 27 December 2026 a council seat did. "`opencode run` stays unused, by everybody, until a run is shown clean" (orchestrator, mail 04f1fa36). Starts again when the sent text of a run with an empty `XDG_CONFIG_HOME` is read and holds the question alone ^pcdrnsd4
 
 ## Resume here
 

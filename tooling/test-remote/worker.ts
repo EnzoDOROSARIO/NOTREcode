@@ -165,7 +165,7 @@ export const parseRemoteWorkers = (input: {
 interface HeldHost {
   readonly id: string
   readonly name: string
-  readonly why: { readonly _tag: 'paused'; readonly until: number | null } | { readonly _tag: 'hours'; readonly words: string }
+  readonly why: { readonly _tag: 'paused'; readonly until: number | null } | { readonly _tag: 'updating' } | { readonly _tag: 'hours'; readonly words: string }
 }
 
 /**
@@ -185,6 +185,8 @@ export const withoutHeld = (input: { readonly workers: ReadonlyArray<RemoteWorke
         workerId: worker.workerId,
         message: `fleet host ${host.id} has limited hours (${host.why.words}), and a test run has no fixed end; \`notre fleet hours ${host.id} --always\` lets runs in`,
       })
+    else if (host.why._tag === 'updating')
+      skipped.push({ workerId: worker.workerId, message: `the tools of fleet host ${host.id} are being updated; try again once that ended` })
     else {
       const left = host.why.until === null ? 'until resumed' : `${String(Math.ceil((host.why.until - input.now) / 60_000))} min left`
       skipped.push({ workerId: worker.workerId, message: `fleet host ${host.id} is paused (${left}); \`notre fleet resume ${host.id}\` lets runs in` })

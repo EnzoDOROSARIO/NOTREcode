@@ -1,8 +1,21 @@
 import { type CliFailure, defineCliCommand, failure, Output, render, Server } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
-import { TableLayout } from '@notrecode/runtime-contracts/render'
+import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
+import { renderOutput, TableLayout } from '@notrecode/runtime-contracts/render'
 import { Clock, Effect, Schema, Terminal } from 'effect'
-import { type FleetHost, fleetEnroll, fleetHosts, fleetHostSet, fleetWorkers, type WorkerSummary } from '../contracts.ts'
+import {
+  type FleetHost,
+  fleetEnroll,
+  fleetHosts,
+  fleetHostSet,
+  fleetHostTools,
+  fleetToolsUpdate,
+  fleetToolsUpdateAll,
+  fleetToolsUpdateStop,
+  fleetWorkers,
+  type WorkerSummary,
+} from '../contracts.ts'
+import { hostToolsRender, toolsUpdateRender, toolsUpdateStopRender } from '../tools-render.ts'
 import { AllowedHours, HostHours } from '../allowed-hours.ts'
 import type { HostAbsence } from '../host-absence.ts'
 import { SshUses } from '../ssh-use.ts'
@@ -48,6 +61,16 @@ const terminalWidth = Effect.gen(function* () {
   const columns = yield* terminal.columns
 
   return columns > 0 ? columns : 80
+})
+
+/** Prints an output with the operation's exposure rendering, the same text every channel shows. */
+const printed = Effect.fn('fleet printed')(function* <O, I>(spec: RenderSpec, output: O, input: I) {
+  const out = yield* Output
+  const rendered = renderOutput({ spec, output, input })
+  yield* render(
+    output,
+    Effect.forEach(rendered?.lines ?? [], line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true }),
+  )
 })
 
 /**
@@ -339,4 +362,82 @@ export const fleetHoursCommand = defineCliCommand({
 
       return yield* hours({ host: args.host, hours: { days, from, to, timeZone } })
     }),
+})
+
+const optionalHost = (description: string) => Schema.Struct({ host: Schema.optionalKey(Schema.String.annotate({ description })) })
+const approveFlag = Schema.optionalKey(
+  Schema.String.annotate({
+    description: 'The planId a call without it answered. Starts exactly those steps; when the plan changed since, nothing starts and the new plan comes back.',
+  }),
+)
+
+const tools = Effect.fn('fleet tools')(function* (options: { readonly host: string | undefined; readonly check: 'stale' | 'now' | undefined }) {
+  const server = yield* Server
+  const input = {
+    ...(options.host === undefined ? {} : { host: options.host }),
+    ...(options.check === undefined ? {} : { check: options.check }),
+  }
+  const answer = yield* onFleet(server.invoke(fleetHostTools, input))
+  yield* printed(hostToolsRender, answer, input)
+})
+
+const toolsUpdate = Effect.fn('fleet tools update')(function* (options: { readonly host: string; readonly approve: string | undefined }) {
+  const server = yield* Server
+  const input = options.approve === undefined ? { host: options.host } : { host: options.host, approve: options.approve }
+  const answer = yield* onFleet(server.invoke(fleetToolsUpdate, input))
+  yield* printed(toolsUpdateRender, answer, input)
+})
+
+const toolsUpdateAll = Effect.fn('fleet tools update all')(function* (options: { readonly approve: string | undefined }) {
+  const server = yield* Server
+  const input = options.approve === undefined ? {} : { approve: options.approve }
+  const answer = yield* onFleet(server.invoke(fleetToolsUpdateAll, input))
+  yield* printed(toolsUpdateRender, answer, input)
+})
+
+const toolsUpdateStop = Effect.fn('fleet tools update stop')(function* (options: { readonly host: string | undefined }) {
+  const server = yield* Server
+  const input = options.host === undefined ? {} : { host: options.host }
+  const answer = yield* onFleet(server.invoke(fleetToolsUpdateStop, input))
+  yield* printed(toolsUpdateStopRender, answer, input)
+})
+
+export const fleetToolsCommand = defineCliCommand({
+  args: optionalHost('The host id `notre fleet hosts` lists; omitted reads every machine.'),
+  flags: Schema.Struct({
+    check: Schema.optionalKey(
+      Schema.Literals(['stale', 'now']).annotate({
+        description: '`now` reads the tools again and waits for the answer; `stale` answers at once and reads when the last answer is over ten minutes old.',
+      }),
+    ),
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The host id `notre fleet hosts` lists; omitted reads every machine.' })),
+  }),
+  run: ({ args, flags }) => tools({ host: args.host ?? flags.host, check: flags.check }),
+})
+
+export const fleetToolsUpdateCommand = defineCliCommand({
+  args: optionalHost('The host id `notre fleet hosts` lists.'),
+  flags: Schema.Struct({
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The host id `notre fleet hosts` lists.' })),
+    approve: approveFlag,
+  }),
+  run: ({ args, flags }) => {
+    const host = args.host ?? flags.host
+    if (host === undefined) return failure('no host is named', 'Pass --host <host>; `notre fleet hosts` lists the hosts it knows.')
+    return toolsUpdate({ host, approve: flags.approve })
+  },
+})
+
+export const fleetToolsUpdateAllCommand = defineCliCommand({
+  args: Schema.Struct({}),
+  flags: Schema.Struct({ approve: approveFlag }),
+  run: ({ flags }) => toolsUpdateAll({ approve: flags.approve }),
+})
+
+export const fleetToolsUpdateStopCommand = defineCliCommand({
+  args: Schema.Struct({}),
+  flags: Schema.Struct({
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The host id `notre fleet hosts` lists; omitted ends every update.' })),
+  }),
+  run: ({ flags }) => toolsUpdateStop({ host: flags.host }),
 })

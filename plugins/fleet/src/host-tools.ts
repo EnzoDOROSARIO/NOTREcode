@@ -1,5 +1,5 @@
 import { Toolchain, type ToolRequirement } from '@notrecode/toolchain/toolchain'
-import type { HostTool, ToolReading } from './contracts.ts'
+import type { HostTool, HostToolStep, ToolReading } from './contracts.ts'
 
 /** A tool a fleet machine needs. The floors are `Toolchain.requirements`; this adds what only work sent over the fleet asks for. */
 interface FleetTool {
@@ -82,24 +82,33 @@ const missedWhenAbsent = new Set(['chromium'])
 const compare = (left: string, right: string) =>
   left.includes('.') || right.includes('.') ? Toolchain.compareVersions(left, right) : Number(left) - Number(right)
 
-type Judged = Pick<HostTool, 'finding' | 'severity' | 'sentence' | 'next' | 'command'>
+type Judged = Pick<HostTool, 'finding' | 'severity' | 'sentence' | 'next' | 'command' | 'updates'>
 
-const fine: Judged = { finding: 'ok', severity: 'none', sentence: '', next: null, command: null }
+const fine: Judged = { finding: 'ok', severity: 'none', sentence: '', next: null, command: null, updates: false }
 
 const judge = (input: {
   readonly tool: FleetTool
   readonly reading: ToolReading | undefined
   readonly here: string | null
-  readonly step: string | null
+  /** What people call the machine that sends the work. */
+  readonly hereName: string
+  readonly step: HostToolStep | undefined
 }): Judged => {
-  const { tool, reading, here } = input
+  const { tool, reading, here, hereName } = input
   // Every tool without words of its own has a floor.
   const wanted = tool.against === 'same' && here !== null ? here : `${tool.minimum} or newer`
   const byHand =
     reading?.state === 'missing'
       ? `Install ${tool.tool} ${wanted} on that machine with its package manager.`
       : `Upgrade ${tool.tool} to ${wanted} on that machine with its package manager.`
-  const step = { next: input.step === null ? (tool.upgrade ?? byHand) : 'Run this on that machine:', command: input.step ?? tool.command }
+  const step =
+    input.step === undefined
+      ? { next: tool.upgrade ?? byHand, command: tool.command, updates: false }
+      : {
+          next: input.step.note === '' ? 'NOTREcode can do this when you ask, or run it on that machine:' : input.step.note,
+          command: input.step.command,
+          updates: input.step.by === 'notrecode',
+        }
   if (reading === undefined || reading.state === 'unreadable')
     return {
       finding: 'unknown',
@@ -107,6 +116,7 @@ const judge = (input: {
       sentence: reading === undefined ? `${tool.tool} was not read.` : `${tool.tool} did not say which version it is.`,
       next: tool.tool === 'chromium' || reading === undefined ? null : 'Run this on that machine to see why:',
       command: tool.tool === 'chromium' || reading === undefined ? null : `${tool.tool} --version`,
+      updates: false,
     }
   if (reading.state === 'missing') {
     if (!tool.required && !missedWhenAbsent.has(tool.tool)) return { ...fine, finding: 'not-needed' }
@@ -123,9 +133,7 @@ const judge = (input: {
     }
   if (tool.against === 'none') return fine
   if (here === null)
-    return tool.against === 'same'
-      ? { ...fine, finding: 'unknown', sentence: `This machine’s own ${tool.tool} was not read, so the two were not compared.` }
-      : fine
+    return tool.against === 'same' ? { ...fine, finding: 'unknown', sentence: `${tool.tool} on ${hereName} was not read, so the two were not compared.` } : fine
   const difference = compare(version, here)
   if (difference < 0)
     return {
@@ -133,27 +141,30 @@ const judge = (input: {
       severity: tool.against === 'same' ? 'blocking' : 'warning',
       sentence:
         tool.against === 'same'
-          ? `${tool.tool} ${version} is older than this machine’s ${here}, so work that uses ${tool.tool} is not sent there.`
-          : `${tool.tool} ${version} is older than this machine’s ${here}.`,
+          ? `${tool.tool} ${version} is older than the ${here} on ${hereName}, so work that uses ${tool.tool} is not sent there.`
+          : `${tool.tool} ${version} is older than the ${here} on ${hereName}.`,
       ...step,
     }
   if (difference > 0 && tool.against === 'same')
     return {
       finding: 'newer-than-here',
       severity: 'blocking',
-      sentence: `${tool.tool} ${version} is newer than this machine’s ${here}, so work that uses ${tool.tool} is not sent there.`,
-      next: `Upgrade ${tool.tool} on this machine to ${version}, with the package manager it came from.`,
+      sentence: `${tool.tool} ${version} is newer than the ${here} on ${hereName}, so work that uses ${tool.tool} is not sent there.`,
+      next: `Upgrade ${tool.tool} on ${hereName} to ${version}, with the package manager it came from.`,
       command: null,
+      updates: false,
     }
   return fine
 }
 
 const gigabytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`
 
+const diskName = 'free disk'
+
 const disk = (freeBytes: number | null): HostTool => {
   const low = freeBytes !== null && freeBytes < neededDiskBytes
   return {
-    tool: 'free disk',
+    tool: diskName,
     version: freeBytes === null ? null : gigabytes(freeBytes),
     minimum: gigabytes(neededDiskBytes),
     here: null,
@@ -166,8 +177,9 @@ const disk = (freeBytes: number | null): HostTool => {
             finding: 'low' as const,
             severity: 'blocking' as const,
             sentence: `${gigabytes(freeBytes)} are free: under ${gigabytes(neededDiskBytes)} no test run or landing starts.`,
-            next: 'Free space on that machine; this lists what NOTREcode left there:',
+            next: 'Free space on that machine. Run this here to see what NOTREcode left there:',
             command: 'notre leftovers list',
+            updates: false,
           }
         : fine),
   }
@@ -180,11 +192,22 @@ const versionIn = (readings: ReadonlyArray<ToolReading>, tool: string) => readin
 export const HostTools = {
   catalog,
   neededDiskBytes,
+  /** The row that is no tool: how much disk is free. */
+  disk: diskName,
+  /** Whether both machines must have the same release of it, so a newer one is no better than an older one. */
+  mustMatch: (tool: string) => catalog.find(each => each.tool === tool)?.against === 'same',
+  /** The rule that decides which version a tool is raised to, in one sentence. */
+  ruleOf: (input: { readonly tool: string; readonly hereName: string }) => {
+    const known = catalog.find(each => each.tool === input.tool)
+    if (known?.against === 'same') return `the same as ${input.hereName}`
+    return `${known?.minimum ?? 'any'} or newer works; raised to what ${input.hereName} has`
+  },
   judged: (input: {
     readonly readings: ReadonlyArray<ToolReading>
     /** This machine's own readings; empty when it could not be read, and then nothing is called older or newer. */
     readonly here: ReadonlyArray<ToolReading>
-    readonly steps: ReadonlyArray<{ readonly tool: string; readonly command: string }>
+    readonly hereName: string
+    readonly steps: ReadonlyArray<HostToolStep>
     readonly freeDiskBytes: number | null
   }): ReadonlyArray<HostTool> => [
     ...catalog.map((tool): HostTool => {
@@ -197,7 +220,7 @@ export const HostTools = {
         here,
         required: tool.required,
         why: tool.why,
-        ...judge({ tool, reading, here, step: input.steps.find(step => step.tool === tool.tool)?.command ?? null }),
+        ...judge({ tool, reading, here, hereName: input.hereName, step: input.steps.find(step => step.tool === tool.tool) }),
       }
     }),
     disk(input.freeDiskBytes),

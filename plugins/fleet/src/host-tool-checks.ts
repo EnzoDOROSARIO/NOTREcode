@@ -1,7 +1,7 @@
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { Effect, FileSystem, Option, Schema, Semaphore } from 'effect'
-import { type HostToolsAnswer, type HostToolsReport, type HostToolsWaiting, ToolReading } from './contracts.ts'
+import { HostToolStep, type HostToolsAnswer, type HostToolsReport, type HostToolsWaiting, ToolReading } from './contracts.ts'
 import type { Coordinator } from './coordinator.ts'
 import { HostTools } from './host-tools.ts'
 import { makeStagedFile } from './staged-file.ts'
@@ -17,12 +17,12 @@ const KeptTools = Schema.Struct({
   id: Schema.String,
   at: Schema.Number,
   tools: Schema.Array(ToolReading),
-  steps: Schema.Array(Schema.Struct({ tool: Schema.String, command: Schema.String })),
+  steps: Schema.Array(HostToolStep),
   freeDiskBytes: Schema.NullOr(Schema.Number),
 })
 type KeptTools = typeof KeptTools.Type
 
-const OwnTools = Schema.Struct({ at: Schema.Number, tools: Schema.Array(ToolReading) })
+const OwnTools = Schema.Struct({ at: Schema.Number, tools: Schema.Array(ToolReading), steps: Schema.Array(HostToolStep) })
 type OwnTools = typeof OwnTools.Type
 
 /** `own` is this machine's: kept beside the others, so a restart still says which of them are older. */
@@ -54,6 +54,8 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
   readonly coordinator: Pick<Coordinator, 'liveWorkers' | 'hosts' | 'readHost'>
   /** This machine's own tools, read the same way. */
   readonly here: Effect.Effect<HostToolsAnswer>
+  /** What people call this machine, in the sentences that compare another one with it. */
+  readonly hereName: string
   /** The hosts a landing gate runs on now, by id or by name. */
   readonly landingOn: Effect.Effect<ReadonlySet<string>, never, Kernel>
 }) {
@@ -90,7 +92,7 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
     if (own !== null && now - own.at < staleAfterMs) return own.tools
     const answer = yield* options.here
     // Work running here keeps the versions this machine had before; it is not a reason to know none.
-    if (answer.busy === null) own = { at: now, tools: answer.tools }
+    if (answer.busy === null) own = { at: now, tools: answer.tools, steps: answer.steps }
 
     return own?.tools ?? []
   })
@@ -100,7 +102,7 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
   /** Why `id` is not asked now; `undefined` when it may be. */
   const refusal = Effect.fn('fleet host tools refusal')(function* (id: string, reason: CheckReason) {
     const worker = yield* liveWorker(id)
-    if (worker === undefined) return waitingFor('offline', 'It is offline. Its tools are read when it joins again.')
+    if (worker === undefined) return waitingFor('offline', 'It is not connected. Its tools are read when it joins.')
     if (worker.capabilities.readsTools !== true)
       return waitingFor('outdated', 'Its NOTREcode is too old to say which tools it has.', {
         next: 'Update NOTREcode on that machine, then start its worker again:',
@@ -109,6 +111,7 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
     if (worker.outstanding > 0 || worker.draining) return waitingFor('fleet-work', `It is running fleet work. ${later}`)
     const policy = coordinator.hosts.policy(id, WallClock.currentTimeMillis())
     if (policy.leftMs === 0) return waitingFor('hours', 'It is outside its allowed hours. Its tools are read when they start.')
+    if (policy.updating && reason !== 'person') return waitingFor('update', 'Its tools are being updated. They are read again after that.')
     if (policy.paused && reason !== 'person') return waitingFor('paused', 'It is paused, so it is not checked on its own.')
     const names = new Set([id, ...(yield* coordinator.hosts.list).filter(record => record.id === id && record.name !== '').map(record => record.name)])
     const lanes = yield* options.landingOn
@@ -131,6 +134,7 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
       )
     if (Option.isNone(outcome.success) || outcome.success.value._tag !== 'Tools') return waitingFor('failed', 'It did not answer within a minute.', again)
     const answer = outcome.success.value
+    if (answer.busy === 'update') return waitingFor('update', 'An update of its tools still runs on it. They are read again after that.')
     if (answer.busy === 'landing') return waitingFor('landing', `A landing is running on it. ${later}`)
     if (answer.busy === 'tests') return waitingFor('tests', `A test run is using it. ${later}`)
     const worker = yield* liveWorker(id)
@@ -140,18 +144,20 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
     return undefined
   })
 
-  /** Reads one machine's tools when it may be asked. Two callers at once share the reading the first one brings back. */
+  /** Reads one machine's tools when it may be asked, and answers why not otherwise. Two callers at once share the reading the first one brings back. */
   const check = (id: string, reason: CheckReason) =>
     Effect.gen(function* () {
       const askedAt = WallClock.currentTimeMillis()
       checking.add(id)
-      yield* turn
+      return yield* turn
         .withPermit(
           Effect.gen(function* () {
-            if ((kept.get(id)?.at ?? Number.NEGATIVE_INFINITY) > askedAt) return
+            if ((kept.get(id)?.at ?? Number.NEGATIVE_INFINITY) > askedAt) return undefined
             const why = yield* ask(id, reason)
             if (why === undefined) waiting.delete(id)
             else waiting.set(id, { at: WallClock.currentTimeMillis(), why })
+
+            return why
           }),
         )
         .pipe(Effect.ensuring(Effect.sync(() => checking.delete(id))))
@@ -164,6 +170,35 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
 
   return {
     check,
+    /** Why a person's check of this machine would not run now; undefined when it would. */
+    refusal: (id: string) => refusal(id, 'person'),
+    /** The last answer of one machine as it came, with its free disk now when it is connected. */
+    known: (id: string) =>
+      Effect.map(liveWorker(id), (worker): KeptTools | undefined => {
+        const known = kept.get(id)
+        return known === undefined ? undefined : { ...known, freeDiskBytes: worker?.reading?.freeDiskBytes ?? known.freeDiskBytes }
+      }),
+    /** The versions this machine has, which a step on another one raises a tool to. */
+    hereVersions: Effect.map(readOwn, tools => tools.flatMap(({ tool, version }) => (version === null ? [] : [{ tool, version }]))),
+    /** Reads this machine again when its own reading is old. */
+    checkHere: turn.withPermit(readOwn),
+    /** This machine held against the oldest versions that work, as last read; undefined before that. Its disk is the Host panel's. */
+    reportHere: () => {
+      if (own === null) return undefined
+      const steps = own.steps.map((step): HostToolStep =>
+        step.by === 'person' ? step : { ...step, by: 'person', note: 'NOTREcode does not update the machine it runs on. Run this there:' },
+      )
+      const tools = HostTools.judged({ readings: own.tools, here: own.tools, hereName: options.hereName, steps, freeDiskBytes: null })
+
+      return {
+        host: 'local',
+        name: options.hereName,
+        checkedAt: own.at,
+        checking: false,
+        waiting: null,
+        tools: tools.filter(tool => tool.tool !== HostTools.disk),
+      } satisfies HostToolsReport
+    },
     /** Whether a look at this machine should read it again. */
     isStale: (id: string) => due(id, staleAfterMs),
     /** One pass of the clock: each connected machine whose reading is older than `everyMs`, one after the other. */
@@ -171,7 +206,7 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
       Effect.gen(function* () {
         for (const worker of yield* coordinator.liveWorkers) if (due(worker.id, everyMs)) yield* check(worker.id, 'automatic')
       }),
-    joined: (id: string) => Effect.suspend(() => (due(id, staleAfterMs) ? check(id, 'automatic') : Effect.void)),
+    joined: (id: string) => Effect.suspend(() => (due(id, staleAfterMs) ? Effect.asVoid(check(id, 'automatic')) : Effect.void)),
     forget: (id: string) =>
       Effect.suspend(() => {
         waiting.delete(id)
@@ -183,7 +218,7 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
       return hosts.map(({ id, name }): HostToolsReport => {
         const known = kept.get(id)
         const worker = live.get(id)
-        const why = worker === undefined ? waitingFor('offline', 'It is offline. Its tools are read when it joins again.') : (waiting.get(id)?.why ?? null)
+        const why = worker === undefined ? waitingFor('offline', 'It is not connected. Its tools are read when it joins.') : (waiting.get(id)?.why ?? null)
         return {
           host: id,
           name,
@@ -197,6 +232,7 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
               : HostTools.judged({
                   readings: known.tools,
                   here: own?.tools ?? [],
+                  hereName: options.hereName,
                   steps: known.steps,
                   freeDiskBytes: worker?.reading?.freeDiskBytes ?? known.freeDiskBytes,
                 }),

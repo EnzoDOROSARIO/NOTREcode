@@ -29,7 +29,7 @@ import { Digest, KeyAgreement, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
-import type { CollectedFile, CommandResult, HostAnswer, HostAsk } from './contracts.ts'
+import type { CollectedFile, CommandResult, HostAnswer, HostAsk, ToolUpdateAsk } from './contracts.ts'
 import {
   type ChangedFile,
   CoordinatorMessage,
@@ -259,15 +259,22 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   })
   /** The light reading an open Fleet panel asks for every few seconds: it lists no process. */
   const hostStatusReading = yield* makeStatusSampler({ host, spawner: hostSpawner, fs, diskPath: options.homeDirectory, intervalMs: 1000 })
+  const onTools = <A, E>(
+    use: (places: HostToolPlaces) => Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>,
+  ): Effect.Effect<A, E> =>
+    host.env.pipe(
+      Effect.flatMap(env => use(options.toolPlaces ?? HostToolsRead.places(env, 'system'))),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, hostSpawner),
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+    )
+  const updateTool = (ask: ToolUpdateAsk) => onTools(places => HostToolsRead.update({ host, places, tool: ask.tool, command: ask.command, here: ask.here }))
   const answerHost = (ask: HostAsk): Effect.Effect<HostAnswer> => {
     if (ask._tag === 'Status') return Effect.map(hostStatusReading, status => ({ _tag: 'Status', status }))
     if (ask._tag === 'Tools')
-      return host.env.pipe(
-        Effect.flatMap(env => HostToolsRead.read({ host, places: options.toolPlaces ?? HostToolsRead.places(env, 'system'), here: ask.here })),
-        Effect.map(answer => ({ _tag: 'Tools' as const, ...answer })),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, hostSpawner),
-        Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.provideService(Path.Path, path),
+      return Effect.map(
+        onTools(places => HostToolsRead.read({ host, places, here: ask.here })),
+        answer => ({ _tag: 'Tools' as const, ...answer }),
       )
 
     return Effect.map(hostSampler.current, reading =>
@@ -1122,6 +1129,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             ),
           ),
       ReadHost: message => Effect.flatMap(answerHost(message.ask), answer => send({ _tag: 'HostRead', requestId: message.requestId, answer })),
+      UpdateTool: message => Effect.flatMap(updateTool(message), answer => send({ _tag: 'ToolUpdated', requestId: message.requestId, answer })),
       ProcessCall: message =>
         Effect.flatMap(processes.call({ op: message.op, input: message.input }), result =>
           result._tag === 'Output'

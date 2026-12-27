@@ -42,6 +42,11 @@ const HostRecord = Schema.Struct({
   hours: Schema.NullOr(AllowedHours).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** False for a machine marked "Not for threads": fleet work may still run there, but NOTREcode is never started on it for a thread. */
   takesThreads: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  /**
+   * An update of its tools waits or runs there until this time at the latest: it takes no new work. Renewed while the
+   * update lives, so a server that dies never leaves a machine held.
+   */
+  updatingUntil: Schema.NullOr(Schema.Number).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** Why its worker was last refused, until it joins: kept in the file, so a server restart does not turn it into a plain "offline". */
   refused: Schema.NullOr(Schema.Struct({ cause: RefusalCause })).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /**
@@ -59,7 +64,9 @@ const decodeHostsFile = Schema.decodeUnknownOption(HostsFile)
 /** What placement needs to know about one host at one instant. */
 interface HostPolicy {
   readonly weight: HostWeight
+  /** It takes no new work: a person paused it, or its tools are being updated. */
   readonly paused: boolean
+  readonly updating: boolean
   /** How long work started now may run: 0 outside the host's allowed hours, null without a limit. */
   readonly leftMs: number | null
 }
@@ -100,13 +107,19 @@ const unseen = (id: string, now: number): HostRecord => ({
   note: '',
   hours: null,
   takesThreads: true,
+  updatingUntil: null,
   refused: null,
   away: null,
 })
 
-const policyAt = (record: Pick<HostRecord, 'weight' | 'pause' | 'hours'>, now: number): HostPolicy => ({
+const isPaused = (record: Pick<HostRecord, 'pause'>, now: number) => record.pause !== null && (record.pause.until === null || now < record.pause.until)
+const isUpdating = (record: Pick<HostRecord, 'updatingUntil'>, now: number) => record.updatingUntil !== null && now < record.updatingUntil
+
+const policyAt = (record: Pick<HostRecord, 'weight' | 'pause' | 'hours' | 'updatingUntil'>, now: number): HostPolicy => ({
   weight: record.weight,
-  paused: record.pause !== null && (record.pause.until === null || now < record.pause.until),
+  // Held for an update is held like a pause, and ends without touching a pause a person set.
+  paused: isPaused(record, now) || isUpdating(record, now),
+  updating: isUpdating(record, now),
   leftMs: HostHours.leftMs(record.hours, now),
 })
 
@@ -146,7 +159,7 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
     /** Placement's read: synchronous, because admission decides in one step. */
     policy: (id: string, now: number): HostPolicy => {
       const record = records.get(id)
-      return record === undefined ? { weight: 1, paused: false, leftMs: null } : policyAt(record, now)
+      return record === undefined ? { weight: 1, paused: false, updating: false, leftMs: null } : policyAt(record, now)
     },
     /** When the host's allowed hours end next, also while they are closed; null without an end. */
     hoursEndAt: (id: string, now: number): number | null => {
@@ -179,6 +192,14 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
         records.set(id, { ...current, away })
         return keep
       }),
+    /** Keeps new work off a host while its tools are updated, until `until` at the latest; null lets work in again. */
+    hold: (id: string, until: number | null) =>
+      Effect.suspend(() => {
+        const current = records.get(id)
+        if (current === undefined || current.updatingUntil === until) return Effect.void
+        records.set(id, { ...current, updatingUntil: until })
+        return keep
+      }),
     set: (id: string, change: HostChange, now: number) =>
       Effect.suspend(() => {
         const current = records.get(id) ?? unseen(id, now)
@@ -203,7 +224,7 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
 interface HeldHost {
   readonly id: string
   readonly name: string
-  readonly why: { readonly _tag: 'paused'; readonly until: number | null } | { readonly _tag: 'hours'; readonly words: string }
+  readonly why: { readonly _tag: 'paused'; readonly until: number | null } | { readonly _tag: 'updating' } | { readonly _tag: 'hours'; readonly words: string }
 }
 
 /**
@@ -216,7 +237,8 @@ const heldIn = (input: { readonly text: string; readonly now: number }): Readonl
     onSome: roster =>
       roster.hosts.flatMap((record): ReadonlyArray<HeldHost> => {
         const host = { id: record.id, name: record.name }
-        if (record.pause !== null && policyAt(record, input.now).paused) return [{ ...host, why: { _tag: 'paused', until: record.pause.until } }]
+        if (record.pause !== null && isPaused(record, input.now)) return [{ ...host, why: { _tag: 'paused', until: record.pause.until } }]
+        if (isUpdating(record, input.now)) return [{ ...host, why: { _tag: 'updating' } }]
         return record.hours === null ? [] : [{ ...host, why: { _tag: 'hours', words: HostHours.words(record.hours) } }]
       }),
   })

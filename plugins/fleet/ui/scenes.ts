@@ -1,5 +1,5 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
-import type { FleetHost, HostToolsReport, ToolReading } from '../src/contracts.ts'
+import type { FleetHost, HostToolsReport, HostToolsUpdate, HostToolStep, ToolReading } from '../src/contracts.ts'
 import { HostHours } from '../src/allowed-hours.ts'
 import { hostAbsence } from '../src/host-absence.ts'
 import { HostTools } from '../src/host-tools.ts'
@@ -63,6 +63,16 @@ const familyMac = host({
     changesAt: at + 6 * 60 * minute,
   },
   absence: hostAbsence({ id: 'family-mac', lastSeenAt: at - 4 * 60 * minute, refused: null, mayRejoin: true, url: 'ws://100.64.0.1:7350' }),
+  lastReading: {
+    at: at - 4 * 60 * minute,
+    status: {
+      host: { name: 'family-mac', platform: 'darwin', cores: 8 },
+      cpuPercent: 12,
+      load: { one: 1.1, five: 1.1, fifteen: 1.1 },
+      memory: { totalBytes: 16 * gib, usedBytes: 7 * gib },
+      disk: { path: '/', totalBytes: 460 * gib, availableBytes: 180 * gib },
+    },
+  },
 })
 
 const roster: ReadonlyArray<FleetHost> = [
@@ -143,6 +153,36 @@ const report = (over: Pick<HostToolsReport, 'host' | 'name'> & Partial<HostTools
   tools: [],
   ...over,
 })
+/** jj came from cargo, which needs no password; git came from the system, which does. */
+const towerSteps: ReadonlyArray<HostToolStep> = [
+  {
+    tool: 'git',
+    command: 'sudo apt-get install --only-upgrade -y git',
+    by: 'person',
+    manager: 'apt-get',
+    to: null,
+    undo: null,
+    needsBytes: 0,
+    note: 'It needs the password of an administrator there.',
+  },
+  {
+    tool: 'jj',
+    command: 'cargo install --locked jj-cli@0.48.0',
+    by: 'notrecode',
+    manager: 'cargo',
+    to: '0.48.0',
+    undo: 'cargo install --locked jj-cli@0.47.1',
+    needsBytes: 4 * gib,
+    note: '',
+  },
+]
+/** The machine this server runs on, which nothing here updates. */
+const here = report({
+  host: 'local',
+  name: 'studio',
+  checkedAt: at - 4 * minute,
+  tools: HostTools.judged({ readings: current, here: [], hereName: 'studio', steps: [], freeDiskBytes: null }),
+})
 /** A tower whose jj and git fell behind this machine, a Mac with everything, one that is away, and one never set up. */
 const reports: ReadonlyArray<HostToolsReport> = [
   report({
@@ -153,7 +193,8 @@ const reports: ReadonlyArray<HostToolsReport> = [
     tools: HostTools.judged({
       readings: [...installed({ node: '24.22.3', pnpm: '12.23.0', git: '2.43.0', jj: '0.47.1', flock: null, perl: null, chromium: '1255' }), missing('bun')],
       here: current,
-      steps: [{ tool: 'git', command: 'sudo apt-get install --only-upgrade -y git' }],
+      hereName: 'studio',
+      steps: towerSteps,
       freeDiskBytes: 220 * gib,
     }),
   }),
@@ -161,17 +202,33 @@ const reports: ReadonlyArray<HostToolsReport> = [
     host: 'mac-mini',
     name: '',
     checkedAt: at - 4 * minute,
-    tools: HostTools.judged({ readings: [...current, ...installed({ bun: '1.4.2' })], here: current, steps: [], freeDiskBytes: 6 * gib }),
+    tools: HostTools.judged({ readings: [...current, ...installed({ bun: '1.4.2' })], here: current, hereName: 'studio', steps: [], freeDiskBytes: 6 * gib }),
   }),
   ...(['family-mac', 'wsl-box'] as const).map(id =>
     report({
       host: id,
       name: '',
-      waiting: { cause: 'offline', sentence: 'It is offline. Its tools are read when it joins again.', next: null, command: null },
+      waiting: { cause: 'offline', sentence: 'It is not connected. Its tools are read when it joins.', next: null, command: null },
     }),
   ),
 ]
-const tools = { operation: 'fleet.hostTools', reply: { ok: true as const, output: { hosts: reports } } }
+const toolsOf = (hosts: ReadonlyArray<HostToolsReport>) => ({ operation: 'fleet.hostTools', reply: { ok: true as const, output: { hosts, here } } })
+const tools = toolsOf(reports)
+
+const updateOf = (over: Pick<HostToolsUpdate, 'host' | 'state' | 'steps'> & Partial<HostToolsUpdate>): HostToolsUpdate => ({
+  group: 'every-1',
+  askedAt: at - 3 * minute,
+  endedAt: null,
+  sentence: null,
+  stopping: false,
+  ...over,
+})
+const jjStep = { tool: 'jj', from: '0.47.1', to: '0.48.0', command: 'cargo install --locked jj-cli@0.48.0', undo: null, found: null, problem: null }
+/** One press of "every machine": the tower updates its jj, the Mac waits for its turn. */
+const updating = reports.map(each => {
+  if (each.host === 'linux-tower') return { ...each, update: updateOf({ host: each.host, state: 'running', steps: [{ ...jjStep, state: 'running' }] }) }
+  return each.host === 'mac-mini' ? { ...each, update: updateOf({ host: each.host, state: 'waiting', steps: [{ ...jjStep, state: 'waiting' }] }) } : each
+})
 const candidates = {
   operation: 'fleet.candidates',
   reply: {
@@ -327,6 +384,13 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [hosts(missingRoster), ...readings.slice(0, 1), missingReading],
+    },
+    {
+      id: 'fleet-hosts-updating',
+      label: 'Every machine is updated, one after the other: the first one runs, the second waits',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [hosts(roster), toolsOf(updating), thread, ...readings],
     },
     { id: 'fleet-hosts-phone', label: 'The same hosts on a phone', state: 'phone', viewport: 'phone', fixtures: [hosts(roster), tools, thread, ...readings] },
   ],

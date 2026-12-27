@@ -138,6 +138,8 @@ const open = {
     'config.changes',
     'backlog.dispatchOrder',
     'fleet.drain',
+    'fleet.toolsUpdate',
+    'fleet.toolsUpdateAll',
     'peers.ask',
     'federation.agents.remote.events',
     'portals.extend',

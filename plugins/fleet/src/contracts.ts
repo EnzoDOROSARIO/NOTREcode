@@ -274,6 +274,8 @@ export const FleetHost = Schema.Struct({
   landing: Schema.Array(Schema.Struct({ lane: Schema.Int, bookmark: Schema.String })),
   /** The last work it got over ssh (a test run, a landing gate), which needs no worker; null when none is known. */
   usedOverSsh: Schema.NullOr(SshUse),
+  /** The last CPU, memory, load and disk it answered and when, kept while it is away; absent when it never answered. */
+  lastReading: Schema.optionalKey(Schema.Struct({ at: Schema.Number, status: HostStatusReading })),
 })
 export type FleetHost = typeof FleetHost.Type
 
@@ -332,14 +334,53 @@ export const ToolReading = Schema.Struct({
 })
 export type ToolReading = typeof ToolReading.Type
 
-/** What a machine says about its tools: `busy` when a test run or a landing gate has it, and then nothing was started there. */
-const HostToolsAnswer = Schema.Struct({
-  busy: Schema.NullOr(Schema.Literals(['tests', 'landing'])),
+/** How one tool that is behind is raised on its machine, as that machine worked it out from the way the tool got there. */
+export const HostToolStep = Schema.Struct({
+  tool: Schema.String,
+  /** The line to run or to copy; null when nobody can say one. */
+  command: Schema.NullOr(Schema.String),
+  /** `notrecode` runs it when a person approved it; `person` is everything that needs a password, a choice or a configuration. */
+  by: Schema.Literals(['notrecode', 'person']),
+  /** The package manager that owns the copy which answers; null when none is known. */
+  manager: Schema.NullOr(Schema.String),
+  /** The version the step brings; null when only running it tells. */
+  to: Schema.NullOr(Schema.String),
+  /** The line that puts the version before it back; null when that manager keeps no older one. */
+  undo: Schema.NullOr(Schema.String),
+  /** The free disk the step needs. */
+  needsBytes: Schema.Number,
+  /** Why it is the person's, in one sentence that leads to the command; empty when NOTREcode can run it. */
+  note: Schema.String,
+})
+export type HostToolStep = typeof HostToolStep.Type
+
+/** What a machine says about its tools: `busy` when a test run, a landing gate or an update has it, and then nothing was started there. */
+export const HostToolsAnswer = Schema.Struct({
+  busy: Schema.NullOr(Schema.Literals(['tests', 'landing', 'update'])),
   tools: Schema.Array(ToolReading),
-  /** The command that machine's own package manager would raise a tool with, for each tool that needs one and has one. */
-  steps: Schema.Array(Schema.Struct({ tool: Schema.String, command: Schema.String })),
+  /** One for each tool that is behind or missing and has a step. */
+  steps: Schema.Array(HostToolStep),
 })
 export type HostToolsAnswer = typeof HostToolsAnswer.Type
+
+/** One tool to raise: `command` is the approved line, `here` what the asking machine has. */
+export const ToolUpdateAsk = Schema.Struct({
+  tool: Schema.String,
+  command: Schema.String,
+  here: Schema.Array(Schema.Struct({ tool: Schema.String, version: Schema.String })),
+})
+export type ToolUpdateAsk = typeof ToolUpdateAsk.Type
+
+/** What a machine says after it was asked to raise one tool. */
+export const ToolUpdateAnswer = Schema.Struct({
+  /** False when it started nothing, because it was busy or its step was no longer the approved one. */
+  ran: Schema.Boolean,
+  /** What went wrong, with the last lines the package manager printed; null when every command ended well. */
+  problem: Schema.NullOr(Schema.String),
+  /** The tool as it answers now, read again afterwards; null when nothing ran. */
+  reading: Schema.NullOr(ToolReading),
+})
+export type ToolUpdateAnswer = typeof ToolUpdateAnswer.Type
 
 /** What a `ReadHost` asks a worker for: the machine's readings, the light one that lists no process, its processes cut the way `host.processes` cuts them, or its tools. */
 export const HostAsk = Schema.Union([
@@ -391,19 +432,56 @@ export const HostTool = Schema.Struct({
   sentence: Schema.String,
   /** The one next step for a problem, naming the machine it is done on; null without one. */
   next: Schema.NullOr(Schema.String),
-  /** The command of that step, when it has one. NOTREcode never runs it. */
+  /** The command of that step, when it has one. */
   command: Schema.NullOr(Schema.String),
+  /** Whether NOTREcode can run it when a person asks (fleet.toolsUpdate). */
+  updates: Schema.Boolean,
 })
 export type HostTool = typeof HostTool.Type
 
 /** Why a machine's tools were not read when they were due, with what helps when something does. */
 const HostToolsWaiting = Schema.Struct({
-  cause: Schema.Literals(['offline', 'tests', 'landing', 'fleet-work', 'hours', 'paused', 'outdated', 'failed']),
+  cause: Schema.Literals(['offline', 'tests', 'landing', 'update', 'fleet-work', 'hours', 'paused', 'outdated', 'failed']),
   sentence: Schema.String,
   next: Schema.NullOr(Schema.String),
   command: Schema.NullOr(Schema.String),
 })
 export type HostToolsWaiting = typeof HostToolsWaiting.Type
+
+/** One tool of an update, as far as it got. */
+export const ToolUpdateStep = Schema.Struct({
+  tool: Schema.String,
+  /** The version that answered when it was approved. */
+  from: Schema.NullOr(Schema.String),
+  to: Schema.NullOr(Schema.String),
+  command: Schema.String,
+  /** The line that puts `from` back; null when nothing does. */
+  undo: Schema.NullOr(Schema.String),
+  /** `unknown` is a step whose machine went away while it ran: it is read again, and never called failed before that. */
+  state: Schema.Literals(['waiting', 'running', 'done', 'failed', 'unknown', 'not-run']),
+  /** The version read again afterwards; null before that. */
+  found: Schema.NullOr(Schema.String),
+  /** What went wrong, with the last lines the package manager printed. */
+  problem: Schema.NullOr(Schema.String),
+})
+export type ToolUpdateStep = typeof ToolUpdateStep.Type
+
+/** An approved update of one machine: waiting for its turn, running, or ended and not dismissed yet. */
+export const HostToolsUpdate = Schema.Struct({
+  host: Schema.String,
+  /** The same for every machine one press of "every machine" took in; null for one machine by itself. */
+  group: Schema.NullOr(Schema.String),
+  askedAt: Schema.Number,
+  endedAt: Schema.NullOr(Schema.Number),
+  /** `skipped` is a machine that was busy when its turn came, in an update of every machine. */
+  state: Schema.Literals(['waiting', 'running', 'done', 'failed', 'stopped', 'skipped']),
+  /** Why it waits, was skipped, or stopped before its first step; null otherwise. */
+  sentence: Schema.NullOr(Schema.String),
+  /** A person asked it to stop: the step that runs ends first. */
+  stopping: Schema.Boolean,
+  steps: Schema.Array(ToolUpdateStep),
+})
+export type HostToolsUpdate = typeof HostToolsUpdate.Type
 
 export const HostToolsReport = Schema.Struct({
   host: Schema.String,
@@ -414,6 +492,8 @@ export const HostToolsReport = Schema.Struct({
   checking: Schema.Boolean,
   waiting: Schema.NullOr(HostToolsWaiting),
   tools: Schema.Array(HostTool),
+  /** Its last approved update; absent when it has none, or a person dismissed the result. */
+  update: Schema.optionalKey(HostToolsUpdate),
 })
 export type HostToolsReport = typeof HostToolsReport.Type
 
@@ -422,7 +502,7 @@ export const fleetHostTools = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "The tools each fleet machine needs to run work sent from here (node, pnpm, git, jj, flock, perl, the browser the browser tests use, free disk; bun when a test asks for it): installed or not, the version, the oldest that works, whether it is older than this machine's, and one next step per problem. Answers the last known reading with its age; `check` reads again. A machine is never asked while a landing or a test run uses it. Installs and upgrades nothing. Reads only.",
+    "The tools each fleet machine needs to run work sent from here (node, pnpm, git, jj, flock, perl, the browser the browser tests use, free disk; bun when a test asks for it): installed or not, the version, the oldest that works, whether it is older than this machine's, and one next step per problem. Answers the last known reading with its age; `check` reads again. A machine is never asked while a landing or a test run uses it. Also says how far an update started with fleet.toolsUpdate is. Installs and upgrades nothing. Reads only.",
   input: Schema.Struct({
     host: Schema.optionalKey(Schema.String).annotate({ description: 'One machine by its id, as fleet.hosts lists it; every machine when absent.' }),
     check: Schema.optionalKey(Schema.Literals(['stale', 'now'])).annotate({
@@ -430,7 +510,88 @@ export const fleetHostTools = defineOperation({
         '`now` reads the tools again and waits for the answer; `stale` answers at once and starts a reading when the last one is over ten minutes old. Absent answers what is known.',
     }),
   }),
-  output: Schema.Struct({ hosts: Schema.Array(HostToolsReport) }),
+  output: Schema.Struct({
+    hosts: Schema.Array(HostToolsReport),
+    /** The machine this server runs on, which the others are held against; absent when one host was asked for, or it cannot read itself. */
+    here: Schema.optionalKey(HostToolsReport),
+  }),
+  error: FleetFailure,
+})
+
+/** What an update would do to one tool: NOTREcode runs it, or the person does, with the line to copy. */
+const ToolPlanStep = Schema.Struct({
+  ...HostToolStep.fields,
+  /** The version that answers now; null when it is missing. */
+  from: Schema.NullOr(Schema.String),
+  /** Which rule decides the version, in words. */
+  rule: Schema.String,
+})
+export type ToolPlanStep = typeof ToolPlanStep.Type
+
+export const HostToolsPlan = Schema.Struct({
+  host: Schema.String,
+  name: Schema.String,
+  /** When its tools were read; null when they never were. */
+  checkedAt: Schema.NullOr(Schema.Number),
+  steps: Schema.Array(ToolPlanStep),
+  /** What keeps the update from starting there at all, with what helps: too little free disk, offline, never read. Null when nothing does. */
+  blocked: Schema.NullOr(Schema.String),
+  /** Why its turn is not now: a landing, a test run, fleet work, closed hours. Null when it is free. */
+  busy: Schema.NullOr(Schema.String),
+})
+export type HostToolsPlan = typeof HostToolsPlan.Type
+
+const ToolsUpdateOutput = Schema.Struct({
+  /** Names exactly these steps: `approve` takes it, and a plan that changed since is refused with the new one. */
+  planId: Schema.String,
+  /** True once the approved plan was accepted; the update goes on by itself, and fleet.hostTools says how far it is. */
+  started: Schema.Boolean,
+  machines: Schema.Array(HostToolsPlan),
+  summary: Schema.String,
+})
+export type ToolsUpdateOutput = typeof ToolsUpdateOutput.Type
+
+const approveField = Schema.optionalKey(
+  Schema.String.annotate({
+    description: 'The planId a call without it answered. Starts exactly those steps; when the plan changed since, nothing starts and the new plan comes back.',
+  }),
+)
+
+export const fleetToolsUpdate = defineOperation({
+  id: 'fleet.toolsUpdate',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Updates the tools of one fleet machine that are behind, each with the package manager that installed it there, up to what NOTREcode needs and never past a pin. Without `approve` it changes nothing and answers the plan: tool, from, to, command, whether it can be put back, and the steps a person has to do (Nix, sudo, an unknown origin). With `approve` it waits until no landing, test run or fleet work uses the machine, takes no new work there meanwhile, runs one tool at a time, stops at the first failure and reads each tool again. Never uses sudo and installs nothing that is missing. Runs only when the user asked.',
+  input: Schema.Struct({
+    host: Schema.String.annotate({ description: 'The machine by its id, as fleet.hosts lists it.' }),
+    approve: approveField,
+  }),
+  output: ToolsUpdateOutput,
+  error: FleetFailure,
+})
+
+export const fleetToolsUpdateAll = defineOperation({
+  id: 'fleet.toolsUpdateAll',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Updates the tools of every fleet machine, one machine after the other, as fleet.toolsUpdate does for one. Without `approve` it changes nothing and answers the plan for each machine. A machine that a landing, a test run or fleet work uses when its turn comes is skipped and says so; a failure ends that machine only. Runs only when the user asked.',
+  input: Schema.Struct({ approve: approveField }),
+  output: ToolsUpdateOutput,
+  error: FleetFailure,
+})
+
+export const fleetToolsUpdateStop = defineOperation({
+  id: 'fleet.toolsUpdateStop',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Ends an update of tools: one that waits is cancelled, one that runs stops after the tool it is on, and the result of one that ended is dismissed. Puts nothing back. Runs only when the user asked.',
+  input: Schema.Struct({
+    host: Schema.optionalKey(Schema.String).annotate({ description: 'One machine by its id; every machine with an update when absent.' }),
+  }),
+  output: Schema.Struct({ summary: Schema.String }),
   error: FleetFailure,
 })
 
@@ -827,6 +988,9 @@ export const operations = [
   fleetHostConnect,
   fleetHostForget,
   fleetHostTools,
+  fleetToolsUpdate,
+  fleetToolsUpdateAll,
+  fleetToolsUpdateStop,
   fleetCandidates,
   testsPlan,
   testsRun,

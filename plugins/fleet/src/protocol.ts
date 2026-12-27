@@ -1,6 +1,16 @@
 import { SealedEnvelope } from '@notrecode/drop/contracts'
 import { Schema } from 'effect'
-import { CommandResult, CollectedFile, HostAnswer, HostAsk, maxRepositoryKeys, RepositoryKey, TestResult } from './contracts.ts'
+import {
+  CommandResult,
+  CollectedFile,
+  HostAnswer,
+  HostAsk,
+  maxRepositoryKeys,
+  RepositoryKey,
+  TestResult,
+  ToolUpdateAnswer,
+  ToolUpdateAsk,
+} from './contracts.ts'
 import { HostReading } from './host-reading.ts'
 
 /** `executable` is present, and true, only for a file someone may run: a fixture CLI a test spawns, a script. */
@@ -46,7 +56,10 @@ export const WorkerCapabilities = Schema.Struct({
    * asked for the full reading instead: it could not decode the ask and would close its session.
    */
   readsStatus: Schema.optionalKey(Schema.Boolean),
-  /** This worker also answers `ReadHost` with its tools and their versions (`Tools`). One without it is never sent that ask. */
+  /**
+   * This worker also answers `ReadHost` with its tools and their versions (`Tools`), and raises one when a person approved
+   * it (`UpdateTool`). One without it is never sent either.
+   */
   readsTools: Schema.optionalKey(Schema.Boolean),
   /**
    * This worker runs long-lived processes under its own supervisor (`ProcessCall`), so `processes.start { placement }`
@@ -282,6 +295,8 @@ export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('WorkspaceRefused', { requestId: Schema.String, reason: WorkspaceRefusalReason, hint: Schema.String }),
   /** The answer to a `ReadHost`: this machine as its own host monitor reads it. */
   Schema.TaggedStruct('HostRead', { requestId: Schema.String, answer: HostAnswer }),
+  /** The answer to an `UpdateTool`: whether it ran, what went wrong, and the version that answers afterwards. */
+  Schema.TaggedStruct('ToolUpdated', { requestId: Schema.String, answer: ToolUpdateAnswer }),
   /** A `ProcessCall`'s output, encoded with the processes contracts' schemas. */
   Schema.TaggedStruct('ProcessAnswer', { requestId: Schema.String, output: Schema.Unknown }),
   /** A `ProcessCall`'s typed failure, encoded with `ProcessesError`; the host fails with it exactly as a local call would. */
@@ -444,6 +459,11 @@ export const CoordinatorMessage = Schema.Union([
   Schema.TaggedStruct('WorkspaceRelease', { workspaceId: Schema.String }),
   /** Reads the worker's machine for the Host panel; sent only to a worker advertising `readsHost`. Holds no slot. */
   Schema.TaggedStruct('ReadHost', { requestId: Schema.String, ask: HostAsk }),
+  /**
+   * Raises one tool with the step a person approved: the worker works its own step out again and starts nothing when
+   * `command` is no longer that line. Sent only to a worker advertising `readsTools`. Counts as work it holds.
+   */
+  Schema.TaggedStruct('UpdateTool', { requestId: Schema.String, ...ToolUpdateAsk.fields }),
   /**
    * One request to the worker's own process supervisor (`<worker home>/processes`), which outlives this session: what
    * `processes.start { placement }` and the calls that follow it by name run. Sent only to a worker advertising

@@ -11,6 +11,7 @@ Remote work: workers dial out and enroll with a short-lived token, receive a con
 3. **Survive a lost worker**: its leased work is rescheduled on another worker.
 4. **Borrow a machine at night**: `notre fleet hours <host> --from 00:00 --to 08:00` lets it take work only then, and nothing runs there past the end.
 5. **See what a machine lacks**: `notre fleet tools <host>` lists git, jj, Node, pnpm and the rest with their versions, what is missing or too old, and the next step for each.
+6. **Update the tools of your machines**: `notre fleet tools-update --host <host>` or `notre fleet tools-update-all` shows the plan and changes nothing; `--approve <plan id>` starts exactly that plan. On the Fleet page these are `Update all…` in an opened machine and `Update every machine…` above the list.
 
 ## Key settings
 

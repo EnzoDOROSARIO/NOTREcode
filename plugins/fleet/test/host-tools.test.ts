@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ToolReading } from '../src/contracts.ts'
+import type { HostToolStep, ToolReading } from '../src/contracts.ts'
 import { HostTools } from '../src/host-tools.ts'
 
 /** What a fleet machine's tools are called, from what it answered. The versions are those of a real machine that was refused work. */
@@ -15,13 +15,31 @@ const here = [
   reading('chromium', '1255'),
   reading('bun', '1.4.2'),
 ]
-const steps = [{ tool: 'jj', command: 'cargo install --locked jj-cli' }]
+const hereName = 'the Mac'
+const steps: ReadonlyArray<HostToolStep> = [
+  {
+    tool: 'jj',
+    command: 'cargo install --locked jj-cli@0.48.0',
+    by: 'notrecode',
+    manager: 'cargo',
+    to: '0.48.0',
+    undo: 'cargo install --locked jj-cli@0.47.1',
+    needsBytes: 1,
+    note: '',
+  },
+]
 const judgedWith = (
   changes: ReadonlyArray<ToolReading>,
   input: { readonly here?: ReadonlyArray<ToolReading>; readonly freeDiskBytes?: number | null } = {},
 ) => {
   const readings = here.map(each => changes.find(change => change.tool === each.tool) ?? each)
-  const rows = HostTools.judged({ readings, here: input.here ?? here, steps, freeDiskBytes: input.freeDiskBytes === undefined ? 90e9 : input.freeDiskBytes })
+  const rows = HostTools.judged({
+    readings,
+    here: input.here ?? here,
+    hereName,
+    steps,
+    freeDiskBytes: input.freeDiskBytes === undefined ? 90e9 : input.freeDiskBytes,
+  })
   return (tool: string) => {
     const row = rows.find(each => each.tool === tool)
     if (row === undefined) throw new Error(`no row for ${tool}`)
@@ -31,7 +49,7 @@ const judgedWith = (
 
 describe('fleet: what a machine’s tools are called', () => {
   it('a machine with the same tools has no problem', () => {
-    const rows = HostTools.judged({ readings: here, here, steps: [], freeDiskBytes: 90e9 })
+    const rows = HostTools.judged({ readings: here, here, hereName, steps: [], freeDiskBytes: 90e9 })
     assert.deepStrictEqual(
       rows.map(row => [row.tool, row.finding]),
       [...HostTools.catalog.map(tool => [tool.tool, 'ok']), ['free disk', 'ok']],
@@ -43,14 +61,15 @@ describe('fleet: what a machine’s tools are called', () => {
     const jj = judgedWith([reading('jj', '0.47.1')])('jj')
     assert.strictEqual(jj.finding, 'older-than-here')
     assert.strictEqual(jj.severity, 'blocking')
-    assert.include(jj.sentence, 'jj 0.47.1 is older than this machine’s 0.48.0')
-    assert.strictEqual(jj.command, 'cargo install --locked jj-cli')
+    assert.include(jj.sentence, 'jj 0.47.1 is older than the 0.48.0 on the Mac')
+    assert.strictEqual(jj.command, 'cargo install --locked jj-cli@0.48.0')
+    assert.isTrue(jj.updates)
   })
 
   it('jj newer than here is a problem to fix here; another tool may be newer', () => {
     const rows = judgedWith([reading('jj', '0.49.0'), reading('git', '2.57.0'), reading('chromium', '1260')])
     assert.strictEqual(rows('jj').finding, 'newer-than-here')
-    assert.include(rows('jj').next ?? '', 'Upgrade jj on this machine to 0.49.0')
+    assert.include(rows('jj').next ?? '', 'Upgrade jj on the Mac to 0.49.0')
     assert.strictEqual(rows('git').finding, 'ok')
     assert.strictEqual(rows('chromium').finding, 'ok')
   })
@@ -76,7 +95,7 @@ describe('fleet: what a machine’s tools are called', () => {
   })
 
   it('what an older worker did not read is unknown, and nothing is older when this machine could not be read', () => {
-    const [node] = HostTools.judged({ readings: [], here, steps: [], freeDiskBytes: null })
+    const [node] = HostTools.judged({ readings: [], here, hereName, steps: [], freeDiskBytes: null })
     assert.strictEqual(node?.finding, 'unknown')
     assert.strictEqual(judgedWith([reading('jj', '0.47.1')], { here: [] })('jj').finding, 'unknown')
     assert.strictEqual(judgedWith([reading('pnpm', '12.23.0')], { here: [] })('pnpm').finding, 'ok')
@@ -91,6 +110,7 @@ describe('fleet: what a machine’s tools are called', () => {
     const rows = HostTools.judged({
       readings: [reading('git', '2.43.0'), reading('jj', '0.47.1'), reading('pnpm', null, 'missing')],
       here,
+      hereName,
       steps: [],
       freeDiskBytes: 90e9,
     })
@@ -105,6 +125,7 @@ describe('fleet: what a machine’s tools are called', () => {
     const missing = HostTools.catalog.map(tool => reading(tool.tool, null, 'missing'))
     const old = HostTools.catalog.map(tool => reading(tool.tool, tool.tool === 'chromium' ? '1' : '0.0.1'))
     for (const readings of [missing, old])
-      for (const row of HostTools.judged({ readings, here, steps: [], freeDiskBytes: 1 })) if (row.severity !== 'none') assert.isNotNull(row.next, row.tool)
+      for (const row of HostTools.judged({ readings, here, hereName, steps: [], freeDiskBytes: 1 }))
+        if (row.severity !== 'none') assert.isNotNull(row.next, row.tool)
   })
 })

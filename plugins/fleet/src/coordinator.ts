@@ -23,7 +23,7 @@ import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket, SocketServer } from 'effect/socket'
 import type { SealedEnvelope } from '@notrecode/drop/contracts'
-import { type CommandResult, type HostAnswer, type HostAsk, type HostStartStep, WorkerNotBound } from './contracts.ts'
+import { type CommandResult, type HostAnswer, type HostAsk, type HostStartStep, type ToolUpdateAsk, WorkerNotBound } from './contracts.ts'
 import {
   type CachedRun,
   CoordinatorMessage,
@@ -128,7 +128,8 @@ export interface Admission {
 export type AdmissionRefusal =
   | { readonly _tag: 'not-connected'; readonly workerId: string }
   | { readonly _tag: 'draining'; readonly worker: WorkerInfo }
-  | { readonly _tag: 'paused'; readonly worker: WorkerInfo }
+  /** `updating`: its tools are being updated, which ends by itself; a person's pause otherwise. */
+  | { readonly _tag: 'paused'; readonly worker: WorkerInfo; readonly updating: boolean }
   /** Outside its allowed hours (`leftMs` 0), or the work could still run when they end; no `maxMs` means no known end. */
   | { readonly _tag: 'hours'; readonly worker: WorkerInfo; readonly leftMs: number; readonly maxMs: number | undefined }
   | { readonly _tag: 'full'; readonly worker: WorkerInfo }
@@ -1585,6 +1586,13 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     return yield* unexpectedReply(session, reply)
   })
 
+  const toolsUnsupported = (workerId: string) =>
+    new WorkerUnavailable({
+      workerId,
+      message: `worker ${workerId} runs a notrecode that cannot read or update its tools`,
+      hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+    })
+
   /**
    * Reads a worker's machine for the Host panel: what its own host monitor samples, answered over its session. Takes no
    * slot, so a busy worker still answers. A worker from before host readings is refused before anything is sent; one from
@@ -1599,12 +1607,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         message: `worker ${input.workerId} runs a notrecode without host readings`,
         hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
       })
-    if (input.ask._tag === 'Tools' && session.capabilities.readsTools !== true)
-      return yield* new WorkerUnavailable({
-        workerId: input.workerId,
-        message: `worker ${input.workerId} runs a notrecode that cannot read its tools`,
-        hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
-      })
+    if (input.ask._tag === 'Tools' && session.capabilities.readsTools !== true) return yield* toolsUnsupported(input.workerId)
     const ask: HostAsk = input.ask._tag === 'Status' && session.capabilities.readsStatus !== true ? { _tag: 'Metrics' } : input.ask
     const reply = yield* request(session, requestId => ({ _tag: 'ReadHost', requestId, ask }), 'reading')
     if (reply._tag === 'HostRead' && reply.answer._tag === input.ask._tag) return reply.answer
@@ -1613,6 +1616,20 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       const status = { host, cpuPercent, load, memory, disk, ...(unavailable.length === 0 ? undefined : { unavailable }) }
       return { _tag: 'Status', status } satisfies HostAnswer
     }
+    if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
+    return yield* unexpectedReply(session, reply)
+  })
+
+  /**
+   * Raises one tool on a worker with the line a person approved. Counts as work the worker holds, so a drain waits for it.
+   * The worker answers once the tool was read again, which a source build puts many minutes later.
+   */
+  const updateTool = Effect.fn('worker update-tool')(function* (input: { readonly workerId: string; readonly ask: ToolUpdateAsk }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, tool: input.ask.tool })
+    const session = yield* liveSession(input.workerId)
+    if (session.capabilities.readsTools !== true) return yield* toolsUnsupported(input.workerId)
+    const reply = yield* request(session, requestId => ({ _tag: 'UpdateTool', requestId, ...input.ask }))
+    if (reply._tag === 'ToolUpdated') return reply.answer
     if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
     return yield* unexpectedReply(session, reply)
   })
@@ -1974,7 +1991,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const labels = input.labels ?? []
         const refusalOf = (session: WorkerSession, info: WorkerInfo): AdmissionRefusal | undefined => {
           if (session.draining) return { _tag: 'draining', worker: info }
-          if (paused(session.id)) return { _tag: 'paused', worker: info }
+          if (paused(session.id)) return { _tag: 'paused', worker: info, updating: roster.policy(session.id, WallClock.currentTimeMillis()).updating }
           const left = leftMsOf(session.id)
           if (left !== null && !HostRoster.fits({ leftMs: left }, input.maxMs)) return { _tag: 'hours', worker: info, leftMs: left, maxMs: input.maxMs }
           if (!session.capabilities.tools.includes(input.tool)) return { _tag: 'tool', worker: info, tool: input.tool }
@@ -2085,6 +2102,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     runWorkspaceOperation,
     releaseWorkspace,
     readHost,
+    updateTool,
     processCall,
     openTunnel,
     startNotrecode,

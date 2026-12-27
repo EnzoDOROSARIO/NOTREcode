@@ -45,13 +45,13 @@ describe('the Fleet panel in a narrow pane', () => {
         for (const property of ["whiteSpace: 'nowrap'", "overflow: 'hidden'", "textOverflow: 'ellipsis'"]) assert.include(value, property)
         // Pause and Resume take a row of their own rather than squeezing the meters into a third of one.
         assert.include(declaration('item'), "paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)' }")
-        assert.include(declaration('quick'), "paneNarrow: { position: 'absolute', top: 0, right: 0 }")
+        assert.include(declaration('actions'), "paneNarrow: { position: 'absolute', top: 0, right: 0 }")
 
         /**
          * The bug itself: a fold that only the phone viewport had. Each of these is on the host row — `columnsHost` is
          * not, it sits in the header row `columnsRow` hides — so a `phone` rule here needs its pane sibling.
          */
-        const folded = ['item', 'quick', 'row', 'dot', 'nameRow', 'meters', 'columnsRow', 'meterCellLabel'] as const
+        const folded = ['item', 'actions', 'row', 'dot', 'nameRow', 'meters', 'columnsRow', 'meterCellLabel'] as const
         const viewportOnly = folded.flatMap(name => {
           const body = declaration(name)
           if (!body.includes('phone:')) return []

@@ -213,6 +213,9 @@ fleet.hostSet
 fleet.hostTools
 fleet.hosts
 fleet.run
+fleet.toolsUpdate
+fleet.toolsUpdateAll
+fleet.toolsUpdateStop
 fleet.workers
 fs.applyPatch
 fs.browseRoots

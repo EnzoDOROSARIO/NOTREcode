@@ -9,7 +9,7 @@ import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Managing the fleet's machines from a server that coordinates a fleet (the r28 fleet gaps): a host renamed in the
- * Fleet panel reads by its name with its id beside it, Forget host… shows what forgetting removes before anything goes,
+ * Fleet panel reads by its name with its id beside it, Forget… in the row's menu shows what forgetting removes before anything goes,
  * and the Host panel's machine picker offers that fleet worker and, as it is not connected, says so with the step
  * that brings it back. With `NOTRECODE_SCREENSHOTS=1` it refreshes
  * `plugins/fleet/artifacts/fleet-{desktop,phone}-03-forget.png` and `plugins/host-monitor/artifacts/host-{desktop,phone}-worker.png`.
@@ -63,7 +63,7 @@ const openPanel = (tools: Effect.Success<ReturnType<typeof pairedTools>>, page: 
 describe('web: managing fleet machines', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a renamed host reads by its name, Forget host… previews what goes, and the Host panel says a worker that never connected is not reachable, at 1280 and 390 px',
+      'a renamed host reads by its name, Forget… previews what goes, and the Host panel says a worker that never connected is not reachable, at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openLiveSession('[]', { env: { NOTRECODE_WEB_ENABLE: 'fleet' }, browserArgs: webmcpBrowser })
@@ -75,12 +75,17 @@ describe('web: managing fleet machines', () => {
             const tools = yield* pairedTools(page, viewport)
             yield* openPanel(tools, page, 'fleet.hosts')
             yield* seeText(page, '[data-fleet-host="wsl-box"] [data-fleet-name]', 'WSL Windows box')
-            // The row reads by the name; the id it was made with is under the controls a press opens (`790361c9540`), so
+            // The row reads by the name; the id it was made with is among the facts a press opens (`790361c9540`), so
             // two machines with close names still tell apart.
             yield* click(page, '[data-fleet-host="wsl-box"] button[aria-expanded="false"]')
-            yield* seeText(page, '[data-fleet-host="wsl-box"] [data-fleet-id-line]', 'Id wsl-box')
-            yield* click(page, '[data-fleet-forget="wsl-box"]')
-            yield* seeText(page, '[data-fleet-forget-preview="wsl-box"]', 'Would forget WSL Windows box (wsl-box)')
+            yield* seeText(page, '[data-fleet-host="wsl-box"] [data-fleet-fact="Id"]', 'wsl-box')
+            yield* click(page, '[data-fleet-more="wsl-box"]')
+            yield* click(page, '[data-fleet-forget="forget"]')
+            yield* seeText(
+              page,
+              '[data-fleet-forget-preview="wsl-box"]',
+              'Forget WSL Windows box (wsl-box)? Its note “Windows; at most one suite” and share of work (double) go too.',
+            )
             yield* seeAttached(page, '[data-fleet-forget-confirm="wsl-box"]')
             yield* shoot(page, 'fleet', `fleet-${viewport.name}-03-forget.png`)
 

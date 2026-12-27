@@ -11374,7 +11374,7 @@
                         {
                           "id": "stop",
                           "title": "Stop",
-                          "icon": null,
+                          "icon": "stop",
                           "command": "page.delegation.stopbackgroundcommand",
                           "input": {
                             "threadId": "t1",
@@ -11459,7 +11459,7 @@
                         {
                           "id": "stop",
                           "title": "Stop",
-                          "icon": null,
+                          "icon": "stop",
                           "command": "page.delegation.stopbackgroundcommand",
                           "input": {
                             "threadId": "t1",
@@ -13314,6 +13314,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "",
+                    "takesThreads": true,
                     "absence": null,
                     "landing": [],
                     "usedOverSsh": {
@@ -13341,6 +13342,7 @@
                     "pausedUntil": 1796495400000,
                     "hours": null,
                     "note": "Runs the release builds; never lands",
+                    "takesThreads": true,
                     "absence": null,
                     "landing": [],
                     "usedOverSsh": null,
@@ -13370,11 +13372,13 @@
                         "to": "08:00",
                         "timeZone": "Europe/Paris"
                       },
+                      "words": "Allowed 00:00–08:00",
                       "open": false,
                       "since": null,
                       "changesAt": 1796511600000
                     },
                     "note": "",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "not-running",
                       "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
@@ -13383,7 +13387,32 @@
                     },
                     "landing": [],
                     "usedOverSsh": null,
-                    "id": "family-mac"
+                    "id": "family-mac",
+                    "lastReading": {
+                      "at": 1796475600000,
+                      "status": {
+                        "host": {
+                          "name": "family-mac",
+                          "platform": "darwin",
+                          "cores": 8
+                        },
+                        "cpuPercent": 12,
+                        "load": {
+                          "one": 1.1,
+                          "five": 1.1,
+                          "fifteen": 1.1
+                        },
+                        "memory": {
+                          "totalBytes": 17179869184,
+                          "usedBytes": 7516192768
+                        },
+                        "disk": {
+                          "path": "/",
+                          "totalBytes": 493921239040,
+                          "availableBytes": 193273528320
+                        }
+                      }
+                    }
                   },
                   {
                     "name": "WSL box",
@@ -13404,6 +13433,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "Windows; at most one suite",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "never-joined",
                       "sentence": "No worker has joined from this machine yet.",
@@ -13415,6 +13445,452 @@
                     "id": "wsl-box"
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "fleet.hostTools",
+            "reply": {
+              "ok": true,
+              "output": {
+                "hosts": [
+                  {
+                    "checkedAt": 1796488500000,
+                    "checking": false,
+                    "waiting": {
+                      "cause": "fleet-work",
+                      "sentence": "It is running fleet work. Its tools are read once it is free.",
+                      "next": null,
+                      "command": null
+                    },
+                    "tools": [
+                      {
+                        "tool": "node",
+                        "version": "24.22.3",
+                        "minimum": "24.22.3",
+                        "here": "24.22.3",
+                        "required": true,
+                        "why": "Node 24 runs a .ts file directly and answers node --run, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075)",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "pnpm",
+                        "version": "12.23.0",
+                        "minimum": "12.23.0",
+                        "here": "12.23.0",
+                        "required": true,
+                        "why": "the workspace needs pnpm 12 (catalog:, verifyDepsBeforeRun), and this check reads the first pnpm on PATH, the binary a shell would run: packageManager only re-executes the pinned release inside a project, so pnpm --version can print a newer version while the stale binary in front of it still has to go",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "git",
+                        "version": "2.43.0",
+                        "minimum": "2.45.0",
+                        "here": "2.56.0",
+                        "required": true,
+                        "why": "agents run git in a user’s repository: git cherry-pick --empty and git am --empty are Git 2.45, and a fleet host on 2.43 stopped on the first",
+                        "finding": "below-minimum",
+                        "severity": "blocking",
+                        "sentence": "git 2.43.0 is too old: 2.45.0 is the oldest that works.",
+                        "next": "It needs the password of an administrator there.",
+                        "command": "sudo apt-get install --only-upgrade -y git",
+                        "updates": false
+                      },
+                      {
+                        "tool": "jj",
+                        "version": "0.47.1",
+                        "minimum": "0.46.0",
+                        "here": "0.48.0",
+                        "required": true,
+                        "why": "jj rebase -s/-d, jj workspace add and jj file list as the workspace plugin runs them; 0.46 is the release its tests drive",
+                        "finding": "older-than-here",
+                        "severity": "blocking",
+                        "sentence": "jj 0.47.1 is older than the 0.48.0 on studio, so work that uses jj is not sent there.",
+                        "next": "NOTREcode can do this when you ask, or run it on that machine:",
+                        "command": "cargo install --locked jj-cli@0.48.0",
+                        "updates": true
+                      },
+                      {
+                        "tool": "flock",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs and landings on one machine take turns with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "perl",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs over ssh read their queue with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "chromium",
+                        "version": "1255",
+                        "minimum": null,
+                        "here": "1255",
+                        "required": false,
+                        "why": "browser tests open pages in the Chromium build Playwright downloads",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "bun",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": false,
+                        "why": "only the few tests of the Bun runtime start it",
+                        "finding": "not-needed",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "free disk",
+                        "version": "220.0 GB",
+                        "minimum": "9.8 GB",
+                        "here": null,
+                        "required": true,
+                        "why": "with less, test runs and landings start nothing there",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      }
+                    ],
+                    "host": "linux-tower",
+                    "name": "Linux tower"
+                  },
+                  {
+                    "checkedAt": 1796489760000,
+                    "checking": false,
+                    "waiting": null,
+                    "tools": [
+                      {
+                        "tool": "node",
+                        "version": "24.22.3",
+                        "minimum": "24.22.3",
+                        "here": "24.22.3",
+                        "required": true,
+                        "why": "Node 24 runs a .ts file directly and answers node --run, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075)",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "pnpm",
+                        "version": "12.23.0",
+                        "minimum": "12.23.0",
+                        "here": "12.23.0",
+                        "required": true,
+                        "why": "the workspace needs pnpm 12 (catalog:, verifyDepsBeforeRun), and this check reads the first pnpm on PATH, the binary a shell would run: packageManager only re-executes the pinned release inside a project, so pnpm --version can print a newer version while the stale binary in front of it still has to go",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "git",
+                        "version": "2.56.0",
+                        "minimum": "2.45.0",
+                        "here": "2.56.0",
+                        "required": true,
+                        "why": "agents run git in a user’s repository: git cherry-pick --empty and git am --empty are Git 2.45, and a fleet host on 2.43 stopped on the first",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "jj",
+                        "version": "0.48.0",
+                        "minimum": "0.46.0",
+                        "here": "0.48.0",
+                        "required": true,
+                        "why": "jj rebase -s/-d, jj workspace add and jj file list as the workspace plugin runs them; 0.46 is the release its tests drive",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "flock",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs and landings on one machine take turns with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "perl",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs over ssh read their queue with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "chromium",
+                        "version": "1255",
+                        "minimum": null,
+                        "here": "1255",
+                        "required": false,
+                        "why": "browser tests open pages in the Chromium build Playwright downloads",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "bun",
+                        "version": "1.4.2",
+                        "minimum": null,
+                        "here": null,
+                        "required": false,
+                        "why": "only the few tests of the Bun runtime start it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "free disk",
+                        "version": "6.0 GB",
+                        "minimum": "9.8 GB",
+                        "here": null,
+                        "required": true,
+                        "why": "with less, test runs and landings start nothing there",
+                        "finding": "low",
+                        "severity": "blocking",
+                        "sentence": "6.0 GB are free: under 9.8 GB no test run or landing starts.",
+                        "next": "Free space on that machine. Run this here to see what NOTREcode left there:",
+                        "command": "notre leftovers list",
+                        "updates": false
+                      }
+                    ],
+                    "host": "mac-mini",
+                    "name": ""
+                  },
+                  {
+                    "checkedAt": null,
+                    "checking": false,
+                    "waiting": {
+                      "cause": "offline",
+                      "sentence": "It is not connected. Its tools are read when it joins.",
+                      "next": null,
+                      "command": null
+                    },
+                    "tools": [],
+                    "host": "family-mac",
+                    "name": ""
+                  },
+                  {
+                    "checkedAt": null,
+                    "checking": false,
+                    "waiting": {
+                      "cause": "offline",
+                      "sentence": "It is not connected. Its tools are read when it joins.",
+                      "next": null,
+                      "command": null
+                    },
+                    "tools": [],
+                    "host": "wsl-box",
+                    "name": ""
+                  }
+                ],
+                "here": {
+                  "checkedAt": 1796489760000,
+                  "checking": false,
+                  "waiting": null,
+                  "tools": [
+                    {
+                      "tool": "node",
+                      "version": "24.22.3",
+                      "minimum": "24.22.3",
+                      "here": null,
+                      "required": true,
+                      "why": "Node 24 runs a .ts file directly and answers node --run, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075)",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "pnpm",
+                      "version": "12.23.0",
+                      "minimum": "12.23.0",
+                      "here": null,
+                      "required": true,
+                      "why": "the workspace needs pnpm 12 (catalog:, verifyDepsBeforeRun), and this check reads the first pnpm on PATH, the binary a shell would run: packageManager only re-executes the pinned release inside a project, so pnpm --version can print a newer version while the stale binary in front of it still has to go",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "git",
+                      "version": "2.56.0",
+                      "minimum": "2.45.0",
+                      "here": null,
+                      "required": true,
+                      "why": "agents run git in a user’s repository: git cherry-pick --empty and git am --empty are Git 2.45, and a fleet host on 2.43 stopped on the first",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "jj",
+                      "version": "0.48.0",
+                      "minimum": "0.46.0",
+                      "here": null,
+                      "required": true,
+                      "why": "jj rebase -s/-d, jj workspace add and jj file list as the workspace plugin runs them; 0.46 is the release its tests drive",
+                      "finding": "unknown",
+                      "severity": "none",
+                      "sentence": "jj on studio was not read, so the two were not compared.",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "flock",
+                      "version": null,
+                      "minimum": null,
+                      "here": null,
+                      "required": true,
+                      "why": "test runs and landings on one machine take turns with it",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "perl",
+                      "version": null,
+                      "minimum": null,
+                      "here": null,
+                      "required": true,
+                      "why": "test runs over ssh read their queue with it",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "chromium",
+                      "version": "1255",
+                      "minimum": null,
+                      "here": null,
+                      "required": false,
+                      "why": "browser tests open pages in the Chromium build Playwright downloads",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "bun",
+                      "version": null,
+                      "minimum": null,
+                      "here": null,
+                      "required": false,
+                      "why": "only the few tests of the Bun runtime start it",
+                      "finding": "unknown",
+                      "severity": "none",
+                      "sentence": "bun was not read.",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "free disk",
+                      "version": null,
+                      "minimum": "9.8 GB",
+                      "here": null,
+                      "required": true,
+                      "why": "with less, test runs and landings start nothing there",
+                      "finding": "unknown",
+                      "severity": "none",
+                      "sentence": "Its free disk was not read.",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    }
+                  ],
+                  "host": "local",
+                  "name": "studio"
+                }
               }
             }
           },
@@ -13563,6 +14039,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "not-running",
                       "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
@@ -13597,11 +14074,13 @@
                         "to": "08:00",
                         "timeZone": "Europe/Paris"
                       },
+                      "words": "Allowed 00:00–08:00",
                       "open": false,
                       "since": null,
                       "changesAt": 1796511600000
                     },
                     "note": "",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "not-running",
                       "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
@@ -13610,7 +14089,32 @@
                     },
                     "landing": [],
                     "usedOverSsh": null,
-                    "id": "family-mac"
+                    "id": "family-mac",
+                    "lastReading": {
+                      "at": 1796475600000,
+                      "status": {
+                        "host": {
+                          "name": "family-mac",
+                          "platform": "darwin",
+                          "cores": 8
+                        },
+                        "cpuPercent": 12,
+                        "load": {
+                          "one": 1.1,
+                          "five": 1.1,
+                          "fifteen": 1.1
+                        },
+                        "memory": {
+                          "totalBytes": 17179869184,
+                          "usedBytes": 7516192768
+                        },
+                        "disk": {
+                          "path": "/",
+                          "totalBytes": 493921239040,
+                          "availableBytes": 193273528320
+                        }
+                      }
+                    }
                   },
                   {
                     "name": "Mac mini",
@@ -13631,6 +14135,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "worker-outdated",
                       "sentence": "Its NOTREcode is too old for this server, so its worker was refused.",
@@ -13660,6 +14165,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "signed-out",
                       "sentence": "The NOTREcode worker there is no longer allowed to join: its sign-in was refused or ran out.",
@@ -13736,6 +14242,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "not-running",
                       "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
@@ -13770,11 +14277,13 @@
                         "to": "08:00",
                         "timeZone": "Europe/Paris"
                       },
+                      "words": "Allowed 00:00–08:00",
                       "open": false,
                       "since": null,
                       "changesAt": 1796511600000
                     },
                     "note": "",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "not-running",
                       "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
@@ -13783,7 +14292,32 @@
                     },
                     "landing": [],
                     "usedOverSsh": null,
-                    "id": "family-mac"
+                    "id": "family-mac",
+                    "lastReading": {
+                      "at": 1796475600000,
+                      "status": {
+                        "host": {
+                          "name": "family-mac",
+                          "platform": "darwin",
+                          "cores": 8
+                        },
+                        "cpuPercent": 12,
+                        "load": {
+                          "one": 1.1,
+                          "five": 1.1,
+                          "fifteen": 1.1
+                        },
+                        "memory": {
+                          "totalBytes": 17179869184,
+                          "usedBytes": 7516192768
+                        },
+                        "disk": {
+                          "path": "/",
+                          "totalBytes": 493921239040,
+                          "availableBytes": 193273528320
+                        }
+                      }
+                    }
                   },
                   {
                     "name": "Mac mini",
@@ -13804,6 +14338,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "worker-outdated",
                       "sentence": "Its NOTREcode is too old for this server, so its worker was refused.",
@@ -13833,6 +14368,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "signed-out",
                       "sentence": "The NOTREcode worker there is no longer allowed to join: its sign-in was refused or ran out.",
@@ -13909,6 +14445,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "",
+                    "takesThreads": true,
                     "absence": null,
                     "landing": [],
                     "usedOverSsh": null,
@@ -14011,6 +14548,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "",
+                    "takesThreads": true,
                     "absence": null,
                     "landing": [],
                     "usedOverSsh": null,
@@ -14083,6 +14621,773 @@
         ]
       },
       {
+        "id": "fleet-hosts-updating",
+        "label": "Every machine is updated, one after the other: the first one runs, the second waits",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fleet.hosts",
+            "reply": {
+              "ok": true,
+              "output": {
+                "hosts": [
+                  {
+                    "name": "Linux tower",
+                    "connected": true,
+                    "status": "busy",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796490000000,
+                    "platform": "linux",
+                    "arch": "x64",
+                    "cpus": 16,
+                    "slots": 4,
+                    "outstanding": 3,
+                    "threads": ["t-1"],
+                    "freeDiskBytes": 236223201280,
+                    "freeMemoryBytes": 25769803776,
+                    "weight": 4,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": null,
+                    "note": "",
+                    "takesThreads": true,
+                    "absence": null,
+                    "landing": [],
+                    "usedOverSsh": {
+                      "at": 1796489640000,
+                      "what": "tests"
+                    },
+                    "id": "linux-tower"
+                  },
+                  {
+                    "name": "",
+                    "connected": true,
+                    "status": "paused",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796490000000,
+                    "platform": "darwin",
+                    "arch": "arm64",
+                    "cpus": 10,
+                    "slots": 2,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": 6442450944,
+                    "freeMemoryBytes": 25769803776,
+                    "weight": 1,
+                    "paused": true,
+                    "pausedUntil": 1796495400000,
+                    "hours": null,
+                    "note": "Runs the release builds; never lands",
+                    "takesThreads": true,
+                    "absence": null,
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "mac-mini"
+                  },
+                  {
+                    "name": "Family Mac",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796475600000,
+                    "platform": "darwin",
+                    "arch": "arm64",
+                    "cpus": 8,
+                    "slots": 1,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": {
+                      "allowed": {
+                        "days": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
+                        "from": "00:00",
+                        "to": "08:00",
+                        "timeZone": "Europe/Paris"
+                      },
+                      "words": "Allowed 00:00–08:00",
+                      "open": false,
+                      "since": null,
+                      "changesAt": 1796511600000
+                    },
+                    "note": "",
+                    "takesThreads": true,
+                    "absence": {
+                      "cause": "not-running",
+                      "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
+                      "next": "Start the worker on that machine:",
+                      "command": "notre worker join ws://100.64.0.1:7350 --id family-mac"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "family-mac",
+                    "lastReading": {
+                      "at": 1796475600000,
+                      "status": {
+                        "host": {
+                          "name": "family-mac",
+                          "platform": "darwin",
+                          "cores": 8
+                        },
+                        "cpuPercent": 12,
+                        "load": {
+                          "one": 1.1,
+                          "five": 1.1,
+                          "fifteen": 1.1
+                        },
+                        "memory": {
+                          "totalBytes": 17179869184,
+                          "usedBytes": 7516192768
+                        },
+                        "disk": {
+                          "path": "/",
+                          "totalBytes": 493921239040,
+                          "availableBytes": 193273528320
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "name": "WSL box",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 0,
+                    "platform": "unknown",
+                    "arch": "unknown",
+                    "cpus": 0,
+                    "slots": 0,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": null,
+                    "note": "Windows; at most one suite",
+                    "takesThreads": true,
+                    "absence": {
+                      "cause": "never-joined",
+                      "sentence": "No worker has joined from this machine yet.",
+                      "next": "On this server, print the line to run there:",
+                      "command": "notre fleet enroll --worker-id wsl-box"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "wsl-box"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "fleet.hostTools",
+            "reply": {
+              "ok": true,
+              "output": {
+                "hosts": [
+                  {
+                    "checkedAt": 1796488500000,
+                    "checking": false,
+                    "waiting": {
+                      "cause": "fleet-work",
+                      "sentence": "It is running fleet work. Its tools are read once it is free.",
+                      "next": null,
+                      "command": null
+                    },
+                    "tools": [
+                      {
+                        "tool": "node",
+                        "version": "24.22.3",
+                        "minimum": "24.22.3",
+                        "here": "24.22.3",
+                        "required": true,
+                        "why": "Node 24 runs a .ts file directly and answers node --run, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075)",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "pnpm",
+                        "version": "12.23.0",
+                        "minimum": "12.23.0",
+                        "here": "12.23.0",
+                        "required": true,
+                        "why": "the workspace needs pnpm 12 (catalog:, verifyDepsBeforeRun), and this check reads the first pnpm on PATH, the binary a shell would run: packageManager only re-executes the pinned release inside a project, so pnpm --version can print a newer version while the stale binary in front of it still has to go",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "git",
+                        "version": "2.43.0",
+                        "minimum": "2.45.0",
+                        "here": "2.56.0",
+                        "required": true,
+                        "why": "agents run git in a user’s repository: git cherry-pick --empty and git am --empty are Git 2.45, and a fleet host on 2.43 stopped on the first",
+                        "finding": "below-minimum",
+                        "severity": "blocking",
+                        "sentence": "git 2.43.0 is too old: 2.45.0 is the oldest that works.",
+                        "next": "It needs the password of an administrator there.",
+                        "command": "sudo apt-get install --only-upgrade -y git",
+                        "updates": false
+                      },
+                      {
+                        "tool": "jj",
+                        "version": "0.47.1",
+                        "minimum": "0.46.0",
+                        "here": "0.48.0",
+                        "required": true,
+                        "why": "jj rebase -s/-d, jj workspace add and jj file list as the workspace plugin runs them; 0.46 is the release its tests drive",
+                        "finding": "older-than-here",
+                        "severity": "blocking",
+                        "sentence": "jj 0.47.1 is older than the 0.48.0 on studio, so work that uses jj is not sent there.",
+                        "next": "NOTREcode can do this when you ask, or run it on that machine:",
+                        "command": "cargo install --locked jj-cli@0.48.0",
+                        "updates": true
+                      },
+                      {
+                        "tool": "flock",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs and landings on one machine take turns with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "perl",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs over ssh read their queue with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "chromium",
+                        "version": "1255",
+                        "minimum": null,
+                        "here": "1255",
+                        "required": false,
+                        "why": "browser tests open pages in the Chromium build Playwright downloads",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "bun",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": false,
+                        "why": "only the few tests of the Bun runtime start it",
+                        "finding": "not-needed",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "free disk",
+                        "version": "220.0 GB",
+                        "minimum": "9.8 GB",
+                        "here": null,
+                        "required": true,
+                        "why": "with less, test runs and landings start nothing there",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      }
+                    ],
+                    "host": "linux-tower",
+                    "name": "Linux tower",
+                    "update": {
+                      "group": "every-1",
+                      "askedAt": 1796489820000,
+                      "endedAt": null,
+                      "sentence": null,
+                      "stopping": false,
+                      "host": "linux-tower",
+                      "state": "running",
+                      "steps": [
+                        {
+                          "tool": "jj",
+                          "from": "0.47.1",
+                          "to": "0.48.0",
+                          "command": "cargo install --locked jj-cli@0.48.0",
+                          "undo": null,
+                          "found": null,
+                          "problem": null,
+                          "state": "running"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "checkedAt": 1796489760000,
+                    "checking": false,
+                    "waiting": null,
+                    "tools": [
+                      {
+                        "tool": "node",
+                        "version": "24.22.3",
+                        "minimum": "24.22.3",
+                        "here": "24.22.3",
+                        "required": true,
+                        "why": "Node 24 runs a .ts file directly and answers node --run, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075)",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "pnpm",
+                        "version": "12.23.0",
+                        "minimum": "12.23.0",
+                        "here": "12.23.0",
+                        "required": true,
+                        "why": "the workspace needs pnpm 12 (catalog:, verifyDepsBeforeRun), and this check reads the first pnpm on PATH, the binary a shell would run: packageManager only re-executes the pinned release inside a project, so pnpm --version can print a newer version while the stale binary in front of it still has to go",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "git",
+                        "version": "2.56.0",
+                        "minimum": "2.45.0",
+                        "here": "2.56.0",
+                        "required": true,
+                        "why": "agents run git in a user’s repository: git cherry-pick --empty and git am --empty are Git 2.45, and a fleet host on 2.43 stopped on the first",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "jj",
+                        "version": "0.48.0",
+                        "minimum": "0.46.0",
+                        "here": "0.48.0",
+                        "required": true,
+                        "why": "jj rebase -s/-d, jj workspace add and jj file list as the workspace plugin runs them; 0.46 is the release its tests drive",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "flock",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs and landings on one machine take turns with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "perl",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs over ssh read their queue with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "chromium",
+                        "version": "1255",
+                        "minimum": null,
+                        "here": "1255",
+                        "required": false,
+                        "why": "browser tests open pages in the Chromium build Playwright downloads",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "bun",
+                        "version": "1.4.2",
+                        "minimum": null,
+                        "here": null,
+                        "required": false,
+                        "why": "only the few tests of the Bun runtime start it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "free disk",
+                        "version": "6.0 GB",
+                        "minimum": "9.8 GB",
+                        "here": null,
+                        "required": true,
+                        "why": "with less, test runs and landings start nothing there",
+                        "finding": "low",
+                        "severity": "blocking",
+                        "sentence": "6.0 GB are free: under 9.8 GB no test run or landing starts.",
+                        "next": "Free space on that machine. Run this here to see what NOTREcode left there:",
+                        "command": "notre leftovers list",
+                        "updates": false
+                      }
+                    ],
+                    "host": "mac-mini",
+                    "name": "",
+                    "update": {
+                      "group": "every-1",
+                      "askedAt": 1796489820000,
+                      "endedAt": null,
+                      "sentence": null,
+                      "stopping": false,
+                      "host": "mac-mini",
+                      "state": "waiting",
+                      "steps": [
+                        {
+                          "tool": "jj",
+                          "from": "0.47.1",
+                          "to": "0.48.0",
+                          "command": "cargo install --locked jj-cli@0.48.0",
+                          "undo": null,
+                          "found": null,
+                          "problem": null,
+                          "state": "waiting"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "checkedAt": null,
+                    "checking": false,
+                    "waiting": {
+                      "cause": "offline",
+                      "sentence": "It is not connected. Its tools are read when it joins.",
+                      "next": null,
+                      "command": null
+                    },
+                    "tools": [],
+                    "host": "family-mac",
+                    "name": ""
+                  },
+                  {
+                    "checkedAt": null,
+                    "checking": false,
+                    "waiting": {
+                      "cause": "offline",
+                      "sentence": "It is not connected. Its tools are read when it joins.",
+                      "next": null,
+                      "command": null
+                    },
+                    "tools": [],
+                    "host": "wsl-box",
+                    "name": ""
+                  }
+                ],
+                "here": {
+                  "checkedAt": 1796489760000,
+                  "checking": false,
+                  "waiting": null,
+                  "tools": [
+                    {
+                      "tool": "node",
+                      "version": "24.22.3",
+                      "minimum": "24.22.3",
+                      "here": null,
+                      "required": true,
+                      "why": "Node 24 runs a .ts file directly and answers node --run, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075)",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "pnpm",
+                      "version": "12.23.0",
+                      "minimum": "12.23.0",
+                      "here": null,
+                      "required": true,
+                      "why": "the workspace needs pnpm 12 (catalog:, verifyDepsBeforeRun), and this check reads the first pnpm on PATH, the binary a shell would run: packageManager only re-executes the pinned release inside a project, so pnpm --version can print a newer version while the stale binary in front of it still has to go",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "git",
+                      "version": "2.56.0",
+                      "minimum": "2.45.0",
+                      "here": null,
+                      "required": true,
+                      "why": "agents run git in a user’s repository: git cherry-pick --empty and git am --empty are Git 2.45, and a fleet host on 2.43 stopped on the first",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "jj",
+                      "version": "0.48.0",
+                      "minimum": "0.46.0",
+                      "here": null,
+                      "required": true,
+                      "why": "jj rebase -s/-d, jj workspace add and jj file list as the workspace plugin runs them; 0.46 is the release its tests drive",
+                      "finding": "unknown",
+                      "severity": "none",
+                      "sentence": "jj on studio was not read, so the two were not compared.",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "flock",
+                      "version": null,
+                      "minimum": null,
+                      "here": null,
+                      "required": true,
+                      "why": "test runs and landings on one machine take turns with it",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "perl",
+                      "version": null,
+                      "minimum": null,
+                      "here": null,
+                      "required": true,
+                      "why": "test runs over ssh read their queue with it",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "chromium",
+                      "version": "1255",
+                      "minimum": null,
+                      "here": null,
+                      "required": false,
+                      "why": "browser tests open pages in the Chromium build Playwright downloads",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "bun",
+                      "version": null,
+                      "minimum": null,
+                      "here": null,
+                      "required": false,
+                      "why": "only the few tests of the Bun runtime start it",
+                      "finding": "unknown",
+                      "severity": "none",
+                      "sentence": "bun was not read.",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "free disk",
+                      "version": null,
+                      "minimum": "9.8 GB",
+                      "here": null,
+                      "required": true,
+                      "why": "with less, test runs and landings start nothing there",
+                      "finding": "unknown",
+                      "severity": "none",
+                      "sentence": "Its free disk was not read.",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    }
+                  ],
+                  "host": "local",
+                  "name": "studio"
+                }
+              }
+            }
+          },
+          {
+            "operation": "threads.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "t1",
+                "title": "Shard the web system tests",
+                "project": "/Users/me/dev/notrecode",
+                "createdBy": {
+                  "id": "local",
+                  "kind": "human",
+                  "installation": null
+                },
+                "createdAt": 1796484600000,
+                "updatedAt": 1796484600000,
+                "archivedAt": null,
+                "forkedFrom": null,
+                "importedFrom": null
+              }
+            }
+          },
+          {
+            "operation": "host.status",
+            "input": {},
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "studio",
+                  "platform": "darwin",
+                  "cores": 12
+                },
+                "cpuPercent": 38,
+                "load": {
+                  "one": 4.2,
+                  "five": 4.2,
+                  "fifteen": 4.2
+                },
+                "memory": {
+                  "totalBytes": 38654705664,
+                  "usedBytes": 23622320128
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 1067299373056,
+                  "availableBytes": 332859965440
+                }
+              }
+            }
+          },
+          {
+            "operation": "host.status",
+            "input": {
+              "worker": "linux-tower"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "linux-tower",
+                  "platform": "linux",
+                  "cores": 16
+                },
+                "cpuPercent": 93,
+                "load": {
+                  "one": 15.1,
+                  "five": 15.1,
+                  "fifteen": 15.1
+                },
+                "memory": {
+                  "totalBytes": 68719476736,
+                  "usedBytes": 42949672960
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 2000381018112,
+                  "availableBytes": 236223201280
+                }
+              }
+            }
+          },
+          {
+            "operation": "host.status",
+            "input": {
+              "worker": "mac-mini"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "mac-mini",
+                  "platform": "darwin",
+                  "cores": 10
+                },
+                "cpuPercent": 7,
+                "load": {
+                  "one": 0.8,
+                  "five": 0.8,
+                  "fifteen": 0.8
+                },
+                "memory": {
+                  "totalBytes": 17179869184,
+                  "usedBytes": 9663676416
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 244813135872,
+                  "availableBytes": 6442450944
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "fleet-hosts-phone",
         "label": "The same hosts on a phone",
         "state": "phone",
@@ -14113,6 +15418,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "",
+                    "takesThreads": true,
                     "absence": null,
                     "landing": [],
                     "usedOverSsh": {
@@ -14140,6 +15446,7 @@
                     "pausedUntil": 1796495400000,
                     "hours": null,
                     "note": "Runs the release builds; never lands",
+                    "takesThreads": true,
                     "absence": null,
                     "landing": [],
                     "usedOverSsh": null,
@@ -14169,11 +15476,13 @@
                         "to": "08:00",
                         "timeZone": "Europe/Paris"
                       },
+                      "words": "Allowed 00:00–08:00",
                       "open": false,
                       "since": null,
                       "changesAt": 1796511600000
                     },
                     "note": "",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "not-running",
                       "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
@@ -14182,7 +15491,32 @@
                     },
                     "landing": [],
                     "usedOverSsh": null,
-                    "id": "family-mac"
+                    "id": "family-mac",
+                    "lastReading": {
+                      "at": 1796475600000,
+                      "status": {
+                        "host": {
+                          "name": "family-mac",
+                          "platform": "darwin",
+                          "cores": 8
+                        },
+                        "cpuPercent": 12,
+                        "load": {
+                          "one": 1.1,
+                          "five": 1.1,
+                          "fifteen": 1.1
+                        },
+                        "memory": {
+                          "totalBytes": 17179869184,
+                          "usedBytes": 7516192768
+                        },
+                        "disk": {
+                          "path": "/",
+                          "totalBytes": 493921239040,
+                          "availableBytes": 193273528320
+                        }
+                      }
+                    }
                   },
                   {
                     "name": "WSL box",
@@ -14203,6 +15537,7 @@
                     "pausedUntil": null,
                     "hours": null,
                     "note": "Windows; at most one suite",
+                    "takesThreads": true,
                     "absence": {
                       "cause": "never-joined",
                       "sentence": "No worker has joined from this machine yet.",
@@ -14214,6 +15549,452 @@
                     "id": "wsl-box"
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "fleet.hostTools",
+            "reply": {
+              "ok": true,
+              "output": {
+                "hosts": [
+                  {
+                    "checkedAt": 1796488500000,
+                    "checking": false,
+                    "waiting": {
+                      "cause": "fleet-work",
+                      "sentence": "It is running fleet work. Its tools are read once it is free.",
+                      "next": null,
+                      "command": null
+                    },
+                    "tools": [
+                      {
+                        "tool": "node",
+                        "version": "24.22.3",
+                        "minimum": "24.22.3",
+                        "here": "24.22.3",
+                        "required": true,
+                        "why": "Node 24 runs a .ts file directly and answers node --run, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075)",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "pnpm",
+                        "version": "12.23.0",
+                        "minimum": "12.23.0",
+                        "here": "12.23.0",
+                        "required": true,
+                        "why": "the workspace needs pnpm 12 (catalog:, verifyDepsBeforeRun), and this check reads the first pnpm on PATH, the binary a shell would run: packageManager only re-executes the pinned release inside a project, so pnpm --version can print a newer version while the stale binary in front of it still has to go",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "git",
+                        "version": "2.43.0",
+                        "minimum": "2.45.0",
+                        "here": "2.56.0",
+                        "required": true,
+                        "why": "agents run git in a user’s repository: git cherry-pick --empty and git am --empty are Git 2.45, and a fleet host on 2.43 stopped on the first",
+                        "finding": "below-minimum",
+                        "severity": "blocking",
+                        "sentence": "git 2.43.0 is too old: 2.45.0 is the oldest that works.",
+                        "next": "It needs the password of an administrator there.",
+                        "command": "sudo apt-get install --only-upgrade -y git",
+                        "updates": false
+                      },
+                      {
+                        "tool": "jj",
+                        "version": "0.47.1",
+                        "minimum": "0.46.0",
+                        "here": "0.48.0",
+                        "required": true,
+                        "why": "jj rebase -s/-d, jj workspace add and jj file list as the workspace plugin runs them; 0.46 is the release its tests drive",
+                        "finding": "older-than-here",
+                        "severity": "blocking",
+                        "sentence": "jj 0.47.1 is older than the 0.48.0 on studio, so work that uses jj is not sent there.",
+                        "next": "NOTREcode can do this when you ask, or run it on that machine:",
+                        "command": "cargo install --locked jj-cli@0.48.0",
+                        "updates": true
+                      },
+                      {
+                        "tool": "flock",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs and landings on one machine take turns with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "perl",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs over ssh read their queue with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "chromium",
+                        "version": "1255",
+                        "minimum": null,
+                        "here": "1255",
+                        "required": false,
+                        "why": "browser tests open pages in the Chromium build Playwright downloads",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "bun",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": false,
+                        "why": "only the few tests of the Bun runtime start it",
+                        "finding": "not-needed",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "free disk",
+                        "version": "220.0 GB",
+                        "minimum": "9.8 GB",
+                        "here": null,
+                        "required": true,
+                        "why": "with less, test runs and landings start nothing there",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      }
+                    ],
+                    "host": "linux-tower",
+                    "name": "Linux tower"
+                  },
+                  {
+                    "checkedAt": 1796489760000,
+                    "checking": false,
+                    "waiting": null,
+                    "tools": [
+                      {
+                        "tool": "node",
+                        "version": "24.22.3",
+                        "minimum": "24.22.3",
+                        "here": "24.22.3",
+                        "required": true,
+                        "why": "Node 24 runs a .ts file directly and answers node --run, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075)",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "pnpm",
+                        "version": "12.23.0",
+                        "minimum": "12.23.0",
+                        "here": "12.23.0",
+                        "required": true,
+                        "why": "the workspace needs pnpm 12 (catalog:, verifyDepsBeforeRun), and this check reads the first pnpm on PATH, the binary a shell would run: packageManager only re-executes the pinned release inside a project, so pnpm --version can print a newer version while the stale binary in front of it still has to go",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "git",
+                        "version": "2.56.0",
+                        "minimum": "2.45.0",
+                        "here": "2.56.0",
+                        "required": true,
+                        "why": "agents run git in a user’s repository: git cherry-pick --empty and git am --empty are Git 2.45, and a fleet host on 2.43 stopped on the first",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "jj",
+                        "version": "0.48.0",
+                        "minimum": "0.46.0",
+                        "here": "0.48.0",
+                        "required": true,
+                        "why": "jj rebase -s/-d, jj workspace add and jj file list as the workspace plugin runs them; 0.46 is the release its tests drive",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "flock",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs and landings on one machine take turns with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "perl",
+                        "version": null,
+                        "minimum": null,
+                        "here": null,
+                        "required": true,
+                        "why": "test runs over ssh read their queue with it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "chromium",
+                        "version": "1255",
+                        "minimum": null,
+                        "here": "1255",
+                        "required": false,
+                        "why": "browser tests open pages in the Chromium build Playwright downloads",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "bun",
+                        "version": "1.4.2",
+                        "minimum": null,
+                        "here": null,
+                        "required": false,
+                        "why": "only the few tests of the Bun runtime start it",
+                        "finding": "ok",
+                        "severity": "none",
+                        "sentence": "",
+                        "next": null,
+                        "command": null,
+                        "updates": false
+                      },
+                      {
+                        "tool": "free disk",
+                        "version": "6.0 GB",
+                        "minimum": "9.8 GB",
+                        "here": null,
+                        "required": true,
+                        "why": "with less, test runs and landings start nothing there",
+                        "finding": "low",
+                        "severity": "blocking",
+                        "sentence": "6.0 GB are free: under 9.8 GB no test run or landing starts.",
+                        "next": "Free space on that machine. Run this here to see what NOTREcode left there:",
+                        "command": "notre leftovers list",
+                        "updates": false
+                      }
+                    ],
+                    "host": "mac-mini",
+                    "name": ""
+                  },
+                  {
+                    "checkedAt": null,
+                    "checking": false,
+                    "waiting": {
+                      "cause": "offline",
+                      "sentence": "It is not connected. Its tools are read when it joins.",
+                      "next": null,
+                      "command": null
+                    },
+                    "tools": [],
+                    "host": "family-mac",
+                    "name": ""
+                  },
+                  {
+                    "checkedAt": null,
+                    "checking": false,
+                    "waiting": {
+                      "cause": "offline",
+                      "sentence": "It is not connected. Its tools are read when it joins.",
+                      "next": null,
+                      "command": null
+                    },
+                    "tools": [],
+                    "host": "wsl-box",
+                    "name": ""
+                  }
+                ],
+                "here": {
+                  "checkedAt": 1796489760000,
+                  "checking": false,
+                  "waiting": null,
+                  "tools": [
+                    {
+                      "tool": "node",
+                      "version": "24.22.3",
+                      "minimum": "24.22.3",
+                      "here": null,
+                      "required": true,
+                      "why": "Node 24 runs a .ts file directly and answers node --run, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075)",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "pnpm",
+                      "version": "12.23.0",
+                      "minimum": "12.23.0",
+                      "here": null,
+                      "required": true,
+                      "why": "the workspace needs pnpm 12 (catalog:, verifyDepsBeforeRun), and this check reads the first pnpm on PATH, the binary a shell would run: packageManager only re-executes the pinned release inside a project, so pnpm --version can print a newer version while the stale binary in front of it still has to go",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "git",
+                      "version": "2.56.0",
+                      "minimum": "2.45.0",
+                      "here": null,
+                      "required": true,
+                      "why": "agents run git in a user’s repository: git cherry-pick --empty and git am --empty are Git 2.45, and a fleet host on 2.43 stopped on the first",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "jj",
+                      "version": "0.48.0",
+                      "minimum": "0.46.0",
+                      "here": null,
+                      "required": true,
+                      "why": "jj rebase -s/-d, jj workspace add and jj file list as the workspace plugin runs them; 0.46 is the release its tests drive",
+                      "finding": "unknown",
+                      "severity": "none",
+                      "sentence": "jj on studio was not read, so the two were not compared.",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "flock",
+                      "version": null,
+                      "minimum": null,
+                      "here": null,
+                      "required": true,
+                      "why": "test runs and landings on one machine take turns with it",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "perl",
+                      "version": null,
+                      "minimum": null,
+                      "here": null,
+                      "required": true,
+                      "why": "test runs over ssh read their queue with it",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "chromium",
+                      "version": "1255",
+                      "minimum": null,
+                      "here": null,
+                      "required": false,
+                      "why": "browser tests open pages in the Chromium build Playwright downloads",
+                      "finding": "ok",
+                      "severity": "none",
+                      "sentence": "",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "bun",
+                      "version": null,
+                      "minimum": null,
+                      "here": null,
+                      "required": false,
+                      "why": "only the few tests of the Bun runtime start it",
+                      "finding": "unknown",
+                      "severity": "none",
+                      "sentence": "bun was not read.",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    },
+                    {
+                      "tool": "free disk",
+                      "version": null,
+                      "minimum": "9.8 GB",
+                      "here": null,
+                      "required": true,
+                      "why": "with less, test runs and landings start nothing there",
+                      "finding": "unknown",
+                      "severity": "none",
+                      "sentence": "Its free disk was not read.",
+                      "next": null,
+                      "command": null,
+                      "updates": false
+                    }
+                  ],
+                  "host": "local",
+                  "name": "studio"
+                }
               }
             }
           },
@@ -36086,6 +37867,396 @@
             }
           }
         ]
+      },
+      {
+        "id": "threads-rail-none",
+        "label": "Folded sidebar with nothing running and nothing waiting",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.atWork",
+            "input": {
+              "includeFailed": true
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": []
+              }
+            }
+          }
+        ],
+        "drawsNothing": "no thread runs and none needs the person, so the rail keeps its views alone"
+      },
+      {
+        "id": "threads-rail-three",
+        "label": "Folded sidebar with a question, a failed turn and a running turn",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.atWork",
+            "input": {
+              "includeFailed": true
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": [
+                  {
+                    "id": "asks",
+                    "title": "Needs you",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "rail-asks-0",
+                        "title": "Land the collapsed rail",
+                        "detail": "Asks you a question",
+                        "at": null,
+                        "since": 1796489940000,
+                        "state": "asks",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-asks-0",
+                            "title": "Land the collapsed rail"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "failed",
+                    "title": "Failed",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "rail-failed-0",
+                        "title": "The unit run that stopped",
+                        "detail": "The last turn failed",
+                        "at": null,
+                        "since": 1796489880000,
+                        "state": "asks",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-failed-0",
+                            "title": "The unit run that stopped"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "working",
+                    "title": "Working",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "rail-running-0",
+                        "title": "Write the rail test",
+                        "detail": "Using Read",
+                        "at": null,
+                        "since": 1796489940000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-running-0",
+                            "title": "Write the rail test"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "threads-rail-twelve",
+        "label": "Folded sidebar with twelve threads that run or need you",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.atWork",
+            "input": {
+              "includeFailed": true
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": [
+                  {
+                    "id": "asks",
+                    "title": "Needs you",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "rail-asks-0",
+                        "title": "Land the collapsed rail",
+                        "detail": "Asks you a question",
+                        "at": null,
+                        "since": 1796489940000,
+                        "state": "asks",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-asks-0",
+                            "title": "Land the collapsed rail"
+                          }
+                        }
+                      },
+                      {
+                        "id": "rail-asks-1",
+                        "title": "Check the phone layout",
+                        "detail": "Asks you a question",
+                        "at": null,
+                        "since": 1796489760000,
+                        "state": "asks",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-asks-1",
+                            "title": "Check the phone layout"
+                          }
+                        }
+                      },
+                      {
+                        "id": "rail-asks-2",
+                        "title": "Answer the council",
+                        "detail": "Asks you a question",
+                        "at": null,
+                        "since": 1796489580000,
+                        "state": "asks",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-asks-2",
+                            "title": "Answer the council"
+                          }
+                        }
+                      },
+                      {
+                        "id": "rail-asks-3",
+                        "title": "Tidy the plan",
+                        "detail": "Asks you a question",
+                        "at": null,
+                        "since": 1796489400000,
+                        "state": "asks",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-asks-3",
+                            "title": "Tidy the plan"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "failed",
+                    "title": "Failed",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "rail-failed-0",
+                        "title": "The unit run that stopped",
+                        "detail": "The last turn failed",
+                        "at": null,
+                        "since": 1796489880000,
+                        "state": "asks",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-failed-0",
+                            "title": "The unit run that stopped"
+                          }
+                        }
+                      },
+                      {
+                        "id": "rail-failed-1",
+                        "title": "A turn that lost its provider",
+                        "detail": "The last turn failed",
+                        "at": null,
+                        "since": 1796489640000,
+                        "state": "asks",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-failed-1",
+                            "title": "A turn that lost its provider"
+                          }
+                        }
+                      },
+                      {
+                        "id": "rail-failed-2",
+                        "title": "Rebase that gave up",
+                        "detail": "The last turn failed",
+                        "at": null,
+                        "since": 1796489400000,
+                        "state": "asks",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-failed-2",
+                            "title": "Rebase that gave up"
+                          }
+                        }
+                      },
+                      {
+                        "id": "rail-failed-3",
+                        "title": "Build that broke",
+                        "detail": "The last turn failed",
+                        "at": null,
+                        "since": 1796489160000,
+                        "state": "asks",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-failed-3",
+                            "title": "Build that broke"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "working",
+                    "title": "Working",
+                    "folded": false,
+                    "rows": [
+                      {
+                        "id": "rail-running-0",
+                        "title": "Write the rail test",
+                        "detail": "Using Read",
+                        "at": null,
+                        "since": 1796489940000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-running-0",
+                            "title": "Write the rail test"
+                          }
+                        }
+                      },
+                      {
+                        "id": "rail-running-1",
+                        "title": "Read the design rules",
+                        "detail": "Using Read",
+                        "at": null,
+                        "since": 1796489820000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-running-1",
+                            "title": "Read the design rules"
+                          }
+                        }
+                      },
+                      {
+                        "id": "rail-running-2",
+                        "title": "Measure the bundle",
+                        "detail": "Using Read",
+                        "at": null,
+                        "since": 1796489700000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-running-2",
+                            "title": "Measure the bundle"
+                          }
+                        }
+                      },
+                      {
+                        "id": "rail-running-3",
+                        "title": "Name the words",
+                        "detail": "Using Read",
+                        "at": null,
+                        "since": 1796489580000,
+                        "state": "working",
+                        "model": "claude-code/opus",
+                        "account": "",
+                        "depth": 0,
+                        "parent": "",
+                        "command": {
+                          "command": "page.thread.open",
+                          "input": {
+                            "threadId": "rail-running-3",
+                            "title": "Name the words"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -36141,6 +38312,29 @@
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
+          {
+            "operation": "host.editors",
+            "reply": {
+              "ok": true,
+              "output": {
+                "preferred": "zed",
+                "editors": [
+                  {
+                    "id": "vscode",
+                    "label": "VS Code"
+                  },
+                  {
+                    "id": "zed",
+                    "label": "Zed"
+                  },
+                  {
+                    "id": "file-manager",
+                    "label": "Finder"
+                  }
+                ]
+              }
+            }
+          },
           {
             "operation": "fs.list",
             "reply": {
@@ -36363,6 +38557,29 @@
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
+          {
+            "operation": "host.editors",
+            "reply": {
+              "ok": true,
+              "output": {
+                "preferred": "zed",
+                "editors": [
+                  {
+                    "id": "vscode",
+                    "label": "VS Code"
+                  },
+                  {
+                    "id": "zed",
+                    "label": "Zed"
+                  },
+                  {
+                    "id": "file-manager",
+                    "label": "Finder"
+                  }
+                ]
+              }
+            }
+          },
           {
             "operation": "fs.list",
             "reply": {
@@ -38889,6 +41106,38 @@
                     ]
                   },
                   {
+                    "id": "fallback-list",
+                    "title": "Model list with fallbacks",
+                    "group": "Forms",
+                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/fallback-list"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "closed",
+                        "label": "The models in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "ordered",
+                        "label": "Rows a person puts in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "open",
+                        "label": "One row open",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -39046,6 +41295,26 @@
                         "id": "disabled",
                         "label": "Disabled",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "board-lane",
+                    "title": "Board lane",
+                    "group": "Layout",
+                    "source": "import { boardLane } from '@notrecode/web-plugin/board-lane'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/board-lane"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "columns",
+                        "label": "Two columns, one of them carried over",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -39232,6 +41501,26 @@
                         "id": "unknown",
                         "label": "Unknown: not read yet, never “none”",
                         "states": ["empty"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "row-drag",
+                    "title": "Row drag",
+                    "group": "Layout",
+                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/row-drag"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "handle",
+                        "label": "A row with the grip",
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -39721,6 +42010,18 @@
                       {
                         "name": "accent-subtle",
                         "variable": "--notre-color-accent-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "accent-bubble",
+                        "variable": "--notre-color-accent-bubble",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "bubble-text",
+                        "variable": "--notre-color-bubble-text",
                         "value": "",
                         "paints": []
                       },
@@ -42296,6 +44597,38 @@
                     ]
                   },
                   {
+                    "id": "fallback-list",
+                    "title": "Model list with fallbacks",
+                    "group": "Forms",
+                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/fallback-list"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "closed",
+                        "label": "The models in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "ordered",
+                        "label": "Rows a person puts in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "open",
+                        "label": "One row open",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -42453,6 +44786,26 @@
                         "id": "disabled",
                         "label": "Disabled",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "board-lane",
+                    "title": "Board lane",
+                    "group": "Layout",
+                    "source": "import { boardLane } from '@notrecode/web-plugin/board-lane'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/board-lane"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "columns",
+                        "label": "Two columns, one of them carried over",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -42639,6 +44992,26 @@
                         "id": "unknown",
                         "label": "Unknown: not read yet, never “none”",
                         "states": ["empty"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "row-drag",
+                    "title": "Row drag",
+                    "group": "Layout",
+                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/row-drag"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "handle",
+                        "label": "A row with the grip",
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -43128,6 +45501,18 @@
                       {
                         "name": "accent-subtle",
                         "variable": "--notre-color-accent-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "accent-bubble",
+                        "variable": "--notre-color-accent-bubble",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "bubble-text",
+                        "variable": "--notre-color-bubble-text",
                         "value": "",
                         "paints": []
                       },
@@ -45680,6 +48065,38 @@
                     ]
                   },
                   {
+                    "id": "fallback-list",
+                    "title": "Model list with fallbacks",
+                    "group": "Forms",
+                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/fallback-list"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "closed",
+                        "label": "The models in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "ordered",
+                        "label": "Rows a person puts in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "open",
+                        "label": "One row open",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -45837,6 +48254,26 @@
                         "id": "disabled",
                         "label": "Disabled",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "board-lane",
+                    "title": "Board lane",
+                    "group": "Layout",
+                    "source": "import { boardLane } from '@notrecode/web-plugin/board-lane'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/board-lane"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "columns",
+                        "label": "Two columns, one of them carried over",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -46023,6 +48460,26 @@
                         "id": "unknown",
                         "label": "Unknown: not read yet, never “none”",
                         "states": ["empty"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "row-drag",
+                    "title": "Row drag",
+                    "group": "Layout",
+                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/row-drag"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "handle",
+                        "label": "A row with the grip",
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -46864,6 +49321,50 @@
                             "theme": "contrast",
                             "light": "#eef2fd",
                             "dark": "#18203a"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "accent-bubble",
+                        "variable": "--notre-color-accent-bubble",
+                        "value": "#e7e9f5",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#e7e9f5",
+                            "dark": "#143643"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#fbede4",
+                            "dark": "#143643"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#eef2fd",
+                            "dark": "#143643"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "bubble-text",
+                        "variable": "--notre-color-bubble-text",
+                        "value": "#1b1a19",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#1b1a19",
+                            "dark": "#ffffff"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#1f1a15",
+                            "dark": "#ffffff"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#000000",
+                            "dark": "#ffffff"
                           }
                         ]
                       },
@@ -50296,6 +52797,38 @@
                     ]
                   },
                   {
+                    "id": "fallback-list",
+                    "title": "Model list with fallbacks",
+                    "group": "Forms",
+                    "source": "import { FallbackList } from '@notrecode/web-plugin/fallback-list'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/fallback-list"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "closed",
+                        "label": "The models in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "ordered",
+                        "label": "Rows a person puts in order",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "open",
+                        "label": "One row open",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "choice-mark",
                     "title": "Radio and checkbox rows",
                     "group": "Forms",
@@ -50453,6 +52986,26 @@
                         "id": "disabled",
                         "label": "Disabled",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "board-lane",
+                    "title": "Board lane",
+                    "group": "Layout",
+                    "source": "import { boardLane } from '@notrecode/web-plugin/board-lane'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/board-lane"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "columns",
+                        "label": "Two columns, one of them carried over",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -50676,6 +53229,26 @@
                         "label": "Unknown: not read yet, never “none”",
                         "states": ["empty"],
                         "code": "PanelParts.unknown(h, { retry: Message.Retried() })"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "row-drag",
+                    "title": "Row drag",
+                    "group": "Layout",
+                    "source": "import { DragRows, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/row-drag"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "handle",
+                        "label": "A row with the grip",
+                        "states": ["default"],
+                        "code": ""
                       }
                     ]
                   },
@@ -51164,6 +53737,18 @@
                       {
                         "name": "accent-subtle",
                         "variable": "--notre-color-accent-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "accent-bubble",
+                        "variable": "--notre-color-accent-bubble",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "bubble-text",
+                        "variable": "--notre-color-bubble-text",
                         "value": "",
                         "paints": []
                       },

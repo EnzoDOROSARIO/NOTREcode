@@ -134,7 +134,13 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   const setupServices = yield* Layer.build(Layer.merge(Workspace.layer(workspaceRoot), ShellJobs.layer))
   const kernel = yield* makeKernel([
     toolsCorePlugin(),
-    fleetPlugin({ coordinator, costModel: input.costModel, awayNoticeMs: input.awayNoticeMs, toolCheckMinutes: input.toolCheckMinutes ?? 0 }),
+    fleetPlugin({
+      coordinator,
+      costModel: input.costModel,
+      awayNoticeMs: input.awayNoticeMs,
+      toolCheckMinutes: input.toolCheckMinutes ?? 0,
+      toolUpdatePollMs: 20,
+    }),
     ...(input.plugins ?? []),
   ]).pipe(Effect.provide(setupServices))
   const enrollment = yield* kernel.invoke(fleetEnroll, {})

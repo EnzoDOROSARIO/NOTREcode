@@ -45,6 +45,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/ui-kit": "catalog:",
     "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
@@ -119,6 +120,86 @@
         ],
         "remote": {
           "url": "the roster and its pauses live in the running coordinator, so only the server that hosts it can read or change them"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "tools"
+        ],
+        "summary": "See which tools each machine has, what is missing or too old, and the next step for each.",
+        "module": "./cli/fleet",
+        "export": "fleetToolsCommand",
+        "operations": [
+          "fleet.hostTools"
+        ],
+        "capabilities": [],
+        "json": "{hosts, here?}",
+        "replaces": [
+          "fleet.hostTools"
+        ],
+        "remote": {
+          "url": "the tools and their readings live in the running coordinator, so only the server that hosts it can read them"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "tools-update"
+        ],
+        "summary": "Update the tools of a machine that are behind, after showing the plan; --approve starts exactly that plan.",
+        "module": "./cli/fleet",
+        "export": "fleetToolsUpdateCommand",
+        "operations": [
+          "fleet.toolsUpdate"
+        ],
+        "capabilities": [],
+        "json": "{planId, started, machines, summary}",
+        "replaces": [
+          "fleet.toolsUpdate"
+        ],
+        "remote": {
+          "url": "an update of tools runs on the coordinator, which holds the machines' work and state"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "tools-update-all"
+        ],
+        "summary": "Update the tools of every machine, one after the other, after showing the plan; --approve starts exactly that plan.",
+        "module": "./cli/fleet",
+        "export": "fleetToolsUpdateAllCommand",
+        "operations": [
+          "fleet.toolsUpdateAll"
+        ],
+        "capabilities": [],
+        "json": "{planId, started, machines, summary}",
+        "replaces": [
+          "fleet.toolsUpdateAll"
+        ],
+        "remote": {
+          "url": "an update of tools runs on the coordinator, which holds the machines' work and state"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "tools-update-stop"
+        ],
+        "summary": "Stop an update of tools that waits or runs, or dismiss the result of one that ended.",
+        "module": "./cli/fleet",
+        "export": "fleetToolsUpdateStopCommand",
+        "operations": [
+          "fleet.toolsUpdateStop"
+        ],
+        "capabilities": [],
+        "json": "{summary}",
+        "replaces": [
+          "fleet.toolsUpdateStop"
+        ],
+        "remote": {
+          "url": "an update of tools runs on the coordinator, which holds the machines' work and state"
         }
       },
       {

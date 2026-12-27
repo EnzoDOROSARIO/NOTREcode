@@ -26,7 +26,13 @@ const setup = Effect.fn('tool checks fixture')(function* (landing: Set<string> =
   const machine = yield* makeToolMachine()
   const cluster = yield* startCluster({ workers: 1, toolPlaces: machine.places })
   const file = machine.path.join(machine.root, 'state', 'fleet', 'host-tools.json')
-  const open = HostToolChecks.make({ file, coordinator: cluster.coordinator, here: Effect.succeed(here), landingOn: Effect.sync(() => landing) })
+  const open = HostToolChecks.make({
+    file,
+    coordinator: cluster.coordinator,
+    here: Effect.succeed(here),
+    hereName: 'the Mac',
+    landingOn: Effect.sync(() => landing),
+  })
   const checks = yield* open
   const check = (reason: 'person' | 'look' | 'automatic') => checks.check('worker-1', reason).pipe(Effect.provideService(Kernel, cluster.kernel))
   const reportFrom = (from: typeof checks) => Effect.map(from.report([{ id: 'worker-1', name: 'Tower' }]), ([report]) => report ?? assert.fail('no report'))
@@ -58,7 +64,7 @@ describe('the tools of a fleet machine', () => {
           bun: 'not-needed',
           'free disk': 'ok',
         })
-        assert.include(report.tools.find(tool => tool.tool === 'jj')?.sentence, 'jj 0.47.1 is older than this machine’s 0.48.0')
+        assert.include(report.tools.find(tool => tool.tool === 'jj')?.sentence, 'jj 0.47.1 is older than the 0.48.0 on the Mac')
         for (const tool of report.tools) if (tool.severity !== 'none') assert.isNotNull(tool.next, `${tool.tool} names a next step`)
 
         const reopened = yield* fleet.reportFrom(yield* fleet.open)

@@ -21,6 +21,8 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
+    "@playwright/test": "catalog:",
     "effect": "catalog:"
   }
 }
