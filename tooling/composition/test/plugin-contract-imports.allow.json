@@ -32,8 +32,6 @@
     "plugins/ai-accounts/src/quota-source.ts → @notrecode/triggers",
     "plugins/ai-accounts/src/subscription-route.ts → @notrecode/models",
     "plugins/ai-accounts/src/ui/add-account.ts → @notrecode/models/providers-contracts",
-    "plugins/artifacts/src/plugin.ts → @notrecode/web-tools/address-guard",
-    "plugins/artifacts/src/plugin.ts → @notrecode/web-tools/pinned-lookup",
     "plugins/assist/src/cli/assist.ts → @notrecode/relay/client",
     "plugins/assist/src/cli/get-help.ts → @notrecode/relay/carrier",
     "plugins/assist/src/cli/get-help.ts → @notrecode/relay/client",
@@ -169,6 +167,7 @@
     "plugins/workstream/src/plugin.ts → @notrecode/agent-loop/question-board",
     "plugins/workstream/src/plugin.ts → @notrecode/runs/authoring",
     "plugins/agent-loop/src/contributions/sources.ts → @notrecode/runs/authoring",
-    "plugins/agent-runtimes/src/contributions/sources.ts → @notrecode/runs/authoring"
+    "plugins/agent-runtimes/src/contributions/sources.ts → @notrecode/runs/authoring",
+    "plugins/tweet-context/src/builtin.ts → @notrecode/artifacts/node"
   ]
 }

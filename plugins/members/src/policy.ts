@@ -224,6 +224,7 @@ export const defaultOperationRights = {
   'viewer.open': 'read',
   'threads.subscribe': 'read',
   'threads.side.promote': 'queue',
+  'animations.save': 'queue',
   'artifacts.put': 'queue',
   'artifacts.copyNamed': 'queue',
   'artifacts.deliver': 'queue',
