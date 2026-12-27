@@ -78,12 +78,15 @@ Could not read Plans. Try again
    them all, read side by side with a time limit each.
 2. **A row** has a full reference (source and id), a title, a shared state, the source's own word for it, when it changed and
    how to open it. It may add who has it, why it needs you, its project, its threads, the row it belongs to and
-   actions. No priority, claims, columns, budgets or step conditions.
+   actions. No priority, claims, columns, budgets or step conditions. The row does not show the id: it is in the item's
+   sheet, in "Copy id" in the right-click menu, and in what the filter finds. A line inside a row sits close under the
+   title and is smaller than it; on the phone only a line with a button is 44 px high.
 3. **Five shared states**: to do, active, review, done, dropped. With another source on, the list is grouped by these. A work
    file that is Queued goes under to do, In progress under active, Built under review, Landed and Closed under done, and the
    row keeps its own word. With workstream alone the headings stay as today.
 4. **Activity is not a row.** A goal or a plan run names the rows it is about. On several rows it is shown once, with
-   "also on 2 others". With no known row it shows under Running or Needs you, only while it runs or waits for you. A plan
+   "also on 2 others". With no known row it shows in a group "Not on an item", last before Done, only while it runs or
+   waits for you; "Needs you" finds it there too. A plan
    run started by a goal shows as the goal, once.
 5. **Every source says how its read went**: complete, more not shown, or failed with the reason. A failed source is never
    shown as empty.
@@ -160,13 +163,16 @@ Tests that fail first:
 
 ## Later slices
 
-- [ ] A drawing of the joined list, desktop and phone, reviewed by the owner before the first slice is built. ^8tv48tq9
+- [ ] A drawing of the joined list, desktop and phone, reviewed by the owner before the first slice is built. Drawn; the
+      owner's review is open. ^8tv48tq9
 - [ ] First slice: the contract, backlog rows, a shared task as a line inside its item. ^7aega6xe
 - [ ] Goals and plan runs as lines. ^v4wys01t
       Goals name a work file only (`plugins/goals/src/contracts.ts:63`), so they need a full reference; `plans.list` gives the
       20 newest unless asked (`plugins/plans/src/plugin.ts:439`), so running ones are asked for by state.
-- [ ] Plans can be read with Decide off. ^b5z6k0ef
-- [ ] A goal that waits, with Plans off, says to turn on Plans. ^gw41tpn5
+- [ ] Plans can be read with Decide off. Built on another line (`fix(plans): require Decide only when judging a step`), not
+      landed yet: tick it when that lands. ^b5z6k0ef
+- [x] A goal that waits, with Plans off, says to turn on Plans. Proof: `plugins/goals/test/waits.test.ts`, green on
+      the revision that waits to land. ^gw41tpn5
 - [ ] The copied title, kind and path leave `workstream_thread_links`. ^5k3xpz2m
 - [ ] The GitHub adapter moves to `packages/outside-sync`. ^9y4859s2
 - [ ] The shared list gets its own plugin and adds rows. ^y29ppdzb
