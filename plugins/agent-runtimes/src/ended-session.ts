@@ -6,14 +6,46 @@ import { ClaudeSessions } from './claude-session.ts'
 import { activeStates } from './contributions/run-common.ts'
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { decodeSpoolEntry, type SpoolEntry } from './keeper/wire.ts'
+import { SessionLines } from './session-lines.ts'
 
 /** Recovery tolerates damaged rows. Deletion requires positive evidence for the entire stream. */
 type Proof = Extract<SpoolEntry, { _tag: 'Exit' }>['settled']
+
+/**
+ * What the lines of a session leave open: a message whose last word is not a result that answered it, because it was
+ * queued, given back or cut by a Stop, may be sent again, and that decision reads its names here; a background task with
+ * no end still has its output looked up here. One that cannot be told counts as open.
+ */
+const openWork = () => {
+  const messages = new Set<string>()
+  const tasks = new Set<string>()
+
+  return {
+    see: (text: string) => {
+      const line = Option.getOrUndefined(SessionLines.decode(text))
+      if (line === undefined) return
+      const given = SessionLines.givenBack(line)
+      if (given !== undefined) messages.add(SessionLines.ownId(given))
+      const answered = line.type === 'result' && !SessionLines.aborted(line)
+      for (const uuid of SessionLines.named(line)) {
+        if (answered) messages.delete(uuid)
+        else messages.add(uuid)
+      }
+      for (const { taskId } of SessionLines.outputsNamed(line)) tasks.add(taskId)
+      if (line.type !== 'system' || line.task_id === undefined) return
+      if (line.subtype === 'task_started') tasks.add(line.task_id)
+      if (line.subtype === 'task_notification') tasks.delete(line.task_id)
+    },
+    none: () => messages.size === 0 && tasks.size === 0,
+  }
+}
+
 export const endedSession = () => {
   let opened = false
   let last = 0
   let ack = 0
   let proof: Proof
+  const work = openWork()
   const accept = (row: string) => {
     const decoded = decodeSpoolEntry(row)
     if (Option.isNone(decoded) || proof !== undefined) return false
@@ -24,15 +56,18 @@ export const endedSession = () => {
     } else if (entry._tag === 'Line') {
       last += 1
       if (entry.seq !== last) return false
+      work.see(entry.text)
     } else if (entry._tag === 'Reader') {
       if (!entry.id || entry.after < 0 || entry.after > last) return false
+    } else if (entry._tag === 'Unrecorded') {
+      // Forbids to cut an open session; this one is judged by its end and its runs.
     } else if (entry._tag === 'Identity') {
       if (!entry.sessionId || entry.seq !== last) return false
     } else if (entry._tag === 'Ack') {
       if (entry.seq < ack || entry.seq > last) return false
       ack = entry.seq
     } else {
-      if (entry._tag !== 'Exit' || last === 0 || ack !== last || entry.exitCode !== 0 || entry.signal !== null || !entry.settled) return false
+      if (entry._tag !== 'Exit' || last === 0 || ack !== last || entry.exitCode !== 0 || entry.signal !== null || !entry.settled || !work.none()) return false
       proof = entry.settled
     }
     return true
@@ -102,6 +137,32 @@ export const removeUnchanged = Effect.fnUntraced(function* (file: string, seen: 
   return true
 })
 
+/** More runs of one thread than this are not read through: the record of such a thread stays. */
+const runsRead = 200
+
+/**
+ * Whether every run of the thread that used this session is over for good. A failed or stopped one is over too, but Retry
+ * settles it from the session's lines, so only `completed` counts; a thread whose runs do not all fit is not told.
+ */
+export const overForGood = Effect.fnUntraced(function* (input: { readonly threadId: string; readonly kind: string; readonly keeperId: string }) {
+  const kernel = yield* Kernel
+  const runs = yield* kernel.invoke(runsList, { threadId: input.threadId, limit: runsRead })
+  if (runs.length >= runsRead || runs.some(run => activeStates.some(state => state === run.state))) return false
+  const own = runs.filter(run => run.kind === input.kind)
+  const usesSession = (runId: string) =>
+    Effect.map(kernel.invoke(runsRecord, { runId }), record =>
+      record.entries.some(entry => entry.name === warmStep && Option.exists(ExternalReceipt.readWarm(entry.data), turn => turn.keeperId === input.keeperId)),
+    )
+  const newest = own[0]
+  if (newest?.state !== 'completed' || !(yield* usesSession(newest.runId))) return false
+  const retried = yield* Effect.findFirst(
+    own.filter(run => run.state !== 'completed'),
+    run => usesSession(run.runId),
+  )
+
+  return Option.isNone(retried)
+})
+
 /** Sample a different window each boot so old, unprovable files cannot starve later ones. */
 export const sweepEnded = Effect.fnUntraced(function* (
   directory: string,
@@ -109,7 +170,6 @@ export const sweepEnded = Effect.fnUntraced(function* (
   kind: string,
   gone: (pid: number) => Effect.Effect<boolean>,
 ) {
-  const kernel = yield* Kernel
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const files = names.filter(name => /^session-[a-f0-9]{16}\.spool\.jsonl$/u.test(name))
@@ -134,12 +194,7 @@ export const sweepEnded = Effect.fnUntraced(function* (
       const threadId = proof.threadId
       const lock = yield* ClaudeSessions.startLock(threadId)
       yield* lock.take
-      if ((yield* kernel.invoke(runsList, { threadId, states: [...activeStates], limit: 1 })).length) return
-      const [run] = yield* kernel.invoke(runsList, { threadId, kind, limit: 1 })
-      if (run?.state !== 'completed') return
-      const record = yield* kernel.invoke(runsRecord, { runId: run.runId })
-      const warm = record.entries.findLast(entry => entry.name === warmStep)
-      if (warm === undefined || !Option.exists(ExternalReceipt.readWarm(warm.data), turn => turn.keeperId === id)) return
+      if (!(yield* overForGood({ threadId, kind, keeperId: id }))) return
       if ((yield* fs.readDirectory(directory)).some(other => other.startsWith(id + '.') && other !== name && other !== id + '.end.jsonl')) return
       if (!(yield* removeUnchanged(file, original))) return
       count += 1

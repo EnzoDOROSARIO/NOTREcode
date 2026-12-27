@@ -407,6 +407,18 @@ logged each start's argv, stdin and stdout, and each mode's Claude session trans
    is built. The gap is the connectors, not the warm session itself. ⚠ That both modes cost the same without connectors
    is expected but not measured (no connector-free login was run).
 
+## Compacting an open session
+
+The spool keeps reader starts and the session identity across a keeper crash. The start-up sweep removes the record of an
+ended session only, when no retry and no resend can read it. Before lines of an open session may be cut:
+
+1. The end of each run's reader position is durable: a finished run frees its lines, a lost one does not.
+2. Recovery keeps the task outputs, command ids and message names that `SessionReadings.resends` reads.
+3. The start of a reader that is away for now is kept.
+4. An unknown start keeps everything. A spool with an `Unrecorded` entry let a reader go on before its start was on
+   disk (full disk, slow sync): none of its lines are cut while the session is open.
+5. Tests cover every crash point and readers that reconnect at the same time.
+
 ## Open items
 
 - [x] A warm session with an open permission request is not closed as idle or to make room, so its keeper no longer leaves while a request waits; done by `49f4494bb229` with its own tests (`plugins/agent-runtimes/test/keeper-closing.system.test.ts`) ^kp7asw3d #internal
@@ -414,4 +426,4 @@ logged each start's argv, stdin and stdout, and each mode's Claude session trans
 - [x] A Claude turn closes once its result came, whatever number of messages that result leaves out: a message the CLI started and completed before it counts as answered, and a Stop without force ends a turn whose CLI is idle. A message not started yet still keeps the turn open; all 26 recorded captures agree with the rule. Tests in session-tracker.test.ts ^sttrn7kd #internal
 - [x] Shown on a scratch server, with a stand-in CLI that leaves a message out of its result: the turn closes, and a Stop without force ends it when the CLI never says the message is done. Both time out without the repair; tests in claude-stop.system.test.ts ^stcvw4qh #internal
 - [ ] Look for a step after the result whose failure keeps a Claude turn open; none was found by reading, so nothing was changed. Starts when a turn sticks again although its result came ^stcvs6pn #internal
-- [ ] Compact live spools above the configured 32 MB threshold (request 168f39d2-c8dd-4e0a-b3e0-b8a11515e5cb, “below every reader, turn and wake cursor”). Reader starts and session identity survive a keeper crash (emi 32c135d6e43c5fc3). Resume once terminal runs can retire their positions durably and recovery preserves earlier task outputs and message IDs used by SessionReadings.resends. Until then a disconnected reader may still need the prefix. Verify every crash boundary and concurrent reconnect on emi. ^sp7crs42
+- [ ] Compact the spool of a session that is still open (request 168f39d2). Stopped on purpose on 27 Dec (e6d0e722): a message sent twice is worse than a full disk. Only ended sessions are swept. Resume once the five conditions under "Compacting an open session" hold. ^sp7crs42
