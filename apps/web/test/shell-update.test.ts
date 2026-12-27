@@ -1140,6 +1140,16 @@ describe('a thread panel retargeted by the address follows it in one update', ()
   )
 })
 
+describe('web.floatingPhoneLook in the shell model', () => {
+  it('starts off, and ReceivedPhoneLook turns the dock on and off again', () => {
+    const initial = shell.init('').model
+    assert.isFalse(initial.phoneLook)
+    const on = shell.update(initial, ShellMessage.ReceivedPhoneLook({ on: true })).model
+    assert.isTrue(on.phoneLook)
+    assert.isFalse(shell.update(on, ShellMessage.ReceivedPhoneLook({ on: false })).model.phoneLook)
+  })
+})
+
 describe('web.phoneBar and web.search in the shell model', () => {
   it('start unset (today’s bar, the palette) and ReceivedPhoneBar stores both values', () => {
     const initial = shell.init('').model

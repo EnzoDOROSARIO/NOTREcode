@@ -58,13 +58,13 @@ const assertNoOverflowAndTouchTargets = (
     }
   })
 
-describe('Native mobile Zen polish', () => {
+describe('web: the floating phone look', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'renders the floating bottom dock, detached compose button, clean thread header/composer, and model picker sheet on 390x844',
       () =>
         Effect.gen(function* () {
-          const { openAt, pageErrors, paths } = yield* openSession(
+          const { openAt, invoke, pageErrors, paths } = yield* openSession(
             JSON.stringify([
               {
                 text: [
@@ -75,8 +75,9 @@ describe('Native mobile Zen polish', () => {
             { artifacts },
           )
 
+          yield* invoke('config.set', { key: 'web.floatingPhoneLook', value: true })
           const page = yield* openAt(phoneDark, '/')
-          yield* seeVisible(page, '#phone-nav', 20_000)
+          yield* seeVisible(page, '#phone-nav[data-phone-dock]', 20_000)
           yield* seeVisible(page, '#message-draft', 20_000)
           yield* assertNoOverflowAndTouchTargets(page, 'new thread dark')
           yield* paths.shoot(page, 'phone-zen-native/02-phone-new-thread-dark.png')

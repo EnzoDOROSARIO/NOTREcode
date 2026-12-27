@@ -9,7 +9,8 @@ import { Effect, Fiber, type Schema, Stream, SubscriptionRef } from 'effect'
 /** The `web.*` settings by key, as `config.get { plugin: 'web' }` answers them (an unset one carries its default). */
 type WebSettings = ReadonlyMap<string, Schema.Json>
 
-const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
+/** The config plugin's contracts, loaded after the page. */
+export const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 /**
  * Opening 3 threads read `config.get` 24 times (17 duplicates): each view asked again for a setting nobody changed. The

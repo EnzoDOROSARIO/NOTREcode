@@ -145,25 +145,6 @@ const segmentStyles = {
     borderRadius: 'md',
     backgroundColor: 'bg',
     overflowX: 'auto',
-    phone: {
-      position: 'relative',
-      isolation: 'isolate',
-      paddingBlock: 0,
-      borderWidth: 0,
-      backgroundColor: 'transparent',
-      '&::before': {
-        content: '""',
-        position: 'absolute',
-        insetInline: 0,
-        insetBlock: '5px',
-        zIndex: -1,
-        borderWidth: '1px',
-        borderStyle: 'solid',
-        borderColor: 'border',
-        borderRadius: 'md',
-        backgroundColor: 'bg-muted',
-      },
-    },
   }),
   item: css.class({
     flex: 'none',
@@ -180,27 +161,7 @@ const segmentStyles = {
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
-    phone: {
-      position: 'relative',
-      isolation: 'isolate',
-      height: '44px',
-      minWidth: '44px',
-      fontSize: 'xs',
-      '&::before': {
-        content: '""',
-        position: 'absolute',
-        insetInline: 0,
-        insetBlock: '7px',
-        zIndex: -1,
-        borderWidth: '1px',
-        borderStyle: 'solid',
-        borderColor: 'transparent',
-        borderRadius: 'sm',
-        backgroundColor: 'transparent',
-      },
-      '&[aria-pressed="true"]': { backgroundColor: 'transparent', color: 'fg' },
-      '&[aria-pressed="true"]::before': { backgroundColor: 'bg-raised', borderColor: 'border-strong', boxShadow: 'control' },
-    },
+    phone: { height: '44px', minWidth: '44px' },
   }),
 }
 
@@ -223,6 +184,7 @@ const segmented = <V extends string>(
     .attr('role', 'group')
     .attr('aria-label', options.label)
     .class(segmentStyles.group)
+    .attr('data-usage-segments', '')
     .children(
       options.options.map(option =>
         h.button

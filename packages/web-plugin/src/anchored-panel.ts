@@ -41,9 +41,9 @@ export const anchoredPanel = {
     phone: {
       display: 'block',
       flex: 'none',
+      alignSelf: 'center',
       width: '36px',
       height: '4px',
-      marginInline: 'auto',
       marginTop: 1,
       borderRadius: 'full',
       backgroundColor: 'border-strong',

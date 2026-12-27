@@ -547,22 +547,34 @@ describe('web: review island', () => {
             assert.isAtMost(longLine.root, 0, 'the diff never scrolls the page sideways')
             const paneMetrics = yield* metricsOf(page, '[data-review-panel]')
             assert.isAtMost(paneMetrics.scroll - paneMetrics.client, 1, 'the pane itself never scrolls sideways')
-            // Wrap breaks that line into rows at the pane's edge, and gives the one row back when pressed again.
-            const oneRow = (yield* boxOf(page, longText)).height
-            yield* clickSelector(page, '[data-review-wrap]')
-            yield* seeAttached(page, `[data-review-file="${chunkPath}"] .cm-lineWrapping`)
-            assert.isAtLeast((yield* boxOf(page, longText)).height, oneRow * 3, 'a wrapped 200-character line takes several rows')
-            const wrappedCode = yield* metricsOf(page, `[data-review-file="${chunkPath}"] .cm-scroller`)
-            assert.isAtMost(wrappedCode.scroll - wrappedCode.client, 1, 'nothing is left to scroll sideways')
-            const signIndent = yield* Effect.promise(() =>
+            // Read while the line is wrapped (the wide branch below): an unwrapped line has nothing to measure.
+            const signIndent = Effect.promise(() =>
               page
                 .locator(`[data-review-file="${chunkPath}"] .cm-changedLine`)
                 .first()
                 .evaluate(line => getComputedStyle(line, '::before').textIndent),
             )
-            assert.strictEqual(signIndent, '0px', 'the + of a wrapped line stays in view')
-            yield* clickSelector(page, '[data-review-wrap]')
-            yield* seeAttached(page, `[data-review-file="${chunkPath}"] .cm-content:not(.cm-lineWrapping)`)
+            if (phone(viewport)) {
+              // A phone hides the Wrap button (`styles.wrap`), and with the look off nothing wraps the diff in its place:
+              // the 200-character line keeps the one row a short line takes and scrolls inside the code view, as it does
+              // on main at 390 px. Whether a phone's diff should wrap by itself is a change of its own, not a test's.
+              assert.isFalse(yield* visible(page, '[data-review-wrap]'), 'a phone draws no Wrap button')
+              const shortRow = (yield* boxOf(page, `[data-review-file="${chunkPath}"] .cm-deletedChunk .cm-deletedLine`)).height
+              assert.isAtMost((yield* boxOf(page, longText)).height, shortRow + 1, 'an unwrapped 200-character line keeps one row on a phone')
+              const phoneCode = yield* metricsOf(page, `[data-review-file="${chunkPath}"] .cm-scroller`)
+              assert.isAbove(phoneCode.scroll - phoneCode.client, 1, 'the code view scrolls the line sideways, since nothing wraps it')
+            } else {
+              // Wrap breaks that line into rows at the pane's edge, and gives the one row back when pressed again.
+              const oneRow = (yield* boxOf(page, longText)).height
+              yield* clickSelector(page, '[data-review-wrap]')
+              yield* seeAttached(page, `[data-review-file="${chunkPath}"] .cm-lineWrapping`)
+              assert.isAtLeast((yield* boxOf(page, longText)).height, oneRow * 3, 'a wrapped 200-character line takes several rows')
+              const wrappedCode = yield* metricsOf(page, `[data-review-file="${chunkPath}"] .cm-scroller`)
+              assert.isAtMost(wrappedCode.scroll - wrappedCode.client, 1, 'nothing is left to scroll sideways')
+              assert.strictEqual(yield* signIndent, '0px', 'the + of a wrapped line stays in view')
+              yield* clickSelector(page, '[data-review-wrap]')
+              yield* seeAttached(page, `[data-review-file="${chunkPath}"] .cm-content:not(.cm-lineWrapping)`)
+            }
             // One file is selected at a time, and both signs of a changed line are still drawn.
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('[data-file][data-selected="true"]').count()),

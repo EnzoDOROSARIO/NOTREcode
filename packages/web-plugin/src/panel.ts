@@ -1,6 +1,8 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { classes } from './design.ts'
+import { phoneLookHooks } from './phone-look.ts'
 import { buttonClasses } from './button-classes.ts'
 import { documentColumnClass } from './document-column.ts'
 import { gripGlyph } from './grip.ts'
@@ -157,33 +159,35 @@ export const panelClasses = {
   /** Title block at the start, the panel's actions at the end; on a phone the actions wrap under the title. */
   // It stays at the pane's top while the content scrolls under it (owner round 13 item 10): part of the page's inset
   // above it is its own padding, so a stuck title keeps a gap to the pane's edge.
-  header: css.class({
-    position: 'sticky',
-    top: 0,
-    zIndex: 1,
-    display: 'flex',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 2,
-    flexWrap: 'wrap',
-    minWidth: 0,
-    paddingTop: 1,
-    paddingBottom: 1,
-    // The frame's actions for this view sit on this row in the main area and on a phone (`data-wb-title-room`, how many
-    // buttons, set by the layout on the body): the header and its own actions end before them. 28 px buttons 2 apart,
-    // 44 px on touch, and a gap.
-    '[data-wb-title-room="1"] &': { maxWidth: 'calc(100% - 38px)', touch: { maxWidth: 'calc(100% - 54px)' }, phone: { maxWidth: 'calc(100% - 54px)' } },
-    '[data-wb-title-room="2"] &': { maxWidth: 'calc(100% - 68px)', touch: { maxWidth: 'calc(100% - 100px)' }, phone: { maxWidth: 'calc(100% - 100px)' } },
-    '[data-wb-title-room="3"] &': { maxWidth: 'calc(100% - 98px)', touch: { maxWidth: 'calc(100% - 146px)' }, phone: { maxWidth: 'calc(100% - 146px)' } },
-    '[data-wb-title-room="4"] &': { maxWidth: 'calc(100% - 128px)', touch: { maxWidth: 'calc(100% - 192px)' }, phone: { maxWidth: 'calc(100% - 192px)' } },
-    backgroundColor: 'bg',
-    phone: { alignItems: 'center', gap: 1, paddingTop: 0.5, paddingBottom: 0.5 },
-    // A side dock paints the sidebar's surface, so a header stuck there wears it too.
-    '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
-    // The drag grip shows under the pointer or the keyboard (PP1).
-    _hover: { '& [data-grip]': { opacity: 1 } },
-    '&:focus-within [data-grip]': { opacity: 1 },
-  }),
+  header: classes(
+    phoneLookHooks.panelHeader,
+    css.class({
+      position: 'sticky',
+      top: 0,
+      zIndex: 1,
+      display: 'flex',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 2,
+      flexWrap: 'wrap',
+      minWidth: 0,
+      paddingTop: 1,
+      paddingBottom: 1,
+      // The frame's actions for this view sit on this row in the main area and on a phone (`data-wb-title-room`, how many
+      // buttons, set by the layout on the body): the header and its own actions end before them. 28 px buttons 2 apart,
+      // 44 px on touch, and a gap.
+      '[data-wb-title-room="1"] &': { maxWidth: 'calc(100% - 38px)', touch: { maxWidth: 'calc(100% - 54px)' }, phone: { maxWidth: 'calc(100% - 54px)' } },
+      '[data-wb-title-room="2"] &': { maxWidth: 'calc(100% - 68px)', touch: { maxWidth: 'calc(100% - 100px)' }, phone: { maxWidth: 'calc(100% - 100px)' } },
+      '[data-wb-title-room="3"] &': { maxWidth: 'calc(100% - 98px)', touch: { maxWidth: 'calc(100% - 146px)' }, phone: { maxWidth: 'calc(100% - 146px)' } },
+      '[data-wb-title-room="4"] &': { maxWidth: 'calc(100% - 128px)', touch: { maxWidth: 'calc(100% - 192px)' }, phone: { maxWidth: 'calc(100% - 192px)' } },
+      backgroundColor: 'bg',
+      // A side dock paints the sidebar's surface, so a header stuck there wears it too.
+      '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
+      // The drag grip shows under the pointer or the keyboard (PP1).
+      _hover: { '& [data-grip]': { opacity: 1 } },
+      '&:focus-within [data-grip]': { opacity: 1 },
+    }),
+  ),
   // The panel's drag handle (owner round 14, PP1; the shared icon since round 21): a 6-dot grip in the header's inset, out of the row's flow so the
   // title never moves. A pointer press on it starts the layout's tab drag; there is no drag-only action (the tab menu and
   // the page commands stay the keyboard path), so it is decoration and not focusable.
@@ -210,7 +214,7 @@ export const panelClasses = {
     // `!important`: the body selector above is more specific than the phone condition, and a phone draws no grip.
     phone: { display: 'none !important' },
   }),
-  heading: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 320px', phone: { flex: '1 1 auto' } }),
+  heading: classes(phoneLookHooks.panelHeading, css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 320px' })),
   /** The heading beside actions that fit next to it at any width (`HeaderOptions.oneRow`). */
   headingOneRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 100px', alignSelf: 'center' }),
   titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),

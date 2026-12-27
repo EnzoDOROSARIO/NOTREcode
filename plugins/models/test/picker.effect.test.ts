@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
-import { SwipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
@@ -97,7 +96,6 @@ const opened = (
     const s = yield* placed(facts)
     s.click(chip)
     s.resolve(HtmlCommand.Focus, { found: true })
-      .expectMount(SwipeDismiss({}))
       .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
       .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog, read: false }))
       .expectMount(RevealActiveListRow({ id: revealOf(catalog, facts) }))
@@ -204,7 +202,6 @@ describe('the models picker', () => {
       const s = yield* placed(thread)
       s.subscription(Subscription.keyOf('requests', 't1'), PickerMessage.Asked({ open: true }))
       s.resolve(HtmlCommand.Focus, { found: true })
-        .expectMount(SwipeDismiss({}))
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, thread) }))
@@ -276,7 +273,6 @@ describe('the models picker', () => {
       s.expectNone().expect(targetChip).toHaveAttribute('data-tip', 'scripted/default · High')
       s.click(targetChip)
         .resolve(HtmlCommand.Focus, { found: true })
-        .expectMount(SwipeDismiss({}))
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, threadId: '' }) }))
@@ -298,7 +294,6 @@ describe('the models picker', () => {
       const chip = Locator.attr('id', 'model-chip-title-model-setting')
       s.click(chip)
         .resolve(HtmlCommand.Focus, { found: true })
-        .expectMount(SwipeDismiss({}))
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [['scripted/default', 'scripted/alt']], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, threadId: '' }) }))
@@ -402,7 +397,6 @@ describe('the models picker', () => {
       // Escape is the popover's to notice on a fresh open: it asks to close with that reason, and the caret goes back to the chip.
       s.click(chip)
       s.resolve(HtmlCommand.Focus, { found: true })
-        .expectMount(SwipeDismiss({}))
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, model: 'scripted/alt' }) }))
@@ -625,7 +619,6 @@ describe('the models picker', () => {
       s.expect(Locator.attr('id', 'picker-empty')).toBeAbsent()
       s.expectMount(RevealActiveListRow({ id: revealOf(cached, facts) }))
       s.resolve(HtmlCommand.Focus, { found: true })
-        .expectMount(SwipeDismiss({}))
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: refreshed, read: false }))
       s.expect(Locator.attr('data-value', 'model:scripted/fresh')).toExist()
@@ -639,7 +632,6 @@ describe('the models picker', () => {
       const s = yield* placed(thread)
       s.click(chip)
       s.resolve(HtmlCommand.Focus, { found: true })
-        .expectMount(SwipeDismiss({}))
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: 'model-option-model%3Ascripted%2Fdefault' }))

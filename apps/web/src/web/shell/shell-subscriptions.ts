@@ -1,5 +1,4 @@
 import { Subscription } from '@effect/ui'
-import type { TransportClient } from '@notrecode/transport/client'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { kernelStore } from '@notrecode/docklayout'
 import { Layouts } from '@notrecode/runtime-contracts/layout'
@@ -399,38 +398,11 @@ const hintPresses: Stream.Stream<ShellMessage> = Stream.fromEventListener<MouseE
   }),
 )
 
-const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
-
-/** A read now, after every settings change and when a lost connection is back; a page without the config plugin reads nothing. */
-const onConfig = <A>(read: (client: TransportClient, contracts: typeof import('@notrecode/config/contracts')) => Effect.Effect<A, unknown>) =>
-  Stream.unwrap(
-    configContracts.pipe(
-      Effect.flatMap(contracts =>
-        KernelClient.use(client =>
-          Effect.succeed(
-            Stream.concat(Stream.make(undefined), changeSignals({ settings: () => true })).pipe(
-              Stream.mapEffect(() => read(client, contracts).pipe(Effect.option)),
-              Stream.flatMap(answered => Option.match(answered, { onNone: () => Stream.empty, onSome: value => Stream.make(value) })),
-            ),
-          ),
-        ),
-      ),
-    ),
-  ).pipe(Stream.catch(() => Stream.empty))
-
-/** Where Settings opens (`web.settingsOpensIn`), followed live. */
-const settingsPlacement = followWebSettings(['web.settingsOpensIn']).pipe(
-  Stream.map(([opensIn]) => ShellMessage.ReceivedSettingsPlacement({ opensIn: opensIn === 'overlay' ? 'overlay' : 'tab' })),
-)
-
 /** `notre serve --hot`'s web rebuilds, current first. A server that cannot answer is not hot to this page. */
 const hotUpdates = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(serveHot, {})))).pipe(
   Stream.map(hot => ShellMessage.ReceivedHot({ hot })),
   Stream.catch(() => Stream.make(ShellMessage.ReceivedHot({ hot: null }))),
 )
-
-/** Whether a newer build reloads the page by itself (`web.reloadOnUpdate`), followed live. */
-const reloadOnUpdate = followWebSettings(['web.reloadOnUpdate']).pipe(Stream.map(([on]) => ShellMessage.ReceivedReloadOnUpdate({ on: on === true })))
 
 /** `web.quickActions`, followed live: the actions the phone corner button holds. */
 const quickActions = followWebSettings(['web.quickActions']).pipe(Stream.map(([value]) => ShellMessage.ReceivedQuickActions({ bound: boundOf(value) })))
@@ -468,24 +440,12 @@ const regionLayout = followWebSettings(['web.regions']).pipe(
   Stream.map(([layout]) => ShellMessage.ReceivedRegionLayout({ layout: Option.getOrElse(decodeRegionLayout(layout ?? {}), () => ({})) })),
 )
 
-/** Every plugin's settings and the modified keys, while Settings shows: what its search and Modified filter read. */
-const settingsIndex = onConfig((client, contracts) =>
-  Effect.all([client.invoke(contracts.configSchema, {}), client.invoke(contracts.configDiff, {})], { concurrency: 2 }).pipe(
-    Effect.map(([schema, diff]) =>
-      ShellMessage.ReceivedSettingsIndex({
-        index: {
-          plugins: schema.plugins.map(plugin => ({
-            id: plugin.id,
-            title: plugin.title ?? plugin.id,
-            description: plugin.description,
-            settings: plugin.settings.map(setting => ({ key: setting.key, description: setting.description })),
-          })),
-          modified: diff.groups.flatMap(group => group.settings.map(setting => setting.key)),
-        },
-      }),
-    ),
-  ),
-)
+/**
+ * What follows a setting and draws nothing on the first screen loads after the page (`settings-follow.ts`): each of these
+ * waits for a settings read, which itself loads after the page.
+ */
+const settingsFollow = (pick: (streams: (typeof import('./settings-follow.ts'))['settingsFollow']) => Stream.Stream<ShellMessage, never, KernelClient>) =>
+  Stream.unwrap(pageCode(() => import('./settings-follow.ts')).pipe(Effect.map(module => pick(module.settingsFollow))))
 
 const webmcpContracts = loadChunk(() => import('@notrecode/webmcp/contracts'))
 
@@ -496,21 +456,6 @@ const webmcpAutoCheck = Stream.fromEffect(
     Effect.map(access => ({ pair: access.autoPair, folded: access.strip === 'folded' })),
     Effect.orElseSucceed(() => ({ pair: false, folded: false })),
     Effect.map(ShellMessage.WebMcpAutoChecked),
-  ),
-)
-
-/** Turn off auto-pair: one `config.set` of `webmcp.autoPair: false`, the config contracts loaded with it. */
-const webmcpAutoPairOff = Stream.fromEffect(
-  loadChunk(() => import('@notrecode/config/contracts')).pipe(
-    Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.configSet, { key: 'webmcp.autoPair', value: false }))),
-    Effect.as(ShellMessage.WebMcpAutoPairSaved({ error: '' })),
-    Effect.catch(error =>
-      Effect.succeed(
-        ShellMessage.WebMcpAutoPairSaved({
-          error: `${describeError(error)} Run \`notre config set webmcp.autoPair false\`.`,
-        }),
-      ),
-    ),
   ),
 )
 
@@ -674,12 +619,11 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('thread-titles', model.status !== 'closed', on => (on ? threadTitles : Stream.empty)),
       Subscription.make('thread-order', threadOrderChannel.changes.pipe(Stream.map(threads => ShellMessage.ReceivedThreadOrder({ threads: [...threads] })))),
       Subscription.make('thread-pins', threadPinsChannel.changes.pipe(Stream.map(pins => ShellMessage.ReceivedThreadPins({ pins: { ...pins } })))),
-      Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
-      Subscription.make('max-tabs', connected, on => (on ? maxTabs : Stream.empty)),
-      Subscription.make('reload-on-update', connected, on => (on ? reloadOnUpdate : Stream.empty)),
       Subscription.make('quick-actions', connected, on => (on ? quickActions : Stream.empty)),
       Subscription.make('search-pins', connected, on => (on ? searchPins : Stream.empty)),
       Subscription.make('phone-bar', connected, on => (on ? phoneBar : Stream.empty)),
+      Subscription.make('max-tabs', connected, on => (on ? maxTabs : Stream.empty)),
+      Subscription.make('page-settings', connected, on => (on ? settingsFollow(streams => streams.page) : Stream.empty)),
       Subscription.make('hot', connected, on => (on ? hotUpdates : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),
       Subscription.make('panel-names', connected, on => (on ? panelNames(options.registry) : Stream.empty)),
@@ -687,7 +631,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make(
         'settings-index',
         [connected && ShellRead.settingsShowing(model), model.settingsSections.modified, model.settingsSections.query !== ''],
-        ([on]) => (on ? settingsIndex : Stream.empty),
+        ([on]) => (on ? settingsFollow(streams => streams.index) : Stream.empty),
       ),
       Subscription.make('keys', keys(overlays, options.registry)),
       // The model seat says when its picker opens or closes, so the page's state reports it as an overlay.
@@ -917,7 +861,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // WebMCP: while that plugin is on and the browser can take tools, agents get every exposed operation and page
       // action as a tool; `on` alone restarts it, and it reads the newest Model.
       Subscription.make('webmcp-auto-pair', autoPairCheck, on => (on ? webmcpAutoCheck : Stream.empty)),
-      Subscription.make('webmcp-auto-pair-off', connected && model.webmcpAuto === 'off', on => (on ? webmcpAutoPairOff : Stream.empty)),
+      Subscription.make('webmcp-auto-pair-off', connected && model.webmcpAuto === 'off', on =>
+        on ? settingsFollow(streams => streams.autoPairOff) : Stream.empty,
+      ),
       Subscription.make('page-agent', pageAgentOn, on =>
         on && options.pageAgent !== undefined ? options.pageAgent({ messages: ShellMessage, model: () => latest ?? model }) : Stream.empty,
       ),

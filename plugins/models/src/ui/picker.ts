@@ -16,8 +16,7 @@ import { fleetHostOf } from '@notrecode/web-plugin/fleet-link'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
-import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
-import { swipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
+import { PhoneLook } from '@notrecode/web-plugin/phone-look'
 import { css } from '@notrecode/design/css'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { ModelInfo, modelsList } from '../contracts.ts'
@@ -584,19 +583,13 @@ const styles = {
       width: 'auto',
       height: 'min(85dvh, 37rem)',
       gridTemplateColumns: 'minmax(0, 1fr)',
-      gridTemplateRows: 'auto minmax(0, 1fr)',
+      gridTemplateRows: 'minmax(0, 1fr)',
       borderBottomWidth: 0,
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
       borderTopLeftRadius: 'xl',
       borderTopRightRadius: 'xl',
       $raw: { paddingBottom: 'max(12px, env(safe-area-inset-bottom))' },
-      ':root[data-keyboard] &': {
-        bottom: 'auto',
-        borderRadius: 0,
-        paddingBottom: 1,
-        $raw: { top: 'var(--app-top, 0px)', height: 'var(--app-height, 85dvh)' },
-      },
     },
   }),
   left: css.class({
@@ -617,7 +610,7 @@ const styles = {
     overflowY: 'auto',
     paddingInline: 2,
     paddingBlock: 1.75,
-    phone: { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingInline: 1.5, paddingBlock: 1, gap: 1 },
+    phone: { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingBlock: 1.25, gap: 1.25 },
   }),
   searchRow: css.class({
     display: 'flex',
@@ -828,34 +821,8 @@ const styles = {
     color: 'fg',
   }),
   sectionNote: css.class({ color: 'fg-muted', fontSize: 'sm', fontWeight: 'normal' }),
-  // DSH's segmented control: one track, the chosen segment raised on it. On a phone, the 44 px box stays the touch target
-  // while `::before` draws a sleek 34 px track / 30 px active pill so effort buttons stay compact.
-  // Many levels wrap into rows: every one is read without a sideways scroll.
-  segments: css.class({
-    display: 'grid',
-    padding: 0.5,
-    borderRadius: 'md',
-    backgroundColor: 'bg-hover',
-    phone: {
-      position: 'relative',
-      isolation: 'isolate',
-      paddingBlock: 0,
-      paddingInline: 0.25,
-      backgroundColor: 'transparent',
-      '&::before': {
-        content: '""',
-        position: 'absolute',
-        insetInline: 0,
-        insetBlock: '5px',
-        zIndex: -1,
-        borderWidth: '1px',
-        borderStyle: 'solid',
-        borderColor: 'border',
-        borderRadius: 'md',
-        backgroundColor: 'bg-muted',
-      },
-    },
-  }),
+  // DSH's segmented control: one track, the chosen segment raised on it.
+  segments: css.class({ display: 'grid', padding: 0.5, borderRadius: 'md', backgroundColor: 'bg-hover' }),
   segment: css.class({
     minHeight: '32px',
     paddingInline: 1,
@@ -868,29 +835,7 @@ const styles = {
     cursor: 'pointer',
     _hover: { color: 'fg' },
     '&[aria-checked="true"]': { backgroundColor: 'bg-raised', color: 'fg', fontWeight: 'medium', boxShadow: 'control' },
-    phone: {
-      position: 'relative',
-      isolation: 'isolate',
-      minHeight: '44px',
-      paddingInline: 0.75,
-      fontSize: 'xs',
-      whiteSpace: 'nowrap',
-      textAlign: 'center',
-      '&::before': {
-        content: '""',
-        position: 'absolute',
-        insetInline: 0,
-        insetBlock: '7px',
-        zIndex: -1,
-        borderWidth: '1px',
-        borderStyle: 'solid',
-        borderColor: 'transparent',
-        borderRadius: 'sm',
-        backgroundColor: 'transparent',
-      },
-      '&[aria-checked="true"]': { backgroundColor: 'transparent', boxShadow: 'none' },
-      '&[aria-checked="true"]::before': { backgroundColor: 'bg-raised', borderColor: 'border-strong', boxShadow: 'control' },
-    },
+    phone: { minHeight: '44px' },
   }),
   fix: css.class({ alignSelf: 'flex-start', marginInline: 1, marginBottom: 1.25 }),
   addFallback: css.class({
@@ -1863,10 +1808,7 @@ export const PickerNoDeps = PickerDef.make({
                   .class(styles.panel)
                   .attr('aria-label', 'Model')
                   .children(
-                    h.div
-                      .class(anchoredPanel.handle)
-                      .attr('aria-hidden', 'true')
-                      .onMount(swipeDismiss(() => PickerMessage.Dismissed())),
+                    PhoneLook.sheet()?.handle(h, () => PickerMessage.Dismissed()),
                     ...panes(),
                   ),
               ),

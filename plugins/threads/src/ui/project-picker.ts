@@ -6,8 +6,7 @@ import { threadsGet } from '../contracts.ts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
-import { isPhoneViewport, sheetBackdrop, swipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
+import { PhoneLook } from '@notrecode/web-plugin/phone-look'
 import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -299,8 +298,7 @@ const styles = {
     color: 'fg',
     boxShadow: 'popover',
     outline: 'none',
-    // A phone's picker is a bottom sheet (DSH): the whole width, over the home bar. When the iOS Safari software
-    // keyboard is up (`:root[data-keyboard]`), pin the sheet into the visual viewport so the search field stays visible.
+    // A phone's picker is a bottom sheet (DSH): the whole width, over the home bar.
     phone: {
       position: 'fixed',
       right: 0,
@@ -311,18 +309,10 @@ const styles = {
       borderBottomWidth: 0,
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
-      borderTopLeftRadius: 'xl',
-      borderTopRightRadius: 'xl',
       paddingBottom: 1.5,
-      ':root[data-keyboard] &': {
-        bottom: 'auto',
-        borderRadius: 0,
-        $raw: { top: 'var(--app-top, 0px)', maxHeight: 'var(--app-height, 80dvh)' },
-      },
     },
   }),
-  // With the popup's 1 px gap, 6 px under a phone sheet's handle, as in the model sheet.
-  searchBox: css.class({ position: 'relative', flex: 'none', marginBottom: 0.5, color: 'fg-subtle', phone: { marginTop: '5px' } }),
+  searchBox: css.class({ position: 'relative', flex: 'none', marginBottom: 0.5, color: 'fg-subtle' }),
   searchIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
   search: css.class({
     boxSizing: 'border-box',
@@ -779,6 +769,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
           h.span.class(classes(styles.tileLabel, truncate)).children(label),
         )
     }
+    const sheet = PhoneLook.sheet()
     return Combobox(h, {
       key: 'project-picker',
       props: {
@@ -789,7 +780,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
         // A list of picks the kit keeps open on (`multiple`, always empty): opening a folder stays in the popup, and a
         // pick that chooses a folder closes it here.
         multiple: true,
-        modal: isPhoneViewport(),
+        ...(sheet === undefined ? {} : { modal: true }),
         value: [],
         inputInPopup: true,
         // An unseen trigger cannot take focus back: `returnFocus` names who does.
@@ -880,31 +871,31 @@ export const ProjectPickerNoDeps = PickerDef.make({
             : trigger
         return h.span.children(
           target,
-          combobox.backdrop(h.div.class(sheetBackdrop)),
+          sheet !== undefined && combobox.backdrop(h.div.class(sheet.backdropClass)),
           combobox.positioner(h.div.class(styles.positioner)).children(
             combobox
               .popup(h.div.class(styles.popup))
               .attr('id', `${props.id}-popup`)
               .attr('data-project-picker', props.mode)
               .children(
-                h.div
-                  .class(anchoredPanel.handle)
-                  .attr('aria-hidden', 'true')
-                  .onMount(swipeDismiss(() => PickerMessage.Closing())),
+                sheet?.handle(h, () => PickerMessage.Closing()),
                 props.openInitially && h.div.class(styles.heading).children(props.host || 'This machine'),
-                h.div.class(styles.searchBox).children(
-                  h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
-                  combobox
-                    .input(h.input)
-                    .attr('id', `${props.id}-search`)
-                    .attr('aria-label', props.mode === 'add' ? 'Folder path' : 'Search projects or type a path')
-                    .attr('placeholder', placeholder)
-                    .attr('autocomplete', 'off')
-                    .attr('spellcheck', 'false')
-                    .class(classes(styles.search, props.mode === 'add' ? styles.searchHinted : false)),
-                  // A typed path is added with Enter (the highlighted row is the open folder's own): the field says so.
-                  props.mode === 'add' && h.span.class(styles.enterHint).attr('aria-hidden', 'true').children('Enter to add'),
-                ),
+                h.div
+                  .class(styles.searchBox)
+                  .attr('data-sheet-search', '')
+                  .children(
+                    h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
+                    combobox
+                      .input(h.input)
+                      .attr('id', `${props.id}-search`)
+                      .attr('aria-label', props.mode === 'add' ? 'Folder path' : 'Search projects or type a path')
+                      .attr('placeholder', placeholder)
+                      .attr('autocomplete', 'off')
+                      .attr('spellcheck', 'false')
+                      .class(classes(styles.search, props.mode === 'add' ? styles.searchHinted : false)),
+                    // A typed path is added with Enter (the highlighted row is the open folder's own): the field says so.
+                    props.mode === 'add' && h.span.class(styles.enterHint).attr('aria-hidden', 'true').children('Enter to add'),
+                  ),
                 combobox.list(h.div.class(styles.list)).children(...renderedRows),
                 (rows.length === 0 || model.opening !== '') &&
                   model.error === '' &&

@@ -16,7 +16,7 @@ const drawsError = /PanelParts\.error\(/u
 /** Files that only word a hint another file draws: the drawer is what must draw its buttons. */
 export const drawnBy = new Map(
   Object.entries({
-    'apps/web/src/web/shell/shell-subscriptions.ts': 'plugins/webmcp/src/web/pairing-strip.ts',
+    'apps/web/src/web/shell/settings-follow.ts': 'plugins/webmcp/src/web/pairing-strip.ts',
   }),
 )
 

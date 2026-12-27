@@ -1,6 +1,5 @@
 import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Command, Component } from '@effect/ui'
-import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { chunkTries } from '@notrecode/transport/chunk-tries'
 import { scopedProjectAttribute } from '@notrecode/web-plugin/page-focus'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
@@ -69,6 +68,7 @@ import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, ThreadPanelMessage, type ThreadPanelModel, type ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
+import { configContracts } from '../web-settings.ts'
 import { ThreadReplayEvent } from '@notrecode/threads/web/thread-replay'
 
 /**
@@ -78,9 +78,6 @@ import { ThreadReplayEvent } from '@notrecode/threads/web/thread-replay'
  */
 
 const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
-
-/** Settings' contract is a chunk of its own (bundle-budget.test.ts): a kept picker route fetches it on the first save. */
-const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 const readRoute = Schema.decodeUnknownOption(ThreadModelRoute)
 
@@ -1349,6 +1346,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, searchPins: pins }, [SaveSearchPins.make({ pins, before })])
       },
       ReceivedPhoneBar: (message): ShellStep => step({ ...model, phoneBar: message.phoneBar, search: message.search }),
+      ReceivedPhoneLook: (message): ShellStep => step({ ...model, phoneLook: message.on }),
       OpenedQuickActions: (message): ShellStep => {
         if (model.quickActions.bound.length < 2) return step(model)
         const quickActions = { ...model.quickActions, open: true, hovered: -1 }
@@ -2054,6 +2052,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       quickActions: { bound: defaultQuickActions, last: rememberedOf(defaultQuickActions, readRememberedQuickAction()), open: false, hovered: -1 },
       searchPins: [],
       phoneBar: Option.none(),
+      phoneLook: false,
       search: 'palette',
       quickActionReplace: null,
       settingsTab: state.settings === '' ? 'general' : state.settings,

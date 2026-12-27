@@ -13,11 +13,6 @@ import {
   ProjectPickerEvents,
   ProjectPickerNoDeps,
 } from '../src/ui/project-picker.ts'
-import { SwipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
-
-/** The picker as the page draws it: its closed popup is in the page, so the pull that closes its phone sheet listens at once. */
-const drawnPicker = (props: Parameters<typeof HtmlScene.make<typeof ProjectPickerNoDeps>>[1]) =>
-  Effect.map(HtmlScene.make(ProjectPickerNoDeps, props), scene => scene.expectMount(SwipeDismiss({})))
 
 /**
  * t3code's folder picker as data (`ui/project-picker.ts`): a typed path reads its folder once and filters
@@ -99,7 +94,7 @@ describe('the folder picker', () => {
         image: null,
         imageSource: null,
       })
-      const s = yield* drawnPicker({
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, {
         id: 'view-add',
         mode: 'add',
         project: '',
@@ -198,7 +193,7 @@ describe('the folder picker', () => {
   it.effect('threads.projectTiles off: the New page picker keeps its rows', () =>
     Effect.gen(function* () {
       const app = knownProject('acme-app')
-      const s = yield* drawnPicker({ id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
       assert.include(s.subscriptions, 'project-tiles', 'read before the picker opens, so its rows never flash first')
       openedNewPage(s, [app])
       s.subscription('project-tiles', PickerMessage.LoadedProjectTiles({ projectTiles: false }))
@@ -212,7 +207,7 @@ describe('the folder picker', () => {
       const app = knownProject('acme-app')
       const lib = knownProject('lib')
       const icon = 'data:image/png;base64,AA=='
-      const s = yield* drawnPicker({ id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
       openedNewPage(s, [app, lib], { server: `${home}/srv`, icons: { [app.path]: icon } })
       s.subscription('project-tiles', PickerMessage.LoadedProjectTiles({ projectTiles: true }))
       s.expect(Locator.attr('data-project-tile')).toHaveCount(2)
@@ -235,7 +230,7 @@ describe('the folder picker', () => {
     Effect.gen(function* () {
       const app = knownProject('acme-app')
       const lib = knownProject('lib')
-      const s = yield* drawnPicker({ id: 'thread-folder', mode: 'choose', project: app.path, threadId: '' })
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: app.path, threadId: '' })
       openedNewPage(s, [app, lib])
       s.subscription('project-tiles', PickerMessage.LoadedProjectTiles({ projectTiles: true }))
       s.expect(Locator.attr('data-project-tile', app.path)).toHaveAttribute('aria-selected', 'true')
@@ -246,7 +241,7 @@ describe('the folder picker', () => {
   it.effect('threads.projectTiles on: picking a tile emits Chose with its path', () =>
     Effect.gen(function* () {
       const app = knownProject('acme-app')
-      const s = yield* drawnPicker({ id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
       openedNewPage(s, [app])
       s.subscription('project-tiles', PickerMessage.LoadedProjectTiles({ projectTiles: true }))
       s.expect(Locator.attr('data-project-tile', app.path)).toHaveAttribute('data-folder-option', `pick:${app.path}`)
@@ -260,7 +255,7 @@ describe('the folder picker', () => {
     Effect.gen(function* () {
       const app = knownProject('acme-app')
       const lib = knownProject('lib')
-      const s = yield* drawnPicker({ id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
       openedNewPage(s, [app, lib])
       s.subscription('project-tiles', PickerMessage.LoadedProjectTiles({ projectTiles: true }))
       s.expect(Locator.attr('data-project-tile')).toHaveCount(2)
@@ -276,7 +271,7 @@ describe('the folder picker', () => {
     Effect.gen(function* () {
       const left = { ...knownProject('app'), path: `${home}/dev/left/app` }
       const right = { ...knownProject('app'), path: `${home}/dev/right/app` }
-      const s = yield* drawnPicker({ id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
       openedNewPage(s, [left, right])
       s.subscription('project-tiles', PickerMessage.LoadedProjectTiles({ projectTiles: true }))
       s.expect(Locator.attr('data-project-tile', left.path)).toHaveText(/app · left/u)
@@ -287,7 +282,7 @@ describe('the folder picker', () => {
   it.effect('threads.projectTiles: add mode and a thread’s folder picker are unaffected', () =>
     Effect.gen(function* () {
       const app = knownProject('acme-app')
-      const add = yield* drawnPicker({ id: 'add-project', mode: 'add', project: '', threadId: '' })
+      const add = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'add-project', mode: 'add', project: '', threadId: '' })
       add.childEmit(Combobox, 'project-picker', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' }))
       add.resolve(LoadProjects, PickerMessage.Loaded({ projects: [app], server: '', home, icons: {} }))
       assert.notInclude(add.subscriptions, 'project-tiles')
@@ -296,7 +291,6 @@ describe('the folder picker', () => {
 
       const thread = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: 't1' })
       thread.resolve(LoadThread, PickerMessage.LoadedThread({ project: null }))
-      thread.expectMount(SwipeDismiss({}))
       assert.notInclude(thread.subscriptions, 'project-tiles')
     }),
   )

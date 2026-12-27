@@ -227,6 +227,8 @@ export const ShellModel = Schema.Struct({
   searchPins: Schema.Array(SearchPin),
   /** `web.phoneBar`, followed live: the phone bottom bar's places, `None` while unset (today's bar). */
   phoneBar: Schema.Option(PhoneBar),
+  /** `web.floatingPhoneLook`, followed live and loaded: the page wears the floating phone look. */
+  phoneLook: Schema.Boolean,
   /** `web.search`, followed live: where Search opens on a phone (the palette sheet, or the full screen). */
   search: Schema.Literals(['palette', 'screen']),
   /** The replace sheet `page.quickactions.add` opened with four actions bound; `null` while closed. */
@@ -469,6 +471,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PinnedSearchResult: { pin: SearchPin, pinned: Schema.Boolean },
   /** `web.phoneBar` and `web.search`, followed live: the phone bar's places (`None` while unset) and where Search opens on a phone. */
   ReceivedPhoneBar: { phoneBar: Schema.Option(PhoneBar), search: Schema.Literals(['palette', 'screen']) },
+  /** `web.floatingPhoneLook`, followed live: sent once the look's own code is there, or gone. */
+  ReceivedPhoneLook: { on: Schema.Boolean },
   /** The phone corner button's fan opened from a press-and-hold or from the keyboard. */
   OpenedQuickActions: { from: Schema.Literals(['press', 'key']) },
   /** The fan's hovered bubble, `-1` for none. */

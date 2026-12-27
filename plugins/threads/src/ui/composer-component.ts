@@ -153,7 +153,7 @@ const styles = {
     // ceiling for a draft it cuts off (`composer-resize.ts`), on a desktop only.
     minHeight: 'var(--notre-composer-height, 44px)',
     maxHeight: 'var(--notre-composer-ceiling, max(var(--notre-composer-height, 0px), calc(7lh + 16px)))',
-    phone: { maxHeight: '30dvh', minHeight: '44px', paddingTop: 1.25, paddingBottom: 1.25, fontSize: 'field' },
+    phone: { maxHeight: '30dvh', minHeight: '36px', paddingTop: 1 },
     // A phone's New page keeps two lines for the first message, so the card is about 116 px high.
     '[data-new-page-choosers] &': { minHeight: 'calc(2lh + 16px)' },
     // Both quiet settings say the one line in place of the mention hints; the other states keep theirs.
@@ -587,6 +587,7 @@ export const Composer = ComposerDef.make({
             // The draft survives a reload (`draft-store.ts`): a newer build may reload the page while it holds text.
             .attr('data-draft-kept', '')
             .class(classes(styles.input, PluginComposer.field, styles.sendAllHint))
+            .attr('data-look-field', '')
             .attr('aria-label', 'Message')
             .attr('aria-busy', facts.preparing > 0 ? 'true' : 'false')
             .attr('placeholder', placeholderOf(facts, as))

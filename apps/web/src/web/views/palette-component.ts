@@ -674,15 +674,14 @@ const styles = {
    * A row that the list's bottom edge cuts keeps a gap before the footer's hairline, so it reads as a row below rather
    * than as a row sliced by the bar (council r4: no half row looks clipped at the footer).
    */
-  list: css.class({ minHeight: 0, paddingInline: 0.75, paddingTop: 0, paddingBottom: 1.5, overflowY: 'auto', scrollPaddingBlockEnd: '12px' }),
-  /** At rest a section label pins flush to the list's top edge so scrolled rows never peek above it. */
+  list: css.class({ minHeight: 0, padding: 0.75, paddingBlockEnd: '12px', overflowY: 'auto', scrollPaddingBlockEnd: '12px' }),
+  /** At rest a section label pins to the list's top: its rows never slide under it and a fold never shows it alone. */
   sectionHeading: css.class({
     position: 'sticky',
     top: 0,
     zIndex: 1,
     margin: 0,
-    paddingTop: 1,
-    paddingBottom: 0.5,
+    paddingBlock: 0.5,
     paddingInline: 0.75,
     backgroundColor: 'bg-raised',
     color: 'fg-subtle',
@@ -2014,6 +2013,7 @@ export const PaletteNoDeps = PaletteDef.make({
       h.div
         .attr('id', 'palette-list')
         .class(screen ? styles.screenList : styles.list)
+        .attr('data-palette-list', screen ? undefined : '')
         .attr('role', 'listbox')
         .attr('aria-label', chosenScope?.title ?? 'Commands')
         .children(
@@ -2027,6 +2027,7 @@ export const PaletteNoDeps = PaletteDef.make({
                   : [
                       h.p
                         .class(styles.sectionHeading)
+                        .attr('data-palette-section', '')
                         .attr('id', section.rows[0]?.fallback === true ? 'palette-section-fallback' : `palette-section-${section.heading.toLowerCase()}`)
                         .children(section.heading),
                     ]),

@@ -9,11 +9,6 @@ import { projectDragData, projectDragType, projectTargetAttribute } from '@notre
 import { LoadProjects, LoadThread, PickerMessage, ProjectPickerEvents, ProjectPickerNoDeps } from '../src/ui/project-picker.ts'
 import { LoadThreadsPage, ReadClock, RowPrefetch, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
 import type { Thread } from '../src/contracts.ts'
-import { SwipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
-
-/** The picker as the page draws it: its closed popup is in the page, so the pull that closes its phone sheet listens at once. */
-const drawnPicker = (props: Parameters<typeof HtmlScene.make<typeof ProjectPickerNoDeps>>[1]) =>
-  Effect.map(HtmlScene.make(ProjectPickerNoDeps, props), scene => scene.expectMount(SwipeDismiss({})))
 
 /**
  * C2, first foreign source and target: the thread list's project header drags its project under the shared contract,
@@ -57,7 +52,7 @@ describe('ProjectPicker as a project drop target', () => {
   it.effect('choose mode: the chip accepts the shared drop and a dropped known project is chosen', () =>
     Effect.gen(function* () {
       const project = known('acme-app')
-      const s = yield* drawnPicker({ id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
       s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [project], server: '', home, icons: {} }))
       const trigger = Locator.attr('data-project-chip', '')
       s.expect(trigger).toHaveAttribute(projectTargetAttribute, 'choose')
@@ -71,7 +66,7 @@ describe('ProjectPicker as a project drop target', () => {
   it.effect('choose mode: a dropped path no project names is skipped silently', () =>
     Effect.gen(function* () {
       const project = known('acme-app')
-      const s = yield* drawnPicker({ id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
       s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [project], server: '', home, icons: {} }))
       const trigger = Locator.attr('data-project-chip', '')
       s.drop(trigger, { data: projectDragData({ paths: ['/nowhere'] }) }).expectIgnored()
@@ -80,14 +75,13 @@ describe('ProjectPicker as a project drop target', () => {
 
   it.effect('add mode and a thread that exists take no drop', () =>
     Effect.gen(function* () {
-      const add = yield* drawnPicker({ id: 'add-project', mode: 'add', project: '', threadId: '' })
+      const add = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'add-project', mode: 'add', project: '', threadId: '' })
       add.expect(Locator.attr('aria-label', 'Add project')).toExist()
       add.expect(Locator.attr(projectTargetAttribute)).toBeAbsent()
       assert.isUndefined(eventOptionsOf(add.current.get(Locator.attr('aria-label', 'Add project')))?.drop)
 
       const thread = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: 't1' })
       thread.resolve(LoadThread, PickerMessage.LoadedThread({ project: null }))
-      thread.expectMount(SwipeDismiss({}))
       thread.expect(Locator.attr('aria-label', 'Pick a folder for this thread')).toExist()
       thread.expect(Locator.attr(projectTargetAttribute)).toBeAbsent()
       assert.isUndefined(eventOptionsOf(thread.current.get(Locator.attr('aria-label', 'Pick a folder for this thread')))?.drop)

@@ -65,7 +65,7 @@ export interface CodeDoc {
   readonly rowHeight?: number
   /** One file shown as text, not a diff (the viewer's `File` source): the phone density keeps it scrolling sideways. */
   readonly plain?: boolean
-  /** Long lines wrap at the pane's edge at any width (the Review panel's Wrap); a phone's diff always does. */
+  /** Long lines wrap at the pane's edge at any width (the Review panel's Wrap); a diff in the phone density (`rowHeight`) always does. */
   readonly wrap?: boolean
 }
 

@@ -583,6 +583,8 @@ const styles = {
   blockDel: css.class({ width: '7px', height: '7px', borderRadius: 'xs', backgroundColor: 'danger' }),
   blockNone: css.class({ width: '7px', height: '7px', borderRadius: 'xs', backgroundColor: 'border-strong' }),
   layouts: css.class({ display: 'flex', flex: 'none', gap: 0.5, phone: { display: 'none' } }),
+  /** A phone has no Wrap button unless the floating look shows it: its long lines scroll sideways inside the code view. */
+  wrap: css.class({ phone: { display: 'none' } }),
   layout: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr)',
@@ -1594,7 +1596,7 @@ const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff)
         Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ToggledWrap() })
           .attr('data-review-wrap', model.wrap ? 'true' : 'false')
           .attr('aria-pressed', String(model.wrap))
-          .class(model.wrap ? buttonClasses.secondarySm : buttonClasses.ghostSm)
+          .class(classes(model.wrap ? buttonClasses.secondarySm : buttonClasses.ghostSm, styles.wrap))
           .children('Wrap'),
         h.div
           .attr('data-review-layout-toggle', '')

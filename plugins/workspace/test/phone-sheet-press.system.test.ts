@@ -6,7 +6,7 @@ import { coldLoad, makeFolders } from './new-thread-folders.ts'
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
 /**
- * A phone's bottom sheets close on a press outside their own element (`swipe-dismiss.ts`) and swallow that tap. So
+ * With the floating phone look (`web.floatingPhoneLook`), a phone's bottom sheets close on a press outside their own element (`swipe-dismiss.ts`) and swallow that tap. So
  * whatever a sheet offers has to be drawn inside it: each control that leads further is tapped here with a real finger,
  * and the sheet is still there, or closed because the tap chose something.
  */
@@ -18,6 +18,7 @@ describe('web: a tap inside a phone sheet', () => {
         Effect.gen(function* () {
           const { project, server } = yield* makeFolders
           const { open, invoke, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', server], lastFolder: '' })
+          yield* invoke('config.set', { key: 'web.floatingPhoneLook', value: true })
           yield* invoke('projects.add', { path: project })
           yield* invoke('workspaces.startDefault', { project, mode: 'workspace' })
           // A name only, signed in to nothing: its models can be chosen, and nothing here calls a provider.

@@ -1,5 +1,4 @@
 import { Mount } from '@effect/ui'
-import { css } from '@notrecode/design/css'
 import { Effect, Queue, Stream } from 'effect'
 
 const phoneMedia = '(max-width: 767px)'
@@ -29,7 +28,7 @@ const hasScrolledUpInner = (target: EventTarget | null, root: HTMLElement): bool
  * emits `undefined` when released past the dismiss threshold (72 px or a fast flick), and always
  * resets inline transform/transition on `touchend`/`touchcancel` so the UI can never get stuck.
  */
-export const SwipeDismiss = Mount.makeStream('SwipeDismiss', { args: {} }, (node: HTMLElement) =>
+const SwipeDismiss = Mount.makeStream('SwipeDismiss', { args: {} }, (node: HTMLElement) =>
   Stream.callback<void>(queue =>
     Effect.acquireRelease(
       Effect.sync(() => {
@@ -153,21 +152,3 @@ export const SwipeDismiss = Mount.makeStream('SwipeDismiss', { args: {} }, (node
 
 /** Convenience helper to attach pull-down-to-dismiss to any bottom-sheet handle with a close message. */
 export const swipeDismiss = <M>(onDismiss: () => M) => SwipeDismiss({}).pipe(Mount.map(onDismiss))
-
-/** Top-layer backdrop for phone bottom sheets (Combobox / Menu). Hidden on desktop and while closed. */
-export const sheetBackdrop = css.class({
-  display: 'none',
-  phone: {
-    '&[data-open]': {
-      display: 'block',
-      position: 'fixed',
-      inset: 0,
-      width: '100%',
-      height: '100%',
-      margin: 0,
-      padding: 0,
-      border: 0,
-      backgroundColor: 'backdrop',
-    },
-  },
-})

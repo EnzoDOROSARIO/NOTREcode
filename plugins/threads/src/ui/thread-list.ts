@@ -25,6 +25,7 @@ import {
 import { Array, Clock, Duration, Effect, Layer, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { boardLane } from '@notrecode/web-plugin/board-lane'
+import { phoneLookHooks } from '@notrecode/web-plugin/phone-look'
 import { css } from '@notrecode/design/css'
 import { shapeGlyph, ThreadGlyph, type ThreadShape } from './thread-glyph.ts'
 import { shellChannel, ShellSnapshot, threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
@@ -2762,27 +2763,30 @@ const styles = {
   empty: css.class({ marginBlock: 1, marginInline: 1.25, color: 'fg-subtle', fontSize: 'sm' }),
   groups: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0 }),
-  groupHeader: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    width: '100%',
-    minHeight: '24px',
-    paddingInline: 1.25,
-    paddingBlock: 0.25,
-    border: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-subtle',
-    font: 'inherit',
-    fontSize: 'xs',
-    fontWeight: 'medium',
-    textAlign: 'left',
-    cursor: 'pointer',
-    // A phone's section heads are muted labels no larger than the rows, under the list's 18 px title (toolbar council
-    // round 6, 2026-12-18; the settings nav's headings follow the same rule).
-    phone: { minHeight: '44px', fontSize: '2xs', fontWeight: 'semibold', textTransform: 'uppercase', letterSpacing: 'open' },
-  }),
+  groupHeader: classes(
+    phoneLookHooks.groupHead,
+    css.class({
+      display: 'flex',
+      alignItems: 'center',
+      gap: 1,
+      width: '100%',
+      minHeight: '24px',
+      paddingInline: 1.25,
+      paddingBlock: 0.25,
+      border: 0,
+      borderRadius: 'sm',
+      backgroundColor: 'transparent',
+      color: 'fg-subtle',
+      font: 'inherit',
+      fontSize: 'xs',
+      fontWeight: 'medium',
+      textAlign: 'left',
+      cursor: 'pointer',
+      // A phone's section heads are muted labels no larger than the rows, under the list's 18 px title (toolbar council
+      // round 6, 2026-12-18; the settings nav's headings follow the same rule).
+      phone: { minHeight: '44px', fontSize: 'sm', fontWeight: 'semibold' },
+    }),
+  ),
   groupLabel: css.class({ flex: 1, minWidth: 0 }),
   /**
    * A phone's one-tap filters (Telegram's folders over the chats): one row that scrolls sideways past both edges, so it
@@ -2824,7 +2828,7 @@ const styles = {
     userSelect: 'none',
     touchAction: 'manipulation',
     '&:first-child': { paddingInlineStart: 0 },
-    '&[aria-pressed="true"]': { color: 'bg', fontWeight: 'medium' },
+    '&[aria-pressed="true"]': { color: 'accent-ink', fontWeight: 'medium' },
     '& > span': {
       display: 'flex',
       alignItems: 'center',
@@ -2835,11 +2839,12 @@ const styles = {
       paddingInline: 1,
       borderWidth: '1px',
       borderStyle: 'solid',
-      borderColor: 'border',
+      // Only a chosen chip has an edge: several can be chosen at once, and they stand out of a quiet row.
+      borderColor: 'transparent',
       borderRadius: 'sm',
-      backgroundColor: 'bg-raised',
+      backgroundColor: 'bg-muted',
     },
-    '&[aria-pressed="true"] > span': { borderColor: 'fg', backgroundColor: 'fg' },
+    '&[aria-pressed="true"] > span': { borderColor: 'accent', backgroundColor: 'accent-subtle' },
     '&:active > span': { backgroundColor: 'bg-active' },
   }),
   /** Between the states and the projects: two kinds of filter, which combine. */
@@ -3360,11 +3365,10 @@ const styles = {
       borderStyle: 'solid',
       borderColor: 'border',
       color: 'fg-muted',
-      phone: { width: 'auto', minHeight: '40px', paddingInline: 1.25, gap: 0.5, fontSize: 'xs', whiteSpace: 'nowrap' },
+      phone: { width: '44px', minHeight: '40px' },
     },
   }),
-  sortDirectionLabel: css.class({ display: 'none', phone: { display: 'inline' } }),
-  sortSpacer: css.class({ flex: 'none', width: '28px', phone: { display: 'none' } }),
+  sortSpacer: css.class({ flex: 'none', width: '28px', phone: { width: '44px' } }),
   sortArrow: css.class({ transition: 'transform 120ms ease', '[data-ascending="true"] > &': { transform: 'rotate(180deg)' } }),
   sheetHead: css.class({
     display: 'none',
@@ -3456,23 +3460,8 @@ const styles = {
     cursor: 'pointer',
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
     '&[aria-pressed="true"]': { color: 'fg' },
-    phone: {
-      flex: '0 1 auto',
-      minHeight: '44px',
-      paddingInline: 1.5,
-      borderWidth: '1px',
-      borderStyle: 'solid',
-      borderColor: 'border',
-      borderRadius: 'md',
-      backgroundColor: 'bg-raised',
-      color: 'fg-muted',
-      fontWeight: 'medium',
-      '&[aria-pressed="true"]': { borderColor: 'fg', backgroundColor: 'fg', color: 'bg' },
-    },
+    phone: { minHeight: '44px' },
   }),
-  /** In the archive a phone's button names the way out; a desktop's keeps its name and count, and its tip says it. */
-  footerWideLabel: css.class({ phone: { display: 'none' } }),
-  footerBack: css.class({ display: 'none', phone: { display: 'inline-flex', alignItems: 'center', gap: 0.75 } }),
   /** Beside Archived while the facts are out, unseen for the first 300 ms: a quick answer flashes nothing. A phone's New thread button floats at the end. */
   footerChecking: css.class({
     flex: 'none',
@@ -6932,10 +6921,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                             .attr('aria-label', `${sortDirection.words}, reverse`)
                             .attr('data-tip', sortDirection.words)
                             .children(
-                              h.span.class(styles.sortDirectionLabel).children(sortDirection.words),
+                              // Words the floating phone look shows beside the arrow; the name above already says them.
+                              h.span.attr('hidden', '').attr('data-look-words', '').children(sortDirection.words),
                               h.span.class(classes(iconMasks.arrowDown, styles.sortArrow)).attr('aria-hidden', 'true'),
                             )
-                        : h.span.class(styles.sortSpacer).attr('aria-hidden', 'true'),
+                        : h.span.class(styles.sortSpacer).attr('data-look-spacer', '').attr('aria-hidden', 'true'),
                     ),
                     h.div.class(styles.sortRow).children(
                       submenu(
@@ -6947,7 +6937,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                         `group:${model.group}`,
                         false,
                       ),
-                      h.span.class(styles.sortSpacer).attr('aria-hidden', 'true'),
+                      h.span.class(styles.sortSpacer).attr('data-look-spacer', '').attr('aria-hidden', 'true'),
                     ),
                     ...displays.flatMap(section => [
                       menu.separator(h.div.class(styles.menuSeparator)),
@@ -8833,12 +8823,18 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               .attr('type', 'button')
               .attr('id', domId('thread-archived'))
               .class(styles.footerButton)
+              .attr('data-look-foot', '')
               .attr('aria-pressed', inArchive ? 'true' : 'false')
               .attr('data-tip', inArchive ? 'Back to every thread' : 'Show archived threads')
               .on('click', ThreadListMessage.ChoseFilter({ filter: inArchive ? '' : 'archived' }))
               .children(
-                h.span.class(inArchive ? styles.footerWideLabel : '').children(count === null ? 'Archived' : `Archived · ${count}`),
-                inArchive && h.span.class(styles.footerBack).children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true'), 'Back to threads'),
+                h.span.attr('data-look-wide', '').children(count === null ? 'Archived' : `Archived · ${count}`),
+                // Hidden but under the floating phone look, whose button names the way out.
+                inArchive &&
+                  h.span
+                    .attr('hidden', '')
+                    .attr('data-look-back', '')
+                    .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true'), 'Back to threads'),
               ),
             ...(checking ? [h.span.class(styles.footerChecking).attr('data-part', 'list-checking').attr('role', 'status').children('Checking status…')] : []),
           ),
