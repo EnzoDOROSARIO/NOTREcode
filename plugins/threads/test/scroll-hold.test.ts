@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import type { Message as ThreadMessage, MessagesEvent } from '@notrecode/threads/contracts'
 import { timelinePage } from '@notrecode/threads/timeline'
-import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
+import { openThread, Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { windowLimit } from '../src/ui/message-window.ts'
 import { scrollMotion } from '../src/ui/scroll-motion.ts'
 
@@ -198,5 +198,94 @@ describe('the scroll hold', () => {
     const held = { ...base, due: { ...base.due, earlier: true } }
     const step = send(held, ThreadViewMessage.ScrollRested())
     assert.strictEqual(step.model.due.earlier, true, 'a rest event during a move is ignored')
+  })
+})
+
+describe('the history reserve during a scroll', () => {
+  const measured = (model: ThreadViewModel, room: number, capacity = 1000, page = 300) =>
+    send(model, ThreadViewMessage.HistoryMeasured({ threadId: 't1', opened: model.opened, room, capacity, page, landed: false })).model
+
+  const page = (from: number, count = timelinePage) => range(from, from + count - 1)
+
+  it('lands an older page during motion when the reserve can hold it, spending the reserve by its height', () => {
+    const model = measured(opened(), 1000, 1000, 300)
+    scrollMotion.hold()
+    const asked = send(model, ThreadViewMessage.ShowedEarlier())
+    const answer = ThreadViewMessage.ReceivedEarlier({
+      threadId: 't1',
+      opened: model.opened,
+      cursor: 321,
+      messages: page(241),
+      next: 241,
+    })
+    const landed = send(asked.model, answer)
+    assert.strictEqual(landed.model.messages.length, 160, 'the page joins while the scroll moves')
+    assert.strictEqual(landed.model.earlier, 241)
+    assert.isNull(landed.model.kept.earlier)
+    assert.strictEqual(landed.model.reserve?.room, 700, 'the reserve gives up exactly one page height')
+    assert.strictEqual(landed.model.reserve?.capacity, 1000)
+    assert.isFalse(landed.model.due.earlier)
+  })
+
+  it('keeps a page too tall for the reserve held until the scroll rests, then refills the reserve', () => {
+    const model = measured(opened(), 250, 1000, 300)
+    scrollMotion.hold()
+    const asked = send(model, ThreadViewMessage.ShowedEarlier())
+    const answer = ThreadViewMessage.ReceivedEarlier({
+      threadId: 't1',
+      opened: model.opened,
+      cursor: 321,
+      messages: page(241),
+      next: 241,
+    })
+    const held = send(asked.model, answer)
+    assert.strictEqual(held.model.messages.length, timelinePage, 'a page taller than the room waits')
+    assert.deepStrictEqual(
+      held.model.kept.earlier?.messages.map(item => item.seq),
+      page(241).map(item => item.seq),
+    )
+    rests()
+    const landed = send(held.model, ThreadViewMessage.ScrollRested())
+    assert.strictEqual(landed.model.messages.length, timelinePage * 2)
+    assert.strictEqual(landed.model.earlier, 241)
+    assert.strictEqual(landed.model.reserve?.room, 1000, 'the reserve is full again at rest')
+  })
+
+  it('fills the reserve back up when the scroll rests after pages landed in motion', () => {
+    const model = measured(opened(), 1000, 1000, 300)
+    scrollMotion.hold()
+    const answer = ThreadViewMessage.ReceivedEarlier({
+      threadId: 't1',
+      opened: model.opened,
+      cursor: 321,
+      messages: page(241),
+      next: 241,
+    })
+    const landed = send(model, answer)
+    assert.strictEqual(landed.model.reserve?.room, 700)
+    rests()
+    const rested = send(landed.model, ThreadViewMessage.ScrollRested())
+    assert.strictEqual(rested.model.reserve?.room, rested.model.reserve?.capacity)
+  })
+
+  it('keeps the reserve until rest when the first message of the thread is loaded', () => {
+    const model = measured(opened(range(81, 160)), 1000, 1000, 300)
+    scrollMotion.hold()
+    const asked = send(model, ThreadViewMessage.ShowedEarlier())
+    const answer = ThreadViewMessage.ReceivedEarlier({
+      threadId: 't1',
+      opened: model.opened,
+      cursor: 81,
+      messages: page(1),
+      next: null,
+    })
+    const held = send(asked.model, answer)
+    assert.strictEqual(held.model.messages.length, timelinePage, 'the last page waits for rest')
+    assert.isTrue(Recording.timeline(held.model).earlier, 'the reserve stays while the scroll moves')
+    rests()
+    const landed = send(held.model, ThreadViewMessage.ScrollRested())
+    assert.strictEqual(landed.model.messages.length, timelinePage * 2)
+    assert.isNull(landed.model.earlier)
+    assert.isFalse(Recording.timeline(landed.model).earlier, 'the reserve goes at rest')
   })
 })

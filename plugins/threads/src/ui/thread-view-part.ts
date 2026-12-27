@@ -701,6 +701,11 @@ export const ThreadViewModel = Schema.Struct({
    */
   due: Schema.Struct({ earlier: Schema.Boolean, later: Schema.Boolean, trim: Schema.NullOr(Schema.Number) }),
   /**
+   * What the top reserve reported (`timeline-component.ts` `HistoryReserve`): the pixels it can still give a page that
+   * lands during a scroll, the height it fills back to at rest, and the measured height of one earlier page.
+   */
+  reserve: Schema.optionalKey(Schema.Struct({ room: Schema.Number, capacity: Schema.Number, page: Schema.Number })),
+  /**
    * A jump to a message not loaded yet (`timeline.message.reveal`, Jump to message): the page around it is read, then its
    * row is drawn and revealed. Null when no jump waits.
    */
@@ -977,6 +982,15 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ShowedLater: {},
   /** The reader's scroll rested: the pages and rows it held land now, in one step. */
   ScrollRested: {},
+  /** The top reserve measured itself: its room left, its full height, one page's height, and whether a page just landed. */
+  HistoryMeasured: {
+    threadId: Schema.String,
+    opened: Schema.Number,
+    room: Schema.Number,
+    capacity: Schema.Number,
+    page: Schema.Number,
+    landed: Schema.Boolean,
+  },
   /** The reader scrolled away from the place of the newer messages: they no longer wait for the newest one. */
   LeftLater: {},
   /** A page of messages failed (`reason`), or is not there yet after a while (`reason` empty). */
@@ -4331,6 +4345,31 @@ const landHeld = (model: ThreadViewModel): ThreadViewStep => {
   return onceMeasured(result)
 }
 
+/** Whether the top reserve reported room for one more earlier page. */
+const reserveFits = (model: ThreadViewModel): boolean => {
+  const reserve = model.reserve
+  return reserve !== undefined && reserve.page > 0 && reserve.room >= reserve.page
+}
+
+/** An earlier page joined during a scroll: one page only, and never the one that ends the thread (that waits for rest). */
+const landInMotion = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessage>, next: number | null): ThreadViewStep | undefined => {
+  const reserve = model.reserve
+  if (!scrollMotion.isMoving() || next === null || reserve === undefined || !reserveFits(model)) return undefined
+  const joined = joinedEarlier({ ...model, due: { ...model.due, earlier: false } }, messages, next)
+  return {
+    ...joined,
+    model: { ...joined.model, reserve: { ...reserve, room: Math.max(0, reserve.room - reserve.page) } },
+  }
+}
+
+/** A kept earlier page lands during a scroll once the reserve it waited on has room for it. */
+const landKeptInMotion = (model: ThreadViewModel): ThreadViewStep | undefined => {
+  if (!scrollMotion.isMoving() || !reserveFits(model) || model.earlier === null) return undefined
+  const page = takeKept(model.kept, 'earlier', model.earlier, timelinePage)
+  if (page === undefined || page.messages.length === 0) return undefined
+  return landInMotion({ ...model, kept: page.kept }, page.messages, page.next)
+}
+
 /** Reads the whole thread for the bar: one page before the loaded window at a time, shared with a seek's read. */
 const findRead = (step: ThreadViewStep): ThreadViewStep => {
   const model = step.model
@@ -5169,7 +5208,29 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ? only({ ...answeredPage(model, 'later'), late: model.late?.edge === 'later' ? null : model.late })
         : only(model),
     ShowedLater: (): ThreadViewStep => (model.landing ? only(model) : scrollMotion.isMoving() ? heldPage(model, 'later') : nextPage(model, 'later')),
-    ScrollRested: (): ThreadViewStep => (scrollMotion.isMoving() ? only(model) : landHeld(model)),
+    ScrollRested: (): ThreadViewStep => {
+      if (scrollMotion.isMoving()) return only(model)
+      const landed = landHeld(model)
+      const reserve = landed.model.reserve
+      return reserve === undefined || reserve.room === reserve.capacity
+        ? landed
+        : { ...landed, model: { ...landed.model, reserve: { ...reserve, room: reserve.capacity } } }
+    },
+    HistoryMeasured: (message): ThreadViewStep => {
+      if (message.threadId !== model.threadId || message.opened !== model.opened) return only(model)
+      const previous = model.reserve
+      const page = message.landed && message.page > 0 ? message.page : previous !== undefined && previous.page > 0 ? previous.page : message.page
+      if (
+        !scrollMotion.isMoving() &&
+        previous !== undefined &&
+        previous.room === message.room &&
+        previous.capacity === message.capacity &&
+        previous.page === page
+      )
+        return only(model)
+      const measured: ThreadViewModel = { ...model, reserve: { room: message.room, capacity: message.capacity, page } }
+      return landKeptInMotion(measured) ?? only(measured)
+    },
     PageFailed: (message): ThreadViewStep => {
       const { edge, cursor } = message.late
       if (message.threadId !== model.threadId || message.opened !== model.opened || model[edge] !== cursor) return only(model)
@@ -5237,7 +5298,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // this tab left, for an open it has since replaced, or a second answer for a page already joined draws nothing.
       if (message.threadId !== model.threadId || message.opened !== model.opened) return only(model)
       if (message.cursor !== model.earlier) return only(model.asking.earlier?.cursor === message.cursor ? answeredPage(model, 'earlier') : model)
-      if (scrollMotion.isMoving()) return only(holdPage(model, 'earlier', message.cursor, message.messages, message.next))
+      if (scrollMotion.isMoving()) {
+        return landInMotion(model, message.messages, message.next) ?? only(holdPage(model, 'earlier', message.cursor, message.messages, message.next))
+      }
       return joinedEarlier(model, message.messages, message.next)
     },
     // The one message a call's body was dropped from, read whole: the same open's answer only, and it replaces the cut
@@ -6251,6 +6314,7 @@ const emptyModel: ThreadViewModel = {
   opened: 0,
   shown: timelinePage,
   due: { earlier: false, later: false, trim: null },
+  reserve: { room: 0, capacity: 0, page: 0 },
   late: null,
   asking: { earlier: null, later: null },
   seek: null,
@@ -6595,6 +6659,7 @@ const fromTimeline = (event: Exclude<typeof TimelineEvents.Type, { readonly _tag
     ShowedEarlier: (): ThreadViewMessage => ThreadViewMessage.ShowedEarlier(),
     ShowedLater: (): ThreadViewMessage => ThreadViewMessage.ShowedLater(),
     ScrollRested: (): ThreadViewMessage => ThreadViewMessage.ScrollRested(),
+    HistoryMeasured: (event): ThreadViewMessage => ThreadViewMessage.HistoryMeasured(event),
     LeftLater: (): ThreadViewMessage => ThreadViewMessage.LeftLater(),
     RetriedPage: (event): ThreadViewMessage => ThreadViewMessage.RetriedPage({ edge: event.edge }),
     ReturnedToNewest: (): ThreadViewMessage => ThreadViewMessage.ReturnedToNewest(),

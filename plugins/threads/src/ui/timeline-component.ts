@@ -27,7 +27,17 @@ import { Link } from '@notrecode/web-plugin/link'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
-import { type AuthorName, CallGroups, type Coauthor, type FileRef, type Item, MessageLines, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
+import {
+  type AuthorName,
+  CallGroups,
+  type Coauthor,
+  type FileRef,
+  type Item,
+  MessageLines,
+  timelinePage,
+  TimelineRead,
+  type ToolRow,
+} from '@notrecode/threads/timeline'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
@@ -108,6 +118,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   LeftLater: {},
   /** The reader's scroll rested: the pages and rows it held land now. */
   ScrollRested: {},
+  /** The top reserve measured itself: its room left, its full height, one page's height, and whether a page just landed. */
+  HistoryMeasured: { room: Schema.Number, capacity: Schema.Number, page: Schema.Number, landed: Schema.Boolean },
   /** Retry pressed on a page of messages that did not come. */
   RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
@@ -240,6 +252,15 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   LeftLater: {},
   /** The reader's scroll rested: the pages and rows it held land now. */
   ScrollRested: {},
+  /** The top reserve measured itself: its room left, its full height, one page's height, and whether a page just landed. */
+  HistoryMeasured: {
+    threadId: Schema.String,
+    opened: Schema.Number,
+    room: Schema.Number,
+    capacity: Schema.Number,
+    page: Schema.Number,
+    landed: Schema.Boolean,
+  },
   /** Retry pressed on a page of messages that did not come. */
   RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
@@ -319,69 +340,244 @@ const unanchored = (box: HTMLElement | null, work: () => void) => {
 /** About what one message takes, in pixels: only the height of the grey rows for a handful of messages comes from it. */
 const messageRoom = 160
 
-/** How tall the grey rows for `count` messages not loaded may be: never more than half the pane, so words stay beside them. */
-const greyRoom = (box: HTMLElement, count: string | undefined) => Math.min(Number(count ?? 0) * messageRoom, box.clientHeight / 2)
+/** How many panes of older history the top reserve may hold at once: enough to absorb several pages during one glide. */
+const historyPanes = 8
+
+/** How tall the grey rows for `count` messages not loaded may be: an estimate, never more than `historyPanes` panes. */
+const greyRoom = (box: HTMLElement, count: string | undefined) => Math.min(Number(count ?? 0) * messageRoom, box.clientHeight * historyPanes)
+
+/** How tall the grey rows after the newest drawn one may be: half a pane at most, so words stay beside them. */
+const laterRoom = (box: HTMLElement, count: string | undefined) => Math.min(Number(count ?? 0) * messageRoom, box.clientHeight / 2)
 
 /**
- * The grey rows above the first drawn one, for the pages before it: at most half a pane, whatever the thread still holds,
- * so a reader who throws the scroll to its end keeps words in view (Telegram Web and Element keep less than a pane too).
- * The box scrolls from its end (column-reverse): a page that lands above moves nothing the reader sees, and the thumb
- * gives way instead. The whole thread's length is the turn rail's to show.
+ * The grey rows above the first drawn one, for the pages before it: up to `historyPanes` panes or what the messages still
+ * to come are estimated to take. While the scroll moves the block gives its height to a page that lands above (exact to
+ * the pixel, row gaps included) so the total stays still and WebKit does not move the text; at rest it fills back up. A
+ * rest inside it cuts it to half a pane (as `LaterReserve` does), and a page that lands while the reader is inside cuts
+ * it so words come back into view before it fills again.
  *
  * It also reads the page before while the reader is inside it: a thumb held at the top reads page after page, where the
  * read-ahead mark says it only once.
  */
-export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args: { scroller: Schema.String } }, (node: HTMLElement, { scroller }) => {
-  const box = node.ownerDocument.getElementById(scroller)
-  if (box === null) return Stream.empty
-  const inside = () => {
-    const viewport = box.getBoundingClientRect()
-    const reserved = node.getBoundingClientRect()
-    return reserved.height > 0 && reserved.bottom > viewport.top && reserved.top < viewport.bottom
-  }
-  const resize = () => {
-    const height = `${String(greyRoom(box, node.dataset.above))}px`
-    if (node.style.height !== height) node.style.height = height
-  }
-  // In the task that drew the rows, before the browser lays them out.
-  const resized = Stream.callback<void>(queue =>
+export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args: { scroller: Schema.String } }, (node: HTMLElement, { scroller }) =>
+  Stream.callback<typeof TimelineMessage.Type>(queue =>
     measuredFrame(node, () => undefined).pipe(
       Effect.andThen(
         Effect.acquireRelease(
           Effect.sync(() => {
-            const changed = () => {
-              resize()
-              Queue.offerUnsafe(queue, undefined)
+            const box = node.ownerDocument.getElementById(scroller)
+            const column = node.parentElement
+            if (box === null || column === null) return { stop: () => undefined }
+            const capacity = () => greyRoom(box, node.dataset.above)
+            const inside = () => {
+              const viewport = box.getBoundingClientRect()
+              const reserved = node.getBoundingClientRect()
+              return reserved.height > 0 && reserved.bottom > viewport.top && reserved.top < viewport.bottom
             }
-            const counted = new MutationObserver(changed)
-            counted.observe(node, { attributes: true, attributeFilter: ['data-above', 'data-opened'] })
-            const paned = new ResizeObserver(resize)
+            const rowsExist = () => MessageWindow.firstRow(column) !== undefined
+            const columnHeight = () => column.getBoundingClientRect().height
+            /** How tall the rows currently drawn are, estimated for one page of `timelinePage` messages. */
+            const pageEstimate = () => {
+              const rows = [...column.querySelectorAll<HTMLElement>('[data-message-id]')].filter(row => row.getBoundingClientRect().height > 0)
+              const first = rows[0]
+              const last = rows.at(-1)
+              if (first === undefined || last === undefined) return 0
+              const span = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top
+              return (span * timelinePage) / rows.length
+            }
+            let space = capacity()
+            let known = columnHeight()
+            let lastAbove = node.dataset.above
+            let lastOpened = node.dataset.opened
+            let landedSinceRest = false
+            let anchor: { readonly row: Element; readonly offset: number } | undefined
+            const settleAnchor = () => {
+              const pane = box.getBoundingClientRect()
+              const row = MessageWindow.rowAt(column, pane.top + pane.height / 2)
+              anchor = row === undefined ? undefined : { row, offset: column.getBoundingClientRect().bottom - row.getBoundingClientRect().top }
+            }
+            const setSpace = (value: number) => {
+              const next = Math.max(0, value)
+              const height = `${String(next)}px`
+              space = next
+              if (node.style.height === height) return
+              unanchored(box, () => {
+                node.style.height = height
+              })
+            }
+            const report = (page: number, landed: boolean) => {
+              Queue.offerUnsafe(queue, TimelineMessage.HistoryMeasured({ room: space, capacity: capacity(), page, landed }))
+            }
+            /** Whether the facts just drew an earlier page: the count above went down (or the tab opened another one). */
+            const pageLanded = () => {
+              const above = node.dataset.above
+              const opened = node.dataset.opened
+              const page = opened !== lastOpened || Number(above ?? 0) < Number(lastAbove ?? 0)
+              lastAbove = above
+              lastOpened = opened
+              return page
+            }
+            /** Whether a change in the column sits above the row under the reader's eye (or on it). */
+            const aboveReader = (records: ReadonlyArray<MutationRecord>) => {
+              if (anchor === undefined) return false
+              const { row, offset } = anchor
+              if (row.isConnected) {
+                const now = column.getBoundingClientRect().bottom - row.getBoundingClientRect().top
+                if (Math.abs(now - offset) < 0.5) return true
+              }
+              return records.some(record => {
+                const target = record.target instanceof Element ? record.target : record.target.parentElement
+                if (target === null || target === node || node.contains(target)) return false
+                if (target === row || row.contains(target)) return true
+                if ((target.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) return true
+                return [...record.addedNodes].some(
+                  added =>
+                    added instanceof Element &&
+                    !node.contains(added) &&
+                    (added === row || (added.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
+                )
+              })
+            }
+            /** Gives `delta` pixels of the column to the reserve (or takes them back) so the total does not change. */
+            const absorb = (delta: number) => {
+              if (delta === 0) return false
+              setSpace(space - delta)
+              known = columnHeight()
+              return true
+            }
+            const fillAtRest = (cut: boolean) => {
+              const target = capacity()
+              if (cut && space > 0) {
+                setSpace(0)
+                // Lays out the shorter column so the browser clamps the offset off the grey space, then lets the reserve
+                // stand above the words again: the reader stays at the words.
+                const minTop = -(box.scrollHeight - box.clientHeight)
+                if (box.scrollTop < minTop) box.scrollTop = minTop
+                settleAnchor()
+              }
+              if (Math.abs(space - target) > 0.01) setSpace(target)
+              known = columnHeight()
+              settleAnchor()
+              report(0, false)
+            }
+            /** A rest inside the grey rows cuts the block to half a pane: the words below stay in view (`LaterReserve`'s cut). */
+            const trimInside = () => {
+              if (scrollMotion.isMoving() || !inside() || !rowsExist()) return
+              const limit = Math.min(capacity(), box.clientHeight / 2)
+              if (space <= limit + 0.5) return
+              setSpace(limit)
+              const minTop = -(box.scrollHeight - box.clientHeight)
+              if (box.scrollTop < minTop) box.scrollTop = minTop
+              known = columnHeight()
+              settleAnchor()
+              report(0, false)
+            }
+            const observeChanges = (records: ReadonlyArray<MutationRecord>) => {
+              const page = pageLanded()
+              const total = columnHeight()
+              const delta = total - known
+              if (scrollMotion.isMoving()) {
+                if (delta !== 0 && (page || aboveReader(records))) {
+                  absorb(delta)
+                  if (page) {
+                    landedSinceRest = true
+                    report(delta, true)
+                  } else report(0, false)
+                } else {
+                  known = total
+                  if (page) {
+                    landedSinceRest = true
+                    report(0, true)
+                  }
+                }
+                return
+              }
+              if (page) landedSinceRest = true
+              if (page || records.some(record => record.target === node && record.attributeName === 'data-opened')) {
+                fillAtRest(landedSinceRest && inside() && rowsExist())
+                landedSinceRest = false
+              } else known = total
+            }
+            const measuredBeforeChange = () => {
+              known = columnHeight()
+              lastAbove = node.dataset.above
+              lastOpened = node.dataset.opened
+              settleAnchor()
+            }
+            beforeRowChange.add(measuredBeforeChange)
+            const counted = new MutationObserver(observeChanges)
+            counted.observe(column, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeFilter: ['style', 'class', 'hidden', 'open', 'aria-expanded', 'data-above', 'data-opened'],
+            })
+            const resizedColumn = new ResizeObserver(() => {
+              const total = columnHeight()
+              const delta = total - known
+              if (scrollMotion.isMoving()) {
+                if (delta !== 0) {
+                  if (aboveReader([])) {
+                    absorb(delta)
+                    report(0, false)
+                  } else known = total
+                }
+                return
+              }
+              known = total
+            })
+            resizedColumn.observe(column)
+            const paned = new ResizeObserver(() => {
+              if (scrollMotion.isMoving()) return
+              if (inside()) trimInside()
+              else fillAtRest(false)
+            })
             paned.observe(box)
-            changed()
-            return () => {
-              counted.disconnect()
-              paned.disconnect()
+            // Asked once per page and open of the thread, not once per entry: an open drops what the one before asked for.
+            let asked = ''
+            const wanted = () => {
+              const page = inside() ? `${node.dataset.opened ?? ''}:${node.dataset.above ?? ''}` : ''
+              const fresh = page !== '' && page !== asked
+              asked = page
+              return fresh
+            }
+            const scrolled = () => {
+              if (wanted()) Queue.offerUnsafe(queue, TimelineMessage.ShowedEarlier())
+              trimInside()
+            }
+            box.addEventListener('scroll', scrolled, { passive: true })
+            const stopWatch = scrollMotion.watch(box, moved => {
+              if (!moved) return
+              const cut = landedSinceRest && inside() && rowsExist()
+              landedSinceRest = false
+              if (cut) fillAtRest(true)
+              else if (inside() && rowsExist()) trimInside()
+              else fillAtRest(false)
+            })
+            setSpace(capacity())
+            known = columnHeight()
+            lastAbove = node.dataset.above
+            lastOpened = node.dataset.opened
+            settleAnchor()
+            report(pageEstimate(), false)
+            return {
+              stop: () => {
+                stopWatch()
+                beforeRowChange.delete(measuredBeforeChange)
+                counted.disconnect()
+                resizedColumn.disconnect()
+                paned.disconnect()
+                box.removeEventListener('scroll', scrolled)
+              },
             }
           }),
-          stop => Effect.sync(stop),
+          ({ stop }) => Effect.sync(stop),
         ),
       ),
       Effect.andThen(Effect.never),
     ),
-  )
-  // Asked once per page and open of the thread, not once per entry: an open drops what the one before asked for.
-  let asked = ''
-  const wanted = () => {
-    const page = inside() ? `${node.dataset.opened ?? ''}:${node.dataset.above ?? ''}` : ''
-    const fresh = page !== '' && page !== asked
-    asked = page
-    return fresh
-  }
-  return Stream.merge(resized, Stream.fromEventListener<Event>(box, 'scroll', { passive: true })).pipe(
-    Stream.filter(wanted),
-    Stream.map(() => TimelineMessage.ShowedEarlier()),
-  )
-})
+  ),
+)
 
 /** The height the space below takes while the rows are measured, in pixels: more than a window of messages. */
 const measuringRoom = 4_000_000
@@ -499,7 +695,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               const anchor = browserAnchors || offset > -1 ? undefined : anchors.find(({ row }) => column.contains(row))
               if (anchor !== undefined) keep(anchor.above - (column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top))
             }
-            const limit = () => (node.dataset.later === undefined ? 0 : Math.max(greyRoom(box, node.dataset.below), gap() + 1))
+            const limit = () => (node.dataset.later === undefined ? 0 : Math.max(laterRoom(box, node.dataset.below), gap() + 1))
             /** The block takes `wanted`, or no more than its limit (`cut`); the scroll offset takes what the block does not. */
             const resize = (wanted: number, cut: boolean) => {
               space = cut || node.dataset.later === undefined ? limit() : Math.max(wanted, limit())
@@ -1172,9 +1368,9 @@ const styles = {
    * remeasured and resized as pages land, and anchoring on it would move the rows it stands for.
    */
   // `clip`, not `hidden`: a hidden overflow is a scroll box of its own, and the placeholder would stick to it, off screen.
-  // `greyRoom` before it is measured: 160 px a message (`messageRoom`), at most half the screen. Literals, because the
-  // compiler reads no `${…}` in a style.
-  historyReserve: css.class({ flex: 'none', overflowAnchor: 'none', overflow: 'clip', height: 'min(calc(var(--messages-above, 0) * 160px), 50vh)' }),
+  // `greyRoom` before it is measured: 160 px a message (`messageRoom`), at most 8 screens (`historyPanes`). Literals, because
+  // the compiler reads no `${…}` in a style.
+  historyReserve: css.class({ flex: 'none', overflowAnchor: 'none', overflow: 'clip', height: 'min(calc(var(--messages-above, 0) * 160px), 800vh)' }),
   /**
    * Slack's and Vercel's placeholder for history still arriving, filling the pane (owner, 2026-12-22: "scrolling too fast
    * still gives me a white screen"). It is as tall as its bars, or as the reserved height when that is shorter, and sticks to
@@ -2232,6 +2428,8 @@ export const Timeline = TimelineDef.make({
         held: { mentionLabels: {}, threadStates: {}, anchors: {}, since: null },
       }).emit(TimelineEvents.ScrollRested())
     },
+    HistoryMeasured: ($, { room, capacity, page, landed }) =>
+      $.emit(TimelineEvents.HistoryMeasured({ threadId: $.model.facts.threadId, opened: $.model.facts.opened, room, capacity, page, landed })),
     LeftLater: $ => $.emit(TimelineEvents.LeftLater()),
     RetriedPage: ($, { edge }) => $.emit(TimelineEvents.RetriedPage({ edge })),
     ReturnedToNewest: $ => $.emit(TimelineEvents.ReturnedToNewest()),
@@ -3889,16 +4087,20 @@ export const Timeline = TimelineDef.make({
                   ),
               ]
             }),
-            ...(facts.later === null || facts.landing
+            // While a jump lands, the mark holds its line without watching for the end: a mark that came in after the
+            // landing would push every row above it, the one the reader jumped to included.
+            ...(facts.later === null
               ? []
-              : [
-                  h.div
-                    .key(`later:${String(facts.opened)}:${String(facts.later)}`)
-                    .attr('data-part', 'timeline-later')
-                    .attr('aria-hidden', 'true')
-                    .class(styles.earlier)
-                    .onMount(reachEnd),
-                ]),
+              : facts.landing
+                ? [h.div.key('later:landing').attr('data-part', 'timeline-later').attr('aria-hidden', 'true').class(styles.earlier)]
+                : [
+                    h.div
+                      .key(`later:${String(facts.opened)}:${String(facts.later)}`)
+                      .attr('data-part', 'timeline-later')
+                      .attr('aria-hidden', 'true')
+                      .class(styles.earlier)
+                      .onMount(reachEnd),
+                  ]),
             // Always there, empty: it measures the rows before the first ones below the reader are let go.
             h.div
               .key(`later-reserve:${facts.threadId}`)

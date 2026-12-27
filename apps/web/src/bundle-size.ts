@@ -38,7 +38,10 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // and a phone's header read (`page-heads.ts`) load after the page. What stays draws or answers on the first screen: the
 // bar's own places, the thread header's Back and project mark, the pinned searches and how a page of older messages lands
 // under a moving scroll (`scroll-motion.ts`).
-export const webBudgets = { entryGzipBytes: 92_400, initialGzipBytes: 424_500 } as const
+// Initial 424 500 → 425 000 on 2026-12-27 (same command and host): main b6f19c598c47 plus zen mode measures 424 737 B gz with
+// the room kept above the loaded messages and the running subagents' button. The room is on the page before the first
+// scroll (`HistoryReserve`): loaded later, the first flick up a long thread would stop at a wall again.
+export const webBudgets = { entryGzipBytes: 92_400, initialGzipBytes: 425_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
