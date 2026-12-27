@@ -275,3 +275,8 @@ Verified on cachyos with Atlas, a scratch JJ repository: 1280 and 390 px, roving
 right-aligned ages, and the phone overflow's guarded Push. Visual council: three-seat median 8.25; the equal-scale
 Flash follow-up after the Opus changes scored 8.25/8.0. Physical-device and dark-mode captures remain unverified.
 
+
+### Routed turns and model history
+
+- [x] Show the running model separately from the next turn, match the account provider and display recorded efforts (wggwxs8d, ydthz9x0). emi b73c387bcc88e6c2 passed 36 picker and header tests.
+- [ ] Verify wggwxs8d and ydthz9x0 on a scratch CLI turn with two efforts and a queued message, check SQL and memory history, capture desktop and phone before/after and run handover. The orchestrator limited this pass to two unit files. Resume with the combined verification pass. ^r7h3m8xa

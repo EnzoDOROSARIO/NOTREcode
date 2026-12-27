@@ -481,6 +481,7 @@ export const ThreadViewModel = Schema.Struct({
   /** Tool rows the reader opened. */
   expanded: Schema.Array(Schema.String),
   runId: Schema.String,
+  runningPick: Schema.optionalKey(Schema.Struct({ runId: Schema.String, provider: Schema.String, model: Schema.String })),
   busy: Schema.Boolean,
   /** The thread's last run was read since the thread opened: until then `busy: false` says only that nobody knows yet. */
   turnKnown: Schema.Boolean,
@@ -5325,7 +5326,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     ReceivedLastRun: (message): ThreadViewStep => {
       // The thread keeps the agent and model its last run recorded across a restart or a reload, unless picked here.
-      const known = { ...model, turnKnown: true }
+      const known = {
+        ...model,
+        turnKnown: true,
+        ...(message.active && message.model !== ''
+          ? { runningPick: { runId: message.runId, provider: message.agent, model: message.model } }
+          : {}),
+      }
       const resumed = message.agent === '' || model.agentPicked ? known : { ...known, agent: { id: message.agent, model: message.model } }
       // The opening read may trail live events. Only a terminal snapshot of the same turn can advance them.
       if (model.runId !== '' && model.runId === message.runId && !message.active) return only(idleTurn(settledLive(resumed)))

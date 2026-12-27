@@ -137,6 +137,19 @@ describe('the models picker', () => {
     )
   })
 
+  it.effect('a routed turn changes only the chip, leaving the next turn on the saved pick', () =>
+    Effect.gen(function* () {
+      const facts = { ...thread, agent: 'scripted', running: { model: 'codex/astra', provider: 'codex', effort: 'high' } }
+      const s = yield* opened({ facts })
+      s.expect(chip).toHaveAttribute('data-tip', 'astra · High')
+      s.expect(Locator.attr('data-next-model', '')).toHaveText('Next turn · default')
+      s.subscription(Subscription.keyOf('requests', 't1'), PickerMessage.Asked({ open: false }))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.subscription(Subscription.keyOf('shown', ['t1', 'composer-card']), PickerMessage.GotFacts({ facts: thread }))
+      s.expect(chip).toHaveAttribute('data-tip', 'scripted/default')
+    }),
+  )
+
   it.effect('the chip names what the page shows, and follows it without mounting again', () =>
     Effect.gen(function* () {
       const s = yield* placed({ ...thread, agent: 'claude', model: 'claude/claude-opus-5-5', accountName: 'Claude Work', effort: 'high' })

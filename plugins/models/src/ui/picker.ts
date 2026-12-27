@@ -39,6 +39,7 @@ import { AccountView, emptyCatalog, Picker, type PickerAccount, PickerAgent, Pic
  * shows them (`composerSeat.shown`, `''` when unknown).
  */
 const PickerFacts = Schema.Struct({
+  running: Schema.optionalKey(Schema.Struct({ model: Schema.String, provider: Schema.String, effort: Schema.NullOr(Schema.String) })),
   threadId: Schema.String,
   anchor: Schema.String,
   agent: Schema.String,
@@ -72,6 +73,9 @@ export type PickerTarget = typeof PickerTarget.Type
 const shownOn = (anchor: string): ComposerRoute => composerSeat.shown.current()[anchor] ?? noRoute
 
 const sameRoute = (left: ComposerRoute, right: ComposerRoute) =>
+  left.running?.model === right.running?.model &&
+  left.running?.provider === right.running?.provider &&
+  left.running?.effort === right.running?.effort &&
   left.agent === right.agent &&
   left.model === right.model &&
   left.effort === right.effort &&
@@ -1321,18 +1325,23 @@ export const PickerNoDeps = PickerDef.make({
     const emptyLabel = h.props.emptyLabel
     const fullRoute = h.props.fullRoute === true
     const setting = h.props.setting === true
-    const customEmpty = model.facts.model === '' && emptyLabel !== undefined
-    const label = model.facts.model === '' && emptyLabel !== undefined ? emptyLabel : chipModelLabel(model.facts)
+    const running = model.facts.running
+    const different = running !== undefined && running.model !== model.facts.model && `${running.provider}/${running.model}` !== model.facts.model
+    const chipFacts = different
+      ? { ...model.facts, agent: running.provider, model: running.model, effort: running.effort ?? '', accountName: '' }
+      : model.facts
+    const customEmpty = chipFacts.model === '' && emptyLabel !== undefined
+    const label = customEmpty ? emptyLabel : chipModelLabel(chipFacts)
     // A phone's row leaves the chip about 110 px beside the controls it keeps (`thread-panel-part.ts`: the usage ⓘ folds
     // into ⋯, the start group gives way first), so the name drops to the words that tell two models apart.
     const drawn = !fullRoute && phoneScreen() ? modelShortName(label) : label
-    const effort = model.facts.effort
+    const effort = chipFacts.effort
     // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, right-aligned, from this chip.
     const chip = h.button
       .attr('id', `model-chip${scope}`)
       .attr('type', 'button')
       .class(customEmpty ? styles.emptySeatChip : fullRoute ? styles.fullSeatChip : styles.seatChip)
-      .attr('data-tip', customEmpty ? label : [model.facts.accountName, label, effortName(effort)].filter(Boolean).join(' · '))
+      .attr('data-tip', customEmpty ? label : [chipFacts.accountName, label, effortName(effort)].filter(Boolean).join(' · '))
       .attr('aria-expanded', String(model.open))
       .attr('aria-haspopup', 'dialog')
       .attr('aria-controls', 'model-picker')
@@ -1340,14 +1349,14 @@ export const PickerNoDeps = PickerDef.make({
       .ref(SeatChip)
       .children(
         // DSH's chip: the maker's mark before the model's name.
-        ...(customEmpty ? [] : [providerIcon(h, { agent: model.facts.agent, provider: '', model: model.facts.model })]),
-        ...(model.facts.accountName === ''
+        ...(customEmpty ? [] : [providerIcon(h, { agent: chipFacts.agent, provider: '', model: chipFacts.model })]),
+        ...(chipFacts.accountName === ''
           ? []
           : [
               h.span
                 .class(fullRoute ? styles.fullAccount : styles.chipAccount)
                 .attr('data-part', 'chip-account')
-                .children(model.facts.accountName),
+                .children(chipFacts.accountName),
             ]),
         h.span
           .class(customEmpty ? styles.emptyLabel : fullRoute ? styles.fullLabel : styles.chipLabel)
@@ -1621,6 +1630,9 @@ export const PickerNoDeps = PickerDef.make({
     }
     const panes = () => [
       h.div.class(styles.left).children(
+        ...(different && model.facts.model !== ''
+          ? [h.div.class(styles.searchRow).attr('data-next-model', '').children(`Next turn · ${chipModelLabel(model.facts)}`)]
+          : []),
         h.div.class(styles.searchRow).children(
           h.span.class(styles.searchBox).children(
             h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true'),

@@ -231,7 +231,7 @@ const entryColumns = `provider, model, participant, thread, account, project, in
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(EntryRow))
 
-const UsageCallRow = Schema.Struct({ account: Schema.NullOr(Schema.String), provider: Schema.String, model: Schema.String, at: Schema.Number })
+const UsageCallRow = Schema.Struct({ run: Schema.NullOr(Schema.String), account: Schema.NullOr(Schema.String), provider: Schema.String, model: Schema.String, at: Schema.Number })
 
 const groupColumns = {
   participant: 'participant',
@@ -335,8 +335,8 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
       Request: Schema.Struct({ thread: Schema.String, limit: Schema.Number }),
       Result: UsageCallRow,
       execute: query =>
-        sql`SELECT account, provider, model, at FROM (
-            SELECT account, provider, model, at, id FROM usage_entries WHERE thread = ${query.thread} ORDER BY at DESC, id DESC LIMIT ${query.limit}
+        sql`SELECT run_id AS "run", account, provider, model, at FROM (
+            SELECT run_id, account, provider, model, at, id FROM usage_entries WHERE thread = ${query.thread} ORDER BY at DESC, id DESC LIMIT ${query.limit}
           ) ORDER BY at ASC, id ASC`,
     })
     /**

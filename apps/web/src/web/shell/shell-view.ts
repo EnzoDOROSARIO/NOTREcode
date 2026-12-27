@@ -424,7 +424,13 @@ export const makeShellView = (options: ShellViewOptions) => {
     const shownRuntime = installationRoute === null ? threadView.agent.id : (installationRoute.model.split('/')[0] ?? '')
     const accountLabel = installationRoute?.account ?? threadView.accountName
     // What the composer runs with, for the model seat a plugin draws in `thread.composer.end` (`composerSeat.shown`).
+    const pick = threadView.runningPick
+    const active = threadView.busy && threadView.runId !== ''
+      ? ModelChanges.currentOf(threadView.messages, threadView.runId) ??
+        (pick?.runId === threadView.runId ? { model: pick.model, provider: pick.provider, effort: null } : null)
+      : null
     const seatRoute = {
+      ...(active === null ? {} : { running: active }),
       agent: shownRuntime,
       model: shownModel,
       effort: installationRoute?.effort ?? threadView.effort,

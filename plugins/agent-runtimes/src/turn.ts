@@ -1283,7 +1283,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         stopped === null ? Effect.map(Ref.get(model), reported => reported ?? runModel) : Effect.succeed(runModel),
       )
     /** The model a message answers on: the reported or configured one, else the protocol's default. */
-    const modelRefOf = (reported: string | null): ModelRef => ({ model: reported ?? deps.protocol.defaultModel, provider: input.agent, effort: null })
+    const modelRefOf = (reported: string | null): ModelRef => ({ model: reported ?? deps.protocol.defaultModel, provider: input.agent, effort: input.reasoningEffort ?? null })
     /**
      * The change the CLI's model makes against the thread's, carried by the first message that answers on it: the model
      * the CLI reported, else the one this runtime was configured with, else its default (said so in `detail`).
@@ -1311,12 +1311,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       // did the alias this turn asked for (`opus`) before the CLI reported the model it resolved to (`claude-opus-5-5`):
       // naming the alias first flipped every turn's model to the alias and back (owner 2026-12-11).
       const named = yield* Ref.get(model)
-      if (from !== null && from.provider === to.provider && (reported === null || (named === null && sameModel(from.model, to.model)))) {
+      if (from !== null && from.provider === to.provider && from.effort === to.effort && (reported === null || (named === null && sameModel(from.model, to.model)))) {
         yield* Ref.set(recorded, from)
         return undefined
       }
       yield* Ref.set(recorded, to)
-      if (from !== null && from.provider === to.provider && sameModel(from.model, to.model)) return undefined
+      const same = from !== null && from.provider === to.provider && sameModel(from.model, to.model)
+      if (same && from.effort === to.effort) return undefined
       if (input.movedFrom !== undefined) {
         // Nobody picked this CLI: the agent's own routes had no room. The line names the account that runs it and why.
         const account = yield* Ref.get(currentAccount)
@@ -1334,7 +1335,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const change: ModelChange = {
         from,
         to,
-        reason: from === null ? 'initial' : 'selected',
+        reason: from === null ? 'initial' : same ? 'effort' : 'selected',
         by: input.user.id,
         detail: reported === null ? `${deps.binary} did not report its model` : null,
         runId,
