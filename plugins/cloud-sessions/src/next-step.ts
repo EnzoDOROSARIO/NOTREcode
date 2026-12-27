@@ -7,14 +7,17 @@ interface NextStep {
 }
 
 /** Why the account a session is tied to cannot send now; null when nothing known speaks against it. */
-const accountProblem = (session: CloudSession, accounts: ReadonlyArray<AccountView> | null): string | null => {
+export const accountProblem = (session: Pick<CloudSession, 'account'>, accounts: ReadonlyArray<AccountView> | null): string | null => {
   const only = 'This session takes messages from that account only.'
   if (accounts === null) return `Whether ${session.account} is signed in could not be read: check that the ai-accounts plugin is on. ${only}`
   const view = accounts.find(each => each.account.id === session.account)
   if (view === undefined) return `The account ${session.account} is not on this installation any more: add it again with that id. ${only}`
   if (!view.account.enabled) return `The account ${session.account} is turned off: turn it on again. ${only}`
+  if (view.auth?.state === 'unauthenticated') return `The account ${session.account} is signed out: sign in to it again. ${only}`
 
-  return view.auth?.state === 'unauthenticated' ? `The account ${session.account} is signed out: sign in to it again. ${only}` : null
+  return view.auth === null || view.auth.state === 'unknown'
+    ? `Whether ${session.account} is signed in could not be read: \`notre accounts list\` shows it. ${only}`
+    : null
 }
 
 /** How a person opens the session at its provider. */
@@ -49,9 +52,12 @@ export const nextStep = (session: CloudSession, accounts: ReadonlyArray<AccountV
     case 'finished':
     case 'failed':
     case 'not-sent': {
+      if (session.remote === null) return { canSend: false, next: 'It never reached the provider: start a new one with `notre cloud start`.' }
       const problem = accountProblem(session, accounts)
 
-      return problem === null ? { canSend: true, next: 'Nothing to settle: its last turn is over.' } : { canSend: false, next: problem }
+      return problem === null
+        ? { canSend: true, next: `Its last turn is over: \`notre cloud send ${session.id} "<message>"\` shows what another message would do.` }
+        : { canSend: false, next: problem }
     }
   }
 }

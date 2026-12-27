@@ -9,7 +9,7 @@ import { migrate } from '@notrecode/storage'
 import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Deferred, Effect, FileSystem, Path, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Path, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type CodexOutput, followCodex } from '../src/codex-follow.ts'
@@ -59,6 +59,7 @@ const codex = (lines: ReadonlyArray<string>, errors = '', exitCode = errors === 
   lines: Stream.fromIterable(lines),
   errors: Effect.succeed(errors),
   exitCode: Effect.succeed(exitCode),
+  interrupt: Effect.void,
 })
 
 const recordsHere = Effect.gen(function* () {
@@ -85,7 +86,7 @@ describe('what Codex’s output proves', () => {
   it.effect('a whole turn: finished, with the session id; zero tokens are unknown, not free', () =>
     Effect.gen(function* () {
       const session = yield* followed(codex([line.thread, line.turn, line.answer, line.noUsage]))
-      assert.include(session, { state: 'finished', remote, usage: null, detail: null, account: 'codex-1', commit: start.commit })
+      assert.include(session, { state: 'finished', remote, usage: null, detail: null, answer: 'Done.', account: 'codex-1', commit: start.commit })
       const counted = yield* followed(codex([line.thread, line.turn, line.usage]))
       assert.deepStrictEqual(counted?.usage, { inputTokens: 120, outputTokens: 7, cachedTokens: 20 })
     }),
@@ -112,6 +113,18 @@ describe('what Codex’s output proves', () => {
       const unread: CodexOutput<string, never> = { ...codex([], 'Error: not signed in\n'), lines: Stream.fail('the pipe broke') }
       assert.include(yield* followed(unread), { state: 'unsure' })
       assert.include(yield* followed({ ...codex([]), exitCode: Effect.fail('gone') }), { state: 'unsure' })
+    }),
+  )
+
+  it.effect('a long failure text is shortened like the last words of the process, and a long answer is cut', () =>
+    Effect.gen(function* () {
+      const long = 'x'.repeat(9_000)
+      const failed = yield* followed(codex([line.thread, line.turn, `{"type":"turn.failed","error":{"message":"${long}"}}`]))
+      assert.strictEqual(failed?.detail?.length, 501)
+      const retried = yield* followed(codex([line.thread, line.turn, `{"type":"error","message":"${long}"}`]))
+      assert.strictEqual(retried?.detail?.length, 501)
+      const answered = yield* followed(codex([line.thread, line.turn, line.answer.replace('Done.', long), line.noUsage]))
+      assert.strictEqual(answered?.answer?.length, 4_001)
     }),
   )
 
@@ -179,6 +192,80 @@ describe('the record', () => {
     ),
   )
 
+  it.effect('a session that waits is not followed any more, so only a person settles it', () =>
+    inDatabase(
+      Effect.gen(function* () {
+        const records = yield* recordsHere
+        yield* records.begin(start)
+        yield* followCodex(records, first, codex([line.thread, line.turn], said.waiting))
+        // The follow above has ended with the process. A late fact about the same message changes nothing.
+        yield* records.learn(start.id, 1, { event: 'completed' })
+        assert.strictEqual((yield* records.list(10))[0]?.state, 'waiting')
+        assert.strictEqual((yield* records.saw(start.id, 'sawEnded')).state, 'finished')
+      }),
+    ),
+  )
+
+  it.effect('a record that cannot be written ends the follow, and both the caller and the session say why', () =>
+    inDatabase(
+      Effect.gen(function* () {
+        const records = yield* recordsHere
+        const sql = yield* SqlClient.SqlClient
+        yield* records.begin(start)
+        yield* sql`CREATE TRIGGER broken BEFORE UPDATE ON cloud_sessions WHEN json_extract(NEW.record, '$.state') = 'running'
+          BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`
+        const error = yield* Effect.flip(followCodex(records, first, codex([line.thread, line.turn, line.noUsage])))
+        assert.include(error.message, 'could not be read or written')
+        const [session] = yield* records.list(10)
+        assert.include(session, { state: 'unsure', remote })
+        assert.include(session?.detail, 'Following stopped')
+      }),
+    ),
+  )
+
+  it.effect('a record somebody else always writes first is given up after a few tries', () =>
+    inDatabase(
+      Effect.gen(function* () {
+        const records = yield* recordsHere
+        const sql = yield* SqlClient.SqlClient
+        yield* records.begin(start)
+        // Every write finds another revision than the one it read.
+        yield* sql`CREATE TRIGGER late BEFORE UPDATE ON cloud_sessions BEGIN SELECT RAISE(IGNORE); END`
+        const error = yield* Effect.flip(records.learn(start.id, 1, { event: 'accepted' }))
+        assert.include(error.message, 'changed 5 times')
+      }),
+    ),
+  )
+
+  it.effect('a stop asked anywhere reaches the process that follows, once, and only a running turn takes it', () =>
+    inDatabase(
+      Effect.gen(function* () {
+        const records = yield* recordsHere
+        yield* records.begin(start)
+        assert.strictEqual((yield* Effect.flip(records.askStop(start.id)))._tag, 'CloudSessionRefused')
+        const running = yield* Deferred.make<void>()
+        const interrupted = yield* Deferred.make<void>()
+        const lines = Stream.concat(
+          Stream.fromIterable([line.thread, line.turn]),
+          Stream.fromEffectDrain(Effect.andThen(Deferred.succeed(running, undefined), Deferred.await(interrupted))),
+        )
+        const follower = yield* Effect.forkChild(
+          followCodex(records, first, {
+            lines,
+            errors: Effect.as(Deferred.await(interrupted), ''),
+            exitCode: Effect.as(Deferred.await(interrupted), 1),
+            interrupt: Effect.asVoid(Deferred.succeed(interrupted, undefined)),
+          }),
+        )
+        yield* Deferred.await(running)
+        assert.strictEqual((yield* records.askStop(start.id)).state, 'stop-asked')
+        yield* TestClock.adjust('2 seconds')
+        yield* Fiber.join(follower)
+        assert.strictEqual((yield* records.get(start.id)).state, 'stop-asked')
+      }),
+    ),
+  )
+
   it.effect('a stop stays "asked" when Codex ends without confirming it', () =>
     inDatabase(
       Effect.gen(function* () {
@@ -194,7 +281,11 @@ describe('the record', () => {
   )
 })
 
-const account = (change: { readonly id?: string; readonly enabled?: boolean; readonly state?: 'authenticated' | 'unauthenticated' }): AccountView => {
+const account = (change: {
+  readonly id?: string
+  readonly enabled?: boolean
+  readonly state?: 'authenticated' | 'unauthenticated' | 'unknown'
+}): AccountView => {
   const id = change.id ?? 'codex-1'
   return {
     account: {
@@ -225,6 +316,7 @@ describe('the next step', () => {
     url: null,
     state: 'finished',
     detail: null,
+    answer: null,
     usage: null,
     turn: 1,
     createdAt: 0,
@@ -233,12 +325,25 @@ describe('the next step', () => {
 
   it('a missing, signed-out or turned-off account stops the next message; another account never replaces it', () => {
     assert.isTrue(nextStep(session, [account({})]).canSend)
-    for (const accounts of [null, [], [account({ id: 'codex-2' })], [account({ state: 'unauthenticated' })], [account({ enabled: false })]]) {
+    for (const accounts of [
+      null,
+      [],
+      [account({ id: 'codex-2' })],
+      [account({ state: 'unauthenticated' })],
+      [account({ state: 'unknown' })],
+      [account({ enabled: false })],
+    ]) {
       const { canSend, next } = nextStep(session, accounts)
       assert.isFalse(canSend)
       assert.include(next, 'codex-1')
       assert.notInclude(next, 'codex-2')
     }
+  })
+
+  it('a first message that never arrived has no session to send to', () => {
+    const { canSend, next } = nextStep({ ...session, state: 'not-sent', remote: null }, [account({})])
+    assert.isFalse(canSend)
+    assert.include(next, 'notre cloud start')
   })
 
   it('an unsure message offers the check and nothing else', () => {

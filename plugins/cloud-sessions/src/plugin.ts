@@ -1,7 +1,7 @@
 import { accountsList } from '@notrecode/ai-accounts/contracts'
 import { harnessVersions } from '@notrecode/ai-accounts/version-contract'
-import { contribute } from '@notrecode/kernel/contribution'
-import { CallerGrant, callerIsPerson, callerRootedAtOwner } from '@notrecode/kernel/invocation'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CallerGrant, callerIsPerson, callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -9,20 +9,46 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { insideRoot, makeResolver } from '@notrecode/tools-core/workspace'
 import { makeGit } from '@notrecode/workspace/git'
 import { migrate } from '@notrecode/storage'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, Fiber, FileSystem, Path, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { accessFor, checkPublished } from './access.ts'
 import { readCodeState } from './code-state.ts'
-import { cloudCheck, CloudPreviewFailed, cloudPreview, type CloudProvider, type CloudSession, CloudSessionRefused, cloudSessions } from './contracts.ts'
-import { nextStep } from './next-step.ts'
+import { checkFlags, codexAs, codexCommand, runCodex } from './codex-launch.ts'
+import {
+  cloudCheck,
+  CloudPreviewFailed,
+  cloudPreview,
+  type CloudProvider,
+  cloudSend,
+  type CloudSession,
+  CloudSessionRefused,
+  cloudSessions,
+  cloudStart,
+  cloudStop,
+} from './contracts.ts'
+import { accountProblem, nextStep } from './next-step.ts'
 import { previewOf } from './providers.ts'
 import { makeCloudRecords, migrations } from './records.ts'
+import { chooseAccount, sendPlan, startPlan } from './send-plan.ts'
 
 const sessionLines = [
   '{id} · {provider} · {state} · account {account}[[ · {origin.host}/{origin.repository}]][[ · {branch}]]',
   { status: '[[  session {remote}]][[ · message {message}]]' },
   { status: '[[  {detail}]]' },
   { status: '  {usage|missing:tokens unknown}[[{usage.inputTokens} tokens in, {usage.outputTokens} out]]' },
+  '[[  {answer}]]',
   '  next: {next}',
+]
+
+const sentLines = [
+  '{sent|yes:Sent|no:Nothing was sent yet} · account {plan.account}[[ · environment {plan.environment}]]',
+  { each: 'plan.leaves', lines: ['leaves this machine: {.}'] },
+  { each: 'plan.warnings', lines: ['! {.}'] },
+  '[[{session.id} · {session.state}]][[ · session {session.remote}]]',
+  { status: '[[{session.detail}]]' },
+  '[[{session.answer}]]',
+  'next: {plan.next}',
 ]
 
 const exposures = exposeTools({
@@ -84,24 +110,47 @@ const exposures = exposeTools({
       cli: { path: ['cloud', 'check'], positional: ['session'], capabilities: ['ai-accounts'] },
       render: { _tag: 'Text', lines: sessionLines },
     },
+    {
+      _tag: 'Tool',
+      operation: cloudStart.id,
+      title: 'Start a cloud session',
+      cli: { path: ['cloud', 'start'], positional: ['message'], capabilities: ['ai-accounts'] },
+      render: { _tag: 'Text', lines: sentLines },
+    },
+    {
+      _tag: 'Tool',
+      operation: cloudSend.id,
+      title: 'Send to a cloud session',
+      cli: { path: ['cloud', 'send'], positional: ['session', 'message'], capabilities: ['ai-accounts'] },
+      render: { _tag: 'Text', lines: sentLines },
+    },
+    {
+      _tag: 'Tool',
+      operation: cloudStop.id,
+      title: 'Ask a cloud session to stop',
+      cli: { path: ['cloud', 'stop'], positional: ['session'], capabilities: ['ai-accounts'] },
+      render: { _tag: 'Text', lines: sessionLines },
+    },
   ],
 })
 
 const seen = { running: 'sawRunning', ended: 'sawEnded', 'not-there': 'sawNothing' } as const
 
-/** `cloud.preview`, and the record of cloud sessions. It runs git and `<cli> --version` on this machine; no provider is asked anything. */
+/** Cloud sessions through the official CLIs. Only `cloud.start`, `cloud.send` and `cloud.stop` reach a provider; the first two after a person confirmed. */
 export const cloudSessionsPlugin = (options: { readonly expose?: boolean } = {}) =>
   definePlugin({
     id: 'cloud-sessions',
     version: '0.1.0',
-    operations: [cloudPreview, cloudSessions, cloudCheck],
+    operations: [cloudPreview, cloudSessions, cloudCheck, cloudStart, cloudSend, cloudStop],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'cloud-sessions', migrations })
       const records = makeCloudRecords(sql)
       const git = yield* makeGit()
+      const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
+      const files = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>()
+      const scope = yield* Effect.scope
       const resolveInWorkspace = yield* makeResolver
 
       /** Only the owner, acting for themselves, names any folder; everyone else, an MCP client included, reads the workspace. */
@@ -161,7 +210,141 @@ export const cloudSessionsPlugin = (options: { readonly expose?: boolean } = {})
         return (session: CloudSession) => ({ ...session, ...nextStep(session, accounts.value) })
       })
 
+      const accountsNow = Effect.gen(function* () {
+        const kernel = yield* Kernel
+
+        return (yield* optional(accountsList.id, kernel.invoke(accountsList, {}))).value
+      })
+
+      /** A yes given once is not a yes for the next message, so this refuses instead of asking for an approval that could be remembered. */
+      const personConfirms = (command: string) => (input: { readonly confirm?: true }) =>
+        Effect.map(Effect.all([callerIsPerson, callerRootedAtOwner]), ([person, owner]) =>
+          input.confirm === undefined || (person && owner)
+            ? Verdict.allow
+            : Verdict.deny(
+                `only the owner of this installation, acting themselves, confirms what is sent to a provider: call it without \`confirm\` to see the plan, then ask them to run \`${command}\``,
+              ),
+        )
+
+      /**
+       * Follows in the plugin's own scope, so a caller that goes away does not cut the turn short. The caller that waits
+       * is told when the record could not be written; one that does not wait finds it in the session's detail and the log.
+       */
+      const follow = (run: Effect.Effect<void, CloudSessionRefused, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner>, wait: boolean) =>
+        Effect.gen(function* () {
+          const logged = Effect.tapError(run, error => Effect.logWarning(`A cloud session is not followed any more: ${error.message}`))
+          const fiber = yield* Effect.forkIn(Effect.provideContext(logged, files), scope)
+          if (wait) yield* Fiber.join(fiber)
+        })
+
+      const start = Effect.fn('cloud session start')(function* (input: typeof cloudStart.input.Type) {
+        yield* ownerOnly
+        if (!Schema.is(cloudStart.input)(input))
+          return yield* new CloudSessionRefused({
+            message: 'The cloud start request is invalid. Nothing was sent.',
+            hint: 'Check the arguments with `notre cloud start --help`.',
+          })
+        const account = yield* chooseAccount(yield* accountsNow, input.account)
+        const code = yield* readCode(input.path ?? '.').pipe(
+          Effect.catch(error =>
+            input.path === undefined ? Effect.succeed(null) : Effect.fail(new CloudSessionRefused({ message: error.message, hint: error.hint })),
+          ),
+          Effect.provideContext(files),
+        )
+        const repository = code?.origin?.host === 'github.com' ? code.origin.repository : null
+        const access = repository === null ? null : yield* accessFor(repository, input.environment, account)
+        const plan = startPlan(account, input.environment, code, access?.saved === true)
+        if (input.confirm === undefined) return { sent: false, plan, session: null }
+
+        if (
+          input.path === undefined ||
+          !path.isAbsolute(input.path) ||
+          code === null ||
+          code.origin?.host !== 'github.com' ||
+          code.commit === null ||
+          code.branch === null ||
+          access === null ||
+          code.changed.total !== 0 ||
+          (input.verifiedAccess === undefined ? !access.saved : input.verifiedAccess !== repository) ||
+          (yield* fs.exists(path.join(code.root, '.jj')).pipe(Effect.orElseSucceed(() => true)))
+        )
+          return yield* new CloudSessionRefused({
+            message: 'A start requires a clean disposable GitHub clone at the published branch tip and verified Codex access.',
+            hint: 'Pass --path with the absolute clone path outside jj. For a new connection check GitHub App access in Codex and pass --verified-access owner/repository.',
+          })
+
+        const doubtful = (yield* records.list(200)).find(each => each.state === 'unsure' && each.account === account && each.environment === input.environment)
+        if (doubtful !== undefined)
+          return yield* new CloudSessionRefused({
+            message: `The message of ${doubtful.id} may have arrived in this environment, so no other session is started there.`,
+            hint: nextStep(doubtful, null).next,
+          })
+        const { scope: caller } = yield* CurrentInvocation
+        const id = `cloud-${globalThis.crypto.randomUUID()}`
+        const cli = yield* codexAs(account, caller.thread ?? id)
+        yield* checkFlags(cli).pipe(Effect.provideContext(files))
+        yield* checkPublished(git, code.root, code.branch, code.commit)
+        if (!access.saved) yield* access.remember
+        const session = yield* records.begin({
+          id,
+          provider: 'codex',
+          account,
+          environment: input.environment,
+          origin: code?.origin ?? null,
+          branch: code?.branch ?? null,
+          commit: code?.commit ?? null,
+          thread: caller.thread ?? null,
+          run: null,
+        })
+        yield* follow(runCodex(records, session, cli, codexCommand.start(input.environment), input.message), input.wait !== false)
+        const view = (yield* viewer)(yield* records.get(id))
+
+        return { sent: true, plan: { ...plan, next: view.next }, session: view }
+      })
+
+      const send = Effect.fn('cloud session send')(function* (input: typeof cloudSend.input.Type) {
+        yield* ownerOnly
+        if (!Schema.is(cloudSend.input)(input))
+          return yield* new CloudSessionRefused({
+            message: 'The cloud send request is invalid. Nothing was sent.',
+            hint: 'Check the arguments with `notre cloud send --help`.',
+          })
+        const session = yield* records.get(input.session)
+        const { remote } = session
+        const { canSend, next } = nextStep(session, yield* accountsNow)
+        if (!canSend || remote === null) return yield* new CloudSessionRefused({ message: `Nothing is sent to ${session.id} now.`, hint: next })
+        if (session.provider !== 'codex')
+          return yield* new CloudSessionRefused({ message: 'Only Codex sessions take a message from here so far.', hint: 'Send it on the session’s own page.' })
+        const plan = sendPlan(session)
+        if (input.confirm === undefined) return { sent: false, plan, session: (yield* viewer)(session) }
+
+        // The account is proven before the turn is claimed: a refusal leaves the session as it was.
+        const cli = yield* codexAs(session.account, session.thread ?? session.id)
+        yield* checkFlags(cli).pipe(Effect.provideContext(files))
+        const problem = accountProblem(session, yield* accountsNow)
+        if (problem !== null) return yield* new CloudSessionRefused({ message: `Nothing is sent to ${session.id} now.`, hint: problem })
+        const claimed = yield* records.claimNext(session.id)
+        yield* follow(runCodex(records, claimed, cli, codexCommand.send(remote), input.message), input.wait !== false)
+        const view = (yield* viewer)(yield* records.get(session.id))
+
+        return { sent: true, plan: { ...plan, next: view.next }, session: view }
+      })
+
       const contributions = [
+        contribute(cloudStart).admit({ name: 'person-confirms', guard: personConfirms('notre cloud start "<message>" --environment <id> --confirm') }),
+        contribute(cloudStart).impl({ name: 'official-cli', run: start }),
+        contribute(cloudSend).admit({ name: 'person-confirms', guard: personConfirms('notre cloud send <session> "<message>" --confirm') }),
+        contribute(cloudSend).impl({ name: 'official-cli', run: send }),
+        contribute(cloudStop).impl({
+          name: 'follower',
+          run: input =>
+            Effect.gen(function* () {
+              yield* ownerOnly
+              const view = yield* viewer
+
+              return view(yield* records.askStop(input.session))
+            }),
+        }),
         contribute(cloudSessions).impl({
           name: 'record',
           run: input =>

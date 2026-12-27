@@ -39,9 +39,9 @@
     {
       "id": "cloud-session-record",
       "title": "Where each cloud session stands, and its one next step",
-      "summary": "cloud.sessions lists the recorded cloud sessions with provider, account, the code each started from and one next step. A message that may have arrived keeps the session and message ids, is never sent again by itself, also after a restart, and is settled by a person with cloud.check. The account stays with the session. Codex's output is read from lines written by hand after its public source. Nothing starts a session yet, and nothing was tried against the real services.",
+      "summary": "cloud.sessions lists the recorded cloud sessions with provider, account, the code each started from and one next step. A message that may have arrived keeps the session and message ids, is never sent again by itself, also after a restart, and is settled by a person with cloud.check. The account stays with the session. Codex's output is read from lines written by hand after its public source. With personal confirmation, cloud.start and cloud.send follow Codex turns and cloud.stop requests an interrupt. Tested with synthetic output only.",
       "surfaces": ["cli", "agent", "mcp"],
-      "operations": ["cloud.sessions", "cloud.check"],
+      "operations": ["cloud.sessions", "cloud.check", "cloud.start", "cloud.send", "cloud.stop"],
       "proof": [
         {
           "kind": "unit",
@@ -71,6 +71,11 @@
         {
           "kind": "cli",
           "recording": "plugins/cloud-sessions/artifacts/cloud-sessions.txt"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/cloud-sessions/test/codex-cloud.system.test.ts",
+          "test": "refuses missing access, changed refs, dirty files, jj and missing origin before submission"
         }
       ],
       "evidence": {

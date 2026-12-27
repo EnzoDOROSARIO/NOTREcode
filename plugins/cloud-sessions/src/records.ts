@@ -36,9 +36,12 @@ const encodeRecord = Schema.encodeEffect(Schema.fromJsonString(CloudSession))
 /** What a session starts from; the rest of its record is learned from the CLI. */
 export type CloudSessionStart = Pick<CloudSession, 'id' | 'provider' | 'account' | 'environment' | 'origin' | 'branch' | 'commit' | 'thread' | 'run'>
 
-export interface CloudSessionChange extends Partial<Pick<CloudSession, 'remote' | 'message' | 'detail' | 'usage'>> {
+export interface CloudSessionChange extends Partial<Pick<CloudSession, 'remote' | 'message' | 'detail' | 'usage' | 'answer'>> {
   readonly event?: CloudSessionEvent
 }
+
+/** How often one fact is written again because someone else wrote first: two processes write a session at most. */
+const learnTries = 5
 
 const lostWords = 'The process that followed this session ended before the turn did.'
 
@@ -105,6 +108,7 @@ export const makeCloudRecords = (sql: SqlClient.SqlClient) => {
         url: null,
         state: 'sending',
         detail: null,
+        answer: null,
         usage: null,
         turn: 1,
         createdAt: now,
@@ -131,7 +135,15 @@ export const makeCloudRecords = (sql: SqlClient.SqlClient) => {
       const stored = yield* row(id)
       const current = settled(stored, now)
       const state = cloudStep(current.state, 'send')
-      const next: CloudSession = { ...current, state: state ?? current.state, turn: current.turn + 1, message: null, detail: null, updatedAt: now }
+      const next: CloudSession = {
+        ...current,
+        state: state ?? current.state,
+        turn: current.turn + 1,
+        message: null,
+        detail: null,
+        answer: null,
+        updatedAt: now,
+      }
       if (state === null || !(yield* write(next, stored.revision, now + lease)))
         return yield* new CloudSessionRefused({
           message: `The last message of ${id} is not known to be over, so no other one is sent.`,
@@ -145,7 +157,7 @@ export const makeCloudRecords = (sql: SqlClient.SqlClient) => {
    * What the follower of message number `turn` learned. An event the state does not take changes no state, and a follower
    * of an older message changes nothing at all.
    */
-  const learn = (id: string, turn: number, change: CloudSessionChange): Effect.Effect<CloudSession, CloudSessionRefused> =>
+  const learn = (id: string, turn: number, change: CloudSessionChange, triesLeft = learnTries): Effect.Effect<CloudSession, CloudSessionRefused> =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const stored = yield* row(id)
@@ -154,7 +166,13 @@ export const makeCloudRecords = (sql: SqlClient.SqlClient) => {
       const state = event === undefined ? null : cloudStep(stored.record.state, event)
       const next: CloudSession = { ...stored.record, ...facts, state: state ?? stored.record.state, updatedAt: now }
 
-      return (yield* write(next, stored.revision, now + lease)) ? next : yield* learn(id, turn, change)
+      if (yield* write(next, stored.revision, now + lease)) return next
+      if (triesLeft > 1) return yield* learn(id, turn, change, triesLeft - 1)
+
+      return yield* new CloudSessionRefused({
+        message: `The record of ${id} was changed ${learnTries} times while it was written.`,
+        hint: '`notre cloud sessions` shows where it stands.',
+      })
     })
 
   /** What a person saw at the provider. Refused when it cannot be true of the state, which is then unchanged. */
@@ -174,6 +192,28 @@ export const makeCloudRecords = (sql: SqlClient.SqlClient) => {
       return next
     })
 
+  const get = (id: string) => Effect.flatMap(Clock.currentTimeMillis, now => Effect.map(row(id), stored => settled(stored, now)))
+
+  /** Asks the follower to stop the turn. Only a turn that began and is followed can be asked. */
+  const askStop = (id: string) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const stored = yield* row(id)
+      const current = settled(stored, now)
+      const state = cloudStep(current.state, 'stopAsked')
+      const next: CloudSession = { ...current, state: state ?? current.state, updatedAt: now }
+      if (state === null || !(yield* write(next, stored.revision, stored.followed_until)))
+        return yield* new CloudSessionRefused({
+          message: `${id} is "${current.state}", and only a running turn that is followed here can be asked to stop. Nothing changed.`,
+          hint: '`notre cloud sessions` names the next step.',
+        })
+
+      return next
+    })
+
+  /** Whether message number `turn` was asked to stop. */
+  const stopAsked = (id: string, turn: number) => Effect.map(row(id), ({ record }) => record.turn === turn && record.state === 'stop-asked')
+
   /** Says the follower of message number `turn` is still there. */
   const renew = (id: string, turn: number) =>
     Effect.gen(function* () {
@@ -181,7 +221,7 @@ export const makeCloudRecords = (sql: SqlClient.SqlClient) => {
       yield* sql`UPDATE cloud_sessions SET followed_until = ${now + lease} WHERE id = ${id} AND json_extract(record, '$.turn') = ${turn}`
     })
 
-  return { list, begin, claimNext, learn, saw, renew }
+  return { list, get, begin, claimNext, learn, saw, askStop, stopAsked, renew }
 }
 
 export type CloudRecords = ReturnType<typeof makeCloudRecords>

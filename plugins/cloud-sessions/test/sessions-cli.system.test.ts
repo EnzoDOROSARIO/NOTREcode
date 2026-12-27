@@ -53,6 +53,7 @@ describe('notre cloud sessions', () => {
               lines: Stream.make(`{"type":"thread.started","thread_id":"${remote}"}`),
               errors: Effect.succeed(`Error: Check Cloud thread ${remote} (message 0199a213-9f00-7c11-9d1e-5a4f3c2b1a00) before retrying submission\n`),
               exitCode: Effect.succeed(1),
+              interrupt: Effect.void,
             },
           )
         }).pipe(Effect.provide(SqlitePlatform.node({ filename: `${dirs.home}/data/notrecode.sqlite` })))

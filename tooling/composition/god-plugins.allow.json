@@ -19,6 +19,12 @@
       "reason": "The package manager inventory and upgrade plan use the same host executable search and version probes. Setup reads the inventory through an operation and owns installation of plugin packages separately."
     },
     {
+      "plugin": "plugins/cloud-sessions",
+      "verdict": "keep",
+      "concerns": ["provider cloud sessions"],
+      "reason": "The preview, the official CLI and the record share one session lifecycle. The account plugin supplies the lease and the runtime contracts supply the event reader. Splitting the lifecycle would put submission and recovery in different plugins."
+    },
+    {
       "plugin": "plugins/ai-accounts",
       "verdict": "split",
       "concerns": ["harness account provisioning", "subscription billing", "machine provisioning", "release trust"],

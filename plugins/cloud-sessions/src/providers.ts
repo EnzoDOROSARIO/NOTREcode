@@ -58,7 +58,10 @@ const accountOf = (provider: CloudProvider, view: AccountView): ProviderPreview[
   }
 }
 
-const localWork = (code: CodeState): ReadonlyArray<string> => {
+/** Said before every start, until a session was really tried. */
+export const codexReadOnly = 'Threads created from the command line are reported as unable to change files (openai/codex#68605, open): treat them as read-only.'
+
+export const localWork = (code: CodeState): ReadonlyArray<string> => {
   const commits = code.unpushedCommits === 1 ? '1 commit is' : `${code.unpushedCommits} commits are`
   const files = code.changed.total === 1 ? '1 changed file is' : `${code.changed.total} changed files are`
   return [
@@ -81,10 +84,7 @@ const codexPreview = (code: CodeState): Omit<ProviderPreview, 'provider' | 'cli'
         : 'Only the repository of the Codex environment you name: this folder has no github.com or gitlab.com origin.',
     leaves: [prompt],
     upload: 'no',
-    warnings: [
-      ...localWork(code),
-      'Threads created from the command line are reported as unable to change files (openai/codex#68605, open): treat them as read-only.',
-    ],
+    warnings: [...localWork(code), codexReadOnly],
     unknown: [
       'Whether a Codex environment exists for this repository, and its id: no Codex command that lists them was found.',
       'Which branch the session starts on.',

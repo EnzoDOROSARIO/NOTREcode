@@ -70,6 +70,8 @@ const machine = setup({
         sawNothing: { target: 'not-sent' },
       },
     },
+    // No `completed`, `failed` or `lost`: Codex ends its process to say that it waits (`codex-follow.ts`, `CodexWords.end`),
+    // so once a session reads as waiting nothing here follows it any more, and only a person can say how it went on.
     waiting: { on: { sawRunning: { target: 'unfollowed' }, sawEnded: { target: 'finished' } } },
     'stop-asked': {
       on: {

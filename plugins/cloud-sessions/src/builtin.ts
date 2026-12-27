@@ -7,9 +7,15 @@ import { Schema } from 'effect'
 export const cloudSessionsBuiltin = {
   id: 'cloud-sessions',
   description:
-    'cloud.preview: what starting a Codex cloud or Claude Code cloud session from a folder would do, and what would leave this machine. cloud.sessions: the record of each session and its next step. It starts and uploads nothing.',
+    'cloud.preview: what starting a Codex cloud or Claude Code cloud session from a folder would do, and what would leave this machine. cloud.sessions: the record of each session and its next step. With personal confirmation, start and follow Codex cloud turns through the official CLI.',
   enabledByDefault: false,
-  config: Schema.Struct({}),
+  personSettings: ['verifiedAccess'],
+  config: Schema.Struct({
+    verifiedAccess: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description:
+        'Codex access confirmed for each repository, environment and account. Remove an entry to ask again on its next start. Reset to forget all confirmations.',
+    }),
+  }),
   manifest: {
     tags: ['integrations', 'experimental'] as const,
     area: 'general' as const,

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel/operation'
+import { ConfirmOptIn, defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 export const CloudProvider = Schema.Literals(['codex', 'claude'])
@@ -140,7 +140,7 @@ export const CloudSession = Schema.Struct({
   message: Schema.NullOr(Schema.String),
   url: Schema.NullOr(Schema.String),
   environment: Schema.NullOr(Schema.String),
-  /** The code it started from. */
+  /** The folder's code when it was started. A Codex environment names its own repository, which may be another one. */
   origin: Schema.NullOr(Origin),
   branch: Schema.NullOr(Schema.String),
   commit: Schema.NullOr(Schema.String),
@@ -149,6 +149,8 @@ export const CloudSession = Schema.Struct({
   run: Schema.NullOr(Schema.String),
   state: CloudSessionState,
   detail: Schema.NullOr(Schema.String),
+  /** What the session last answered, cut when it is long; the whole answer is at the provider. */
+  answer: Schema.NullOr(Schema.String),
   /** Tokens of the whole session as its CLI counted them; null when it gave no count. */
   usage: Schema.NullOr(Schema.Struct({ inputTokens: Schema.Int, outputTokens: Schema.Int, cachedTokens: Schema.Int })),
   /** How many messages were handed to the CLI. */
@@ -190,6 +192,81 @@ export const cloudCheck = defineOperation({
     session: Schema.NonEmptyString.annotate({ description: 'The id `cloud.sessions` shows.' }),
     found: Schema.Literals(['running', 'ended', 'not-there']).annotate({ description: 'What the provider shows for the last message.' }),
   }),
+  output: CloudSessionView,
+  error: CloudSessionRefused,
+})
+
+/** What one message to a provider does, said before it goes out. */
+const SendPlan = Schema.Struct({
+  account: Schema.String,
+  environment: Schema.NullOr(Schema.String),
+  /** What leaves this machine. */
+  leaves: Schema.Array(Schema.String),
+  warnings: Schema.Array(Schema.String),
+  /** How a person goes on from here. */
+  next: Schema.String,
+})
+
+/** `sent: false` is the plan alone: nothing ran and nothing left this machine. */
+const Sent = Schema.Struct({ sent: Schema.Boolean, plan: SendPlan, session: Schema.NullOr(CloudSessionView) })
+
+const message = Schema.NonEmptyString.check(Schema.isMaxLength(100_000)).annotate({
+  description: 'What the session is asked to do. It is sent to the provider.',
+})
+const confirm = Schema.optionalKey(ConfirmOptIn).annotate({
+  description: 'Really send it. Only a person may set it; without it the answer is the plan and nothing is sent.',
+})
+const wait = Schema.optionalKey(Schema.Boolean).annotate({
+  description: 'Answer when the turn is over (default), or with `false` as soon as it is recorded. A `notre` command follows a turn only while it runs.',
+})
+
+export const cloudStart = defineOperation({
+  id: 'cloud.start',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Starts a Codex cloud session in an environment the person already made, through the official `codex` CLI and one account of this installation, and follows its first turn. Without `confirm` it sends nothing and answers with the plan: the account, what would leave this machine and the warnings. Only a person confirms, each time; an agent may show the plan. Not tried against the real service yet. Runs only when the user asked.',
+  input: Schema.Struct({
+    message,
+    /** It becomes one argument of the CLI, so it can never read as a flag. */
+    environment: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][\w.-]{0,127}$/u)).annotate({
+      description: 'The id of the Codex environment, from its page on chatgpt.com/codex. It decides the repository.',
+    }),
+    account: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'The Codex account that starts it and keeps it. Default: the only one that is turned on here.',
+    }),
+    path: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'Absolute path to a clean disposable clone, required to confirm. Nothing of it is sent.',
+    }),
+    verifiedAccess: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description:
+        'After checking GitHub App access and the published environment on Codex, confirm owner/repository once per environment and account. Remove the entry in Settings to forget it.',
+    }),
+    wait,
+    confirm,
+  }),
+  output: Sent,
+  error: CloudSessionRefused,
+})
+
+export const cloudSend = defineOperation({
+  id: 'cloud.send',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Sends another message to a Codex cloud session whose last turn is over, with the account that started it and no other, and follows the turn. Refused while the last message may still be running or may have arrived. Without `confirm` it sends nothing and answers with the plan. Only a person confirms, each time. Runs only when the user asked.',
+  input: Schema.Struct({ session: Schema.NonEmptyString.annotate({ description: 'The id `cloud.sessions` shows.' }), message, wait, confirm }),
+  output: Sent,
+  error: CloudSessionRefused,
+})
+
+export const cloudStop = defineOperation({
+  id: 'cloud.stop',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Asks a Codex cloud session that is followed here to stop its turn, the way Ctrl-C does. The session then reads `stop-asked` until its end is known: asking is not proof that it stopped. Runs only when the user asked.',
+  input: Schema.Struct({ session: Schema.NonEmptyString.annotate({ description: 'The id `cloud.sessions` shows.' }) }),
   output: CloudSessionView,
   error: CloudSessionRefused,
 })

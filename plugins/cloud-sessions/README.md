@@ -2,7 +2,7 @@
 
 `cloud.preview` says what starting a Codex cloud or Claude Code cloud session from a folder would do, before anything is started: the commit it would work on, what would leave this machine, which accounts have a plan the provider lists, and what each official CLI can do. **It starts nothing, uploads nothing and asks no provider anything.**
 
-An experiment, **off by default**: `notre plugins enable cloud-sessions`. It also keeps the record of cloud sessions (`cloud.sessions`). Starting a session is not built yet ([plan](../../plans/work/cloud-sessions.md)), and nothing here was tried against the real services.
+An experiment, **off by default**: `notre plugins enable cloud-sessions`. It also keeps the record of cloud sessions (`cloud.sessions`). Codex starts and follow-ups require personal confirmation. Only synthetic sessions have been tested.
 
 ## Operations
 
@@ -11,6 +11,19 @@ An experiment, **off by default**: `notre plugins enable cloud-sessions`. It als
 | `cloud.preview`  | query    | tool, MCP, `notre`, palette | `path` (default: the thread's workspace), `provider` (`codex` or `claude`, default both) → `{ code, providers }`; fails with `CloudPreviewFailed` |
 | `cloud.sessions` | query    | tool, MCP, `notre`, palette | `limit` → the recorded sessions, newest first, each with `canSend` and one next step; for the owner of the installation; asks no provider         |
 | `cloud.check`    | mutation | the same, a person only     | `session`, `found` (`running`, `ended`, `not-there`): what a person saw at the provider. It sends nothing                                         |
+| `cloud.start`    | mutation | person confirms             | Preview a Codex turn and follow it with `--confirm`                                                                                               |
+| `cloud.send`     | mutation | person confirms             | Follow up on the same account and remote thread                                                                                                   |
+| `cloud.stop`     | mutation | owner                       | Request an interrupt and wait for evidence of the outcome                                                                                         |
+
+## Starting Codex
+
+Run `notre cloud start "<message>" --environment <id> --path <absolute-clone-path>` to preview the account, GitHub repository, branch and commit. Use a clean clone outside jj. Codex chooses the actual checkout from the published environment. The CLI cannot independently verify its mapping or GitHub App access.
+
+Check that access in Codex once and add `--verified-access owner/repository` on the first confirmed start for that repository, environment and account. A new commit needs no new access confirmation. Remove an entry from **Settings → Cloud sessions → Verified access** to forget it, or reset the list to forget all entries.
+
+Every message still requires `--confirm`. Before starting, Git reads the live branch tip from origin without a password prompt. A mismatch, missing branch or failed read stops the start. The CLI receives the message over stdin in a disposable empty directory. Usage counts against the selected account.
+
+Keep the command open to follow the turn. Use `notre cloud sessions` to see the result and `notre cloud send <id> "<message>"` to preview a follow-up. Add `--confirm` to send. From another terminal, `notre cloud stop <id>` requests an interrupt.
 
 ## What it reads
 
@@ -54,4 +67,4 @@ One row per session: provider, account, the provider's session id, the id of a d
 3. **A restart** is noticed by time, not by a start-up, because a `notre` command and the server share the database: a follower renews a 60 second lease, and a session whose lease ran out is `unsure` or `unfollowed`.
 4. **Tokens** Codex reports as zero for a cloud turn (openai/codex#68605) are shown as unknown.
 
-The reader of Codex's lines is the one local Codex turns use (`@notrecode/agent-runtime-contracts/codex-lines`). The cloud failures it knows come from the public source at rust-v0.180.0; an end it does not know is `unsure` or `unfollowed`, never `failed`. No start uses the record yet: that is the next part.
+The reader of Codex's lines is the one local Codex turns use (`@notrecode/agent-runtime-contracts/codex-lines`). The cloud failures it knows come from the public source at rust-v0.180.0; an end it does not know is `unsure` or `unfollowed`, never `failed`.
