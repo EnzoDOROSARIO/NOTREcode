@@ -328,6 +328,8 @@ Calls made (the owner asked for DSH's calls, no question form):
 
 **DECIDED (2026-12-24, owner):** The turn rail stays and stays the default, on a phone too: the list is a choice there as well until the owner says otherwise (orchestrator, 2026-12-25). The Messages list is an addition, and one setting, `web.threadMarks`, picks the marks beside a thread: rail, list or both. The council's proposal to put the list in place of the rail is **REJECTED**: the owner "much prefers" the marks beside the thread.
 
+**DECIDED (2026-12-27, owner):** A step inside a thread (a turn of the rail or of the Messages list, Your last message, Back) puts the view at the message and does nothing else: no mark on the message and no glide, which made quick steps lag. Search results and links from elsewhere still mark the message they open, since the reader has not seen where it is.
+
 **DECIDED (2026-12-11, C7 follow-up):** Keep the turn rail in its named region. Its filter has a one-press User messages lens plus All, Questions, Errors and File edits with counts, borrowing the dshfiles turn map. The scope is a typed page command and per-panel URL value. The stamps stay in their plugin slot; keyboard focus exposes the full date and the phone gets labeled controls.
 
 Resume here: round 3 landed; round 4 below.

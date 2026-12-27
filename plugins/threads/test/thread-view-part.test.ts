@@ -47,6 +47,7 @@ describe('thread view preferences', () => {
       pageSettings.provide({
         follow: () => Stream.succeed([undefined, undefined, undefined, undefined, 'list']),
         thread: () => Effect.succeed(undefined),
+        threadSets: () => Effect.succeed(false),
         setThread: () => Effect.void,
         unsetThread: () => Effect.void,
         setInstallation: () => Effect.void,
@@ -873,7 +874,8 @@ describe('thread view turns', () => {
     ).model
     const reveals = (step: ReturnType<typeof arrives>) => step.commands.filter(command => command.name === 'RevealMessage').map(argsOf)
     const near = send(open, { _tag: 'OpenedTurn', messageId: message(9).id, seq: 9 })
-    assert.deepInclude(reveals(near)[0], { messageId: message(9).id, wash: true })
+    assert.deepInclude(reveals(near)[0], { messageId: message(9).id, wash: false, glide: false }, 'put there: no mark and no glide')
+    assert.strictEqual(near.model.jumpedTo, message(9).id, 'in the change that draws it')
 
     const far = send(open, { _tag: 'OpenedTurn', messageId: message(3).id, seq: 3 })
     assert.deepStrictEqual(
@@ -889,7 +891,7 @@ describe('thread view turns', () => {
       messages: [message(1), message(2), message(3), message(4)],
       next: 5,
     })
-    assert.deepInclude(reveals(landed)[0], { messageId: message(3).id, wash: true })
+    assert.deepInclude(reveals(landed)[0], { messageId: message(3).id, wash: false, glide: false })
   })
 })
 
@@ -1473,8 +1475,11 @@ describe('the bounded first page', () => {
     const model = openedOnPage(41)
     const here = { ...model, messages: model.messages.map(item => (item.seq === 130 ? silent(130) : item)) }
     const near = send(here, { _tag: 'OpenedTurn', messageId: 'm130', seq: 130 })
-    assert.deepStrictEqual(argsOf(near.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: true, glide: true })
-    assert.strictEqual(near.model.jumpedTo, '', 'a row already on the page is scrolled to')
+    assert.deepStrictEqual(argsOf(near.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: false, glide: false })
+    assert.strictEqual(near.model.jumpedTo, 'm129', 'the view is put at it')
+    const linked = send(here, { _tag: 'RevealedMessage', messageId: 'm130', root: 'thread-scroll' })
+    assert.deepStrictEqual(argsOf(linked.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: true, glide: true })
+    assert.strictEqual(linked.model.jumpedTo, '', 'a link to a row already on the page scrolls to it and marks it')
   })
 
   it('an earlier page asked in another thread never touches the tab it was left for', () => {
