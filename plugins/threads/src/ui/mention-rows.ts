@@ -350,7 +350,8 @@ const listed = <Found>(
 
 const inputOf = SourceReads.inputOf
 
-const sourcesOf = (entries: ReadonlyArray<UiContribution>) => entries.flatMap(entry => (entry._tag === 'MentionSource' ? [entry] : []))
+const sourcesOf = (entries: ReadonlyArray<UiContribution>, menu: '/' | '@') =>
+  entries.flatMap(entry => (entry._tag === 'MentionSource' && (entry.menus === undefined || entry.menus === 'both' || entry.menus === menu) ? [entry] : []))
 
 /** What a read answers for a draft: `query: null` means the draft holds no mention, `loading` that sources are still out. */
 export interface MentionAnswer {
@@ -381,7 +382,7 @@ const commandAnswer = Effect.fn('mentions commands')(function* (input: { readonl
   const client = yield* KernelClient
   const notes: Array<string> = []
   const contributions = yield* listed('commands', notes, client.invoke(uiContributions, { evaluated: false }, { maxAge: contributionsMaxAgeMs }))
-  const skillSource = sourcesOf(contributions ?? []).find(source => source.kind === 'skill')
+  const skillSource = sourcesOf(contributions ?? [], '/').find(source => source.kind === 'skill')
   const skills =
     skillSource === undefined
       ? []
@@ -421,7 +422,10 @@ const answers = Effect.fn('mentions load')(function* (input: LoadInput) {
   }
   const query = Mentions.queryOf(input.draft)
   if (query === null) return Stream.succeed<MentionAnswer>({ query: null, rows: [], error: '', loading: false })
-  const sources = sourcesOf((yield* listed('sources', notes, client.invoke(uiContributions, { evaluated: false }, { maxAge: contributionsMaxAgeMs }))) ?? [])
+  const sources = sourcesOf(
+    (yield* listed('sources', notes, client.invoke(uiContributions, { evaluated: false }, { maxAge: contributionsMaxAgeMs }))) ?? [],
+    '@',
+  )
   const kind = kindOf(query, sources)
   const typed = Mentions.targetOf(query).trim()
   const wanted = sources.filter(
@@ -461,6 +465,7 @@ const listOf = (source: MentionSource, answer: Schema.Json): ReadonlyArray<Schem
 
 /** What the composer's `@` offers, what a pick inserts, and the read that fills it. */
 export class MentionRows {
+  static readonly sourcesOf = sourcesOf
   static readonly rank = rank
   static readonly insert = insert
   static readonly load = load

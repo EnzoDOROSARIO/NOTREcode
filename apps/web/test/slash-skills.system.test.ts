@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { composerValue, fill, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { composerValue, fill, platform, press, runPageCommand, seeText, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -13,6 +13,7 @@ import { openLiveSession } from './fixtures/live-app.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
+  { name: 'desktop', width: 520, height: 800 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
@@ -36,6 +37,16 @@ describe('web: the slash menu', () => {
           yield* fs.writeFileString(path.join(folder, 'SKILL.md'), '---\nname: release-notes\ndescription: Write release notes by area.\n---\nGroup by area.\n')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
+            for (const prefix of ['/', '@']) {
+              yield* fill(page, '#message-draft', `${prefix}meg`)
+              yield* seeText(page, `${menu} [data-active="true"]`, 'megacook')
+              yield* Effect.promise(() => page.locator(`${menu}[aria-busy="false"]`).waitFor({ timeout: 10_000 }))
+              yield* paths.shoot(page, `skills-in-menus/${prefix === '/' ? 'slash' : 'at'}-${viewport.width}.png`)
+            }
+            if (viewport.width === 520) {
+              yield* Effect.promise(() => page.close())
+              continue
+            }
             yield* fill(page, '#message-draft', '/rel')
             yield* seeText(page, menu, 'release-notes')
             yield* seeText(page, menu, 'Write release notes by area.')
@@ -62,6 +73,9 @@ describe('web: the slash menu', () => {
               page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('#message-draft')?.value === '/release-notes ', null, { timeout: 5_000 }),
             )
             yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 5_000 }))
+            yield* runPageCommand({ page, command: 'page.panel.open', input: { kind: 'skills' } })
+            yield* seeText(page, '#skills-panel', 'megacook')
+            yield* paths.shoot(page, `skills-in-menus/panel-${viewport.width}.png`)
             yield* Effect.promise(() => page.close())
           }
 

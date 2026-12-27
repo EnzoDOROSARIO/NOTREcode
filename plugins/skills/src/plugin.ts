@@ -43,6 +43,7 @@ import type { SkillsSettings } from './settings.ts'
 export interface SkillsOptions {
   /** Installed skills: `<home>/skills`. */
   readonly installed: string
+  readonly menus?: SkillsSettings['menus']
   /** The pack folder NOTREcode ships (`packs/notrecode-skills/skills`): read in place, never copied, so it cannot drift. After `installed`, before `project`. */
   readonly bundled?: string | undefined
   /** Project skill roots, searched in order; a name found earlier wins. Default: none. */
@@ -443,7 +444,7 @@ export const skillsPlugin = (options: SkillsOptions) =>
       const skills = yield* makeSkills(options)
       const history = yield* makeHistory(skills.find, { protocols: options.remoteProtocols ?? ['https', 'ssh'] })
       const contributions = [
-        contributeUi({ plugin: 'skills', entries: [skillsPanel, skillsMentionSource] }),
+        contributeUi({ plugin: 'skills', entries: [skillsPanel, { ...skillsMentionSource, menus: options.menus ?? 'both' }] }),
         contribute(skillsList).impl({ name: 'folders', run: skills.list }),
         contribute(skillsGet).impl({ name: 'folders', run: skills.get }),
         ...recordSkillLoads(skills.get),
@@ -494,6 +495,7 @@ export const installedSkillsPlugin = (settings: SkillsSettings) =>
         : path.resolve(directory, '../../../packs/notrecode-skills/skills')
       return yield* skillsPlugin({
         bundled,
+        menus: settings.menus,
         installed: path.join(locations.home, 'skills'),
         projectRoots,
         project: project === null ? [] : projectRoots.map(root => path.resolve(project, root)),
