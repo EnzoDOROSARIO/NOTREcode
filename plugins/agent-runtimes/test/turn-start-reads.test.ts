@@ -101,7 +101,10 @@ describe('what the start of a turn reads', () => {
     threadOf([{ by: codex, readThrough: 0 }, { by: who('mail:quiet', 'agent'), quiet: true }, { by: who('mail:sender', 'agent') }, person], ({ thread }) =>
       Effect.gen(function* () {
         const messages = yield* ExternalThreadHistory.messages(thread)
-        assert.deepStrictEqual(messages.map(message => UnreadMail.wakes(message, 'agent:claude-code')), [false, false, true, true])
+        assert.deepStrictEqual(
+          messages.map(message => UnreadMail.wakes(message, 'agent:claude-code')),
+          [false, false, true, true],
+        )
       }),
     ),
   )

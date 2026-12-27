@@ -259,6 +259,7 @@ A subscription is not a model route: its turns run through the official CLI as a
    not bring it back sooner. Extra usage billed by another app on the same login counts too, since a reading cannot tell
    them apart. A turn's subagents on another model are covered by that amount only. Accounts signed in as the same person fill the same windows, so a report or
    refusal of one counts for all of them.
+
 4. External turns: agent-runtimes asks `agent.external.account` for a lease (`{ account, environment, host }`), spawns
    the CLI with that environment (or streams it on `host` when the account's profile lives on a fleet worker, see
    [Turns on a remote worker](#turns-on-a-remote-worker)), and on a quota or sign-in refusal reports `agent.external.accountFailed`
