@@ -560,10 +560,11 @@ type Followed = { readonly _tag: 'At'; readonly place: ReadingPlace } | { readon
 
 const FollowTail = Mount.makeStream(
   'FollowTail',
-  { args: { scroller: Schema.String, threadId: Schema.String, reading: Schema.NullOr(ReadingPlace) } },
-  (node: Element, { scroller, threadId, reading }) =>
+  { args: { panel: Schema.String, scroller: Schema.String, threadId: Schema.String, reading: Schema.NullOr(ReadingPlace) } },
+  (node: Element, { panel, scroller, threadId, reading }) =>
     Stream.unwrap(
       Effect.gen(function* () {
+        yield* Effect.addFinalizer(() => Effect.sync(() => turnList.leave(panel, threadId)))
         // The scroller is kept across a thread switch: a thread opens where its reader left it, else at its newest message
         // (the reversed column's 0) instead of the previous thread's offset.
         const element = node.ownerDocument.getElementById(scroller)
@@ -2476,7 +2477,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   // The thread's turns, read once through `threads.turns` (one light row each) for its rail, and published for its own
   // islands (the composer's statistics popover lists them and jumps to one), so the two never disagree on what a turn is.
   if (model.threadView.missing) return missingView(h, model, inputs)
-  if (model.threadView.threadId !== '') turnList.publish({ thread: model.threadView.threadId, turns: turnRefsOf(turnsOf(model)) })
+  if (model.threadView.threadId !== '') turnList.publish({ panel: inputs.panel, thread: model.threadView.threadId, turns: turnRefsOf(turnsOf(model)) })
   const newPageProject = model.threadView.threadId === '' ? projectLabelOf(model.threadView.project) : ''
   const tinted = model.threadView.threadId === '' && model.newPageTint && newPageProject !== ''
   // A phone's New page with the heading on: two centred choosers under the composer, the project first and the machine after.
@@ -2847,7 +2848,12 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         .attr('data-part', 'follow-tail')
                         .style({ display: 'contents' })
                         .onMount(
-                          FollowTail({ scroller: scopedId('thread-scroll'), threadId: model.threadView.threadId, reading: model.reading }).pipe(
+                          FollowTail({
+                            panel: inputs.panel,
+                            scroller: scopedId('thread-scroll'),
+                            threadId: model.threadView.threadId,
+                            reading: model.reading,
+                          }).pipe(
                             Mount.map(told =>
                               inputs.wrap(
                                 told._tag === 'At'

@@ -103,7 +103,7 @@ describe('the thread meter on the composer’s meter line', () => {
         { seq: 1, title: 'first ask', preview: 'first answer', kind: 'Asked a question' },
         { seq: 9, title: 'User message', preview: 'the reply that named it', kind: 'Edited files' },
       ]
-      turnList.publish({ thread: 't2', turns })
+      turnList.publish({ panel: 't2', thread: 't2', turns })
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
       s.subscription(told, ThreadMeterMessage.Loaded({ thread: 't2', usage }))
       s.childEmit(Popover, 'meter-stats', PopoverEvents.RequestedOpen({ triggerId: 'meter-stats-t2', reason: 'trigger-press' }))
@@ -136,7 +136,7 @@ describe('the thread meter on the composer’s meter line', () => {
         { seq: 1, title: 'first ask', preview: 'first answer', kind: 'Answered' },
         { seq: 9, title: 'second ask', preview: '', kind: 'Ran commands' },
       ]
-      turnList.publish({ thread: 't3', turns })
+      turnList.publish({ panel: 't3', thread: 't3', turns })
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
       s.subscription(told, ThreadMeterMessage.Loaded({ thread: 't3', usage }))
       s.childEmit(Popover, 'meter-stats', PopoverEvents.RequestedOpen({ triggerId: 'meter-stats-t3', reason: 'trigger-press' }))

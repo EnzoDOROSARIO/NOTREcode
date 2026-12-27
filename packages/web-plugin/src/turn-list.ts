@@ -26,20 +26,26 @@ const unnamed = 'User message'
  */
 export const turnName = (turn: TurnRef): string => (turn.title === unnamed && turn.preview !== '' ? turn.preview : turn.title)
 
-/** The turns each thread panel drew last, by thread id. */
-const byThread = new Map<string, ReadonlyArray<TurnRef>>()
+/** The turns each thread panel drew last, by panel id. */
+const panels = new Map<string, { readonly thread: string; readonly turns: ReadonlyArray<TurnRef> }>()
 
 /**
  * The turns a thread panel publishes for its own islands: the composer's statistics popover lists them and jumps to one
- * (`plugins/usage` `thread-meter`). Keyed by thread id, not one page-wide value, so two thread tabs never read
+ * (`plugins/usage` `thread-meter`). Keyed by panel id, not one page-wide value, so two thread tabs never read
  * each other's turns. A panel draws on every update, and a reader takes the list when it opens, so a write needs no
  * diffing.
  */
 export const turnList = {
   /** The turns the panel showing `thread` drew last, oldest first as the rail draws them; empty before its first draw. */
-  of: (thread: string): ReadonlyArray<TurnRef> => byThread.get(thread) ?? [],
+  of: (thread: string): ReadonlyArray<TurnRef> => {
+    for (const shown of panels.values()) if (shown.thread === thread) return shown.turns
+    return []
+  },
+  leave: (panel: string, thread: string): void => {
+    if (panels.get(panel)?.thread === thread) panels.delete(panel)
+  },
   /** Publishes what that panel's rail counts now. */
-  publish: ({ thread, turns }: { readonly thread: string; readonly turns: ReadonlyArray<TurnRef> }): void => {
-    byThread.set(thread, turns)
+  publish: ({ thread, turns, panel }: { readonly panel: string; readonly thread: string; readonly turns: ReadonlyArray<TurnRef> }): void => {
+    panels.set(panel, { thread, turns })
   },
 }

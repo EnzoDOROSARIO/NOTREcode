@@ -74,6 +74,13 @@ const WebConfig = Schema.Struct({
       default: 'folded',
     }),
   ),
+  recentThreads: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description:
+        'How many previously opened threads each panel keeps ready to show immediately. Set to 0 to reload every time. Drafts and attached files stay.',
+      default: 8,
+    }),
+  ),
   threadMarks: Schema.optionalKey(
     Schema.Literals(['rail', 'list', 'both']).annotate({
       description:

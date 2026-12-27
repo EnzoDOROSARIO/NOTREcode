@@ -15,9 +15,22 @@ const turn = (over: Partial<TurnRef> = {}): TurnRef => ({
 })
 
 describe('turnList', () => {
+  it('drops the turns of a replaced panel while another panel still shows its thread', () => {
+    turnList.publish({ panel: 'left', thread: 'x', turns: [turn({ seq: 10 })] })
+    turnList.publish({ panel: 'right', thread: 'x', turns: [turn({ seq: 10 })] })
+    turnList.publish({ panel: 'left', thread: 'y', turns: [turn({ seq: 11 })] })
+    assert.strictEqual(turnList.of('x').length, 1)
+    turnList.publish({ panel: 'right', thread: 'z', turns: [] })
+    assert.deepStrictEqual(turnList.of('x'), [])
+    turnList.leave('left', 'x')
+    assert.strictEqual(turnList.of('y').length, 1)
+    turnList.leave('left', 'y')
+    assert.deepStrictEqual(turnList.of('y'), [])
+  })
+
   it('keeps one list per thread, so two thread tabs never read each other’s turns', () => {
-    turnList.publish({ thread: 'a', turns: [turn({ seq: 1 })] })
-    turnList.publish({ thread: 'b', turns: [turn({ seq: 2 }), turn({ seq: 3 })] })
+    turnList.publish({ panel: 'a', thread: 'a', turns: [turn({ seq: 1 })] })
+    turnList.publish({ panel: 'b', thread: 'b', turns: [turn({ seq: 2 }), turn({ seq: 3 })] })
     assert.deepStrictEqual(
       turnList.of('a').map(each => each.seq),
       [1],
@@ -31,8 +44,8 @@ describe('turnList', () => {
   })
 
   it('takes the panel’s next draw in place of the last', () => {
-    turnList.publish({ thread: 'c', turns: [turn({ seq: 1 })] })
-    turnList.publish({ thread: 'c', turns: [turn({ seq: 2, title: 'And then' })] })
+    turnList.publish({ panel: 'c', thread: 'c', turns: [turn({ seq: 1 })] })
+    turnList.publish({ panel: 'c', thread: 'c', turns: [turn({ seq: 2, title: 'And then' })] })
     assert.deepStrictEqual(
       turnList.of('c').map(each => each.title),
       ['And then'],

@@ -1342,6 +1342,33 @@ describe('thread switch', () => {
     )
   })
 
+  it('keeps live text in an open panel even with no previous pages', () => {
+    const live = { runId: 'running', step: 1, text: 'still writing', reasoning: '', calls: [] }
+    const active = { ...withMessages('running', [1]), live, busy: true, runId: live.runId }
+    const limit = ThreadViewPart.preferencesOf({ recentThreads: 0, toolCalls: undefined, busyEnter: undefined, fontSize: undefined })
+    const next = send(active, limit).model
+    assert.strictEqual(next.live, live)
+    assert.strictEqual(next.messages, active.messages)
+  })
+
+  it('bounds previously visited pages even when the setting shrinks', () => {
+    const preferences = (recentThreads: number) =>
+      ThreadViewPart.preferencesOf({ recentThreads, toolCalls: undefined, busyEnter: undefined, fontSize: undefined })
+    let view = send(threadViewInitial('t0', 'start'), preferences(3)).model
+    for (let i = 1; i <= 30; i++) view = openThread({ ...view, messages: [message(i)] }, `t${i}`, 'next', undefined)
+    assert.deepStrictEqual(
+      view.recent.map(entry => entry.threadId),
+      ['t29', 't28', 't27'],
+    )
+    const smaller = send(view, preferences(1)).model
+    assert.deepStrictEqual(
+      smaller.recent.map(entry => entry.threadId),
+      ['t29'],
+    )
+    assert.strictEqual(openThread(smaller, 't29', 'back', undefined).messages.length, 1)
+    assert.strictEqual(openThread(smaller, 't1', 'old', undefined).since, 0)
+  })
+
   it('keeps the eight most recent threads', () => {
     const ids = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10']
     const last = ids.reduce((model, id) => openThread({ ...model, messages: [message(1)] }, id, id, undefined), threadViewInitial('t0', 't0'))

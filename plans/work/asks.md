@@ -169,7 +169,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Creating a thread from a backlog item does not open the new tab or redirect unless configured to (default no) ^ask00061 state:landed rev:99674a7f794d owner:agent
 - [ ] Number hints on backlog tabs while holding Cmd ^ask00062 state:landed rev:97160a59f42f owner:agent
 - [ ] Horizontally stacked thread navigation icons in the collapsed sidebar ^ask00063 state:built rev:bfae3fe2ab1e owner:agent
-- [ ] Bound browser memory: cap resident per-session state in the browser tab ^ask00064 state:open owner:agent
+- [x] Bound browser memory: cap resident per-session state in the browser tab ([180 visits](../../verification/bench/tab-memory/README.md), emi 597046eaac7bd81e, 204 tests 95ef78f0a90c8c40) ^ask00064 state:built owner:agent
 - [ ] Diffmap-style design reviews for agent changes ^ask00065 state:open owner:agent
 - [ ] Let agents send documents to an inbox for async review ^ask00066 state:open owner:agent
 - [x] Measure the cost of a parent thread that waits on subagents ^ask00067 state:built owner:agent

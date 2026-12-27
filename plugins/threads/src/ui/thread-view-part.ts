@@ -76,7 +76,7 @@ import { ComposerRouteSchema, readNewThreadRoute, writeNewThreadRoute } from '@n
 import { AddMachineDraft, emptyMachineDraft } from '@notrecode/web-plugin/add-machine-draft'
 import { CloneDraft, emptyCloneDraft } from '@notrecode/threads/web/clone-draft'
 import { folderPicker } from '@notrecode/web-plugin/folder-picker'
-import { RecentThread, remember } from '@notrecode/threads/web/recent-threads'
+import { defaultRecentThreads, RecentThread, remember } from '@notrecode/threads/web/recent-threads'
 import { ResumedEvents } from '@notrecode/threads/web/resumed-events'
 import type { TimelineEvents } from '@notrecode/threads/web/timeline-component'
 import { KeptMessages, keepRest, noneKept, takeKept } from './kept-messages.ts'
@@ -542,6 +542,7 @@ export const ThreadViewModel = Schema.Struct({
   afterSend: AfterSend,
   /** What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. */
   threadMarks: ThreadMarks,
+  recentThreads: Schema.Number,
   /** Cmd/Ctrl is held over the composer: its seat previews steering instead of queueing. */
   modifierHeld: Schema.Boolean,
   /** How long a stopped turn may still run before Stop becomes Force stop (`web.forceStopAfter`, in milliseconds here). */
@@ -1080,6 +1081,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     fontSize: Schema.Number,
     forceStopAfterMillis: Schema.Number,
     threadMarks: ThreadMarks,
+    recentThreads: Schema.Number,
   },
   ReceivedSeen: { thread: Schema.String, seq: Schema.Number, at: Schema.NullOr(Schema.Number) },
   /** The gallery: an image opened (a thumbnail, `page.thread.image.open`), the next or previous one, or closed. */
@@ -3124,6 +3126,14 @@ const messagesOf = (model: ThreadViewModel): ReadonlyArray<ThreadMessage> => {
 /** The cursor of the page before the loaded messages; null when nothing before them is drawn (`after`). */
 const earlierOf = (model: ThreadViewModel): number | null => (model.earlier !== null && model.earlier - 1 <= model.after ? null : model.earlier)
 
+// Posted rows keep their input callbacks for as long as the message list lives. Defining these inside inputOf
+// shares the avatar lookup's closure over model, keeping every preceding page through model.recent.
+const timelineSlots: Pick<TimelineInput, 'pinned' | 'partViews' | 'partGroups'> = {
+  pinned: tool => pageRegistry.of().hasItems(`timeline.card:${TimelineRead.kernelTool(tool)}`),
+  partViews: kind => pageRegistry.of().hasItems(`timeline.part:${kind}`),
+  partGroups: kind => pageRegistry.of().groups(`timeline.part:${kind}`),
+}
+
 const inputOf = (model: ThreadViewModel): TimelineInput => {
   return {
     messages: messagesOf(model),
@@ -3148,9 +3158,7 @@ const inputOf = (model: ThreadViewModel): TimelineInput => {
       }),
     ),
     expanded: model.expanded,
-    pinned: tool => pageRegistry.of().hasItems(`timeline.card:${TimelineRead.kernelTool(tool)}`),
-    partViews: kind => pageRegistry.of().hasItems(`timeline.part:${kind}`),
-    partGroups: kind => pageRegistry.of().groups(`timeline.part:${kind}`),
+    ...timelineSlots,
     textKind: pageRegistry.of().kindOfText,
     foldsOpen: model.foldsOpen,
     seenThrough: seenThrough(model),
@@ -4892,6 +4900,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         fontSize: message.fontSize,
         forceStopAfterMillis: message.forceStopAfterMillis,
         threadMarks: message.threadMarks,
+        recentThreads: message.recentThreads,
+        recent: model.recent.slice(0, message.recentThreads),
       }),
     // The gallery walks every image the thread holds: the ones its messages name are read as it opens, then loaded.
     OpenedQueuedImages: (message): ThreadViewStep => {
@@ -5944,6 +5954,7 @@ const preferencesOf = (values: {
   readonly fontSize: SettingValue
   readonly forceStopAfter?: SettingValue
   readonly threadMarks?: SettingValue
+  readonly recentThreads?: SettingValue
 }) =>
   ThreadViewMessage.ReceivedPreferences({
     foldsOpen: values.toolCalls === 'open',
@@ -5959,6 +5970,10 @@ const preferencesOf = (values: {
       typeof values.forceStopAfter === 'number' && Number.isInteger(values.forceStopAfter) && values.forceStopAfter >= 1 && values.forceStopAfter <= 600
         ? values.forceStopAfter * 1_000
         : defaultForceStopAfterMillis,
+    recentThreads:
+      typeof values.recentThreads === 'number' && Number.isInteger(values.recentThreads) && values.recentThreads >= 0
+        ? values.recentThreads
+        : defaultRecentThreads,
     threadMarks: values.threadMarks === 'rail' || values.threadMarks === 'list' || values.threadMarks === 'both' ? values.threadMarks : null,
   })
 
@@ -5983,10 +5998,11 @@ const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Strea
       'web.fontSize',
       'web.forceStopAfter',
       'web.threadMarks',
+      'web.recentThreads',
     ])
     .pipe(
-      Stream.map(([toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks]) =>
-        preferencesOf({ toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks }),
+      Stream.map(([toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads]) =>
+        preferencesOf({ toolCalls, busyEnter, draftNames, afterSend, tintOwnMessages, fontSize, forceStopAfter, threadMarks, recentThreads }),
       ),
     ),
 )
@@ -6258,6 +6274,7 @@ const emptyModel: ThreadViewModel = {
   tintOwnMessages: true,
   afterSend: 'go',
   threadMarks: null,
+  recentThreads: defaultRecentThreads,
   modifierHeld: false,
   forceStopAfterMillis: defaultForceStopAfterMillis,
   stopping: null,
@@ -6407,6 +6424,7 @@ export const openThread = (
   if (threadId === '' && makesThread(current)) return { ...current, opened: current.opened + 1 }
   const recent = remember({
     recent: current.recent,
+    limit: current.recentThreads,
     left: { threadId: current.threadId, messages: current.messages, earlier: current.earlier, later: current.later, thumbs: current.thumbs },
   })
   const shown = recent.find(entry => entry.threadId === threadId)
@@ -6458,6 +6476,7 @@ export const openThread = (
     forceStopAfterMillis: current.forceStopAfterMillis,
     threadMarks: current.threadMarks,
     tintOwnMessages: current.tintOwnMessages,
+    recentThreads: current.recentThreads,
     afterSend: current.afterSend,
     agentNames: current.agentNames,
     defaultAgent: current.defaultAgent,
