@@ -71,6 +71,8 @@ export const defaultOperationRights = {
   'workspaces.diff': 'read',
   'workspaces.paths': 'read',
   'workspaces.status': 'read',
+  'skills.list': 'read',
+  'skills.get': 'read',
   'threads.diff': 'read',
   'threads.access': 'read',
   'messages.list': 'read',
