@@ -28,6 +28,13 @@ const hookFixture = Effect.gen(function* () {
   yield* fs.makeDirectory(bin)
   yield* fs.writeFileString(path.join(bin, 'git'), `#!/bin/sh\ncat '${dir}/tips' || exit 1\necho "$*" >>'${dir}/asked'\n`)
   yield* fs.chmod(path.join(bin, 'git'), 0o755)
+  // Not every host has `timeout`. This one runs the command, writes down its limit, and answers as the real one does after a cut
+  // when the file `cut` names that limit.
+  yield* fs.writeFileString(
+    path.join(bin, 'timeout'),
+    `#!/bin/sh\nlimit=$1; shift\necho "$limit" >>'${dir}/limits'\n"$@"; rc=$?\n[ "$(cat '${dir}/cut' 2>/dev/null)" = "$limit" ] && exit 124\nexit $rc\n`,
+  )
+  yield* fs.chmod(path.join(bin, 'timeout'), 0o755)
   /** One run of the hook to its end; answers its exit code. */
   const run = Effect.fnUntraced(function* (body: string, options: RunOptions = {}) {
     const script = path.join(dir, options.shell === true ? 'delete-landed.sh' : 'delete-landed.ts')
@@ -97,6 +104,26 @@ describe('delete-landed hook', () => {
       const ran = yield* runHook("console.log('DELETE_FAILED l-two')\n")
       assert.strictEqual(ran.code, 1)
     }),
+  )
+
+  // Planted faults: the old limit of 120 s; exit 1 for a cut run, as before.
+  it.effect('a run cut at its limit says so in both logs, with what it had done by then', () =>
+    live(
+      Effect.gen(function* () {
+        const { dir, fs, log, queueLog, run } = yield* hookFixture
+        yield* fs.writeFileString(`${dir}/tips`, '')
+        yield* fs.writeFileString(`${dir}/cut`, '240')
+        const lines = ['DELETED l-one', 'WOULD_SWEEP l-old@abc: replaced by l-new', 'FORGOT l-one']
+        assert.strictEqual(yield* run(lines.map(line => `echo '${line}'\n`).join(''), { shell: true }), LaneGate.cutExit)
+        const says =
+          '=== delete-landed was cut at its limit of 240 s for l-one l-two; done by then: DELETED l-one | FORGOT l-one; the next one goes on with the rest\n'
+        assert.strictEqual(yield* fs.readFileString(queueLog), says)
+        assert.isTrue((yield* fs.readFileString(log)).endsWith(`WOULD_SWEEP l-old@abc: replaced by l-new\nFORGOT l-one\n${says}`))
+        yield* run('true\n', { shell: true })
+        assert.include(yield* fs.readFileString(queueLog), 'done by then: nothing;')
+        assert.isBelow(LaneGate.cleanUpSeconds, 300, 'the next clean-up waits 300 s')
+      }),
+    ),
   )
 
   it.effect('hands the hook the open lines, and tells too many branches apart from a failure', () =>

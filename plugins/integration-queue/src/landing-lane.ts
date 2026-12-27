@@ -203,17 +203,18 @@ export class LaneGate {
     readonly localNames: string
     readonly untouched: ReadonlyArray<string>
     readonly branches: ReadonlyArray<string>
-    /** How long it waits for the run before it, which ends within some 120 s. */
+    /** How long it waits for the run before it: longer than that one may take (`cleanUpSeconds`). */
     readonly waitSeconds?: number
   }) {
     const waitSeconds = input.waitSeconds ?? 300
+    const limit = String(LaneGate.cleanUpSeconds)
 
     return [
       '-c',
       `queue="$1"; lock="$2"; hook="$3"; shift 3; log="$2"
 if command -v timeout >/dev/null 2>&1; then tm="timeout 60"; else tm=""; fi
 tips=$(cd "$1" 2>/dev/null && $tm git ls-remote --heads origin 2>/dev/null) || tips='?'
-export DELETE_LANDED_TIPS="$tips"
+export DELETE_LANDED_TIPS="$tips" DELETE_LANDED_QUEUE_LOG="$queue"
 if command -v flock >/dev/null 2>&1; then one="flock -o -E ${String(LaneGate.stillBusyExit)} -w ${String(waitSeconds)}"
 elif command -v lockf >/dev/null 2>&1; then one="lockf -k -s -t ${String(waitSeconds)}"
 else one="env -u"; lock=DELETE_LANDED_NO_LOCK; fi
@@ -222,6 +223,7 @@ shift 11
 case $rc in
 0) ;;
 ${String(LaneGate.overBudgetExit)}) echo "=== origin holds more branches than its budget; the last OVER_BUDGET line of $log names them" >>"$queue" ;;
+${String(LaneGate.cutExit)}) ;;
 ${String(LaneGate.stillBusyExit)}) echo "=== delete-landed did not run for \${*:-no push}: the run before it was not done after ${String(waitSeconds)} s; the next one sweeps what landed" >>"$queue" ;;
 *) echo "=== delete-landed FAILED (exit $rc) for \${*:-no push}; see $log" >>"$queue" ;;
 esac
@@ -229,7 +231,7 @@ exit $rc`,
       'landq-clean-branches',
       input.queueLog,
       `${input.log}.lock`,
-      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout 120"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" DELETE_LANDED_KEEP="$4" DELETE_LANDED_REFUSED="$5" DELETE_LANDED_REPLACED="$6" DELETE_LANDED_BASE="$7" DELETE_LANDED_LOCAL="$8" DELETE_LANDED_WITHDRAWN="$9" DELETE_LANDED_UNTOUCHED="\${10}" DELETE_LANDED_LEDGER="\${11}" $tm ${HookRules.command(input.script)} origin "\${@:12}"; } 2>&1); rc=$?; [ -z "$out" ] || printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; [ "$rc" -eq 0 ] || exit 1; case "$out" in *DELETE_FAILED*|*FORGET_FAILED*) exit 1;; *OVER_BUDGET*) exit ${String(LaneGate.overBudgetExit)};; esac`,
+      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout ${limit}"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" DELETE_LANDED_KEEP="$4" DELETE_LANDED_REFUSED="$5" DELETE_LANDED_REPLACED="$6" DELETE_LANDED_BASE="$7" DELETE_LANDED_LOCAL="$8" DELETE_LANDED_WITHDRAWN="$9" DELETE_LANDED_UNTOUCHED="\${10}" DELETE_LANDED_LEDGER="\${11}" $tm ${HookRules.command(input.script)} origin "\${@:12}"; } 2>&1); rc=$?; [ -z "$out" ] || printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; if [ "$rc" -eq ${String(LaneGate.cutExit)} ]; then cutlog="$2"; did=$(printf '%s\\n' "$out" | grep -E '^(DELETED|KEPT|FORGOT|SWEPT|DELETE_FAILED|FORGET_FAILED) ' | cut -c1-300 | paste -s -d '|' - | sed 's/|/ | /g'); shift 11; echo "=== delete-landed was cut at its limit of ${limit} s for \${*:-no push}; done by then: \${did:-nothing}; the next one goes on with the rest" | tee -a "$DELETE_LANDED_QUEUE_LOG" >>"$cutlog"; exit ${String(LaneGate.cutExit)}; fi; [ "$rc" -eq 0 ] || exit 1; case "$out" in *DELETE_FAILED*|*FORGET_FAILED*) exit 1;; *OVER_BUDGET*) exit ${String(LaneGate.overBudgetExit)};; esac`,
       input.repo,
       input.log,
       input.jjRepo,
@@ -245,6 +247,15 @@ exit $rc`,
       ...input.branches,
     ]
   }
+
+  /**
+   * How long one clean-up may take. It took 79 s in the median on 2026-12-27, and 23 of 180 runs were cut at the 120 s it had
+   * while the lane still waited for it. Below the 300 s the next clean-up waits.
+   */
+  static readonly cleanUpSeconds = 240
+
+  /** Its exit when it was cut at that limit: what `timeout` answers. */
+  static readonly cutExit = 124
 
   /** The delete-landed hook's exit when it did its work and origin still holds more branches than the budget. */
   static readonly overBudgetExit = 3
