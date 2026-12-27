@@ -1,3 +1,4 @@
+import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { questionsAsk } from '@notrecode/agent-loop/questions'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
@@ -427,6 +428,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               once: `thread-notify:${notice.key}`,
             })
             .pipe(
+              AskedAddress.ownRow(messagesSend.id, notice.subscriber),
               withInvocation(notifierInvocation(notice.subscriber, notice.key)),
               Effect.catchTag('ThreadArchived', () => Effect.succeed(null)),
               Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)),

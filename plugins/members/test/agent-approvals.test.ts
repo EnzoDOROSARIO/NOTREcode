@@ -77,6 +77,8 @@ const notes = definePlugin({
   ]),
 })
 
+class StoreClosed extends Schema.TaggedError<StoreClosed>()('StoreClosed', { message: Schema.String }) {}
+
 /** Stands in for the runs plugin: kinds of runs, each with the operation that normally starts it. */
 const runsStart = defineOperation({
   id: 'runs.start',
@@ -95,6 +97,7 @@ const runsGet = defineOperation({
   kind: 'query',
   input: Schema.Struct({ runId: Schema.String }),
   output: Schema.Struct({ runId: Schema.String, kind: Schema.String, threadId: Schema.String, input: Schema.Struct({}) }),
+  error: StoreClosed,
 })
 const runsRetry = defineOperation({
   id: 'runs.retry',
@@ -113,6 +116,7 @@ const runs = definePlugin({
     contribute(runsGet).impl({
       name: 'fixture',
       run: ({ runId }) => {
+        if (runId === 'run_unread') return Effect.fail(new StoreClosed({ message: 'the store is closed' }))
         const [kind = '', threadId = runId === 'run_there' ? 'notre://zThere/thread/t9' : 't2'] = runId.split('@')
 
         return Effect.succeed({ runId, kind, input: {}, threadId })
@@ -289,10 +293,12 @@ describe('who must approve agent changes in a shared thread (multiplayer D48)', 
       const thread = (yield* createThread(kernel, root, 'Retries')).id
       yield* share(kernel, thread, ['read', 'queue', 'steer'], 'guest:inv_m:*')
       const nudge = (runId: string, who: Invocation) => Effect.exit(kernel.invoke(nudgeRun, { runId }).pipe(withInvocation(who)))
-      assert.strictEqual(
-        reasonOf(yield* nudge('run_there', agentFor(pair, thread))),
-        'Lee started this turn. This thread asks before anyone else’s agent writes to a run of another installation.',
-      )
+      for (const run of ['run_there', 'run_unread'])
+        assert.strictEqual(
+          reasonOf(yield* nudge(run, agentFor(pair, thread))),
+          'Lee started this turn. This thread asks before anyone else’s agent writes to a run of another installation.',
+          run,
+        )
       assert.isTrue(Exit.isSuccess(yield* nudge('run_here', agentFor(pair, thread))))
       assert.isTrue(Exit.isSuccess(yield* nudge('run_there', agentFor(root, thread))), 'the sharer keeps full access')
     }).pipe(Effect.provide(database)),

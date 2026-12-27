@@ -1,3 +1,4 @@
+import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import type { WireError } from '@notrecode/kernel/errors'
@@ -1122,11 +1123,8 @@ export const questionContributions = Effect.fn('question contributions')(functio
         })),
         questionIds: questions.map(question => question.id),
       }
-      const sent = yield* kernel.invoke(messagesSend, {
-        thread: threadId,
-        parts: [havingRead(yield* AskedHavingRead), { _tag: 'ToolCall', callId, tool: questionsAsk.id, input }],
-        once: callId,
-      })
+      const parts: ReadonlyArray<MessagePart> = [havingRead(yield* AskedHavingRead), { _tag: 'ToolCall', callId, tool: questionsAsk.id, input }]
+      const sent = yield* kernel.invoke(messagesSend, { thread: threadId, parts, once: callId }).pipe(AskedAddress.ownRow(messagesSend.id, threadId))
       yield* Effect.forEach(questions, question => saveAnchor(question.id, threadId, callId, sent.id), { discard: true })
       // Answered before it had a row: whoever answered found nothing to close.
       yield* closeAskRow(first)
@@ -1161,7 +1159,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
           parts: [havingRead(0), { _tag: 'ToolResult', callId, output: { ...outcomeOf(asked) }, isError: false }],
           once: `${callId}:result`,
         })
-        .pipe(withInvocation({ ...invocation, participant: asker }))
+        .pipe(AskedAddress.ownRow(messagesSend.id, thread), withInvocation({ ...invocation, participant: asker }))
     }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: its timeline row did not close`, cause)))
 
   /** Waits for the ask to settle and closes what shows it. */

@@ -171,6 +171,7 @@ export const serversAdd = defineOperation({
 export const serversRemove = defineOperation({
   id: 'servers.remove',
   kind: 'mutation',
+  asksAs: { does: 'removes a paired server', onlyWith: ['confirm'] },
   exposure: ['admin'],
   description:
     'Forget a paired server and delete the token stored for it; what runs on that machine goes on. Destructive: without `confirm: true` it only says what it would remove. `servers.add` pairs it again. Runs only when the user asked.',

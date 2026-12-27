@@ -188,6 +188,7 @@ const withQuestions = <A, E>(
   options: QuestionsOptions & {
     readonly wake?: boolean | 'cli'
     readonly mcp?: boolean
+    readonly approvals?: boolean
     readonly turnsOf?: Participant
     readonly judge?: Ref.Ref<ReadonlyArray<string>>
   },
@@ -203,16 +204,18 @@ const questionsKernel = (
   options: QuestionsOptions & {
     readonly wake?: boolean | 'cli'
     readonly mcp?: boolean
+    readonly approvals?: boolean
     readonly turnsOf?: Participant
     readonly judge?: Ref.Ref<ReadonlyArray<string>>
   },
   wakes: Ref.Ref<ReadonlyArray<Wake>>,
 ) => {
-  const { wake, mcp, judge, turnsOf, ...settings } = options
+  const { wake, mcp, approvals, judge, turnsOf, ...settings } = options
   return makeKernelWithBus([
     // The MCP endpoint lists the tools the mcp plugin's catalog holds; without that plugin it lists none. Under any
     // mode but full access that plugin asks the person before every change an MCP caller makes, a parent's turn included.
     ...(mcp === true ? [mcpPlugin(), approvalsPlugin({ defaultMode: 'full-access' })] : [exposureBase]),
+    ...(approvals === true ? [approvalsPlugin()] : []),
     uiHostPlugin(),
     threadsPlugin,
     runsPlugin(),
@@ -1022,5 +1025,40 @@ describe('a question asked before questions climbed', () => {
       assert.deepNestedInclude(kept, { status: 'open', relayThreadId: seeded.root, waitsForPerson: true })
       assert.isUndefined(kept.heldBy)
     }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+// A turn that works in a thread of another installation posts its question's row there unasked; the same row-shaped
+// message sent by that agent itself asks.
+describe('a question asked in a thread of another installation', () => {
+  it.live('posts its row without an approval, and the same row-shaped message from its agent asks', () =>
+    withQuestions({ approvals: true, wake: false }, kernel =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const there = 'notre://zThere/thread/t9'
+        const seeded = yield* createThread(kernel, 'Elsewhere')
+        // The real store holds the remote thread the turn works in, so the row lands in its messages.
+        yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder, newest_seq, temporary)
+          SELECT ${there}, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder, newest_seq, temporary
+          FROM threads WHERE id = ${seeded.id}`
+        const asking = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Ready?', options: [{ label: 'Yes' }] }], wait: true })
+          .pipe(withInvocation(agentIn(there, 'run-elsewhere')), Effect.forkScoped)
+        const [stored] = yield* eventually(sql<{ readonly id: string }>`SELECT id FROM inbox_questions WHERE thread_id = ${there}`, found => found.length > 0)
+        assert.isDefined(stored)
+        if (stored === undefined) return
+        yield* kernel.invoke(questionsAnswer, { id: stored.id, selected: ['Yes'] }).pipe(withInvocation(alice))
+        yield* Fiber.join(asking)
+        const page = yield* kernel.invoke(messagesList, { thread: there }).pipe(withInvocation(alice))
+        const row = page.messages.find(message => message.parts.some(part => part._tag === 'ToolCall' && part.tool === questionsAsk.id))
+        const rowPart = row?.parts.find(part => part._tag === 'ToolCall')
+        assert.isDefined(rowPart, 'the question’s row was posted into its thread without an approval')
+        if (rowPart === undefined) return
+        const direct = yield* Effect.flip(
+          kernel.invoke(messagesSend, { thread: there, parts: [rowPart] }).pipe(withInvocation(agentIn(there, 'run-elsewhere'))),
+        )
+        assert.strictEqual(direct._tag, 'ApprovalRequired', 'the same row-shaped message sent by the agent itself asks')
+      }),
+    ),
   )
 })

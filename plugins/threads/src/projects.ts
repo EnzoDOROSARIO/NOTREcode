@@ -80,6 +80,7 @@ const usageOfAll = (sql: SqlClient.SqlClient) =>
 
 /** The same over the threads the caller reads. */
 const usageOfReadable = Effect.fn('projects usage')(function* (sql: SqlClient.SqlClient) {
+  // whole-table-read: which threads a caller reads is `threads.readable`'s answer in the members plugin, so every thread of a folder is read here and the counts per folder follow from them.
   const threads = yield* sql`SELECT id, project AS path, updated_at, archived_at FROM threads WHERE project LIKE '/%' AND temporary = 0`.pipe(
     Effect.flatMap(decodeThreadRows),
   )

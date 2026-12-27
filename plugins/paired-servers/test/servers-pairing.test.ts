@@ -1,10 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { type ApprovalIssuerShape, makeApprovalIssuer, withApproval } from '@notrecode/kernel/approval'
 import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { approvalsPlugin } from '@notrecode/tools-core'
 import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { SecretNotFound } from '@notrecode/runtime-contracts/secrets'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
@@ -122,9 +125,22 @@ const installation = () => {
   return { plugin, settings, secrets, readOnly }
 }
 
+const agentIn = (thread: string): Invocation => ({
+  participant: { id: 'claude', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
+  scope: { thread },
+  correlationId: `run-${thread}`,
+})
+
 const scenario = (
   title: string,
-  body: (harness: { kernel: KernelShape; url: string; seen: Array<string>; state: ReturnType<typeof installation> }) => Effect.Effect<void, unknown>,
+  body: (harness: {
+    kernel: KernelShape
+    url: string
+    seen: Array<string>
+    state: ReturnType<typeof installation>
+    issuer: ApprovalIssuerShape
+  }) => Effect.Effect<void, unknown>,
+  options: { readonly approvals?: boolean } = {},
 ) =>
   it.live(title, () =>
     Effect.gen(function* () {
@@ -133,9 +149,12 @@ const scenario = (
       const filename = path.join(yield* fs.makeTempDirectoryScoped(), 'pairing.db')
       const peer = yield* serving
       const state = installation()
+      const issuer = makeApprovalIssuer()
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([state.plugin, pairedServersPlugin({})])
-        yield* body({ kernel, url: peer.url, seen: peer.seen, state })
+        const kernel = yield* makeKernel([...(options.approvals === true ? [approvalsPlugin()] : []), state.plugin, pairedServersPlugin({})], {
+          approvalIssuer: issuer,
+        })
+        yield* body({ kernel, url: peer.url, seen: peer.seen, state, issuer })
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -224,5 +243,29 @@ describe('servers.check and servers.add: pairing a machine from the web UI or th
       assert.strictEqual(state.secrets.get('SHARED'), token)
       assert.deepStrictEqual(state.settings.get('paired-servers.servers'), [{ name: 'two', url, token: 'secret:SHARED' }])
     }),
+  )
+
+  scenario(
+    'an agent sees a removal’s preview unasked, asks once with confirm, and the yes removes both with no second question',
+    ({ kernel, url, state, issuer }) =>
+      Effect.gen(function* () {
+        yield* kernel.invoke(serversAdd, { name: 'box', url, code: Redacted.make(code) })
+        const agent = agentIn('t1')
+        const preview = yield* kernel.invoke(serversRemove, { name: 'box' }).pipe(withInvocation(agent))
+        assert.deepStrictEqual(preview, { name: 'box', url, removed: false, token: 'kept' }, 'a preview asks nothing')
+        const asked = yield* Effect.flip(kernel.invoke(serversRemove, { name: 'box', confirm: true }).pipe(withInvocation(agent)))
+        assert.strictEqual(asked._tag, 'ApprovalRequired', 'confirming asks for servers.remove')
+        if (asked._tag !== 'ApprovalRequired') return
+        assert.include(asked.reason, 'servers.remove removes a paired server (name: box, confirm: true)')
+        assert.strictEqual(state.secrets.size, 1, 'a refused removal changes nothing')
+        assert.deepStrictEqual(state.settings.get('paired-servers.servers'), [{ name: 'box', url, token: 'secret:SERVER_BOX' }])
+        const approved = yield* kernel
+          .invoke(serversRemove, { name: 'box', confirm: true })
+          .pipe(withInvocation(agent), withApproval(issuer.issue({ operationId: serversRemove.id, input: { name: 'box', confirm: true }, by: 'alice' })))
+        assert.deepStrictEqual(approved, { name: 'box', url, removed: true, token: 'deleted' })
+        assert.strictEqual(state.settings.size, 0, 'the server is gone')
+        assert.strictEqual(state.secrets.size, 0, 'its token is gone too, and neither inner write asked again')
+      }),
+    { approvals: true },
   )
 })

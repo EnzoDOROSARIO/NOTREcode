@@ -76,13 +76,22 @@ export interface OperationDef<I, O, E, K extends Kind> {
    * that tell: it asks `onlyWith` one of them true, or `unless` that one is true. A call that can reach another
    * installation names the field with the address: it asks where `elsewhere` holds a `notre://`
    * one that is not ours, or a thread or run of a paired server (`server:<name>/…`). A field named `runId` stands for the
-   * thread its run works in. Plain text of a turn into the very thread it works in does not ask.
+   * thread its run works in, and an `agent` it names counts like the address. Plain text of a turn into the very thread
+   * it works in does not ask.
    */
   readonly asksAs?:
     | string
     | { readonly does: string; readonly onlyWith: ReadonlyArray<string> }
     | { readonly does: string; readonly unless: string }
-    | { readonly does: string; readonly elsewhere: string }
+    | {
+        readonly does: string
+        readonly elsewhere: string
+        /**
+         * The call goes on writing there afterwards, so the turn's own thread is asked about too, and a call that leaves
+         * the field out means that thread.
+         */
+        readonly standing?: true
+      }
   /**
    * What this call carries is for its caller alone (unsent words): a plugin that observes calls and hands them on (a
    * trigger's event) tells that it ran and how it ended, never its input, output or error.

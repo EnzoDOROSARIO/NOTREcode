@@ -66,6 +66,9 @@ const previewed: ReadonlyArray<{ readonly id: string; readonly shows: Given; rea
   { id: 'agent.steer', shows: { runId: 'a', text: 'go on' }, does: { runId: 'notre://zThere/thread/a/run/b', text: 'go on' } },
   { id: 'agent.steer', shows: { runId: 'a', text: 'go on' }, does: { runId: 'server:work/b', text: 'go on' } },
   { id: 'agent.run', shows: { threadId: 'a' }, does: { threadId: 'server:work/a' } },
+  { id: 'agent.run', shows: { threadId: 'a', agent: 'reviewer' }, does: { threadId: 'a', agent: 'notre://zThere/agent/reviewer' } },
+  { id: 'threads.subscribe', shows: { threadId: 'a' }, does: { threadId: 'a', subscriberThreadId: 'notre://zThere/thread/b' } },
+  { id: 'threads.subscribe', shows: { threadId: 'a', subscriberThreadId: 'b' }, does: { threadId: 'a', subscriberThreadId: 'server:work/b' } },
 ]
 
 describe('what changes the code that runs here, or runs on another machine', () => {

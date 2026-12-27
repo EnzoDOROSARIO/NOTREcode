@@ -87,6 +87,9 @@ const shareNotes = defineOperation({
   input: Schema.Struct({ to: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({ shared: Schema.Number }),
 })
+class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', { runId: Schema.String }) {}
+class StoreClosed extends Schema.TaggedError<StoreClosed>()('StoreClosed', { message: Schema.String }) {}
+
 /** Two that write into a thread: one names the thread, one a run that works in it. */
 const postNote = defineOperation({
   id: 'notes.post',
@@ -108,12 +111,21 @@ const nudgeRun = defineOperation({
   input: Schema.Struct({ runId: Schema.String, text: Schema.String }),
   output: Schema.Struct({ posted: Schema.Number }),
 })
+/** One that goes on writing into a thread afterwards: its field left out means the calling thread. */
+const watchThread = defineOperation({
+  id: 'notes.watch',
+  kind: 'mutation',
+  asksAs: { does: 'watches a thread in another installation', elsewhere: 'thread', standing: true },
+  input: Schema.Struct({ thread: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ watching: Schema.Boolean }),
+})
 /** Stands in for the runs plugin's operation, which says in which thread a run works. */
 const runsGet = defineOperation({
   id: 'runs.get',
   kind: 'query',
   input: Schema.Struct({ runId: Schema.String }),
   output: Schema.Struct({ threadId: Schema.NullOr(Schema.String) }),
+  error: Schema.Union([RunNotFound, StoreClosed]),
 })
 const postsOnly = definePlugin({
   id: 'fixture-post',
@@ -124,11 +136,20 @@ const postsOnly = definePlugin({
 const posts = definePlugin({
   id: 'fixture-posts',
   version: '1.0.0',
-  operations: [postNote, nudgeRun, runsGet],
+  operations: [postNote, nudgeRun, watchThread, runsGet],
   setup: Effect.succeed([
     contribute(postNote).impl({ name: 'fake', run: () => Effect.succeed({ posted: 1 }) }),
     contribute(nudgeRun).impl({ name: 'fake', run: () => Effect.succeed({ posted: 1 }) }),
-    contribute(runsGet).impl({ name: 'fake', run: ({ runId }) => Effect.succeed({ threadId: runId === 'run_there' ? 'notre://zThere/thread/t9' : 't2' }) }),
+    contribute(watchThread).impl({ name: 'fake', run: () => Effect.succeed({ watching: true }) }),
+    contribute(runsGet).impl({
+      name: 'fake',
+      run: ({ runId }) => {
+        if (runId === 'run_gone') return Effect.fail(new RunNotFound({ runId }))
+        if (runId === 'run_unread') return Effect.fail(new StoreClosed({ message: 'the store is closed' }))
+
+        return Effect.succeed({ threadId: runId === 'run_there' ? 'notre://zThere/thread/t9' : 't2' })
+      },
+    }),
   ]),
 })
 /** Stands in for the federation plugin's operation, which says who this installation is. */
@@ -158,8 +179,6 @@ const notes = definePlugin({
   ]),
 })
 
-class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', { runId: Schema.String }) {}
-
 /** Stands in for the runs plugin: kinds of runs, each with the operation that normally starts it. */
 const runsStart = defineOperation({
   id: 'runs.start',
@@ -167,7 +186,7 @@ const runsStart = defineOperation({
   input: Schema.Struct({
     kind: Schema.String,
     threadId: Schema.optionalKey(Schema.String),
-    input: Schema.optionalKey(Schema.Struct({ thread: Schema.String })),
+    input: Schema.optionalKey(Schema.Struct({ thread: Schema.String, agent: Schema.optionalKey(Schema.String) })),
   }),
   output: Schema.Struct({ started: Schema.Boolean }),
 })
@@ -473,9 +492,27 @@ describe('approvals', () => {
         { attachments: [{ path: 'a.png' }] },
         { annotations: ['note_1'] },
         { parts: [...text, { _tag: 'AttachmentRef' }] },
+        { parts: [...text, { _tag: 'Extension' }] },
+        { parts: [{ _tag: 'ToolResult' }] },
         { agent: 'notre://zThird/agent/reviewer' },
       ])
         assert.isFalse(yield* post(more, within), JSON.stringify(more))
+
+      // An agent of another installation is a second address, wherever the thread is.
+      const reviewer = { agent: 'notre://zThird/agent/reviewer' }
+      for (const thread of ['t2', 'notre://zHere/thread/t2']) assert.isFalse(yield* post({ thread, ...reviewer }, agentIn('t1')), thread)
+      for (const agent of ['reviewer', 'notre://zHere/agent/reviewer']) assert.isTrue(yield* post({ thread: 't2', agent }, agentIn('t1')), agent)
+
+      // A standing call writes into the thread again afterwards: it asks each time, also from a turn working in it,
+      // and a call that leaves its field out means the calling thread.
+      const watch = (input: Partial<typeof watchThread.input.Type>, who: typeof alice) =>
+        kernel.invoke(watchThread, input).pipe(withInvocation(who), Effect.result, Effect.map(Result.isSuccess))
+      assert.isFalse(yield* watch({ thread: there }, agentIn('t1')), 'named from outside')
+      assert.isFalse(yield* watch({ thread: there }, within), 'named from a turn working in it')
+      assert.isFalse(yield* watch({}, within), 'left out means the thread the turn works in')
+      assert.isTrue(yield* watch({}, agentIn('t1')), 'left out in a thread of this installation')
+      assert.isTrue(yield* watch({ thread: there }, agentIn('t1', 'full')), 'full access asks nothing')
+      assert.isTrue(yield* watch({ thread: there }, alice), 'a person is the approver')
 
       // Part of an operation that asked about this thread: this one operation, on this one thread.
       const part = (operation: string, thread: string) =>
@@ -487,13 +524,22 @@ describe('approvals', () => {
         [true, false, false],
       )
 
+      // A row the server writes for a turn: into the thread that turn works in, and no other.
+      const row = (who: typeof alice) =>
+        kernel
+          .invoke(postNote, { thread: there, parts: [{ _tag: 'Extension' }] })
+          .pipe(AskedAddress.ownRow(postNote.id, there), withInvocation(who), Effect.result, Effect.map(Result.isSuccess))
+      assert.deepEqual([yield* row(within), yield* row(agentIn('t1'))], [true, false])
+
       // A run says itself where it works, or is looked up; the question shows the thread either way.
       for (const run of [`${there}/run/r1`, 'run_there']) {
         const asked = yield* Effect.flip(nudge(run, agentIn('t1')))
         assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes(there), run)
         assert.strictEqual((yield* nudge(run, within)).posted, 1, run)
       }
-      assert.strictEqual((yield* nudge('run_here', agentIn('t1'))).posted, 1, 'a run of a thread here')
+      for (const run of ['run_here', 'run_gone']) assert.strictEqual((yield* nudge(run, agentIn('t1'))).posted, 1, run)
+      for (const who of [agentIn('t1'), within]) assert.strictEqual((yield* Effect.flip(nudge('run_unread', who)))._tag, 'ApprovalRequired')
+      assert.strictEqual((yield* nudge('run_unread', alice)).posted, 1, 'a person is the approver')
       assert.strictEqual((yield* Effect.flip(nudge('server:work/r1', agentIn('t1'))))._tag, 'ApprovalRequired', 'a run of a paired server')
     }),
   )
@@ -543,7 +589,9 @@ describe('approvals', () => {
       const there = 'notre://zThere/thread/t9'
       for (const input of [{}, { threadId: 't2' }, { threadId: 'notre://zHere/thread/t2', input: { thread: 't2' } }])
         assert.isTrue((yield* start(input)).started, JSON.stringify(input))
-      for (const input of [{ threadId: there }, { threadId: 't2', input: { thread: there } }])
+      const reviewer = { threadId: 't2', input: { thread: 't2', agent: 'notre://zThird/agent/reviewer' } }
+      assert.isTrue((yield* start(reviewer).pipe(AskedAddress.partOf(runsStart.id, 't2'))).started, 'the operation that starts the kind asked about its agent')
+      for (const input of [{ threadId: there }, { threadId: 't2', input: { thread: there } }, reviewer])
         assert.strictEqual((yield* Effect.flip(start(input)))._tag, 'ApprovalRequired', JSON.stringify(input))
 
       const part = (thread: string) => start({ threadId: there }).pipe(AskedAddress.partOf(runsStart.id, thread))

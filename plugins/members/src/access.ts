@@ -32,7 +32,7 @@ import { type PlacementFacts, threadsCountsChanges, threadsFacts, threadsPersonW
 import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
 import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { GuardedCall, workspaceChangeIds } from '@notrecode/tools-core/contracts'
-import { OwnAddress, StartedRun, ThreadOfRun, UndeclaredTools } from '@notrecode/tools-core/unasked'
+import { OwnAddress, StandingCall, StartedRun, ThreadOfRun, UndeclaredTools } from '@notrecode/tools-core/unasked'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Clock, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
 
@@ -1753,7 +1753,10 @@ export const makeAccess = (options: AccessOptions) => {
               operation,
               Option.getOrElse(GuardedCall.fields(input), () => ({})),
             ),
-            given => (changes(operation, given) ? agentChange(operation, given) : Effect.succeed(Verdict.allow)),
+            given =>
+              Effect.flatMap(StandingCall.filled(operation, given), filled =>
+                changes(operation, filled) ? agentChange(operation, filled) : Effect.succeed(Verdict.allow),
+              ),
           ),
       }),
     }),

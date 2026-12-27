@@ -192,7 +192,9 @@ export const addServer = (input: typeof serversAdd.input.Type) =>
         ),
         Effect.tap(({ reference }) =>
           Participants.asPartOf('paired-servers')(record([...current.filter(entry => entry.name !== name), { name, url: url.origin, token: reference }])).pipe(
-            Effect.tapError(() => (current.some(entry => entry.token === reference) ? Effect.void : Effect.ignore(dropToken(reference)))),
+            Effect.tapError(() =>
+              current.some(entry => entry.token === reference) ? Effect.void : Effect.ignore(Participants.asPartOf('paired-servers')(dropToken(reference))),
+            ),
           ),
         ),
       ),
@@ -217,10 +219,14 @@ export const removeServer = (input: typeof serversRemove.input.Type) =>
 
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        yield* record(next)
+        yield* Participants.asPartOf('paired-servers')(record(next))
         if (next.some(entry => entry.token === found.token)) return { ...preview, removed: true }
 
-        return { ...preview, removed: true, token: (yield* dropToken(found.token)) ? ('deleted' as const) : ('gone' as const) }
+        return {
+          ...preview,
+          removed: true,
+          token: (yield* Participants.asPartOf('paired-servers')(dropToken(found.token))) ? ('deleted' as const) : ('gone' as const),
+        }
       }),
     )
   }).pipe(Effect.withSpan('server remove'))

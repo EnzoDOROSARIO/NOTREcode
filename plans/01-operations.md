@@ -45,8 +45,10 @@ own job (a service) and a trigger a person made go on, and an automation that na
 the ones that make it act, `unless` the one that keeps it a preview, and a preview asks nothing. A call that can reach another
 installation names the field with its address (`elsewhere`): it asks where that is a `notre://` address of an installation other than
 this one, or a thread or run of a paired server (`server:<name>/…`), and the question shows the address. A run stands for the
-thread it works in. A turn that works in a thread of another installation writes plain text there unasked; a file, a quote or a
-second address asks. What changes the code that runs here
+thread it works in, and one that can not be read asks. An `agent` the call names counts like the address. A turn that works in a
+thread of another installation writes plain text there unasked; anything else, or a second address, asks. What the server itself
+writes for a turn into its own thread (a question's row, a review's card, a helper's result) says so with `AskedAddress.ownRow`. A subscription
+for a thread of another installation asks each time one is made (`threads.subscribe`, `standing`), also from a turn that works in that thread; its notices then go there unasked. What changes the code that runs here
 (plugins, packs, presets, MCP servers) or runs on another machine declares it. An action asks once: the operations it calls to do its
 work run in its plugin's own name for the same person (`Participants.asPartOf`), so the one yes covers them, and every right still
 follows that person. A service's own call stays its own, so a server's job keeps acting for whom it acted for. A command or text the

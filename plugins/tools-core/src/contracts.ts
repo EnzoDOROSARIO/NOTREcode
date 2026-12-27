@@ -782,6 +782,14 @@ export class GuardedCall {
     return mode === 'auto-edit' && command
   }
 
+  /** The installations a call names: the one in its address and the one of the agent it names, none where both are here. */
+  static ownersNamed(operation: AnyOperation, given: typeof CallFields.Type): ReadonlyArray<string> {
+    const { asksAs } = operation
+    if (asksAs === undefined || Predicate.isString(asksAs) || !('elsewhere' in asksAs)) return []
+
+    return [GuardedCall.ownerNamed(operation, given), GuardedCall.#installationIn(given['agent'])].filter(owner => owner !== undefined)
+  }
+
   /** The installation in the address a call names: the key of `notre://<key>/…`, or a paired server's `server:<name>`; none where it names neither. */
   static ownerNamed({ asksAs }: AnyOperation, given: typeof CallFields.Type): string | undefined {
     if (asksAs === undefined || Predicate.isString(asksAs) || !('elsewhere' in asksAs)) return undefined
@@ -818,12 +826,12 @@ export class GuardedCall {
     }),
   )
 
-  /** Whether a call carries no file, no quote and no second address: only what the caller wrote itself. */
+  /** Whether a call carries text and nothing else, and no second address: only what the caller wrote itself. */
   static onlySays(given: typeof CallFields.Type): boolean {
     return Option.match(GuardedCall.#carried(given), {
       onNone: () => false,
       onSome: ({ parts = [], message, agent }) =>
-        [...parts, ...(message?.parts ?? [])].every(({ _tag }) => _tag !== 'AttachmentRef') && GuardedCall.#installationIn(agent) === undefined,
+        [...parts, ...(message?.parts ?? [])].every(({ _tag }) => _tag === 'Text') && GuardedCall.#installationIn(agent) === undefined,
     })
   }
 
@@ -831,7 +839,7 @@ export class GuardedCall {
   static asksAs(operation: AnyOperation, given: typeof CallFields.Type): string | undefined {
     const { asksAs } = operation
     if (asksAs === undefined || Predicate.isString(asksAs)) return asksAs
-    if ('elsewhere' in asksAs) return GuardedCall.ownerNamed(operation, given) === undefined ? undefined : asksAs.does
+    if ('elsewhere' in asksAs) return GuardedCall.ownersNamed(operation, given).length === 0 ? undefined : asksAs.does
     const does = 'unless' in asksAs ? given[asksAs.unless] !== true : asksAs.onlyWith.some(field => given[field] === true)
 
     return does ? asksAs.does : undefined

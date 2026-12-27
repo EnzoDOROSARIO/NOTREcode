@@ -1,3 +1,4 @@
+import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Participants, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -407,10 +408,12 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
       const announce = (draft: Review, startedBy: { readonly id: string; readonly kind: string }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          yield* kernel.invoke(messagesSend, {
-            thread: draft.threadId,
-            parts: [{ _tag: 'Extension', kind: reviewPartKind, data: { reviewId: draft.id, status: draft.status, round: draft.round } }],
-          })
+          yield* kernel
+            .invoke(messagesSend, {
+              thread: draft.threadId,
+              parts: [{ _tag: 'Extension', kind: reviewPartKind, data: { reviewId: draft.id, status: draft.status, round: draft.round } }],
+            })
+            .pipe(AskedAddress.ownRow(messagesSend.id, draft.threadId))
           if (draft.mode === 'human') return yield* startedBy.kind === 'human' ? notify(draft, startedBy) : Effect.void
         }).pipe(
           Effect.catchCause(cause =>

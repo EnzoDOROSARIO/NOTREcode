@@ -477,7 +477,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               ...(input.once === undefined ? {} : { once: input.once }),
               parts: [...input.parts, { _tag: 'Extension', kind: steeredPartKind, data: { runId: input.runId } }],
             })
-            .pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : reservation.value.release)))
+            .pipe(
+              // The steer asked about this thread, with all it carries.
+              AskedAddress.partOf(messagesSend.id, input.warm.threadId),
+              Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : reservation.value.release)),
+            )
           // Stored by an earlier sender of the same thing, which also wrote it to its CLI: writing it again would ask twice.
           if (input.once !== undefined && message.at < before) {
             yield* reservation.value.release
@@ -651,7 +655,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               once: key,
               parts: [{ _tag: 'ToolResult', callId: input.callId, output: { status: 'stopped', summary: input.summary }, isError: true }],
             })
-            .pipe(withInvocation({ participant: { id: `agent:${agent}`, kind: 'agent', onBehalfOf: user }, scope: { thread }, correlationId: key }))
+            .pipe(
+              AskedAddress.ownRow(messagesSend.id, thread),
+              withInvocation({ participant: { id: `agent:${agent}`, kind: 'agent', onBehalfOf: user }, scope: { thread }, correlationId: key }),
+            )
         },
         Effect.catchCause(cause => Effect.logWarning('a stopped background command could not be written on its thread', { cause })),
       )

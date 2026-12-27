@@ -23,7 +23,7 @@ import {
   processCommandIds,
   shellMutations,
 } from './contracts.ts'
-import { OwnAddress, StartedRun, ThreadOfRun, UndeclaredTools } from './unasked.ts'
+import { OwnAddress, StandingCall, StartedRun, ThreadOfRun, UndeclaredTools } from './unasked.ts'
 
 /** Where a thread's own mode is kept. `null` clears it, so the thread inherits again. */
 export interface ThreadModes {
@@ -373,9 +373,12 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           guard: input =>
             Effect.gen(function* () {
               const invocation = yield* Effect.service(CurrentInvocation)
-              const fields = yield* ThreadOfRun.added(
+              const fields = yield* StandingCall.filled(
                 operation,
-                Option.getOrElse(GuardedCall.fields(input), () => ({})),
+                yield* ThreadOfRun.added(
+                  operation,
+                  Option.getOrElse(GuardedCall.fields(input), () => ({})),
+                ),
               )
               if (StartedRun.names(operation)) {
                 const does = isAgentMade(invocation.participant) ? yield* startedRun(operation, fields) : undefined

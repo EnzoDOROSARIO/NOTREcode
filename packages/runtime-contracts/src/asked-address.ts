@@ -1,3 +1,4 @@
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Context, Effect } from 'effect'
 
 const Current = Context.Reference<string | undefined>('notrecode/AskedAddress', { defaultValue: () => undefined })
@@ -15,4 +16,13 @@ export class AskedAddress {
     (operation: string, thread: string) =>
     <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
       Effect.provideService(call, Current, `${operation} ${thread}`)
+
+  /**
+   * What the server itself writes for a turn into the very thread it works in: a question's row, a review's card, a
+   * helper's result. Into any other thread it is an ordinary call.
+   */
+  static readonly ownRow =
+    (operation: string, thread: string) =>
+    <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+      Effect.flatMap(CurrentInvocation, ({ scope }) => (scope.thread === thread ? AskedAddress.partOf(operation, thread)(call) : call))
 }

@@ -1,3 +1,4 @@
+import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi, type ToolView } from '@notrecode/runtime-contracts/ui'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
@@ -1383,7 +1384,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 { _tag: 'Extension', kind: 'delegation.results', data: input.results },
               ],
             })
-            .pipe(Effect.mapError(failure('messages.send')))
+            .pipe(AskedAddress.ownRow(messagesSend.id, reader.thread), Effect.mapError(failure('messages.send')))
 
           return { messageId: message.id, thread: reader.thread }
         })
