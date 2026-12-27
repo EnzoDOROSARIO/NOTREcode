@@ -29,7 +29,7 @@ export type Quote = typeof Quote.Type
 
 const decodeQuote = Schema.decodeUnknownOption(Quote)
 
-interface PartLike {
+export interface PartLike {
   readonly _tag: string
   readonly kind?: string
   readonly data?: unknown
@@ -76,37 +76,6 @@ const prompt = (quotes: ReadonlyArray<Quote>): string =>
 /** Reading the quotes a message carries, and wording them for a model. */
 export class Quotes {
   static readonly of = of
-
-  /** Match only adjacent references so a separate upload of the same file stays in the message field. */
-  static split<T extends PartLike & { readonly uri?: string }>(parts: ReadonlyArray<T>) {
-    const drafts: Array<{ quote: Quote; files: T[] }> = []
-    const remaining: T[] = []
-    let adjacent = false
-    for (const part of parts) {
-      const quote = of([part])[0]
-      if (quote !== undefined) {
-        adjacent = true
-        drafts.push({ quote, files: [] })
-        continue
-      }
-      const last = drafts.at(-1)
-      if (adjacent && last && part._tag === 'AttachmentRef' && part.uri !== undefined && last.quote.fileUris?.[last.files.length] === part.uri)
-        last.files.push(part)
-      else {
-        adjacent = false
-        remaining.push(part)
-      }
-    }
-    return { drafts, remaining }
-  }
-
-  /** Remove discards ordinary uploads. Both actions recover files whose quote never made it back to drafts. */
-  static queueFiles<T extends PartLike & { readonly uri?: string }>(parts: ReadonlyArray<T>, restored: number | undefined, action: 'Edit' | 'Remove') {
-    const { drafts, remaining } = Quotes.split(parts)
-    const recovered = drafts.slice(restored ?? 0).flatMap(draft => draft.files)
-    return action === 'Edit' ? [...remaining, ...recovered] : recovered
-  }
-
   static readonly prompt = prompt
   static readonly location = location
 }

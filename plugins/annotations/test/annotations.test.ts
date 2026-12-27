@@ -21,6 +21,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { Message, messagesList, messagesSend, messagesWatch, Quotes, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { QuoteFiles } from '@notrecode/threads/contracts/quote-files'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Deferred, Effect, Fiber, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -684,11 +685,11 @@ describe('annotations', () => {
           assert.deepStrictEqual(yield* drafts(), [], 'the composer has none left once the queue answered')
           // Taken out (Remove, or Edit back into the composer): the drafts come back.
           const removed = yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: queued.queued?.id ?? '' })
-          assert.deepStrictEqual(Quotes.queueFiles(queued.queued.attachments, undefined, 'Edit'), [upload])
-          assert.deepStrictEqual(Quotes.queueFiles(queued.queued.attachments, 0, 'Remove'), [upload])
+          assert.deepStrictEqual(QuoteFiles.queued(queued.queued.attachments, undefined, 'Edit'), [upload])
+          assert.deepStrictEqual(QuoteFiles.queued(queued.queued.attachments, 0, 'Remove'), [upload])
           assert.strictEqual(removed.restoredQuotes, 2)
-          assert.deepStrictEqual(Quotes.queueFiles(queued.queued.attachments, removed.restoredQuotes, 'Edit'), [])
-          assert.deepStrictEqual(Quotes.queueFiles([upload, ...queued.queued.attachments], 1, 'Remove'), [])
+          assert.deepStrictEqual(QuoteFiles.queued(queued.queued.attachments, removed.restoredQuotes, 'Edit'), [])
+          assert.deepStrictEqual(QuoteFiles.queued([upload, ...queued.queued.attachments], 1, 'Remove'), [])
           assert.deepStrictEqual(yield* drafts(), ['Use a queue', 'Ship on Friday'])
           const again = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at these', annotations: yield* listed() })
           assert.lengthOf(Quotes.of(again.queued?.attachments ?? []), 2)
@@ -696,7 +697,7 @@ describe('annotations', () => {
             again.queued.attachments.filter(part => part._tag === 'AttachmentRef'),
             [upload],
           )
-          assert.deepStrictEqual(Quotes.split(again.queued.attachments).remaining, [])
+          assert.deepStrictEqual(QuoteFiles.split(again.queued.attachments).remaining, [])
 
           // The queued message's turn answers once the running one completed.
           const answered = yield* Effect.forkChild(

@@ -1,6 +1,7 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
-import { type MessagePart, messagesSend, type Quote, quotePartKind, Quotes, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { QuoteFiles } from '@notrecode/threads/contracts/quote-files'
 import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { Clock, Effect, Schema, Semaphore, Stream } from 'effect'
 import {
@@ -296,7 +297,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
    * into the composer) gives its annotations back to the composer it took them from.
    */
   const restore = Effect.fn('annotations restore')(function* (thread: string, parts: ReadonlyArray<MessagePart>) {
-    const { drafts } = Quotes.split(parts)
+    const { drafts } = QuoteFiles.split(parts)
     if (drafts.length === 0) return 0
     let restored = 0
     yield* Effect.gen(function* () {
