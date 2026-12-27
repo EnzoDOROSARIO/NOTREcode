@@ -604,8 +604,11 @@ describe('presets exposure, active and leave', () => {
               projectTiles: true,
               phoneLanding: false,
               phoneHeader: 'project',
+              edgeBands: ['delegation.subagents'],
               listDisplay: { dense: false, creators: false, projectIcon: true, largeIcon: 'phone', quietHead: true, filterRow: false, modelLogos: false },
             })
+            // Running subagents stand in the jump row; their lists stay out of the messages.
+            assert.deepInclude((yield* kernel.invoke(pluginsInfo, { id: 'delegation' })).settings.installation.config, { inMessages: false })
             // The viewer gets definitions and references; what an agent writes is not touched.
             assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'code-intel' })).settings.installation.config, { fileMutations: false })
             assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'bubblify' })).settings.installation.enabled, false)

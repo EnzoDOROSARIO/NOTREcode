@@ -61,9 +61,12 @@ const zen: ReadonlyArray<PackPlugin> = [
       projectTiles: true,
       phoneLanding: false,
       phoneHeader: 'project',
+      edgeBands: ['delegation.subagents'],
       listDisplay: { dense: false, creators: false, projectIcon: true, largeIcon: 'phone', quietHead: true, filterRow: false, modelLogos: false },
     },
   },
+  // Running subagents stand as one static button in the thread's jump row; their rows stay in Status and the card.
+  { id: 'delegation', config: { inMessages: false } },
   { id: 'projects' },
   // The New page has one focus, its composer: no starter tasks above it.
   { id: 'starters', config: { screens: 'none' } },

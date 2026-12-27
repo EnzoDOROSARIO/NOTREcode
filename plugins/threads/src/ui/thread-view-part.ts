@@ -6898,6 +6898,8 @@ interface ThreadViewInputs<M> {
     readonly own?: typeof OwnCount.Type
     /** The facts the line leaves out: what a card in the thread's foot already shows (`thread-line.ts`). */
     readonly omit?: ReadonlyArray<string>
+    /** Band ids that stand as buttons in the jump row while live (`threads.edgeBands`): the line leaves them out too. */
+    readonly edgeBands?: ReadonlyArray<string>
     readonly version: string
     readonly id: string
     readonly controls: string
@@ -6926,6 +6928,7 @@ const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
                   open: line.open,
                   ...(line.own === undefined ? {} : { own: line.own }),
                   ...(line.omit === undefined ? {} : { omit: [...line.omit] }),
+                  ...(line.edgeBands === undefined ? {} : { edgeBands: [...line.edgeBands] }),
                   version: line.version,
                   id: line.id,
                   controls: line.controls,

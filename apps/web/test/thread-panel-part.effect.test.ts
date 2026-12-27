@@ -13,6 +13,7 @@ import { messagesWatch, ThreadNotFound } from '@notrecode/threads/contracts'
 import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 import type { SceneFixtureEntry } from '@notrecode/web-testing/scenes/contracts'
 import { Drafts } from '@notrecode/threads/web/draft-store'
+import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { appeared } from './fixtures/appeared.ts'
 
@@ -411,6 +412,30 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       yield* appeared(first, '[data-thread-panel="t2"]')
       yield* appeared(first, '[data-part="thread-status"]:not([data-open])')
     }).pipe(Effect.scoped),
+  )
+
+  it.effect('a band button opens Status in its own panel and asks that panel’s strip open; the person’s later fold stays', () =>
+    Effect.gen(function* () {
+      const kernel = Layer.succeed(KernelClient, KernelClient.of((yield* SceneKernel.make({ scene: 'thread-panel-band-button', fixtures: [] })).client))
+      const run = (step: ReturnType<typeof ThreadPanelPart.update>) =>
+        Effect.gen(function* () {
+          for (const command of step.commands) if (command._tag === 'Effect') yield* command.effect
+        }).pipe(Effect.provide(Layer.provideMerge(ThreadPanelPart.layer, kernel)))
+      StripFold.forgetPage()
+      globalThis.localStorage.clear()
+      const base = showThread(ThreadPanelPart.init().model, { threadId: 't1', title: 'Fix login', choice: undefined, runId: '' })
+      const first = ThreadPanelPart.update(base, ThreadPanelMessage.OpenedBand({ opener: 'band-1', strip: 'subagents', panel: 'p1', thread: 't1' }))
+      yield* run(first)
+      assert.isTrue(first.model.status.open)
+      assert.strictEqual(first.model.status.opener, 'band-1')
+      assert.isTrue(StripFold.mount('subagents', [{ panel: 'p1', thread: 't1' }]))
+      const second = ThreadPanelPart.update(base, ThreadPanelMessage.OpenedBand({ opener: 'band-2', strip: 'subagents', panel: 'p2', thread: 't1' }))
+      yield* run(second)
+      assert.isTrue(second.model.status.open, 'the other panel opens its own Status')
+      assert.isTrue(StripFold.mount('subagents', [{ panel: 'p2', thread: 't1' }]), 'and its own strip is open there too')
+      StripFold.press('subagents', [{ panel: 'p1', thread: 't1' }], false)
+      assert.isFalse(StripFold.mount('subagents', [{ panel: 'p1', thread: 't1' }]), 'the person’s later fold wins')
+    }),
   )
 
   // A page opens its link's thread again while it settles (the saved layout, then the link): Status pressed in between stayed shut.

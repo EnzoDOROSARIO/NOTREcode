@@ -76,6 +76,8 @@ const TimelineProps = Schema.Struct({
       own: Schema.optionalKey(OwnCount),
       /** What a card in the transcript's foot already shows: the line leaves those facts out (`thread-line.ts`). */
       omit: Schema.optionalKey(Schema.Array(Schema.String)),
+      /** Band ids that stand as buttons in the jump row while live (`threads.edgeBands`): the line leaves them out too. */
+      edgeBands: Schema.optionalKey(Schema.Array(Schema.String)),
       version: Schema.String,
       id: Schema.String,
       controls: Schema.String,

@@ -134,6 +134,46 @@ describe("the thread's one line", () => {
     }),
   )
 
+  it.effect('leaves out a live band that stands as its own jump-row button, and shows it again with no band configured', () =>
+    Effect.gen(function* () {
+      const subagents: ThreadBandView = {
+        id: 'delegation.subagents',
+        title: 'Subagents',
+        state: 'live',
+        text: '3 subagents running',
+        edge: { icon: 'users', text: '3 subagents', strip: 'subagents' },
+      }
+      const show = (threadId: string, edgeBands?: ReadonlyArray<string>, said: ReadonlyArray<ThreadBandView> = [subagents]) =>
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(Line, {
+            threadId,
+            version: '0',
+            open: false,
+            id: 'line',
+            controls: 'status',
+            ...(edgeBands === undefined ? {} : { edgeBands }),
+          })
+          s.subscription(Subscription.keyOf('read', [threadId, '0', 0] as const), ThreadLineMessage.Read({ threadId, views: said }))
+
+          return s
+        })
+      const checks = band('project-checks.checks', 'needs', 'Checks failed')
+      const standing = yield* show('t-edge', ['delegation.subagents'], [checks, subagents])
+      standing.expect(line).toHaveAttribute('aria-label', 'Status, Checks failed')
+      standing.expect(wide).toHaveText('Checks failed')
+      standing.expect(narrow).toHaveText('Checks failed')
+      standing.expect(Locator.attr('data-band', 'delegation.subagents')).toBeAbsent()
+      const unset = yield* show('t-edge-unset', [], [checks, subagents])
+      unset.expect(line).toHaveAttribute('aria-label', 'Status, Checks failed, 3 subagents running')
+      unset.expect(Locator.attr('data-facts', '2')).toHaveText('Checks failed3 subagents running')
+      unset.expect(Locator.attr('data-facts', '1')).toHaveText('Checks failed1 more')
+      // Only waiting: no edge button, so the line still names it even with the setting on.
+      const waiting: ThreadBandView = { id: 'delegation.subagents', title: 'Subagents', state: 'live', text: '1 subagent waiting' }
+      const said = yield* show('t-edge-waiting', ['delegation.subagents'], [waiting])
+      said.expect(line).toHaveAttribute('aria-label', 'Status, 1 subagent waiting')
+    }),
+  )
+
   // The owner's picture of 2026-12-24: one line says the turn, and what needs the person leads it.
   it.effect('says the turn at work after what needs the person, and alone with its whole time', () =>
     Effect.gen(function* () {

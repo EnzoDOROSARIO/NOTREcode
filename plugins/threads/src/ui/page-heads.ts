@@ -1,6 +1,7 @@
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Schema, Stream } from 'effect'
+import { StripFold, type StripPlace } from '@notrecode/web-plugin/strip-fold'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { projectsList } from '../projects-contracts.ts'
 
 /** The value of each key, in the order asked; a server without the setting leaves its place empty. */
@@ -17,9 +18,13 @@ const projects = KernelClient.use(client => client.invoke(projectsList, {})).pip
 const phoneHeaderKey = 'threads.phoneHeader'
 const phoneHeaderOnce = settings([phoneHeaderKey]).pipe(Effect.map(([value]) => (value === 'project' ? ('project' as const) : ('title' as const))))
 
+const edgeBandsKey = 'threads.edgeBands'
+const decodeEdgeBands = Schema.decodeUnknownOption(Schema.Array(Schema.String))
+const edgeBandsOnce = settings([edgeBandsKey]).pipe(Effect.map(([value]) => Option.getOrElse(decodeEdgeBands(value), (): ReadonlyArray<string> => [])))
+
 const ThreadFolder = Schema.Struct({ project: Schema.NullOr(Schema.String) })
 
-/** What the new page's heading and a phone thread's header read, apart from the panel that draws them. */
+/** What the new page's heading, a phone thread's header and the jump row read of the settings, apart from the panel that draws them. */
 export const PageHeads = {
   /** `threads.newPageHeading` and `threads.newPageTint`: both off when the server cannot say. */
   newPageSettings: Stream.fromEffect(
@@ -34,6 +39,13 @@ export const PageHeads = {
     Stream.fromEffect(phoneHeaderOnce),
     changeSignals({ settings: key => key === phoneHeaderKey, reloads: true }).pipe(Stream.mapEffect(() => phoneHeaderOnce)),
   ),
+  /** `threads.edgeBands`, the bands that stand as buttons in the jump row, read again as it changes. */
+  edgeBands: Stream.concat(
+    Stream.fromEffect(edgeBandsOnce),
+    changeSignals({ settings: key => key === edgeBandsKey, reloads: true }).pipe(Stream.mapEffect(() => edgeBandsOnce)),
+  ),
+  /** A press on one of those buttons: its strip opens in the Status of that panel and thread. */
+  openStrip: (strip: string, place: StripPlace) => Effect.sync(() => StripFold.ask(strip, [place])),
   /**
    * The folder the open thread works in, with its picture. The view's own `project` is the folder a new thread will run
    * in, so an open thread's is read from the thread.

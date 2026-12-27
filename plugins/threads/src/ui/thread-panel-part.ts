@@ -237,6 +237,8 @@ export const ThreadPanelModel = Schema.Struct({
   newPagePictures: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
   /** `threads.phoneHeader`: whether a phone header shows the project's mark and a Back button before the title. */
   phoneHeader: PhoneHeader,
+  /** `threads.edgeBands`: band ids that stand as buttons in the thread's jump row while live. */
+  edgeBands: Schema.Array(Schema.String),
   /** The phone header's project mark picture (`projects.list`): the folder it belongs to and its image, null while unread or none. */
   phoneProject: Schema.Struct({ thread: Schema.String, project: Schema.String, image: Schema.NullOr(Schema.String) }),
 })
@@ -301,6 +303,10 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   LoadedNewPagePictures: { pictures: Schema.Record(Schema.String, Schema.NullOr(Schema.String)) },
   /** `threads.phoneHeader` answered for a phone header (`config.get`). */
   LoadedPhoneHeader: { phoneHeader: PhoneHeader },
+  /** `threads.edgeBands` answered for the thread's jump row (`config.get`). */
+  LoadedEdgeBands: { bands: Schema.Array(Schema.String) },
+  /** A band's button in the jump row: Status opens with that band's strip unfolded (`StripFold`). */
+  OpenedBand: { opener: Schema.String, strip: Schema.String, panel: Schema.String, thread: Schema.String },
   /** The phone header's project picture (`projects.list`): its folder and the picture, or null when the project has none. */
   LoadedPhoneProject: { thread: Schema.String, project: Schema.String, image: Schema.NullOr(Schema.String) },
   /** The phone header's Back button was pressed: the shell's Back command runs. */
@@ -644,6 +650,13 @@ const saveTurnScope = Command.make('SaveTurnScope', { args: { panel: Schema.Stri
 const pageHeads = pageCode(() => import('./page-heads.ts'))
 const readHeads = <A>(read: (heads: Effect.Success<typeof pageHeads>['PageHeads']) => Stream.Stream<A, never, KernelClient>) =>
   Stream.unwrap(pageHeads.pipe(Effect.map(module => read(module.PageHeads))))
+/** Opens the strip a jump row button names, in this panel's Status; the strips' own memory loads with the page heads. */
+const OpenStrip = Command.make('OpenStrip', { args: { strip: Schema.String, panel: Schema.String, thread: Schema.String } }, ({ strip, panel, thread }) =>
+  pageHeads.pipe(
+    Effect.flatMap(module => module.PageHeads.openStrip(strip, { panel, thread })),
+    Effect.as(ThreadPanelMessage.ScrolledToTurn()),
+  ),
+)
 
 /**
  * The phone header's Back: the shell's own Back (`page.history.back`) when the page has a place behind it (the project's
@@ -697,6 +710,7 @@ const init = (): ThreadPanelStep => {
       newPageTint: false,
       newPagePictures: {},
       phoneHeader: 'title',
+      edgeBands: [],
       phoneProject: { thread: '', project: '', image: null },
     },
     commands: wrapped(opened.commands, fromThreadView),
@@ -767,6 +781,14 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     LoadedNewPagePictures: (message): ThreadPanelStep => ({ model: { ...model, newPagePictures: message.pictures }, commands: [] }),
     LoadedPhoneHeader: (message): ThreadPanelStep =>
       model.phoneHeader === message.phoneHeader ? { model, commands: [] } : { model: { ...model, phoneHeader: message.phoneHeader }, commands: [] },
+    LoadedEdgeBands: (message): ThreadPanelStep =>
+      model.edgeBands.length === message.bands.length && model.edgeBands.every((band, index) => band === message.bands[index])
+        ? { model, commands: [] }
+        : { model: { ...model, edgeBands: message.bands }, commands: [] },
+    OpenedBand: (message): ThreadPanelStep => {
+      const place = { strip: message.strip, panel: message.panel, thread: message.thread }
+      return { model: { ...model, status: { open: true, opener: message.opener } }, commands: message.strip === '' ? [] : [OpenStrip.make(place)] }
+    },
     LoadedPhoneProject: (message): ThreadPanelStep => ({
       model: { ...model, phoneProject: { thread: message.thread, project: message.project, image: message.image } },
       commands: [],
@@ -1002,6 +1024,7 @@ const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) 
     version: `${String(view.queued)}:${String(model.queue)}:${view.busy ? view.runId : 'idle'}:${String(settled)}`,
     id,
     controls: scopedId('thread-status'),
+    edgeBands: model.edgeBands,
     onTold: (told: 'Pressed' | 'Left' | 'Emptied') => wrap(lineTold(told, id)),
   }
 }
@@ -1058,6 +1081,10 @@ const subscriptions = <M>(
         Subscription.make(
           `${panel}/phone-header/${model.threadView.threadId}`,
           readHeads(heads => heads.phoneHeader).pipe(Stream.map(phoneHeader => wrap(ThreadPanelMessage.LoadedPhoneHeader({ phoneHeader })))),
+        ),
+        Subscription.make(
+          `${panel}/edge-bands`,
+          readHeads(heads => heads.edgeBands).pipe(Stream.map(bands => wrap(ThreadPanelMessage.LoadedEdgeBands({ bands })))),
         ),
         ...(model.phoneHeader === 'project'
           ? [
@@ -3124,11 +3151,23 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
             open: model.status.open,
             bottomId: scopedId('to-bottom'),
             urgentId: scopedId('thread-urgent'),
+            bandId: scopedId('thread-band'),
+            edgeBands: model.edgeBands,
             controls: scopedId('thread-status'),
             messages: button ? { id: `messages-open-${inputs.panel}`, open, count: turns.length } : null,
             back: model.returnTo === null ? null : { at: turnAt(turns, model.returnTo.seq), now: at },
           },
-          onEmit: event => inputs.wrap(edgeMessages[event._tag]()),
+          onEmit: event =>
+            inputs.wrap(
+              event._tag === 'PressedBand'
+                ? ThreadPanelMessage.OpenedBand({
+                    opener: event.opener,
+                    strip: event.strip,
+                    panel: inputs.panel,
+                    thread: model.threadView.threadId,
+                  })
+                : edgeMessages[event._tag](),
+            ),
         }),
       at > 0 &&
         MessageList(h, {

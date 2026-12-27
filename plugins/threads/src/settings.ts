@@ -101,6 +101,11 @@ export const ThreadsConfig = Schema.Struct({
       'What a phone’s thread header shows before the title: the title alone (title, today) or the project’s mark and a Back button (project). Default title.',
     default: 'title',
   }),
+  edgeBands: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      'Band ids (`<plugin>.<band>`) that stand as a static button in the thread’s jump row while the band is live, also at the newest message; a press opens Status with that band’s strip unfolded. While it stands there the band is left out of the thread’s one line. Default [].',
+    default: [],
+  }),
   listDisplay: Schema.optionalKey(ListDisplaySetting).annotate({
     description:
       'The defaults of the thread list’s Display menu: Compact rows, Who started it, Project icon, Project name, the filter row, model logos, large project icon and quiet head. A switch the person flipped on their device wins field by field; a field left out keeps today’s default. Default unset (today’s list).',

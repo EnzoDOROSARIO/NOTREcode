@@ -34,6 +34,7 @@ One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects a
 | ZM22 | Two reads of pull requests | `PREFERRED` (_lead_, 2026-12-27) | `vcs.pullRequest.list` stays what the owner's page reads through the signed-in `gh`. `vcs.pullRequest.overview` reads with the configured token, answers for GitHub and GitLab and adds the checks, the review decision and the lines a project's tab draws; agents may call it. |
 | ZM23 | A thread's phone head | `DECIDED` (owner, 2026-12-27) | The way back is first, at the far left. The row under the head keeps Sent at its right end and draws no blue dot. |
 | ZM24 | Where zen is switched | `DECIDED` (owner, 2026-12-27: "on cache le bouton zen mode dans les settings uniquement") | Settings › General › Zen mode is the only place on the page that turns zen on or off. The thread list and Search no longer offer it. `presets.apply` and `presets.leave` stay on the CLI and for agents. |
+| ZM25 | Running subagents in zen | `DECIDED` (owner, 2026-12-27) | While subagents run, one static button in the thread's jump row says “3 subagents” and a press opens Status with their list unfolded; it stays at the newest message and the thread's one line leaves it out. Zen keeps the turn footer's subagent list and the results notice out of the messages (`threads.edgeBands`, `delegation.inMessages`); Status and the Subagents card keep every child. |
 
 The council (Opus and Flash; no Astra account here) read ZM8 to ZM12 and ZM14 to ZM17 on 2026-12-26 and kept the rows it is not named in.
 

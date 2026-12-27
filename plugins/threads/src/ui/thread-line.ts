@@ -56,6 +56,8 @@ const ThreadLineProps = Schema.Struct({
   working: Schema.optionalKey(Schema.Struct({ clock: Schema.String, tool: Schema.String, thought: Schema.String })),
   /** Facts a card in the thread's foot already shows: the line leaves them out (`thread-line.ts`). */
   omit: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Band ids that stand as buttons in the jump row while live (`threads.edgeBands`): the line leaves them out too. */
+  edgeBands: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 /** One read of the bands: the thread, and what asked for it (the props' version, the watch's and the clock's round). */
@@ -301,9 +303,12 @@ export const ThreadLine = Html.component({
     const known = withOwn(model.views, h.props.own)
     const without = h.props.omit === undefined ? known : known.filter(view => !h.props.omit?.includes(view.id))
     const views = asks ? without.filter(view => view.state !== 'live') : without
+    // A band that stands as its own button in the jump row says nothing here while it stands there.
+    const configured = h.props.edgeBands ?? []
+    const standing = views.filter(view => view.state === 'live' && view.edge !== undefined && configured.includes(view.id)).map(view => view.id)
     // Nothing to say, no line, its bands open or not: they fold once no row is left either (`Emptied`), and opened from the message box's
     // Status button they say that nothing runs, and that button folds them.
-    if (views.length === 0 && working === undefined) return h.span.attr('hidden', '')
+    if (views.every(view => standing.includes(view.id)) && working === undefined) return h.span.attr('hidden', '')
     const urgent = views.filter(view => view.state === 'failed' || view.state === 'needs')
     /** The turn at work: one fact among the others, after what needs the person. A narrow line drops its thought. */
     const turn = (alone: boolean, narrow: boolean) =>
@@ -329,7 +334,7 @@ export const ThreadLine = Html.component({
     const facts = (room: number, place: string) => {
       const narrow = room === 1
       // One need and the turn at work fill a narrow line: what else runs is in the bands, a press away.
-      const line = ThreadBands.pick(narrow && working !== undefined ? urgent : views, room)
+      const line = ThreadBands.pick(narrow && working !== undefined ? urgent : views, room, standing)
       const drawn = line.facts.map(fact =>
         h.span
           .key(fact.id)
@@ -351,7 +356,7 @@ export const ThreadLine = Html.component({
           line.more !== null && h.span.key('more').class(styles.more).attr('data-part', 'line-more').children(line.more),
         )
     }
-    const all = ThreadBands.pick(views, views.length)
+    const all = ThreadBands.pick(views, views.length, standing)
     const said = (views: ReadonlyArray<ThreadBandView>) => views.map(view => view.text)
     const turnWords = working === undefined ? [] : [working.clock === '' ? 'Working' : `Working for ${working.clock}`]
     const words = [...said(urgent), ...turnWords, ...said(all.facts.filter(view => view.state === 'live')), ...said(all.counts)]

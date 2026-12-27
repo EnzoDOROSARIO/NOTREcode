@@ -101,6 +101,8 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 
 export interface DelegationOptions {
+  /** Draw the turn footer's subagent list and the results notice among the messages. Default true. */
+  readonly inMessages?: boolean
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
   readonly maxDepth?: number
   /** Children one thread may have working or queued at once. Default 8, so a full call of `maxTasksPerCall` fits. */
@@ -475,6 +477,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       yield* migrate({ plugin: 'delegation', migrations })
       const sql = yield* SqlClient.SqlClient
       const maxDepth = options.maxDepth ?? 2
+      const inMessages = options.inMessages !== false
       const loadBelow = options.loadBelow
       const maxTasksPerCall = options.maxTasksPerCall ?? 8
       const stagger = yield* makeStagger(options.stagger)
@@ -2988,10 +2991,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             subagentsBand,
             backgroundJobsCard,
             stopBackgroundCommand,
-            resultsNoticeItem,
-            turnSubagentsItem,
             threadSubagentsItem,
             rowSubagentsItem,
+            // Among the messages only when asked: off, the results notice is a silent claim (so the message's text is
+            // never drawn as raw prose) that draws no row, and the turn's list leaves the slot empty.
+            inMessages ? resultsNoticeItem : { ...resultsNoticeItem, silent: true },
+            ...(inMessages ? [turnSubagentsItem] : []),
             subagentsCardBody,
             ...callSubagentItems,
           ],

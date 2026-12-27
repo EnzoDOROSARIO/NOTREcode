@@ -46,10 +46,13 @@ const ThreadEdgeProps = Schema.Struct({
   working: Schema.String,
   /** Status is open. */
   open: Schema.Boolean,
-  /** The two buttons' ids, and the id of what the second one opens. */
+  /** The two buttons' ids, the band buttons' id prefix, and the id of what the second one opens. */
   bottomId: Schema.String,
   urgentId: Schema.String,
+  bandId: Schema.String,
   controls: Schema.String,
+  /** Band ids (`<plugin>.<band>`) that stand as buttons in this row while live (`threads.edgeBands`). */
+  edgeBands: Schema.Array(Schema.String),
   /** The Your messages button, by its id, whether its list is open and how many messages it holds. */
   messages: Schema.NullOr(Schema.Struct({ id: Schema.String, open: Schema.Boolean, count: Schema.Number })),
   /** Back after a jump: when the turn it returns to began, and the moment its day is read against. */
@@ -66,6 +69,8 @@ export const ThreadEdgeMessage = UiSchema.TaggedEnum({
   PressedBottom: {},
   PressedOwn: {},
   PressedUrgent: {},
+  /** The band's own button: Status opens with that band's strip unfolded. */
+  PressedBand: { opener: Schema.String, strip: Schema.String },
   Left: {},
   PressedMessages: {},
   PressedBack: {},
@@ -78,6 +83,8 @@ export const ThreadEdgeEvents = UiSchema.TaggedEnum({
   WentToOwn: {},
   /** What failed or needs the person was pressed: Status opens, or closes again. */
   PressedStatus: {},
+  /** A band's button was pressed: Status opens with its strip unfolded. */
+  PressedBand: { opener: Schema.String, strip: Schema.String },
   /** Escape on the second button: Status closes. */
   LeftStatus: {},
   /** Messages was pressed: its list opens, or closes again. */
@@ -95,7 +102,7 @@ const backTip = (place: { readonly at: number; readonly now: number }): string |
   return `The message of ${day === 'Yesterday' ? 'yesterday' : day}, ${time}`
 }
 
-const stackedEdge = { display: 'grid', gridTemplateColumns: 'subgrid', columnGap: 0.5, height: '44px' } as const
+const stackedEdge = { display: 'grid', gridTemplateColumns: 'subgrid', columnGap: 0.5, height: '44px', justifyContent: 'normal' } as const
 
 /** The word under its icon, a finger's 44 px high. */
 const stackedButton = { flexDirection: 'column', justifyContent: 'center', gap: 0.5, height: '44px', paddingInline: 0.25 } as const
@@ -122,7 +129,7 @@ const styles = {
     display: 'flex',
     gap: 0.5,
     boxSizing: 'border-box',
-    // Up to Sent at the row's end; only the words of what needs the person are cut when they are long.
+    // Up to Sent at the row's end, its buttons at its end; only the words of what needs the person are cut when they are long.
     flex: 1,
     justifyContent: 'flex-end',
     minWidth: 0,
@@ -149,8 +156,9 @@ const styles = {
       zIndex: 39,
     },
     '&:not(:has(button))': { display: 'none' },
-    // At the newest message the thread's line says it already, except in Focus panel, which has no line.
-    '&:not([data-away]):not([data-wb-focus] *)': { display: 'none' },
+    // At the newest message the thread's line says it already, except in Focus panel, which has no line, and a
+    // static band button, which stands there whatever the scroll.
+    '&:not([data-away]):not([data-chip]):not([data-wb-focus] *)': { display: 'none' },
   }),
   button: css.class({
     ...surface,
@@ -188,6 +196,16 @@ const styles = {
     touch: { '&::after': { content: '""', position: 'absolute', insetInline: 0, bottom: 0, height: '44px' } },
     // What a jump waits for takes the first two places.
     '&[data-gives-way]': { paneNarrow: { display: 'none' }, phoneLayout: { display: 'none' } },
+  }),
+  /** A band's own button: in the urgent button's place on a phone and in a narrow pane, the urgent one wins there and the
+   * rest of the bands wait. */
+  band: css.class({
+    // At the row's start on a wide window, with the rest of the row's buttons at its end (`edge` flexes around them).
+    marginInlineEnd: 'auto',
+    paneNarrow: { marginInlineEnd: 0 },
+    phoneLayout: { marginInlineEnd: 0 },
+    '[data-urgent] &': { paneNarrow: { display: 'none' }, phoneLayout: { display: 'none' } },
+    '&:not([data-first])': { paneNarrow: { display: 'none' }, phoneLayout: { display: 'none' } },
   }),
   icon: css.class({
     width: '14px',
@@ -371,12 +389,13 @@ export const ThreadEdge = Html.component({
     PressedBottom: $ => $.emit(ThreadEdgeEvents.Returned()),
     PressedOwn: $ => $.emit(ThreadEdgeEvents.WentToOwn()),
     PressedUrgent: $ => $.emit(ThreadEdgeEvents.PressedStatus()),
+    PressedBand: ($, { opener, strip }) => $.emit(ThreadEdgeEvents.PressedBand({ opener, strip })),
     Left: $ => $.emit(ThreadEdgeEvents.LeftStatus()),
     PressedMessages: $ => $.emit(ThreadEdgeEvents.PressedMessages()),
     PressedBack: $ => $.emit(ThreadEdgeEvents.PressedBack()),
   },
   view: (h, model) => {
-    const { away: reading, own, going, fresh, working, open, bottomId, urgentId, controls, messages, back } = h.props
+    const { away: reading, own, going, fresh, working, open, bottomId, urgentId, bandId, edgeBands, controls, messages, back } = h.props
     // A jump asked for at the newest message is under way like one from further back, and Back to the newest ends it.
     const away = reading || going !== ''
     // A button never goes out from under the keyboard: while the keyboard's focus is on one, the row draws what it drew,
@@ -397,8 +416,17 @@ export const ThreadEdge = Html.component({
     ]
       .filter(part => part !== false)
       .join(', ')}: back to the newest message`
+    // A listed band stands as a static button while it is live and its own data says it stands (running, never waiting).
+    const chips = [...new Set(edgeBands)].flatMap(id => {
+      const view = model.views.find(each => each.id === id)
+      return view !== undefined && view.state === 'live' && view.edge !== undefined ? [{ view, edge: view.edge }] : []
+    })
     const givesWay = going === '' ? undefined : ''
     const icon = (mask: string) => h.span.class(classes(mask, styles.icon)).attr('aria-hidden', 'true')
+    const bandMask = (name: string) => {
+      // SAFETY: `icon` is a band's declared mask name; an unknown name falls back to `users`.
+      return iconMasks[name as keyof typeof iconMasks] ?? iconMasks.users
+    }
     const word = (long: string, short: string, count = '') =>
       h.span.class(classes(truncate, styles.word)).children(
         h.span
@@ -411,10 +439,42 @@ export const ThreadEdge = Html.component({
       .class(styles.edge)
       .attr('data-part', 'thread-edge')
       .attr('data-away', stay ? '' : undefined)
+      .attr('data-chip', chips.length > 0 ? '' : undefined)
+      .attr('data-urgent', urgent !== undefined ? '' : undefined)
       // The keyboard's focus leaving the row is what lets it draw the newest message's own buttons again; a move between
       // the row's own buttons (`within`) keeps them where they are.
       .on('focusout', ({ within }) => (within ? undefined : ThreadEdgeMessage.Released()))
       .children(
+        ...chips.map(({ view, edge }, index) => {
+          const id = `${bandId}-${view.id}`
+          const split = edge.text.indexOf(' ')
+          const number = split < 0 ? '' : edge.text.slice(0, split)
+          const unit = split < 0 ? edge.text : edge.text.slice(split + 1)
+          return h.button
+            .key(`band:${view.id}`)
+            .attr('type', 'button')
+            .attr('id', id)
+            .attr('data-part', 'thread-band')
+            .attr('data-band', view.id)
+            .attr('data-first', index === 0 ? '' : undefined)
+            .class(classes(styles.button, styles.band, places.urgent))
+            .attr('data-tip', 'Show it in Status')
+            .attr('aria-label', `${edge.text} running, open Status`)
+            .attr('aria-expanded', open ? 'true' : 'false')
+            .attr('aria-controls', controls)
+            .on('click', ThreadEdgeMessage.PressedBand({ opener: id, strip: edge.strip ?? '' }))
+            .on('keydown', ({ key }) => (key === 'Escape' && open ? ThreadEdgeMessage.Left() : undefined))
+            .children(
+              icon(bandMask(edge.icon)),
+              number !== '' && h.span.class(styles.needing).attr('data-part', 'band-count').children(number),
+              h.span
+                .class(classes(truncate, styles.word))
+                .children(
+                  h.span.class(styles.long).attr('data-word', 'long').children(edge.text),
+                  h.span.class(styles.short).attr('data-word', 'short').children(unit),
+                ),
+            )
+        }),
         urgent !== undefined &&
           h.button
             .key('urgent')
@@ -469,7 +529,7 @@ export const ThreadEdge = Html.component({
     // Said once each, whatever is drawn: that something is new, never each count; what needs the person, never a clock.
     const announced = (key: string, text: string) => h.span.key(key).class(srOnly).attr('role', 'status').attr('data-announced', key).children(text)
     // Counted as if no jump were under way, so the words stay the same while one is. The way to the newest is always the last.
-    const crowded = away && [messages !== null, back !== null, urgent !== undefined, own].filter(Boolean).length >= 3
+    const crowded = away && [messages !== null, back !== null, urgent !== undefined, own, chips.length > 0].filter(Boolean).length >= 3
     return h.div
       .class(styles.host)
       .attr('data-crowded', crowded ? '' : undefined)

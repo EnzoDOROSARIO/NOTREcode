@@ -20,6 +20,8 @@ export interface SlotEntry {
   readonly requires?: ReadonlyArray<string> | undefined
   /** The `setting.control:<kind>` a settings field draws instead while `requires` is not served (`SlotItem.fallback`). */
   readonly fallback?: string | undefined
+  /** Claims its slot without drawing anything (`SlotItem.silent`): a `timeline.part:<kind>` host leaves its row out. */
+  readonly silent?: boolean | undefined
 }
 
 /** The page registry as a view drawing slots reads it. */
