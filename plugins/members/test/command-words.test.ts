@@ -65,10 +65,7 @@ describe('the clean-up of a thread', () => {
             if (answer.startsWith('{') && operation !== 'leftovers.preview') assert.include(answer, 'Shared wake', asked)
           }
         const { items } = yield* read(bob, 'leftovers.list', { thread }).pipe(Effect.flatMap(decodeRows))
-        assert.strictEqual(
-          items.find(({ id }) => id === `trigger:${script}`)?.detail,
-          `script a command; disable trigger wake ${thread} on script a command`,
-        )
+        assert.strictEqual(items.find(({ id }) => id === `trigger:${script}`)?.detail, `script a command; disable trigger wake ${thread} on script a command`)
       }),
       { also: ['leftovers'] },
     ),
