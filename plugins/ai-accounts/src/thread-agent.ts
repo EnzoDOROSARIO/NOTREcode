@@ -1,4 +1,5 @@
 import { accountsOfProfile } from '@notrecode/agent-runtime-contracts/profile-accounts'
+import type { ModelUse } from './contracts.ts'
 import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
 import { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { configResolve, resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
@@ -66,16 +67,16 @@ const ThreadPage = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Sch
 /** Only removal pays for this scan. Read local picks, never an inherited default once per thread. */
 export const modelUsers = Effect.fn('account model users')(function* (account: string, model: string, runtimes: ReadonlyArray<string>) {
   const kernel = yield* Kernel
-  const users: string[] = []
+  const users: Array<typeof ModelUse.Type> = []
   const matches = (id: string | null, payer?: AccountChoice | null) =>
     (id === model || runtimes.some(runtime => id === runtime + '/' + model)) &&
     (payer == null || (typeof payer === 'string' ? payer === account : payer.rest === 'any' || payer.ids.includes(account)))
   if (yield* isLoaded(kernel, 'agents.list')) {
     const agents = yield* kernel.invokeEncoded('agents.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(PayingAgents)))
     for (const agent of agents) {
-      if (matches(agent.model, agent.account)) users.push('agent ' + agent.id + ' default')
+      if (matches(agent.model, agent.account)) users.push({ kind: 'agent', id: agent.id, setting: 'Default model' })
       agent.fallbacks?.forEach((route, index) => {
-        if (matches(route.model, route.account)) users.push('agent ' + agent.id + ' fallback ' + String(index + 1))
+        if (matches(route.model, route.account)) users.push({ kind: 'agent', id: agent.id, setting: 'Fallback ' + String(index + 1) })
       })
     }
   }
@@ -91,7 +92,7 @@ export const modelUsers = Effect.fn('account model users')(function* (account: s
 
     return false
   })
-  if (yield* pick()) users.push('default for new threads')
+  if (yield* pick()) users.push({ kind: 'default', id: '', setting: 'Default model' })
   if (yield* isLoaded(kernel, 'threads.list')) {
     let cursor: string | null = null
     do {
@@ -99,7 +100,7 @@ export const modelUsers = Effect.fn('account model users')(function* (account: s
         .invokeEncoded('threads.list', { localOnly: true, includeArchived: true, limit: 200, ...(cursor === null ? {} : { cursor }) })
         .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ThreadPage)))
       const found = yield* Effect.filter(page.threads, thread => pick(thread.id), { concurrency: 4 })
-      for (const thread of found) users.push('thread ' + thread.id)
+      for (const thread of found) users.push({ kind: 'thread', id: thread.id, setting: 'Model' })
       cursor = page.next
     } while (cursor !== null)
   }

@@ -23,6 +23,7 @@ import {
   accountsRemove,
   accountsStatus,
   AccountView,
+  ModelUse,
 } from '../contracts.ts'
 import {
   AccountModelSettings,
@@ -68,6 +69,7 @@ const ConfiguredListOff = Schema.Struct({ settings: Schema.Array(Schema.Struct({
 /** The ⋯ menu open now: whose (`account:<id>`, `header`, `model:<id>`, `bulk`, `list`) and where it was pressed. */
 const OpenMenu = Schema.Struct({ target: Schema.String, x: Schema.Number, y: Schema.Number })
 
+const Removal = Schema.Struct({ account: Schema.String, model: Schema.String, uses: Schema.Array(ModelUse) })
 export const PanelModel = Schema.Struct({
   accounts: Schema.Array(AccountView),
   /** What routing skips, read while Quota recovery is open: null until it answered. */
@@ -134,6 +136,7 @@ export const PanelModel = Schema.Struct({
   /** The account a Check again runs for, or empty: its status reads `Checking…` until the answer lands. */
   checking: Schema.String,
   notice: Schema.String,
+  removal: Schema.NullOr(Removal),
   error: Schema.String,
 })
 export type PanelModel = typeof PanelModel.Type
@@ -171,6 +174,10 @@ export const PanelMessage = UiSchema.TaggedEnum({
   SavedProviderModels: {},
   /** Retry, after a provider's allowed models could not be read. */
   RetriedProviderModels: { kind: AccountKind },
+  InUse: { removal: Removal },
+  CancelRemoval: {},
+  ConfirmRemoval: {},
+  OpenUse: { use: ModelUse },
   SettingsFailed: { account: Schema.String, message: Schema.String },
   /** Retry, after models that could not be read. */
   RetriedSettings: { account: Schema.String },
@@ -460,7 +467,13 @@ export class ChangeSettings extends Command.Service<ChangeSettings>()('ai-accoun
       return ({ change }: { readonly change: AccountModelSettingsChange }) =>
         client.invoke(accountsModelSettingsUpdate, change).pipe(
           Effect.map(settings => PanelMessage.LoadedSettings({ settings })),
-          Effect.catch(failed),
+          Effect.catch(error =>
+            Effect.succeed(
+              error._tag === 'InvalidAccount' && error.modelUses !== undefined && change.removeModel !== undefined
+                ? PanelMessage.InUse({ removal: { account: change.account, model: change.removeModel, uses: error.modelUses } })
+                : PanelMessage.Failed({ message: describeError(error) }),
+            ),
+          ),
         )
     }),
   )

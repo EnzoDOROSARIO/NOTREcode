@@ -1,3 +1,4 @@
+import { Dialog } from '@effect/ui-kit'
 import { Component, Subscription } from '@effect/ui'
 import { pagePart } from '@notrecode/web-plugin/page-part'
 import { DragPreviews } from '@notrecode/web-plugin/drag-preview'
@@ -54,6 +55,51 @@ const accountOf = (target: string) => (target.startsWith('account:') ? target.sl
 /** The add-account dialog loads with its first press: the panel's own chunk stays the list and the detail. */
 export const AddAccountChild = pagePart('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
 
+const removalDialog = PanelDef.fragment((h, pending: NonNullable<PanelModel['removal']>) =>
+  Dialog(h, {
+    props: { open: true, id: 'model-removal-' + pending.account },
+    onEmit: { RequestedOpen: () => undefined, RequestedClose: () => PanelMessage.CancelRemoval(), Settled: () => undefined },
+    view: dialog =>
+      h.div.children(
+        dialog.portal(h.dialog)?.children(
+          dialog.backdrop(h.div.class(styles.shade)),
+          dialog.viewport(h.div.class(styles.overlay)).children(
+            dialog
+              .popup(h.div.class(styles.warning))
+              .attr('data-model-removal', '')
+              .children(
+                dialog.title(h.h2.class(styles.warningTitle)).children(pending.model + ' is still in use'),
+                h.p.class(styles.explanation).children('These still use ' + pending.model + '. If you remove it, their next run may fail.'),
+                h.div.class(styles.uses).children(
+                  ...pending.uses.map(use =>
+                    h.button
+                      .attr('type', 'button')
+                      .class(styles.use)
+                      .on('click', PanelMessage.OpenUse({ use }))
+                      .children(
+                        h.span.children(use.kind === 'default' ? 'New threads' : use.kind === 'thread' ? 'Thread ' + use.id : use.id),
+                        h.span.children(use.setting + ' ↗'),
+                      ),
+                  ),
+                ),
+                h.div
+                  .class(styles.actionsRemoval)
+                  .children(
+                    dialog
+                      .initialFocus(h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', PanelMessage.CancelRemoval()))
+                      .children('Cancel'),
+                    h.button
+                      .attr('type', 'button')
+                      .class(buttonClasses.danger, styles.removeAnyway)
+                      .on('click', PanelMessage.ConfirmRemoval())
+                      .children('Remove anyway'),
+                  ),
+              ),
+          ),
+        ),
+      ),
+  }),
+)
 const initial: PanelModel = {
   accounts: [],
   recovery: null,
@@ -92,6 +138,7 @@ const initial: PanelModel = {
   busy: false,
   checking: '',
   notice: '',
+  removal: null,
   error: '',
 }
 
@@ -210,6 +257,21 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     PressedRetry: $ => $.evolve({ error: '', ...readNow($.model) }),
     LoadedRecovery: ($, { recovery }) => $.evolve({ recovery, recoveryError: '' }),
     RecoveryFailed: ($, { message }) => $.evolve({ recoveryError: message }),
+    InUse: ($, { removal }) => $.evolve({ busy: false, error: '', removal }),
+    CancelRemoval: $ => $.evolve({ removal: null }),
+    ConfirmRemoval: $ => {
+      const pending = $.model.removal
+      return pending === null
+        ? $
+        : $.evolve({ removal: null, busy: true }).run(
+            ChangeSettings.make({ change: { account: pending.account, removeModel: pending.model, forceRemoveModel: true } }),
+          )
+    },
+    OpenUse: ($, { use }) => {
+      const next = $.evolve({ removal: null })
+      if (use.kind === 'agent') return next.emit(IslandEvents.OpenPanel({ kind: 'agents', params: { agent: use.id } }))
+      return next.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: use.id, picker: true } }))
+    },
     LoadedSettings: ($, { settings }) => $.evolve({ settings, settingsFailed: null, busy: false, error: '' }),
     LoadedProviderModels: ($, { provider }) =>
       $.evolve({
@@ -575,6 +637,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
               .children(...detailBody())
           : h.div.class(styles.listPane).attr('data-column', 'list').attr('aria-label', 'Provider accounts').children(list, offLine),
         menu,
+        model.removal !== null && removalDialog(h, model.removal),
         model.adding &&
           AddAccountChild(h, {
             key: 'add-account',

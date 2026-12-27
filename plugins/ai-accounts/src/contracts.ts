@@ -227,7 +227,14 @@ export class AccountExists extends Schema.TaggedError<AccountExists>()('AccountE
   hint: Schema.String,
 }) {}
 
+export const ModelUse = Schema.Struct({
+  kind: Schema.Literals(['agent', 'thread', 'default']),
+  id: Schema.String,
+  setting: Schema.String,
+})
+
 export class InvalidAccount extends Schema.TaggedError<InvalidAccount>()('InvalidAccount', {
+  modelUses: Schema.optionalKey(Schema.Array(ModelUse)),
   message: Schema.String,
   hint: Schema.String,
 }) {}

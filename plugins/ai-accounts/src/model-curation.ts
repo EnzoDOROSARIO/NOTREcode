@@ -239,9 +239,15 @@ export const makeModelCuration = (deps: {
         Effect.catch(() => invalid('Could not check model usage', 'Check the thread and agent settings and retry.')),
       )
       if (users.length > 0)
-        return yield* invalid(
-          change.removeModel + ' is still used by ' + users.join(', '),
-          'Choose another model there first, or set forceRemoveModel to true to remove it anyway. Those routes may fail.',
+        return yield* Effect.fail(
+          new InvalidAccount({
+            modelUses: users,
+            message:
+              change.removeModel +
+              ' is still used by ' +
+              users.map(use => (use.kind === 'default' ? 'default for new threads' : [use.kind, use.id, use.setting.toLowerCase()].join(' '))).join(', '),
+            hint: 'Choose another model there first, or set forceRemoveModel to true to remove it anyway. Those routes may fail.',
+          }),
         )
     }
     yield* deps.store.saveModelSettings(account.id, next)

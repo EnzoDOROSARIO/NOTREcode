@@ -16,7 +16,7 @@ import { ModelRoute, modelsList } from '@notrecode/models/contracts'
 import type { FallbackGroup } from '@notrecode/web-plugin/fallback-list'
 import { FallbackList, FallbackMenu, FallbackRoutes, modelMark } from '@notrecode/web-plugin/fallback-list'
 import { modelsRoutes, RoutePlan } from '@notrecode/models/routes-contracts'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandParams, IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { transient } from '@notrecode/web-plugin/transient'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -384,6 +384,7 @@ const presetIdOf = (name: string, taken: ReadonlyArray<string>): string => {
 
 export const AgentsMessage = UiSchema.TaggedEnum({
   Loaded: {
+    focus: Schema.optionalKey(Schema.String),
     agents: Schema.Array(AgentInfo),
     models: Schema.Array(ModelChoice),
     accounts: Schema.Array(PayingAccount),
@@ -473,6 +474,8 @@ export class LoadDirectory extends Command.Service<LoadDirectory>()('agents-pane
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const params = yield* Effect.serviceOption(IslandParams)
+      const focus = params._tag === 'Some' ? (params.value.agent ?? '') : ''
 
       return () =>
         Effect.all(
@@ -513,7 +516,7 @@ export class LoadDirectory extends Command.Service<LoadDirectory>()('agents-pane
         ).pipe(
           Effect.match({
             onSuccess: ([agents, models, accounts, presets, now]) =>
-              AgentsMessage.Loaded({ agents, models, accounts, presets: presets.presets, presetRows: presets.presetRows, now }),
+              AgentsMessage.Loaded({ focus, agents, models, accounts, presets: presets.presets, presetRows: presets.presetRows, now }),
             onFailure: error => AgentsMessage.LoadFailed({ message: describeError(error) }),
           }),
         )
@@ -2663,8 +2666,9 @@ export const AgentsNoDeps = AgentsDef.make({
       error: '',
     }).run(LoadDirectory.make({})),
   update: {
-    Loaded: ($, { agents, models, accounts, presets, presetRows, now }) => {
-      const current = $.model.selected === '' ? undefined : agents.find(agent => agent.id === $.model.selected)
+    Loaded: ($, { focus, agents, models, accounts, presets, presetRows, now }) => {
+      const selected = !$.model.loaded && focus ? focus : $.model.selected
+      const current = agents.find(agent => agent.id === selected && agent.external !== true && agent.available !== false)
       // A fresh read refreshes a clean editor; one holding edits keeps them.
       const fresh = current !== undefined && !isDirty($.model) ? draftOf(current) : undefined
       // The same for the tool preset editor, which lives on the same tab strip.
@@ -2673,6 +2677,7 @@ export const AgentsNoDeps = AgentsDef.make({
       const keepingPreset =
         freshPreset !== undefined && presetDraftOfLike($.model.presetDraft) !== presetDraftOfLike($.model.presetBase) ? undefined : freshPreset
       const read = $.evolve({
+        selected: current?.id ?? $.model.selected,
         // The composer's `@` lists the same agents (`available` not false); only the loop's own ones are edited here.
         agents: agents.filter(agent => agent.external !== true && agent.available !== false),
         cli: agents.filter(agent => agent.external === true && agent.available !== false),
@@ -2970,20 +2975,23 @@ export const AgentsNoDeps = AgentsDef.make({
 
 /** The panel on Effect UI: every read and write goes through the page's own connection. */
 export const Agents = AgentsNoDeps.pipe(
-  Component.provide([
-    LoadDirectory.layer,
-    PlanRoutes.layer,
-    SaveAgent.layer,
-    SetEnabled.layer,
-    LoadUsage.layer,
-    LoadEvents.layer,
-    RemoveAgent.layer,
-    SavePreset.layer,
-    ResetPreset.layer,
-    SetPresetActive.layer,
-    AskRemove.layer.pipe(Layer.provide(PageDialog.layer)),
-    AskDiscard.layer.pipe(Layer.provide(PageDialog.layer)),
-  ]),
+  Component.provide(
+    [
+      LoadDirectory.layer,
+      PlanRoutes.layer,
+      SaveAgent.layer,
+      SetEnabled.layer,
+      LoadUsage.layer,
+      LoadEvents.layer,
+      RemoveAgent.layer,
+      SavePreset.layer,
+      ResetPreset.layer,
+      SetPresetActive.layer,
+      AskRemove.layer.pipe(Layer.provide(PageDialog.layer)),
+      AskDiscard.layer.pipe(Layer.provide(PageDialog.layer)),
+    ],
+    { local: true },
+  ),
 )
 
 export default { component: Agents, events: IslandEvents } satisfies IslandModule

@@ -1,3 +1,11 @@
+---
+work: plan
+id: pm8g4d6z
+workstream: rcjhw814
+short: Models
+audience: user
+---
+
 # Allowed models per provider, set once, followed by every account
 
 Owner asks f00qy1gy, gs5pcb4p, nbwzy80k (thread provider-models, 2026-12-26), about "every enabled Claude profile now
