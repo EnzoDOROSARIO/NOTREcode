@@ -30,15 +30,27 @@ const watch = (list: HTMLElement, args: { readonly row: string; readonly grip: s
       /** Takes the window's listeners off when a drag ends; `null` while no drag runs. */
       let release: (() => void) | null = null
       /**
-       * Where a row would land: how many of the other rows have their middle above the pointer, which is the `index` the
-       * move takes (the list without the moving row).
+       * Where a row would land: how many of the other rows come before the pointer in reading order, which is the `index`
+       * the move takes (the list without the moving row). A row below the pointer's line counts; in the line it is on, a
+       * row beside another row (their vertical ranges overlap and their horizontal ranges do not, the carried row
+       * included) counts past its x middle, and a row alone in its line counts past its y middle.
        */
-      const landing = (id: string, y: number) =>
-        Array.from(list.querySelectorAll(`[${args.row}]`)).filter(row => {
+      const landing = (id: string, x: number, y: number) => {
+        const rows = Array.from(list.querySelectorAll<HTMLElement>(`[${args.row}]`)).map(row => ({
+          row,
+          box: row.getBoundingClientRect(),
+        }))
+        return rows.filter(({ row, box }, index) => {
           if (row.getAttribute(args.row) === id) return false
-          const box = row.getBoundingClientRect()
-          return y > box.top + box.height / 2
+          if (y >= box.bottom) return true
+          if (y < box.top) return false
+          const beside = rows.some(
+            (other, at) =>
+              at !== index && other.box.top < box.bottom && box.top < other.box.bottom && (other.box.right <= box.left || other.box.left >= box.right),
+          )
+          return beside ? x > box.left + box.width / 2 : y > box.top + box.height / 2
         }).length
+      }
       const onDown = (down: PointerEvent) => {
         if (!down.isPrimary || down.button !== 0 || release !== null) return
         if (!(down.target instanceof Element)) return
@@ -48,12 +60,12 @@ const watch = (list: HTMLElement, args: { readonly row: string; readonly grip: s
         if (!(grip instanceof HTMLElement) || id === '') return
         down.preventDefault()
         grip.setPointerCapture(down.pointerId)
-        let index = landing(id, down.clientY)
+        let index = landing(id, down.clientX, down.clientY)
         const offer = (drag: RowDrag) => Queue.offerUnsafe(queue, drag)
         offer({ _tag: 'Over', id, index })
         const onMove = (move: PointerEvent) => {
           if (move.pointerId !== down.pointerId) return
-          const next = landing(id, move.clientY)
+          const next = landing(id, move.clientX, move.clientY)
           if (next === index) return
           index = next
           offer({ _tag: 'Over', id, index })

@@ -48,6 +48,22 @@ const pointer = (target: EventTarget, type: 'pointerdown' | 'pointermove' | 'poi
 
 const escape = () => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
 
+/** Rows laid out from explicit boxes: a grid or a list whose geometry the landing reads. */
+const gridOf = (
+  boxes: ReadonlyArray<{ readonly id: string; readonly x: number; readonly y: number; readonly width?: number; readonly height?: number }>,
+) => {
+  const list = document.createElement('ul')
+  list.innerHTML = boxes.map(({ id }) => `<li data-row="${id}"><span data-grip=""></span>${id}</li>`).join('')
+  for (const [index, row] of Array.from(list.querySelectorAll<HTMLElement>('[data-row]')).entries()) {
+    const box = boxes[index] ?? { id: '', x: 0, y: 0 }
+    row.getBoundingClientRect = () => DOMRect.fromRect({ x: box.x, y: box.y, width: box.width ?? 100, height: box.height ?? 40 })
+    const grip = row.querySelector<HTMLElement>('[data-grip]')
+    if (grip !== null && typeof grip.setPointerCapture !== 'function') grip.setPointerCapture = () => undefined
+  }
+  document.body.append(list)
+  return list
+}
+
 describe('a row drag', () => {
   it.effect('a drag below the last row reports the landing it changed to and drops the row there', () =>
     Effect.gen(function* () {
@@ -137,6 +153,114 @@ describe('where a row lands', () => {
     // A row that would land where it already is shows no line at all.
     assert.deepStrictEqual(lines(1, 1), [undefined, undefined, undefined])
   })
+})
+
+describe('where a row lands in a grid', () => {
+  it.effect('reads a two-column grid by x beside a row and keeps the carried row in its place', () =>
+    Effect.gen(function* () {
+      const list = gridOf([
+        { id: 'a', x: 0, y: 0 },
+        { id: 'b', x: 120, y: 0 },
+        { id: 'c', x: 0, y: 60 },
+        { id: 'd', x: 120, y: 60 },
+        { id: 'e', x: 0, y: 120 },
+        { id: 'f', x: 120, y: 120 },
+      ])
+      const heard = yield* watching(list)
+      // Over the carried row's lower half: b is still beside it, so only its x middle counts.
+      pointer(gripOf(list, 0), 'pointerdown', { clientX: 90, clientY: 30 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 0 })
+      // Lower half of the middle line, left of c's middle: only b above counts.
+      pointer(window, 'pointermove', { clientX: 40, clientY: 90 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 1 })
+      // Right of c's middle: b and c count, d is still ahead.
+      pointer(window, 'pointermove', { clientX: 90, clientY: 90 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 2 })
+      // Right of d's middle: all of the middle line landed before the pointer.
+      pointer(window, 'pointermove', { clientX: 190, clientY: 90 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 3 })
+      // In the gap between the columns, upper half: b and c count, d does not.
+      pointer(window, 'pointermove', { clientX: 110, clientY: 70 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 2 })
+      // In the last line, right of e's middle: b, c, d, e count, f stays ahead.
+      pointer(window, 'pointermove', { clientX: 90, clientY: 130 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 4 })
+      // Past f's x middle: every other row is before the pointer.
+      pointer(window, 'pointermove', { clientX: 190, clientY: 130 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 5 })
+    }),
+  )
+
+  it.effect('counts an odd last row alone in its line by y, ignoring x', () =>
+    Effect.gen(function* () {
+      const list = gridOf([
+        { id: 'a', x: 0, y: 0 },
+        { id: 'b', x: 120, y: 0 },
+        { id: 'c', x: 0, y: 60 },
+        { id: 'd', x: 120, y: 60 },
+        { id: 'e', x: 0, y: 120 },
+      ])
+      const heard = yield* watching(list)
+      pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 10 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 0 })
+      // Upper half of e, far to its right: e alone in its line is not past its y middle.
+      pointer(window, 'pointermove', { clientX: 190, clientY: 130 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 3 })
+      // Lower half of e: it counts by y even at the same x.
+      pointer(window, 'pointermove', { clientX: 190, clientY: 150 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 4 })
+    }),
+  )
+
+  it.effect('does not treat overlapping rows of one column as beside each other', () =>
+    Effect.gen(function* () {
+      const list = gridOf([
+        { id: 'a', x: 0, y: 0 },
+        { id: 'b', x: 0, y: 39 },
+        { id: 'c', x: 0, y: 78 },
+      ])
+      const heard = yield* watching(list)
+      // Far right, upper half of b: it overlaps a vertically by 1 px but shares its column, so it goes by y and stays
+      // ahead; releasing there drops at 0.
+      pointer(gripOf(list, 0), 'pointerdown', { clientX: 99, clientY: 10 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 0 })
+      pointer(window, 'pointermove', { clientX: 99, clientY: 45 })
+      pointer(window, 'pointerup', { clientX: 99, clientY: 45 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Drop', id: 'a', index: 0 })
+      // Far left, lower half of b: still only the shared column's y middle counts, so it lands after b.
+      pointer(gripOf(list, 0), 'pointerdown', { clientX: 1, clientY: 10 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 0 })
+      pointer(window, 'pointermove', { clientX: 1, clientY: 70 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 1 })
+      pointer(window, 'pointerup', { clientX: 1, clientY: 70 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Drop', id: 'a', index: 1 })
+    }),
+  )
+
+  it.effect('keeps a one-column list’s answers above, between and below its rows', () =>
+    Effect.gen(function* () {
+      const list = gridOf([
+        { id: 'a', x: 0, y: 0 },
+        { id: 'b', x: 0, y: 60 },
+        { id: 'c', x: 0, y: 120 },
+      ])
+      const heard = yield* watching(list)
+      pointer(gripOf(list, 0), 'pointerdown', { clientX: 99, clientY: 10 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 0 })
+      // Above b and c: nothing lands before the pointer, however far right x is.
+      pointer(window, 'pointermove', { clientX: 99, clientY: 70 })
+      assert.strictEqual(yield* Queue.size(heard), 0)
+      // Past b's middle: b lands before the pointer.
+      pointer(window, 'pointermove', { clientX: 0, clientY: 90 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 1 })
+      // Between b and c: still only b.
+      pointer(window, 'pointermove', { clientX: 99, clientY: 110 })
+      assert.strictEqual(yield* Queue.size(heard), 0)
+      // Past c's middle: both land before the pointer.
+      pointer(window, 'pointermove', { clientX: 0, clientY: 150 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 2 })
+    }),
+  )
 })
 
 describe('where a row stands after a drop', () => {
