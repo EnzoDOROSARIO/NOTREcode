@@ -7,13 +7,11 @@ import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/follow-contracts'
 import { SlotPlace } from '@notrecode/runs/slot-place'
 import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
-import { draftAnnotations } from '@notrecode/web-plugin/draft-annotations'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
   MessagesEvent,
   messagesList,
-  messagesSend,
   messagesWatch,
   threadsCreate,
   threadsReplay,
@@ -22,7 +20,6 @@ import {
   TurnSummary,
 } from '@notrecode/threads/follow-contracts'
 import { type ThreadFacts, threadsFacts } from '../facts-contracts.ts'
-import { ThreadTitles } from '../titles.ts'
 import { ModelChanges } from '../model-changes.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
@@ -31,25 +28,8 @@ import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/copied-message'
-import {
-  Clock,
-  Deferred,
-  Duration,
-  Effect,
-  Equal,
-  Exit,
-  Fiber,
-  Layer,
-  Match,
-  Option,
-  Predicate,
-  Queue,
-  Record,
-  Schedule,
-  Schema,
-  Stream,
-  type Types,
-} from 'effect'
+import { Clock, Deferred, Duration, Effect, Equal, Layer, Match, Option, Predicate, Queue, Record, Schedule, Schema, Stream, type Types } from 'effect'
+import { ThreadTitles } from '../titles.ts'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -61,7 +41,6 @@ import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Intent } from '@notrecode/web-plugin/client'
-import { HostCall } from '@notrecode/web-plugin/host-call'
 import { FleetLink, fleetHostOf, fleetLink } from '@notrecode/web-plugin/fleet-link'
 import { ThreadRow } from '@notrecode/threads/thread-row'
 import { ThreadAccess, ThreadRights } from '@notrecode/threads/web/thread-rights'
@@ -125,11 +104,6 @@ const roleSetting = 'agent-loop.agent'
 /** The setting a thread's approval mode lives in: `approvals.setMode` is its one writer, drafted here for a new thread. */
 const modeSetting = 'approvals.mode'
 
-class ThreadRouteUnconfirmed extends Schema.TaggedError<ThreadRouteUnconfirmed>()('ThreadRouteUnconfirmed', {
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
 /**
  * A drafted approval mode with a start on another machine: that machine's own server makes the thread and runs its first
  * turn, and the paired start carries no drafted settings, so the mode would be dropped there. Nothing is sent.
@@ -138,66 +112,6 @@ class DraftedModeElsewhere extends Schema.TaggedError<DraftedModeElsewhere>()('D
   message: Schema.String,
   hint: Schema.String,
 }) {}
-
-/** How long a route write may stay unanswered before the saved setting is read instead, and how long that read may take. */
-const routePatience = '5 seconds'
-/** Reads of the saved setting before the send gives up on a write that never answers: 15 to 30 seconds while connected. */
-const routeChecks = 3
-
-// A thread setting can reach disk before the client receives its acknowledgement.
-// Confirm the exact choice without replaying the write or the user's message.
-export class ThreadRouteSave {
-  /**
-   * Saves `route` before the first turn. The write is never cut by a timer: interrupting a call cancels it on the
-   * server, so a slow write would never land. While it runs unanswered, the saved setting is read every
-   * `routePatience` of connected time; the send continues when the write answers or the setting matches the choice.
-   * Time spent reconnecting does not count: a call waits for the connection, as the send did before.
-   */
-  static readonly beforeSend = Effect.fn('thread confirm route')(function* <R>(options: {
-    readonly route: ThreadModelRoute
-    readonly write: Effect.Effect<void, unknown, R>
-    readonly read: Effect.Effect<unknown, unknown, R>
-    /** Ends once the client is connected (at once when it already is). */
-    readonly connected: Effect.Effect<void, never, R>
-    /** The message is already in the thread: only the turn is missing. */
-    readonly posted: boolean
-  }) {
-    const { route, write, read, connected } = options
-    const saving = yield* Effect.forkDetach(write)
-    const matches = (reply: Option.Option<unknown>) =>
-      Option.exists(
-        Option.flatMap(reply, Schema.decodeUnknownOption(ThreadModelRoute)),
-        found => found.model === route.model && found.account === route.account && found.effort === route.effort,
-      )
-    const confirmed = Effect.gen(function* () {
-      for (let check = 0; check < routeChecks; check++) {
-        yield* connected
-        yield* Effect.sleep(routePatience)
-        yield* connected
-        // A failed read is one more unconfirmed check: the write may still answer.
-        const reply = yield* read.pipe(
-          Effect.timeoutOption(routePatience),
-          Effect.catch(() => Effect.succeed(Option.none())),
-        )
-        if (matches(reply)) return true
-      }
-
-      return false
-    })
-    // The write answering (or refusing) settles it; so does the setting read back. Interrupting the join leaves the write running.
-    const settled = yield* Effect.raceFirst(Fiber.join(saving).pipe(Effect.as(true)), confirmed).pipe(Effect.onInterrupt(() => Fiber.interrupt(saving)))
-    if (settled) return
-    // Given up: a write landing later would set a route the person was told did not save.
-    yield* Fiber.interrupt(saving)
-
-    return yield* Effect.fail(
-      new ThreadRouteUnconfirmed({
-        message: 'Could not confirm the model, account and effort for this thread.',
-        hint: options.posted ? 'Your message is in the thread; check the model, then send a follow-up to start the turn.' : 'Check the model, then send again.',
-      }),
-    )
-  })
-}
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = pagePart('Composer', () => import('@notrecode/threads/web/composer-component').then(module => module.Composer))
@@ -477,7 +391,7 @@ const readBack = {
   caret: Schema.optionalKey(DraftSelection),
 }
 
-const SteerInput = Schema.Struct({
+export const SteerInput = Schema.Struct({
   runId: Schema.String,
   threadId: Schema.String,
   text: Schema.String,
@@ -2278,9 +2192,6 @@ const OpenFolderPicker = Command.make('OpenFolderPicker', { args: {} }, () =>
   }),
 )
 
-const decodePairedMachine = Schema.decodeUnknownEffect(Schema.Struct({ name: Schema.String }))
-const decodeFolderListing = Schema.decodeUnknownEffect(Schema.Struct({ directory: Schema.String, home: Schema.String }))
-
 /** Add a machine…'s Connect, run by the page so the person keeps typing while it pairs (`servers.add`). */
 class PairMachine extends Command.Service<PairMachine>()('PairMachine', {
   args: { name: Schema.String, url: Schema.String, code: Schema.String },
@@ -2291,16 +2202,14 @@ class PairMachine extends Command.Service<PairMachine>()('PairMachine', {
       const client = yield* KernelClient
 
       return ({ name, url, code }) =>
-        client.invokeById('servers.add', code === '' ? { name, url } : { name, url, code }).pipe(
-          Effect.flatMap(decodePairedMachine),
+        startChunk.pipe(
+          Effect.flatMap(chunk => chunk.ThreadStart.pair(client, name, url, code)),
           Effect.map(paired => ThreadViewMessage.ConnectedMachine({ name: paired.name, error: '' })),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.ConnectedMachine({ name, error: describeError(error) }))),
         )
     }),
   )
 }
-
-const decodeConnectedHost = Schema.decodeUnknownEffect(Schema.Struct({ server: Schema.String }))
 
 /**
  * Starts NOTREcode on a fleet machine and pairs it (`fleet.hostConnect`, a person's click only). Interrupting it, by
@@ -2316,8 +2225,8 @@ class StartMachine extends Command.Service<StartMachine>()('StartMachine', {
       const client = yield* KernelClient
 
       return ({ host }) =>
-        client.invokeById('fleet.hostConnect', { host }).pipe(
-          Effect.flatMap(decodeConnectedHost),
+        startChunk.pipe(
+          Effect.flatMap(chunk => chunk.ThreadStart.connect(client, host)),
           Effect.map(({ server }) => ThreadViewMessage.HostReady({ host, server, error: '' })),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.HostReady({ host, server: '', error: describeError(error) }))),
         )
@@ -2335,13 +2244,9 @@ class CheckFolder extends Command.Service<CheckFolder>()('CheckFolder', {
       const client = yield* KernelClient
 
       return ({ host, project }) =>
-        HostCall.call(client, { host, operation: 'projects.browse', input: { path: `${project.replace(/\/+$/u, '')}/` }, readOnly: true }).pipe(
-          Effect.flatMap(decodeFolderListing),
-          Effect.map(listed => {
-            const wanted = project.replace(/\/+$/u, '')
-            const reachable = listed.directory === wanted || listed.directory === wanted.replace(/^~(?=\/|$)/u, listed.home)
-            return ThreadViewMessage.CheckedFolder({ host, project, reachable })
-          }),
+        startChunk.pipe(
+          Effect.flatMap(chunk => chunk.ThreadStart.check(client, host, project)),
+          Effect.map(reachable => ThreadViewMessage.CheckedFolder({ host, project, reachable })),
           Effect.orElseSucceed(() => ThreadViewMessage.CheckedFolder({ host, project, reachable: false })),
         )
     }),
@@ -2394,63 +2299,41 @@ const KeepStart = Command.make('KeepStart', { args: { project: Schema.String, ho
   }),
 )
 
-/**
- * Claims the shared draft's revision before a send leaves (`drafts.claim`, its contract loaded with the first shared send):
- * `SentByOther` when another page sent it first, nothing to report otherwise. A server that cannot answer (no drafts
- * plugin, an older one) sends anyway: a missed claim costs a duplicate at worst, never a lost message. `queuing` is the
- * queued entry the claim was for, which then leaves the page.
- */
-const claimFirst = (client: typeof KernelClient.Service, claim: typeof DraftClaim.Type | undefined, queuing?: string) =>
-  claim === undefined
-    ? Effect.succeed(Option.none<ThreadViewMessage>())
-    : loadChunk(() => import('@notrecode/drafts/contracts')).pipe(
-        Effect.flatMap(({ draftsClaim }) => client.invoke(draftsClaim, claim)),
-        Effect.map(answer =>
-          answer.claimed
-            ? Option.none()
-            : Option.some(ThreadViewMessage.SentByOther({ participant: answer.by, at: answer.at, ...(queuing === undefined ? {} : { queuing }) })),
-        ),
-        Effect.orElseSucceed(() => Option.none<ThreadViewMessage>()),
-      )
+// A cut download can be retried before the command starts, never by repeating the send.
+const sendCode = pageCode(() => import('./thread-send.ts'))
 
 /** The draft annotations a send names: none when it takes none. */
 const naming = (annotations: ReadonlyArray<string>) => (annotations.length === 0 ? {} : { annotations })
 
-/** Another page sent this draft first: this send carried nothing, so its annotations come back. */
-const carried = (answer: ThreadViewMessage) => answer._tag !== 'SentByOther'
-
 /** A held steer's line is dated now, so it reads "Lee sent just now". */
 const RaiseGuard = Command.make('RaiseGuard', { args: {} }, () => Effect.map(Clock.currentTimeMillis, now => ThreadViewMessage.RaisedGuard({ now })))
 
-/** Says how far a send is, while it runs. */
-type Tell = (message: ThreadViewMessage) => Effect.Effect<unknown>
-
-/** What a send says while it runs, then its answer. */
-const telling = <R>(send: (tell: Tell) => Effect.Effect<ThreadViewMessage, never, R>) =>
-  Stream.callback<ThreadViewMessage, never, R>(queue =>
-    send(message => Queue.offer(queue, message)).pipe(
-      Effect.flatMap(answer => Queue.offer(queue, answer)),
-      Effect.andThen(Queue.end(queue)),
-    ),
-  )
-
-/** Stores a send's files, its row saying how many the server has; the message goes after them. */
-const storeFiles = Effect.fnUntraced(function* (
-  client: typeof KernelClient.Service,
-  input: { readonly threadId: string; readonly files: ReadonlyArray<Pending>; readonly correlationId: string },
-  tell: Tell,
-) {
-  const total = input.files.length
-  if (total === 0) return []
-  const onStored = (done: number) => tell(ThreadViewMessage.Uploading({ key: input.correlationId, done, total }))
-  yield* onStored(0)
-  const io = yield* attachmentIo
-
-  return yield* io.uploadAttachments(client, { ...input, onStored })
-})
-
 /** A thread another installation hosts is an owner-keyed `notre://…` resource. */
 const hostedElsewhere = (threadId: string) => threadId.startsWith('notre://')
+
+const SendInput = Schema.Struct({
+  threadId: Schema.String,
+  text: Schema.String,
+  agentId: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  /** The thread's picked route; `keepRoute` also stores it on the thread before the turn starts. */
+  route: Schema.NullOr(ThreadModelRoute),
+  keepRoute: Schema.Boolean,
+  files: Schema.Array(Pending),
+  /** The draft annotations the composer shows: the only ones the message carries. */
+  annotations: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The press's id: the server posts one message and starts one turn for it, however often it is sent. */
+  correlationId: Schema.String,
+  claim: Schema.optionalKey(DraftClaim),
+  /** `threads.create` already posted the text as the thread's first message: only the turn is left to start. */
+  posted: Schema.optionalKey(Schema.Boolean),
+  /** The workspace this thread starts in: made before its first turn runs. */
+  workspace: Schema.optionalKey(WorkspaceSetup),
+  /** Thread settings the new thread's composer drafted, written on the thread before its first turn. */
+  settings: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+})
+export type SendInput = typeof SendInput.Type
 
 /**
  * Posts a message and starts its turn, and says each once it happened: `PostedMessage` as soon as the server holds the
@@ -2460,28 +2343,7 @@ const hostedElsewhere = (threadId: string) => threadId.startsWith('notre://')
  * (`DraftAnnotations.carry`).
  */
 class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
-  args: {
-    threadId: Schema.String,
-    text: Schema.String,
-    agentId: Schema.String,
-    model: Schema.String,
-    effort: Schema.String,
-    /** The thread's picked route; `keepRoute` also stores it on the thread before the turn starts. */
-    route: Schema.NullOr(ThreadModelRoute),
-    keepRoute: Schema.Boolean,
-    files: Schema.Array(Pending),
-    /** The draft annotations the composer shows: the only ones the message carries. */
-    annotations: Schema.optionalKey(Schema.Array(Schema.String)),
-    /** The press's id: the server posts one message and starts one turn for it, however often it is sent. */
-    correlationId: Schema.String,
-    claim: Schema.optionalKey(DraftClaim),
-    /** `threads.create` already posted the text as the thread's first message: only the turn is left to start. */
-    posted: Schema.optionalKey(Schema.Boolean),
-    /** The workspace this thread starts in: made before its first turn runs. */
-    workspace: Schema.optionalKey(WorkspaceSetup),
-    /** Thread settings the new thread's composer drafted, written on the thread before its first turn. */
-    settings: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  },
+  args: SendInput.fields,
   success: ThreadViewMessage,
   stream: true,
   // Send again replaces the send whose answer never came.
@@ -2492,102 +2354,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, text, agentId, model, effort, route, keepRoute, files, annotations, correlationId, claim, posted, workspace, settings }) => {
-        // A replay may have recorded none; the server takes no empty key.
-        const idempotencyKey = correlationId === '' ? Intent.fresh() : correlationId
-        const keptRoute = keepRoute ? route : null
-        const drafted = settings === undefined || Object.keys(settings).length === 0 ? null : settings
-        const inOneCall = posted !== true && workspace === undefined && drafted === null && keptRoute === null && !hostedElsewhere(threadId)
-        const reasoningEffort = decodeEffort(effort)
-        const turn = {
-          threadId,
-          idempotencyKey,
-          ...(route === null ? {} : { route }),
-          ...(agentId === '' ? {} : { agent: agentId }),
-          ...(model === '' ? {} : { model }),
-          ...(Option.isNone(reasoningEffort) ? {} : { reasoningEffort: reasoningEffort.value }),
-        }
-        const started = (run: { readonly runId: string; readonly eventsFrom?: number | undefined }) =>
-          ThreadViewMessage.StartedRun({ runId: run.runId, ...(run.eventsFrom === undefined ? {} : { eventsFrom: run.eventsFrom }) })
-        const post = (tell: Tell) =>
-          draftAnnotations.carry({
-            ids: annotations ?? [],
-            carried,
-            send: Effect.fnUntraced(function* (taken) {
-              const lost = yield* claimFirst(client, claim)
-              if (Option.isSome(lost)) return lost.value
-              const attached = yield* storeFiles(client, { threadId, files, correlationId }, tell)
-              const parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
-              if (keptRoute !== null) {
-                const settingsView = pageSettings.of()
-                const target = { thread: threadId, key: routeSetting }
-                yield* ThreadRouteSave.beforeSend({
-                  route: keptRoute,
-                  write: settingsView.setThread({ ...target, value: keptRoute }),
-                  read: Effect.suspend(() => settingsView.thread(target)),
-                  connected: client.status.pipe(
-                    Stream.filter(status => status === 'connected'),
-                    Stream.runHead,
-                    Effect.asVoid,
-                  ),
-                  posted: posted === true,
-                }).pipe(Effect.provideService(KernelClient, client))
-              }
-              if (inOneCall) {
-                const answer = yield* agentReads.of().prompt(client, { ...turn, parts, ...naming(taken) }, correlated(correlationId))
-                const refused = 'refused' in answer
-                yield* tell(ThreadViewMessage.PostedMessage({ key: correlationId, ...(refused ? {} : { seq: answer.seq }) }))
-
-                return refused ? yield* sendFailed(answer.refused, true) : started(answer)
-              }
-              if (posted === true) return ThreadViewMessage.PostedMessage({ key: correlationId })
-              const stored = yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey, ...naming(taken) }, correlated(correlationId))
-
-              return ThreadViewMessage.PostedMessage({ key: correlationId, seq: stored.seq })
-            }),
-          })
-        // The words land before the workspace work: a repository problem can fail the setup, never leave the message unsent.
-        const start = (tell: Tell) =>
-          Effect.gen(function* () {
-            if (workspace !== undefined) {
-              const creating = (active: boolean) => tell(ThreadViewMessage.CreatingWorkspace({ threadId, active }))
-              const chunk = yield* startChunk
-              yield* creating(true)
-              yield* chunk.ThreadStart.createWorkspace(client, { threadId, ...workspace, correlationId }).pipe(Effect.ensuring(creating(false)))
-            }
-            if (drafted !== null)
-              yield* startChunk.pipe(Effect.flatMap(chunk => chunk.ThreadStart.settle(client, { threadId, settings: drafted, correlationId })))
-
-            return started(yield* agentReads.of().run(client, turn, correlated(correlationId)))
-          })
-        // However the send ends, the new thread's other readers stop waiting for where it begins.
-        const settled = (exit: Exit.Exit<ThreadViewMessage>) =>
-          Exit.isSuccess(exit) && exit.value._tag === 'PostedMessage'
-            ? Effect.void
-            : threadStarts.settle(threadId, Exit.isSuccess(exit) && exit.value._tag === 'StartedRun' ? exit.value.eventsFrom : undefined)
-        const sent = telling(tell =>
-          post(tell).pipe(
-            Effect.catch(error => sendFailed(error, posted === true, posted === true ? '' : correlationId)),
-            Effect.onExit(settled),
-          ),
-        )
-        if (inOneCall) return sent
-        return sent.pipe(
-          Stream.flatMap(message =>
-            message._tag === 'PostedMessage'
-              ? Stream.concat(
-                  Stream.make(message),
-                  telling(tell =>
-                    start(tell).pipe(
-                      Effect.catch(error => sendFailed(error, true)),
-                      Effect.onExit(settled),
-                    ),
-                  ),
-                )
-              : Stream.make(message),
-          ),
-        )
-      }
+      return input => Stream.unwrap(sendCode.pipe(Effect.map(code => code.ThreadSend.send(client, input))))
     }),
   )
 }
@@ -2601,44 +2368,13 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ runId, threadId, text, files, annotations, mode, correlationId, claim }) =>
-        draftAnnotations
-          .carry({
-            ids: annotations ?? [],
-            carried,
-            send: Effect.fnUntraced(function* (taken) {
-              const lost = yield* claimFirst(client, claim)
-              if (Option.isSome(lost)) return lost.value
-              const attachments =
-                files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
-              const result = yield* agentReads.of().steer(
-                client,
-                {
-                  runId,
-                  text,
-                  mode,
-                  ...(attachments.length === 0 ? {} : { attachments }),
-                  ...naming(taken),
-                  ...(correlationId === '' ? {} : { idempotencyKey: correlationId }),
-                },
-                correlated(correlationId),
-              )
-
-              return ThreadViewMessage.Steered({
-                runId: result.runId,
-                delivered: result.delivered,
-                messageId: result.messageId ?? '',
-                mode: result.mode ?? mode,
-              })
-            }),
-          })
-          .pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: describeError(error), text }))))
+      return input => sendCode.pipe(Effect.flatMap(code => code.ThreadSend.steer(client, input)))
     }),
   )
 }
 
 /** How long a message says "Sending…" before it says that nobody confirmed it. The time its files take does not count. */
-const unconfirmedAfter = '10 seconds'
+const unconfirmedAfter = '10 seconds' as const
 
 /** One press's sender id: `getRandomValues`, which a phone on plain HTTP over the LAN has (unlike `randomUUID`). */
 const senderId = () => `send-${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('')}`
@@ -2646,28 +2382,31 @@ const senderId = () => `send-${Array.from(globalThis.crypto.getRandomValues(new 
 /** The id one press goes by on every call it makes. A WebMCP call's own id leads it: that one repeats after a reload. */
 const pressId = (correlationId: string) => (correlationId === '' ? senderId() : `${correlationId}-${senderId().slice('send-'.length)}`)
 
+const QueueInput = Schema.Struct({
+  threadId: Schema.String,
+  /** The entry's id (`QueueEntry`), the sender id the server knows the press by. */
+  id: Schema.String,
+  text: Schema.String,
+  files: Schema.Array(Pending),
+  /** The draft annotations the composer shows: the only ones the queued message takes. */
+  annotations: Schema.Array(Schema.String),
+  claim: Schema.optionalKey(DraftClaim),
+  /** Where the queued message this draft edits stood: it goes back there. */
+  place: Schema.NullOr(Schema.Int),
+  /** Send again on an unconfirmed entry: only a server that says it does not have it is sent it. */
+  again: Schema.optionalKey(Schema.Boolean),
+  /** Edit or Delete on an unconfirmed entry: whatever its add left on the server is taken out, after that add. */
+  withdraw: Schema.optionalKey(Schema.Boolean),
+})
+export type QueueInput = typeof QueueInput.Type
+
 /**
  * A message for after the running turn (`agent.queue.add`): it waits in the dock's queue part, unposted, with its
  * pictures and files (stored first, as `SendMessage` stores them, `@ImageN` names kept) and one sender id per press,
  * so a press the server already stored is never stored twice.
  */
 class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
-  args: {
-    threadId: Schema.String,
-    /** The entry's id (`QueueEntry`), the sender id the server knows the press by. */
-    id: Schema.String,
-    text: Schema.String,
-    files: Schema.Array(Pending),
-    /** The draft annotations the composer shows: the only ones the queued message takes. */
-    annotations: Schema.Array(Schema.String),
-    claim: Schema.optionalKey(DraftClaim),
-    /** Where the queued message this draft edits stood: it goes back there. */
-    place: Schema.NullOr(Schema.Int),
-    /** Send again on an unconfirmed entry: only a server that says it does not have it is sent it. */
-    again: Schema.optionalKey(Schema.Boolean),
-    /** Edit or Delete on an unconfirmed entry: whatever its add left on the server is taken out, after that add. */
-    withdraw: Schema.optionalKey(Schema.Boolean),
-  },
+  args: QueueInput.fields,
   success: ThreadViewMessage,
   stream: true,
   // One at a time in a thread: a message whose pictures take long to store is not overtaken by the one pressed after it.
@@ -2678,59 +2417,7 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, id, text, files, annotations, claim, place, again, withdraw }) => {
-        if (withdraw === true)
-          return Stream.fromEffect(
-            unconfirmedChunk.pipe(
-              Effect.flatMap(({ Unconfirmed }) => Unconfirmed.withdraw(client, { threadId, id })),
-              Effect.timeout(unconfirmedAfter),
-              Effect.orElseSucceed(() => 'unknown' as const),
-              Effect.map(state => ThreadViewMessage.QueueWithdrawn({ threadId, id, state })),
-            ),
-          )
-        const unanswered = (message: string) => ThreadViewMessage.QueueUnanswered({ threadId, id, message })
-        const add = (tell: Tell) =>
-          Effect.fnUntraced(
-            function* (taken: ReadonlyArray<string>) {
-              const lost = yield* claimFirst(client, claim, id)
-              if (Option.isSome(lost)) return lost.value
-              const attachments = yield* storeFiles(client, { threadId, files, correlationId: id }, tell)
-              yield* agentReads.of().queue.add(
-                client,
-                {
-                  threadId,
-                  text,
-                  clientId: id,
-                  ...(attachments.length === 0 ? {} : { attachments }),
-                  ...naming(taken),
-                  ...(place === null ? {} : { place }),
-                },
-                correlated(id),
-              )
-
-              return ThreadViewMessage.QueuedMessage({ threadId, id })
-            },
-            // Not a failure to restore: the press may have arrived, and words back in the composer would be sent twice.
-            Effect.catchIf(wentUnanswered, () => Effect.succeed(unanswered(''))),
-          )
-        const sent = (tell: Tell) =>
-          again === true
-            ? unconfirmedChunk.pipe(
-                Effect.flatMap(({ Unconfirmed }) => Unconfirmed.find(client, { threadId, id })),
-                Effect.matchEffect({
-                  onFailure: error =>
-                    Effect.succeed(unanswered(`Not sent again, as the server did not say whether it has the message: ${describeError(error)}`)),
-                  onSuccess: found => (found.state === 'missing' ? add(tell)(annotations) : Effect.succeed(ThreadViewMessage.QueuedMessage({ threadId, id }))),
-                }),
-              )
-            : draftAnnotations.carry({ ids: annotations, carried, send: add(tell) })
-
-        return telling(tell =>
-          sent(tell).pipe(
-            Effect.catch(error => Effect.succeed(ThreadViewMessage.QueueFailed({ threadId, id, message: `Could not queue it: ${describeError(error)}` }))),
-          ),
-        )
-      }
+      return input => Stream.unwrap(sendCode.pipe(Effect.map(code => code.ThreadSend.queueTurn(client, input))))
     }),
   )
 }
@@ -7444,6 +7131,19 @@ const view = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<
 
 /** The thread view part: what the thread panel part calls for its thread. */
 export class ThreadViewPart {
+  static readonly sending = {
+    correlated,
+    naming,
+    attachmentIo,
+    unconfirmedChunk,
+    startChunk,
+    sendFailed,
+    wentUnanswered,
+    hostedElsewhere,
+    routeSetting,
+    decodeEffort,
+    unconfirmedAfter,
+  }
   static readonly ownNewest = ownNewest
   static readonly goingWords = goingWords
   static readonly layer = layer

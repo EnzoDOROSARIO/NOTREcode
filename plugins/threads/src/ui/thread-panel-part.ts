@@ -63,6 +63,7 @@ import {
 const ComposerMore = pagePart('ComposerMore', () => import('@notrecode/threads/web/composer-more-component').then(module => module.ComposerMore))
 const ColumnHandle = pagePart('ColumnHandle', () => import('@notrecode/web-plugin/column-handle').then(module => module.ColumnHandle))
 const ProjectPicker = pagePart('ProjectPicker', () => import('@notrecode/threads/project-picker').then(module => module.ProjectPicker))
+const StartLine = pagePart('StartLine', () => import('./start-line.ts').then(module => module.StartLine))
 const StartBar = pagePart('StartBar', () => import('@notrecode/threads/web/start-bar-component').then(module => module.StartBar))
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
 const SlotWait = pagePart('SlotWait', () => import('@notrecode/runs/web/slot-wait-component').then(module => module.SlotWait))
@@ -1732,39 +1733,6 @@ const styles = {
     // The chips above it start here on a phone, and its 44 px rows bring their own air: open details still fit `startRoom`.
     phoneLayout: { paddingInline: 1, paddingTop: 0, rowGap: 0 },
   }),
-  startWords: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
-  startRetry: css.class({ phoneLayout: { width: '100%' } }),
-  startWaiting: css.class({ fontSize: 'xs', color: 'fg-muted' }),
-  /** The step itself, pressed to read more: words with a chevron, not a second button beside them. */
-  startToggle: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
-    minHeight: '28px',
-    maxWidth: '100%',
-    padding: 0,
-    border: 0,
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'sm',
-    textAlign: 'start',
-    cursor: 'pointer',
-    _hover: { color: 'fg' },
-    phoneLayout: { minHeight: '44px' },
-    touch: { minHeight: '44px' },
-  }),
-  startStrong: css.class({ color: 'fg', fontWeight: 'medium' }),
-  startStep: css.class({ fontWeight: 'medium' }),
-  startDetail: css.class({ margin: 0, textWrap: 'pretty' }),
-  startDetails: css.class({
-    flexBasis: '100%',
-    maxWidth: '65ch',
-    color: 'fg-muted',
-    fontSize: 'xs',
-    overflowWrap: 'anywhere',
-    phoneLayout: { maxWidth: 'none' },
-  }),
   /**
    * DSH's meter line under the card: one row of the plugins' readings, its 28 px line and 4 px top padding held while their
    * islands load, so the composer above it never moves.
@@ -2838,7 +2806,21 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                             h.div
                               .class(styles.startRoom)
                               .attr('data-part', 'start-room')
-                              .children(startLine(h, model, toThreadView)),
+                              .children(
+                                (model.threadView.starting !== null || model.threadView.folderMissing !== '') &&
+                                  StartLine(h, {
+                                    key: 'start-line',
+                                    props: {
+                                      starting: model.threadView.starting,
+                                      folderMissing: model.threadView.folderMissing,
+                                      host: model.threadView.start.host,
+                                      held: model.threadView.held !== '',
+                                      detailsId: scopedId('thread-start-details'),
+                                      lineClass: styles.startLine,
+                                    },
+                                    onEmit: toThreadView,
+                                  }),
+                              ),
                           // A new thread has nothing to meter yet: its region draws, its line takes no room until the thread exists.
                           model.threadView.threadId === ''
                             ? inputs.region(ThreadRegions.composerMeter, {}, itemEvent)
@@ -3031,104 +3013,6 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
       }),
       addFlow(h, model, panel, toThreadView),
     )
-}
-
-/**
- * The machine the thread waits for, in one line under the chips: the step, which opens its details, and the one thing to do
- * about it. The message box's own button says that a sent message waits, and takes it back (`composer-bar.ts`).
- */
-const startLine = <M>(h: Html.H<M>, model: ThreadPanelModel, toThreadView: (message: ThreadViewMessage) => M) => {
-  const { starting, folderMissing, start, held } = model.threadView
-  const line = (state: string, ...children: ReadonlyArray<View.Content<M> | null>) =>
-    h.div
-      .class(styles.startLine)
-      .attr('data-part', 'start-line')
-      .attr('data-start-line', state)
-      .children(...children)
-  if (starting === null) {
-    if (folderMissing === '') return null
-    return line(
-      'folder',
-      h.span
-        .class(styles.startWords)
-        .attr('role', 'status')
-        .children(
-          h.strong
-            .class(styles.startStrong)
-            .attr('data-tip', folderMissing)
-            .children(folderMissing.split('/').findLast(part => part !== '') ?? folderMissing),
-          ` is not on ${start.host === '' ? 'this machine' : start.host}. Choose a folder there, or send without one.`,
-        ),
-      h.button
-        .attr('type', 'button')
-        .attr('data-start-action', 'choose-folder')
-        .class(buttonClasses.secondarySm)
-        .on('click', toThreadView(ThreadViewMessage.PressedChooseFolder()))
-        .children('Choose folder'),
-    )
-  }
-  const failed = starting.error !== ''
-  const state = failed ? 'failed' : held === '' ? 'starting' : 'held'
-  // `<machine>: <why> — <what to do>` (`describeError`): the machine is on the chip above, and a short why is said at once.
-  const [why = '', ...advice] = starting.error.split(' — ')
-  const named = [starting.name, starting.host].find(name => why.startsWith(`${name}: `))
-  const reason = named === undefined ? why : why.slice(named.length + 2)
-  const short = reason.length <= 80
-  const step = failed ? 'Did not start' : starting.progress || (starting.slow ? 'Still getting ready…' : 'Getting ready…')
-  const about = failed
-    ? short
-      ? advice
-      : [reason, ...advice]
-    : [held === '' ? 'Your message stays here if you cancel or leave.' : 'If you cancel or leave, your message is not sent. It stays here as a draft.']
-  const words = h.span.children(
-    h.strong.class(failed ? styles.startStrong : classes(styles.startStep, textShimmer)).children(step),
-    failed && short && `: ${reason}`,
-    state === 'held' && h.span.class(styles.startWaiting).children(' · Sends when ready'),
-  )
-  return line(
-    state,
-    h.span
-      .class(styles.startWords)
-      .attr('role', 'status')
-      .children(
-        about.length === 0
-          ? words
-          : h.button
-              .attr('type', 'button')
-              .attr('data-start-action', 'details')
-              .attr('aria-expanded', starting.details ? 'true' : 'false')
-              .attr('aria-controls', starting.details ? scopedId('thread-start-details') : undefined)
-              .class(styles.startToggle)
-              .on('click', toThreadView(ThreadViewMessage.ToggledStartDetails()))
-              .children(words, h.span.class(starting.details ? iconMasks.chevronDown : iconMasks.chevron).attr('aria-hidden', 'true')),
-      ),
-    failed
-      ? h.button
-          .attr('type', 'button')
-          .attr('data-start-action', 'again')
-          .class(classes(buttonClasses.primarySm, styles.startRetry))
-          .on('click', toThreadView(ThreadViewMessage.StartedHost({ host: starting.host, name: starting.name })))
-          .children(h.span.class(iconMasks.refresh).attr('aria-hidden', 'true'), 'Start again')
-      : h.button
-          .attr('type', 'button')
-          .attr('data-start-action', 'cancel')
-          .attr('aria-label', 'Cancel start')
-          .attr('data-tip', 'Cancel start')
-          .class(buttonClasses.iconSm)
-          .on('click', toThreadView(ThreadViewMessage.CancelledStart()))
-          .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
-    starting.details && about.length > 0
-      ? h.div
-          .class(styles.startDetails)
-          .attr('id', scopedId('thread-start-details'))
-          .children(
-            // A line each; a hint names its command between backticks.
-            ...about.map(sentence =>
-              h.p.class(styles.startDetail).children(...sentence.split('`').map((part, index) => (index % 2 === 0 ? part : h.code.children(part)))),
-            ),
-          )
-      : null,
-  )
 }
 
 /** Clone a repository… or Add a machine…, over the new-thread page while open; closing picks what it added. */

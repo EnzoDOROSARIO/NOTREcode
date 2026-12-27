@@ -18,7 +18,6 @@ import { EmptyActions } from '../empty-actions.ts'
 import { scopedId, withIdScope } from '@notrecode/web-plugin/id-scope'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import type { KernelClient } from '../kernel-client.ts'
-import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { maxPending } from '@notrecode/threads/web/attachments'
@@ -165,6 +164,7 @@ const FollowFrame = pagePart('FollowFrame', () => import('@notrecode/presence/we
 const FollowTagChip = pagePart('FollowTagChip', () => import('@notrecode/presence/web/follow-frame').then(module => module.FollowTagChip))
 const SettingsDialogChild = pagePart('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 /** A panel's width handle, keyed by the panel: two unkeyed handles would share one instance once a panel is copied. */
+const ColumnHandle = pagePart('ColumnHandle', () => import('@notrecode/web-plugin/column-handle').then(module => module.ColumnHandle))
 const DocumentColumnChild = pagePart('DocumentColumn', () => import('../views/column-handle-component.ts').then(module => module.DocumentColumn))
 
 /** Whether the right side area holds a panel and shows it: DSH's top bar toggle says Hide then. */
