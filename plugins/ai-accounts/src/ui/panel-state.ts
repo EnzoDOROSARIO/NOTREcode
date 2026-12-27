@@ -4,6 +4,7 @@ import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { DragPreview, DropEdge } from '@notrecode/web-plugin/drag-preview'
 import { changeEvents, changeSignals } from '@notrecode/web-plugin/change-signals'
+import { copyText } from '@notrecode/web-plugin/clipboard'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -183,6 +184,7 @@ export const PanelMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Selected: { target: Schema.String },
   PressedBack: {},
+  ProfileCopied: { notice: Schema.String },
   /** This panel's URL state, as it opened or as Back and Forward left it. */
   ReadUrl: { q: Schema.String },
   TypedQuery: { value: Schema.String },
@@ -598,7 +600,22 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
   )
 }
 
+export class CopyProfile extends Command.Service<CopyProfile>()('accounts-panel/CopyProfile', {
+  args: { text: Schema.String, notice: Schema.String },
+  success: PanelMessage,
+}) {
+  static readonly layer = this.toLayer(({ text, notice }) =>
+    Effect.gen(function* () {
+      if (!(yield* copyText(text))) return PanelMessage.Failed({ message: 'Could not copy. Allow clipboard access and try again.' })
+      yield* toast(notice)
+
+      return PanelMessage.ProfileCopied({ notice })
+    }),
+  )
+}
+
 export const panelLayers = [
+  CopyProfile.layer,
   DrawHeld.layer,
   LoadListOff.layer,
   SaveListOff.layer,

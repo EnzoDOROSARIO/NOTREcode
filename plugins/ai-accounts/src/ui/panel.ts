@@ -19,6 +19,7 @@ import { modelsTab } from './panel-models.ts'
 import {
   accountsUrl,
   ChangeSettings,
+  CopyProfile,
   DrawHeld,
   GuardHook,
   listOffChanges,
@@ -147,6 +148,8 @@ const menuEntries = (model: PanelModel): ReadonlyArray<MenuEntry> => {
     { value: 'rename', label: 'Rename account', icon: 'pencil' },
     { value: 'check', label: model.checking === '' ? 'Check again' : 'Checking…', icon: 'refresh', disabled: model.checking !== '' },
     { value: 'usage', label: 'Show usage', icon: 'chart' },
+    ...(peers[at]?.launchCommand ? [{ value: 'copy-command', label: 'Copy CLI command', icon: 'terminal' as const }] : []),
+    ...(peers[at]?.account.profileDir ? [{ value: 'copy-folder', label: 'Copy folder path', icon: 'folder' as const }] : []),
     ...(target === 'header'
       ? [{ value: 'catalog', label: 'Refresh model catalog', icon: 'model' as const }]
       : [
@@ -292,6 +295,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
 
       return next.evolve({ guardPending: 'status' }).run(GuardHook.make({ account: account.id, action: 'status' }))
     },
+    ProfileCopied: ($, { notice }) => $.evolve({ notice, error: '' }),
     OpenedMenu: ($, { target, x, y }) => $.evolve({ menu: { target, x, y } }),
     ClosedMenu: $ => $.evolve({ menu: null }),
     PickedMenu: ($, { value }) => {
@@ -312,6 +316,13 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       const account = target.startsWith('account:') ? accountOf(target) : selected
       const view = $.model.accounts.find(each => each.account.id === account)
       if (view === undefined) return closed
+      if (value === 'copy-command' || value === 'copy-folder') {
+        const command = value === 'copy-command'
+        const text = command ? view.launchCommand : view.account.profileDir
+        if (!text) return closed
+        const host = view.account.host === 'local' ? '' : ` for ${view.account.host}`
+        return closed.run(CopyProfile.make({ text, notice: `Copied ${command ? 'CLI command' : 'folder path'}${host}.` }))
+      }
       if (value === 'rename')
         return closed
           .evolve({ ...selection(`account:${account}`, true), renaming: true, nameDraft: view.account.displayName })

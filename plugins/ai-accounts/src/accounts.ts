@@ -321,8 +321,19 @@ export const makeAccounts = (deps: AccountsDeps) => {
             maximumReadingAgeMs: deps.settings.maximumReadingAgeMs,
             stopBefore: deps.settings.stopBeforeFullPercent,
           })
+    const account = stored.account
+    const driver = driverOf(account)
+    // Only the official executable and profile selectors. A configured wrapper or a lease may carry private arguments.
+    const launchCommand =
+      driver === null || account.profileDir === null || account.secret !== null || account.kind === 'antigravity'
+        ? undefined
+        : ShellCommands.line({
+            environment: environmentOf(account),
+            command: account.kind === 'opencode' ? [driver.binary, '--standalone'] : [driver.binary],
+          })
     return {
-      account: stored.account,
+      account,
+      ...(launchCommand === undefined ? {} : { launchCommand }),
       auth: state.auth,
       quota,
       ...(guard?._tag === 'maximum' || guard?._tag === 'unknown' ? { maximumReason: PlanGuard.reason(guard, now) } : {}),

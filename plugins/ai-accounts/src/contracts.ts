@@ -200,6 +200,8 @@ export type QuotaLeft = typeof QuotaLeft.Type
 
 export const AccountView = Schema.Struct({
   maximumReason: Schema.optionalKey(Schema.String),
+  /** Paste on the account's host to open its official CLI. Only a profile that selects the login by itself has a command. */
+  launchCommand: Schema.optionalKey(Schema.String),
   account: Account,
   /** The last status check, or null before the first one. */
   auth: Schema.NullOr(AuthStatus),

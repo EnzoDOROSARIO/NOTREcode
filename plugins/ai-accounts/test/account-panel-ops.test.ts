@@ -16,7 +16,7 @@ import {
   accountsRecovery,
   accountsUpdate,
 } from '../src/panel-contracts.ts'
-import { accountsKernel } from './harness.ts'
+import { accountsKernel, scratch } from './harness.ts'
 
 /**
  * The operations behind DSH's AI accounts panel, against the real store: renaming and ordering accounts, one account's
@@ -32,6 +32,22 @@ const curated = () =>
   })
 
 describe('AI accounts panel operations', () => {
+  it.effect('the profile command starts the official CLI with a quoted path and no inherited credentials', () =>
+    Effect.gen(function* () {
+      const { profilesRoot } = yield* scratch
+      const root = `${profilesRoot}/Sam's work`
+      const { kernel } = yield* accountsKernel({ accounts: { profilesRoot: root } })
+      yield* kernel.invoke(accountsAdd, { id: 'work', kind: 'claude' })
+      const profileDir = `${root}/claude/work`
+      const [work] = yield* kernel.invoke(accountsList, {})
+      assert.strictEqual(work?.account.profileDir, profileDir)
+      assert.strictEqual(
+        work?.launchCommand,
+        `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR='${profilesRoot}/Sam'\\''s work/claude/work' claude`,
+      )
+    }),
+  )
+
   it.effect('accounts.update renames and accounts.move reorders within the kind, which routing follows', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()

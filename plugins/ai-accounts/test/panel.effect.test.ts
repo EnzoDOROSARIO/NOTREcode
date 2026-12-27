@@ -14,6 +14,7 @@ import { AddAccountChild, AiAccountsPanelNoDeps } from '../src/ui/panel.ts'
 import {
   accountsUrl,
   ChangeSettings,
+  CopyProfile,
   DrawHeld,
   GuardHook,
   LoadListOff,
@@ -345,6 +346,34 @@ describe('AI accounts panel', () => {
         .toHaveText('Show usage')
         .childEmit(Menu, 'accounts-panel-menu', MenuEvents.Picked({ value: 'usage' }))
         .emitted(IslandEvents.OpenPanel({ kind: 'usage', params: { account: 'work' } }))
+    }),
+  )
+
+  it.effect('the account menu offers the command and folder only for a CLI profile', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      const api = view('key', { kind: 'api', profileDir: null, provider: 'mistral', secret: 'secret:KEY' })
+      s.subscription(
+        listRead(0),
+        PanelMessage.Loaded({ accounts: [{ ...work, launchCommand: 'CODEX_HOME=/profiles/work codex' }, api], now: readAt, focus: '' }),
+      )
+        .click(Locator.attr('data-account-menu', 'work'))
+        .expect(Locator.attr('data-menu-item', 'copy-command'))
+        .toHaveText('Copy CLI command')
+        .expect(Locator.attr('data-menu-item', 'copy-folder'))
+        .toHaveText('Copy folder path')
+        .expect(Locator.inside(Locator.attr('data-menu-item', 'copy-command'), Locator.attr('data-menu-icon', 'terminal')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-menu-item', 'copy-folder'), Locator.attr('data-menu-icon', 'folder')))
+        .toExist()
+        .childEmit(Menu, 'accounts-panel-menu', MenuEvents.Picked({ value: 'copy-command' }))
+        .expectExact(CopyProfile.make({ text: 'CODEX_HOME=/profiles/work codex', notice: 'Copied CLI command.' }))
+        .resolve(CopyProfile, PanelMessage.ProfileCopied({ notice: 'Copied CLI command.' }))
+        .click(Locator.attr('data-account-menu', 'key'))
+        .expect(Locator.attr('data-menu-item', 'copy-command'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-menu-item', 'copy-folder'))
+        .toBeAbsent()
     }),
   )
 
