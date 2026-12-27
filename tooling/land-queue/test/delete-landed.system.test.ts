@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, FileSystem, Path, Ref, type Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { ReplacedRules } from '../replaced.ts'
 
 /**
  * `tooling/land-queue/delete-landed.ts` is the queue's post-push hook against a scratch bare origin: a landed line's
@@ -238,6 +239,45 @@ const localFixture = Effect.gen(function* () {
 })
 
 describe('delete-landed', () => {
+  // Planted faults: follow only the first parent; name no missing commit apart.
+  it.live('reads each branch with the commits main lacks, the ones it shares with others too', () =>
+    live(
+      Effect.gen(function* () {
+        const { git, seed, pushWork } = yield* fixture
+        const a = yield* pushWork({ branch: 'l-a', title: 'a', file: 'a1', text: 'a\n' })
+        const b = yield* pushWork({ branch: 'l-b', title: 'b', file: 'b1', text: 'b\n' })
+        yield* git(seed, ['switch', '-q', '-c', 'l-both', 'l-a'])
+        const merged = yield* git(seed, ['merge', '-q', '--no-ff', '-m', 'both', 'l-b'])
+        assert.strictEqual(merged.exitCode, 0, merged.stderr)
+        // Main moves on, and has the work of `l-landed`.
+        yield* git(seed, ['switch', '-q', 'main'])
+        yield* git(seed, ['commit', '-q', '--allow-empty', '-m', 'landed'])
+        const tip = (ref: string) => Effect.map(git(seed, ['rev-parse', ref]), ({ stdout }) => stdout.trim())
+        const pairs = [
+          `l-a=${a}`,
+          `l-b=${b}`,
+          `l-both=${yield* tip('l-both')}`,
+          `l-landed=${yield* tip('main')}`,
+          `l-old=${yield* tip('main~1')}`,
+          `l-missing=${'1'.repeat(40)}`,
+        ]
+        const read = yield* captureProcess({
+          command: 'bash',
+          args: ['-c', ReplacedRules.changesScript, 'bash', 'main', ...pairs],
+          cwd: seed,
+          timeout: '60 seconds',
+          maxBytes: 1024 * 1024,
+        })
+        assert.strictEqual(read.exitCode, 0, read.stderr)
+        const found = Object.fromEntries(ReplacedRules.parseChanges(read.stdout).map(({ name, changes }) => [name, changes.map(({ sha }) => sha).toSorted()]))
+        const both = (yield* git(seed, ['rev-list', 'main..l-both'])).stdout.trim().split('\n').toSorted()
+        assert.strictEqual(both.length, 3)
+        const main = (yield* git(seed, ['rev-list', 'main'])).stdout.trim().split('\n').toSorted()
+        assert.deepStrictEqual(found, { main, 'l-a': [a], 'l-b': [b], 'l-both': both, 'l-landed': [], 'l-old': [] })
+      }),
+    ),
+  )
+
   it.effect('deletes the landed line and its companions and skips missing, main and unreachable remotes', () =>
     live(
       Effect.gen(function* () {
