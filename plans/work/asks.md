@@ -146,7 +146,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Cmd+W closes the PWA window instead of the current tab ^ask00040 state:landed rev:3993c2842a3d owner:agent
 - [ ] Closing the whole window ends its list of closed tabs, while a closed New thread tab's unsent draft stays on the device with no way back to it (left from ask00040, "Cmd+W closes the PWA window instead of the current tab"); waits because the reviewer asked to record it, not build it; starts again when the owner or the lead picks how such a draft is found again ^tabwnd40
 - [ ] Applying another layout empties the list of closed tabs, so the unsent draft of a closed second New thread tab stays on the device with no dependable way back to it (left from ask00040, "Cmd+W closes the PWA window instead of the current tab"; found by reading, not by a run); waits because the reviewer asked to record it, not build it; starts again with the decision on the line above (tabwnd40), which asks the same question ^tabwndap
-- [ ] Allow deleting manually added models from AI Accounts ^ask00041 state:open owner:agent
+- [ ] Allow deleting manually added models from AI Accounts ^ask00041 state:landed rev:e4ba541b6e96 owner:agent reason:"Custom row menu calls accounts.modelSettings.update removeModel (plugins/ai-accounts/src/ui/panel.ts:128,297 and model-curation.ts:138)"
 - [ ] Configurable keybindings for any operation or composition (megacook) ^ask00042 state:open owner:agent
 - [ ] Backlog issue versioning ^ask00043 state:built rev:ff12dd352aff owner:agent
 - [ ] Integrate work onto a branch other than main (for a long-lived branch), and recognize workspaces integrated into other bookmarks ^ask00044 state:open owner:agent
@@ -164,7 +164,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Make dragging on the revision graph feel fast ^ask00056 state:open owner:agent
 - [ ] Cmd+Shift+T reopens the last closed tab in the installed app ^ask00057 state:landed rev:3993c2842a3d owner:agent
 - [ ] Tab fixed-width style and tab quality-of-life ^ask00058 state:built rev:2104345cf430 owner:agent
-- [ ] Builtin long-turn alert fires for completed long turns ^ask00059 state:open owner:agent
+- [ ] Builtin long-turn alert fires for completed long turns ^ask00059 state:decided owner:agent reason:"DSH traces alert was never ported (plans/33-backlog-harvest.md:659,808)"
 - [ ] Board view of the thread list modeled on the backlog board ^ask00060 state:open owner:agent
 - [ ] Creating a thread from a backlog item does not open the new tab or redirect unless configured to (default no) ^ask00061 state:landed rev:99674a7f794d owner:agent
 - [ ] Number hints on backlog tabs while holding Cmd ^ask00062 state:landed rev:97160a59f42f owner:agent
