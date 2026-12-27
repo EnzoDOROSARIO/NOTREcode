@@ -11,13 +11,14 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
-import { runsGet, runsList, RunStates, runsWatch } from '@notrecode/runs/contracts'
+import { runKind } from '@notrecode/runs'
+import { runsGet, runsList, runsStart, RunStates, runsWatch } from '@notrecode/runs/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun, wakeMe } from '@notrecode/triggers'
 import { triggersDisable, triggersList } from '@notrecode/triggers/contracts'
-import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { agentMailPlugin, agentsSend } from '../../agent-mail/src/index.ts'
 import { agentChildren, delegationReport } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
@@ -33,12 +34,16 @@ const lastUser = (request: ModelRequest) => {
   return message?.role === 'user' ? (typeof message.content === 'string' ? message.content : JSON.stringify(message.content)) : ''
 }
 
-/** The worker counts the fruit its last message names, mails it when told to, or ends on a failed tool call without words. */
+/** The worker counts the last fruit it was asked for, mails it when told to, or ends on a failed tool call without words. */
 const worker = (request: ModelRequest): ScriptedTurn => {
   const asked = lastUser(request)
-  const fruit = /ount the (\w+)/u.exec(asked)?.[1] ?? 'nothing'
+  const fruit = [...asked.matchAll(/ount the (\w+)/gu)].at(-1)?.[1] ?? 'nothing'
   const mailTo = /mail it to (thread:[\w-]+)/u.exec(asked)?.[1]
-  if (request.messages.at(-1)?.role === 'tool') return fruit === 'stones' ? { text: [] } : { text: ['Sent it.'] }
+  if (request.messages.at(-1)?.role === 'tool') {
+    const calls = request.messages.slice(request.messages.findLastIndex(message => message.role === 'user')).filter(message => message.role === 'tool')
+    if (asked.includes('then look around') && calls.length === 1) return { toolCalls: [{ name: 'agents_list', params: {} }] }
+    return fruit === 'stones' ? { text: [] } : { text: ['Sent it.'] }
+  }
   if (fruit === 'stones') return { toolCalls: [{ name: 'agents_send', params: { to: 'thread:none-of-that-name', body: 'lost' } }] }
   if (mailTo !== undefined) return { toolCalls: [{ name: 'agents_send', params: { to: mailTo, body: `${fruit}: 3` } }] }
   return { text: [`${fruit}: 3`] }
@@ -83,6 +88,102 @@ const holdPlugin = (hold: Hold) =>
     ]),
   })
 
+/**
+ * A turn of a CLI in the child, as `agent-runtimes` runs one: a message steered into it is posted there and then with an
+ * `agent.steered` part, and one its CLI had not read when the turn ended goes back to the queue under its own id. The turn
+ * after it is the worker's: a message steered into a CLI turn that is over starts it.
+ */
+interface CliTurn {
+  readonly runId: string
+  readonly reads: boolean
+  readonly reached: Deferred.Deferred<void>
+  readonly release: Deferred.Deferred<void>
+  readonly handed: Ref.Ref<ReadonlyArray<string>>
+}
+
+const cliKind = 'agent.external.worker'
+
+const makeCliTurn = (reads = false) =>
+  Effect.gen(function* () {
+    return {
+      runId: 'cli-turn',
+      reads,
+      reached: yield* Deferred.make<void>(),
+      release: yield* Deferred.make<void>(),
+      handed: yield* Ref.make<ReadonlyArray<string>>([]),
+    } satisfies CliTurn
+  })
+
+const cliPlugin = (cli: CliTurn) =>
+  definePlugin({
+    id: 'fixture-cli-turn',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      ...runKind({
+        kind: cliKind,
+        description: 'A turn of a CLI.',
+        input: Schema.Struct({ threadId: Schema.String, agent: Schema.String }),
+        output: Schema.Struct({}),
+        startOperation: agentRun.id,
+        run: ({ threadId }) =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(cli.reached, undefined)
+            yield* Deferred.await(cli.release)
+            if (cli.reads) return {}
+            const kernel = yield* Kernel
+            const handed = yield* Ref.get(cli.handed)
+            const { messages } = yield* kernel.invoke(messagesList, { thread: threadId, limit: 500 }).pipe(Effect.orDie)
+            yield* Effect.forEach(
+              messages.filter(message => handed.includes(message.id)),
+              ({ id, author: { installation, ...author }, parts }) =>
+                kernel
+                  .invoke(agentQueueAdd, { threadId, text: parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n'), clientId: id })
+                  .pipe(
+                    withInvocation({
+                      participant: installation === null ? author : { ...author, installation },
+                      scope: { thread: threadId },
+                      correlationId: cli.runId,
+                    }),
+                    Effect.orDie,
+                  ),
+              { discard: true },
+            )
+
+            return {}
+          }),
+      }),
+      contribute(agentSteer).around({
+        name: 'cli',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            if (input.runId !== cli.runId) return yield* next(input)
+            const kernel = yield* Kernel
+            const turn = yield* kernel.invoke(runsGet, { runId: cli.runId }).pipe(Effect.orDie)
+            const thread = turn.threadId ?? ''
+            const over = RunStates.isTerminal(turn.state)
+            const message = yield* kernel
+              .invoke(messagesSend, {
+                thread,
+                ...(input.once === undefined ? {} : { once: input.once }),
+                parts: [
+                  { _tag: 'Text', text: input.text ?? '' },
+                  ...(over ? [] : [{ _tag: 'Extension' as const, kind: 'agent.steered', data: { runId: cli.runId } }]),
+                ],
+              })
+              .pipe(Effect.orDie)
+            const posted = { messageId: message.id, messageSeq: message.seq, mode: 'next-step' as const }
+            if (over) {
+              const started = yield* kernel.invoke(agentRun, { threadId: thread, agent: 'worker' }).pipe(Effect.orDie)
+              return { ...posted, runId: started.runId, delivered: 'new-run' as const }
+            }
+            yield* Ref.update(cli.handed, ids => [...ids, message.id])
+
+            return { ...posted, runId: cli.runId, delivered: 'next-step' as const }
+          }),
+      }),
+    ]),
+  })
+
 type Settled = SubscriptionRef.SubscriptionRef<ReadonlyArray<string>>
 
 /** The runs whose report is through, wake included. */
@@ -101,7 +202,7 @@ const reportsPlugin = (settled: Settled) =>
 const NoConfig = Schema.Struct({})
 
 const session = <A, E>(
-  options: { readonly home: string; readonly settled: Settled; readonly holds?: ReadonlyArray<Hold>; readonly stalledMinutes?: number },
+  options: { readonly home: string; readonly settled: Settled; readonly holds?: ReadonlyArray<Hold>; readonly cli?: CliTurn; readonly stalledMinutes?: number },
   use: Effect.Effect<A, E, Kernel | Scope.Scope>,
 ) => {
   const extra = [
@@ -130,7 +231,7 @@ const session = <A, E>(
               systemPrompt: 'COORDINATOR: delegate, then read the results.',
               tools: ['agent.delegate', 'agents.send'],
             },
-            { id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: ['agents.send'] },
+            { id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: ['agents.send', 'agents.list'] },
           ],
         }),
       ],
@@ -147,6 +248,7 @@ const session = <A, E>(
       agentMailPlugin({}),
       reportsPlugin(options.settled),
       ...(options.holds ?? []).map(holdPlugin),
+      ...(options.cli === undefined ? [] : [cliPlugin(options.cli)]),
     ],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
@@ -496,6 +598,162 @@ describe('a brief sent to a child that already reported', () => {
           )
         }),
       ),
+    patience,
+  )
+
+  /** A CLI turn that somebody else started runs in the child while `during` does. */
+  const inCliTurn = <A, E, R>(family: Family, cli: CliTurn, during: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      yield* Effect.forkScoped(
+        kernel.invoke(runsStart, {
+          kind: cliKind,
+          runId: cli.runId,
+          threadId: family.child,
+          input: { threadId: family.child, agent: 'worker' },
+          exclusiveKey: `${turnRunKind}:${family.child}`,
+        }),
+      )
+      yield* Deferred.await(cli.reached)
+      yield* during
+    })
+
+  const mail = (family: Family, body: string, wake = true) =>
+    Effect.flatMap(Kernel, kernel => kernel.invoke(agentsSend, { to: `thread:${family.child}`, body, wake }))
+
+  /** The child said these words, and the turn that did has ended. */
+  const answered = (family: Family, words: string) =>
+    Effect.gen(function* () {
+      const said = yield* (yield* Kernel).stream(messagesWatch, { thread: family.child }).pipe(
+        Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+        Stream.filter(message => message.author.kind === 'agent' && textPart(message) === words),
+        Stream.runHead,
+        Effect.timeoutOption('10 seconds'),
+      )
+      assert.isTrue(Option.isSome(Option.flatten(said)), `the child never said "${words}"`)
+      for (const run of yield* turnsOf(family.child)) yield* ended(run)
+    })
+
+  const secondReport = (settled: Settled) =>
+    SubscriptionRef.changes(settled).pipe(
+      Stream.filter(runs => runs.length === 2),
+      Stream.runHead,
+      Effect.timeoutOption('10 seconds'),
+    )
+
+  it.live(
+    'reports once the turn that reads a mail the turn before it ended without reading',
+    () =>
+      inScratch((settled, home) =>
+        Effect.gen(function* () {
+          const cli = yield* makeCliTurn()
+          yield* session(
+            { home, settled, cli },
+            Effect.gen(function* () {
+              const family = yield* delegated(settled)
+              const before = yield* turnsOf(family.parent)
+              yield* inCliTurn(family, cli, mail(family, 'Count the pears').pipe(asClaudeCode(family)))
+              yield* Deferred.succeed(cli.release, undefined)
+              yield* answered(family, 'pears: 3')
+              yield* secondReport(settled)
+              assert.deepStrictEqual(yield* fruitReported(family), ['apples', 'pears'])
+              assert.lengthOf(yield* turnsOf(family.parent), before.length + 1, 'the report woke the coordinator once')
+              assert.lengthOf(yield* turnsOf(family.child), 2, 'the report started no turn in the child')
+              yield* reported(settled, yield* brief(family, 'Count the plums'))
+              assert.deepStrictEqual(yield* fruitReported(family), ['apples', 'pears', 'plums'])
+            }),
+          )
+        }),
+      ),
+    patience,
+  )
+
+  it.live(
+    'still reports that turn when the server restarts between the mail and the end of the turn it went into',
+    () =>
+      inScratch((settled, home) =>
+        Effect.gen(function* () {
+          const cli = yield* makeCliTurn()
+          const family = yield* session(
+            { home, settled, cli },
+            Effect.gen(function* () {
+              const started = yield* delegated(settled)
+              yield* inCliTurn(started, cli, mail(started, 'Count the pears').pipe(asCoordinator(started)))
+
+              return started
+            }),
+          )
+          yield* Deferred.succeed(cli.release, undefined)
+          yield* session(
+            { home, settled, cli },
+            Effect.gen(function* () {
+              yield* answered(family, 'pears: 3')
+              yield* secondReport(settled)
+              assert.deepStrictEqual(yield* fruitReported(family), ['apples', 'pears'])
+            }),
+          )
+        }),
+      ),
+    patience,
+  )
+
+  /** `mails` reach the child during its CLI turn, the child says `words`, and only the brief after that is reported. */
+  const reportsNothing = (options: {
+    readonly mails: (family: Family) => Effect.Effect<unknown, unknown, Kernel>
+    readonly words: string | undefined
+    readonly reads?: boolean
+  }) =>
+    inScratch((settled, home) =>
+      Effect.gen(function* () {
+        const cli = yield* makeCliTurn(options.reads)
+        yield* session(
+          { home, settled, cli },
+          Effect.gen(function* () {
+            const family = yield* delegated(settled)
+            yield* inCliTurn(family, cli, options.mails(family))
+            yield* Deferred.succeed(cli.release, undefined)
+            assert.strictEqual((yield* ended(cli.runId)).state, 'completed')
+            if (options.words !== undefined) yield* answered(family, options.words)
+            yield* reported(settled, yield* brief(family, 'Count the plums'))
+            assert.deepStrictEqual(yield* fruitReported(family), ['apples', 'plums'])
+          }),
+        )
+      }),
+    )
+
+  it.live(
+    'reports nothing for a mail the running turn read itself',
+    () => reportsNothing({ mails: family => mail(family, 'Count the pears').pipe(asCoordinator(family)), words: undefined, reads: true }),
+    patience,
+  )
+
+  it.live(
+    'reports nothing for a mail sent to a running turn without waking',
+    () => reportsNothing({ mails: family => mail(family, 'The limes are gone', false).pipe(asCoordinator(family)), words: undefined }),
+    patience,
+  )
+
+  it.live(
+    'reports nothing for an unread mail of somebody else',
+    () =>
+      reportsNothing({
+        mails: family =>
+          Effect.gen(function* () {
+            const stranger = yield* (yield* Kernel).invoke(threadsCreate, { title: 'a stranger' })
+            yield* mail(family, 'Count the dates').pipe(asCoordinator({ ...family, parent: stranger.id }))
+          }),
+        words: 'dates: 3',
+      }),
+    patience,
+  )
+
+  it.live(
+    'adds no report when the turn that read the mail wrote to the coordinator itself, also before its end',
+    () =>
+      reportsNothing({
+        mails: family => mail(family, `Count the kiwis and mail it to thread:${family.parent} then look around`).pipe(asCoordinator(family)),
+        words: 'Sent it.',
+      }),
     patience,
   )
 })

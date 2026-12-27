@@ -150,6 +150,9 @@ waits for the run (`agent.run` with `wait`) gets none, and one with its own wake
 second wake. The end of such a turn never starts another one in the child. `test/later-briefs.test.ts` proves each.
 
 A child that mailed with `wake: false`, or whose mail still waits in a queue at the end of its turn, is reported as well.
+A mail handed to a running turn of a CLI is part of that turn. When the turn ends without reading it, the mail goes back to
+the child's queue, and the turn that reads it then reports like the others, unless the child wrote to the coordinator
+anywhere in it.
 The new turn does not run under the time limit of work that ended and was reported; work that failed keeps its limit.
 
 ## Open

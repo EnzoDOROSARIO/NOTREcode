@@ -13,6 +13,9 @@ import type { SqlClient } from 'effect/sql'
  * child's report trigger never watched. The child's row then follows that turn and the same trigger is armed for it, so
  * its end reports as the first one did: one mechanism, and a restart in between changes nothing.
  *
+ * A message steered into a running turn of a CLI starts none, but a turn that ends without reading it puts it back in the
+ * child's queue under its own id, from the child's thread. That id is kept, so the turn it starts then reports as well.
+ *
  * Built by operation id: the agent loop and its queue are other plugins, and a kernel may run delegation without them.
  */
 
@@ -39,11 +42,11 @@ const RunInput = Schema.Struct({ threadId: Schema.String, wait: Schema.optionalK
 const decodeRunInput = Schema.decodeUnknownOption(RunInput)
 const RunStarted = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
 const decodeRunStarted = Schema.decodeUnknownOption(RunStarted)
-const Steered = Schema.Struct({ runId: Schema.String, delivered: Schema.String })
+const Steered = Schema.Struct({ runId: Schema.String, delivered: Schema.String, messageId: Schema.optionalKey(Schema.String) })
 const decodeSteered = Schema.decodeUnknownOption(Steered)
 const QueueInput = Schema.Struct({ threadId: Schema.String, clientId: Schema.optionalKey(Schema.String) })
 const decodeQueueInput = Schema.decodeUnknownOption(QueueInput)
-const decodeBriefs = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
+const decodeBriefs = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, steered_into: Schema.NullOr(Schema.String) })))
 const decodeRunSource = Schema.decodeUnknownOption(
   Schema.Struct({ runIds: Schema.Array(Schema.String), states: Schema.optionalKey(Schema.Array(Schema.String)) }),
 )
@@ -121,25 +124,41 @@ export const makeLaterBriefs = ({ sql, byChild, watch }: LaterBriefsDeps) => {
   const forget = (id: string) => sql`DELETE FROM delegation_briefs WHERE id = ${id}`
 
   /** Whether the turn starting now reads a brief of the coordinator that waited in the child's queue; those are taken out. */
-  const takeQueued = Effect.fnUntraced(function* (threadId: string) {
+  const takeQueued = Effect.fnUntraced(function* (threadId: string, runId: string) {
     const kernel = yield* Kernel
     const { correlationId } = yield* CurrentInvocation
-    const waiting = yield* Effect.flatMap(sql`SELECT id FROM delegation_briefs WHERE child_thread = ${threadId}`, decodeBriefs)
+    // A turn before this one read what was steered into it, or put it back; what an earlier turn read is told by now.
+    yield* sql`DELETE FROM delegation_briefs WHERE child_thread = ${threadId} AND (
+      (steered_into <> ${runId} AND returned_at IS NULL)
+      OR (read_by <> ${runId} AND NOT EXISTS (SELECT 1 FROM delegations WHERE child_thread = ${threadId} AND run_id = read_by AND reported_at IS NULL)))`
+    const waiting = yield* Effect.flatMap(
+      sql`SELECT id, steered_into FROM delegation_briefs
+        WHERE child_thread = ${threadId} AND read_by IS NULL AND (steered_into IS NULL OR returned_at IS NOT NULL)`,
+      decodeBriefs,
+    )
     // The queue starts a turn under the id of its last message, and posts the ones before it under theirs.
     const read = yield* Effect.filter(waiting, brief =>
       brief.id === correlationId
         ? Effect.succeed(true)
         : Effect.map(kernel.invoke(messagesList, { thread: threadId, correlationId: brief.id, limit: 1 }), page => page.messages.length > 0),
     )
-    yield* Effect.forEach(read, brief => forget(brief.id), { discard: true })
+    yield* Effect.forEach(
+      read,
+      brief => (brief.steered_into === null ? forget(brief.id) : sql`UPDATE delegation_briefs SET read_by = ${runId} WHERE id = ${brief.id}`),
+      { discard: true },
+    )
 
     return read.length > 0
   })
 
+  /** Whether this turn of the child read a brief that the turn before it had put back unread. */
+  const readReturned = (child: string, runId: string) =>
+    Effect.map(sql`SELECT id FROM delegation_briefs WHERE child_thread = ${child} AND read_by = ${runId} LIMIT 1`, rows => rows.length > 0)
+
   const started = Effect.fnUntraced(function* (turn: { readonly threadId: string; readonly runId: string; readonly awaited: boolean }) {
     const row = yield* byChild(turn.threadId)
     if (Option.isNone(row)) return
-    const queued = yield* takeQueued(turn.threadId)
+    const queued = yield* takeQueued(turn.threadId, turn.runId)
     if (queued || (!turn.awaited && (yield* fromCoordinator(row.value)))) yield* follow(row.value, turn.runId)
   })
 
@@ -149,12 +168,23 @@ export const makeLaterBriefs = ({ sql, byChild, watch }: LaterBriefsDeps) => {
     yield* started({ threadId: asked.value.threadId, runId: run.value.runId, awaited: asked.value.wait === true })
   })
 
+  /** Keeps the id of a coordinator's message that a running turn was handed: that turn may still put it back unread. */
+  const keepSteered = Effect.fnUntraced(function* (steered: typeof Steered.Type, queued: boolean) {
+    if (steered.messageId === undefined) return
+    const { threadId } = yield* (yield* Kernel).invoke(runsGet, { runId: steered.runId })
+    const row = threadId === null ? Option.none() : yield* byChild(threadId)
+    if (Option.isNone(row) || (!queued && !(yield* fromCoordinator(row.value)))) return
+    yield* sql`INSERT OR IGNORE INTO delegation_briefs (id, child_thread, steered_into) VALUES (${steered.messageId}, ${threadId}, ${steered.runId})`
+  })
+
   const afterSteer = Effect.fnUntraced(function* (steered: Option.Option<typeof Steered.Type>) {
     if (Option.isNone(steered)) return
     const { correlationId } = yield* CurrentInvocation
     if (steered.value.delivered !== 'new-run') {
       // A queued brief that joined a running turn started none.
-      if (yield* isBrief(correlationId)) yield* forget(correlationId)
+      const queued = yield* isBrief(correlationId)
+      if (queued) yield* forget(correlationId)
+      if (steered.value.delivered === 'next-step') yield* keepSteered(steered.value, queued)
       return
     }
     const run = yield* (yield* Kernel).invoke(runsGet, { runId: steered.value.runId })
@@ -165,6 +195,12 @@ export const makeLaterBriefs = ({ sql, byChild, watch }: LaterBriefsDeps) => {
   const keepQueued = Effect.fnUntraced(function* (input: typeof QueueInput.Type) {
     const row = yield* byChild(input.threadId)
     if (Option.isNone(row)) return null
+    if (input.clientId !== undefined) {
+      const now = yield* Clock.currentTimeMillis
+      const returned = yield* sql`UPDATE delegation_briefs SET returned_at = ${now}
+        WHERE id = ${input.clientId} AND child_thread = ${input.threadId} AND steered_into IS NOT NULL RETURNING id`
+      if (returned.length > 0) return input.clientId
+    }
     const { correlationId } = yield* CurrentInvocation
     if (!(yield* fromCoordinator(row.value)) && !(yield* isBrief(correlationId))) return null
     // Named and kept before it is queued: an idle child's queue sends it at once.
@@ -212,7 +248,7 @@ export const makeLaterBriefs = ({ sql, byChild, watch }: LaterBriefsDeps) => {
     ),
   ]
 
-  return { contributions }
+  return { contributions, readReturned }
 }
 
 /** Whether the coordinator set its own wake on this run (`wake.me`): it is woken by that one, whether it fired already or not. */
@@ -232,15 +268,17 @@ export const wakesItself = Effect.fn('coordinator own wake')(function* (input: {
 /**
  * Whether the child ended this turn by mailing its coordinator, and that mail reached a turn: a report would say it a
  * second time. A mail sent with `wake: false` names no turn, so the report still comes. `messages` are newest first.
+ * With `anywhere` a mail earlier in the turn counts too: its coordinator was never told that this turn began.
  */
 export const toldByMail = Effect.fn('child told by mail')(function* (input: {
   readonly parentId: string
   readonly childId: string
   readonly since: number
   readonly messages: ReadonlyArray<Message>
+  readonly anywhere: boolean
 }) {
   const lastCall = input.messages.flatMap(message => message.parts.toReversed()).find(part => part._tag === 'ToolCall')
-  if (lastCall === undefined || !sendsMail(lastCall.tool)) return false
+  if (!input.anywhere && (lastCall === undefined || !sendsMail(lastCall.tool))) return false
   const kernel = yield* Kernel
   const invocation = yield* CurrentInvocation
   // By id, and as the coordinator's thread: its box holds what it was sent. A kernel without agent mail has none.

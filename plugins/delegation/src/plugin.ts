@@ -324,6 +324,18 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    // A coordinator's message handed to a running turn: that turn, when it put the message back in the queue unread, and
+    // the turn that read it then.
+    id: '018-delegation-steered-briefs',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE delegation_briefs ADD COLUMN steered_into TEXT`
+        yield* sql`ALTER TABLE delegation_briefs ADD COLUMN returned_at INTEGER`
+        yield* sql`ALTER TABLE delegation_briefs ADD COLUMN read_by TEXT`
+      }),
+    ),
+  },
 ]
 
 /** A delegation without its task text: every field `delegations_facts` holds, so a read of these alone never opens a row. */
@@ -1399,10 +1411,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const mailed = new Set(
             (yield* Effect.filter(finished, child =>
               child.laterBrief && child.state === 'completed' && child.startedAt !== null
-                ? Effect.flatMap(
-                    recentMessages(child.threadId, () => true),
-                    messages => toldByMail({ parentId: input.parentThreadId, childId: child.threadId, since: child.startedAt ?? 0, messages }),
-                  )
+                ? Effect.gen(function* () {
+                    const messages = yield* recentMessages(child.threadId, () => true)
+                    const anywhere = yield* laterBriefs.readReturned(child.threadId, child.runId).pipe(Effect.mapError(storage('read returned briefs')))
+
+                    return yield* toldByMail({ parentId: input.parentThreadId, childId: child.threadId, since: child.startedAt ?? 0, messages, anywhere })
+                  })
                 : Effect.succeed(false),
             )).map(child => child.threadId),
           )
