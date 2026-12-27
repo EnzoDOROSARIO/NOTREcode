@@ -13,20 +13,20 @@ counts compact UTF-8 JSON with Unicode characters counted as code points.
 The array includes brackets and separators. The tokenizer is a proxy for
 model cost. Provider wrappers and the deferred catalog are excluded.
 
-| Tool | Characters before → after | Tokens before → after | Description tokens before → after |
-|---|---:|---:|---:|
-| inbox.list | 1189 → 1016 | 290 → 245 | 134 → 89 |
-| messages.send | 3745 → 3675 | 959 → 940 | 87 → 68 |
-| runtime.info | 432 → 337 | 91 → 72 | 71 → 52 |
-| tools.search | 1267 → 1198 | 308 → 289 | 64 → 45 |
-| tools.call | 530 → 480 | 118 → 108 | 59 → 49 |
-| threads.list | 2258 → 2213 | 525 → 510 | 47 → 32 |
-| tools.describe | 489 → 439 | 113 → 102 | 42 → 31 |
-| messages.list | 2718 → 2670 | 652 → 634 | 40 → 22 |
-| threads.create | 1547 → 1522 | 369 → 365 | 19 → 15 |
-| runs.get | 303 → 288 | 70 → 67 | 18 → 15 |
-| threads.get | 353 → 353 | 84 → 84 | 10 → 10 |
-| Array | 14843 → 14203 | 3580 → 3417 | 591 → 428 |
+| Tool           | Characters before → after | Tokens before → after | Description tokens before → after |
+| -------------- | ------------------------: | --------------------: | --------------------------------: |
+| inbox.list     |               1189 → 1016 |             290 → 245 |                          134 → 89 |
+| messages.send  |               3745 → 3675 |             959 → 940 |                           87 → 68 |
+| runtime.info   |                 432 → 337 |               91 → 72 |                           71 → 52 |
+| tools.search   |               1267 → 1198 |             308 → 289 |                           64 → 45 |
+| tools.call     |                 530 → 480 |             118 → 108 |                           59 → 49 |
+| threads.list   |               2258 → 2213 |             525 → 510 |                           47 → 32 |
+| tools.describe |                 489 → 439 |             113 → 102 |                           42 → 31 |
+| messages.list  |               2718 → 2670 |             652 → 634 |                           40 → 22 |
+| threads.create |               1547 → 1522 |             369 → 365 |                           19 → 15 |
+| runs.get       |                 303 → 288 |               70 → 67 |                           18 → 15 |
+| threads.get    |                 353 → 353 |               84 → 84 |                           10 → 10 |
+| Array          |             14843 → 14203 |           3580 → 3417 |                         591 → 428 |
 
 ## Repeat
 

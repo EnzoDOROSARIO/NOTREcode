@@ -45,7 +45,12 @@ describe('the band evidence', () => {
               // The two state sections, and every row of them: the picture is only worth taking with both drawn.
               yield* Effect.promise(() => page.locator('#section-pinned').waitFor({ state: 'attached', timeout: 0 }))
               yield* Effect.promise(() => page.locator('#section-earlier').waitFor({ state: 'attached', timeout: 0 }))
-              yield* Effect.promise(() => page.locator('#threads [data-thread]').nth(titles.length - 1).waitFor({ state: 'attached', timeout: 0 }))
+              yield* Effect.promise(() =>
+                page
+                  .locator('#threads [data-thread]')
+                  .nth(titles.length - 1)
+                  .waitFor({ state: 'attached', timeout: 0 }),
+              )
               yield* listOption(page, 'select')
               const from = yield* Effect.promise(() => rowOf(page, 'Band bravo').boundingBox())
               const to = yield* Effect.promise(() => rowOf(page, 'Band charlie').boundingBox())

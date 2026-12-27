@@ -29,8 +29,7 @@ export type ToolSchema = typeof ToolSchema.Type
 export const toolsDescribe = defineOperation({
   id: 'tools.describe',
   kind: 'query',
-  description:
-    'Full descriptions and input JSON Schemas by exposed id for tools.call. Find ids with tools.search. Unexposed ids appear in missing. Read-only.',
+  description: 'Full descriptions and input JSON Schemas by exposed id for tools.call. Find ids with tools.search. Unexposed ids appear in missing. Read-only.',
   input: Schema.Struct({ operations: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1), Schema.isMaxLength(20)) }),
   output: Schema.Struct({ tools: Schema.Array(ToolSchema), missing: Schema.Array(Schema.String) }),
 })

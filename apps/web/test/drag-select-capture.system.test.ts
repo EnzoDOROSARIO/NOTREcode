@@ -67,8 +67,7 @@ describe('the drag selection evidence', () => {
               yield* paths.shoot(page, `drag-select-archived-${name}.png`)
               yield* Effect.promise(() => page.close())
               // The next cell archives the same two rows: the fixture is the same on every cell and on both sides.
-              for (const thread of picked)
-                if (thread !== '') yield* invoke('threads.unarchive', { thread })
+              for (const thread of picked) if (thread !== '') yield* invoke('threads.unarchive', { thread })
             })
 
           yield* cell(desktop, 'light', 'light-desktop')

@@ -87,10 +87,7 @@ export class DragBand {
   static readonly foldMillis = (reduced: boolean = DragBand.reducedMotion()): number => (reduced ? 0 : 200)
 
   /** The one notice a batch leaves: the count once, in the words a person reads, and the row that could not go. */
-  static readonly notice = (input: {
-    readonly count: number
-    readonly refusal: { readonly title: string; readonly reason: string } | null
-  }): string => {
+  static readonly notice = (input: { readonly count: number; readonly refusal: { readonly title: string; readonly reason: string } | null }): string => {
     const counted = `${input.count} thread${input.count === 1 ? '' : 's'} archived`
     if (input.refusal === null) return counted
     if (input.count === 0) return `Could not archive “${input.refusal.title}”: ${input.refusal.reason}`

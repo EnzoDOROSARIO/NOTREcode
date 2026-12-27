@@ -1806,9 +1806,7 @@ export class FoldRows extends Command.Service<FoldRows>()('thread-list-island/Fo
 }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ millis }: { readonly millis: number }) =>
-      millis <= 0
-        ? Effect.succeed(ThreadListMessage.RowsFolded())
-        : Effect.sleep(Duration.millis(millis)).pipe(Effect.as(ThreadListMessage.RowsFolded())),
+      millis <= 0 ? Effect.succeed(ThreadListMessage.RowsFolded()) : Effect.sleep(Duration.millis(millis)).pipe(Effect.as(ThreadListMessage.RowsFolded())),
     ),
   )
 }
@@ -4442,11 +4440,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       // the one place a press and a drag on a row means nothing yet — outside it the same press drags the row into the
       // layout. A phone's landing draws none of it, and a finger's pointer never starts one. `drag-select.ts` finds its rows
       // by the sidebar's ids, so a pinned list has no band.
-      Subscription.make('band', !pinnedMode && $.model.selecting && !$.model.compact, on =>
-        on
-          ? DragBand.steps.pipe(Stream.map(bandMessage))
-          : Stream.empty,
-      ),
+      Subscription.make('band', !pinnedMode && $.model.selecting && !$.model.compact, on => (on ? DragBand.steps.pipe(Stream.map(bandMessage)) : Stream.empty)),
     ],
     update: {
       ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
@@ -4589,7 +4583,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const feed = ThreadFeed.archivedHere($.model.feed, archived)
         // A row leaves only on its own confirmation: the refused one is still there, and still picked. Only the rows wait
         // for the fold (`FoldRows`: 200 ms, none under a Reduce Motion request).
-        const next = $.evolve({ feed, selected: remaining, selecting: remaining.length > 0, band: null, folding: archived.length === 0 ? null : { ids: archived } })
+        const next = $.evolve({
+          feed,
+          selected: remaining,
+          selecting: remaining.length > 0,
+          band: null,
+          folding: archived.length === 0 ? null : { ids: archived },
+        })
         return archived.length === 0 ? next : next.run(FoldRows.make({ millis: DragBand.foldMillis() }))
       },
       // The stack is gone: the rows leave the list and its pages are read again. The notice is already up.
@@ -7440,96 +7440,98 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // The place this row holds in the stack a finished archive folds it into: the first one stays, the next rises a
         // row's height onto it, and so on (`fold` in the design preset).
         const foldAt = model.folding === null ? -1 : model.folding.ids.indexOf(thread.id)
-        return h.li
-          .key(rowKey)
-          .class(
-            classes(
-              rowClass,
-              styles.row,
-              parent === undefined ? false : styles.nested,
-              offline(thread.id) ? styles.rowOffline : false,
-              largeIcon ? styles.rowLarge : model.dense ? false : styles.rowRegular,
-              foldAt === -1 ? false : styles.rowFolding,
-            ),
-          )
-          .style(
-            foldAt === -1
-              ? parent === undefined
-                ? {}
-                : { '--tree-depth': String(depth) }
-              : { '--tree-depth': String(depth), '--fold-index': String(foldAt) },
-          )
-          .attr('data-child-of', parent)
-          .attr('data-folding', foldAt === -1 ? undefined : '')
-          .attr('data-active', rowKey === activeRowKey ? 'true' : 'false')
-          .attr('data-open', model.menu === rowKey ? 'true' : 'false')
-          .attr('data-thread', thread.id)
-          .attr('id', domId(`row-${rowKey}`))
-          .attr('aria-busy', model.generatingTitles.includes(thread.id) ? 'true' : undefined)
-          .on('keydown', ({ key }) => closesOnEscape(rowKey, key), { preventDefault: true })
-          // A phone's long press asks for it too (the shell's `row-press.ts`): the row has no ⋯ there.
-          .attr('data-press-menu', '')
-          // A phone's swipe toward the start runs the row's Done (or Dismiss): `row-press.ts`'s `rowSwipe`.
-          .attr('data-swipe-row', thread.archivedAt === null && model.renaming?.threadId !== rowKey && !model.selecting ? '' : undefined)
-          // A right click opens the same menu, at the pointer (DSH's context menu).
-          // Where its menu opened, readable as state: `x,y` at the pointer, absent when it hangs off the row's `⋯`.
-          .attr('data-menu-point', rowMenuPoint(rowKey))
-          .on(
-            'contextmenu',
-            ({ x, y }) => (model.renaming?.threadId === rowKey ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: rowKey, at: { x, y } })),
-            { preventDefault: true },
-          )
-          .children(
-            // The row's own block is the hover target, not the item: the subagent lines a plugin draws under it
-            // (`thread.row.children`) are other threads, and pointing at one opened this row's card (owner 2026-12-17).
-            h.div
-              .class(classes(styles.rowMain, parent === undefined ? false : styles.elbow, largeIcon ? styles.rowMainLarge : false))
-              .attr('data-row-hover', rowKey)
-              .on('mouseenter', ThreadListMessage.PointedRow({ thread: rowKey }))
-              .on('mouseleave', payload => ThreadListMessage.LeftRow({ thread: rowKey, at: hoverIntent.at(payload) }))
-              .children(
-                // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
-                // inside a label so the whole square beside the title picks the row instead of the 22 px box alone.
-                ...(model.selecting && model.renaming?.threadId !== rowKey && thread.archivedAt === null
-                  ? [
-                      h.label
-                        .attr('data-pick', thread.id)
-                        .class(styles.pickTarget)
-                        .children(
-                          h.input
-                            .attr('type', 'checkbox')
-                            .attr('id', domId(`pick-${rowKey}`))
-                            .class(styles.pick)
-                            .attr('aria-label', `Select ${thread.title}`)
-                            .checked(model.selected.includes(thread.id))
-                            .on('click', ThreadListMessage.ToggledSelection({ threadId: thread.id })),
-                        ),
-                    ]
-                  : []),
-                ...rowBody(thread, rowKey),
-                ...(model.renaming?.threadId === rowKey
-                  ? []
-                  : [
-                      // Outside the trail, which ignores the pointer and hides under the hover actions: the chevron stays pressable.
-                      ...childToggle(thread, rowKey),
-                      ...(largeIcon
-                        ? []
-                        : [
-                            h.div.class(styles.trail).children(
-                              // A paired machine that did not answer: the row says so in words, not only in its muted colour.
-                              ...(offline(thread.id) ? [h.span.class(styles.hostOffline).attr('data-part', 'row-offline').children('offline')] : []),
-                              ...modelMark(thread),
-                              h.span.class(styles.age).attr('data-part', 'row-age').children(ageWords(thread)),
-                            ),
-                          ]),
-                      rowTools(thread, rowKey),
-                    ]),
+        return (
+          h.li
+            .key(rowKey)
+            .class(
+              classes(
+                rowClass,
+                styles.row,
+                parent === undefined ? false : styles.nested,
+                offline(thread.id) ? styles.rowOffline : false,
+                largeIcon ? styles.rowLarge : model.dense ? false : styles.rowRegular,
+                foldAt === -1 ? false : styles.rowFolding,
               ),
-            ...treeLines(through),
-            // Its running subagents are the opened list's head (owner 2026-12-17): a closed chevron draws no child at all. A
-            // sub-thread's chevron opens its own the same way (owner 2026-12-17: it flipped and drew nothing).
-            ...(isExpanded(thread.id) && (parent === undefined || childCount(thread.id) > 0) ? rowChildren(thread.id, rowKey) : []),
-          )
+            )
+            .style(
+              foldAt === -1
+                ? parent === undefined
+                  ? {}
+                  : { '--tree-depth': String(depth) }
+                : { '--tree-depth': String(depth), '--fold-index': String(foldAt) },
+            )
+            .attr('data-child-of', parent)
+            .attr('data-folding', foldAt === -1 ? undefined : '')
+            .attr('data-active', rowKey === activeRowKey ? 'true' : 'false')
+            .attr('data-open', model.menu === rowKey ? 'true' : 'false')
+            .attr('data-thread', thread.id)
+            .attr('id', domId(`row-${rowKey}`))
+            .attr('aria-busy', model.generatingTitles.includes(thread.id) ? 'true' : undefined)
+            .on('keydown', ({ key }) => closesOnEscape(rowKey, key), { preventDefault: true })
+            // A phone's long press asks for it too (the shell's `row-press.ts`): the row has no ⋯ there.
+            .attr('data-press-menu', '')
+            // A phone's swipe toward the start runs the row's Done (or Dismiss): `row-press.ts`'s `rowSwipe`.
+            .attr('data-swipe-row', thread.archivedAt === null && model.renaming?.threadId !== rowKey && !model.selecting ? '' : undefined)
+            // A right click opens the same menu, at the pointer (DSH's context menu).
+            // Where its menu opened, readable as state: `x,y` at the pointer, absent when it hangs off the row's `⋯`.
+            .attr('data-menu-point', rowMenuPoint(rowKey))
+            .on(
+              'contextmenu',
+              ({ x, y }) => (model.renaming?.threadId === rowKey ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: rowKey, at: { x, y } })),
+              { preventDefault: true },
+            )
+            .children(
+              // The row's own block is the hover target, not the item: the subagent lines a plugin draws under it
+              // (`thread.row.children`) are other threads, and pointing at one opened this row's card (owner 2026-12-17).
+              h.div
+                .class(classes(styles.rowMain, parent === undefined ? false : styles.elbow, largeIcon ? styles.rowMainLarge : false))
+                .attr('data-row-hover', rowKey)
+                .on('mouseenter', ThreadListMessage.PointedRow({ thread: rowKey }))
+                .on('mouseleave', payload => ThreadListMessage.LeftRow({ thread: rowKey, at: hoverIntent.at(payload) }))
+                .children(
+                  // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
+                  // inside a label so the whole square beside the title picks the row instead of the 22 px box alone.
+                  ...(model.selecting && model.renaming?.threadId !== rowKey && thread.archivedAt === null
+                    ? [
+                        h.label
+                          .attr('data-pick', thread.id)
+                          .class(styles.pickTarget)
+                          .children(
+                            h.input
+                              .attr('type', 'checkbox')
+                              .attr('id', domId(`pick-${rowKey}`))
+                              .class(styles.pick)
+                              .attr('aria-label', `Select ${thread.title}`)
+                              .checked(model.selected.includes(thread.id))
+                              .on('click', ThreadListMessage.ToggledSelection({ threadId: thread.id })),
+                          ),
+                      ]
+                    : []),
+                  ...rowBody(thread, rowKey),
+                  ...(model.renaming?.threadId === rowKey
+                    ? []
+                    : [
+                        // Outside the trail, which ignores the pointer and hides under the hover actions: the chevron stays pressable.
+                        ...childToggle(thread, rowKey),
+                        ...(largeIcon
+                          ? []
+                          : [
+                              h.div.class(styles.trail).children(
+                                // A paired machine that did not answer: the row says so in words, not only in its muted colour.
+                                ...(offline(thread.id) ? [h.span.class(styles.hostOffline).attr('data-part', 'row-offline').children('offline')] : []),
+                                ...modelMark(thread),
+                                h.span.class(styles.age).attr('data-part', 'row-age').children(ageWords(thread)),
+                              ),
+                            ]),
+                        rowTools(thread, rowKey),
+                      ]),
+                ),
+              ...treeLines(through),
+              // Its running subagents are the opened list's head (owner 2026-12-17): a closed chevron draws no child at all. A
+              // sub-thread's chevron opens its own the same way (owner 2026-12-17: it flipped and drew nothing).
+              ...(isExpanded(thread.id) && (parent === undefined || childCount(thread.id) > 0) ? rowChildren(thread.id, rowKey) : []),
+            )
+        )
       }
 
       const hitRow = (hit: ThreadSearchHit) => {

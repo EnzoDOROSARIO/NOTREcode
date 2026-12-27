@@ -3814,10 +3814,7 @@ describe('the thread list archives a selection', () => {
         s.click(Locator.attr('id', 'archive-selected'))
           .expectExact(ArchiveSelected.make({ threadIds: ['n1', 'n2', 'e1'] }))
           // All three went: they fold into one stack, then the page is read again for the rows that are left.
-          .resolve(
-            ArchiveSelected,
-            ThreadListMessage.ArchivedSelected({ archived: ['n1', 'n2', 'e1'], refusedThreadId: null, refusedReason: '' }),
-          )
+          .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['n1', 'n2', 'e1'], refusedThreadId: null, refusedReason: '' }))
           .expectExact(FoldRows.make({ millis: DragBand.foldMillis() }))
           .resolve(FoldRows, ThreadListMessage.RowsFolded())
           .expectExact(LoadThreadsPage.make({ append: false, asked: 3 }))

@@ -83,8 +83,7 @@ describe('the rows a mouse drag passes', () => {
           const { server, token } = yield* call(page)
           const ids = new Map<string, string>()
           for (const title of titles) ids.set(title, (yield* Effect.promise(() => rowOf(page, title).getAttribute('data-thread'))) ?? '')
-          for (const title of pinned)
-            yield* invokeOperation({ server, token, operation: 'threads.mark', input: { thread: ids.get(title), pinned: true } })
+          for (const title of pinned) yield* invokeOperation({ server, token, operation: 'threads.mark', input: { thread: ids.get(title), pinned: true } })
           // The rows were seeded and pinned behind the page's back: the list reads them in its page.
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() => page.locator('#section-pinned').waitFor({ state: 'attached', timeout: 45_000 }))
@@ -95,7 +94,8 @@ describe('the rows a mouse drag passes', () => {
           yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'no-preference' }))
 
           /** The rows the list draws as a person can pick them, in the order the screen holds them. */
-          const drawn = () => Effect.promise(() => page.locator('#threads li[data-thread] [data-pick]').evaluateAll(rows => rows.map(row => row.getAttribute('data-pick') ?? '')))
+          const drawn = () =>
+            Effect.promise(() => page.locator('#threads li[data-thread] [data-pick]').evaluateAll(rows => rows.map(row => row.getAttribute('data-pick') ?? '')))
 
           // Two sections drawn, one of them folded away: its two rows are on no screen at all.
           assert.strictEqual(yield* drawn().pipe(Effect.map(rows => rows.length)), titles.length, 'every row is drawn')
@@ -141,9 +141,7 @@ describe('the rows a mouse drag passes', () => {
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           // Held across the frames the swallow's own task ends in, then let go: the release still clicks nothing.
           yield* Effect.promise(() =>
-            page.evaluate(
-              () => new Promise(done => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(() => done(null)))),
-            ),
+            page.evaluate(() => new Promise(done => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(() => done(null))))),
           )
           yield* Effect.promise(() => page.mouse.up())
           yield* seeText(page, '#selection-count', '2 selected')
