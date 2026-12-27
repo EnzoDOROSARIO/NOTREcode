@@ -64,7 +64,19 @@ describe('web: message parts, the image menu and the busy tab', () => {
             yield* seeAttached(page, '#message-draft')
             yield* pasteImages(page)
             yield* Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"] img').nth(1).waitFor({ state: 'attached', timeout: 10_000 }))
-            yield* fill(page, '#message-draft', 'Compare these two charts')
+            // Each picture's name is in the draft before the words: typing over a name takes its picture out.
+            yield* Effect.promise(() =>
+              page.waitForFunction(
+                () => {
+                  const field = document.querySelector('#message-draft')
+                  return field !== null && 'value' in field && String(field.value).includes('@Image2')
+                },
+                undefined,
+                { timeout: 10_000 },
+              ),
+            )
+            yield* press(page, '#message-draft', 'End')
+            yield* Effect.promise(() => page.locator('#message-draft').pressSequentially('Compare these two charts'))
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'Two charts received.')
             // A pasted picture is named in the draft (`@Image1`) and drawn where its name stands: both are in the one
