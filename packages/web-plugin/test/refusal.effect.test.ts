@@ -18,7 +18,7 @@ const sample = (refusal: { readonly message: string; readonly hint: string }) =>
     view: h => Refusal.view(h, refusal),
   })
 
-const configCommand = ['notre', 'config', 'set', 'workspace.pullRequests.secret', 'secret:GITHUB'].join(' ')
+const configCommand = ['notre', 'config', 'set', 'workspace.pullRequests.github.secret', 'secret:GITHUB'].join(' ')
 const enableThreads = ['notre', 'plugins', 'enable', 'threads'].join(' ')
 const configHint = `Turn it on with \`${configCommand}\` (the alias, never the token itself), then retry.`
 

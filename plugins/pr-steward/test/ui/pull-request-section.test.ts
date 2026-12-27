@@ -27,7 +27,7 @@ import { pullRequestSection } from '../../src/ui-metadata.ts'
  * knows of this repository's pull request, with Check now and Watch running the steward's own operations.
  *
  * The slot carries a repository root and a pull request number as text; the steward is keyed by `owner/name#number`.
- * The section resolves the repository through `vcs.pullRequest.list`'s slug and matches the steward on repository and
+ * The section resolves the repository through `vcs.pullRequest.overview`'s slug and matches the steward on repository and
  * number, never on the number alone. A watch needs a thread (`prSteward.watch` takes a threadId the slot does not
  * carry): a stopped steward resumes with its recorded config, while an unwatched pull request shows the command to
  * start one from a thread instead of guessing one.
@@ -71,7 +71,7 @@ const steward = (over: Partial<StewardStatus> = {}): StewardStatus => ({
 const noToken = {
   _tag: 'PullRequestRefused',
   message: 'Pull requests need a GitHub token: this installation configures no forge token reference.',
-  hint: 'Turn it on with `notre config set workspace.pullRequests.secret secret:GITHUB` (the alias, never the token itself), then retry.',
+  hint: 'Turn it on with `notre config set workspace.pullRequests.github.secret secret:GITHUB` (the alias, never the token itself), then retry.',
   reason: 'noToken',
 }
 
@@ -104,7 +104,7 @@ const clientOf = (options: FakeOptions = {}) => {
         inputs.push(input)
         const fail = (error: unknown) => Effect.fail(error as never)
         switch (operation.id) {
-          case 'vcs.pullRequest.list':
+          case 'vcs.pullRequest.overview':
             if (options.slugError !== undefined) return yield* fail(options.slugError)
             return yield* Schema.decodeUnknownEffect(operation.output)({ root, readAt: now, slug: options.slug ?? config.repo, rows: [] }).pipe(Effect.orDie)
           case 'prSteward.list':
@@ -176,7 +176,7 @@ describe('the PR steward section', () => {
     assert.deepStrictEqual(pullRequestSection.source, { _tag: 'Island', module: '@notrecode/pr-steward/ui/pull-request-section' })
     assert.sameMembers(
       [...(pullRequestSection.requires ?? [])],
-      ['prSteward.list', 'prSteward.status', 'prSteward.check', 'prSteward.watch', 'vcs.pullRequest.list'],
+      ['prSteward.list', 'prSteward.status', 'prSteward.check', 'prSteward.watch', 'vcs.pullRequest.overview'],
     )
     assert.isTrue(Schema.is(UiContribution)(pullRequestSection))
     assert.strictEqual(pullRequestSectionIsland.component, PullRequestSection)
@@ -192,7 +192,7 @@ describe('the PR steward section', () => {
       const message = yield* readSection(root, number).pipe(Effect.provideService(KernelClient, client))
       assert.strictEqual(message._tag, 'Loaded')
       assert.strictEqual(message._tag === 'Loaded' ? message.status.id : '', 'Doop/App#12')
-      assert.deepStrictEqual(asked, ['vcs.pullRequest.list', 'prSteward.list', 'prSteward.status'])
+      assert.deepStrictEqual(asked, ['vcs.pullRequest.overview', 'prSteward.list', 'prSteward.status'])
       assert.deepStrictEqual(inputs[0], { root, state: 'open', maxAge: 60_000 })
       assert.deepStrictEqual(inputs[1], {})
       assert.deepStrictEqual(inputs[2], { id: 'Doop/App#12' })
@@ -208,7 +208,7 @@ describe('the PR steward section', () => {
       const { client, asked } = clientOf({ slug: 'doop/app', stewards })
       const message = yield* readSection(root, number).pipe(Effect.provideService(KernelClient, client))
       assert.strictEqual(message._tag, 'NotWatched')
-      assert.deepStrictEqual(asked, ['vcs.pullRequest.list', 'prSteward.list'])
+      assert.deepStrictEqual(asked, ['vcs.pullRequest.overview', 'prSteward.list'])
     }),
   )
 
@@ -221,7 +221,7 @@ describe('the PR steward section', () => {
       assert.strictEqual(message?._tag, 'Failed')
       const text = message?._tag === 'Failed' ? message.message : ''
       assert.include(text, 'Pull requests need a GitHub token')
-      assert.include(text, 'notre config set workspace.pullRequests.secret secret:GITHUB')
+      assert.include(text, 'notre config set workspace.pullRequests.github.secret secret:GITHUB')
     }),
   )
 
@@ -267,7 +267,7 @@ describe('the PR steward section', () => {
         (yield* Ref.get(seen)).map(message => message._tag),
         ['Loaded'],
       )
-      const reads = () => asked.filter(id => id === 'vcs.pullRequest.list').length
+      const reads = () => asked.filter(id => id === 'vcs.pullRequest.overview').length
       assert.strictEqual(reads(), 1)
 
       yield* TestClock.adjust('60 seconds')
@@ -426,7 +426,7 @@ describe('the PR steward section', () => {
     Effect.gen(function* () {
       const first = yield* valid()
       const message =
-        'Pull requests need a GitHub token — Turn it on with `notre config set workspace.pullRequests.secret secret:GITHUB` (the alias, never the token itself), then retry.'
+        'Pull requests need a GitHub token — Turn it on with `notre config set workspace.pullRequests.github.secret secret:GITHUB` (the alias, never the token itself), then retry.'
       first.subscription(Subscription.keyOf('steward', [root, number, 0]), Message.Failed({ message }))
       first.expect(Locator.attr('data-pr-steward-section', 'failed')).toExist()
       first.expect(Locator.attr('data-pr-steward-error')).toHaveText(message)

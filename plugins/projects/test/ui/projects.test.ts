@@ -366,7 +366,7 @@ describe('the Projects panel', () => {
       s.subscription(projectsListKey(0), ProjectsMessage.LoadedProjects({ projects: [fresh], now }))
       s.subscription(summaryKey('threads', paths), ProjectsMessage.LoadedPart({ part: 'threads', rows: [{ project: fresh.path, value: threads() }], now }))
       s.subscription(summaryKey('reviews', paths), ProjectsMessage.LoadedPart({ part: 'reviews', rows: [{ project: fresh.path, value: reviews() }], now }))
-      const command = ['notre', 'config', 'set', 'workspace.pullRequests.secret', 'secret:GITHUB'].join(' ')
+      const command = ['notre', 'config', 'set', 'workspace.pullRequests.github.secret', 'secret:GITHUB'].join(' ')
       const hint = `Turn it on with \`${command}\` (the alias, never the token itself), then retry.`
       s.subscription(
         summaryKey('pullRequests', paths),
@@ -1511,7 +1511,7 @@ describe('the Overview tab', () => {
           rows: [{ project: '/projects/potager', value }],
           now,
         }) satisfies typeof OverviewMessage.Type
-      const command = ['notre', 'config', 'set', 'workspace.pullRequests.secret', 'secret:GITHUB'].join(' ')
+      const command = ['notre', 'config', 'set', 'workspace.pullRequests.github.secret', 'secret:GITHUB'].join(' ')
       s.subscription(
         summaryKey('pullRequests', ['/projects/potager']),
         part('pullRequests', unknown('noToken', 'Pull requests need a GitHub token.', `Turn it on with \`${command}\`, then retry.`)),

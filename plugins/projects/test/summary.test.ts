@@ -8,7 +8,7 @@ import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 import { threadsTitles, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { type PlacementFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { JjCommandFailed, vcsLog, workspacesRevision } from '@notrecode/workspace/contracts'
-import { type PullRequestRow, PullRequestRefused, vcsLastFetch, vcsPullRequestList } from '@notrecode/workspace/repository-pull-request-contracts'
+import { type PullRequestRow, PullRequestRefused, vcsLastFetch, vcsPullRequestOverview } from '@notrecode/workspace/repository-pull-request-contracts'
 import { Effect, Ref } from 'effect'
 import { type PartValue, type PullRequestsPart, type ReviewsPart, type ThreadsPart, projectsSummary } from '../src/contracts.ts'
 import { projectsPlugin } from '../src/index.ts'
@@ -19,7 +19,7 @@ const projectC = '/projects/remote-less'
 
 type LogOutput = typeof vcsLog.output.Type
 type TitleRow = (typeof threadsTitles.output.Type)['threads'][number]
-type PullRequestListOutput = typeof vcsPullRequestList.output.Type
+type PullRequestListOutput = typeof vcsPullRequestOverview.output.Type
 type LastFetchOutput = typeof vcsLastFetch.output.Type
 
 const localParticipant: TitleRow['createdBy'] = { id: 'local', kind: 'human', installation: null }
@@ -137,7 +137,7 @@ interface FixtureOptions {
   readonly facts?: (input: typeof threadsPlacementFacts.input.Type) => Effect.Effect<{ readonly facts: ReadonlyArray<PlacementFacts> }, ThreadsStorageFailure>
   readonly titles?: (input: typeof threadsTitles.input.Type) => Effect.Effect<{ readonly threads: ReadonlyArray<TitleRow> }, ThreadsStorageFailure>
   readonly reviews?: (input: typeof reviewsList.input.Type) => Effect.Effect<ReadonlyArray<ReviewSummary>, ReviewsFailure>
-  readonly pullRequests?: (input: typeof vcsPullRequestList.input.Type) => Effect.Effect<PullRequestListOutput, PullRequestRefused>
+  readonly pullRequests?: (input: typeof vcsPullRequestOverview.input.Type) => Effect.Effect<PullRequestListOutput, PullRequestRefused>
   readonly lastFetch?: (input: typeof vcsLastFetch.input.Type) => Effect.Effect<LastFetchOutput, PullRequestRefused>
   readonly log?: (input: typeof vcsLog.input.Type) => Effect.Effect<LogOutput, JjCommandFailed>
   readonly revision?: (input: typeof workspacesRevision.input.Type) => Effect.Effect<typeof workspacesRevision.output.Type>
@@ -151,7 +151,7 @@ const fixturePlugin = (options: FixtureOptions = {}) => {
   const operations = [
     ...(omit.has('threads') ? [] : [threadsPlacementFacts, threadsTitles]),
     ...(omit.has('reviews') ? [] : [reviewsList]),
-    ...(omit.has('workspace') ? [] : [vcsPullRequestList, vcsLastFetch, vcsLog, workspacesRevision]),
+    ...(omit.has('workspace') ? [] : [vcsPullRequestOverview, vcsLastFetch, vcsLog, workspacesRevision]),
   ]
   const contributions = [
     ...(omit.has('threads')
@@ -180,7 +180,7 @@ const fixturePlugin = (options: FixtureOptions = {}) => {
     ...(omit.has('workspace')
       ? []
       : [
-          contribute(vcsPullRequestList).impl({
+          contribute(vcsPullRequestOverview).impl({
             name: 'fixture',
             strength: 'default',
             run: input =>
@@ -418,13 +418,13 @@ describe('projects.summary', () => {
       const reviews = yield* kernel.invoke(projectsSummary, { part: 'reviews', projects: [projectA] }).pipe(Effect.provideService(CallerGrant, grant))
       denied(reviews.rows[0]?.value, 'reviews.list')
       const pullRequests = yield* kernel.invoke(projectsSummary, { part: 'pullRequests', projects: [projectA] }).pipe(Effect.provideService(CallerGrant, grant))
-      denied(pullRequests.rows[0]?.value, 'vcs.pullRequest.list')
+      denied(pullRequests.rows[0]?.value, 'vcs.pullRequest.overview')
       const history = yield* kernel.invoke(projectsSummary, { part: 'history', projects: [projectA] }).pipe(Effect.provideService(CallerGrant, grant))
       denied(history.rows[0]?.value, 'vcs.log')
       const checks = yield* kernel.invoke(projectsSummary, { part: 'checks', projects: [projectA] }).pipe(Effect.provideService(CallerGrant, grant))
-      denied(checks.rows[0]?.value, 'vcs.pullRequest.list')
+      denied(checks.rows[0]?.value, 'vcs.pullRequest.overview')
 
-      const allowed = new Set(['projects.summary', 'threads.titles', 'reviews.list', 'vcs.pullRequest.list', 'vcs.log', 'vcs.lastFetch'])
+      const allowed = new Set(['projects.summary', 'threads.titles', 'reviews.list', 'vcs.pullRequest.overview', 'vcs.log', 'vcs.lastFetch'])
       const allowedThreads = yield* kernel.invoke(projectsSummary, { part: 'threads', projects: [projectA] }).pipe(Effect.provideService(CallerGrant, allowed))
       assert.strictEqual(allowedThreads.rows[0]?.value._tag, 'Threads')
       const allowedHistory = yield* kernel.invoke(projectsSummary, { part: 'history', projects: [projectA] }).pipe(Effect.provideService(CallerGrant, allowed))
@@ -462,7 +462,7 @@ describe('projects.summary', () => {
 
   it.effect('names a missing token and a missing repository on the Unknown it answers', () =>
     Effect.gen(function* () {
-      const configHint = ['notre', 'config', 'set', 'workspace.pullRequests.secret', 'secret:GITHUB'].join(' ')
+      const configHint = ['notre', 'config', 'set', 'workspace.pullRequests.github.secret', 'secret:GITHUB'].join(' ')
       const kernel = yield* makeKernel([
         fixturePlugin({
           pullRequests: input =>
@@ -492,7 +492,7 @@ describe('projects.summary', () => {
       const answer = yield* kernel.invoke(projectsSummary, { part: 'pullRequests', projects: [projectA, projectB, projectC] })
       const noToken = unknownOf(answer.rows[0]?.value)
       assert.strictEqual(noToken.reason, 'noToken')
-      assert.include(noToken.hint, 'workspace.pullRequests.secret')
+      assert.include(noToken.hint, 'workspace.pullRequests.github.secret')
       assert.strictEqual(unknownOf(answer.rows[1]?.value).reason, 'notRepository')
       assert.strictEqual(unknownOf(answer.rows[2]?.value).reason, 'noRemote')
     }).pipe(Effect.scoped),
@@ -523,7 +523,7 @@ describe('projects.summary', () => {
 
   it.effect('reads open pull requests and counts failing checks, newest three', () =>
     Effect.gen(function* () {
-      const asked = yield* Ref.make<ReadonlyArray<typeof vcsPullRequestList.input.Type>>([])
+      const asked = yield* Ref.make<ReadonlyArray<typeof vcsPullRequestOverview.input.Type>>([])
       const kernel = yield* makeKernel([
         fixturePlugin({
           pullRequests: input =>
@@ -646,7 +646,7 @@ describe('projects.summary', () => {
 
   it.effect('the checks part maps the forge rows and answers its refusal as the read names it', () =>
     Effect.gen(function* () {
-      const asked = yield* Ref.make<ReadonlyArray<typeof vcsPullRequestList.input.Type>>([])
+      const asked = yield* Ref.make<ReadonlyArray<typeof vcsPullRequestOverview.input.Type>>([])
       const kernel = yield* makeKernel([
         fixturePlugin({
           pullRequests: input =>

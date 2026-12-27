@@ -12,16 +12,17 @@ import { workspacePlugin } from '../src/index.ts'
 import { readLastFetch } from '../src/last-fetch.ts'
 import { makeGit } from '../src/git.ts'
 import { makeJj } from '../src/jj.ts'
+import type { ForgeSetting } from '../src/pull-requests.ts'
 import { vcsLastFetch, vcsPullRequestGet, vcsPullRequestList, vcsPullRequestSearch } from '../src/repository-pull-request-contracts.ts'
 import { executable, jjEnvironment } from './harness.ts'
 
-const token: SecretsShape = { resolve: () => Effect.succeed(Redacted.make('fixture-token-never-printed')) }
+const token: SecretsShape = { resolve: ref => Effect.succeed(Redacted.make(`fixture-token-of-${ref}`)) }
 
 const database = temporaryDatabase('workspace-repository-pull-requests.db')
 
 const services = () => Layer.mergeAll(NodeServices.layer, database, Workspace.layer('/notrecode-installation'), ShellJobs.layer)
 
-const pullRequestsConfigCommand = ['notre', 'config', 'set', 'workspace.pullRequests.secret', 'secret:GITHUB'].join(' ')
+const pullRequestsConfigCommand = ['notre', 'config', 'set', 'workspace.pullRequests.github.secret', 'secret:GITHUB'].join(' ')
 
 interface Asked {
   readonly program: string
@@ -73,6 +74,8 @@ interface HttpRequestRecord {
   readonly method: string
   readonly url: string
   readonly body: string | undefined
+  /** Every credential header the request carries, whichever forge it is for. */
+  readonly credentials: ReadonlyArray<string>
 }
 
 /** An in-memory GitHub or GitLab: answers from the test, records every request, never reaches the network. */
@@ -81,7 +84,8 @@ const fakeHttp = (answer: (request: HttpRequestRecord) => HttpAnswer) => {
   const client = HttpClient.make(request =>
     Effect.sync(() => {
       const body = request.body._tag === 'Uint8Array' ? new TextDecoder().decode(request.body.body) : undefined
-      const recorded: HttpRequestRecord = { method: request.method, url: request.url, body }
+      const credentials = ['authorization', 'private-token'].flatMap(name => request.headers[name] ?? [])
+      const recorded: HttpRequestRecord = { method: request.method, url: request.url, body, credentials }
       requests.push(recorded)
       const reply = answer(recorded)
       return HttpClientResponse.fromWeb(
@@ -100,7 +104,7 @@ const iso = (ms: number) => new Date(ms).toISOString()
 
 interface KernelOptions {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
-  readonly pullRequests?: { readonly secret: string; readonly apiBase?: string | undefined; readonly http?: HttpClient.HttpClient | undefined } | undefined
+  readonly pullRequests?: { readonly github?: ForgeSetting; readonly gitlab?: ForgeSetting; readonly http?: HttpClient.HttpClient | undefined } | undefined
 }
 
 const makeRepositoryKernel = (options: KernelOptions) =>
@@ -203,7 +207,7 @@ describe('repository pull requests', () => {
           return { status: 200, body: { data: { repository: { pullRequests: { nodes: [ghNode, ghDraftNode] } } } } }
         })
         const spawner = answering(asked => jjRepo(asked, '/repos/project', 'git@github.com:example/project.git'))
-        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { secret: 'secret:GITHUB', http: http.client } })
+        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { github: { secret: 'secret:GITHUB' }, http: http.client } })
         const listed = yield* kernel.invoke(vcsPullRequestList, { root: '/repos/project', state: 'all' })
         assert.strictEqual(listed.root, '/repos/project')
         assert.strictEqual(listed.slug, 'example/project')
@@ -247,7 +251,7 @@ describe('repository pull requests', () => {
       Effect.gen(function* () {
         const http = fakeHttp(() => ({ status: 200, body: { data: { repository: { pullRequests: { nodes: [ghDraftNode] } } } } }))
         const spawner = answering(asked => jjRepo(asked, '/repos/project', 'git@github.com:example/project.git'))
-        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { secret: 'secret:GITHUB', http: http.client } })
+        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { github: { secret: 'secret:GITHUB' }, http: http.client } })
         const first = yield* kernel.invoke(vcsPullRequestList, { root: '/repos/project', maxAge: 60_000 })
         assert.strictEqual(http.requests.length, 1)
         // Default state is open, so the query asks only for open pull requests.
@@ -287,7 +291,7 @@ describe('repository pull requests', () => {
           return { status: 200, body: { data: { repository: { pullRequest: { ...ghNode, body: '## Summary\nAdds the tab.' } } } } }
         })
         const spawner = answering(asked => jjRepo(asked, '/repos/project', 'https://github.com/example/project.git'))
-        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { secret: 'secret:GITHUB', http: http.client } })
+        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { github: { secret: 'secret:GITHUB' }, http: http.client } })
         const detail = yield* kernel.invoke(vcsPullRequestGet, { root: '/repos/project', number: 7 })
         assert.strictEqual(detail.row.number, 7)
         assert.strictEqual(detail.body, '## Summary\nAdds the tab.')
@@ -345,7 +349,7 @@ describe('repository pull requests', () => {
           }
         })
         const spawner = answering(asked => jjRepo(asked, '/repos/proj', 'https://gitlab.com/grp/proj.git'))
-        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { secret: 'secret:GITLAB', http: http.client } })
+        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { gitlab: { secret: 'secret:GITLAB' }, http: http.client } })
         const listed = yield* kernel.invoke(vcsPullRequestList, { root: '/repos/proj', state: 'all' })
         assert.strictEqual(listed.slug, 'grp/proj')
         assert.deepInclude(listed.rows[0] ?? {}, {
@@ -375,6 +379,57 @@ describe('repository pull requests', () => {
           updatedAt: 1_700_000_100_000,
           mergedAt: 1_700_000_200_000,
         })
+      }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+    20_000,
+  )
+
+  it.live(
+    'each forge gets its own token and its own API origin, even with a self-hosted GitLab configured',
+    () =>
+      Effect.gen(function* () {
+        const http = fakeHttp(request =>
+          request.url.startsWith('https://api.github.com/')
+            ? { status: 200, body: { data: { repository: { pullRequests: { nodes: [] } } } } }
+            : { status: 200, body: [] },
+        )
+        const kernel = yield* makeRepositoryKernel({
+          spawner: answering(
+            asked => jjRepo(asked, '/repos/hub', 'git@github.com:example/project.git') ?? jjRepo(asked, '/repos/lab', 'git@gitlab.example:grp/proj.git'),
+          ),
+          pullRequests: {
+            github: { secret: 'secret:GITHUB' },
+            gitlab: { secret: 'secret:GITLAB', apiBase: 'https://gitlab.example/api/v4' },
+            http: http.client,
+          },
+        })
+        yield* kernel.invoke(vcsPullRequestList, { root: '/repos/hub' })
+        yield* kernel.invoke(vcsPullRequestList, { root: '/repos/lab' })
+        assert.deepStrictEqual(
+          http.requests.map(request => ({ host: new URL(request.url).host, credentials: request.credentials })),
+          [
+            { host: 'api.github.com', credentials: ['Bearer fixture-token-of-secret:GITHUB'] },
+            { host: 'gitlab.example', credentials: ['fixture-token-of-secret:GITLAB'] },
+          ],
+        )
+      }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+    20_000,
+  )
+
+  it.live(
+    'a GitLab repository without a GitLab token refuses with the GitLab command, and the GitHub token is never sent',
+    () =>
+      Effect.gen(function* () {
+        const http = fakeHttp(() => ({ status: 200, body: [] }))
+        const kernel = yield* makeRepositoryKernel({
+          spawner: answering(asked => jjRepo(asked, '/repos/lab', 'https://gitlab.com/grp/proj.git')),
+          pullRequests: { github: { secret: 'secret:GITHUB' }, http: http.client },
+        })
+        const refused = yield* Effect.result(kernel.invoke(vcsPullRequestList, { root: '/repos/lab' }))
+        if (refused._tag !== 'Failure') assert.fail('a GitLab repository without a GitLab token must refuse')
+        assert.propertyVal(refused.failure, 'reason', 'noToken')
+        assert.include(refused.failure.message, 'Pull requests need a GitLab token')
+        assert.include(refused.failure.hint, 'notre config set workspace.pullRequests.gitlab.secret secret:GITLAB')
+        assert.deepStrictEqual(http.requests, [])
       }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
     20_000,
   )
@@ -417,7 +472,7 @@ describe('repository pull requests', () => {
         assert.strictEqual(refused.failure._tag, 'PullRequestRefused')
         assert.propertyVal(refused.failure, 'reason', 'noRemote')
         assert.include(refused.failure.message, 'no origin remote')
-        assert.notInclude(refused.failure.hint, 'pullRequests.secret')
+        assert.notInclude(refused.failure.hint, 'pullRequests.github.secret')
         const detail = yield* Effect.result(noRemote.invoke(vcsPullRequestGet, { root: '/repos/project', number: 7 }))
         if (detail._tag !== 'Failure') assert.fail('a repository with no remote must refuse the detail too')
         assert.propertyVal(detail.failure, 'reason', 'noRemote')
@@ -472,7 +527,7 @@ describe('repository pull requests', () => {
           if (asked.cwd === '/repos/b') return jjRepo(asked, '/repos/b', 'git@github.com:beta/two.git')
           return undefined
         })
-        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { secret: 'secret:GITHUB', http: http.client } })
+        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { github: { secret: 'secret:GITHUB' }, http: http.client } })
         const found = yield* kernel.invoke(vcsPullRequestSearch, { query: 'bug', roots: ['/repos/a', '/repos/b'] })
         assert.strictEqual(found.hits.length, 1)
         assert.deepInclude(found.hits[0] ?? {}, {
@@ -526,7 +581,7 @@ describe('repository pull requests', () => {
         const spawner = answering(
           asked => jjRepo(asked, '/repos/a', 'https://github.com/alpha/one.git') ?? jjRepo(asked, '/repos/b', 'https://github.com/beta/two.git'),
         )
-        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { secret: 'secret:GITHUB', http: http.client } })
+        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { github: { secret: 'secret:GITHUB' }, http: http.client } })
         const found = yield* kernel.invoke(vcsPullRequestSearch, { query: 'bug repo:other/x', roots: ['/repos/a', '/repos/b'], limit: 2 })
         assert.deepStrictEqual(
           found.hits.map(hit => [hit.root, hit.number]),

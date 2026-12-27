@@ -12,7 +12,7 @@ import { makeKnownAnswer } from './known-answer.ts'
 import { readLastFetch } from './last-fetch.ts'
 import { PullRequestRefused, pullRequestAlias } from './pull-request-contracts.ts'
 import { originRemote, pullRequestRoot } from './pull-request-root.ts'
-import { ForgeSelection } from './pull-requests.ts'
+import { ForgeSelection, type ForgeSettings } from './pull-requests.ts'
 import {
   type PullRequestCheck,
   type PullRequestCheckState,
@@ -22,11 +22,10 @@ import {
   type PullRequestSearchHit,
   vcsLastFetch,
   vcsPullRequestGet,
-  vcsPullRequestList,
+  vcsPullRequestOverview,
   vcsPullRequestSearch,
 } from './repository-pull-request-contracts.ts'
 
-const pullRequestsConfigCommand = ['notre', 'config', 'set', 'workspace.pullRequests.secret', 'secret:GITHUB'].join(' ')
 const enableThreadsCommand = ['notre', 'plugins', 'enable', 'threads'].join(' ')
 
 export interface RepositoryPullRequestDependencies {
@@ -34,10 +33,9 @@ export interface RepositoryPullRequestDependencies {
   readonly git: Git
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
-  /** The installation `secret:ALIAS` reference; `undefined` keeps pull request reading off. */
-  readonly secret: string | undefined
+  /** The token reference and API origin of each forge; a forge without a token reference stays off. */
+  readonly forges: ForgeSettings
   readonly http: HttpClient.HttpClient | undefined
-  readonly apiBase: string | undefined
 }
 
 interface RepositoryForge {
@@ -347,7 +345,7 @@ const githubAdapter = (input: {
         return yield* Effect.fail(
           new PullRequestRefused({
             message: `GitHub has no pull request #${number} in ${input.owner}/${input.repo}.`,
-            hint: 'List the repository pull requests with `notre vcs pull-request list`, then retry with one of their numbers.',
+            hint: 'List the repository pull requests with `notre vcs pull-request overview`, then retry with one of their numbers.',
           }),
         )
       const row = yield* rowOfNode(node, result.hasErrors)
@@ -378,14 +376,7 @@ const gitlabAdapter = (gitlab: ReturnType<typeof makeGitLabForge>): RepositoryFo
 })
 
 export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDependencies): ReadonlyArray<Contribution> => {
-  const configured = deps.secret !== undefined && deps.secret.length > 0 && deps.http !== undefined
   const http = deps.http
-
-  const off = new PullRequestRefused({
-    message: 'Pull requests need a GitHub token: this installation configures no forge token reference.',
-    hint: `Turn it on with \`${pullRequestsConfigCommand}\` (the alias, never the token itself), then retry.`,
-    reason: 'noToken',
-  })
 
   const locate = makeKnownAnswer((root: string) =>
     Effect.gen(function* () {
@@ -408,9 +399,19 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
             reason: 'noRemote',
           }),
         )
-      const target = yield* ForgeSelection.of({ remote, apiBase: deps.apiBase })
-      if (!configured || http === undefined) return yield* Effect.fail(off)
-      const alias = pullRequestAlias(deps.secret ?? '')
+      const target = yield* ForgeSelection.of({ remote, settings: deps.forges })
+      const secret = deps.forges[target.forge]?.secret
+      if (secret === undefined || secret.length === 0 || http === undefined) {
+        const off = ForgeSelection.off(target.forge)
+        return yield* Effect.fail(
+          new PullRequestRefused({
+            message: `Pull requests need a ${off.name} token: this installation configures no ${off.name} token reference.`,
+            hint: off.hint,
+            reason: 'noToken',
+          }),
+        )
+      }
+      const alias = pullRequestAlias(secret)
       const forge =
         target.forge === 'github'
           ? githubAdapter({
@@ -419,7 +420,7 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
               github: makeGitHubForge({
                 owner: target.owner,
                 repo: target.repo,
-                secret: deps.secret ?? '',
+                secret,
                 client: http,
                 apiBase: target.apiBase,
               }),
@@ -428,7 +429,7 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
           : gitlabAdapter(
               makeGitLabForge({
                 project: target.project,
-                secret: deps.secret ?? '',
+                secret,
                 client: http,
                 apiBase: target.apiBase,
               }),
@@ -457,7 +458,7 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
   }
 
   return [
-    contribute(vcsPullRequestList).impl({
+    contribute(vcsPullRequestOverview).impl({
       name: 'repository-pull-requests',
       strength: 'default',
       run: input =>
@@ -548,7 +549,7 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
 export const repositoryPullRequestExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
-    operation: vcsPullRequestList.id,
+    operation: vcsPullRequestOverview.id,
     cli: { capabilities: ['tools', 'workspace'] },
     render: {
       _tag: 'Text',

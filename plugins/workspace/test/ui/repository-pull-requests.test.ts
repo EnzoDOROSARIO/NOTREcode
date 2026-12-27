@@ -13,7 +13,7 @@ import { slotItemChild } from '@notrecode/web-plugin/slot-items'
 import { Effect, Option } from 'effect'
 import { workspacePlugin } from '../../src/index.ts'
 import type { PullRequestCheck, PullRequestFile, PullRequestRow } from '../../src/repository-pull-request-contracts.ts'
-import { vcsPullRequestList } from '../../src/repository-pull-request-contracts.ts'
+import { vcsPullRequestOverview } from '../../src/repository-pull-request-contracts.ts'
 import {
   LoadPullRequestDetail,
   ReadPullRequestOpening,
@@ -34,7 +34,7 @@ import { initRepo, services } from '../harness.ts'
 const root = '/work/potager'
 const now = 1_800_000_000_000
 const minute = 60_000
-const configCommand = ['notre', 'config', 'set', 'workspace.pullRequests.secret', 'secret:GITHUB'].join(' ')
+const configCommand = ['notre', 'config', 'set', 'workspace.pullRequests.github.secret', 'secret:GITHUB'].join(' ')
 
 const rowOf = (fields: Partial<PullRequestRow> & Pick<PullRequestRow, 'number' | 'state' | 'title'>): PullRequestRow => ({
   url: `https://github.com/example/potager/pull/${fields.number}`,
@@ -71,7 +71,7 @@ const refusedTab = () =>
     const repo = yield* initRepo
     yield* repo.jj.text(['git', 'remote', 'add', 'origin', 'git@github.com:example/potager.git'], { cwd: repo.root })
     const kernel = yield* makeKernel([workspacePlugin(), toolsCorePlugin()])
-    const refused = yield* Effect.result(kernel.invoke(vcsPullRequestList, { root: repo.root, state: 'open' })).pipe(withInvocation(human('alice')))
+    const refused = yield* Effect.result(kernel.invoke(vcsPullRequestOverview, { root: repo.root, state: 'open' })).pipe(withInvocation(human('alice')))
     if (refused._tag !== 'Failure') assert.fail('an installation without a token must refuse the pull request list')
     const message = refused.failure.message ?? ''
     const hint = refused.failure.hint ?? ''
@@ -85,8 +85,8 @@ describe('Repository pull requests tab', () => {
     Effect.gen(function* () {
       const s = yield* refusedTab()
       s.expect(Locator.attr('data-refusal')).toHaveText(/Pull requests need a GitHub token/)
-      s.expect(Locator.attr('data-refusal-hint')).toHaveText(/workspace\.pullRequests\.secret secret:GITHUB/)
-      s.expect(Locator.attr('data-copy-command')).toHaveAttribute('data-copy-command', /workspace\.pullRequests\.secret secret:GITHUB/)
+      s.expect(Locator.attr('data-refusal-hint')).toHaveText(/workspace\.pullRequests\.github\.secret secret:GITHUB/)
+      s.expect(Locator.attr('data-copy-command')).toHaveAttribute('data-copy-command', /workspace\.pullRequests\.github\.secret secret:GITHUB/)
       s.expect(Locator.attr('data-pr-empty')).toBeAbsent()
       s.expect(Locator.text('0 pull requests')).toBeAbsent()
     }).pipe(Effect.provide(services)),
@@ -96,7 +96,7 @@ describe('Repository pull requests tab', () => {
     Effect.gen(function* () {
       const repo = yield* initRepo
       const kernel = yield* makeKernel([workspacePlugin(), toolsCorePlugin()])
-      const refused = yield* Effect.result(kernel.invoke(vcsPullRequestList, { root: repo.root, state: 'open' })).pipe(withInvocation(human('alice')))
+      const refused = yield* Effect.result(kernel.invoke(vcsPullRequestOverview, { root: repo.root, state: 'open' })).pipe(withInvocation(human('alice')))
       if (refused._tag !== 'Failure') assert.fail('a folder without a remote must refuse the pull request list')
       assert.strictEqual(Option.getOrUndefined(PullRequestUi.refusalOf(refused.failure))?.reason, 'noRemote')
     }).pipe(Effect.provide(services)),
@@ -155,12 +155,12 @@ describe('Repository pull requests tab', () => {
         scene: 'pull-requests-merged-unread',
         fixtures: [
           {
-            operation: 'vcs.pullRequest.list',
+            operation: 'vcs.pullRequest.overview',
             input: { root, state: 'open' },
             reply: { ok: true, output: { root, slug: 'example/potager', readAt: now, rows: [open] } },
           },
           {
-            operation: 'vcs.pullRequest.list',
+            operation: 'vcs.pullRequest.overview',
             input: { root, state: 'closed' },
             reply: { ok: false, error: 'The forge did not answer.' },
           },
@@ -381,8 +381,8 @@ describe('Pull request detail panel', () => {
         }),
       )
       s.expect(Locator.attr('data-refusal')).toExist()
-      s.expect(Locator.attr('data-refusal-hint')).toHaveText(/workspace\.pullRequests\.secret/)
-      s.expect(Locator.attr('data-copy-command')).toHaveAttribute('data-copy-command', /workspace\.pullRequests\.secret/)
+      s.expect(Locator.attr('data-refusal-hint')).toHaveText(/workspace\.pullRequests\.github\.secret/)
+      s.expect(Locator.attr('data-copy-command')).toHaveAttribute('data-copy-command', /workspace\.pullRequests\.github\.secret/)
     }),
   )
 
