@@ -317,10 +317,11 @@ const migrations: ReadonlyArray<Migration> = [
     // child's queue: the turn such a message starts carries its id and no longer the thread that wrote it.
     id: '015-delegation-later-briefs',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-      Effect.andThen(
-        sql`ALTER TABLE delegations ADD COLUMN later_brief_at INTEGER`,
-        sql`CREATE TABLE delegation_briefs (id TEXT PRIMARY KEY, child_thread TEXT NOT NULL)`,
-      ),
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE delegations ADD COLUMN later_brief_at INTEGER`
+        yield* sql`CREATE TABLE delegation_briefs (id TEXT PRIMARY KEY, child_thread TEXT NOT NULL)`
+        yield* sql`CREATE INDEX delegation_briefs_child ON delegation_briefs (child_thread)`
+      }),
     ),
   },
 ]
