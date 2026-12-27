@@ -934,3 +934,18 @@ dark, `.tmp/palette-actions/2026-12-27/`. What that pass found still open:
 
 - [x] Q31's cause, measured: the rename frame reaches the server in 14–48 ms and the store keeps it, unless the page reloads during the 15–437 ms of admission — the lead chose (a), a received write survives its socket, built in `0a4e30fd` with red-then-green `35e4848729986156` → `e84b02c5bb0483f2`. ^q31drn2k
 - [x] Q31 in the in-process live page, repaired: a load cuts the page's connections before its teardown, so the `Cancel` it writes reaches nothing, while the frames it wrote leave in order (`page-socket-cut.test.ts`: a 3 MB burst, then the close with 1000). Ten greens of thread-row-actions on `e5e78dac2977`, five pinned to cachyos and five to emi, one at a time, assertions untouched (`2b7d79c0856628b7`), and the two unit files (`e51aff9ba16bcc81`); the quarantine entry is out. ^q31hrns2
+
+## Left by pull request 150, the approval mode chip (2026-12-27)
+
+The chip is a `thread.composer.start` item beside the agent menu: it names a thread's mode and changes it through the
+panel's own `approvals.getMode` / `approvals.setMode`, with the panel's full access question, under the same words and
+the same `choices`. The owner's decisions of 2026-12-27 are built in the commit after the contributor's: a new thread
+names the mode it will get (its folder's project, else the installation's) and a pick there is a draft its composer
+keeps, written through `approvals.setMode` before the first turn starts, so a refusal leaves the text in the composer;
+the name stays drawn at 1280 px and each mode has its own mark; a refused write reads the mode again.
+
+- [x] The chip draws nothing on a new thread: the mode a new thread will run under is shown and picked there, and the send writes it before the turn starts. Proven by `approval-mode-chip.system.test.ts` (a new thread runs on the drafted mode) and the effect file's three new-thread cases, run `111c3e682ba51761`. ^cmpnthrd
+- [x] After a refused write the chip reopens its menu with the reason and reads again, so the mode and the line under the choices are the server's (`Failed` in `approval-mode-chip.ts`, asserted in the effect file, run `d5adda519aef24f4`). ^chreread
+- [x] The bare shield at 1280 px with the context column open: the name stays drawn where the row has room, and one mark per mode (shield, pencil, alert) keeps it readable where it has none. The pictures in `.tmp/pr-150/2026-12-27/review/` show both widths. ^chpwrdth
+- [ ] A project's mode written through `approvals.setMode` at project scope lives in the approvals plugin's own map, not a setting, so no `config.changes` reaches a view: the chip reads it again only when its menu opens. It waits on the project's modes becoming a signalled setting, as a thread's is. ^prjmsgx2
+- [ ] A new thread started on a paired server takes no drafted settings at all (`ThreadStart.startThread`), so its approval mode draft is dropped with them. It waits on the paired start carrying the composer's draft; it is the one path where a new thread's mode cannot be picked. ^prhst172
