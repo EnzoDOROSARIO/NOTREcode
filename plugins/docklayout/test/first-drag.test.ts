@@ -19,20 +19,20 @@ const mouseUp = (at: { readonly x: number; readonly y: number }) =>
   new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y, button: 0 })
 
 /** Resolves when the page starts to listen for `type`: the gesture's listeners attach after the press is drawn. */
-const listens = (type: string) =>
+const listens = (type: string, page: EventTarget = window) =>
   Effect.gen(function* () {
     const heard = yield* Deferred.make<void>()
-    const add = document.addEventListener
+    const add = page.addEventListener
     yield* Effect.acquireRelease(
       Effect.sync(() => {
-        document.addEventListener = (...args: Parameters<typeof add>) => {
-          add.apply(document, args)
+        page.addEventListener = (...args: Parameters<typeof add>) => {
+          add.apply(page, args)
           if (args[0] === type) Deferred.doneUnsafe(heard, Effect.void)
         }
       }),
       () =>
         Effect.sync(() => {
-          document.addEventListener = add
+          page.addEventListener = add
         }),
     )
 
