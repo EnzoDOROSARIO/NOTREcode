@@ -27,19 +27,24 @@ holds the checksums, and the binary is the same one the GitHub Release holds.
 <!-- doc-skip: downloads a release binary from the network, and ~/.local/bin must be on PATH -->
 
 ```sh
-BASE="$(curl -fsSL https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/latest.txt)"  # .../cli/<version>/
-case "$(uname -sm)" in
-  "Darwin arm64") ASSET=notre-darwin-arm64 ;;
-  "Darwin x86_64") ASSET=notre-darwin-x64 ;;
-  "Linux x86_64") ASSET=notre-linux-x64 ;;
-  "Linux aarch64") ASSET=notre-linux-arm64 ;;
-  *) echo "no release binary for $(uname -sm)"; exit 1 ;;
-esac
-mkdir -p "$HOME/.local/bin" && cd "$HOME/.local/bin"
-curl -fsSL "${BASE}${ASSET}" -o "$ASSET"
-curl -fsSL "${BASE}SHA256SUMS" | grep " $ASSET\$" | shasum -a 256 -c -
-mv "$ASSET" notre && chmod +x notre
-notre --version
+(
+  set -e
+  BASE="$(curl -fsSL https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/latest.txt)"  # .../cli/<version>/
+  case "$(uname -sm)" in
+    "Darwin arm64") ASSET=notre-darwin-arm64 ;;
+    "Darwin x86_64") ASSET=notre-darwin-x64 ;;
+    "Linux x86_64") ASSET=notre-linux-x64 ;;
+    "Linux aarch64") ASSET=notre-linux-arm64 ;;
+    *) echo "no release binary for $(uname -sm)"; exit 1 ;;
+  esac
+  mkdir -p "$HOME/.local/bin"
+  cd "$HOME/.local/bin"
+  curl -fsSL "${BASE}${ASSET}" -o "$ASSET"
+  curl -fsSL "${BASE}SHA256SUMS" | grep " $ASSET\$" | shasum -a 256 -c -
+  mv "$ASSET" notre
+  chmod +x notre
+  ./notre --version
+)
 ```
 
 Working from a checkout instead? Install its dependencies once, then put `notre` on your `PATH` as a launcher that runs the
