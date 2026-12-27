@@ -714,7 +714,7 @@ const loadInputs = (input: { readonly entry: UiContribution; readonly version: s
  * (`loadInputs`). An entry a generation left as it was keeps its registration, so its drawn island stays mounted: registering
  * every entry again gave each a new body and remounted the rail's bell and the composer's tool chip on every live
  * setting (owner round 13). A changed entry registers its replacement before the old one goes (make-before-break), so
- * a drawn panel keeps its body until the next one loaded.
+ * a drawn panel keeps its body until the next one loaded. The page hears of the whole generation once (`Registry.batch`).
  */
 const syncContributions = <R>(
   options: Parameters<typeof registerContributions<R>>[0] & {
@@ -729,13 +729,15 @@ const syncContributions = <R>(
     entry,
     key: JSON.stringify([entry, ...loadInputs({ entry, version: versions.get(entry.plugin) ?? '', grants: options.grants?.[entry.plugin] ?? [] })]),
   }))
-  for (const { entry, key } of keyed) if (!registered.has(key)) registered.set(key, registerContributions({ ...options, entries: [entry] }))
   const current = new Set(keyed.map(({ key }) => key))
-  for (const [key, unregister] of registered) {
-    if (current.has(key)) continue
-    unregister()
-    registered.delete(key)
-  }
+  options.registry.batch(() => {
+    for (const { entry, key } of keyed) if (!registered.has(key)) registered.set(key, registerContributions({ ...options, entries: [entry] }))
+    for (const [key, unregister] of registered) {
+      if (current.has(key)) continue
+      unregister()
+      registered.delete(key)
+    }
+  })
 }
 
 /** Plugin UI sources on the Effect UI registry: module, island and frame bodies, grants, registration from `ui.contributions`. */
