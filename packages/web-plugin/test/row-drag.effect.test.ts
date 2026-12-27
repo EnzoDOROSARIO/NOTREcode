@@ -49,9 +49,7 @@ const pointer = (target: EventTarget, type: 'pointerdown' | 'pointermove' | 'poi
 const escape = () => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
 
 /** Rows laid out from explicit boxes: a grid or a list whose geometry the landing reads. */
-const gridOf = (
-  boxes: ReadonlyArray<{ readonly id: string; readonly x: number; readonly y: number; readonly width?: number; readonly height?: number }>,
-) => {
+const gridOf = (boxes: ReadonlyArray<{ readonly id: string; readonly x: number; readonly y: number; readonly width?: number; readonly height?: number }>) => {
   const list = document.createElement('ul')
   list.innerHTML = boxes.map(({ id }) => `<li data-row="${id}"><span data-grip=""></span>${id}</li>`).join('')
   for (const [index, row] of Array.from(list.querySelectorAll<HTMLElement>('[data-row]')).entries()) {
@@ -63,6 +61,76 @@ const gridOf = (
   document.body.append(list)
   return list
 }
+
+/** A list whose own box scrolls vertically and whose rows move with `scrollTop`, for the edge scrolling tests. */
+const scrollingList = (options: {
+  readonly ids: ReadonlyArray<string>
+  readonly tops: ReadonlyArray<number>
+  readonly height: number
+  readonly scrollHeight: number
+  readonly scrollTop?: number
+  readonly boxTop?: number
+}) => {
+  const list = document.createElement('ul')
+  list.innerHTML = options.ids.map(id => `<li data-row="${id}"><span data-grip=""></span>${id}</li>`).join('')
+  let top = options.scrollTop ?? 0
+  Object.defineProperty(list, 'scrollTop', {
+    configurable: true,
+    get: () => top,
+    set: (value: number) => {
+      top = value
+    },
+  })
+  Object.defineProperty(list, 'clientHeight', { configurable: true, value: options.height })
+  Object.defineProperty(list, 'scrollHeight', { configurable: true, value: options.scrollHeight })
+  list.style.overflowY = 'auto'
+  const boxTop = options.boxTop ?? 0
+  list.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: boxTop, width: 200, height: options.height })
+  const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-row]'))
+  for (const [index, row] of rows.entries()) {
+    const base = options.tops[index] ?? 0
+    row.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: boxTop + base - top, width: 200, height: 40 })
+    const grip = row.querySelector<HTMLElement>('[data-grip]')
+    if (grip !== null && typeof grip.setPointerCapture !== 'function') grip.setPointerCapture = () => undefined
+  }
+  document.body.append(list)
+  return list
+}
+
+const cancelPointer = () => window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, isPrimary: true, pointerId: 1, button: 0 }))
+
+/** Animation frames driven by hand: nothing in these tests waits on a clock. */
+const fakeFrames = () => {
+  const queued = new Map<number, FrameRequestCallback>()
+  let next = 1
+  const request = globalThis.requestAnimationFrame
+  const cancel = globalThis.cancelAnimationFrame
+  globalThis.requestAnimationFrame = callback => {
+    queued.set(next, callback)
+    return next++
+  }
+  globalThis.cancelAnimationFrame = id => {
+    queued.delete(id)
+  }
+  return {
+    pending: () => queued.size,
+    step: () => {
+      const due = Array.from(queued.entries())
+      queued.clear()
+      for (const [, callback] of due) callback(0)
+    },
+    restore: () => {
+      globalThis.requestAnimationFrame = request
+      globalThis.cancelAnimationFrame = cancel
+    },
+  }
+}
+
+const withFrames = <A, E, R>(body: (frames: ReturnType<typeof fakeFrames>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    const frames = fakeFrames()
+    return body(frames).pipe(Effect.ensuring(Effect.sync(() => frames.restore())))
+  })
 
 describe('a row drag', () => {
   it.effect('a drag below the last row reports the landing it changed to and drops the row there', () =>
@@ -259,6 +327,331 @@ describe('where a row lands in a grid', () => {
       // Past c's middle: both land before the pointer.
       pointer(window, 'pointermove', { clientX: 0, clientY: 150 })
       assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 2 })
+    }),
+  )
+})
+
+describe('scrolling a dragged row at the edge', () => {
+  it.effect('waits for the pointer to move 4 px from the press before scrolling', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b'], tops: [0, 120], height: 200, scrollHeight: 400, scrollTop: 20 })
+        const heard = yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 1 })
+        // A press alone schedules no frame, nor does a 3 px move.
+        assert.strictEqual(frames.pending(), 0)
+        pointer(window, 'pointermove', { clientX: 13, clientY: 190 })
+        assert.strictEqual(frames.pending(), 0)
+        // At 4 px from the press, scrolling starts.
+        pointer(window, 'pointermove', { clientX: 14, clientY: 190 })
+        assert.strictEqual(frames.pending(), 1)
+        frames.step()
+        assert.isAbove(list.scrollTop, 20)
+      }),
+    ),
+  )
+
+  it.effect('scrolls near the bottom edge and counts the landing again while the pointer rests', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b', 'c'], tops: [0, 120, 200], height: 200, scrollHeight: 500 })
+        const heard = yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 1 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: 190 })
+        assert.strictEqual(frames.pending(), 1)
+        for (let frame = 0; frame < 10; frame += 1) frames.step()
+        assert.isAbove(list.scrollTop, 30)
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 2 })
+      }),
+    ),
+  )
+
+  it.effect('scrolls up near the top edge', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b'], tops: [0, 120], height: 200, scrollHeight: 400, scrollTop: 100 })
+        yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 10 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: 10 })
+        assert.strictEqual(frames.pending(), 1)
+        frames.step()
+        assert.isBelow(list.scrollTop, 100)
+      }),
+    ),
+  )
+
+  it.effect('scrolls faster nearer the edge', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b'], tops: [0, 120], height: 200, scrollHeight: 400, scrollTop: 100 })
+        const heard = yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 165 })
+        yield* Queue.take(heard)
+        pointer(window, 'pointermove', { clientX: 20, clientY: 165 })
+        frames.step()
+        const far = list.scrollTop - 100
+        pointer(window, 'pointermove', { clientX: 20, clientY: 195 })
+        frames.step()
+        const near = list.scrollTop - 100 - far
+        assert.isAbove(far, 0)
+        assert.isAbove(near, far)
+      }),
+    ),
+  )
+
+  it.effect('stops scrolling on drop', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b'], tops: [0, 120], height: 200, scrollHeight: 400, scrollTop: 20 })
+        const heard = yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 1 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: 190 })
+        assert.strictEqual(frames.pending(), 1)
+        pointer(window, 'pointerup', { clientX: 10, clientY: 190 })
+        assert.strictEqual(frames.pending(), 0)
+        const before = list.scrollTop
+        frames.step()
+        assert.strictEqual(list.scrollTop, before)
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Drop', id: 'a', index: 1 })
+      }),
+    ),
+  )
+
+  it.effect('stops scrolling on Escape', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b'], tops: [0, 120], height: 200, scrollHeight: 400, scrollTop: 20 })
+        const heard = yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 1 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: 190 })
+        assert.strictEqual(frames.pending(), 1)
+        window.dispatchEvent(escape())
+        assert.strictEqual(frames.pending(), 0)
+        const before = list.scrollTop
+        frames.step()
+        assert.strictEqual(list.scrollTop, before)
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Cancel' })
+      }),
+    ),
+  )
+
+  it.effect('stops scrolling on pointercancel', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b'], tops: [0, 120], height: 200, scrollHeight: 400, scrollTop: 20 })
+        const heard = yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 1 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: 190 })
+        assert.strictEqual(frames.pending(), 1)
+        cancelPointer()
+        assert.strictEqual(frames.pending(), 0)
+        const before = list.scrollTop
+        frames.step()
+        assert.strictEqual(list.scrollTop, before)
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Cancel' })
+      }),
+    ),
+  )
+
+  it.effect('stops scrolling when the list goes away', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b'], tops: [0, 120], height: 200, scrollHeight: 400, scrollTop: 20 })
+        const heard = yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 1 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: 190 })
+        assert.strictEqual(frames.pending(), 1)
+        const before = list.scrollTop
+        list.remove()
+        frames.step()
+        assert.strictEqual(frames.pending(), 0)
+        assert.strictEqual(list.scrollTop, before)
+        const after = escape()
+        window.dispatchEvent(after)
+        assert.isFalse(after.defaultPrevented)
+      }),
+    ),
+  )
+
+  it.effect('stops scrolling when the pointer leaves the edge', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b'], tops: [0, 120], height: 200, scrollHeight: 400, scrollTop: 20 })
+        const heard = yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 1 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: 190 })
+        assert.strictEqual(frames.pending(), 1)
+        pointer(window, 'pointermove', { clientX: 10, clientY: 100 })
+        assert.strictEqual(frames.pending(), 0)
+        const before = list.scrollTop
+        frames.step()
+        assert.strictEqual(list.scrollTop, before)
+      }),
+    ),
+  )
+
+  it.effect('stops scrolling at the end of its scroll', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b'], tops: [0, 120], height: 200, scrollHeight: 210, scrollTop: 5 })
+        yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: 190 })
+        assert.strictEqual(frames.pending(), 1)
+        frames.step()
+        assert.strictEqual(list.scrollTop, 10)
+        assert.strictEqual(frames.pending(), 0)
+        frames.step()
+        assert.strictEqual(list.scrollTop, 10)
+      }),
+    ),
+  )
+
+  it.effect('sends no Over from a list that does not scroll', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const list = scrollingList({ ids: ['a', 'b', 'c'], tops: [0, 80, 160], height: 200, scrollHeight: 200 })
+        const heard = yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: 190 })
+        assert.strictEqual(frames.pending(), 0)
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 2 })
+        pointer(window, 'pointerup', { clientX: 10, clientY: 190 })
+        assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Drop', id: 'a', index: 2 })
+        assert.strictEqual(frames.pending(), 0)
+      }),
+    ),
+  )
+
+  it.effect('clips a list that runs past the bottom of the window', () =>
+    withFrames(frames =>
+      Effect.gen(function* () {
+        const viewport = window.innerHeight
+        const list = scrollingList({
+          ids: ['a', 'b'],
+          tops: [0, 120],
+          height: 200,
+          scrollHeight: 400,
+          scrollTop: 50,
+          boxTop: viewport - 100,
+        })
+        const heard = yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: viewport - 5 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: viewport - 5 })
+        assert.strictEqual(frames.pending(), 1)
+        frames.step()
+        assert.isAbove(list.scrollTop, 50)
+        yield* Queue.take(heard)
+      }),
+    ),
+  )
+
+  it.effect('scrolls the page scroller when nothing nearer scrolls', () =>
+    withFrames(frames => {
+      const page = document.scrollingElement instanceof HTMLElement ? document.scrollingElement : document.documentElement
+      const saved = {
+        scrollHeight: Object.getOwnPropertyDescriptor(page, 'scrollHeight'),
+        clientHeight: Object.getOwnPropertyDescriptor(page, 'clientHeight'),
+        scrollTop: Object.getOwnPropertyDescriptor(page, 'scrollTop'),
+        rect: page.getBoundingClientRect,
+      }
+      let top = 100
+      Object.defineProperty(page, 'scrollHeight', { configurable: true, value: 400 })
+      Object.defineProperty(page, 'clientHeight', { configurable: true, value: 200 })
+      Object.defineProperty(page, 'scrollTop', {
+        configurable: true,
+        get: () => top,
+        set: (value: number) => {
+          top = value
+        },
+      })
+      // A browser answers the page's whole scrollable box, which slides up as the page scrolls.
+      page.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: -top, width: 800, height: 400 })
+      const restore = () => {
+        page.getBoundingClientRect = saved.rect
+        const descriptors: ReadonlyArray<readonly [string, PropertyDescriptor | undefined]> = [
+          ['scrollHeight', saved.scrollHeight],
+          ['clientHeight', saved.clientHeight],
+          ['scrollTop', saved.scrollTop],
+        ]
+        for (const [key, descriptor] of descriptors) {
+          if (descriptor === undefined) Reflect.deleteProperty(page, key)
+          else Object.defineProperty(page, key, descriptor)
+        }
+      }
+      return Effect.gen(function* () {
+        const list = gridOf([
+          { id: 'a', x: 0, y: 0 },
+          { id: 'b', x: 0, y: 120 },
+        ])
+        yield* watching(list)
+        pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+        pointer(window, 'pointermove', { clientX: 20, clientY: 190 })
+        assert.strictEqual(frames.pending(), 1)
+        frames.step()
+        assert.isAbove(top, 100)
+      }).pipe(Effect.ensuring(Effect.sync(restore)))
+    }),
+  )
+
+  it.effect('does not scroll the page when its overflow is hidden or clip', () =>
+    withFrames(frames => {
+      const page = document.scrollingElement ?? document.documentElement
+      const styled = page instanceof HTMLElement ? page : document.documentElement
+      const saved = {
+        scrollHeight: Object.getOwnPropertyDescriptor(page, 'scrollHeight'),
+        clientHeight: Object.getOwnPropertyDescriptor(page, 'clientHeight'),
+        scrollTop: Object.getOwnPropertyDescriptor(page, 'scrollTop'),
+        rect: page.getBoundingClientRect,
+        overflow: styled.style.overflowY,
+      }
+      let top = 100
+      Object.defineProperty(page, 'scrollHeight', { configurable: true, value: 400 })
+      Object.defineProperty(page, 'clientHeight', { configurable: true, value: 200 })
+      Object.defineProperty(page, 'scrollTop', {
+        configurable: true,
+        get: () => top,
+        set: (value: number) => {
+          top = value
+        },
+      })
+      page.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 800, height: 200 })
+      const restore = () => {
+        page.getBoundingClientRect = saved.rect
+        styled.style.overflowY = saved.overflow
+        const descriptors: ReadonlyArray<readonly [string, PropertyDescriptor | undefined]> = [
+          ['scrollHeight', saved.scrollHeight],
+          ['clientHeight', saved.clientHeight],
+          ['scrollTop', saved.scrollTop],
+        ]
+        for (const [key, descriptor] of descriptors) {
+          if (descriptor === undefined) Reflect.deleteProperty(page, key)
+          else Object.defineProperty(page, key, descriptor)
+        }
+      }
+      return Effect.gen(function* () {
+        for (const overflow of ['hidden', 'clip'] as const) {
+          styled.style.overflowY = overflow
+          const list = gridOf([
+            { id: 'a', x: 0, y: 0 },
+            { id: 'b', x: 0, y: 120 },
+          ])
+          yield* watching(list)
+          pointer(gripOf(list, 0), 'pointerdown', { clientX: 10, clientY: 190 })
+          pointer(window, 'pointermove', { clientX: 20, clientY: 190 })
+          assert.strictEqual(frames.pending(), 0)
+          frames.step()
+          assert.strictEqual(top, 100)
+          pointer(window, 'pointerup', { clientX: 20, clientY: 190 })
+        }
+      }).pipe(Effect.ensuring(Effect.sync(restore)))
     }),
   )
 })
