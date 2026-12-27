@@ -21,7 +21,7 @@ const change = (name: string, over: Partial<ReviewChange> = {}): ReviewChange =>
   ...over,
 })
 const three = [change('a'), change('b'), change('c')]
-const props = { id: 'q-1', title: 'Is it good?', threadId: 't-1', callId: null, changes: three, open: true, next: '' }
+const props = { id: 'q-1', title: 'Is it good?', threadId: 't-1', callId: null, changes: three, comment: '', open: true, next: '' }
 const pictures = (name: string) => ({ after: `after-${name}`, before: `before-${name}` })
 const key = (name: string) => `after-${name}|before-${name}`
 /** The running read of one change's pictures, as the scene names it. */
@@ -36,10 +36,35 @@ const opened = (over: Partial<typeof props> = {}) =>
     return s
   })
 
+/** This browser's storage for one test, as a page that opens again finds it. */
+const browserStorage = Effect.gen(function* () {
+  const kept = new Map<string, string>()
+  const storage = {
+    getItem: (name: string) => kept.get(name) ?? null,
+    setItem: (name: string, value: string) => void kept.set(name, value),
+    removeItem: (name: string) => void kept.delete(name),
+  }
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const held = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+      Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
+      return held
+    }),
+    held =>
+      Effect.sync(() => {
+        if (held === undefined) Reflect.deleteProperty(globalThis, 'localStorage')
+        else Object.defineProperty(globalThis, 'localStorage', held)
+      }),
+  )
+
+  return kept
+})
+
 const title = Locator.attr('data-review-title')
 const good = Locator.attr('data-review-answer', 'good')
 const wrong = Locator.attr('data-review-answer', 'change')
 const send = Locator.attr('data-review-send')
+const comment = Locator.attr('data-review-comment')
 const progress = Locator.attr('data-review-progress')
 const saved = (index: number, name: string, verdict: 'good' | 'change', words: string, at: number) =>
   VisualReviewMessage.Saved({ index, mark: { verdict, words, ...pictures(name), at } })
@@ -125,11 +150,68 @@ describe('the visual review window', () => {
         // The last answer leaves the focus on Send review: the press that follows is on that button.
         .resolve(HtmlCommand.Focus, { found: true })
         .click(send)
-        .expectHas(SendReview.make({ id: 'q-1', threadId: 't-1', callId: null, seen: [13, 14, 12], selected: 'Good', custom: null }))
+        .expectHas(SendReview.make({ id: 'q-1', threadId: 't-1', callId: null, seen: [13, 14, 12], selected: 'Good', custom: null, comment: '' }))
         .resolve(SendReview, VisualReviewMessage.Sent())
         .emitted(VisualReviewEvents.Changed())
         .expect(Locator.attr('data-review-sent'))
         .toHaveText(/3 changes are good/u)
+    }),
+  )
+
+  it.effect('a comment on the whole review is offered with the last answer, never asked for, and leaves all Good as Good', () =>
+    Effect.gen(function* () {
+      yield* browserStorage
+      const marked = (name: string, at: number) => change(name, { mark: { verdict: 'good', words: '', ...pictures(name), by: 'me', at } })
+      const sending = { id: 'q-1', threadId: 't-1', callId: null, seen: [11, 12, 13], selected: 'Good' }
+      const s = yield* opened({ changes: [marked('a', 11), marked('b', 12), change('c')] })
+      s.expect(comment)
+        .toBeAbsent()
+        .click(good)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(SaveMark, saved(2, 'c', 'good', '', 13))
+        .expect(comment)
+        .toHaveValue('')
+        .fire(comment, 'input', { value: 'Does it work offline too?' })
+        // Enter and Space write in the field; only with ⌘ or Ctrl does Enter send.
+        .fire(comment, 'keydown', { key: 'Enter' })
+        .expectIgnored()
+        .fire(comment, 'keydown', { key: ' ' })
+        .expectIgnored()
+        .fire(comment, 'keydown', { key: 'Enter', ctrl: true })
+        .expectHas(SendReview.make({ ...sending, custom: 'Comment on the whole review: Does it work offline too?', comment: 'Does it work offline too?' }))
+        // Not sent: what was written is still there, and the next press sends it.
+        .resolve(SendReview, VisualReviewMessage.SendFailed({ message: 'offline' }))
+        .emitted(VisualReviewEvents.Changed())
+        .expect(comment)
+        .toHaveValue('Does it work offline too?')
+        .fire(comment, 'keydown', { key: 'Enter', meta: true })
+        .resolve(SendReview, VisualReviewMessage.Sent())
+        .emitted(VisualReviewEvents.Changed())
+        .expect(Locator.attr('data-review-sent'))
+        .toHaveText(/3 changes are good\. Your comment went with them\./u)
+    }),
+  )
+
+  it.effect('a comment written before the last answer survives a reload, and is forgotten once it is sent', () =>
+    Effect.gen(function* () {
+      const kept = yield* browserStorage
+      const gone = yield* opened()
+      gone
+        .click(Locator.attr('data-review-comment-open'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .fire(comment, 'input', { value: 'Good as it is' })
+        // Sending still needs every answer: the comment waits, and says nothing about a change.
+        .fire(comment, 'keydown', { key: 'Enter', ctrl: true })
+        .expect(Locator.attr('data-review-notice'))
+        .toHaveText(/^3 changes have no answer yet/u)
+      // Reopened and emptied with answers still missing: the field stays under the caret.
+      const emptied = yield* opened()
+      emptied.expect(comment).toHaveValue('Good as it is').fire(comment, 'input', { value: '' }).expect(comment).toHaveValue('')
+      emptied.fire(comment, 'input', { value: 'Good as it is' })
+      const marked = ['a', 'b', 'c'].map((name, index) => change(name, { mark: { verdict: 'good', words: '', ...pictures(name), by: 'me', at: index } }))
+      const again = yield* opened({ changes: marked })
+      again.expect(comment).toHaveValue('Good as it is').click(send).resolve(SendReview, VisualReviewMessage.Sent()).emitted(VisualReviewEvents.Changed())
+      assert.strictEqual(kept.size, 0, 'nothing is kept once it is sent')
     }),
   )
 
@@ -152,24 +234,7 @@ describe('the visual review window', () => {
 
   it.effect('an answer whose save never came back is saved when the review opens again, on top of what did arrive', () =>
     Effect.gen(function* () {
-      const kept = new Map<string, string>()
-      const storage = {
-        getItem: (name: string) => kept.get(name) ?? null,
-        setItem: (name: string, value: string) => void kept.set(name, value),
-        removeItem: (name: string) => void kept.delete(name),
-      }
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          const held = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-          Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
-          return held
-        }),
-        held =>
-          Effect.sync(() => {
-            if (held === undefined) Reflect.deleteProperty(globalThis, 'localStorage')
-            else Object.defineProperty(globalThis, 'localStorage', held)
-          }),
-      )
+      const kept = yield* browserStorage
       // The page goes away while "Change this" is on its way and the words typed after it wait for their turn.
       const gone = yield* opened()
       gone

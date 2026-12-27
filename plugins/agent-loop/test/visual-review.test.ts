@@ -53,9 +53,13 @@ const mark = (kernel: KernelShape, id: string, change: number, answer: { readonl
     })
   })
 
-const send = (kernel: KernelShape, id: string) =>
+const send = (kernel: KernelShape, id: string, comment?: string) =>
   Effect.flatMap(kernel.invoke(questionsGet, { id }), question =>
-    kernel.invoke(questionsSendReview, { id, seen: question.review?.changes.map(change => change.mark?.at ?? null) ?? [] }),
+    kernel.invoke(questionsSendReview, {
+      id,
+      seen: question.review?.changes.map(change => change.mark?.at ?? null) ?? [],
+      ...(comment === undefined ? {} : { comment }),
+    }),
   )
 
 /** An open review of `count` changes, each a picture before and after. */
@@ -387,6 +391,30 @@ describe('a visual review', () => {
         yield* mark(kernel, id, 1, { verdict: 'good' })
         assert.include(JSON.stringify(yield* Effect.flip(send(kernel, id))), '2 of 3 changes have no answer yet')
         assert.strictEqual((yield* kernel.invoke(questionsGet, { id })).status, 'open')
+      }),
+    ),
+  )
+
+  it.live('takes one comment for the whole of it, on a line of its own: all Good stays Good', () =>
+    withRuntime(() =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const sentWith = Effect.fn('send with a comment')(function* (second: 'good' | 'change', comment?: string) {
+          const { id } = yield* reviewOf(kernel, 2)
+          yield* mark(kernel, id, 0, { verdict: 'good' })
+          yield* mark(kernel, id, 1, { verdict: second, words: 'More room' })
+          yield* send(kernel, id, comment)
+          const { answer, review } = yield* kernel.invoke(questionsGet, { id })
+
+          return { selected: answer?.selected, custom: answer?.custom, comment: review?.comment }
+        })
+        const line = 'Comment on the whole review: Does it work offline too?'
+        const comment = 'Does it work offline too?'
+        assert.deepStrictEqual(yield* sentWith('good', `  ${comment}\n`), { selected: ['Good'], custom: line, comment })
+        assert.deepStrictEqual(yield* sentWith('change', comment), { selected: ['Change this'], custom: `2. Change 1: More room\n${line}`, comment })
+        // Nothing written, or only spaces: no line and no field.
+        for (const nothing of [undefined, '  \n'])
+          assert.deepStrictEqual(yield* sentWith('good', nothing), { selected: ['Good'], custom: null, comment: undefined })
       }),
     ),
   )

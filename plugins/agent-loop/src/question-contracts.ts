@@ -28,6 +28,8 @@ export const recommendedLabels = (question: { readonly options: ReadonlyArray<Qu
   question.options.flatMap(option => (option.recommended === true ? [option.label] : []))
 
 const maxReviewChanges = 24
+/** The person's own words about a whole review, apart from its answers; absent when they wrote none. */
+const ReviewComment = Schema.optionalKey(Schema.String)
 const StoredPicture = Schema.NonEmptyString.annotate({ description: 'A stored picture (`artifacts.put`): its id or uri.' })
 
 /**
@@ -78,16 +80,24 @@ export class VisualReviews {
   /** The answers of every visual review. "Later" keeps it open; the other two are a person having looked. */
   static readonly answers = { good: 'Good', change: 'Change this', later: 'Later' } as const
 
-  /** What a review's marks say together once it is sent: "Good" when all are, else every wanted change by its number. */
+  /**
+   * What a review says once it is sent: "Good" when every mark is, else every wanted change by its number. The comment on
+   * the whole of it is a last line of its own, so it never turns a Good into something to change.
+   */
   static readonly summary = (
     changes: ReadonlyArray<{ readonly title: string; readonly mark: Pick<ReviewMark, 'verdict' | 'words'> | null }>,
-  ): { readonly selected: string; readonly custom: string | null } => {
+    comment: string,
+  ) => {
     const wanted = changes.flatMap((change, index) =>
       change.mark?.verdict === 'change'
         ? [`${index + 1}. ${change.title}: ${change.mark.words === '' ? 'change this (no words given)' : change.mark.words}`]
         : [],
     )
-    return wanted.length === 0 ? { selected: VisualReviews.answers.good, custom: null } : { selected: VisualReviews.answers.change, custom: wanted.join('\n') }
+    const lines = [...wanted, ...(comment.trim() === '' ? [] : [`Comment on the whole review: ${comment.trim()}`])]
+    return {
+      selected: wanted.length === 0 ? VisualReviews.answers.good : VisualReviews.answers.change,
+      custom: lines.length === 0 ? null : lines.join('\n'),
+    }
   }
 }
 
@@ -267,6 +277,7 @@ export const Question = Schema.Struct({
   review: Schema.optionalKey(
     Schema.Struct({
       changes: Schema.Array(ReviewChange),
+      comment: ReviewComment,
       pictures: Schema.Array(Schema.String),
       released: Schema.optionalKey(Schema.Boolean),
     }),
@@ -640,8 +651,8 @@ export const QuestionRow = Schema.Struct({
   text: Schema.String,
   /** What the words are about when they only point at something ("is this fixed now?"): added, never the person's own words. */
   about: Schema.optionalKey(Schema.String),
-  /** A visual review's changes and their answers so far. */
-  review: Schema.optionalKey(Schema.Struct({ changes: Schema.Array(ReviewChange) })),
+  /** A visual review's changes and their answers so far, and the comment it was sent with. */
+  review: Schema.optionalKey(Schema.Struct({ changes: Schema.Array(ReviewChange), comment: ReviewComment })),
   /** One line for the card and the list row: the answer, or where it stands. */
   detail: Schema.String,
   /** The card's second line: the answer a settled row was given, or the state of the reader's own ask; '' for none. */
@@ -778,12 +789,15 @@ export const questionsSendReview = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Send a visual review whose every change has an answer: the agent that asked gets them together. `seen` is the time of each answer the person was looking at, in the order of the changes; it is refused when one is missing or changed meanwhile. Only a person sends it. Runs only when the user sends it.',
+    'Send a visual review whose every change has an answer: the agent that asked gets them together. `seen` is the time of each answer the person was looking at, in the order of the changes; it is refused when one is missing or changed meanwhile. `comment` is what the person says about the whole review: it reaches the agent as a line of its own and changes no answer. Only a person sends it. Runs only when the user sends it.',
   input: Schema.Struct({
     id: reviewId,
     seen: Schema.Array(Schema.NullOr(Schema.Int))
       .check(Schema.isMaxLength(maxReviewChanges))
       .annotate({ description: 'Time of each answer the person was looking at, in the order of the changes; null where they saw none.' }),
+    comment: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4_000))).annotate({
+      description: 'A comment on the whole review; leave it out when there is none.',
+    }),
   }),
   output: Question,
   error: QuestionError,

@@ -320,7 +320,8 @@ const walk = Effect.fn('visual review walk')(function* (options: {
     yield* Effect.promise(() => other.locator('[data-review-words]:focus').waitFor({ state: 'visible', timeout: 10_000 }))
     yield* Effect.promise(() => other.keyboard.type('Say the day too'))
     yield* press(other, '[data-review-done]')
-    yield* says(page, '[data-review-item="0"]', 'Change this')
+    // The mark is saved at the press and its words after it: the words are what says that both have arrived.
+    yield* says(page, '[data-review-item="0"]', 'Say the day too')
     assert.deepStrictEqual(yield* stored, ['Say the day too', 'Keep a little more room', null], 'both windows’ answers are kept')
     yield* Effect.promise(() => other.close())
   }
@@ -357,15 +358,34 @@ const walk = Effect.fn('visual review walk')(function* (options: {
     }),
   )
   assert.strictEqual(yield* Effect.promise(() => page.locator('[data-review-sent]').count()), 0, 'a held key sends nothing')
+  // One comment for the whole review, next to Send review: it came with the last answer, without taking the focus.
+  const comment = page.locator('[data-review-comment]')
+  assert.isAtLeast((yield* Effect.promise(() => comment.boundingBox()))?.height ?? 0, 44, 'a finger’s height')
+  yield* press(page, '[data-review-comment]')
+  yield* Effect.promise(() => page.keyboard.type('Good as it is.'))
+  yield* Effect.promise(() => page.keyboard.press('Enter'))
+  yield* Effect.promise(() => page.keyboard.type('Does it work offline too?'))
+  const written = 'Good as it is.\nDoes it work offline too?'
+  assert.strictEqual(yield* Effect.promise(() => comment.inputValue()), written, 'Enter and Space write in the field')
+  assert.strictEqual(yield* Effect.promise(() => page.locator('[data-review-sent]').count()), 0, 'and send nothing')
+  yield* shoot('06-comment')
+  // Not sent yet, it is still there after a reload.
+  yield* Effect.promise(() => page.reload())
+  yield* openStatus(page, '', look)
+  yield* Effect.promise(() => page.locator(look).first().click())
+  yield* Effect.promise(() => comment.waitFor({ state: 'visible', timeout: 15_000 }))
+  assert.strictEqual(yield* Effect.promise(() => comment.inputValue()), written, 'the unsent comment survives a reload')
+  // Ctrl+Enter sends from inside the field on a desktop; a phone goes back to the button.
+  yield* Effect.promise(() => (viewport === desktop ? comment.focus() : page.locator('[data-review-send]').focus()))
   // The other window's answer may reach the server after this one last read the question: the review refuses that send
   // rather than write over it, shows the saved answers, and the same press sends them.
   yield* Effect.promise(async () => {
     const sent = page.locator('[data-review-sent]')
     const refused = page.locator('[data-review-notice]', { hasText: 'Not sent' })
     for (let attempt = 0; attempt < 8; attempt += 1) {
-      // The key the person has on that button: Enter on a desktop, Space where the shell draws a phone; a refusal is
-      // pressed again.
-      if (attempt === 0) await page.keyboard.press(viewport === desktop ? 'Enter' : ' ')
+      // Ctrl+Enter from the comment on a desktop, Space on the button where the shell draws a phone; a refusal is pressed
+      // again. Enter on the button itself is the test below.
+      if (attempt === 0) await page.keyboard.press(viewport === desktop ? 'Control+Enter' : ' ')
       else
         await page
           .locator('[data-review-send]')
@@ -429,7 +449,10 @@ const walk = Effect.fn('visual review walk')(function* (options: {
   const words = '2. Rows are closer together on a phone: Keep a little more room'
   assert.deepStrictEqual(answered, {
     status: 'answered',
-    answer: { selected: ['Change this'], custom: viewport === desktop ? `1. An offline machine says since when: Say the day too\n${words}` : words },
+    answer: {
+      selected: ['Change this'],
+      custom: `${viewport === desktop ? '1. An offline machine says since when: Say the day too\n' : ''}${words}\nComment on the whole review: ${written}`,
+    },
   })
 
   // Many changes in one sitting: what is answered, what is to change and what is left read at a glance.
@@ -615,7 +638,10 @@ describe('web: a visual review', () => {
           yield* opens
           yield* Effect.promise(() => page.locator(review).waitFor({ state: 'attached', timeout: 30_000 }))
           yield* Effect.promise(() => page.locator('[data-review-answer="good"]').first().click())
-          yield* Effect.promise(() => page.locator('[data-review-send]').first().click())
+          // Nothing written in the comment that came with the last answer: Enter sends at once.
+          yield* Effect.promise(() => page.locator('[data-review-comment]').waitFor({ state: 'visible', timeout: 20_000 }))
+          yield* Effect.promise(() => page.locator('[data-review-send]:focus').waitFor({ state: 'visible', timeout: 20_000 }))
+          yield* Effect.promise(() => page.keyboard.press('Enter'))
           yield* Effect.promise(() => page.locator('[data-review-sent]').first().waitFor({ state: 'visible', timeout: 20_000 }))
           yield* Effect.promise(() => page.getByRole('button', { name: 'Close', exact: true }).click())
           yield* Effect.promise(() => page.locator(review).waitFor({ state: 'detached', timeout: 20_000 }))

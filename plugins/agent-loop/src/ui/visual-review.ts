@@ -11,6 +11,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
+import { ShortcutKeys } from '@notrecode/web-plugin/shortcut-keys'
 import { Effect, Match, Option, Queue, Result, Schema, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { type ChangedArea, pictureDiff, type Raster } from '../picture-diff.ts'
@@ -81,6 +82,8 @@ const VisualReviewProps = Schema.Struct({
   threadId: Schema.NullOr(Schema.String),
   callId: Schema.NullOr(Schema.String),
   changes: Schema.Array(ReviewChange),
+  /** The comment it was sent with; '' for none. */
+  comment: Schema.String,
   /** Still takes answers; else it shows the ones it got. */
   open: Schema.Boolean,
   /** The next visual review waiting for an answer: '' for none. */
@@ -96,7 +99,7 @@ export const reviewProps = (options: {
   readonly title: string
   readonly threadId: string | null
   readonly callId: string | null
-  readonly review: { readonly changes: ReadonlyArray<ReviewChange> }
+  readonly review: { readonly changes: ReadonlyArray<ReviewChange>; readonly comment?: string }
   readonly open: boolean
   readonly next: string
 }): typeof VisualReviewProps.Type => ({
@@ -105,6 +108,7 @@ export const reviewProps = (options: {
   threadId: options.threadId,
   callId: options.callId,
   changes: options.review.changes,
+  comment: options.review.comment ?? '',
   open: options.open,
   next: options.next,
 })
@@ -125,6 +129,9 @@ export const VisualReviewMessage = UiSchema.TaggedEnum({
   /** The words field has the focus, or is not on screen: nothing to do. */
   Focused: {},
   Typed: { text: Schema.String },
+  /** The way to the comment on the whole review before every change is answered. */
+  Commenting: {},
+  Commented: { text: Schema.String },
   /** The words are done: save them and go on. */
   Done: {},
   /** Typing paused, or the person asks for another try: save what is not saved. */
@@ -172,6 +179,10 @@ const VisualReviewModel = Schema.Struct({
   stored: Schema.Record(Schema.String, Mark),
   /** What the person typed per change, kept when they press Good and come back. */
   words: Schema.Record(Schema.String, Schema.String),
+  /** What the person says about the whole review: no answer, so it never holds up or changes the sending. */
+  comment: Schema.String,
+  /** Its field was asked for; with every change answered it is there anyway. */
+  commenting: Schema.Boolean,
   saving: Schema.NullOr(Saving),
   /** Answers the server did not take, each until the person saves it again or drops it. */
   refused: Schema.Array(Schema.Struct({ index: Schema.Int, ...Refusal.fields })),
@@ -262,6 +273,26 @@ const readUnsaved = (id: string, changes: ReadonlyArray<ReviewChange>): VisualRe
       }
     }),
   )
+
+/** The comment on a whole review, kept in this browser from the first letter until it is sent. */
+const commentKey = (id: string) => `notrecode.visual-review.comment.${id}`
+
+const keepComment = (id: string, text: string) => {
+  try {
+    if (text === '') globalThis.localStorage?.removeItem(commentKey(id))
+    else globalThis.localStorage?.setItem(commentKey(id), text)
+  } catch {
+    // Storage refused: the comment lasts as long as this page.
+  }
+}
+
+const readComment = (id: string): string => {
+  try {
+    return globalThis.localStorage?.getItem(commentKey(id)) ?? ''
+  } catch {
+    return ''
+  }
+}
 
 /**
  * The preset's phone condition, as the layout reads it (`docklayout`'s `phoneQuery`): one panel at a time, and the
@@ -394,6 +425,7 @@ export class SendReview extends Command.Service<SendReview>()('visual-review/Sen
     seen: Schema.Array(Schema.NullOr(Schema.Int)),
     selected: Schema.String,
     custom: Schema.NullOr(Schema.String),
+    comment: Schema.String,
   },
   success: VisualReviewMessage,
 }) {
@@ -401,11 +433,11 @@ export class SendReview extends Command.Service<SendReview>()('visual-review/Sen
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ id, threadId, callId, seen, selected, custom }) =>
+      return ({ id, threadId, callId, seen, selected, custom, comment }) =>
         AnswerOverlay.answerOptimistically({
           client,
           answers: [{ id, threadId, callId, selected: [selected], custom: custom ?? '' }],
-          write: client.invoke(questionsSendReview, { id, seen }),
+          write: client.invoke(questionsSendReview, { id, seen, ...(comment === '' ? {} : { comment }) }),
         }).pipe(
           Effect.match({
             onSuccess: () => VisualReviewMessage.Sent(),
@@ -445,6 +477,10 @@ const readThumbnails = ([ids]: readonly [string]) =>
 /** The words field: it takes the focus on the press that opens it, never on walking past. */
 const Words = Html.ref('VisualReviewWords', 'textarea')
 const focusWords = HtmlCommand.focus(Words, () => VisualReviewMessage.Focused())
+
+/** The comment on the whole review: the last answer brings its field, but only a press puts the focus in it. */
+const Comment = Html.ref('VisualReviewComment', 'textarea')
+const focusComment = HtmlCommand.focus(Comment, () => VisualReviewMessage.Focused())
 
 /** "Send review": the answer that fills the last change leaves the focus here, so Enter or Space sends it. */
 const SendButton = Html.ref('VisualReviewSend', 'button')
@@ -757,6 +793,16 @@ const styles = {
     textAlign: 'center',
   }),
   words: css.class({ flex: 'none', display: 'flex', alignItems: 'flex-end', gap: 1, paddingInline: 2, paddingTop: 1, phone: { paddingInline: 1 } }),
+  /** Under Send review, at the bar's end: what is said last, next to what sends it. */
+  comment: css.class({
+    justifyContent: 'flex-end',
+    paddingInline: 1.5,
+    paddingBlock: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  commentField: css.class({ minHeight: '44px', maxWidth: '560px', phone: { maxWidth: 'none' } }),
   field: css.class({
     boxSizing: 'border-box',
     flex: '1 1 0',
@@ -881,6 +927,8 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
       wanted,
       stored: {},
       words: {},
+      comment: $.props.open ? readComment($.props.id) : $.props.comment,
+      commenting: false,
       saving: null,
       refused: [],
       problem: '',
@@ -925,7 +973,10 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
       if (model.after === 'close') return $.evolve({ ...patch, after: 'nothing' }).emit(VisualReviewEvents.Closed())
       if (model.after !== 'send') return $.evolve(patch)
       const marks = changes.map((change, index) => savedMark(model, change, index))
-      const said = VisualReviews.summary(changes.map((change, index) => ({ title: change.title, mark: marks[index] ?? null })))
+      const said = VisualReviews.summary(
+        changes.map((change, index) => ({ title: change.title, mark: marks[index] ?? null })),
+        model.comment,
+      )
       return $.evolve({ ...patch, after: 'nothing', sending: true, problem: '' }).run(
         SendReview.make({
           id: $.props.id,
@@ -934,6 +985,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
           seen: marks.map(mark => mark?.at ?? null),
           selected: said.selected,
           custom: said.custom,
+          comment: model.comment.trim(),
         }),
       )
     }
@@ -994,6 +1046,12 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
         keepUnsaved($.props.id, $.model, { ...$.model, ...patch })
         return $.evolve(patch).run(SaveSoon.make())
       },
+      Commenting: () => $.evolve({ commenting: true }).run(focusComment),
+      Commented: ({ text }) => {
+        keepComment($.props.id, text)
+        // Emptied again, the field stays: it never leaves under the caret.
+        return $.evolve({ comment: text, commenting: true })
+      },
       Done: () => {
         const step = settle(at(nextMissing($.model, changes, $.model.index)))
         return missingOf($.model, changes).length === 0 ? step.run(focusSend) : step
@@ -1044,7 +1102,10 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
           })
         return settle({ after: 'send', notice: '' })
       },
-      Sent: () => $.evolve({ sending: false, sent: true, list: false }).emit(VisualReviewEvents.Changed()),
+      Sent: () => {
+        keepComment($.props.id, '')
+        return $.evolve({ sending: false, sent: true, list: false }).emit(VisualReviewEvents.Changed())
+      },
       SendFailed: ({ message }) => $.evolve({ sending: false, problem: message }).emit(VisualReviewEvents.Changed()),
       PairRead: ({ key, pair }) => $.evolve({ pairs: { ...$.model.pairs, [key]: pair } }),
       ReadAgain: ({ key }) => {
@@ -1311,6 +1372,35 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
           open && press('secondary', VisualReviewMessage.Done()).attr('data-review-done', '').children('Done'),
         )
 
+    /** GitHub's review comment: optional, beside what sends it, and ⌘Enter sends from inside it. Enter writes a line. */
+    const commenting = !model.sent && (model.commenting || model.comment !== '' || (open && answered === changes.length))
+    const commentView = () =>
+      commenting &&
+      h.div
+        .key('comment')
+        .class(classes(styles.words, styles.comment))
+        .children(
+          open && h.span.class(styles.keys).attr('aria-hidden', 'true').children(key(ShortcutKeys.sendNow()), 'to send'),
+          h.textarea
+            .class(classes(styles.field, styles.commentField))
+            .attr('rows', '1')
+            .attr('maxlength', '4000')
+            .attr('aria-label', 'Comment on the whole review')
+            .attr('placeholder', 'Comment on the whole review (optional)')
+            .attr('data-review-comment', '')
+            .attr('readonly', open && !model.sending ? undefined : '')
+            .value(model.comment)
+            .ref(Comment)
+            .on('input', ({ value }) => VisualReviewMessage.Commented({ text: value }))
+            .on(
+              'keydown',
+              ({ key: name, ctrl, meta, composing }) => (name === 'Enter' && (ctrl || meta) && !composing ? VisualReviewMessage.Send() : undefined),
+              {
+                preventDefault: true,
+              },
+            ),
+        )
+
     const toolsView = (index: number, verdict: Mark['verdict'] | undefined) => {
       const drawn = drawnSide(model, pair)
       const sides: ReadonlyArray<{ readonly value: Side; readonly label: string }> = [
@@ -1414,6 +1504,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
               wanted === 0
                 ? `${plural(changes.length, 'change is', 'changes are')} good.`
                 : `${plural(changes.length - wanted, 'change is', 'changes are')} good, ${String(wanted)} to change.`,
+              model.comment.trim() !== '' && ' Your comment went with them.',
             ),
           next !== '' && press('primary', VisualReviewMessage.Next()).attr('data-review-next', '').children('Next review'),
           press(next === '' ? 'primary' : 'secondary', VisualReviewMessage.Closed())
@@ -1468,8 +1559,17 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
                         ),
                         icon(iconMasks.chevronDown),
                       ),
+                  open &&
+                    !model.sent &&
+                    !commenting &&
+                    press('icon', VisualReviewMessage.Commenting())
+                      .attr('aria-label', 'Comment on the whole review')
+                      .attr('data-tip', 'Comment on the whole review')
+                      .attr('data-review-comment-open', '')
+                      .children(icon(iconMasks.chat)),
                   open && !model.sent && sendButton(),
                 ),
+                commentView(),
                 model.sent
                   ? sentView()
                   : h.div

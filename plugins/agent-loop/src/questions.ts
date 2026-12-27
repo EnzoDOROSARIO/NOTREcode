@@ -414,7 +414,15 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: questionsGet.id,
       cli: { positional: ['id'], flags: { threadId: 'thread' } },
-      render: { _tag: 'Text', lines: ['{status} · asked by {askedBy}', '{question}', { each: 'options', lines: ['  - {label}[[: {description}]]'] }] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{status} · asked by {askedBy}',
+          '{question}',
+          { each: 'options', lines: ['  - {label}[[: {description}]]'] },
+          '[[→ {answer.selected|join:, }]][[ “{answer.custom}”]]',
+        ],
+      },
     },
     {
       _tag: 'Tool',
@@ -2346,7 +2354,13 @@ export const questionContributions = Effect.fn('question contributions')(functio
               message: 'another window changed an answer meanwhile, so nothing was sent',
               hint: 'It shows the saved answers now; look at them, then send again.',
             })
-          const said = VisualReviews.summary(review.changes)
+          const comment = (input.comment ?? '').trim()
+          // Kept with the review before the answer is: a send that failed half way is written again by the next one.
+          if (comment !== (review.comment ?? '')) {
+            const { comment: _, ...rest } = review
+            yield* saveReview(question, comment === '' ? rest : { ...rest, comment })
+          }
+          const said = VisualReviews.summary(review.changes, comment)
           const send = yield* newSend
           const recorded = yield* recordAnswer(
             { id: question.id, selected: [said.selected], ...(said.custom === null ? {} : { custom: said.custom }) },
