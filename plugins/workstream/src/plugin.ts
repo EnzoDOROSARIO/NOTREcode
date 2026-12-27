@@ -439,6 +439,32 @@ const threadOf = Effect.fn('workstream thread resolve')(function* (input: { read
   return yield* new WorkstreamFailure({ message: 'no thread given', hint: 'Pass --thread <id> (threadId); only a call made inside a thread defaults to it.' })
 })
 
+const decodeNamedThread = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))
+const isNoThread = Schema.is(Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Struct({ _tag: Schema.Literal('ThreadNotFound') }) }))
+
+/**
+ * The whole id of the thread a call names, before anything is linked to it. A link kept under a short id or a folder's name
+ * was never found in its thread's own work, and the board looked for that thread again at every read. Without the threads
+ * plugin, or when it cannot answer, the name stays as given.
+ */
+const wholeThread = Effect.fn('workstream thread whole id')(function* (named: string) {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('threads.get')))) return named
+  const found = yield* Effect.result(kernel.invokeEncoded('threads.get', { thread: named }))
+  if (Result.isFailure(found)) {
+    if (!isNoThread(found.failure)) return named
+    return yield* new WorkstreamFailure({
+      message: `no thread is named ${named}`,
+      hint: 'Pass the id of a thread `notre threads list` shows, whole or its first 8 characters, and not the name of its folder.',
+    })
+  }
+
+  return yield* decodeNamedThread(found.success).pipe(
+    Effect.map(thread => thread.id),
+    Effect.orElseSucceed(() => named),
+  )
+})
+
 const TurnsAnswer = Schema.Struct({
   turns: Schema.Array(
     Schema.Struct({
@@ -1654,6 +1680,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               return { files: files.length, revisions: revisions.length, issues: WorkstreamCheck.run({ files, revisions, proven }) }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream check')),
         }),
+        contribute(workstreamLink).prepare({
+          name: 'whole-thread',
+          map: input => (input.threadId === undefined ? Effect.succeed(input) : Effect.map(wholeThread(input.threadId), threadId => ({ ...input, threadId }))),
+        }),
         contribute(workstreamLink).impl({
           name: 'sqlite',
           strength: 'default',
@@ -1696,6 +1726,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           name: 'files',
           strength: 'default',
           run: input => Stream.unwrap(Effect.flatMap(rootOf(input.root), sharedAskIds)),
+        }),
+        contribute(workstreamAsksCapture).prepare({
+          name: 'whole-thread',
+          map: input => (input.thread === undefined ? Effect.succeed(input) : Effect.map(wholeThread(input.thread), thread => ({ ...input, thread }))),
         }),
         contribute(workstreamAsksCapture).impl({
           name: 'jj',

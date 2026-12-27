@@ -10,7 +10,7 @@ import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/thread
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { workstreamAsksCapture, workstreamThread } from '../src/contracts.ts'
+import { workstreamAsksCapture, workstreamLink, workstreamThread } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -65,6 +65,38 @@ const makeSetup = (threads: typeof threadsPlugin) =>
     return { kernel, root, file, thread: thread.id, post }
   })
 const setup = makeSetup(threadsPlugin)
+
+describe('the thread a link names', () => {
+  it.effect('is kept by its whole id when a short one is given, and refused when no thread has the name', () =>
+    Effect.gen(function* () {
+      const { kernel, root, file, thread } = yield* setup
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.writeFileString(file, `${asks}- [ ] Rename the save button ^aaaa0001\n`)
+      const short = thread.slice(0, 8)
+      const folder = `thread-${thread}`
+      const words = [{ text: 'Move the search box to the top', seq: 1 }]
+
+      const linked = yield* kernel.invoke(workstreamLink, { threadId: short, root, nodes: ['aaaa0001'] })
+      assert.strictEqual(linked.threadId, thread)
+      const captured = yield* kernel.invoke(workstreamAsksCapture, { thread: short, root, messages: words, apply: true })
+      assert.strictEqual(captured.linked.length, 1)
+      const work = yield* kernel.invoke(workstreamThread, { threadId: thread })
+      assert.deepStrictEqual(
+        work.nodes.map(node => node.id),
+        ['aaaa0001', ...captured.linked],
+      )
+
+      const before = yield* fs.readFileString(file)
+      const link = yield* Effect.flip(kernel.invoke(workstreamLink, { threadId: folder, root, nodes: ['aaaa0001'] }))
+      const capture = yield* Effect.flip(
+        kernel.invoke(workstreamAsksCapture, { thread: folder, root, messages: [{ text: 'Hide the sidebar on a phone', seq: 2 }], apply: true }),
+      )
+      assert.deepStrictEqual([link._tag, capture._tag], ['WorkstreamFailure', 'WorkstreamFailure'])
+      assert.strictEqual(yield* fs.readFileString(file), before)
+      assert.deepStrictEqual((yield* kernel.invoke(workstreamThread, { threadId: folder })).nodes, [])
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+})
 
 describe('workstream.asks.capture from a thread', () => {
   it.effect('records the newest message of a person in one call from inside the thread', () =>
@@ -246,7 +278,8 @@ describe('workstream.asks.capture from a thread', () => {
       const outside = yield* Effect.flip(kernel.invoke(workstreamAsksCapture, { root }).pipe(withInvocation(alice)))
       assert.include(String(outside.message), 'no thread given')
       const unknown = yield* Effect.flip(kernel.invoke(workstreamAsksCapture, { root, thread: 'missing' }).pipe(withInvocation(alice)))
-      assert.include(String(unknown.message), 'could not be read')
+      assert.include(String(unknown.message), 'no thread is named missing')
+      assert.include(JSON.stringify(unknown), 'notre threads list')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
   )
 })
