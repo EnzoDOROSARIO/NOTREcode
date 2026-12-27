@@ -518,6 +518,34 @@ describe('a write whose caller left', () => {
       }),
     )
 
+    // A page that is cut (a reload) still cancels what it asked to cancel before then: its `Cancel` frame left before the
+    // close, so the write it names is interrupted, not kept.
+    it.effect('cancels a write the page asked to cancel in a frame before its connection ended', () =>
+      Effect.gen(function* () {
+        const { open, closed, hangStarted, hangInterrupted } = yield* harness()
+        const connection = yield* open()
+        connection.send(encodeClientFrame({ _tag: 'Invoke', id: 'h2', operation: leavingHang.id, input: {} }))
+        yield* arrived(hangStarted, 'the hanging write')
+        yield* connection.sendThenClose([encodeClientFrame({ _tag: 'Cancel', id: 'h2' })])
+        yield* serverEnded(closed)
+        yield* arrived(hangInterrupted, 'the write the page cancelled before it left')
+      }),
+    )
+
+    // A read open when the page goes away ends with its connection: the source is torn down, and nothing is left subscribed.
+    it.effect('ends a stream with the connection and leaves nothing subscribed', () =>
+      Effect.gen(function* () {
+        const { open, closed, readEnded, readCompleted, registry } = yield* harness()
+        const connection = yield* open()
+        connection.send(encodeClientFrame({ _tag: 'Stream', id: 's3', operation: leavingRead.id, input: {} }))
+        yield* connection.close
+        yield* serverEnded(closed)
+        yield* arrived(readEnded, 'the end of the stream')
+        assert.isFalse(yield* Ref.get(readCompleted), 'the stream was interrupted, not completed')
+        assert.strictEqual(registry.snapshot().length, 0, 'no session is left open for that connection')
+      }),
+    )
+
     it.effect('still cancels a running mutation when the client asks before it closes', () =>
       Effect.gen(function* () {
         const { server, hangStarted, hangInterrupted } = yield* harness()

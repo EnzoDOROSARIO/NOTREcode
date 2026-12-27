@@ -248,6 +248,11 @@ export const adapters: ReadonlyArray<string> = [
   ].flatMap(file => [`${file}: from 'node:assert/strict`, `${file}: from 'node:test`]),
   // The hand-run carry bench undoes each commit with `git apply -R` on a scratch copy, synchronously between replays.
   "verification/bench/test-select/carry.ts: from 'node:child_process",
+  // The page socket's own test: it has to read the WebSocket wire the page writes — the handshake's accept key and each
+  // frame, masked, in order — because the question is what bytes leave the socket. Effect's `ws` server hides frames.
+  "packages/web-testing/test/page-socket-cut.test.ts: from 'node:crypto",
+  "packages/web-testing/test/page-socket-cut.test.ts: from 'node:http",
+  "packages/web-testing/test/page-socket-cut.test.ts: from 'node:net",
 ]
 
 /**
