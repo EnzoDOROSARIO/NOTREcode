@@ -3771,7 +3771,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
             value: model.project,
             wide: model.filtersOpen,
             options: [
-              { value: '', label: 'Every project' },
+              { value: '', label: 'All projects' },
               ...projects.map(project => ({ value: project.root, label: project.name, title: project.repository ?? project.root })),
             ],
           },
