@@ -162,7 +162,7 @@ const judge = (input: {
   Effect.gen(function* () {
     const kernel = yield* Kernel
     if (!(yield* available(kernel, decideAsk.id)))
-      return { _tag: 'Unavailable', reason: 'no decision seam (decide) is loaded, so a Judge condition cannot be judged' } satisfies JudgeProbe
+      return { _tag: 'Unavailable', reason: 'A Judge step needs Decide. Run notre plugins enable decide and continue the plan.' } satisfies JudgeProbe
     const question = { question: input.question, criteria: input.criteria, evidence: input.evidence }
     const asked = kernel.invoke(decideAsk, input.model === undefined ? question : { ...question, model: input.model })
     const answer = input.timeout === null ? yield* Effect.map(asked, Option.some) : yield* Effect.timeoutOption(asked, input.timeout)
