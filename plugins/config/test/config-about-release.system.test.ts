@@ -75,15 +75,9 @@ describe('Settings > General > About', () => {
             yield* seeAttached(page, '#config-version-released')
             // The latest release reads as the installed commit does: the same 12 characters, its page, then its time.
             yield* seeAttached(page, '#config-version-latest')
-            assert.strictEqual(
-              yield* Effect.promise(() => page.locator('#config-version-latest').getAttribute('href')),
-              `${repository}/commit/${latest}`,
-            )
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#config-version-latest').getAttribute('href')), `${repository}/commit/${latest}`)
             yield* seeText(page, '#config-version-latest', latest.slice(0, 12))
-            assert.match(
-              (yield* Effect.promise(() => page.locator('#config-version-latest-when').innerText())) ?? '',
-              /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u,
-            )
+            assert.match((yield* Effect.promise(() => page.locator('#config-version-latest-when').innerText())) ?? '', /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u)
             yield* seeText(page, '#config-version-state', '2 new revisions for NOTREcode')
             yield* seeText(page, '#config-version-state', 'review in Update NOTREcode, then Update…')
             yield* shoot('09-about-latest')

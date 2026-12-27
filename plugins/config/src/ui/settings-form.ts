@@ -1355,18 +1355,20 @@ const latestReleaseView = ConfigDef.fragment((h, latest: UpdateStatus) => {
   const short = revision.commit.slice(0, 12)
   return [
     h.dt.children('Latest fetched'),
-    h.dd.class(styles.fact).children(
-      repository === null
-        ? h.span.attr('id', 'config-version-latest').class(styles.commit).children(short)
-        : h.a
-            .attr('id', 'config-version-latest')
-            .attr('href', `${repository}/commit/${revision.commit}`)
-            .attr('target', '_blank')
-            .attr('rel', 'noreferrer noopener')
-            .class(styles.commit)
-            .children(short),
-      h.span.attr('id', 'config-version-latest-when').class(styles.source).children(PluginVersions.whenText(revision.at)),
-    ),
+    h.dd
+      .class(styles.fact)
+      .children(
+        repository === null
+          ? h.span.attr('id', 'config-version-latest').class(styles.commit).children(short)
+          : h.a
+              .attr('id', 'config-version-latest')
+              .attr('href', `${repository}/commit/${revision.commit}`)
+              .attr('target', '_blank')
+              .attr('rel', 'noreferrer noopener')
+              .class(styles.commit)
+              .children(short),
+        h.span.attr('id', 'config-version-latest-when').class(styles.source).children(PluginVersions.whenText(revision.at)),
+      ),
   ]
 })
 

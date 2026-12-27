@@ -215,10 +215,7 @@ describe('Settings › General › About', () => {
       // A remote that is not GitHub's links no commit page: the id alone still dates it.
       const unlinked = yield* HtmlScene.make(ConfigNoDeps, every)
       unlinked
-        .subscription(
-          'config:0',
-          about(status({ behind: 1, incoming: [newer], canApply: true, checkout: { ...checkout, repositoryUrl: null } })),
-        )
+        .subscription('config:0', about(status({ behind: 1, incoming: [newer], canApply: true, checkout: { ...checkout, repositoryUrl: null } })))
         .expect(Locator.attr('id', 'config-version-latest'))
         .toHaveText('1a2b3c4d0000')
         .expect(Locator.attr('id', 'config-version-latest-when'))
