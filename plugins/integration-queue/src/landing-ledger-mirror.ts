@@ -437,8 +437,8 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
     return yield* compareText(text.value)
   })
 
-  const compareText = Effect.fn('fleet ledger mirror compare text')(function* (text: string) {
-    const found = yield* rows()
+  const compareText = Effect.fn('fleet ledger mirror compare text')(function* (text: string, snapshot?: ReadonlyArray<MirrorRow>) {
+    const found = snapshot ?? (yield* rows())
     const lines = completeLines(text)
     const parsed = LandingQueueFiles.parseLedgerReport(lines.length === 0 ? '' : `${lines.join('\n')}\n`)
     const file: ReadonlyArray<MirrorRow> = parsed.lines.map(line => ({
@@ -477,13 +477,15 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
           error.reason._tag === 'NotFound' ? Effect.succeed('') : Effect.fail(storageFailure(`read ${input.ledger}`)(error)),
         ),
       )
-    const before = yield* compareText(text)
+    // Derive the missing suffix from the same snapshot that established the common prefix.
+    const found = yield* rows()
+    const before = yield* compareText(text, found)
+    if (before.agree || before.file !== null) return { appended: 0, comparison: before } satisfies LedgerReconcile
     const lines = completeLines(text).length
-    const missing = (yield* rows()).filter(row => row.ordinal > lines)
+    const missing = found.filter(row => row.ordinal > lines)
     const contiguous = missing.every((row, index) => row.ordinal === lines + index + 1)
     const clean = text === '' || text.endsWith('\n')
-    if (before.agree || before.file !== null || missing.length === 0 || !contiguous || !clean)
-      return { appended: 0, comparison: before } satisfies LedgerReconcile
+    if (missing.length === 0 || !contiguous || !clean) return { appended: 0, comparison: before } satisfies LedgerReconcile
     const appended = missing.map(row => StoreModel.ledgerLine({ seq: row.seq, at: row.time, branch: row.bookmark, state: row.state, detail: row.detail }))
     yield* fs.writeFileString(input.ledger, appended.join(''), { flag: 'a' }).pipe(Effect.mapError(storageFailure(`append to ${input.ledger}`)))
     const info = yield* fs.stat(input.ledger).pipe(Effect.mapError(storageFailure(`read ${input.ledger} back`)))
