@@ -19,6 +19,7 @@ import {
   GuardedCall,
   shellRun,
   isFullAccess,
+  LoadsCode,
   processCommandIds,
   shellMutations,
 } from './contracts.ts'
@@ -326,7 +327,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           return ApprovalModes.stricter(base.mode, above) === base.mode ? base : ({ mode: above, source: 'parent' } as const)
         })
 
-      const verdictFor = (operation: AnyOperation, { call, described }: SaidCall, invocation: Invocation) =>
+      const verdictFor = (operation: AnyOperation, { call, described, loads }: SaidCall & { readonly loads: boolean }, invocation: Invocation) =>
         Effect.gen(function* () {
           if (exempt.has(invocation.participant.kind)) return Verdict.allow
           const operationId = operation.id
@@ -345,6 +346,8 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           const allowed = isFullAccess(mode) || (mode === 'auto-edit' && operation.asksAs === undefined && changesFiles(operation) && !editsSettings(call))
           const reason = `${described} (approval mode ${mode})`
           if (allowed) {
+            // The review never judges what could take its own place.
+            if (options.riskAdvice === 'gate' && loads) return Verdict.ask(`${reason} · it changes which code runs while the call review is on`)
             // The gate can only add a park: `pass`, an abstain, a missing judge or a timeout leave the mode's allow.
             if (options.riskAdvice !== 'gate') return Verdict.allow
             const advice = yield* riskAdvice(described)
@@ -364,13 +367,14 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           guard: input =>
             Effect.gen(function* () {
               const invocation = yield* Effect.service(CurrentInvocation)
+              const fields = Option.getOrElse(GuardedCall.fields(input), () => ({}))
               const said = saidCall(
                 operation,
                 Option.getOrElse(decodeCall(input), () => ({})),
-                Option.getOrElse(GuardedCall.fields(input), () => ({})),
+                fields,
               )
 
-              return said === undefined ? Verdict.allow : yield* verdictFor(operation, said, invocation)
+              return said === undefined ? Verdict.allow : yield* verdictFor(operation, { ...said, loads: LoadsCode.does(operation.id, fields) }, invocation)
             }),
         }),
       })

@@ -815,3 +815,37 @@ export const anyPathOperations = [fsOpen, fsBrowseRoots] as const
  * agent hands a person a path, and the person's page makes the link.
  */
 export const downloadOperations = [fsDownload, fsDownloadBytes] as const
+
+/**
+ * The operations that change which plugin code runs here, each with the field without which it loads none (`undefined`:
+ * it always does). While the call review is on they ask in every mode: new code could answer in the judge's place.
+ */
+const codeLoading: ReadonlyMap<string, string | undefined> = new Map([
+  ['config.import', 'install'],
+  ['dsh.import', undefined],
+  ['dsh.sync', undefined],
+  ['installation.update', undefined],
+  ['packs.install', undefined],
+  ['packs.remove', undefined],
+  ['packs.update', undefined],
+  ['plugins.applyRecommended', undefined],
+  ['plugins.create', undefined],
+  ['plugins.install', undefined],
+  ['plugins.remove', undefined],
+  ['plugins.revert', undefined],
+  ['plugins.sync', undefined],
+  ['plugins.update', undefined],
+  ['presets.apply', undefined],
+  ['presets.install', undefined],
+  ['presets.leave', undefined],
+])
+
+export class LoadsCode {
+  static readonly ids: ReadonlyArray<string> = [...codeLoading.keys()]
+
+  static readonly does = (id: string, given: Readonly<typeof CallFields.Type>): boolean => {
+    const field = codeLoading.get(id)
+
+    return codeLoading.has(id) && (field === undefined || given[field] === true)
+  }
+}

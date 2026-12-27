@@ -384,6 +384,14 @@ export const configPlugin = (options: ConfigPluginOptions) =>
               (answer, me) => ({ ...answer, changes: answer.changes.map(change => PersonalFields.importChange(change, me)) }),
             ),
         }),
+        contribute(configWrite).admit({
+          name: 'person-settings',
+          guard: input =>
+            SettingsRehearsal.verdict(
+              Option.some(store),
+              Effect.flatMap(settingsOf, each => each.write(input)),
+            ),
+        }),
         contribute(configWrite).impl({
           name: 'store',
           run: input =>

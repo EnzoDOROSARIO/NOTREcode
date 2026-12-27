@@ -4,7 +4,7 @@ import { distributionBuiltins } from '@notrecode/runtime'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { pluginsRevert } from '@notrecode/plugin-host/contracts'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
-import { GuardedCall } from '@notrecode/tools-core/contracts'
+import { GuardedCall, LoadsCode } from '@notrecode/tools-core/contracts'
 import { Effect, type Schema } from 'effect'
 
 type Given = Readonly<Record<string, Schema.Json>>
@@ -75,6 +75,12 @@ describe('what changes the code that runs here, or runs on another machine', () 
           return operation === undefined ? `${id} is not defined` : GuardedCall.asksAs(operation, given) !== undefined
         }
 
+        // What changes the plugin code that runs here is one of them, whichever field makes it load.
+        const loading = { apply: true, install: true, confirm: true }
+        assert.deepStrictEqual(
+          LoadsCode.ids.filter(id => !LoadsCode.does(id, loading) || asks(id, loading) !== true),
+          [],
+        )
         assert.deepStrictEqual(
           always.filter(id => asks(id, {}) !== true),
           [],

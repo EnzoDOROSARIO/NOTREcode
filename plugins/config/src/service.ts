@@ -1,8 +1,8 @@
-import { Verdict } from '@notrecode/kernel/contribution'
 import { principalOf } from '@notrecode/kernel/delegation'
 import { following } from '@notrecode/kernel/following'
-import { callerIsPerson, callerRootedAtOwner, CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
+import { callerRootedAtOwner, CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@notrecode/runtime'
+import { SettingsRehearsal } from '@notrecode/runtime-contracts/settings-rehearsal'
 import { PersonSettings } from '@notrecode/runtime/person-settings'
 import { Clock, Effect, Option, PubSub, Ref, Schema, Semaphore, Stream } from 'effect'
 import {
@@ -1327,7 +1327,10 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
                 message: `${store.location(slot.target)} changed while the import was being prepared, so nothing was written`,
                 hint: 'Run the import again.',
               })
-          for (const slot of written) yield* store.write(slot.target, slot.after)
+          yield* SettingsRehearsal.writes(
+            'the import',
+            written.map(slot => store.write(slot.target, slot.after)),
+          )
           for (const item of effective) yield* PubSub.publish(changes, { key: item.key, scope: item.scope, value: item.to })
           yield* recordWrites({
             via: 'import',
@@ -1364,20 +1367,8 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
 
   type ImportInput = Parameters<typeof planImport>[0]
 
-  /** What applying an import would refuse this caller, before it is asked for; a person's import is planned once, by the import. */
-  const mayImport = Effect.fn('config import check')(
-    function* (input: ImportInput) {
-      if (input.apply !== true || (yield* callerIsPerson)) return Verdict.allow
-      const plan = yield* planImport({ ...input, apply: false })
-      const refused = yield* Effect.forEach(
-        plan.changes.filter(item => item.action !== 'unchanged' && registry.find(item.key)?.person === true),
-        item => PersonSettings.refusalBeforeStore(item.key, registry.find(item.key)?.personAsk),
-      )
-
-      return PersonSettings.verdict(refused.find(each => each !== undefined))
-    },
-    Effect.orElseSucceed(() => Verdict.allow),
-  )
+  /** What applying an import would refuse this caller or ask a person for; `install` is the plugin manager's question. */
+  const mayImport = (input: ImportInput) => SettingsRehearsal.verdict(Option.some(store), planImport({ ...input, install: false }))
 
   /**
    * `install` first installs, through the plugin manager, the missing plugins the document names a source for, then

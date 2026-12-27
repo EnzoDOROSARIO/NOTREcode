@@ -978,10 +978,17 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     return key === undefined ? Effect.succeed(undefined) : PersonSettings.refusal(key, PersonSettings.asks(control.catalog, key))
   }
 
-  const admitPerson = (file: string, before: JsonObject, after: JsonObject) =>
-    Effect.flatMap(personRefusal(file, before, after), refused =>
-      refused === undefined ? Effect.void : Effect.fail(Store.failed(refused.message, refused.hint)),
-    )
+  /** The setting another plugin relies on that this edit changes: a person is asked about it first. */
+  const reliedChange = (file: string, before: JsonObject, after: JsonObject) =>
+    Effect.map(control.running, running => {
+      const profile = file !== control.files.installation && file !== control.files.project
+      return PersonSettings.changedRelied({ catalog: control.catalog, running, profile, before, after })
+    })
+
+  const admitPerson = Effect.fn('plugin edit admit')(function* (file: string, before: JsonObject, after: JsonObject) {
+    const refused = (yield* personRefusal(file, before, after)) ?? (yield* PersonSettings.questionBeforeStore(yield* reliedChange(file, before, after)))
+    if (refused !== undefined) return yield* Store.failed(refused.message, refused.hint)
+  })
 
   /**
    * Writes config edits, applies them as one generation, and puts every file back when the generation is rejected:
@@ -1221,7 +1228,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       })
     })
 
-  /** What `configure` would refuse this caller, before it is asked for; anything else that is wrong is said by `configure`. */
+  /** What `configure` would refuse this caller or ask a person for, before it is asked for; anything else that is wrong is said by `configure`. */
   const mayConfigure = (input: { readonly id: string; readonly config: Schema.Json | null; readonly scope?: ConfigScope | undefined }) =>
     Effect.gen(function* () {
       const known = yield* find(yield* collect, input.id)
@@ -1229,7 +1236,11 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const current = yield* readFile(file)
       const next = settingEdit({ file, known, key: 'config', value: input.config ?? undefined }).update(current)
 
-      return PersonSettings.verdict(yield* personRefusal(file, current, next))
+      const refused = yield* personRefusal(file, current, next)
+      if (refused !== undefined) return PersonSettings.verdict(refused)
+      const question = yield* PersonSettings.question(yield* reliedChange(file, current, next))
+
+      return question === undefined ? Verdict.allow : Verdict.ask(question)
     }).pipe(Effect.orElseSucceed(() => Verdict.allow))
 
   const configure = (input: { readonly id: string; readonly config: Schema.Json | null; readonly scope?: ConfigScope | undefined }) =>

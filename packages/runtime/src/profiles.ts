@@ -577,6 +577,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const hotGate = hotOn ? yield* makeHotGate : null
       const pluginControl: PluginControlShape = {
         catalog,
+        running: currentConfig,
         home: paths.home,
         project: paths.project,
         files: {
@@ -711,6 +712,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           PersonSettings.guarded({
             store,
             catalog,
+            running: currentConfig,
             project: paths.project,
             requested: Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_PROFILE'))),
           }),

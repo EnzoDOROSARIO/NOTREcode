@@ -118,7 +118,13 @@ const configKernel = (input: { readonly only?: ReadonlyArray<string> | undefined
       // The one document this installation writes, shared by the config plugin and the read that holds a yes to it,
       // and guarded as the runtime guards it: `ai-accounts.cli` is a person's setting.
       const document = yield* ConfigStores.file({ home: config.home, dataDir: config.dataDir })
-      const store = PersonSettings.guarded({ store: document, catalog: [aiAccountsBuiltin], project: null, requested: undefined })
+      const store = PersonSettings.guarded({
+        store: document,
+        catalog: [aiAccountsBuiltin],
+        running: Effect.succeed({ plugins: { builtin: {} } }),
+        project: null,
+        requested: undefined,
+      })
       const kernel = yield* makeKernelWithBus(
         [
           aiAccountsPlugin({

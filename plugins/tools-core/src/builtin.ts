@@ -46,6 +46,23 @@ export const toolsBuiltin = {
   config: ToolsConfig,
   personSettings: ['enabled', 'riskAdvice'],
   personLoosens: { sandbox: loosensSandbox },
+  asksWhile: {
+    when: Schema.is(Schema.Struct({ riskAdvice: Schema.Literal('gate') })),
+    // The judge the review asks, the models it runs on, and the plugins that could answer in its place.
+    settings: [
+      'decide.enabled',
+      'decide.model',
+      'decide.maxOutputTokens',
+      'decide.gates',
+      'decide.rules',
+      'decide.jev',
+      'models.enabled',
+      'plugins.installed',
+      'plugins.directories',
+      'plugins.load',
+    ],
+    because: 'while the call review (`tools.riskAdvice`) relies on it',
+  },
   manifest: { area: 'general' as const, tags: ['agents'] as const, capabilities: { operations: ['fs.*', 'shell.*', 'workspace.*'] } },
   notificationKinds: async () => (await import('./notification.ts')).shellNotificationKinds,
   load: async (config: ToolsConfig) => {
