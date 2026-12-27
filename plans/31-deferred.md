@@ -1388,3 +1388,14 @@ From the comparison with Pi Roam, [the plan](work/pages-that-remember.md):
 | A vote on a page that counts per person                      | DEFERRED | A page's script can write without a press, so the server has to own such keys          | 2026-12-27 |
 | Backups on a schedule from one switch                        | DEFERRED | A trigger that calls `installation.backup` does it today                               | 2026-12-27 |
 | Tools and skills switched per thread, a translated interface | DEFERRED | Nobody asked                                                                           | 2026-12-27 |
+
+## One list over separate work plugins: what waits (2026-12-27)
+
+From [one-work-model](work/one-work-model.md).
+
+| Item                                                                                               | Status   | Why                                                                                                                  | Date       |
+| -------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Work files and asks as a plugin apart from the joined list                                         | DEFERRED | Nothing else reads them yet; it starts when someone wants plan files without the list, or a second reader appears    | 2026-12-27 |
+| A person links two records as the same work                                                        | DEFERRED | The records already name each other where it matters; it starts when the same work is often seen twice in the list   | 2026-12-27 |
+| One way to share work instead of two (tasks for agents here, the shared list for people elsewhere) | DEFERRED | They have different members and rules; both add rows first, then use shows whether one can go                        | 2026-12-27 |
+| Another plugin in place of the whole Backlog                                                       | DEFERRED | One operation can be replaced today; the rest (fixed ids and columns, tasks, imports) waits for someone who wants it | 2026-12-27 |
