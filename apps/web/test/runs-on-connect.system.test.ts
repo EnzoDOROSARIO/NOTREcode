@@ -356,6 +356,8 @@ const runsOn = (options: { readonly session: Session; readonly viewport: Viewpor
     yield* seeVisible(add, input)
     // The waiting remote read leaves the machine picker usable.
     yield* seeText(add, '[data-project-picker="choose"]', 'Reading folders')
+    yield* seeVisible(add, '[data-folder-option="clone"]:disabled')
+    assert.strictEqual(yield* Effect.promise(() => add.locator('[data-open-project]').count()), 0)
     yield* press(add, input, 'Escape')
     yield* clickOn(add, chip)
     yield* seeVisible(add, row(''))

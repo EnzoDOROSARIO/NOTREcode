@@ -884,6 +884,8 @@ export const ThreadViewModel = Schema.Struct({
   machineDraft: AddMachineDraft,
   /** What Clone a repository… held when it was last dismissed; a clone clears it. */
   cloneDraft: CloneDraft,
+  cloneHost: Schema.String,
+  cloneParent: Schema.String,
   /**
    * A computer pairing in the background (the add-flow council, r37 #7): the Runs on chip says so while it runs, and a
    * refusal waits there with its words until the form opens again to show them under the fields.
@@ -4807,6 +4809,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         model.threadId === ''
           ? {
               ...model,
+              cloneDraft:
+                message.flow === 'clone' && (model.cloneHost !== model.start.host || model.cloneParent !== message.parent || message.source !== '')
+                  ? emptyCloneDraft
+                  : model.cloneDraft,
               adding: { flow: message.flow, source: message.source, parent: message.parent },
               // What was typed for that machine stays; another machine's address and code do not carry over to it.
               machineDraft:
@@ -4851,6 +4857,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         reopenHost: flow === 'machine' && message.back === true ? true : model.reopenHost,
         hostMenuOpened: flow === 'machine' && message.back === true ? model.hostMenuOpened + 1 : model.hostMenuOpened,
         machineDraft: flow === 'machine' ? (message.machineDraft ?? emptyMachineDraft) : model.machineDraft,
+        cloneHost: flow === 'clone' ? model.start.host : model.cloneHost,
+        cloneParent: flow === 'clone' ? (model.adding?.parent ?? '') : model.cloneParent,
         cloneDraft: flow === 'clone' ? (message.cloneDraft ?? emptyCloneDraft) : model.cloneDraft,
       }
       if (flow === 'clone' && message.back === true) return { model: closed, commands: [OpenFolderPicker.make()] }
@@ -6578,6 +6586,8 @@ const emptyModel: ThreadViewModel = {
   adding: null,
   machineDraft: emptyMachineDraft,
   cloneDraft: emptyCloneDraft,
+  cloneHost: '',
+  cloneParent: '',
   connecting: null,
   starting: null,
   checkingFolder: false,

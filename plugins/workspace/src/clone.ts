@@ -3,7 +3,16 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { projectsAdd, projectsBrowse } from '@notrecode/threads/projects'
 import { Duration, Effect, type FileSystem, Option, type Path, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
-import { CloneFailed, type CloneProgress, type CloneStage, type CloneVcs, cloneSourceOf, projectsClone, projectsCloneProgress } from './clone-contracts.ts'
+import {
+  CloneFailed,
+  type CloneProgress,
+  type CloneStage,
+  type CloneVcs,
+  cloneSourceOf,
+  invalidCloneSource,
+  projectsClone,
+  projectsCloneProgress,
+} from './clone-contracts.ts'
 
 export interface CloneDependencies {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
@@ -64,8 +73,8 @@ export const cloneContributions = (deps: CloneDependencies) => {
       Effect.gen(function* () {
         const [command, args] =
           input.vcs === 'jj'
-            ? [deps.jjCommand, ['git', 'clone', '--colocate', input.url, input.destination]]
-            : [deps.gitCommand, ['clone', '--progress', input.url, input.destination]]
+            ? [deps.jjCommand, ['git', 'clone', '--colocate', '--', input.url, input.destination]]
+            : [deps.gitCommand, ['clone', '--progress', '--', input.url, input.destination]]
         const handle = yield* deps.spawner.spawn(
           ChildProcess.make(command, args, {
             cwd: deps.path.dirname(input.destination),
@@ -158,6 +167,8 @@ export const cloneContributions = (deps: CloneDependencies) => {
   const clone = (input: typeof projectsClone.input.Type) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
+      if (input.source.trimStart().startsWith('-'))
+        return yield* new CloneFailed({ source: input.source, message: invalidCloneSource, hint: 'Paste a repository URL or owner/repository.' })
       const source = cloneSourceOf(input.source)
       const typed = input.destination.replace(/\/+$/u, '')
       const name = deps.path.basename(typed)

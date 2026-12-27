@@ -2068,6 +2068,17 @@ describe('the new-thread page connects a computer in the background', () => {
     assert.isTrue(reopened.connecting?.failed)
   })
 
+  it('restores a clone draft only for its machine and parent', () => {
+    const open = (model: ReturnType<typeof threadViewInitial>, parent: string) =>
+      send(model, ThreadViewMessage.OpenedAdd({ flow: 'clone', parent, source: '' })).model
+    const saved = { source: 'a/repo', destination: '~/special' }
+    const closed = send(open(threadViewInitial('', ''), '~/dev'), ThreadViewMessage.ClosedAdd({ result: '', cloneDraft: saved })).model
+    assert.deepStrictEqual(open(closed, '~/dev').cloneDraft, saved)
+    assert.strictEqual(open(closed, '~/work').cloneDraft.destination, '')
+    const other = send(closed, ThreadViewMessage.ChoseHost({ host: 'another' })).model
+    assert.strictEqual(open(other, '~/dev').cloneDraft.source, '')
+  })
+
   it('a paired computer is picked and keeps the folder it can open; one it cannot open offers Choose folder', () => {
     const inFolder = send(threadViewInitial('', ''), ThreadViewMessage.ChoseFolder({ project: '/srv/app' })).model
     const connecting = send(inFolder, ThreadViewMessage.ConnectMachine({ name: 'box', url: 'http://box:7340', code: '', draft })).model

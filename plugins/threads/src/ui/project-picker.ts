@@ -424,7 +424,7 @@ const PickerModel = Schema.Struct({
   server: Schema.String,
   home: Schema.String,
   browse: Schema.NullOr(Browse),
-  /** The query the shown `browse` answers; a row for an older query is never picked. */
+  /** The requested directory. A null listing keeps its actions disabled until this request succeeds. */
   browsed: Schema.String,
   /** The folder of the thread this chip belongs to, once read; `null` before or when it has none. */
   threadProject: Schema.NullOr(Schema.String),
@@ -481,8 +481,7 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
       suffix: names.get(project.path)?.suffix ?? '',
       project: project.path,
     }))
-  // The last listing stays until the next one lands: the rows never blank between keystrokes, and the highlight keeps
-  // its row across the read. A typed path's name filters the folder's rows here.
+  // Only names within the same directory reuse a listing.
   const browse = model.browse
   const leaf = isTypedPath(query) ? splitTyped(query).leaf.toLowerCase() : ''
   const matching = (browse?.folders ?? []).filter(folder => folder.name.toLowerCase().includes(leaf))
@@ -604,29 +603,31 @@ export const ProjectPickerNoDeps = PickerDef.make({
     Toggled: ($, { open }) => {
       if (!open) return $.evolve({ open })
       if ($.props.openInitially && !$.model.open)
-        return $.evolve({ open, query: '~/', error: '' }).run(BrowseFolders.make({ host: $.props.host ?? '', query: '~/' }))
-      return $.model.open ? $ : $.evolve({ open, query: '', error: '' }).run(LoadProjects.make({ host: $.props.host ?? '' }))
+        return $.evolve({ open, query: '~/', browsed: '~/', browse: null, error: '' }).run(BrowseFolders.make({ host: $.props.host ?? '', query: '~/' }))
+      return $.model.open ? $ : $.evolve({ open, query: '', browsed: '', browse: null, error: '' }).run(LoadProjects.make({ host: $.props.host ?? '' }))
     },
     Loaded: ($, { projects, server, home, icons }) => $.evolve({ projects, server, home, icons }),
     LoadedThread: ($, { project }) => $.evolve({ threadProject: project, threadLoaded: true }),
     LoadedProjectTiles: ($, { projectTiles }) => $.evolve({ projectTiles }),
     Typed: ($, { value }) => {
-      const next = $.evolve({ query: value, error: '' })
+      const next = $.evolve({ query: value, error: isCloneAddress(value.trim()) && !$.model.browse ? $.model.error : '' })
       const request = browseRequest(value.trim())
       // A pasted clone address is no folder name: the picker offers to clone it, and reads nothing.
-      if (request === '' || request === $.model.browsed || isCloneAddress(value.trim())) return next
-      return next.run(BrowseFolders.make({ query: request, host: $.props.host ?? '' }))
+      if (request === '' || (request === $.model.browsed && $.model.browse !== null) || isCloneAddress(value.trim())) return next
+      return next.evolve({ browsed: request, browse: null }).run(BrowseFolders.make({ query: request, host: $.props.host ?? '' }))
     },
     Browsed: ($, { query, result, error }) =>
-      query === browseRequest($.model.query.trim()) ? $.evolve({ browse: result, home: result?.home ?? $.model.home, browsed: query, error }) : $,
+      query === $.model.browsed ? $.evolve({ browse: result, home: result?.home ?? $.model.home, browsed: query, error }) : $,
     Picked: ($, { value }) => {
       const browsed = $.model.browse
       const typed = $.model.query.trim()
+      if (($.props.openInitially || $.model.browsed !== '') && !browsed && value === cloneValue) return $
+      if ($.props.openInitially && typed !== '' && value.startsWith('pick:') && !browsed?.folders.some(folder => pick(folder.path) === value)) return $
       const opensOpenFolder = browsed !== null && isTypedPath(typed) && splitTyped(typed).leaf === '' && value === open(browsed.directory)
       if (value.startsWith('open:') && !opensOpenFolder) {
         const path = tilde(value.slice('open:'.length), $.model.home)
         const query = path.endsWith('/') ? path : `${path}/`
-        return $.evolve({ query, error: '' }).run(BrowseFolders.make({ query, host: $.props.host ?? '' }))
+        return $.evolve({ query, browsed: query, browse: null, error: '' }).run(BrowseFolders.make({ query, host: $.props.host ?? '' }))
       }
       if (value === noFolderValue) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: '' }))
       if (value === cloneValue) {
@@ -634,7 +635,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
         return $.evolve({ open: false }).emit(
           ProjectPickerEvents.RequestedClone({
             source: isCloneAddress(typed) ? typed : '',
-            parent: $.props.openInitially && $.model.browse ? tilde($.model.browse.directory, $.model.home) : cloneParent($.model),
+            parent: $.model.browse ? tilde($.model.browse.directory, $.model.home) : cloneParent($.model),
           }),
         )
       }
@@ -679,7 +680,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
         .class(classes(styles.chip, styles.quiet))
         .children(h.span.class(iconMasks.folder).attr('aria-hidden', 'true'), h.span.class(truncate).children(projectName(project).name))
     }
-    const rows = rowsOf(model, props.mode, forThread, props.exclude ?? [])
+    const waiting = model.browsed !== '' && model.browse === null
+    const rows = rowsOf(model, props.mode, forThread, props.exclude ?? []).filter(row => !waiting || row.value !== cloneValue)
     const query = model.query.trim()
     const items = rows.map(row => ({ value: row.value, label: row.label }))
     const chosen = props.project
@@ -875,17 +877,18 @@ export const ProjectPickerNoDeps = PickerDef.make({
                 combobox.list(h.div.class(styles.list)).children(...renderedRows),
                 rows.length === 0 &&
                   model.error === '' &&
-                  h.p.class(styles.note).children(isTypedPath(model.query.trim()) ? 'Reading folders…' : 'No project matches.'),
+                  h.p.class(styles.note).children(waiting || isTypedPath(model.query.trim()) ? 'Reading folders…' : 'No project matches.'),
                 model.browse?.truncated === true &&
                   model.browsed === browseRequest(model.query.trim()) &&
                   h.p.class(styles.note).children('More folders match: type more of the name.'),
-                props.openInitially &&
-                  query !== '' &&
-                  !isCloneAddress(query) &&
+                props.mode === 'choose' &&
+                  !forThread &&
+                  (waiting || (props.openInitially && query !== '' && !isCloneAddress(query))) &&
                   h.button
                     .attr('type', 'button')
                     .class(classes(styles.entry, buttonClasses.ghostSm))
                     .attr('data-folder-option', cloneValue)
+                    .attr('disabled', waiting ? '' : undefined)
                     .on('click', PickerMessage.Picked({ value: cloneValue }))
                     .children(h.span.class(iconMasks.download).attr('aria-hidden', 'true'), 'Clone a repository…'),
                 model.error !== '' && h.p.class(styles.error).attr('role', 'alert').children(model.error),

@@ -30,7 +30,8 @@ export class CloneFailed extends Schema.TaggedError<CloneFailed>()('CloneFailed'
   hint: Schema.String,
 }) {}
 
-const Source = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2048)).annotate({
+export const invalidCloneSource = 'The repository address cannot start with a dash.'
+const Source = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2048), Schema.isPattern(/^[^-]/u, { message: invalidCloneSource })).annotate({
   description: 'A clone URL (https://…, git@host:owner/repo, ssh://…, file://…) or a GitHub `owner/repo`.',
 })
 
