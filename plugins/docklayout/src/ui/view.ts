@@ -25,6 +25,7 @@ import {
 } from '@notrecode/runtime-contracts/layout'
 import { orderSlot } from '@notrecode/runtime-contracts/slot-order'
 import { type Body, Bodies, type PanelKind, type Params, type Registry, slotItemKey } from './body.ts'
+import { GestureListening } from './gesture-listening.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, needsReload } from './model.ts'
 import type { ActionsMenuEntry, RailPopoverInputs } from './rail-popovers.ts'
 import { railTileCategories } from './tile-categories.ts'
@@ -2885,8 +2886,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-wb-saved', String(model.saved >= model.revision))
         .attr('data-wb-restored', model.restored ? '' : undefined)
         .attr('aria-label', 'Panels')
-        // A click's release can come before the gesture subscription listens: the root reports it itself.
-        .on('mouseup', wrap(LayoutMessage.PointerReleased()))
+        // A click's release can come before the gesture subscription listens: the root reports it itself. Once it listens the
+        // release is its own to report: from here it would overtake a first drag's moves, which wait for their code to load,
+        // and the drop would be lost.
+        .on('mouseup', () => (GestureListening.now() ? undefined : wrap(LayoutMessage.PointerReleased())))
         .children(
           dockView('left'),
           h.div

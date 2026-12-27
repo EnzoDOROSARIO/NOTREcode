@@ -20,6 +20,7 @@ import { pageCode } from '@notrecode/web-plugin/page-part'
 import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import type { KeyState } from '../keys.ts'
 import { Bodies, type Registry } from './body.ts'
+import { GestureListening } from './gesture-listening.ts'
 import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, sameParams } from './model.ts'
 import { sameKindTarget } from './same-kind-target.ts'
 
@@ -316,6 +317,19 @@ const keyCommands = (dependencies: KeyState): Stream.Stream<LayoutMessage> =>
   )
 
 /**
+ * The mouse's release while a gesture runs, in line behind the moves before it. `GestureListening` is true exactly while
+ * this listener is on the page, so the layout's root reports only a release nothing here hears.
+ */
+const mouseReleases = callbackStream<MouseEvent>(emit => {
+  document.addEventListener('mouseup', emit, true)
+  const stopped = GestureListening.start()
+  return () => {
+    document.removeEventListener('mouseup', emit, true)
+    stopped()
+  }
+})
+
+/**
  * Pointer events while a gesture runs; the drop-target reading loads with the first gesture. The listeners attach
  * before it loads, so a first drag's moves wait for it, in order with the release, instead of landing before anything
  * listens.
@@ -338,8 +352,8 @@ const pointerMessages = (dependencies: { readonly value: GestureState; readonly 
     Stream.map(event => (released(event) ? Effect.succeed(LayoutMessage.PointerReleased()) : moved(event))),
   )
   const clicks = Stream.fromEventListener(document, 'click').pipe(Stream.filter(() => dependencies.value === 'pressed'))
-  const releases = Stream.mergeAll([Stream.fromEventListener(document, 'pointerup'), Stream.fromEventListener(window, 'blur'), clicks], {
-    concurrency: 3,
+  const releases = Stream.mergeAll([Stream.fromEventListener(document, 'pointerup'), mouseReleases, Stream.fromEventListener(window, 'blur'), clicks], {
+    concurrency: 4,
   }).pipe(Stream.map(() => Effect.succeed(LayoutMessage.PointerReleased())))
   const cancels = Stream.merge(
     Stream.fromEventListener(document, 'pointercancel'),
