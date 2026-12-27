@@ -232,7 +232,7 @@ export const makeModelCuration = (deps: {
   const update = Effect.fn('accounts model settings update')(function* (change: AccountModelSettingsChange) {
     const account = yield* require(change.account)
     const [catalog, stored] = yield* Effect.all([deps.catalogOf(account), deps.store.modelSettings(account.id)])
-    const next = yield* applyChange(account, catalog, stored, change)
+    yield* applyChange(account, catalog, stored, change)
     if (change.removeModel !== undefined && change.forceRemoveModel !== true) {
       const runtimes = Object.keys(deps.agents).filter(id => deps.agents[id] === account.kind)
       const users = yield* modelUsers(account.id, change.removeModel, runtimes).pipe(
@@ -250,6 +250,10 @@ export const makeModelCuration = (deps: {
           }),
         )
     }
+    // Reading the catalog and scanning the routes is slow, so the change applies to the settings as they are now: another
+    // panel may have saved its own while it ran.
+    const current = yield* deps.store.modelSettings(account.id)
+    const next = yield* applyChange(account, catalog, current, change)
     yield* deps.store.saveModelSettings(account.id, next)
     yield* Effect.annotateCurrentSpan({ account: account.id })
 

@@ -68,15 +68,18 @@ const ThreadPage = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Sch
 export const modelUsers = Effect.fn('account model users')(function* (account: string, model: string, runtimes: ReadonlyArray<string>) {
   const kernel = yield* Kernel
   const users: Array<typeof ModelUse.Type> = []
-  const matches = (id: string | null, payer?: AccountChoice | null) =>
+  /** A route that names a harness of another kind runs this model id elsewhere: the bare id is another model there. */
+  const matches = (id: string | null, payer?: AccountChoice | null, harness?: string | null) =>
+    (harness == null || harness === '' || runtimes.includes(harness)) &&
     (id === model || runtimes.some(runtime => id === runtime + '/' + model)) &&
     (payer == null || (typeof payer === 'string' ? payer === account : payer.rest === 'any' || payer.ids.includes(account)))
   if (yield* isLoaded(kernel, 'agents.list')) {
     const agents = yield* kernel.invokeEncoded('agents.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(PayingAgents)))
     for (const agent of agents) {
-      if (matches(agent.model, agent.account)) users.push({ kind: 'agent', id: agent.id, setting: 'Default model' })
+      if (matches(agent.model, agent.account, agent.harness)) users.push({ kind: 'agent', id: agent.id, setting: 'Default model' })
       agent.fallbacks?.forEach((route, index) => {
-        if (matches(route.model, route.account)) users.push({ kind: 'agent', id: agent.id, setting: 'Fallback ' + String(index + 1) })
+        if (matches(route.model, route.account, route.harness ?? agent.harness))
+          users.push({ kind: 'agent', id: agent.id, setting: 'Fallback ' + String(index + 1) })
       })
     }
   }
