@@ -76,6 +76,9 @@ describe('the viewer lists every declared scene', () => {
             'usage-cache-card',
             'usage-cache-card-phone',
             'usage-chart-year',
+            'usage-forecast',
+            'usage-forecast-single',
+            'usage-forecast-phone',
           ],
         )
       }),

@@ -290,10 +290,18 @@ const drawn = {
         yield* mountIsland({ component: board.default.component, events: board.default.events, props: {}, element, layer, onEvent: () => {} })
       }),
   },
-  // The usage plugin's meter line (`plugins/usage/ui/scenes.ts`): the composer pills and their popovers; the Usage page for the `-chart-` scenes.
+  // The usage plugin's meter line (`plugins/usage/ui/scenes.ts`): the composer pills and their popovers; the Usage page for the `-chart-` scenes, and its quota forecast for the `-forecast` ones.
   usage: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        if (scene.startsWith('usage-forecast')) {
+          const page = yield* loading(() => import('@notrecode/usage/ui/usage'))
+          const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {}))
+          yield* mountIsland({ component: page.default.component, events: page.default.events, props: {}, element, layer, onEvent: () => {} })
+          // The first answer puts the page on the tab its link names, so a press before it is lost.
+          yield* pressUntilShown(element, { press: ':has(#usage-totals) #usage-tab-quota', shows: '[data-usage-quota-view]' })
+          return yield* pressUntilShown(element, { press: '[data-usage-quota-view="forecast"]', shows: '#usage-quota-forecast' })
+        }
         if (scene.startsWith('usage-chart-')) {
           const page = yield* loading(() => import('@notrecode/usage/ui/usage'))
           const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {}))
