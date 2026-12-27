@@ -4,7 +4,7 @@ import { HttpClient } from 'effect/http'
 import { accountsAdd, accountsAdopt, accountsDetect } from '../src/contracts.ts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
-import { configGet, configPlugin } from '@notrecode/config'
+import { configGet, configImport, configPlugin, configSet, configUnset } from '@notrecode/config'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { configResolve, ConfigResolveFailed } from '@notrecode/runtime-contracts/config-resolve'
@@ -403,6 +403,67 @@ describe('one list per provider, drawn as rows', () => {
         assert.isNull(after.list, 'a list that could not be saved is not half applied')
       }),
     20_000,
+  )
+
+  it.live(
+    'the list is a person’s setting: an agent’s config.set, config.unset and config.import of it are each refused',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* configKernel()
+        const asPerson = withInvocation(human('alice'))
+        const asAgent = withInvocation({ participant: { id: 'thread-1', kind: 'agent' }, scope: {}, correlationId: 'list-guard' })
+        const list = (only: ReadonlyArray<string>) => ({ claude: { only } })
+        /** The list one value of the setting holds for claude; anything else (the default, a document without it) is none. */
+        const HeldList = Schema.Struct({
+          claude: Schema.optionalKey(Schema.Struct({ only: Schema.optionalKey(Schema.Array(Schema.String)) })),
+        })
+        /** The ids the installation’s document holds for claude, read through the config plugin: `null` with no list. */
+        const held = Effect.map(kernel.invoke(configGet, { key: 'ai-accounts.cli' }), answer => {
+          const decoded = Schema.decodeUnknownOption(HeldList)(answer.settings[0]?.value ?? {})
+
+          return Option.isSome(decoded) ? (decoded.value.claude?.only ?? null) : null
+        })
+        const exported = (only: ReadonlyArray<string>) => ({
+          format: 'notrecode.config',
+          version: 1,
+          exportedAt: '2026-12-27T00:00:00.000Z',
+          selection: { plugins: null, keys: null },
+          settings: [{ key: 'ai-accounts.cli', scope: 'installation', value: list(only) }],
+          plugins: null,
+          secrets: [],
+        })
+
+        // A person writes it, so the installation’s document holds the list, and reads it back as they left it.
+        yield* kernel.invoke(configSet, { key: 'ai-accounts.cli', value: list(['claude-opus-5-6']), scope: 'installation' }).pipe(asPerson)
+        assert.deepStrictEqual(yield* held, ['claude-opus-5-6'], 'a person’s set is stored')
+
+        // An agent may ask for a change, never write one: each way of writing the setting answers with the card instead.
+        const refusedSet = yield* kernel
+          .invoke(configSet, { key: 'ai-accounts.cli', value: list(['claude-haiku-5-5']), scope: 'installation' })
+          .pipe(asAgent, Effect.flip)
+        const refusedUnset = yield* kernel.invoke(configUnset, { key: 'ai-accounts.cli', scope: 'installation' }).pipe(asAgent, Effect.flip)
+        const refusedImport = yield* kernel
+          .invoke(configImport, { document: exported(['claude-haiku-5-5']), apply: true, confirm: true })
+          .pipe(asAgent, Effect.flip)
+        const afterRefusals = yield* held
+        for (const [name, refused] of [
+          ['config.set', refusedSet],
+          ['config.unset', refusedUnset],
+          ['config.import', refusedImport],
+        ] as const) {
+          assert.strictEqual(refused._tag, 'ConfigScopeRefused', name)
+          assert.include(refused.message, 'agent "thread-1" cannot change ai-accounts.cli', name)
+          assert.include(refused.hint, 'Ask for it with accounts.models.allow', `${name}: the refusal says how to ask`)
+          assert.deepStrictEqual(afterRefusals, ['claude-opus-5-6'], `${name}: nothing was written`)
+        }
+
+        // And the same two the refusal left alone: a person’s unset and a person’s import both land.
+        yield* kernel.invoke(configUnset, { key: 'ai-accounts.cli', scope: 'installation' }).pipe(asPerson)
+        assert.isNull(yield* held, 'a person’s unset puts every model back')
+        yield* kernel.invoke(configImport, { document: exported(['claude-haiku-5-5']), apply: true, confirm: true }).pipe(asPerson)
+        assert.deepStrictEqual(yield* held, ['claude-haiku-5-5'], 'a person’s import is stored')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
   )
 
   it.live(

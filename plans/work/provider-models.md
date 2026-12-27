@@ -248,11 +248,13 @@ and says which of its own lines it retracts.
       the two operations reach `exposure-audiences` (@ui, @admin) and `command-budget`, the generated table is
       regenerated, `plans/work/README.md` indexes this plan exactly once, and the type assertions oxlint named are
       annotations or narrowed values instead. ^pmpr3fts
-- [ ] The test that says an agent cannot write the setting itself: `ai-accounts.cli` is marked `personSettings` in the
-      entry and the guarded store is what enforces it, but no test yet makes an agent's own `config.set`, `config.unset`
-      or `config.import` of it fail; the kernels on this line boot the guarded store, so the test is a call away. Waits:
-      the lead's ten items came before this one was written. Starts again: with the next revision on this line; step 4
-      went first. ^pmgk7n2r
+- [x] The test that says an agent cannot write the setting itself: `ai-accounts.cli` is marked `personSettings` in the
+      entry, and the config service refuses a caller that is not a person on `config.set`, `config.unset` and
+      `config.import` while the guarded store refuses a write no card covers. `provider-models.test.ts` now runs all
+      three as an agent (each refused, the refusal naming the card and `accounts.models.allow`, nothing written) and two
+      as a person (unset puts every model back, import stores the list it names). Red first with `cli` taken out of
+      `personSettings` (`c041ad60f2139101`: the one new test red, 34 green), then green
+      (`63ca4f444516088e`, 35 tests). ^pmgk7n2r
 - [x] The Allowed models row on the Accounts page, over `accounts.models.allowed` and `accounts.models.allow`: under each
       provider's group, one line with the ids it allows, `N of M models`, that every account of it follows the list (the
       ones added later too), where the list bites, and the rule a list brings (a turn that names no model runs one of these);
