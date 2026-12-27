@@ -299,6 +299,8 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
         const target = yield* deps.load(thread).pipe(
           Effect.flatMap(workspace => remoteOf(thread, workspace)),
           Effect.flatMap(remote => ForgeSelection.of({ remote, settings: deps.forges })),
+          // Only for the forge's name in the refusal: git that does not answer must not hold the refusal back.
+          Effect.timeout('1 second'),
           Effect.option,
         )
         return yield* Effect.fail(publishingOff(Option.isSome(target) ? target.value.forge : 'github'))
