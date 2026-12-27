@@ -89,6 +89,8 @@ const verdict = (input: {
   readonly model?: TurnModel
 }): PlanVerdict => {
   const { account, quota, now, stopBefore } = input
+  // Uncertain usage waits for a step boundary. A confirmed billing stop must still interrupt immediately.
+  let pending: PlanVerdict = clear
   if (account.maximums !== undefined) {
     const held: string[] = []
     const unknown: string[] = []
@@ -110,9 +112,9 @@ const verdict = (input: {
       }
     }
     if (held.length > 0) return { _tag: 'maximum', labels: held, until }
-    if (unknown.length > 0) return { _tag: 'unknown', labels: unknown }
+    if (unknown.length > 0) pending = { _tag: 'unknown', labels: unknown }
   }
-  if (quota === null || !applies(account, quota)) return clear
+  if (quota === null || !applies(account, quota)) return pending
   if (quota.billedUntil !== undefined && quota.billedUntil > now) return { _tag: 'billed', until: quota.billedUntil }
   const windows = windowsOf(quota, input.model)
   const full = windows.filter(window => (window.resetsAt === null || window.resetsAt > now) && window.usedPercent + stopBefore >= 100)
@@ -120,6 +122,7 @@ const verdict = (input: {
     const resets = full.flatMap(window => (window.resetsAt === null ? [] : [window.resetsAt]))
     return { _tag: 'full', until: resets.length === 0 ? null : Math.max(...resets), labels: full.map(window => window.label) }
   }
+  if (pending._tag === 'unknown') return pending
   const taken = readAt(quota)
   const old = windows.filter(window => fullAt(window, taken, now, stopBefore) <= now)
   return old.length === 0 ? clear : { _tag: 'old', labels: old.map(window => window.label), readAt: taken }

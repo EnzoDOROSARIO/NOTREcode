@@ -526,6 +526,15 @@ describe('a login the provider is billing', () => {
 })
 
 describe('account maximum', () => {
+  it('keeps an immediate billing stop when a capped window is missing or stale', () => {
+    const quota = reading({ account: 'cc-limit', now: 0, session: 99 })
+    const check = (value: Quota, now: number) =>
+      PlanGuard.verdict({ account: { allowExtraUsage: false, maximums: { weekly: 40 } }, quota: value, now, stopBefore: 2 })._tag
+    assert.strictEqual(check({ ...quota, windows: quota.windows.filter(window => window.kind === 'session') }, 0), 'full')
+    assert.strictEqual(check(quota, 31 * minute), 'full')
+    assert.strictEqual(check({ ...quota, billedUntil: hour }, 31 * minute), 'billed')
+  })
+
   it('grants time only for a current reading and never infers headroom after reset', () => {
     const quota = reading({ account: 'cc-limit', now: 0, session: 5, weekly: 5, bills: false })
     const check = (now: number, value: Quota | null, maximumReadingAgeMs = 30 * minute) =>
