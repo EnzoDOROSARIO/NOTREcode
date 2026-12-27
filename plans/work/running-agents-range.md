@@ -186,5 +186,4 @@ Checks on the engine line: the seven named files green on `emi` and `cachyos` (`
 
 - [x] Captured the same screens before (`319fac9fc8ed576c`, revision `f232adf76889`) and after (`ba40f9bcebec4b0f`). The browser verified 66 px on desktop at every setting, 44 px phone targets, Tab, arrows and both drag directions from the shared ring. See `plugins/runs/artifacts/range-*.webp`. The prototype score of 8.25 is provisional pending Opus. ^pg6t4n8z
 
-- [ ] Verify the joined line for `yd8exx5m` after the engine fixes the event and item types in `plugins/delegation/test/pool-events.test.ts`. Handover `a6b0cbc7306ea9fb` found both on main. The UI findings were addressed afterwards and typecheck `823067b423abb962` still reports the event type on the engine base. Resume at the next authorized handover. ^hr5k3t9w
-
+- [x] Verified the joined line for `yd8exx5m` on engine `1677031d306d`. The Settings alignment test failed before (`de693e10e83c0545`) and passed after (`3f4ade78c32fedb2`) on desktop and phone, light and dark. All 45 focused tests passed (`284f53277d10644d`). Fleet handover `dc2707bb436d713b` was green on `760aaa022858` merged onto `251f61b60607`. ^hr5k3t9w
