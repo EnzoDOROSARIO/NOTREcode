@@ -141,7 +141,7 @@ Spaces revision `2258fe8c` lets people remove empty spaces, move pages and renam
 
 ## Open verification
 
-- [ ] 2sm4rc77 · Handover open. Run with the orchestrator's combined pass after the three composition reports are collected. ^dsa7hnd2
+- [x] 2sm4rc77 · Run the stack handover. Emi e40f7fcdb4218c6c on ef2309a5 found an extra export and three obsolete composition exceptions. Moved command lookup out of the thin guard and removed the exceptions. CLI command and import tests passed in 68002ec5123e593d after 98bc9b015c9372b5 caught the catalog import. ^dsa7hnd2
 - [x] 2sm4rc77 · Refresh the selected surface checks and recovery. Cold 417aa8f2d02b8063, repeat c3f46c1dc9cf476b and live cd8dc3e9a27b84bc above. ^dsa7srf2
 - [x] 2sm4rc77 · Exercise command switches, status with a typo, disabled Threads guidance, Plans without Decide and Spaces without Drafts or Artifacts. Emi unit runs 09406b65b6e792e3 → 6763d4d209136d22 (6830f04e), 42d38734e424fa3c → 7916221a667e73e4 (4493a4db), a9b4118725eea428 → f93dc76bd34cb638 (Spaces revision containing this record). ^dsa7next
 - [x] 2sm4rc77 · Verify bundle switches and generated tables. See bundle evidence above and 6ed50185, green de7732fde17b06ad. ^dsabnd77

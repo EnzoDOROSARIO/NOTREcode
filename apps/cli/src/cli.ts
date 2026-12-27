@@ -1206,6 +1206,19 @@ const whenOffOf = (id: string, words: ReadonlyArray<string>) =>
     }
   }).pipe(Effect.orElseSucceed(() => undefined))
 
+// A mixed group also has hand-written verbs. Consult the shipped paths only for a disabled group's refusal.
+const ownsGeneratedVerb = Effect.fn('plugin owns generated verb')(function* (plugin: string, words: ReadonlyArray<string>) {
+  const { manifestFile } = yield* Effect.promise(() => import('./exposed/manifest-file.ts'))
+  const { exposedPlan } = yield* Effect.promise(() => import('./exposed/plan.ts'))
+  const operations = yield* manifestFile.builtinSnapshot
+
+  return operations.some(entry => {
+    if (entry.origin?.plugin !== plugin) return false
+    const path = entry.cli?.path ?? exposedPlan.pathOf(entry.operation)
+    return path.length > 1 && path.every((word, index) => words[index] === word)
+  })
+})
+
 /**
  * The plugin a typed command line belongs to while it is off. A word that names a plugin of this installation is that
  * plugin (`notre watchtower`); otherwise it is the built-in whose declaration spells the line — `notre traces` is the tracing
@@ -1224,8 +1237,7 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
     // refusal names the group (`refuseMistypedCommand` leaves it to that group's parser).
     const handWrittenBelow = handWrittenPaths.some(path => path.length > 1 && path[0] === word)
     const owner = words.length > 1 && !handWrittenBelow ? yield* offOwnerOf(words) : undefined
-    const declared = handWrittenBelow && words.length > 1 &&
-      (yield* Effect.flatMap(Effect.promise(() => import('./exposed/plugin-state.ts')), module => module.ownsGeneratedVerb(word, words)))
+    const declared = handWrittenBelow && words.length > 1 && (yield* ownsGeneratedVerb(word, words))
     const whenOff = yield* whenOffOf(word, words)
 
     return {

@@ -283,18 +283,6 @@ const placements = Effect.gen(function* () {
   return [...declared, ...exposedBy] satisfies ReadonlyArray<Placement>
 })
 
-// A mixed group also has hand-written verbs. Only an exact shipped path can distinguish a disabled verb from a typo.
-export const ownsGeneratedVerb = (plugin: string, words: ReadonlyArray<string>) =>
-  Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(
-    Effect.map(({ builtinOperations }) =>
-      builtinOperations.some(entry => {
-        if (entry.origin?.plugin !== plugin) return false
-        const path = entry.cli?.path ?? wordsOfPrefix(entry.operation)
-        return path.length > 1 && path.every((word, index) => words[index] === word)
-      }),
-    ),
-  )
-
 /**
  * The plugin this installation has off that would answer this command line, or `undefined` when that cannot be proven:
  * no placement spells the words, the plugins it spells are on, or more than one of them is off. A refusal that cannot name
