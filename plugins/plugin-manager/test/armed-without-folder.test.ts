@@ -29,16 +29,33 @@ const arm = (mode: 'ask' | 'full-access', command: string) =>
             .pipe(withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: {}, correlationId: 'no-folder' })),
         )
 
-        return armed._tag === 'Success' ? 'armed' : armed.failure._tag === 'ApprovalRequired' ? armed.failure.reason : armed.failure._tag
+        if (armed._tag === 'Success') return 'armed'
+        const { failure } = armed
+        if (failure._tag === 'ApprovalRequired') return `asks: ${failure.reason}`
+        return failure._tag === 'OperationDenied' ? `refused: ${failure.reason}` : failure._tag
       }),
     })
   })
 
-it.live('without a project folder, an agent in full access arms a command without asking, and one that asks says why', () =>
+it.live('without a project folder, an agent in full access arms a command without asking', () =>
   Effect.gen(function* () {
     assert.strictEqual(yield* arm('full-access', 'git status'), 'armed')
-    assert.include(yield* arm('ask', 'git status'), 'every 5m, without asking again: git status · shell.run runs (approval mode ask)')
-    // Whether this one is refused depends on the folder, so it cannot be told here.
-    assert.include(yield* arm('full-access', 'git reset --hard'), 'shell.run cannot be checked here')
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+)
+
+it.live('without a project folder, an agent that asks says why', () =>
+  Effect.gen(function* () {
+    const answer = yield* arm('ask', 'git status')
+    assert.match(answer, /^asks: /)
+    assert.include(answer, 'every 5m, without asking again: git status · shell.run runs (approval mode ask)')
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+)
+
+it.live('without a project folder, the git guard refuses to arm a command it cannot check, also in full access', () =>
+  Effect.gen(function* () {
+    const answer = yield* arm('full-access', 'git reset --hard')
+    assert.match(answer, /^refused: /)
+    assert.include(answer, 'the git guard could not check where this command runs')
+    assert.include(answer, 'nothing ran')
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 )
