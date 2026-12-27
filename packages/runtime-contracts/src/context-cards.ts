@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Clock, Effect, Option, Schema, Stream, Struct } from 'effect'
+import { Clock, Deferred, Effect, Option, Schema, Stream, Struct } from 'effect'
 import { FieldPath, fieldOf } from './ui.ts'
 import { TextKit } from './text.ts'
 
@@ -581,21 +581,33 @@ const read = <E>(
     Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
     Effect.map(cards => (options.cards === undefined ? cards : cards.filter(card => options.cards?.includes(`${card.plugin}.${card.id}`)))),
     Effect.flatMap(cards => Clock.currentTimeMillis.pipe(Effect.map(now => ({ cards, now })))),
-    Effect.flatMap(({ cards, now }) =>
-      Effect.forEach(
+    Effect.flatMap(({ cards, now }) => {
+      // The column asks with a first-answer budget, then follows each unfinished query separately.
+      // Let other ready cards finish this turn too. The host keeps unfinished queries running.
+      const first = options.timeoutMillis !== undefined && options.cards === undefined ? Deferred.makeUnsafe<void>() : undefined
+      return Effect.forEach(
         cards,
-        card =>
-          invoke(card.query.operation, input({ card, threadId: options.threadId, since: options.since })).pipe(
+        card => {
+          const answer = invoke(card.query.operation, input({ card, threadId: options.threadId, since: options.since })).pipe(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
             Effect.map(answer => view({ card, answer, threadId: options.threadId, since: options.since, now })),
             Effect.timeoutOption(options.timeoutMillis ?? defaultCardTimeoutMillis),
+          )
+          const ready = first === undefined ? answer : Effect.raceFirst(answer, Effect.as(Deferred.await(first), Option.none<ContextCardView | null>()))
+          return ready.pipe(
+            Effect.tap(result =>
+              first !== undefined && Option.isSome(result) && result.value !== null
+                ? Effect.andThen(Effect.yieldNow, Deferred.succeed(first, undefined))
+                : Effect.void,
+            ),
             Effect.map(shown => Option.match(shown, { onNone: () => unavailable(card), onSome: value => value })),
             Effect.catchCause(() => Effect.succeed(null)),
             Effect.map(shown => (shown === null ? [] : [[shown, card.rank ?? 1000] as const])),
-          ),
+          )
+        },
         { concurrency: 'unbounded' },
-      ),
-    ),
+      )
+    }),
     Effect.map(views => ordered(views.flat())),
     Effect.catchCause(() => Effect.succeed([])),
   )

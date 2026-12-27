@@ -304,6 +304,31 @@ describe('the context column', () => {
     }),
   )
 
+  it.effect('a kept card tells how old its previous answer is', () =>
+    Effect.gen(function* () {
+      const prior = { ...where, readAt: 1000 }
+      const scene = yield* loaded([prior])
+      scene.subscription(cardsRead(), ContextColumnMessage.Loaded({ threadId: 't1', cards: [{ ...where, unread: true }] }))
+      scene.resolve(LoadLateCards, stillLate({ ...where, unread: true }))
+      scene.subscription('tick', ContextColumnMessage.Ticked({ now: 6000 }))
+      scene.expect(Locator.attr('data-part', 'context-card-head')).toHaveAttribute('data-tip', 'Updated 5s ago')
+    }),
+  )
+
+  it.effect('each late card can appear while the other one is still reading', () =>
+    Effect.gen(function* () {
+      const first = card('branch-map.branches', { unread: true })
+      const second = card('workspace.changes', { unread: true })
+      const scene = yield* loaded([where, first, second])
+      const request = (id: string) => LoadLateCards.make({ threadId: 't1', since: null, cards: [id] })
+      scene.expectExact(request(first.id), request(second.id))
+      scene.resolve(request(second.id), stillLate(card(second.id, { summary: '2 files' })))
+      assert.sameMembers(cardIds(scene), [where.id, second.id])
+      scene.resolve(request(first.id), stillLate(card(first.id, { summary: '3 waiting' })))
+      assert.sameMembers(cardIds(scene), [where.id, first.id, second.id])
+    }),
+  )
+
   // 2026-12-24: twelve cards were ready in 0.2 s and drew after 5.3 s, behind the Branch map's counts.
   it.effect('the cards that answered draw at once, and only the late one is asked for again', () =>
     Effect.gen(function* () {

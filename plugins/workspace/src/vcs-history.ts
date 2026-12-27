@@ -540,8 +540,11 @@ export const vcsHistoryContributions = ({
     let readLimit = limit
     for (;;) {
       // Only the first read records the working copy; a larger limit asks again about what that one just recorded.
-      const read = yield* jjLog(root, jjWorkRevset, readLimit, recordedOnly || readLimit !== limit)
-      const trunk = yield* baseTitlesOf({ cwd: root, base: jjTrunk })
+      // Recorded views need no snapshot before the independent trunk scan can start.
+      const [read, trunk] = yield* Effect.all(
+        [jjLog(root, jjWorkRevset, readLimit, recordedOnly || readLimit !== limit), baseTitlesOf({ cwd: root, base: jjTrunk })],
+        { concurrency: recordedOnly ? 2 : 1 },
+      )
       // The cached trunk titles narrow the read: only a revision whose title the trunk holds can be a copy.
       const copies = yield* landedCopiesOf({
         cwd: root,
@@ -572,9 +575,15 @@ export const vcsHistoryContributions = ({
     const { root, revset, paths, limit, recordedOnly } = asked
     // A path filter reads the full view: the work view's landed-copy pass has no path-aware read.
     const workView = asked.hideLanded && revset === undefined && paths.length === 0
-    const read = workView ? yield* jjWorkLog(root, limit, recordedOnly) : yield* jjLog(root, jjPathRevset(revset ?? jjFullRevset, paths), limit, recordedOnly)
-    const checkout = yield* jjCheckout(root)
-    const landedHidden = workView ? Math.min(read.landedHidden + (yield* jjLandedHidden(root, limit)), limit + 1) : read.landedHidden
+    const [read, checkout, hidden] = yield* Effect.all(
+      [
+        workView ? jjWorkLog(root, limit, recordedOnly) : jjLog(root, jjPathRevset(revset ?? jjFullRevset, paths), limit, recordedOnly),
+        jjCheckout(root),
+        workView ? jjLandedHidden(root, limit) : Effect.succeed(0),
+      ],
+      { concurrency: recordedOnly ? 2 : 1 },
+    )
+    const landedHidden = workView ? Math.min(read.landedHidden + hidden, limit + 1) : read.landedHidden
 
     return { ...read, checkout, landedHidden }
   })

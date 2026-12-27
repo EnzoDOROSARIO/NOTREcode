@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path, Tracer } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { vcsDiff, vcsLog, vcsShow } from '../src/vcs-contracts.ts'
 import { workspacesChanges, workspacesCreate, workspacesStartOptions, workspacesStatus } from '../src/contracts.ts'
@@ -71,6 +71,27 @@ const loggingSpawner = (skipped: Array<boolean>) =>
   )
 
 describe('jj reads', () => {
+  it.live('a recorded graph starts the trunk titles while reading the revisions', () =>
+    Effect.gen(function* () {
+      const { root } = yield* initRepo
+      const kernel = yield* workspaceKernel()
+      const spans: Array<Tracer.NativeSpan> = []
+      const tracer = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          if (span.name === 'jj base titles' || span.name === 'vcs log jj') {
+            if (spans.some(other => other.status._tag === 'Started')) overlap = true
+            spans.push(span)
+          }
+          return span
+        },
+      })
+      let overlap = false
+      yield* kernel.invoke(vcsLog, { root, recordedOnly: true }).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      assert.isTrue(overlap, 'the two independent reads start before either ends')
+    }).pipe(Effect.provide(services)),
+  )
+
   it.live(
     'vcs.log records the working copy with its first command only, also when it reads again past the landed copies',
     () =>

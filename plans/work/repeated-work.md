@@ -148,3 +148,31 @@ step alone. Board calls, bytes sent and live waiting time were not measured agai
   - Judged from the code, no fix needed: federation, relay host, team revoke, the message follow of the CLI, the fleet link of the page, the poll of the terminal app, the gate output of the landing queue (under 12 KB)
 - [x] **DONE** First slice of shared project reads for `workstream.board` (repeated-work.md, 21 reads to 2 in 76813c95cb577f9b). Baseline: 1,358 calls and 731 s of waiting from 11:00 to 12:00 on 2026-12-27, 0.54 s each. Asked by the web 457, the asks of the questions list 376, context cards 335, the thread band 188 times. Overlapping readers share fresh evidence for ask haar1et6 — owner 2026-12-23 18:06 "search for them all properly and fix them all" ^w5brdr7d
 - [x] **DONE** Repeated misses (ngt4fn2d, 2026-12-27). Failed `triggers.get` samples were watchtower-weekly; failed `runs.get` samples were HTTP on one thread, caller unknown. The run chip and a disabled weekly schedule each read twice, now once, and still find a new run or an enabled schedule (9fcbf1ef1c875aa9 red, a925593892fbaa32 green). Before: 201 run and 82 trigger failures per hour. Owner 2026-12-23 18:06 "search for them all properly and fix them all" ^ngt4fn2d
+
+- [x] 37280c03e488971b and f2a3b97b479089d1 passed. Locate and repair the largest wait in `ui.contextCards` (12 enclosing traces, median 2.6 s). Measure on emi before and after, keeping each card independent. Owner em3p4h8g "search for them all properly and fix them all" ^crd7tm2d
+
+### What held the context cards (crd7tm2d, 27 December)
+
+On emi the scratch server runtime had a fresh home, 12,000 invented commits on main,
+350 topic branches and a workspace for a thread with 500 invented messages. The test
+called the kernel directly. Times below include the server's wait for programs and
+exclude network and browser time. One cold open and two warm reads per version,
+so the numbers describe these runs only. The live traces did not name the slow card.
+
+| Elapsed from the cold request | Before 4c93cbf5cac4bf60 | After e4584f38442cbdaf |
+| --- | ---: | ---: |
+| First answer | 419 ms | 52 ms |
+| Where available to the caller | 419 ms | 106 ms |
+| Changes available to the caller | 419 ms | 206 ms |
+| Last answer (Branch map) | 888 ms | 620 ms |
+| Calls to ui.contextCards | 2 | 5 |
+| Both warm reads, through the last answer | 97 and 100 ms | 85 and 82 ms |
+
+Branch map counts took 838 then 576 ms. Inside the first vcs.log, the repository
+read took 540 then 380 ms. The trunk title scan took 346 then 378 ms, including
+298 then 300 ms in one jj log. The scan now overlaps independent reads. The
+Changes query took 183 ms before and 192 ms after. The first answer used to wait
+for the 400 ms budget. Now the first visible card releases it and the column
+follows each outstanding query separately. The two warm reads each made three
+calls instead of one. A retry joining a running query consumes its answer once.
+The age of a kept answer is on the card header's tooltip.

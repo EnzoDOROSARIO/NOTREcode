@@ -150,7 +150,10 @@ const shareRuns = () => {
         for (const [other, run] of running) if (run.answeredAt !== undefined && now - run.answeredAt >= lateAnswerMillis) running.delete(other)
         const known = running.get(key)
         if (known !== undefined) {
-          if (known.answeredAt !== undefined && --known.owed <= 0) running.delete(key)
+          // A retry can join before completion. It receives the answer directly, so it consumes
+          // its place now. An interrupted retry adds it back below.
+          if (known.owed > 0) known.owed--
+          if (known.answeredAt !== undefined && known.owed === 0) running.delete(key)
           return known
         }
         const run: SharedRun = { done: yield* Deferred.make<unknown, unknown>(), owed: 0, answeredAt: undefined }

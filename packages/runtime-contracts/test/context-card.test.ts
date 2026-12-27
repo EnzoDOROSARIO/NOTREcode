@@ -547,6 +547,16 @@ describe('reading the context cards', () => {
     ]),
   })
 
+  it.effect('the first visible cards return before the budget expires even with a hung card', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
+      // The clock never advances, so the 400 ms fallback cannot release this read.
+      const views = yield* kernel.invoke(uiContextCards, { threadId: 't9', timeoutMillis: 400 })
+      assert.isTrue(views.some(card => card.id === 'demo.plan' && !card.unread))
+      assert.isTrue(views.some(card => card.id === 'demo-hang.hang' && card.unread))
+    }).pipe(Effect.scoped),
+  )
+
   // Live clock: the budget is the input's, so the read answers within it instead of waiting on the hung card. Owner
   // 2026-12-16: a slow query keeps its card with a quiet marker, so the card set never changes with load.
   it.live('keeps a card whose query never answers, marked unread with no words, so the card set stays the same', () =>
@@ -657,7 +667,7 @@ describe('reading the context cards', () => {
             run: () =>
               Effect.suspend(() => {
                 const answer = { asked: ++asked, waits: true }
-                return Effect.delay(Effect.succeed(answer), '6 seconds')
+                return asked >= 4 ? Effect.succeed(answer) : Effect.delay(Effect.succeed(answer), '6 seconds')
               }),
           }),
         ]),
@@ -686,6 +696,17 @@ describe('reading the context cards', () => {
       yield* TestClock.adjust('1 second')
       assert.deepStrictEqual(summaries(yield* column), ['answer 2'])
       assert.strictEqual(asked, 2)
+
+      // A retry that joined while the query was running has already received the answer too.
+      const pending = yield* Effect.forkChild(column)
+      yield* sleeping(2)
+      yield* TestClock.adjust('5 seconds')
+      yield* Fiber.join(pending)
+      const retry = yield* Effect.forkChild(kernel.invoke(uiContextCards, { threadId: 't9', cards: ['demo-six.six'] }))
+      yield* sleeping(2)
+      yield* TestClock.adjust('1 second')
+      assert.deepStrictEqual(summaries(yield* Fiber.join(retry)), ['answer 3'])
+      assert.deepStrictEqual(summaries(yield* column), ['answer 4'])
     }).pipe(Effect.scoped),
   )
 

@@ -13,7 +13,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity, Meta } from '@notrecode/web-plugin/identity'
-import { Duration, Effect, Layer, Predicate, Queue, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Layer, Predicate, Queue, Schema, Stream } from 'effect'
 import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import { classes, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
@@ -51,7 +51,9 @@ import { PageVisibility } from '@notrecode/web-plugin/visibility'
  * The column's frame is its first render, from that state alone: its cards, loading or empty, never move the thread.
  */
 
-const Cards = Schema.Array(ContextCardView)
+const Cards = Schema.Array(
+  Schema.Struct({ ...ContextCardView.fields, readAt: Schema.optionalKey(Schema.Number), kept: Schema.optionalKey(Schema.Boolean) }),
+)
 type Cards = typeof Cards.Type
 
 /** The newest cards of each thread tab: the column reads, the strip draws the same. */
@@ -242,6 +244,9 @@ const readBudget = Duration.seconds(15)
  */
 const firstAnswerMillis = 400
 
+const dated = (cards: Cards) =>
+  Effect.map(Clock.currentTimeMillis, readAt => cards.map(card => (card.unread === true ? card : { ...card, readAt })))
+
 const cardsAsked = { threadId: Schema.String, since: Schema.NullOr(Schema.Number), cards: Schema.Array(Schema.String) }
 
 /** Reads only the cards asked for, within the server's own budget per card. One that fails says nothing: the next read of the column asks again. */
@@ -251,6 +256,7 @@ const readAsked = Effect.gen(function* () {
   return ({ threadId, since, cards: asked }: { readonly threadId: string; readonly since: number | null; readonly cards: ReadonlyArray<string> }) =>
     client.invoke(uiContextCards, { threadId, cards: asked, ...(since === null ? {} : { since }) }).pipe(
       Effect.timeout(readBudget),
+      Effect.flatMap(dated),
       Effect.map(cards => ContextColumnMessage.LoadedLate({ threadId, asked, cards })),
       Effect.catch(() => Effect.succeed(ContextColumnMessage.LoadedLate({ threadId, asked: [], cards: [] }))),
     )
@@ -261,6 +267,7 @@ export class LoadLateCards extends Command.Service<LoadLateCards>()('context-col
   args: cardsAsked,
   success: ContextColumnMessage,
   mode: 'switch',
+  group: ['cards'],
 }) {
   static readonly layer = this.toLayer(readAsked)
 }
@@ -329,6 +336,7 @@ const cardsRead = ({ panel, threadId, since, alreadyRead }: CardsRead) =>
         error => Predicate.isTagged(error, 'ResolutionError') || isNotExposed(error),
         () => Effect.succeed<Cards>([]),
       ),
+      Effect.flatMap(dated),
       Effect.map(cards => ContextColumnMessage.Loaded({ threadId, cards })),
     ),
     failed: error => ContextColumnMessage.LoadFailed({ message: describeError(error) }),
@@ -1511,6 +1519,7 @@ const cardView = (
   // A body a plugin draws for the card reads on its own: a header that ran out of time has nothing to add to it.
   const readsItself = card.unread === true && bodyReadsItself(card, options.threadId)
   const summary = readsItself ? '' : (card.needs ?? (options.folded || card.rows.length > 0 || !bodySaysIt ? (card.summary ?? '') : ''))
+  const age = card.kept && card.readAt !== undefined ? timerOf(card.readAt, options.now) : null
   const headWords = [
     icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
     h.span.class(styles.headLine).children(
@@ -1558,6 +1567,7 @@ const cardView = (
         h.div
           .class(classes(styles.cardHead, phoneTargets))
           .attr('data-part', 'context-card-head')
+          .attr('data-tip', age === null ? undefined : `Updated ${age} ago`)
           .children(...headWords),
         headActionsView(h, card, options),
         anchor,
@@ -1570,6 +1580,7 @@ const cardView = (
     .attr('data-grip', drag === null ? undefined : '')
     .attr('aria-expanded', options.folded ? 'false' : 'true')
     .attr('data-part', 'context-card-head')
+    .attr('data-tip', age === null ? undefined : `Updated ${age} ago`)
     .on('click', ContextColumnMessage.PressedFold({ card: card.id, folded: !options.folded, attention: ContextCardFolds.attentionOf(card) }))
     .on('contextmenu', ({ x, y }) => ContextColumnMessage.OpenedCardMenu({ card: card.id, x, y }), { preventDefault: true })
     .children(
@@ -2487,7 +2498,11 @@ const focusSheet = (open: boolean) => HtmlCommand.focus(open ? SheetCloseButton 
  * turns a card that listed rows into "Could not read now" over the same rows its body still draws (owner 2026-12-17).
  */
 const keptViews = (previous: Cards, cards: Cards): Cards =>
-  cards.map(card => (card.unread === true ? (previous.find(known => known.id === card.id && known.unread !== true) ?? card) : card))
+  cards.map(card => {
+    if (!card.unread) return card
+    const known = previous.find(each => each.id === card.id && !each.unread)
+    return known === undefined ? card : { ...known, kept: true }
+  })
 
 const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel => {
   const kept = keptViews(model.cards, cards)
@@ -2551,7 +2566,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     return $.set({ ...withCards({ ...empty, order: remembered.order }, remembered.cards), seeded: readKey($.props.threadId, $.props.since) })
   },
   subscriptions: $ => {
-    const timed = $.model.cards.some(card => card.rows.some(row => row.since !== null))
+    const timed = $.model.cards.some(card => card.kept || card.rows.some(row => row.since !== null))
     return [
       // Started over once the viewer's last read arrives (`threads.seen`): what each card counts as new.
       $.props.part === 'column'
@@ -2598,13 +2613,13 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       const waits = !$.model.loaded && asked.length > 0 && !model.cards.some(card => hasSomethingToShow(card, threadId))
       if (!waits) share($, model)
       const next = $.set({ ...model, loaded: !waits, late: asked })
-      return asked.length === 0 ? next : next.run(LoadLateCards.make({ threadId, since: $.props.since, cards: asked }))
+      return next.run(...asked.map(id => LoadLateCards.make({ threadId, since: $.props.since, cards: [id] })))
     },
     LoadedLate: ($, { threadId, asked, cards }) => {
       if (threadId !== $.props.threadId) return $.evolve({ rereading: false })
       // A card still late, or one read again for an action at work; any other came with a newer answer meanwhile.
       const open = asked.filter(id => $.model.late.includes(id) || $.model.working.some(each => each.card === id))
-      const model = { ...withLateCards($.model, open, cards), rereading: false }
+      const model = { ...withLateCards($.model, open, cards), late: $.model.late.filter(id => !open.includes(id)), rereading: false }
       share($, model)
       return $.set(model)
     },
