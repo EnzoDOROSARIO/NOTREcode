@@ -24,7 +24,7 @@ import { Deferred, Duration, Effect, Exit, Option, Random, Ref, Schema } from 'e
 import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { toolsSearch } from '@notrecode/mcp/contracts/search'
 import { orNoFolder, shellRun, workspaceRoot } from '@notrecode/tools-core/contracts'
-import { assemblePrompt, threadMessages } from './context.ts'
+import { assemblePrompt } from './context.ts'
 import { liveGoalRounds } from './goal-rounds.ts'
 import type { ContextInjection } from './context-injection-contracts.ts'
 import { StoredContextInjection } from './context-injection.ts'
@@ -1117,7 +1117,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const verifyResumed = (seqs: ReadonlyArray<number | null | undefined>) =>
       Effect.gen(function* () {
         if (replaying) return
-        const missing = missingJournalMessages({ messages: yield* threadMessages(input.threadId), seqs })
+        const missing = yield* missingJournalMessages(seqs, query => kernel.invoke(messagesList, { thread: input.threadId, ...query }))
         if (missing.length === 0) return
         return yield* new AgentLoopFailure({
           message: `This run's journal references thread messages ${missing.join(', ')} that thread ${input.threadId} no longer holds, so its committed steps cannot resume on this thread.`,
