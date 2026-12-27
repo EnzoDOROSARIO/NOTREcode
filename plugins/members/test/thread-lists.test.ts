@@ -329,6 +329,38 @@ describe('a list shows the rows of the threads its caller reads', { timeout: 30_
     ),
   )
 
+  it.live('an item and a published task are read by whoever reads the board of the installation', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* lists
+        const { read, said } = made
+        const { id } = yield* read(alice, 'backlog.create', { title: 'Sweep the hall' }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))),
+        )
+        yield* read(alice, 'tasks.publish', { item: id, verification: { _tag: 'Command', command: 'true' } })
+        const readers = [
+          ...everyone.map(({ name, who }) => ({ name, who, reads: !['no organization', 'guest'].includes(name) })),
+          { name: 'job', who: job, reads: true },
+        ]
+        for (const { name, who, reads } of readers) {
+          for (const list of ['tasks.list', 'backlog.ready']) assert.strictEqual((yield* said(who, list)).includes('Sweep the hall'), reads, `${name}: ${list}`)
+          for (const [operation, named] of [
+            ['tasks.get', 'task'],
+            ['tasks.receipts', 'task'],
+            ['backlog.get', 'id'],
+            ['backlog.ready', 'id'],
+          ] as const) {
+            const known = yield* outcome(made, who, operation, { [named]: id })
+            const unknown = yield* outcome(made, who, operation, { [named]: 'zzzz' })
+            assert.strictEqual(known === 'done', reads, `${name}: ${operation}`)
+            if (!reads) assert.strictEqual(known.replaceAll(id, 'zzzz'), unknown, `${name}: ${operation}`)
+          }
+        }
+      }),
+      { ...withLists, also: [...withLists.also, 'task-collab'] },
+    ),
+  )
+
   it.live('a server job that acts for nobody sees every row, and one that acts for a person sees the person’s', () =>
     boot(
       Effect.gen(function* () {

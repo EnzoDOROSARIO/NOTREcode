@@ -25,7 +25,7 @@ const MailsInput = Schema.StructWithRest(
   Schema.Struct({ limit: Schema.optionalKey(Schema.Number), ids: Schema.optionalKey(Schema.Array(Schema.String)) }),
   rest,
 )
-const MailInput = Schema.StructWithRest(Schema.Struct({ id: Schema.String }), rest)
+const ById = Schema.StructWithRest(Schema.Struct({ id: Schema.String }), rest)
 const FilesInput = Schema.StructWithRest(
   Schema.Struct({ thread: Schema.optionalKey(Schema.String), limit: Schema.optionalKey(Schema.Number), cursor: Schema.optionalKey(Schema.String) }),
   rest,
@@ -43,6 +43,8 @@ const File = Schema.StructWithRest(
 type File = typeof File.Type
 const Files = Schema.Struct({ artifacts: Schema.Array(File), next: OfThread, totalBytes: Schema.Number })
 const BacklogInput = Schema.StructWithRest(Schema.Struct({ thread: Schema.optionalKey(Schema.String) }), rest)
+const MaybeById = Schema.StructWithRest(Schema.Struct({ id: Schema.optionalKey(Schema.String) }), rest)
+const TaskInput = Schema.StructWithRest(Schema.Struct({ task: Schema.String }), rest)
 const Backlog = Schema.StructWithRest(Schema.Struct({ items: Schema.Array(Schema.Unknown) }), rest)
 const Placed = Schema.StructWithRest(Schema.Struct({ thread: OfThread, project: OfThread }), rest)
 const Drafts = Schema.Struct({ drafts: Schema.Array(Placed) })
@@ -148,6 +150,24 @@ export const makeThreadLists = (options: ThreadReadsOptions): ReadonlyArray<Each
       }),
     })
 
+  const hiddenItem = (id: string) => `there is no item ${id} you may read`
+  /** One thing of the board, for whoever reads the board: to anybody else it does not exist, and a list has no rows. */
+  const onBoard = <I>(operation: string, input: Schema.Codec<I, unknown>, hidden: (asked: I) => string | undefined) =>
+    answering(options, operation, input, Schema.Unknown, (run, asked) =>
+      Effect.gen(function* () {
+        if (yield* options.readsProject(null)) return yield* run(asked)
+        const reason = hidden(asked)
+        if (reason === undefined) return []
+
+        return yield* new OperationDenied({
+          operationId: operation,
+          reason,
+          by: 'members/access',
+          hint: 'The board belongs to the organization: ask one of its owners or admins to add you.',
+        })
+      }),
+    )
+
   return [
     narrowed(
       options,
@@ -175,7 +195,7 @@ export const makeThreadLists = (options: ThreadReadsOptions): ReadonlyArray<Each
       asked => (asked.ids === undefined ? { ...asked, limit: limits.mails.most } : asked),
     ),
     // Which mail a short id names depends on who asks, so the answer itself is judged.
-    answering(options, 'agents.mail', MailInput, Mail, (run, asked) =>
+    answering(options, 'agents.mail', ById, Mail, (run, asked) =>
       Effect.gen(function* () {
         const mail = yield* run(asked)
         if ((yield* readableMails([mail])).length > 0) return mail
@@ -245,6 +265,12 @@ export const makeThreadLists = (options: ThreadReadsOptions): ReadonlyArray<Each
         return shows ? answer : { ...answer, items: [] }
       }),
     ),
+    // A task is an item of the board that was published, so both are read by whoever reads the board.
+    narrowed(options, 'tasks.list', Schema.Unknown, Schema.Array(Schema.Unknown), rows => Effect.map(options.readsProject(null), shows => (shows ? rows : []))),
+    // Asked for one item it refuses, as an empty answer says that nothing keeps the item from being started.
+    onBoard('backlog.ready', MaybeById, ({ id }) => (id === undefined ? undefined : hiddenItem(id))),
+    onBoard('backlog.get', ById, ({ id }) => hiddenItem(id)),
+    ...['tasks.get', 'tasks.receipts'].map(id => onBoard(id, TaskInput, ({ task }) => `there is no task ${task} you may read`)),
     narrowed(
       options,
       'drafts.list',
