@@ -7,6 +7,7 @@ import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
 import type { ThreadSubagent } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
+import { shownState } from './subagent-state.ts'
 
 /**
  * One subagent row, shared by every compact list of a thread's subagents: the composer's expanded list and the context
@@ -153,8 +154,8 @@ const styles = {
   sep: css.class({ flex: 'none', paddingInline: 0.5 }),
 }
 
-/** A live one parked on something waits: its row never reads as running (owner 2026-12-24: "seemingly stuck subagents"). */
-const stateOf = (row: ThreadSubagent) => (row.mark === 'running' && row.waitingOn !== undefined ? ('waiting' as const) : row.mark)
+/** A live one parked on something waits: `shownState`, the rule the card's tabs and the thread's header count with too. */
+const stateOf = (row: ThreadSubagent) => shownState(row.mark, row)
 
 /** A running row says what it does now, a waiting one what it waits for; a settled one its result, a failed one how it failed. */
 const outcomeOf = (row: ThreadSubagent): string => {

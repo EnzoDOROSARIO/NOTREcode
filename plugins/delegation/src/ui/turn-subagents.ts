@@ -25,6 +25,7 @@ import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Layer, Option, Schema, Stream, SubscriptionRef } from 'effect'
 import { delegationPageTurnChildren, delegationRunning, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
+import { shownState } from './subagent-state.ts'
 import { threadChanges } from './thread-changes.ts'
 import { ThreadSubagentsSource } from './thread-subagents-source.ts'
 
@@ -291,11 +292,10 @@ const stateOrder = ['failed', 'running', 'waiting', 'finished', 'redone'] as con
 type Shown = (typeof stateOrder)[number]
 
 /**
- * A failed row its coordinator delegated again reads as redone: the redo carries the task now, nothing here to decide. A
- * live one parked on something is waiting, never counted as running.
+ * A failed row its coordinator delegated again reads as redone: the redo carries the task now, nothing here to decide.
+ * Every other row reads as `shownState` says, the rule the card's tabs share.
  */
-const shownOf = (row: TurnChild): Shown =>
-  row.state === 'failed' && row.redoneBy !== undefined ? 'redone' : row.state === 'running' && row.waitingOn !== undefined ? 'waiting' : row.state
+const shownOf = (row: TurnChild): Shown => (row.state === 'failed' && row.redoneBy !== undefined ? 'redone' : shownState(row.state, row))
 
 /**
  * What a row is remembered by while the list reads again: a delegation's thread, since its `id` is its child's newest run
