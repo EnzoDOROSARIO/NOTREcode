@@ -62,4 +62,30 @@ describe('web: a tip whose control the pointer left', () => {
       assert.strictEqual(said(), '')
     }),
   )
+
+  it.effect('stays shut on a touch screen when a focused control nobody pressed is renamed', () =>
+    Effect.gen(function* () {
+      const { said } = yield* page
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          vi.spyOn(globalThis, 'matchMedia').mockImplementation(query =>
+            Object.assign(new EventTarget(), {
+              matches: query === '(hover: none)',
+              media: query,
+              onchange: null,
+              addListener: () => undefined,
+              removeListener: () => undefined,
+            }),
+          ),
+        ),
+        spy => Effect.sync(() => spy.mockRestore()),
+      )
+      const edit = document.getElementById('edit')
+      edit?.focus()
+      edit?.setAttribute('data-tip', 'Stop')
+      // Observers run in a microtask: this one is created after the page's, so the page's has run when it answers.
+      yield* Effect.promise(() => Promise.resolve())
+      assert.strictEqual(said(), '')
+    }),
+  )
 })
