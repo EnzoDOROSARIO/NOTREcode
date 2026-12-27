@@ -1,4 +1,4 @@
-import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { leftoversDisown, leftoversOwn, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
@@ -8,12 +8,14 @@ import { workspaceRepos, workspacesGet } from './contracts.ts'
 import { FileChanges } from './file-changes.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
+import { makePullRequestFetch } from './pull-request-fetch.ts'
+import { type ForgeReads, tokenForge } from './pull-request-forge.ts'
 import { type VcsKind, VcsPathNotFound, type VcsRepositoryNotFound, VcsRevisionNotFound, VcsUnsupported } from './vcs-contracts.ts'
 import { type GitTarget, SnapshotCache, snapshotStore } from './vcs-snapshot.ts'
 import {
   type CodeSource,
-  type PullRequestRefs,
   PullRequestProviderMissing,
+  type PullRequestRefs,
   type SnapshotOwner,
   type SourceFile,
   type SourceOrigin,
@@ -199,6 +201,10 @@ export interface VcsSourceDependencies {
   }) => Effect.Effect<Located, VcsRepositoryNotFound, Kernel>
   /** The snapshot cache folder; undefined reads `NOTRECODE_HOME`, else `~/.notrecode`. */
   readonly snapshotDirectory: string | undefined
+  /** The forges this installation reads with a token; undefined when it configures none. */
+  readonly pullRequests?: ForgeReads | undefined
+  /** Where the refs fetched for pull requests are recorded (`pullRequestLedger`). */
+  readonly pullRequestLedgerFile: string | undefined
 }
 
 /**
@@ -207,9 +213,19 @@ export interface VcsSourceDependencies {
  * list and export is read through git's plumbing by commit id, for git and jj alike (jj's commits live in its backing
  * git store), so nothing here moves a working copy, a branch or an index.
  */
-export const vcsSourceContributions = ({ jj, git, fs, path, locate, snapshotDirectory }: VcsSourceDependencies): ReadonlyArray<Contribution> => {
+export const vcsSourceContributions = ({
+  jj,
+  git,
+  fs,
+  path,
+  locate,
+  snapshotDirectory,
+  pullRequests,
+  pullRequestLedgerFile,
+}: VcsSourceDependencies): ReadonlyArray<Contribution | EachContribution> => {
   const cacheDirectory = snapshotCacheDirectory(snapshotDirectory)
   const exports = Semaphore.makeUnsafe(1)
+  const pullRequestFetch = makePullRequestFetch({ fs, path, git, ledgerFile: pullRequestLedgerFile })
   let lastSweep = 0
 
   /** Where git reads a repository's objects: the checkout itself, or jj's backing store (`jj git root`). */
@@ -736,15 +752,15 @@ export const vcsSourceContributions = ({ jj, git, fs, path, locate, snapshotDire
     }),
 
     contribute(vcsPullRequestRefs).impl({
-      name: 'no-forge',
+      name: 'forge-token',
       strength: 'default',
-      run: () =>
-        Effect.fail(
-          new PullRequestProviderMissing({
-            message: 'No forge plugin answers pull requests here, so a pull request cannot be fetched.',
-            hint: 'Enable the GitHub plugin: `notre plugins enable workstream-github`',
-          }),
-        ),
+      run: input =>
+        Effect.gen(function* () {
+          const target = yield* pullRequestFetch.targetOf(yield* locate(input), input.remote)
+          const forge = yield* tokenForge(target.url, pullRequests)
+
+          return yield* pullRequestFetch.fetch({ target, forge, number: input.number, thread: input.thread })
+        }),
     }),
 
     contribute(vcsPullRequestList).impl({
@@ -758,5 +774,6 @@ export const vcsSourceContributions = ({ jj, git, fs, path, locate, snapshotDire
           }),
         ),
     }),
+    ...pullRequestFetch.leftovers,
   ]
 }

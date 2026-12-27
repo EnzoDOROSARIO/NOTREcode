@@ -2,6 +2,7 @@ import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { pullRequestAlias, PullRequestRefused, type PullRequestSummary } from './pull-request-contracts.ts'
+import { forgeGitAccess, type ForgePullRequest } from './pull-request-fetch.ts'
 import type { PullRequestRow, PullRequestSearchHit } from './repository-pull-request-contracts.ts'
 
 /**
@@ -66,6 +67,15 @@ const GitLabMergeRequestChanges = Schema.Struct({
 })
 type GitLabMergeRequestChanges = typeof GitLabMergeRequestChanges.Type
 const decodeMergeRequestChanges = Schema.decodeUnknownEffect(GitLabMergeRequestChanges)
+
+/** One merge request with the commits its code is read at; `diff_refs` is null until GitLab has compared the branches. */
+const GitLabMergeRequestCommits = Schema.Struct({
+  ...GitLabMergeRequestRow.fields,
+  source_project_id: Schema.NullOr(Schema.Int),
+  target_project_id: Schema.Int,
+  diff_refs: Schema.optionalKey(Schema.NullOr(Schema.Struct({ base_sha: Schema.NullOr(Schema.String) }))),
+})
+const decodeMergeRequestCommits = Schema.decodeUnknownEffect(GitLabMergeRequestCommits)
 
 const rowState = (state: GitLabMergeRequestRow['state']): PullRequestRow['state'] => (state === 'opened' ? 'open' : state === 'merged' ? 'merged' : 'closed')
 
@@ -142,27 +152,34 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
   const projectPath = `/projects/${encodeURIComponent(options.project)}/merge_requests`
   const host = apiBase.replace(/^[a-z][a-z0-9+.-]*:\/\//iu, '').split('/')[0] ?? apiBase
 
+  const alias = pullRequestAlias(options.secret)
+
+  /** The token itself, read from the secret store for one call. */
+  const tokenOf = Effect.gen(function* () {
+    const secrets = yield* Effect.serviceOption(Secrets)
+    if (Option.isNone(secrets))
+      return yield* Effect.fail(
+        refused(
+          'No secret store is loaded, so the GitLab token cannot be resolved.',
+          'Enable the secrets plugin (`notre plugins enable secrets`), then retry.',
+        ),
+      )
+
+    return yield* secrets.value
+      .resolve(options.secret)
+      .pipe(
+        Effect.mapError(() =>
+          refused(
+            `The GitLab token ${options.secret} is not set.`,
+            'Run `notre secrets set ' + alias + '`, or export that variable in the server environment.',
+          ),
+        ),
+      )
+  })
+
   const request = (input: { readonly method: 'GET' | 'POST'; readonly query?: string; readonly body?: string; readonly path?: string }) =>
     Effect.gen(function* () {
-      const secrets = yield* Effect.serviceOption(Secrets)
-      if (Option.isNone(secrets))
-        return yield* Effect.fail(
-          refused(
-            'No secret store is loaded, so the GitLab token cannot be resolved.',
-            'Enable the secrets plugin (`notre plugins enable secrets`), then retry.',
-          ),
-        )
-      const alias = pullRequestAlias(options.secret)
-      const token = yield* secrets.value
-        .resolve(options.secret)
-        .pipe(
-          Effect.mapError(() =>
-            refused(
-              `The GitLab token ${options.secret} is not set.`,
-              'Run `notre secrets set ' + alias + '`, or export that variable in the server environment.',
-            ),
-          ),
-        )
+      const token = yield* tokenOf
       const url = `${apiBase}${input.path ?? projectPath}${input.query ?? ''}`
       const call = (input.method === 'GET' ? HttpClientRequest.get(url) : HttpClientRequest.post(url)).pipe(
         HttpClientRequest.setHeader('private-token', Redacted.value(token)),
@@ -196,6 +213,14 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
       if (status === 401 || status === 403)
         return yield* Effect.fail(
           refused(`GitLab refused the token (${status}).`, 'Give the token the `api` scope: `notre secrets set ' + alias + '`, then retry.'),
+        )
+      if (status === 404)
+        return yield* Effect.fail(
+          new PullRequestRefused({
+            message: `GitLab answered 404: ${detail(body)}`,
+            hint: `Check the remote and that the token can see ${options.project}.`,
+            reason: 'notFound',
+          }),
         )
       return yield* Effect.fail(refused(`GitLab request failed (${status}: ${detail(body)}).`, 'Retry once; if it persists, check the GitLab status page.'))
     }).pipe(Effect.withSpan('pull request request', { attributes: { project: options.project, method: input.method } }))
@@ -267,6 +292,50 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
           checks: [],
         }
       }),
+    /** One merge request as the code viewer's fetch reads it. */
+    pullRequestCommits: (number: number): Effect.Effect<ForgePullRequest, PullRequestRefused> =>
+      Effect.gen(function* () {
+        const json = yield* request({ method: 'GET', path: `${projectPath}/${number}` })
+        const row = yield* decodeMergeRequestCommits(json).pipe(
+          Effect.mapError(() =>
+            refused('GitLab answered a merge request this operation does not recognize.', 'Retry once; if it keeps happening the GitLab API changed.'),
+          ),
+        )
+        const headCommit = row.sha ?? null
+        if (headCommit === null)
+          return yield* Effect.fail(
+            refused(`Pull request #${number} has no commit yet.`, `Push a commit to ${row.source_branch}, then open the pull request again.`),
+          )
+
+        return {
+          number: row.iid,
+          title: row.title,
+          url: row.web_url,
+          repositoryUrl: `${row.web_url.split('/-/merge_requests/')[0] ?? row.web_url}.git`,
+          state: rowState(row.state),
+          author: row.author?.username ?? 'ghost',
+          crossRepository: row.source_project_id !== row.target_project_id,
+          // GitLab names the fork by a project id only.
+          fork: null,
+          headName: row.source_branch,
+          baseName: row.target_branch,
+          headCommit,
+          baseCommit: row.diff_refs?.base_sha ?? null,
+        }
+      }),
+    /** How git reads this project's code with the token. */
+    gitAccess: Effect.gen(function* () {
+      const token = yield* tokenOf
+
+      return forgeGitAccess({
+        // The API and the repositories share an origin (and a self-hosted GitLab's path prefix).
+        root: apiBase.replace(/\/api\/v4$/u, ''),
+        repository: options.project,
+        user: 'oauth2',
+        token,
+        hint: `Give the token the \`read_repository\` scope next to \`read_api\`: create one on GitLab, then \`notre secrets set ${alias} --replace\`.`,
+      })
+    }),
     searchPullRequests: (input: { readonly query: string; readonly state: 'open' | 'closed' | 'all'; readonly limit: number }) =>
       Effect.gen(function* () {
         const json = yield* request({

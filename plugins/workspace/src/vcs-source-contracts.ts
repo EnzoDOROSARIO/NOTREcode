@@ -290,15 +290,16 @@ export const vcsSourceTrust = defineOperation({
 })
 
 /**
- * The forge seam a `PullRequest` source reads through. The workspace plugin's default implementation fails with
- * `PullRequestProviderMissing` and a hint naming the plugin to enable; the GitHub plugin replaces it.
+ * The forge seam a `PullRequest` source reads through. The workspace plugin reads GitHub and GitLab with the token
+ * reference of `workspace.pullRequests` and fails with `PullRequestProviderMissing` without one; the GitHub plugin
+ * answers GitHub remotes through the `gh` CLI instead.
  */
 export const vcsPullRequestRefs = defineOperation({
   id: 'vcs.pullRequest.refs',
   kind: 'mutation',
   exposure: ['ui'],
   idempotent: true,
-  description: `Fetches a pull request's head and base into \`refs/pr/<number>/head\` and \`refs/pr/<number>/base\` (git; on jj the backing git store) and answers their commit ids, their merge base and the pull request's title, author, state and whether it comes from a fork. The refs are owned by the forge plugin and swept when the pull request closes or the owner is gone. Writes only the \`refs/pr/*\` namespace notrecode owns: branches, bookmarks and the working copy are untouched. Runs only when a pull request is opened as a source.`,
+  description: `Fetches a pull request's head and base into \`refs/pr/<number>/head\` and \`refs/pr/<number>/base\` (git; on jj the backing git store) and answers their commit ids, their merge base and the pull request's title, author, state and whether it comes from a fork. The refs are listed as leftovers and swept when the pull request closes or the owner is gone. Writes only the \`refs/pr/*\` namespace notrecode owns: branches, bookmarks and the working copy are untouched. Runs only when a pull request is opened as a source.`,
   input: Schema.Struct({ ...Locator, number: PullRequestNumber, remote: Schema.optionalKey(RemoteName) }),
   output: Schema.Struct({ root: Schema.String, vcs: VcsKind, pullRequest: PullRequestRefs }),
   error: Schema.Union([VcsRepositoryNotFound, ...PullRequestError.members, JjCommandFailed, GitCommandFailed]),

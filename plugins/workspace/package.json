@@ -15,6 +15,8 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/pull-request": "./src/ui/pull-request.ts",
     "./ui/pull-requests": "./src/ui/pull-requests.ts",
+    "./ui/repository-pull-request": "./src/ui/repository-pull-request.ts",
+    "./ui/repository-pull-requests": "./src/ui/repository-pull-requests.ts",
     "./ui/thread-pr-chip": "./src/ui/thread-pr-chip.ts",
     "./ui/vcs-history": "./src/ui/vcs-history.ts",
     "./ui/workspaces": "./src/ui/workspaces.ts",
@@ -26,6 +28,7 @@
     "./ui/turn-land": "./src/ui/turn-land.ts",
     "./ui/revision-chip": "./src/ui/revision-chip.ts",
     "./clone-contracts": "./src/clone-contracts.ts",
+    "./pull-request-fetch": "./src/pull-request-fetch.ts",
     "./vcs-source-contracts": "./src/vcs-source-contracts.ts",
     "./repository-pull-request-contracts": "./src/repository-pull-request-contracts.ts",
     "./repository-pull-requests": "./src/repository-pull-requests.ts",
@@ -64,7 +67,8 @@
     "id": "workspace",
     "extends": [
       "./bookmark-removal",
-      "./git"
+      "./git",
+      "./repository-pull-request-contracts"
     ],
     "cli": [
       {

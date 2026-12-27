@@ -16,7 +16,7 @@ export const workstreamGithubBuiltin = {
     name: 'GitHub',
     requires: { plugins: ['workstream'] },
     capabilities: {
-      operations: ['workstream.*', 'vcs.pullRequest.refs', 'vcs.pullRequest.list', 'leftovers.scan', 'leftovers.reap'],
+      operations: ['workstream.*', 'vcs.pullRequest.refs', 'vcs.pullRequest.list'],
       permissions: ['process', 'net'],
     },
   },

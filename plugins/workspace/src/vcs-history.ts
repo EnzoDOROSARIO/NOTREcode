@@ -1,4 +1,4 @@
-import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type OperationDef } from '@notrecode/kernel/operation'
@@ -13,6 +13,7 @@ import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { makeBaseTitles, makeLandedCopies } from './landed-copies.ts'
 import type { LandedVerdicts } from './landed-verdicts.ts'
+import type { ForgeReads } from './pull-request-forge.ts'
 import { layoutGraph } from './vcs-graph.ts'
 import { vcsSourceContributions } from './vcs-source.ts'
 import {
@@ -332,6 +333,10 @@ export interface VcsHistoryDependencies {
   readonly snapshotDirectory?: string | undefined
   /** The landed-copy answers this installation keeps; without them they last as long as the plugin. */
   readonly landedVerdicts?: LandedVerdicts | undefined
+  /** The forges this installation reads pull requests from with a token. */
+  readonly pullRequests?: ForgeReads | undefined
+  /** Where the refs fetched for pull requests are recorded (`pullRequestLedger`). */
+  readonly pullRequestLedgerFile: string | undefined
 }
 
 /**
@@ -348,7 +353,9 @@ export const vcsHistoryContributions = ({
   jjBackend,
   snapshotDirectory,
   landedVerdicts,
-}: VcsHistoryDependencies): ReadonlyArray<Contribution> => {
+  pullRequests,
+  pullRequestLedgerFile,
+}: VcsHistoryDependencies): ReadonlyArray<Contribution | EachContribution> => {
   const notFound = (target: string, message: string, hint: string) => new VcsRepositoryNotFound({ path: target, message, hint })
 
   /** An absolute project folder the thread was started in, or undefined (no thread, no folder, a label). */
@@ -951,7 +958,7 @@ export const vcsHistoryContributions = ({
   const written = (located: { readonly root: string; readonly vcs: VcsKind }, output: string) => ({ root: located.root, vcs: located.vcs, output })
 
   return [
-    ...vcsSourceContributions({ jj, git, fs, path, locate, snapshotDirectory }),
+    ...vcsSourceContributions({ jj, git, fs, path, locate, snapshotDirectory, pullRequests, pullRequestLedgerFile }),
     contribute(vcsLog).impl({
       name: 'vcs-log',
       run: input =>

@@ -4,7 +4,7 @@ import { reviewsList } from '@notrecode/reviews/contracts'
 import { threadsTitles } from '@notrecode/threads/contracts'
 import { threadsPlacementFacts } from '@notrecode/threads/facts'
 import { trunkCommit, vcsLog, workspacesRevision } from '@notrecode/workspace/contracts'
-import { PullRequestRefused, vcsLastFetch, vcsPullRequestList } from '@notrecode/workspace/repository-pull-request-contracts'
+import { PullRequestRefused, vcsLastFetch, vcsPullRequestOverview } from '@notrecode/workspace/repository-pull-request-contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
   type ChecksPart,
@@ -21,7 +21,7 @@ import {
 /** Reviews read per project before `capped` says the page was full. */
 const reviewsLimit = 100
 
-/** The most rows `vcs.pullRequest.list` answers: a full page says there may be more. */
+/** The most rows `vcs.pullRequest.overview` answers: a full page says there may be more. */
 const pullRequestsLimit = 50
 
 /** How long one forge answer for a repository is shared: many project summary reads within a minute cost one. */
@@ -69,13 +69,13 @@ const blockerOf = (part: SummaryPart, loaded: ReadonlySet<string>, grant: Readon
       return undefined
     }
     case 'pullRequests': {
-      if (!loaded.has(vcsPullRequestList.id)) return offPart('workspace', "these projects' pull requests")
-      if (grant !== undefined && !grant.has(vcsPullRequestList.id)) return deniedPart(vcsPullRequestList.id, "these projects' pull requests")
+      if (!loaded.has(vcsPullRequestOverview.id)) return offPart('workspace', "these projects' pull requests")
+      if (grant !== undefined && !grant.has(vcsPullRequestOverview.id)) return deniedPart(vcsPullRequestOverview.id, "these projects' pull requests")
       return undefined
     }
     case 'checks': {
-      if (!loaded.has(vcsPullRequestList.id)) return offPart('workspace', "these projects' checks")
-      if (grant !== undefined && !grant.has(vcsPullRequestList.id)) return deniedPart(vcsPullRequestList.id, "these projects' checks")
+      if (!loaded.has(vcsPullRequestOverview.id)) return offPart('workspace', "these projects' checks")
+      if (grant !== undefined && !grant.has(vcsPullRequestOverview.id)) return deniedPart(vcsPullRequestOverview.id, "these projects' checks")
       return undefined
     }
     case 'history': {
@@ -102,7 +102,7 @@ const failureUnknown = (error: unknown): UnknownPart => {
     Option.isSome(details) && details.value.hint !== undefined ? details.value.hint : 'Retry when the source answers; this project’s other parts stay readable.'
   if (tag === 'VcsRepositoryNotFound') return { _tag: 'Unknown', reason: 'notRepository', message, hint }
   const reason = Schema.is(PullRequestRefused)(error) ? error.reason : undefined
-  return { _tag: 'Unknown', reason: reason ?? 'failed', message, hint }
+  return { _tag: 'Unknown', reason: reason === undefined || reason === 'notFound' ? 'failed' : reason, message, hint }
 }
 
 const canRead = (id: string, loaded: ReadonlySet<string>, grant: ReadonlySet<string> | undefined): boolean =>
@@ -178,7 +178,7 @@ const readReviews = Effect.fn('projects summary reviews')(function* (project: st
 
 const readPullRequests = Effect.fn('projects summary pull requests')(function* (project: string) {
   const kernel = yield* Kernel
-  const { rows } = yield* kernel.invoke(vcsPullRequestList, { root: project, state: 'open', maxAge: pullRequestCacheMillis })
+  const { rows } = yield* kernel.invoke(vcsPullRequestOverview, { root: project, state: 'open', maxAge: pullRequestCacheMillis })
   const value: PullRequestsPart = {
     _tag: 'PullRequests',
     open: rows.length,
@@ -192,7 +192,7 @@ const readPullRequests = Effect.fn('projects summary pull requests')(function* (
 
 const readChecks = Effect.fn('projects summary checks')(function* (project: string) {
   const kernel = yield* Kernel
-  const { rows } = yield* kernel.invoke(vcsPullRequestList, { root: project, state: 'all', maxAge: pullRequestCacheMillis })
+  const { rows } = yield* kernel.invoke(vcsPullRequestOverview, { root: project, state: 'all', maxAge: pullRequestCacheMillis })
   const value: ChecksPart = {
     _tag: 'Checks',
     rows: rows.map(row => ({

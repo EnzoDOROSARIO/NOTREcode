@@ -12282,9 +12282,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/leftovers':
-        specifier: workspace:*
-        version: link:../leftovers
       '@notrecode/outside-sync':
         specifier: workspace:*
         version: link:../../packages/outside-sync

@@ -475,7 +475,7 @@
     {
       "id": "sources",
       "title": "Code sources: a change set, a revision, a range, a pull request or a file pinned to commits, with read-only snapshots",
-      "summary": "The code viewer and language servers read a source pinned to commits: a thread's change set from the fork point with its base, one revision against its parent, a range from the fork point of its two ends, a pull request through the forge plugin, or one file at a revision. `vcs.snapshot` hands a language server a read-only folder of one side: the live checkout when it is that commit with nothing uncommitted, else an export under notrecode's cache with `node_modules` and `target` linked from the checkout (partial when a lockfile differs), owned until its owners are gone. Try `notre vcs resolveSource` or `notre vcs snapshot`.",
+      "summary": "The code viewer and language servers read a source pinned to commits: a thread's change set from the fork point with its base, one revision against its parent, a range from the fork point of its two ends, a GitHub or GitLab pull request read with the token, or one file at a revision. `vcs.snapshot` hands a language server a read-only folder of one side: the live checkout when it is that commit with nothing uncommitted, else an export under notrecode's cache with `node_modules` and `target` linked from the checkout (partial when a lockfile differs), owned until its owners are gone. Try `notre vcs resolveSource` or `notre vcs snapshot`.",
       "surfaces": ["agent"],
       "operations": ["vcs.resolveSource", "vcs.snapshot", "vcs.snapshot.release", "vcs.source.trust", "vcs.pullRequest.refs"],
       "proof": [
@@ -490,9 +490,9 @@
           "test": "keeps trusted heads and owners under the cache folder, and nowhere else"
         },
         {
-          "kind": "unit",
-          "file": "plugins/workspace/test/vcs-source.test.ts",
-          "test": "without a forge plugin, a pull request names the plugin to enable"
+          "kind": "system",
+          "file": "plugins/workspace/test/pull-request-fetch.system.test.ts",
+          "test": "without a token reference, names the setting and asks the forge nothing"
         },
         {
           "kind": "system",
@@ -523,6 +523,35 @@
           "kind": "system",
           "file": "plugins/workspace/test/vcs-source.system.test.ts",
           "test": "jj: the working copy's commit is the live checkout; its parent is an export equal to jj file show; a file source has no base side"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/pull-request-fetch.system.test.ts",
+          "test": "is fetched with the token when this machine has no git access, and the token is written nowhere"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/pull-request-fetch.system.test.ts",
+          "test": "names the missing scope when the token may list pull requests but not read the code"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-ref-sweep",
+      "title": "A closed pull request's refs are a leftover",
+      "summary": "Every fetch is recorded under the installation's home; `leftovers.list` lists the refs of a closed or merged pull request, or one nobody read for the grace period, under the `pull-request-ref` kind, and removing it deletes the two refs with `git update-ref -d`.",
+      "surfaces": ["agent"],
+      "operations": ["leftovers.scan", "leftovers.reap"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/pull-request-fetch.test.ts",
+          "test": "lists refs as leftovers once their pull request closed or nobody fetched them for the grace period"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/pull-request-fetch.system.test.ts",
+          "test": "lists a closed pull request's refs as a leftover and deletes them on reap"
         }
       ]
     },
