@@ -80,8 +80,22 @@ turns it into `verification/bench/web-boot`.
     `delegation.activity`, `annotations.watch` ×2.
 12. Opening a thread re-issues the status bar's reads (`installation.updates`, `keepAwake.status`,
     `agentPresets.list`, `accounts.working`, `runs.watch {fromNow}`, `server.clients`): their islands remount with the
-    thread's tab. Cause not confirmed; the first step of L6 is to find which region remounts.
+    thread's tab. Still unconfirmed: the thread panel's own remount is finding 14, but the status bar's region key
+    (`region:statusbar.items:statusbar`) never changed in the same runs, so its items most likely remount on their slot
+    input carrying the tab (`componentOf`'s `[instance, paramsText, turn]`, `plugins/docklayout/src/ui/view.ts`) — not
+    measured.
 13. Nothing is prefetched: the first thread open fetches 20 script chunks, the first Settings open 4, after the click.
+14. **A restored thread panel is retargeted after its first draw, and that unmounts everything in it.** The stored
+    layout's thread panel draws its own thread, then the URL's thread reaches the layout and `threadSync` has not caught
+    up for one update: `apps/web/src/web/shell/shell-view.ts:780`
+    (`item === undefined || model.threadSync[panel.id] !== ShellLayout.threadOf(panel)`) paints the empty `aria-busy`
+    box instead, so `ThreadPanelPart.view` is unmounted and mounted again (`shell-update.ts:807` retargets the panel
+    model, `:826` writes `threadSync`). Every island of the panel loses its state with it: a `⋯` menu open at that
+    moment shuts itself and its rows go (the component's own `init` runs again, then `Loaded` with the fresh defaults),
+    and a keyboard user's focus falls to `body`. Measured 2026-12-27: `THREADPANEL p17 busy sync=<old> of=<new>` then
+    `thread sync=<new>`, with a marker on `[data-thread-panel]` reading `GONE` on the same frame (runs
+    `70b304921bc4afa3`, `8f9a4614fa80e75f`). It is why `card-boxes.system` and `keyboard-walk.system` go red now and
+    then, and it is the thread panel's half of finding 12.
 
 ### Calls at boot after L2, L3 and L4 (2026-12-04)
 
@@ -197,6 +211,18 @@ Files: the region that remounts (find first: `shell/regions.ts` / `shell/chrome-
 `plugins/plugin-manager/src/ui/update-chip.ts`, `plugins/server-clients` chip.
 
 1. Find why opening a thread remounts the status bar's islands (finding 12) and key them by slot item, not by tab.
+   - [x] Fixed 2026-12-27, the load-time half: the update's one exit (`threaded`, `shell-update.ts`) runs `syncThreads`
+     before any draw sees the layout and the panels disagree, so the guard no longer fires for a retarget and the panel
+     stays mounted. `apps/web/test/shell-update.test.ts` holds it (`takes the address's thread in the update that moves
+     the layout`: red `9c0d978025c899f8` with the sync disabled, green `80044c0f095f0c10`), and `SyncedThreadPanels` and
+     the guard stay for a panel that is really new.
+   - [ ] What is left is a *second* rebuild of the panel's islands, measured but not proven: `card-boxes.system` still
+     loses the composer's `⋯` under the press on its Status row (1 red in 2 runs alone on cachyos,
+     `bd19e1c8d4a18967`, all on the same 30 s `locator.click` in `openStatus`) and `keyboard-walk.system` still stops one
+     stop short of the composer with focus on `body` (`314e5dadd00a1092`, 1 red in 3 runs alone on emi with the Settings
+     filter's ring in the tree). Read it as finding 14 was read — a marker on the panel node plus the component's own
+     messages — then fix it at the line it names. Both cases are quarantined meanwhile (`plans/17` Q30); they re-enter
+     the gate once the two files are green five times each on cachyos ^pns4k2wd
 2. `installation.updates` and `processes.count` start after the first frame and the first `threads.list` answer
    (`requestIdleCallback` behind a page-level `idle` signal), not at mount.
 3. `server.clients` pauses while `document.visibilityState === 'hidden'`.

@@ -1079,3 +1079,31 @@ it.effect('recovers a closed New thread draft when this window reloads', () =>
     shell.update(back, ShellMessage.WroteDraft({ text: '' }))
   }).pipe(Effect.scoped),
 )
+
+/**
+ * A stored layout holds thread A on its panel; the address the browser lands on names thread B on that same panel (a
+ * reload on a link, Back to another thread). The layout takes B in one update, so the panel's own model must follow in
+ * that same update: a draw in between is the empty `aria-busy` box `panelView` paints, which unmounts the panel and
+ * starts every island inside it over — a composer's `⋯` menu shuts itself and the keyboard's focus goes to the body
+ * (`plans/work/web-load-and-fetch.md`, finding 14). The row that menus offer must act on B, so the panel's own thread is
+ * B before any draw; and nothing of A — its draft — may show under the new address.
+ */
+describe('a thread panel retargeted by the address follows it in one update', () => {
+  it.effect('takes the address’s thread in the update that moves the layout, so no draw sees the two disagree', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const stored = yield* page.withThreadA
+      assert.strictEqual(shownThread(stored), 'tA', 'the stored layout shows thread A')
+      const typed = yield* page.step(stored, ShellMessage.WroteDraft({ text: 'still about A' }))
+      assert.strictEqual(typed.threads['p1']?.threadView.draft, 'still about A', 'A holds a draft')
+
+      const landed = yield* page.step(typed, ShellMessage.ChangedUrl({ search: '?panel=p1&view=thread&thread=tB' }))
+      assert.strictEqual(shownThread(landed), 'tB', 'the panel has taken the address’s thread')
+      assert.strictEqual(landed.threads['p1']?.threadView.threadId, 'tB', 'and the panel shows it in the same update: its rows act on B')
+      assert.strictEqual(ShellRead.threadSyncDue(landed), '', 'so no draw paints the empty busy panel in between')
+      assert.notStrictEqual(landed.threads['p1']?.threadView.draft, 'still about A', 'and the new address shows its own draft, never A’s')
+      shell.update(landed, ShellMessage.WroteDraft({ text: '' }))
+    }).pipe(Effect.scoped),
+  )
+})

@@ -2153,10 +2153,29 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return step(offered.model, [...result.commands, ...offered.commands])
   }
 
+  /**
+   * The one exit every message leaves by: the thread panels follow the layout in the update that moved it, before any
+   * draw sees the two disagree. A message that opens, closes, focuses or retargets a thread tab (the address's thread at
+   * load among them) otherwise leaves `threads` and `threadSync` one update behind, and `panelView`'s guard paints the
+   * empty `aria-busy` box for that update: the panel is unmounted and mounted again, so every island inside it starts
+   * over — an open `⋯` menu shuts itself, losing its rows and the keyboard's focus (work finding 14, `plans/work/
+   * web-load-and-fetch.md`).
+   *
+   * Only a message that *makes* the panels stale is caught here: a page that has not read its panels yet (a boot before
+   * `SyncedThreadPanels`, a test's bare model) stays as it was, so `SyncedThreadPanels` and the guard still own the first
+   * read and a panel that is really new. Most messages read `threadSyncDue` twice over the open thread tabs and build
+   * nothing.
+   */
+  const threaded = (before: ShellModel, done: ShellStep): ShellStep => {
+    if (ShellRead.threadSyncDue(before) !== '' || ShellRead.threadSyncDue(done.model) === '') return done
+    const synced = syncThreads(done.model)
+    return step(synced.model, [...done.commands, ...synced.commands])
+  }
+
   return {
     init,
     update: (model: ShellModel, message: ShellMessage) => {
-      const next = shownNow(offeredOnRestore(model, message, update(model, message)))
+      const next = threaded(model, shownNow(offeredOnRestore(model, message, update(model, message))))
       const panels = next.model.panels
       if (panels.closed === model.panels.closed) return next
       const notice = closedTabs.save(panels.closed)
