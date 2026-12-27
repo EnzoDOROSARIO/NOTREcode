@@ -53,6 +53,8 @@ const MoreMessage = UiSchema.TaggedEnum({
     /** The folded agent chip's words while it is out of the row (the default profile under a quiet phone setting), else `null`. */
     agent: Schema.NullOr(Schema.String),
   },
+  /** Whether the page folded any control into this menu, as it was drawn. */
+  Seated: { offers: Schema.Boolean },
   ToggledUsage: { meter: Schema.Boolean },
   ToggledQuota: { quota: Schema.Boolean },
   Picked: { value: Schema.String },
@@ -122,11 +124,15 @@ const ReadFolder = Command.make('composer-more/ReadFolded', { args: { menuId: Sc
   Effect.sync(() => MoreMessage.Folded(foldedOf(panelOf(menuId)))),
 )
 
-/** Read as the menu mounts, so a new thread whose only entry is a folded control still draws its ⋯. */
+/**
+ * Read as the menu mounts, so a new thread whose only entry is a folded control still draws its ⋯. It answers only
+ * whether there is one: a panel still being drawn shows no control yet, so entries named from this read (Status, on a
+ * phone) would leave the menu under the finger that opens it. Opening reads the entries themselves.
+ */
 const FoldedOnMount = Mount.make('ComposerMoreFolded', { args: { menuId: Schema.String } }, (element: Element, { menuId }) =>
   Effect.sync(() => {
     const panel = element.closest<HTMLElement>('[data-thread-panel]') ?? panelOf(menuId)
-    return MoreMessage.Folded(foldedOf(panel))
+    return MoreMessage.Seated({ offers: Object.values(foldedOf(panel)).some(folded => folded !== null && folded !== false) })
   }),
 )
 
@@ -307,8 +313,8 @@ const MoreDef = Html.component({
     where: Schema.NullOr(Schema.String),
     /** The folded agent chip's words while it is out of the row, else `null`. */
     agent: Schema.NullOr(Schema.String),
-    /** Whether the folded controls were read once; until then a new thread's ⋯ stays in sight. */
-    read: Schema.Boolean,
+    /** Whether a folded control may be waiting here: true until the page was read, so a new thread's ⋯ stays in sight. */
+    offers: Schema.Boolean,
   }),
   message: MoreMessage,
 })
@@ -333,7 +339,7 @@ const ComposerMoreNoDeps = MoreDef.make({
       mode: null,
       where: null,
       agent: null,
-      read: false,
+      offers: true,
     }).run(LoadEntries.make()),
   update: {
     Toggled: ($, { open }) =>
@@ -344,7 +350,8 @@ const ComposerMoreNoDeps = MoreDef.make({
         : $.evolve({ open }),
     Loaded: ($, { entries }) => $.evolve({ entries, loaded: true }),
     Folded: ($, { folder, meter, quota, context, status, approve, mode, where, agent }) =>
-      $.evolve({ folder, meter, quota, context, status, approve, mode, where, agent, read: true }),
+      $.evolve({ folder, meter, quota, context, status, approve, mode, where, agent, offers: false }),
+    Seated: ($, { offers }) => $.evolve({ offers }),
     ToggledUsage: ($, { meter }) => $.evolve({ meter }),
     ToggledQuota: ($, { quota }) => $.evolve({ quota }),
     Picked: ($, { value }) => {
@@ -424,7 +431,7 @@ const ComposerMoreNoDeps = MoreDef.make({
     // A new thread whose menu holds nothing (no plugin entry, its folder chip in sight) draws no ⋯: an empty menu was a
     // dead tap on a phone (owner, 2026-12-16). The folded controls are read on mount, so a control out of sight still
     // gives the menu its entry.
-    const hiddenForNow = h.props.threadId === '' && model.loaded && model.read && items.length === 0 && !model.open
+    const hiddenForNow = h.props.threadId === '' && model.loaded && !model.offers && items.length === 0 && !model.open
     const menu = Menu(h, {
       key: 'composer-more',
       props: { open: model.open, id: `${h.props.id}-menu`, items, side: 'top', align: 'end' },

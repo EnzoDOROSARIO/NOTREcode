@@ -302,6 +302,31 @@ describe('the composer ⋯ menu in two panels', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.live('a control that came into sight after the menu was drawn is never offered, also not for a moment', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([])
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      yield* BrowserHost.mountEffect(twoPanels(), {}, element, { head: false }).pipe(Effect.provideService(KernelClient, connection(kernel)))
+      yield* settled(element, () => element.querySelector('[data-composer-more]') !== null)
+      const status = element.querySelector<HTMLElement>('[data-control="p1-status"]')
+      assert.instanceOf(status, HTMLElement)
+      status.style.display = ''
+      const offered = () => panelOf(element, 'p1')?.querySelector('[data-more-entry="page:status"]') !== null
+      let seen = offered()
+      const observer = new MutationObserver(() => {
+        seen ||= offered()
+      })
+      observer.observe(element, { subtree: true, childList: true, attributes: true })
+      yield* openMenu(element, 'p1')
+      observer.disconnect()
+      assert.isNotNull(panelOf(element, 'p1')?.querySelector('[data-more-entry="page:quota"]') ?? null, 'the menu is open with what is folded')
+      assert.isFalse(seen, 'Status was drawn in the menu before the page was read again')
+    }).pipe(Effect.scoped),
+  )
+
   it.live('with the agent chip in the row the ⋯ menu offers no Agent entry', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([])
