@@ -1,5 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { RevealListRow } from '@notrecode/web-plugin/keyboard-list'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { Duration, Effect, Queue, Record, Schema, Stream } from 'effect'
@@ -82,6 +83,8 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   RowActionsBack: {},
   /** ⌘K on a row that stands for an object: its curated actions, under a header that keeps the row's identity. */
   ObjectOpened: { object: RowObject },
+  /** A finger held on a row (`shell/row-press.ts`): what it offers, for a phone, where Mod+. has no key. */
+  RowHeld: { key: Schema.String },
   /** Back from a row's actions to the list it came from (Escape or the header's Back), query and highlight kept. */
   ObjectBack: {},
   ScopesFound: { query: Schema.String, read: ScopesRead },
@@ -897,6 +900,31 @@ const commandChanges = Stream.callback<PaletteMessage>(queue =>
   ).pipe(Effect.andThen(Effect.never)),
 )
 
+/**
+ * The row a finger is on, by the palette's own attribute: the shell's list-row press looks for a kind's attribute and
+ * never matches one of these, so a hold inside the sheet belongs to the palette alone.
+ */
+const paletteRowKeyAt = (target: EventTarget | null): string | undefined =>
+  target instanceof Element ? (target.closest('#palette-list [data-value]')?.getAttribute('data-value') ?? undefined) : undefined
+
+/**
+ * A finger held on a row there asks for what it offers: the same hold, slop and swallowed release a list row gives
+ * (`shell/row-press.ts`), fetched as this body subscribes so the entry pays nothing for it.
+ */
+const rowHeld = Stream.unwrap(
+  pageCode(() => import('../shell/row-press.ts')).pipe(
+    Effect.map(chunk => chunk.RowHold.on(paletteRowKeyAt).pipe(Stream.map(({ target }) => PaletteMessage.RowHeld({ key: target })))),
+  ),
+)
+
+/** What a row offers beyond its own press: its object's curated page, or a command row's own actions. */
+const openedBy = (row: BoundPaletteRow | undefined): PaletteMessage | undefined => {
+  if (row === undefined) return undefined
+  if (row.object !== undefined) return PaletteMessage.ObjectOpened({ object: row.object })
+  if (row.actions === undefined || row.actions.length === 0) return undefined
+  return PaletteMessage.RowActionsOpened({ key: row.key, title: row.label, icon: row.icon, actions: row.actions })
+}
+
 /** A field's element id from its path: `tool-field-due-day`, as tests and WebMCP find it. */
 const fieldId = (path: ReadonlyArray<string>) => `tool-field-${path.join('-').replace(/[^A-Za-z0-9_-]/gu, '-')}`
 
@@ -1029,6 +1057,11 @@ export const PaletteNoDeps = PaletteDef.make({
         ReadScopes.make({ query: before?.query.trim() ?? '', threadId: $.props.context.threadId }),
         HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
       )
+    },
+    // A held row opens what it offers: the same two messages Mod+. sends, found from the row the finger was on.
+    RowHeld: ($, { key }) => {
+      const next = openedBy(paletteRows($.model, $.props.context).find(candidate => candidate.key === key))
+      return next === undefined ? $ : $.run(HtmlCommand.waitForPaint(() => next))
     },
     Moved: ($, { key }) => {
       const rows = paletteRows($.model, $.props.context)
@@ -1175,7 +1208,7 @@ export const PaletteNoDeps = PaletteDef.make({
       ),
     Focused: $ => $,
   },
-  subscriptions: () => [Subscription.make('commands', commandChanges)],
+  subscriptions: () => [Subscription.make('commands', commandChanges), Subscription.make('held', rowHeld)],
   view: (h, model) => {
     const rows = paletteRows(model, h.props.context)
     const active = activeKey(model, rows)
@@ -1591,13 +1624,7 @@ export const PaletteNoDeps = PaletteDef.make({
 
     /** The first row's actions the footer can open: an object's curated page or a command row's own actions. */
     const actionRow = rows.find(candidate => candidate.key === active)
-    const actionsOf = (row: BoundPaletteRow | undefined) => {
-      if (row === undefined) return undefined
-      if (row.object !== undefined) return PaletteMessage.ObjectOpened({ object: row.object })
-      if (row.actions === undefined || row.actions.length === 0) return undefined
-      return PaletteMessage.RowActionsOpened({ key: row.key, title: row.label, icon: row.icon, actions: row.actions })
-    }
-    const actionMessage = actionsOf(actionRow)
+    const actionMessage = openedBy(actionRow)
     const hasActions = actionMessage !== undefined
     // Nothing to run (a read still in flight, an empty scope) means no key does anything: the bar names only the ways out
     // (council r4), never a disabled Actions a finger cannot press.

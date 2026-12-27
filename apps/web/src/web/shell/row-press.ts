@@ -163,6 +163,14 @@ const heldOn = <A>(at: (target: EventTarget | null) => A | undefined): Stream.St
     )
   })
 
+/**
+ * The hold itself, for a surface whose rows name themselves: the palette's sheet opens the actions of the result under the
+ * finger with it, so a phone reaches any result and not only the one the list starts on.
+ */
+export class RowHold {
+  static readonly on = <A>(at: (target: EventTarget | null) => A | undefined): Stream.Stream<{ readonly target: A; readonly from: string }> => heldOn(at)
+}
+
 /** A row that draws a menu of its own for a right click (`data-press-menu`): a long press opens that menu instead. */
 const ownMenuAt = (target: EventTarget | null): Element | undefined =>
   target instanceof Element ? (target.closest('[data-press-menu]') ?? undefined) : undefined

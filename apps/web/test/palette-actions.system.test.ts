@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { openThreads, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -16,6 +16,8 @@ import { openLiveSession } from './fixtures/live-app.ts'
  */
 const desktopLight: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
 const desktopDark: Viewport = { name: 'desktop-dark', width: 1280, height: 800, colorScheme: 'dark' }
+const phoneLight: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true }
+const phoneDark: Viewport = { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark', touch: true }
 
 const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
 
@@ -29,6 +31,19 @@ const wait = (page: Page, selector: string, state: 'visible' | 'attached' | 'det
   )
 
 const press = (page: Page, key: string) => Effect.promise(() => page.keyboard.press(key))
+
+/** Whether a selector shows up within `timeout`, without failing the test when it does not: a gesture that opens nothing. */
+const appeared = (page: Page, selector: string, timeout: number) =>
+  Effect.promise(() =>
+    page
+      .locator(selector)
+      .first()
+      .waitFor({ state: 'visible', timeout })
+      .then(
+        () => true,
+        () => false,
+      ),
+  )
 
 const focused = (page: Page, id: string) =>
   Effect.promise(() =>
@@ -153,6 +168,69 @@ describe('a palette result’s actions', () => {
           assert.deepStrictEqual(yield* optionLabels(dark), ['Fork', 'Rename', 'Export', 'Set project', 'Diff', 'Archive'])
           yield* paths.shoot(dark, 'palette-actions/desktop-dark-01-actions.png')
           yield* Effect.promise(() => dark.close())
+
+          // A phone has no Mod+.: a finger held on a row opens that row's actions, the hold a list row already gives, so
+          // any result can be reached and not only the one the sheet starts on.
+          const small = yield* open(phoneLight)
+          yield* openThreads(small, phoneLight)
+          yield* Effect.promise(() => small.locator('#phone-nav-search').click())
+          yield* wait(small, '#palette-actions')
+          const keys = yield* optionKeys(small)
+          // The titles the two top results stand for, read off the thread list's own rows.
+          const titleOfRow = (index: number) =>
+            Effect.promise(async () => {
+              const id = (keys[index] ?? '').split(':').pop() ?? ''
+              return (await small.locator(`#threads [data-thread="${id}"] [data-part="row-title"]`).first().textContent())?.trim() ?? ''
+            })
+          const secondLabel = yield* titleOfRow(1)
+          const firstLabel = yield* titleOfRow(0)
+          assert.notStrictEqual(secondLabel, '')
+          assert.notStrictEqual(secondLabel, firstLabel)
+          const second = small.locator('#palette-list [role="option"]').nth(1)
+          const hold = { clientX: 120, clientY: 320, pointerType: 'touch', bubbles: true, isPrimary: true }
+
+          // A scroll that starts on the row opens nothing: the finger travels past the slop before the hold.
+          yield* Effect.promise(() => second.dispatchEvent('pointerdown', hold))
+          yield* Effect.promise(() => second.dispatchEvent('pointermove', { ...hold, clientX: 120, clientY: 260 }))
+          assert.isFalse(yield* appeared(small, '#palette-object', 1_500), 'a scroll is not a hold')
+          yield* Effect.promise(() => second.dispatchEvent('pointerup', hold))
+
+          // The sheet's footer button still opens the first row's actions (the hold swallows the click that follows it,
+          // a second, so the button's cell comes first).
+          yield* Effect.promise(() => small.locator('#palette-actions').click())
+          yield* wait(small, '#palette-object')
+          assert.include(yield* Effect.promise(() => small.locator('#palette-object').innerText()), firstLabel)
+          yield* paths.shoot(small, 'palette-actions/phone-light-01-footer-actions.png')
+          yield* Effect.promise(() => small.locator('#palette-sheet-back').click())
+          yield* wait(small, '#palette-object', 'detached')
+
+          // Resting on the second row does, and the lift does not also run it: the sheet still shows that row's actions.
+          yield* Effect.promise(() => second.dispatchEvent('pointerdown', hold))
+          yield* wait(small, '#palette-object')
+          const shown = yield* Effect.promise(() => small.locator('#palette-object').innerText())
+          assert.include(shown, secondLabel, 'the actions of the row under the finger')
+          const objectKeys = yield* optionKeys(small)
+          assert.isTrue(
+            objectKeys.every(key => key.startsWith('object:')),
+            'its curated actions, not the list',
+          )
+          yield* paths.shoot(small, 'palette-actions/phone-light-02-held-row.png')
+          // The lift lands on the sheet (the row it started on is gone), and ends the press without running anything.
+          yield* Effect.promise(() => small.locator('#palette').dispatchEvent('pointerup', hold))
+          assert.isTrue(yield* Effect.promise(() => small.locator('#palette').isVisible()), 'the hold did not also run the row')
+          yield* Effect.promise(() => small.close())
+
+          // The same hold in the dark scheme.
+          const smallDark = yield* open(phoneDark)
+          yield* openThreads(smallDark, phoneDark)
+          yield* Effect.promise(() => smallDark.locator('#phone-nav-search').click())
+          yield* wait(smallDark, '#palette-actions')
+          const darkSecond = smallDark.locator('#palette-list [role="option"]').nth(1)
+          yield* Effect.promise(() => darkSecond.dispatchEvent('pointerdown', hold))
+          yield* wait(smallDark, '#palette-object')
+          yield* paths.shoot(smallDark, 'palette-actions/phone-dark-01-held-row.png')
+          yield* Effect.promise(() => smallDark.locator('#palette').dispatchEvent('pointerup', hold))
+          yield* Effect.promise(() => smallDark.close())
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
