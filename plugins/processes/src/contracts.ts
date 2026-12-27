@@ -204,7 +204,7 @@ export const processesStart = defineOperation({
       description: 'Shell command line, run with `/bin/sh -c` in `cwd`.',
     }),
     cwd: Schema.optionalKey(Schema.String).annotate({
-      description: "Working directory. Defaults to the calling thread's workspace root.",
+      description: 'Working directory. Defaults to the workspace root of `thread`, else of the calling thread.',
     }),
     env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)).annotate({
       description: "Extra environment. The supervisor's environment is inherited underneath.",

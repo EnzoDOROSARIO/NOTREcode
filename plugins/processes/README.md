@@ -73,8 +73,8 @@ cursors. `terminalNotifications: false` stops the scan; the escapes are still st
 `plugins.builtin.processes.config` takes both options.
 
 Setup needs `FileSystem`, `Path` and `ChildProcessSpawner` (all in `@effect/platform-node`'s `NodeServices.layer`) and
-attaches to an existing supervisor when there is one; it never spawns during setup. `cwd` defaults to the calling
-thread's `workspace.root` (`@notrecode/tools-core`), and the recipe of a thread workspace reaches a process through the
+attaches to an existing supervisor when there is one; it never spawns during setup. `cwd` defaults to the
+`workspace.root` (`@notrecode/tools-core`) of the thread the start names, else of the calling thread, and the recipe of a thread workspace reaches a process through the
 `env`/`ports` a caller passes: `env: (await workspaces.recipe).environment`, or `ports` from the same view.
 
 ```ts
