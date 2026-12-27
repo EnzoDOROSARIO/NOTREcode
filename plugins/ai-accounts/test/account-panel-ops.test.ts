@@ -1,3 +1,7 @@
+import { defineOperation } from '@notrecode/kernel/operation'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { assert, describe, it } from '@effect/vitest'
 import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { deepseekProvider, modelsPlugin } from '@notrecode/models'
@@ -333,6 +337,53 @@ describe('AI accounts panel operations', () => {
       }
       const unchanged = yield* kernel.invoke(accountsList, { kind: 'api' })
       assert.isUndefined(unchanged[0]?.account.models)
+    }),
+  )
+})
+
+describe('removing a custom model', () => {
+  it.effect('reports every route and preserves the model until explicitly forced', () =>
+    Effect.gen(function* () {
+      const threads = defineOperation({ id: 'threads.list', kind: 'query', description: 'Threads.', input: Schema.Json, output: Schema.Json })
+      const agents = defineOperation({ id: 'agents.list', kind: 'query', description: 'Agents.', input: Schema.Json, output: Schema.Json })
+      const { kernel } = yield* accountsKernel({
+        accounts: { cli: { codex: { binary: '/nonexistent/codex', models: codexModels } } },
+        plugins: [
+          definePlugin({
+            id: 'model-users',
+            version: '1.0.0',
+            operations: [threads, agents, configResolve],
+            setup: Effect.succeed([
+              contribute(threads).impl({ name: 'local', run: () => Effect.succeed({ threads: [{ id: 'thread-one' }], next: null }) }),
+              contribute(agents).impl({ name: 'routes', run: () => Effect.succeed([{ id: 'planner', model: null, fallbacks: [{ model: 'codex/mine' }] }]) }),
+              contribute(configResolve).impl({
+                name: 'picks',
+                run: ({ key, threadId }) =>
+                  Effect.succeed({
+                    key,
+                    source: threadId ? ('thread' as const) : ('installation' as const),
+                    apply: 'live' as const,
+                    threadScoped: true,
+                    value: key === 'agent-loop.modelRoute' ? { model: 'codex/mine', account: 'cx' } : null,
+                  }),
+              }),
+            ]),
+          }),
+        ],
+      })
+      const account = 'cx'
+      yield* kernel.invoke(accountsAdd, { id: account, kind: 'codex' })
+      const before = yield* kernel.invoke(accountsModelSettingsUpdate, { account, addModel: 'mine' })
+      const change = { account, removeModel: 'mine' }
+      const error = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, change))
+      assert.strictEqual(error._tag, 'InvalidAccount')
+      if (error._tag === 'InvalidAccount') {
+        for (const user of ['thread-one', 'default', 'planner', 'fallback']) assert.include(error.message, user)
+        assert.include(error.hint, 'forceRemoveModel')
+      }
+      assert.deepStrictEqual(yield* kernel.invoke(accountsModelSettings, { account }), before)
+      const removed = yield* kernel.invoke(accountsModelSettingsUpdate, { ...change, forceRemoveModel: true })
+      assert.isFalse(removed.models.some(row => row.id === 'mine'))
     }),
   )
 })

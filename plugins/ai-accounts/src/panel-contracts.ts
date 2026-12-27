@@ -161,6 +161,9 @@ export const AccountModelSettingsChange = Schema.Struct({
   /** A model id the catalog does not return, offered for this account from now on. */
   addModel: Schema.optionalKey(ModelName).annotate({ description: 'A model id the catalog does not return, offered for this account from now on.' }),
   /** A model added by hand, removed again. */
+  forceRemoveModel: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Remove a hand-added model even if routes still name it. Only when the user explicitly accepts that those routes may fail.',
+  }),
   removeModel: Schema.optionalKey(ModelName).annotate({ description: 'A model added by hand, removed again.' }),
   /** true: show every model in the picker; false: hide them all. */
   showAll: Schema.optionalKey(Schema.Boolean).annotate({ description: '`true`: show every model in the picker; `false`: hide them all.' }),

@@ -1612,7 +1612,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
           return { models, state: reading.state, detail: reading.detail }
         })
-      const curation = makeModelCuration({ store, catalogOf: curationCatalog })
+      const curation = makeModelCuration({ agents, store, catalogOf: curationCatalog })
       /** A catalog nobody could read: the agent's row stays, with the reason and no invented ids. */
       const noCatalog = (detail: string): ExternalModelCatalog => ({ choices: [], state: 'unavailable', detail })
       /**

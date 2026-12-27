@@ -1,3 +1,4 @@
+import { modelUsers } from './thread-agent.ts'
 import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Record } from 'effect'
@@ -204,7 +205,11 @@ const applyChange = Effect.fn('change apply')(function* (
 })
 
 /** The two operations over the store, with the catalog read the plugin owns. */
-export const makeModelCuration = (deps: { readonly store: Store; readonly catalogOf: (account: Account) => Effect.Effect<AccountCatalog, never, Kernel> }) => {
+export const makeModelCuration = (deps: {
+  readonly agents: Readonly<Record<string, string>>
+  readonly store: Store
+  readonly catalogOf: (account: Account) => Effect.Effect<AccountCatalog, never, Kernel>
+}) => {
   const require = (id: string) =>
     deps.store
       .get(id)
@@ -228,6 +233,17 @@ export const makeModelCuration = (deps: { readonly store: Store; readonly catalo
     const account = yield* require(change.account)
     const [catalog, stored] = yield* Effect.all([deps.catalogOf(account), deps.store.modelSettings(account.id)])
     const next = yield* applyChange(account, catalog, stored, change)
+    if (change.removeModel !== undefined && change.forceRemoveModel !== true) {
+      const runtimes = Object.keys(deps.agents).filter(id => deps.agents[id] === account.kind)
+      const users = yield* modelUsers(account.id, change.removeModel, runtimes).pipe(
+        Effect.catch(() => invalid('Could not check model usage', 'Check the thread and agent settings and retry.')),
+      )
+      if (users.length > 0)
+        return yield* invalid(
+          change.removeModel + ' is still used by ' + users.join(', '),
+          'Choose another model there first, or set forceRemoveModel to true to remove it anyway. Those routes may fail.',
+        )
+    }
     yield* deps.store.saveModelSettings(account.id, next)
     yield* Effect.annotateCurrentSpan({ account: account.id })
 
