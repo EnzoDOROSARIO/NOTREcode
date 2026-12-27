@@ -611,6 +611,9 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'styles.folding', property: 'WebkitLineClamp', value: '3', count: 1 },
   { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'styles.folding', property: 'WebkitBoxOrient', value: 'vertical', count: 1 },
   { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'styles.fate', property: 'lineHeight', value: '20px', count: 1 },
+  // The draft names drawer: its question and its close mark share one fixed 20 px line box.
+  { file: '../../plugins/threads/src/ui/draft-drawer.ts', recipe: 'styles.top', property: 'lineHeight', value: '20px', count: 1 },
+  { file: '../../plugins/threads/src/ui/draft-drawer.ts', recipe: 'styles.button.&[data-draft-name="close"]', property: 'lineHeight', value: '20px', count: 1 },
   {
     file: '../../plugins/memory/src/ui/memory.ts',
     recipe: 'styles.word.[data-line="removed"] &',

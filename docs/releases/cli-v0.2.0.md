@@ -60,7 +60,7 @@ You can now answer questions, review changes and follow an agent’s progress wi
   remove it from any config that still holds it.
 - `LANDQ_HOLD_ON_RED` is no longer read. Set `hold_on_red` in `landq.conf` (or `setup-lander.sh --queue
   --hold-on-red`).
-- `tooling/land-line/land-line.sh` is replaced by `landq.sh stage <tip> <bookmark>`.
+- The land-line shell script is replaced by `landq.sh stage <tip> <bookmark>`.
 - Five views left the web UI: Activity, Subagents, Reviews, Subscriptions and Goals. A thread's cards and its ⋯ ›
   Views replace them; `notre activity` and the terminal's activity screen still list the timeline.
 - An agent can no longer choose or remove a profile, switch the approvals off, restore a backup or answer an
