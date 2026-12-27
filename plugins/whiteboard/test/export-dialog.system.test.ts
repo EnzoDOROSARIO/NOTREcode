@@ -74,7 +74,8 @@ describe('web: a whiteboard in the Excalidraw editor', () => {
                 Promise.all([page.waitForEvent('download'), page.locator(dialog).getByRole('button', { name: 'Export to PNG' }).click()]),
               )
               assert.match(download.suggestedFilename(), /^Login flow.*\.png$/u)
-              yield* Effect.promise(() => page.keyboard.press('Escape'))
+              // On the dialog itself: an export over 50 ms disables its button, which drops the focus out of the dialog.
+              yield* Effect.promise(() => page.locator(`${dialog} .Modal__content`).press('Escape'))
               yield* seeGone(page, dialog)
 
               yield* click(page, '[data-board-canvas] [data-testid="toolbar-rectangle"]')
