@@ -30,7 +30,7 @@ const settleLink = (landed: LayoutDocument, url: PageUrlState): LayoutDocument =
  * the link's state to the restored layout, and the shell writes the focused thread back from its own Model
  * (`shell-subscriptions.ts`), so a thread a panel just created is in the URL too. `url-state.ts` owns the vocabulary.
  */
-const withThreadUrl = (kernel: LayoutStoreShape, options: { readonly reuseBlank: boolean }): LayoutStoreShape => ({
+const withThreadUrl = (kernel: LayoutStoreShape, options: { readonly reuseBlank: boolean; readonly drawn: LayoutDocument | null }): LayoutStoreShape => ({
   ...kernel,
   load: kernel.load.pipe(
     Effect.map(document => {
@@ -91,7 +91,7 @@ export const layoutStoreLayer = Layer.effect(
       DrawnLayout.paintDockWidth(drawn)
 
       // A guest cannot start a thread: its invitation's thread takes the blank New thread tab.
-      return LayoutStore.of(DrawnLayout.keep(withThreadUrl(store, { reuseBlank: guest }), { key, answered, drawn }))
+      return LayoutStore.of(DrawnLayout.keep(withThreadUrl(store, { reuseBlank: guest, drawn }), { key, answered, drawn }))
     }),
   ),
 )

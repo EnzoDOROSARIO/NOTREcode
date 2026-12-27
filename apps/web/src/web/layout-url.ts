@@ -79,7 +79,7 @@ export const applyThreadUrl = (
   document: LayoutDocument,
   url: Pick<PageUrlState, 'thread' | 'panel' | 'view'>,
   /** `reuseBlank`: the thread takes a blank New thread tab instead of opening beside it (a guest page, which cannot start one). */
-  options: { readonly reuseBlank?: boolean } = {},
+  options: { readonly reuseBlank?: boolean; readonly drawn?: LayoutDocument | null } = {},
 ): LayoutDocument => {
   const threadId = url.thread
   const panelId = url.panel
@@ -103,7 +103,13 @@ export const applyThreadUrl = (
     if (document.layout.root === null) return openAlone(document, { kind: 'thread', params: { threadId } })
     const group = threadGroup(document.layout, panelId)
     if (group === undefined) return document
-    const opened = openTab(document, { group, kind: 'thread', params: { threadId } })
+    // The browser copy may be a tab ahead of the store. A link opened on both must keep the id already
+    // on screen or the keyed panel loses its DOM, including focus and any open composer menu.
+    const drawn = options.drawn && Layouts.activePanel(options.drawn.layout)
+    const seq = drawn?.kind === 'thread' && threadOf(drawn) === threadId ? Number(drawn.id.slice(1)) : 0
+    const base =
+      Number.isSafeInteger(seq) && seq > document.layout.seq && drawn?.id === `p${seq}` ? { ...document, layout: { ...document.layout, seq } } : document
+    const opened = openTab(base, { group, kind: 'thread', params: { threadId } })
     return focusPanel(opened.document, opened.panel)
   }
   const named = document.layout.panels[panelId]

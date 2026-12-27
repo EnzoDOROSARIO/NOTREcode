@@ -26,6 +26,9 @@ import { makePlaceWriter } from '../src/web/shell/shell-subscriptions.ts'
 import { makeShellActions, makeShellUpdate, shellCommands } from '../src/web/shell/shell-update.ts'
 import { pageActions } from '../src/web/shell-actions.ts'
 import { PageUrl } from '../src/web/url-state.ts'
+import { applyThreadUrl } from '../src/web/layout-url.ts'
+import { DrawnLayout } from '../src/web/shell/drawn-layout.ts'
+import { documentVersion, emptyLayout, type LayoutDocument, Layouts } from '@notrecode/runtime-contracts/layout'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@notrecode/threads/ui/thread-list'
 // @vitest-environment happy-dom
 
@@ -160,6 +163,35 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
       const forward = yield* page.pressForward(back)
       assert.strictEqual(shownThread(forward), 'tB')
       assert.strictEqual(shownPanel(forward)?.id, panelB)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a link drawn from the browser copy keeps its tab when the store answers, and Back and Forward still reach it', () =>
+    Effect.gen(function* () {
+      fresh()
+      yield* Effect.addFinalizer(() => Effect.sync(() => void (DrawnLayout.atBoot.document = null)))
+      const url = { ...PageUrl.initial, thread: 'tL' }
+      const layout = Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 'tA' } })
+      const stored: LayoutDocument = { version: documentVersion, layout, states: {} }
+      const ahead = { ...stored, layout: Layouts.openPanel(layout, { kind: 'thread', params: { threadId: 'tC' } }) }
+      const drawn = applyThreadUrl(ahead, url)
+      DrawnLayout.atBoot.document = drawn
+      globalThis.history.replaceState(null, '', '/?thread=tL')
+      const page = yield* harness
+      const painted = yield* page.step(shell.init('thread=tL').model, ShellMessage.ReceivedStatus({ status: 'connected' }))
+      const panel = shownPanel(painted)?.id
+      assert.isDefined(panel)
+      const answer = LayoutMessage.Restored({ document: applyThreadUrl(stored, url, { drawn }), notice: '' })
+      const answered = yield* page.step(painted, ShellMessage.GotPanelsMessage({ message: answer }))
+      assert.strictEqual(shownPanel(answered)?.id, panel, 'the answer keeps the tab on screen')
+
+      const second = yield* page.openSecondThread(yield* page.step(answered, ShellMessage.SyncedThreadPanels()))
+      assert.strictEqual(shownThread(second), 'tB')
+      const back = yield* page.pressBack(second)
+      assert.strictEqual(shownThread(back), 'tL')
+      assert.strictEqual(shownPanel(back)?.id, panel)
+      const forward = yield* page.pressForward(back)
+      assert.strictEqual(shownThread(forward), 'tB')
     }).pipe(Effect.scoped),
   )
 

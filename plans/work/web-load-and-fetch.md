@@ -216,13 +216,16 @@ Files: the region that remounts (find first: `shell/regions.ts` / `shell/chrome-
      stays mounted. `apps/web/test/shell-update.test.ts` holds it (`takes the address's thread in the update that moves
      the layout`: red `9c0d978025c899f8` with the sync disabled, green `80044c0f095f0c10`), and `SyncedThreadPanels` and
      the guard stay for a panel that is really new.
-   - [ ] What is left is a *second* rebuild of the panel's islands, measured but not proven: `card-boxes.system` still
-     loses the composer's `⋯` under the press on its Status row (1 red in 2 runs alone on cachyos,
-     `bd19e1c8d4a18967`, all on the same 30 s `locator.click` in `openStatus`) and `keyboard-walk.system` still stops one
-     stop short of the composer with focus on `body` (`314e5dadd00a1092`, 1 red in 3 runs alone on emi with the Settings
-     filter's ring in the tree). Read it as finding 14 was read — a marker on the panel node plus the component's own
-     messages — then fix it at the line it names. Both cases are quarantined meanwhile (`plans/17` Q30); they re-enter
-     the gate once the two files are green five times each on cachyos ^pns4k2wd
+   - [x] Fixed 2026-12-27, the second rebuild: the address's thread was opened once in the browser's copy of the layout
+     and once more in the stored one. With the copy a tab ahead, the thread got two panel numbers (`p18`, then `p17`,
+     browser trace `2987c051af724af3`), and `keyedBody` paints a new body for a new number. `applyThreadUrl` now keeps the
+     number the page already drew when it is above every number the stored layout gave out.
+     `apps/web/test/panel-generation.test.ts` holds it (red `7d4909e09cc315ba`, green `73257688ec983929`). When the stored
+     layout is the one ahead, the number is not reused and the body is still painted anew.
+   - [ ] `keyboard-walk.system` still stops short of the composer (`keyboard-walk.system.test.ts:193`), with that fix in:
+     2 red in 5 runs alone on cachyos (`65272adbfb1f8ace`, one id for the five), cause unknown. `card-boxes.system` was
+     green 5 times out of 5 there (`7c206c3620eba1fc`). Both cases stay quarantined (`plans/17` Q30); they re-enter the
+     gate once the two files are green five times each on cachyos ^pns4k2wd
 2. `installation.updates` and `processes.count` start after the first frame and the first `threads.list` answer
    (`requestIdleCallback` behind a page-level `idle` signal), not at mount.
 3. `server.clients` pauses while `document.visibilityState === 'hidden'`.

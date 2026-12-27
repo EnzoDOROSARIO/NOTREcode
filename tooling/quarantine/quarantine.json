@@ -103,7 +103,7 @@
       "name": "web: the boxes of cards checked in process > cards stay inside their column, and on a phone their controls are 44 px targets",
       "owner": "landing lead",
       "since": "2026-12-27",
-      "reason": "the composer's ⋯ menu closes itself under the press on its Status row: `openStatus` (packages/web-testing/src/act.ts:66) waits out its 30 s `locator.click`. The load-time remount it was first pinned on is fixed in this change (a retargeted thread panel follows in the same update; the unit case in apps/web/test/shell-update.test.ts holds it), and a second rebuild of the panel's islands is still there and not yet proven: with the fix in place it failed 1 of 2 runs alone on cachyos (bd19e1c8d4a18967 red, both on the same timeout) after 3 green runs on 2026-12-27. The assertions stay",
+      "reason": "the composer's ⋯ menu closes itself under the press on its Status row: `openStatus` (packages/web-testing/src/act.ts:66) waits out its 30 s `locator.click`. Both load-time rebuilds of the panel are fixed (apps/web/test/shell-update.test.ts and panel-generation.test.ts hold them) and the file was green 5 of 5 runs alone on cachyos on 2026-12-27 (7c206c3620eba1fc). It re-enters together with keyboard-walk, which is not green yet. The assertions stay",
       "issue": "plans/17-verification-debt.md Q30"
     },
     {
@@ -111,7 +111,7 @@
       "name": "web keyboard: the timeline, Settings tabs, the board and its sheet > walks every surface with keys alone, rings every stop, moves the Settings tablist and gives focus back",
       "owner": "landing lead",
       "since": "2026-12-27",
-      "reason": "the walk sometimes stops one stop short of the composer: focus is on `body` after a message menu's button and the assertion \"and the composer after it\" names the stop list (`WALKN desktop 59 of 80`, then `WALKEND body:body#`; the next two Tabs reach `div#` and `notre-composer-editor#message-draft`). It is not the thread panel's load-time remount this change fixes (finding 14): 1 red in 3 runs alone on emi with that fix and the Settings filter's ring in the tree (314e5dadd00a1092 red; 2 green). The assertions stay",
+      "reason": "the walk sometimes stops one stop short of the composer: focus is on `body` after a message menu's button and the assertion \"and the composer after it\" names the stop list (`WALKN desktop 59 of 80`, then `WALKEND body:body#`; the next two Tabs reach `div#` and `notre-composer-editor#message-draft`). Both load-time rebuilds of the panel are fixed and it still failed 2 of 5 runs alone on cachyos on 2026-12-27 (65272adbfb1f8ace), cause unknown. The assertions stay",
       "issue": "plans/17-verification-debt.md Q30"
     },
     {
