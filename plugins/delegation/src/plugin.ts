@@ -358,7 +358,6 @@ const workspaceCreatesAtOnce = 4
 /** What one agent.delegate call made so far, so a call that fails part-way can undo all of it. */
 interface DelegateBatch {
   readonly threads: Array<string>
-  readonly workspaces: Array<string>
   readonly started: Array<Child>
   trigger: { readonly id: string; readonly parentId: string; readonly each: boolean } | undefined
 }
@@ -756,7 +755,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const kernel = yield* Kernel
           const startedThreads = new Set(made.started.map(child => child.threadId))
           const threads = keepStarted ? made.threads.filter(thread => !startedThreads.has(thread)) : made.threads
-          const workspaces = keepStarted ? made.workspaces.filter(thread => !startedThreads.has(thread)) : made.workspaces
           const trigger = made.trigger
           if (trigger !== undefined && keepStarted && made.started.length > 0)
             yield* Effect.ignore(
@@ -766,10 +764,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               }),
             )
           if (trigger !== undefined && (!keepStarted || made.started.length === 0)) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: trigger.id }))
-          if (threads.length > 0) {
-            yield* Effect.ignore(sql`DELETE FROM delegations WHERE ${sql.in('child_thread', threads)}`)
-            yield* Effect.ignore(sql`DELETE FROM delegation_folders WHERE ${sql.in('child_thread', threads)}`)
-          }
+          // Whose folder it works in stays recorded: a child still at work, or opened again later, would else write in the
+          // project's own checkout.
+          if (threads.length > 0) yield* Effect.ignore(sql`DELETE FROM delegations WHERE ${sql.in('child_thread', threads)}`)
           yield* Effect.forEach(
             keepStarted ? [] : made.started,
             child =>
@@ -779,7 +776,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             { discard: true },
           )
           yield* Effect.forEach(threads, thread => Effect.ignore(kernel.invoke(threadsArchive, { thread })), { discard: true })
-          yield* Effect.forEach(workspaces, thread => UndoneWorkspace.remove(kernel, thread), {
+          // Every child is asked, a shared one too: the installation may have made it a folder when its turn started.
+          yield* Effect.forEach(threads, thread => UndoneWorkspace.remove(kernel, thread), {
             concurrency: workspaceCreatesAtOnce,
             discard: true,
           })
@@ -790,7 +788,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
       /** One call's worth of work, from its counts to its starts: what `delegate` holds the coordinator's lock around. */
       const delegateBatch = (input: typeof agentDelegate.input.Type, parentId: string) => {
-        const made: DelegateBatch = { threads: [], workspaces: [], started: [], trigger: undefined }
+        const made: DelegateBatch = { threads: [], started: [], trigger: undefined }
         return Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
@@ -967,28 +965,25 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             created.push({ task, child, title })
           }
           // A checkout is mostly filesystem latency, not throughput: the batch's workspaces are created side by side, a few
-          // at a time so a large batch on a loaded host does not run every checkout at once. Each is recorded before it is
-          // asked for, so a sibling's failure that interrupts it mid-checkout still removes it.
+          // at a time so a large batch on a loaded host does not run every checkout at once. An undo asks
+          // for every child's folder, so one a sibling's failure interrupts mid-checkout is removed too.
           if (input.workspace === 'isolated' && project !== null)
             yield* Effect.forEach(
               created,
               entry =>
-                Effect.suspend(() => {
-                  made.workspaces.push(entry.child.id)
-                  return kernel
-                    .invokeEncoded('workspaces.create', { thread: entry.child.id, project })
-                    .pipe(
-                      Effect.mapError(error =>
-                        describeFailure(
-                          'workspaces.create',
-                          error,
-                          error._tag === 'ResolutionError'
-                            ? 'Enable the workspace plugin, or use workspace: "shared".'
-                            : 'Use workspace: "shared", or delegate again.',
-                        ),
+                kernel
+                  .invokeEncoded('workspaces.create', { thread: entry.child.id, project })
+                  .pipe(
+                    Effect.mapError(error =>
+                      describeFailure(
+                        'workspaces.create',
+                        error,
+                        error._tag === 'ResolutionError'
+                          ? 'Enable the workspace plugin, or use workspace: "shared".'
+                          : 'Use workspace: "shared", or delegate again.',
                       ),
-                    )
-                }),
+                    ),
+                  ),
               { concurrency: workspaceCreatesAtOnce, discard: true },
             )
           if (input.workspace !== 'isolated') {
