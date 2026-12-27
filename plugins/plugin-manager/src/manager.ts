@@ -1543,13 +1543,14 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     yield* fs.rename(saved, target)
   })
 
-  const put = Effect.fn('plugin content place')(function* (candidate: StagedContent, previous: LockEntry | undefined, displaced: Array<Displaced>) {
+  const put = Effect.fn('plugin content place')(function* (candidate: StagedContent, previous: LockEntry | undefined, displaced: Array<Displaced>, syncOnly: boolean) {
     const { id, entry, ready } = candidate
     const target = contentRoot(id, entry)
     const kept: Array<FileChange> = []
     if (ready !== undefined && !(yield* matches(target, entry.integrity))) {
       yield* fs.makeDirectory(path.dirname(target), { recursive: true })
       if (yield* fs.exists(target)) {
+        if (syncOnly) return yield* Store.failed(`${id} changed during sync. Its files are unchanged.`, 'Run notre plugins sync again to compare the versions.')
         const saved = yield* keep(id, target)
         displaced.push({ target, saved: saved.file, candidate })
         kept.push(saved)
@@ -1598,6 +1599,14 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       yield* Store.rememberEntry({ file: entriesFile(id), entry })
     })
 
+  const servedIntegrity = (id: string) =>
+    Effect.gen(function* () {
+      const file = shimFile(id)
+      if (!(yield* fs.exists(file))) return undefined
+
+      return /^\/\/ integrity (sha256-[0-9a-f]+)$/mu.exec(yield* fs.readFileString(file))?.[1]
+    })
+
   /**
    * After `plugins.revert` served an older shim again, the lock entry (source, resolved commit, integrity) of that version
    * goes back too, so the pinned commit and hash match the files that serve. The shim names its integrity; the entries a
@@ -1611,8 +1620,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       for (const id of result.plugins ?? []) {
         const current = plugins[id]
         if (current === undefined) continue
-        const shim = yield* Effect.orElseSucceed(fs.readFileString(shimFile(id)), () => '')
-        const served = /^\/\/ integrity (sha256-[0-9a-f]+)$/mu.exec(shim)?.[1]
+        const served = yield* servedIntegrity(id)
         if (served === undefined || served === current.integrity) continue
         const target = (yield* Store.readEntries(entriesFile(id)))[served]
         if (target === undefined || !(yield* fs.exists(contentRoot(id, target)))) continue
@@ -1707,7 +1715,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         yield* Effect.forEach(
           staged,
           each =>
-            put(each, lock.plugins[each.id], displaced).pipe(
+            put(each, lock.plugins[each.id], displaced, syncOnly).pipe(
               Effect.uninterruptible,
               Effect.map(files => kept.set(each.id, files)),
             ),
@@ -1882,28 +1890,73 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
 
   const keptResult = (kept: ReadonlyArray<FileChange> | undefined) => (kept?.length ? { kept } : {})
 
+  // The incoming lock may have changed or dropped the entry. The shim still names the local tree.
+  const editedRoot = (id: string, integrity: string) =>
+    Effect.gen(function* () {
+      const root = path.join(pluginsDirectory, id, Store.contentDirectory(integrity))
+      if (!(yield* fs.exists(root))) return undefined
+
+      return (yield* Store.contentHash(root)) === integrity ? undefined : root
+    })
+
   const sync = Effect.gen(function* () {
     const lock = yield* Store.readLock(lockFile)
+    const directories = (yield* fs.exists(pluginsDirectory)) ? yield* fs.readDirectoryEntries(pluginsDirectory) : []
+    const removed = directories.filter(each => each.type === 'Directory' && !Object.hasOwn(lock.plugins, each.name))
+    const notices = yield* Effect.forEach(removed, ({ name: id }) =>
+      Effect.gen(function* () {
+        const integrity = yield* servedIntegrity(id)
+        if (integrity === undefined) return []
+        const root = yield* editedRoot(id, integrity)
+        if (root === undefined) return []
+
+        const message = `${id} was removed from the lock. Sync left your edits in place at ${root}. Review them before removing the plugin.`
+        const kept = [Store.describeChange(root, message)]
+
+        return [{ id, integrity, fetched: false, kept }]
+      }),
+    )
     // Fetch and verify the whole batch before touching even the first installed tree.
     const pending = yield* Effect.forEach(Object.entries(lock.plugins), ([id, entry]) =>
       Effect.gen(function* () {
-        const ready = (yield* matches(contentRoot(id, entry), entry.integrity)) ? undefined : (yield* stage({ source: entry.source, pin: entry })).ready
+        const served = yield* servedIntegrity(id)
+        const old = served !== undefined && served !== entry.integrity ? yield* editedRoot(id, served) : undefined
+        const target = contentRoot(id, entry)
+        const present = yield* matches(target, entry.integrity)
+        const edited = old ?? (!present && (yield* fs.exists(target)) ? target : undefined)
+        const ready = present ? undefined : (yield* stage({ source: entry.source, pin: entry })).ready
 
-        return { id, entry, ready }
+        return { id, entry, ready, edited }
       }),
     )
-    const config = Option.getOrElse(yield* Store.readJsonObject(control.files.installation), (): JsonObject => ({}))
-    const unknown = Object.keys(lock.plugins).filter(id => Object.keys(Store.pluginSettings(config, 'installed', id)).length === 0)
-    const { kept } = yield* applyContent(
-      pending,
-      installEdits(
-        unknown.map(id => ({ id })),
-        true,
-      ),
-      true,
-    )
+    const applicable = pending.filter(each => each.edited === undefined)
+    const results = yield* Effect.forEach(pending, ({ id, entry, ready, edited }) =>
+      Effect.gen(function* () {
+        const row = { id, integrity: entry.integrity, fetched: ready !== undefined }
+        if (edited === undefined) return row
+        let file = contentRoot(id, entry)
+        if (ready !== undefined) {
+          // Keep the offer outside discovery. Never replace a previous offer someone has edited.
+          const directory = path.join(control.home, 'plugin-updates', id)
+          yield* fs.makeDirectory(directory, { recursive: true })
+          file = path.join(directory, entry.integrity)
+          if (!(yield* matches(file, entry.integrity))) {
+            if (yield* fs.exists(file)) file = path.join(yield* fs.makeTempDirectory({ directory }), entry.integrity)
+            yield* fs.rename(ready, file)
+          }
+        }
 
-    return pending.map(({ id, entry, ready }) => ({ id, integrity: entry.integrity, fetched: ready !== undefined, ...keptResult(kept.get(id)) }))
+        const message = `Sync left your edits in place at ${edited}. Compare the locked version at ${file} before updating.`
+        return { id, integrity: entry.integrity, fetched: ready !== undefined, kept: [Store.describeChange(file, message)] }
+      }),
+    )
+    if (applicable.length > 0) {
+      const config = Option.getOrElse(yield* Store.readJsonObject(control.files.installation), (): JsonObject => ({}))
+      const unknown = applicable.filter(({ id }) => Object.keys(Store.pluginSettings(config, 'installed', id)).length === 0)
+      yield* applyContent(applicable, installEdits(unknown, true), true)
+    }
+
+    return [...results, ...notices.flat()]
   }).pipe(Effect.scoped)
 
   const remove = (input: { readonly id: string }) =>

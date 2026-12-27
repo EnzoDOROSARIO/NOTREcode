@@ -516,7 +516,7 @@ export default definePlugin({
     boots,
   )
 
-  for (const action of ['update', 'reinstall', 'pack', 'revert', 'sync', 'same-version reinstall'] as const) {
+  for (const action of ['update', 'reinstall', 'pack', 'revert', 'same-version reinstall'] as const) {
     it.live(
       `edited v1 survives ${action === 'revert' ? 'a revert after a good update' : 'a failed ' + action}`,
       () =>
@@ -569,10 +569,9 @@ export default definePlugin({
                 const pack = { name: 'broken-pack', description: 'Broken', plugins: [{ id: 'greeter' }, { id: 'broken', source: other, grant: ['trusted'] }] }
                 yield* Effect.flip(kernel.invoke(packsInstall, { pack, confirm: true }))
                 assert.strictEqual(yield* fs.readFileString(path.join(orphan, 'unfinished.txt')), 'local')
-              } else if (action === 'sync' || action === 'same-version reinstall') {
+              } else if (action === 'same-version reinstall') {
                 yield* fs.writeFileString(path.join(dirs.home, 'plugins', 'broken.plugin.ts'), 'throw new Error("broken reload")')
-                if (action === 'sync') yield* Effect.flip(kernel.invoke(pluginsSync, {}))
-                else yield* Effect.flip(kernel.invoke(pluginsInstall, { source }))
+                yield* Effect.flip(kernel.invoke(pluginsInstall, { source }))
               } else {
                 yield* writeGreeter({ directory: source, greeting: 'second', version: '2.0.0' })
                 if (action === 'revert') {
@@ -633,8 +632,9 @@ export default definePlugin({
             const saved = synced[0]?.kept?.[0]
             assert.isDefined(saved)
             assert.include(saved.change, saved.file)
-            assert.strictEqual(yield* fs.readFileString(file), original)
-            yield* fs.writeFileString(file, edited)
+            assert.strictEqual(yield* fs.readFileString(file), edited)
+            assert.include(saved.change, 'left your edits in place')
+            assert.strictEqual(yield* fs.readFileString(path.join(saved.file, installed.lock.entry)), original)
             const reinstalled = yield* installFixture(source)
             const copy = reinstalled.files.find(each => each.change.includes('Kept your edits'))
             assert.isDefined(copy)
@@ -650,14 +650,58 @@ export default definePlugin({
             const next = path.join(dirs.home, 'plugins', 'greeter', contentDirectory(updated.to), installed.lock.entry)
             yield* fs.writeFileString(next, edited)
             const removed = yield* kernel.invoke(pluginsRemove, { id: 'greeter', confirm: true })
-            const paths = [saved.file, copy.file, ...removed.files.filter(each => each.change.includes('Kept your edits')).map(each => each.file)]
-            assert.strictEqual(new Set(paths).size, 4)
+            assert.strictEqual(yield* fs.readFileString(path.join(saved.file, installed.lock.entry)), original)
+            const paths = [copy.file, ...removed.files.filter(each => each.change.includes('Kept your edits')).map(each => each.file)]
+            assert.strictEqual(new Set(paths).size, 3)
             for (const directory of paths) assert.strictEqual(yield* fs.readFileString(path.join(directory, installed.lock.entry)), edited)
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )
+
+  for (const change of ['clean', 'updated', 'removed'] as const) {
+    it.live(
+      `sync respects local files when the incoming lock is ${change}`,
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const path = yield* Path.Path
+          const fs = yield* FileSystem.FileSystem
+          const source = path.join(dirs.sources, 'greeter')
+          yield* writeGreeter({ directory: source })
+          yield* session({
+            home: dirs.home,
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const { lock } = yield* installFixture(source)
+              const root = path.join(dirs.home, 'plugins', 'greeter')
+              const file = path.join(root, contentDirectory(lock.integrity), lock.entry)
+              const shim = path.join(root, 'greeter.plugin.ts')
+              const before = yield* fs.readFileString(shim)
+              if (change === 'clean') {
+                assert.deepStrictEqual(yield* kernel.invoke(pluginsSync, {}), [{ id: 'greeter', integrity: lock.integrity, fetched: false }])
+                return
+              }
+              yield* fs.writeFileString(file, '// my edit')
+              yield* writeGreeter({ directory: source, greeting: 'new' })
+              const integrity = yield* contentHash(source).pipe(Effect.provide(Digest.layerWebCrypto))
+              const plugins = change === 'removed' ? {} : { greeter: { ...lock, integrity } }
+              yield* fs.writeFileString(path.join(dirs.home, 'plugins.lock.json'), JSON.stringify({ lockfileVersion: 1, plugins }))
+              const [row] = yield* kernel.invoke(pluginsSync, {})
+              assert.strictEqual(yield* fs.readFileString(file), '// my edit')
+              assert.strictEqual(yield* fs.readFileString(shim), before)
+              const notice = row?.kept?.[0]
+              assert.isDefined(notice)
+              assert.include(notice.change, 'left your edits in place')
+              if (change === 'removed') assert.include(notice.change, 'removed')
+              else assert.include(yield* fs.readFileString(path.join(notice.file, lock.entry)), 'new')
+            }),
+          })
+        }).pipe(Effect.provide(NodeServices.layer)),
+      boots,
+    )
+  }
 
   it.live(
     'sync reinstalls from the lockfile with the same integrity, and refuses changed content',
