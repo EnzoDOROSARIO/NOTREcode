@@ -57,6 +57,7 @@ import { ThemeMessage, ThemePart } from './theme-part.ts'
 import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { PaletteChild } from './children.ts'
 import { boundOf, isCommandQuickAction } from './quick-actions.ts'
+import { SearchPins } from '../views/search-pins.ts'
 import { decodePhoneBar, PhonePlaces, resolvePhonePlaces } from './phone-places.ts'
 
 /** The names the server gave these side chats (`ShellRead.unnamedSides`), without one that still has none. */
@@ -434,6 +435,9 @@ const reloadOnUpdate = followWebSettings(['web.reloadOnUpdate']).pipe(Stream.map
 /** `web.quickActions`, followed live: the actions the phone corner button holds. */
 const quickActions = followWebSettings(['web.quickActions']).pipe(Stream.map(([value]) => ShellMessage.ReceivedQuickActions({ bound: boundOf(value) })))
 
+/** `web.searchPins`, followed live: the results pinned to the top of Search. */
+const searchPins = followWebSettings(['web.searchPins']).pipe(Stream.map(([value]) => ShellMessage.ReceivedSearchPins({ pins: SearchPins.of(value) })))
+
 /** `web.phoneBar` and `web.search`, followed live: the phone bar's places (absent is today's bar) and where Search opens on a phone. */
 const phoneBar = followWebSettings(['web.phoneBar', 'web.searchOpensIn']).pipe(
   Stream.map(([value, search]) => ShellMessage.ReceivedPhoneBar({ phoneBar: decodePhoneBar(value), search: search === 'screen' ? 'screen' : 'palette' })),
@@ -674,6 +678,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('max-tabs', connected, on => (on ? maxTabs : Stream.empty)),
       Subscription.make('reload-on-update', connected, on => (on ? reloadOnUpdate : Stream.empty)),
       Subscription.make('quick-actions', connected, on => (on ? quickActions : Stream.empty)),
+      Subscription.make('search-pins', connected, on => (on ? searchPins : Stream.empty)),
       Subscription.make('phone-bar', connected, on => (on ? phoneBar : Stream.empty)),
       Subscription.make('hot', connected, on => (on ? hotUpdates : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),

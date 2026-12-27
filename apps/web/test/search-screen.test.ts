@@ -2,11 +2,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { Effect, Option } from 'effect'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
+import { Effect, Option, Queue, type Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import type { PhoneBar } from '../src/web/shell/phone-places.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
+import { SearchPins } from '../src/web/views/search-pins.ts'
 import { appeared } from './fixtures/appeared.ts'
 import { bootShell, shellRegistry, until, untilDrawn } from './fixtures/shell-root.ts'
 
@@ -109,9 +111,10 @@ const press = (target: EventTarget, key: string) => target.dispatchEvent(new Key
 /** Types into the Search field and lets the palette's scoped read settle. */
 const search = (page: Page, value: string) =>
   Effect.gen(function* () {
-    const input = page.element.querySelector<HTMLInputElement>('#palette-input')
+    // The palette body is a chunk of its own: the screen is there before its field is.
+    const input = yield* appeared(page.element, '#palette-input')
     assert.instanceOf(input, HTMLInputElement)
-    if (input === null) return
+    if (!(input instanceof HTMLInputElement)) return
     input.focus()
     type(input, value)
     yield* TestClock.adjust('200 millis')
@@ -449,6 +452,53 @@ describe('the phone Search screen', () => {
       yield* appeared(page.element, '#search-screen')
       yield* until(page.element, () => foldOf() !== null)
       assert.isFalse(foldOf()?.open)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a command is pinned from the results, leads the screen at rest over the tiles, and is unpinned there', () =>
+    Effect.gen(function* () {
+      const saved = yield* Queue.unbounded<Schema.Json>()
+      const settings = pageSettings.of()
+      yield* Effect.acquireRelease(
+        Effect.sync(() => pageSettings.provide({ ...settings, setInstallation: ({ value }) => Queue.offer(saved, value).pipe(Effect.asVoid) })),
+        () => Effect.sync(() => pageSettings.provide(settings)),
+      )
+      const page = yield* boot()
+      openFromPlace(page)
+      yield* appeared(page.element, '#search-screen')
+      yield* search(page, 'new thread')
+      const pin = yield* appeared(page.element, '#palette-card-pin')
+      assert.strictEqual(pin.textContent, 'Pin to the top')
+      if (pin instanceof HTMLButtonElement) pin.click()
+      yield* until(page.element, () => page.element.querySelector('#palette-card-pin')?.textContent === 'Unpin')
+      assert.isNotNull(page.element.querySelector('#search-screen'), 'the screen stays open on Pin')
+
+      yield* search(page, '')
+      const pinned = yield* appeared(page.element, '#palette-pinned')
+      assert.include(pinned.textContent ?? '', 'New thread')
+      assert.isNotNull(page.element.querySelector('[data-search-category]'), 'the tiles stay under the pinned rows')
+      const unpin = pinned.querySelector<HTMLButtonElement>('[data-palette-pin]')
+      assert.match(unpin?.getAttribute('aria-label') ?? '', /^Unpin: /u)
+      unpin?.click()
+      yield* until(page.element, () => page.element.querySelector('#palette-pinned') === null)
+      // Each press writes the setting.
+      assert.lengthOf(SearchPins.of(yield* Queue.take(saved)), 1)
+      assert.deepStrictEqual(yield* Queue.take(saved), [])
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a pin the server refuses is taken back, and the page says so', () =>
+    Effect.gen(function* () {
+      // The scene answers no `config.set`.
+      const page = yield* boot()
+      openFromPlace(page)
+      yield* appeared(page.element, '#search-screen')
+      yield* search(page, 'new thread')
+      const pin = yield* appeared(page.element, '#palette-card-pin')
+      if (pin instanceof HTMLButtonElement) pin.click()
+      yield* until(document.body, () => (document.body.textContent ?? '').includes('The pinned results were not saved'))
+      yield* until(page.element, () => page.element.querySelector('#palette-card-pin')?.textContent === 'Pin to the top')
+      assert.deepStrictEqual(page.model().searchPins, [])
     }).pipe(Effect.scoped),
   )
 })

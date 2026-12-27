@@ -92,7 +92,12 @@ describe('the phone Search page measures', () => {
       }),
       'the search field keeps the same 16 px edge and its 24 px fade',
     )
-    assert.isTrue(hasEntry(styles, '& > div > button[role="option"]', { paddingInline: 2 }), 'typed rows keep the same 16 px edge')
+    // The row's other end holds its pin button, so the edge is the left one.
+    assert.isTrue(hasEntry(styles, '& > div > button[role="option"]', { paddingLeft: 2 }), 'typed rows keep the same 16 px edge')
+    assert.isTrue(
+      hasEntry(styles, '& > div > [data-pin-row] > button[role="option"]', { paddingLeft: 2 }),
+      'a typed row with a pin button keeps it too',
+    )
     assert.isTrue(hasEntry(styles, '& > p[id^="palette-section"]', { paddingInline: 2 }), 'result headings keep the same 16 px edge')
   })
 

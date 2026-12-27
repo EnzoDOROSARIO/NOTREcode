@@ -1,5 +1,6 @@
 import { PanelBadge } from '@notrecode/runtime-contracts/ui'
 import { settingKindKey, settingSourceKey } from '@notrecode/runtime-contracts/settings'
+import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { Schema } from 'effect'
 import { pageRegions } from './regions-page.ts'
 
@@ -147,6 +148,13 @@ const WebConfig = Schema.Struct({
           "The actions the phone's corner button holds, west to north on its arc: a built-in action, or any palette command by its id (`page.backlog.compose`, New backlog item). A tap runs the one picked last on this device; press and hold to pick another. With one action the button just runs it. Every open page follows a change.",
         default: ['new-thread', 'search', 'inbox', 'settings'],
       }),
+  ),
+  searchPins: Schema.optionalKey(
+    Schema.Array(SearchPin).annotate({
+      description:
+        'The results pinned to the top of Search, in order: any command, operation, thread or item its pin button added. A pinned command whose plugin is off is left out until the plugin is on again. Every open page follows a change.',
+      default: [],
+    }),
   ),
   setupOpens: Schema.optionalKey(
     Schema.Literals(['first-visit', 'never']).annotate({

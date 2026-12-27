@@ -1,3 +1,4 @@
+import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { pageCode } from '@notrecode/web-plugin/page-part'
@@ -17,6 +18,7 @@ import { loadedShellActions, loadShellActions, PaletteContext, PaletteRowAction 
 import { commandsOnly, everything, objectPage, rowActionsPage, capturePage, PaletteRows } from './palette-rows.ts'
 import { PaletteScopes, ScopesRead } from './palette-scopes.ts'
 import { RowObject } from './row-object.ts'
+import { SearchPins } from './search-pins.ts'
 import { rowActions } from './row-actions.ts'
 import { bindingOf, isApple, keyLabel, shortcutFor, type Shortcut } from './shortcuts-list.ts'
 import { type BoundPaletteRow, WebCommands } from '../ui-control/commands.ts'
@@ -68,12 +70,20 @@ export const PaletteProps = Schema.Struct({
 })
 export type PaletteProps = typeof PaletteProps.Type
 
+/** The pin an actions page offers for the row it was opened from, and whether that row is pinned now. */
+const ActionPin = Schema.Struct({ pin: SearchPin, pinned: Schema.Boolean })
+type ActionPin = typeof ActionPin.Type
+
 export const PaletteMessage = UiSchema.TaggedEnum({
   Typed: { value: Schema.String },
   Moved: { key: Schema.String },
   Ran: { command: PaletteCommand },
   Closed: {},
-  /** The first-result card's Pin or Unpin pressed on a view row. */
+  /** A row's Pin or Unpin pressed: the row joins the Pinned section, or leaves it. */
+  RowPinned: { pin: SearchPin, pinned: Schema.Boolean },
+  /** Pin or Unpin chosen on a row's actions page: the row it was opened from, then back to the list. */
+  ActionPinned: {},
+  /** Pin or Unpin pressed on a view row of the Search screen, whose tiles draw the rail's pinned views. */
   Pinned: { kind: Schema.String, pinned: Schema.Boolean },
   /** A scope chosen from the chip's menu, a typed prefix, or Backspace in an empty field (back to Everything). */
   ScopeChosen: { scope: Schema.String },
@@ -90,11 +100,11 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   /** A row that opens a nested page (`Change theme…`): its rows alone, under its title, with an empty field. */
   PageOpened: { page: Schema.String, title: Schema.String },
   /** A command row's own actions page (`PaletteRow.actions`): its actions alone, under the row's name. */
-  RowActionsOpened: { key: Schema.String, title: Schema.String, icon: Schema.String, actions: Schema.Array(PaletteRowAction) },
+  RowActionsOpened: { key: Schema.String, title: Schema.String, icon: Schema.String, actions: Schema.Array(PaletteRowAction), pin: Schema.NullOr(ActionPin) },
   /** Back from a command row's actions page to the list it came from (Escape or Back), query and highlight kept. */
   RowActionsBack: {},
   /** ⌘K on a row that stands for an object: its curated actions, under a header that keeps the row's identity. */
-  ObjectOpened: { object: RowObject },
+  ObjectOpened: { object: RowObject, pin: Schema.NullOr(ActionPin) },
   /** A finger held on a row (`shell/row-press.ts`): what it offers, for a phone, where Mod+. has no key. */
   RowHeld: { key: Schema.String },
   /** Back from a row's actions to the list it came from (Escape or the header's Back), query and highlight kept. */
@@ -129,7 +139,9 @@ export type PaletteMessage = typeof PaletteMessage.Type
 export const PaletteEvents = UiSchema.TaggedEnum({
   Ran: { command: PaletteCommand },
   Closed: {},
-  /** The first-result card's Pin or Unpin on a view row: the shell pins or unpins the kind. */
+  /** A row's Pin or Unpin: the shell saves it and the palette stays open. */
+  RowPinned: { pin: SearchPin, pinned: Schema.Boolean },
+  /** Pin or Unpin on a view row of the Search screen: the shell pins or unpins the kind. */
   Pinned: { kind: Schema.String, pinned: Schema.Boolean },
   /**
    * The highlight moved onto a row that shows what it would run (`PaletteRow.previews`, the theme quick pick): the page
@@ -385,7 +397,8 @@ const styles = {
     overscrollBehavior: 'contain',
     // One left edge of 16 px for the typed rows and their section headings too, as the field, tabs and tiles keep.
     '& > p[id^="palette-section"]': { paddingInline: 2 },
-    '& > div > button[role="option"]': { paddingInline: 2 },
+    '& > div > button[role="option"]': { paddingLeft: 2 },
+    '& > div > [data-pin-row] > button[role="option"]': { paddingLeft: 2 },
   }),
   scopeChips: css.class({
     display: 'flex',
@@ -699,6 +712,53 @@ const styles = {
     '&[data-lines="2"]': { minHeight: '44px' },
     // A phone's row is the Touch row plus a step: 48 px, thumb-first (council 2026-12-14).
     phone: { minHeight: '48px' },
+  }),
+  /** Room at the row's end for its pin button, on every row of a list so the noun column stays one column. */
+  rowBesidePin: css.class({ paddingRight: 5, phone: { paddingRight: 6 } }),
+  /** A row and its pin button: the button lies over the row's end, so the highlight still spans the whole width. */
+  pinRow: css.class({
+    position: 'relative',
+    display: 'flex',
+    minWidth: 0,
+    // A pointer finds the button on the row it is over; a finger has no hover, so a touch screen always shows it.
+    _hover: { '& > [data-palette-pin]': { opacity: 1 } },
+    '&[data-pin-row="active"] > [data-palette-pin]': { opacity: 1 },
+  }),
+  pin: css.class({
+    position: 'absolute',
+    insetBlock: 0,
+    insetInlineEnd: 0,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '40px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    opacity: 0,
+    touchAction: 'manipulation',
+    _hover: { color: 'fg' },
+    _focusVisible: { opacity: 1, outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    '&[aria-pressed="true"]': { opacity: 1, color: 'accent-ink' },
+    phone: { width: '48px', opacity: 1 },
+    '@media (hover: none)': { opacity: 1 },
+  }),
+  /** The Search screen's pinned rows, over the tiles: a long list scrolls in its own part and leaves the tiles their place. */
+  screenPins: css.class({
+    flex: 'none',
+    maxHeight: '40%',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    // Nothing is chosen until the keys can choose: the highlight waits for the field's focus.
+    '&[data-quiet] button[role="option"]': { backgroundColor: 'transparent', backgroundImage: 'none' },
+    '&[data-quiet] button[role="option"]::before': { display: 'none' },
+    '& > div > [data-pin-row] > button[role="option"]': { paddingLeft: 2 },
   }),
   lines: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', flex: 1, minWidth: 0 }),
   descriptionRow: css.class({ display: 'flex', maxWidth: '100%', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
@@ -1058,6 +1118,8 @@ const PaletteModel = Schema.Struct({
   pageTitle: Schema.String,
   /** The command row whose own actions page is open (`PaletteRow.actions`), or null. */
   rowActions: Schema.NullOr(Schema.Struct({ key: Schema.String, title: Schema.String, icon: Schema.String, actions: Schema.Array(PaletteRowAction) })),
+  /** The pin of the row whose actions page is open, or null when that row cannot be pinned. */
+  actionPin: Schema.NullOr(ActionPin),
   /** The row's object, while its actions page is open (⌘K on a row); the prop's object otherwise. */
   object: Schema.NullOr(RowObject),
   /** Where Escape returns when the actions page closes: the query and the highlighted row it opened from. */
@@ -1148,6 +1210,7 @@ export const paletteRows = (model: PaletteModel, context: PaletteContext, object
       scope: model.scope,
       object: objectRowsOf(model, object),
       rowActions: model.rowActions?.actions ?? [],
+      ...(model.actionPin === null ? {} : { pinAction: PaletteRows.pinAction(model.actionPin.pin, model.actionPin.pinned) }),
       loading: model.loading,
       ...(model.captured === null ? {} : { captured: model.captured }),
     }),
@@ -1191,12 +1254,29 @@ const rowHeld = Stream.unwrap(
   ),
 )
 
-/** What a row offers beyond its own press: its object's curated page, or a command row's own actions. */
-const openedBy = (row: BoundPaletteRow | undefined): PaletteMessage | undefined => {
+/** What a row is pinned as, or undefined for a row that cannot be pinned (a create, a fallback, an action's own row). */
+const pinOf = (row: BoundPaletteRow, pins: PaletteContext['searchPins']): ActionPin | undefined => {
+  if (row.pin === undefined || row.fallback === true) return undefined
+  const pin: SearchPin = {
+    key: row.pin,
+    label: row.label,
+    command: row.command,
+    ...(row.kind === '' ? {} : { kind: row.kind }),
+    ...(row.icon === '' ? {} : { icon: row.icon }),
+    ...(row.tone === '' ? {} : { tone: row.tone }),
+    ...(row.object === undefined ? {} : { object: { kind: row.object.kind, id: row.object.id, label: row.object.label } }),
+  }
+  return { pin, pinned: SearchPins.has(pins, row.pin) }
+}
+
+/** What a row offers beyond its own press: its object's curated page, a command row's own actions, or its pin alone. */
+const openedBy = (row: BoundPaletteRow | undefined, pins: PaletteContext['searchPins']): PaletteMessage | undefined => {
   if (row === undefined) return undefined
-  if (row.object !== undefined) return PaletteMessage.ObjectOpened({ object: row.object })
-  if (row.actions === undefined || row.actions.length === 0) return undefined
-  return PaletteMessage.RowActionsOpened({ key: row.key, title: row.label, icon: row.icon, actions: row.actions })
+  const pin = pinOf(row, pins) ?? null
+  if (row.object !== undefined) return PaletteMessage.ObjectOpened({ object: row.object, pin })
+  const actions = row.actions ?? []
+  if (actions.length === 0 && pin === null) return undefined
+  return PaletteMessage.RowActionsOpened({ key: row.key, title: row.label, icon: row.icon, actions, pin })
 }
 
 /** A field's element id from its path: `tool-field-due-day`, as tests and WebMCP find it. */
@@ -1215,6 +1295,7 @@ export const PaletteNoDeps = PaletteDef.make({
       scope: onObject ? objectPage : everything,
       menu: false,
       rowActions: null,
+      actionPin: null,
       object: $.props.object,
       before: null,
       scoped: { scopes: PaletteScopes.known($.props.context.threadId), rows: {}, error: '', failures: {} },
@@ -1296,11 +1377,12 @@ export const PaletteNoDeps = PaletteDef.make({
         ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
         HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
       ),
-    RowActionsOpened: ($, { key, title, icon, actions }) =>
+    RowActionsOpened: ($, { key, title, icon, actions, pin }) =>
       $.evolve({
         scope: rowActionsPage,
         pageTitle: title,
         rowActions: { key, title, icon, actions },
+        actionPin: pin,
         before: { query: $.model.query, active: $.model.active },
         query: '',
         active: '',
@@ -1322,10 +1404,11 @@ export const PaletteNoDeps = PaletteDef.make({
     },
     // VS Code's theme picker paints the editor as the arrows move: a row that previews what it would run tells the shell
     // which one the highlight is on, and which one it left.
-    ObjectOpened: ($, { object }) =>
+    ObjectOpened: ($, { object, pin }) =>
       $.evolve({
         scope: objectPage,
         object,
+        actionPin: pin,
         before: { query: $.model.query, active: $.model.active },
         query: '',
         active: '',
@@ -1347,7 +1430,10 @@ export const PaletteNoDeps = PaletteDef.make({
     },
     // A held row opens what it offers: the same two messages Mod+. sends, found from the row the finger was on.
     RowHeld: ($, { key }) => {
-      const next = openedBy(paletteRows($.model, $.props.context).find(candidate => candidate.key === key))
+      const next = openedBy(
+        paletteRows($.model, $.props.context).find(candidate => candidate.key === key),
+        $.props.context.searchPins,
+      )
       return next === undefined ? $ : $.run(HtmlCommand.waitForPaint(() => next))
     },
     Moved: ($, { key }) => {
@@ -1493,6 +1579,30 @@ export const PaletteNoDeps = PaletteDef.make({
       ($.model.form === null ? $.evolve({ running: false, error: message }) : $.evolve({ running: false, form: { ...$.model.form, error: message } })).run(
         HtmlCommand.focus(ToolRun, () => PaletteMessage.Focused()),
       ),
+    // A press on the button takes the caret from the field: it goes back where the keys work, never where it opens a keyboard.
+    RowPinned: ($, { pin, pinned }) => {
+      const event = PaletteEvents.RowPinned({ pin, pinned })
+      return $.props.sheet || $.props.screen === true ? $.emit(event) : $.run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())).emit(event)
+    },
+    ActionPinned: $ => {
+      const { actionPin, before } = $.model
+      if (actionPin === null) return $
+      return $.evolve({
+        scope: everything,
+        pageTitle: '',
+        rowActions: null,
+        actionPin: null,
+        object: $.props.object,
+        before: null,
+        query: before?.query ?? '',
+        active: before?.active ?? '',
+      })
+        .run(
+          ReadScopes.make({ query: before?.query.trim() ?? '', threadId: $.props.context.threadId }),
+          HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
+        )
+        .emit(PaletteEvents.RowPinned({ pin: actionPin.pin, pinned: !actionPin.pinned }))
+    },
     Pinned: ($, { kind, pinned }) => $.emit(PaletteEvents.Pinned({ kind, pinned })),
     Focused: $ => $.evolve({ focused: true }),
   },
@@ -1509,6 +1619,7 @@ export const PaletteNoDeps = PaletteDef.make({
     /** A row runs its command, or opens its nested page (Linear's `Change theme…`). */
     const chose = (row: BoundPaletteRow) => {
       if (row.fills !== undefined) return PaletteMessage.FieldFilled({ value: row.fills })
+      if (row.key === PaletteRows.pinActionKey) return PaletteMessage.ActionPinned()
       return row.opens === undefined ? PaletteMessage.Ran({ command: row.command }) : PaletteMessage.PageOpened({ page: row.opens, title: row.label })
     }
     const ranOf = (key: string) => {
@@ -1596,7 +1707,7 @@ export const PaletteNoDeps = PaletteDef.make({
         .children(h.span.class(styles.metaHead).children(head ?? ''), ...tail.map(part => h.span.class(styles.metaTail).children(` · ${part}`)))
     }
 
-    const rowView = (row: BoundPaletteRow) => {
+    const rowButton = (row: BoundPaletteRow) => {
       // A row that opens a nested page runs nothing itself, so it prints no key: the chevron says what it does.
       const shortcut =
         row.opens !== undefined || row.fallback === true
@@ -1607,9 +1718,8 @@ export const PaletteNoDeps = PaletteDef.make({
       // An idle row carries no mark: an always-on hollow ring reported nothing and made every row look alike.
       const marked = row.state !== undefined && row.state !== '' && row.state !== 'idle' && row.state !== 'none'
       return h.button
-        .key(row.key)
         .attr('type', 'button')
-        .class(styles.row)
+        .class(classes(styles.row, !onObject && !onRowActions && styles.rowBesidePin))
         .attr('role', 'option')
         .attr('id', `palette-row-${row.key}`)
         .attr('data-value', row.key)
@@ -1654,7 +1764,7 @@ export const PaletteNoDeps = PaletteDef.make({
         )
     }
 
-    /** A row that opens a panel kind (`page.panel.open`): the first-result card offers its Pin or Unpin. */
+    /** The panel kind a view's row opens (`page.panel.open`), and whether the rail pins it. */
     const viewRowOf = (row: BoundPaletteRow): { readonly kind: string; readonly pinned: boolean } | undefined => {
       if (row.action._tag !== 'Page' || row.action.name !== 'panel.open') return undefined
       const input = row.action.input
@@ -1665,9 +1775,44 @@ export const PaletteNoDeps = PaletteDef.make({
       return { kind, pinned: (h.props.pinnedKinds ?? []).includes(kind) }
     }
 
+    /** A row's Pin or Unpin. On the Search screen a view joins the tiles' own Pinned group, the rail's; everything else the rows. */
+    const pinToggleOf = (row: BoundPaletteRow) => {
+      const own = pinOf(row, h.props.context.searchPins)
+      if (own === undefined) return undefined
+      const viewed = screen && !own.pinned ? viewRowOf(row) : undefined
+      if (viewed !== undefined) return { pinned: viewed.pinned, press: PaletteMessage.Pinned({ kind: viewed.kind, pinned: !viewed.pinned }) }
+      return { pinned: own.pinned, press: PaletteMessage.RowPinned({ pin: own.pin, pinned: !own.pinned }) }
+    }
+
+    const rowView = (row: BoundPaletteRow) => {
+      const toggle = pinToggleOf(row)
+      if (toggle === undefined) return rowButton(row).key(row.key)
+      const words = toggle.pinned ? 'Unpin' : 'Pin to the top'
+      return h.div
+        .key(row.key)
+        .class(styles.pinRow)
+        .attr('role', 'presentation')
+        .attr('data-pin-row', row.key === active ? 'active' : '')
+        .children(
+          rowButton(row),
+          h.button
+            .attr('type', 'button')
+            .class(styles.pin)
+            .attr('data-palette-pin', row.key)
+            // Not a stop of its own: the keys reach it on the row's actions page (⌘K).
+            .attr('tabindex', '-1')
+            .attr('aria-label', `${words}: ${row.label}`)
+            .attr('aria-pressed', toggle.pinned ? 'true' : 'false')
+            .attr('data-tip', words)
+            .on('click', toggle.press)
+            .children(h.span.class(classes(styles.plateGlyph, iconMasks.pin)).attr('aria-hidden', 'true')),
+        )
+    }
+
     /** The first result of typed text in the Search screen: a large card with its own actions under it. */
     const cardView = (row: BoundPaletteRow) => {
       const viewed = viewRowOf(row)
+      const toggle = pinToggleOf(row)
       const marked = row.state !== undefined && row.state !== '' && row.state !== 'idle' && row.state !== 'none'
       const icon = glyphNameOf(row.icon)
       const opensSomething = row.opens !== undefined || viewed !== undefined
@@ -1717,22 +1862,22 @@ export const PaletteNoDeps = PaletteDef.make({
                 .class(row.danger === true ? styles.cardPrimaryDanger : styles.cardPrimary)
                 .on('click', chose(row))
                 .children(primaryLabel),
-              ...(viewed === undefined
+              ...(toggle === undefined
                 ? []
                 : [
                     h.button
                       .attr('type', 'button')
                       .attr('id', 'palette-card-pin')
                       .class(styles.cardAction)
-                      .on('click', PaletteMessage.Pinned({ kind: viewed.kind, pinned: !viewed.pinned }))
-                      .children(viewed.pinned ? 'Unpin' : 'Pin to the top'),
+                      .on('click', toggle.press)
+                      .children(toggle.pinned ? 'Unpin' : 'Pin to the top'),
                   ]),
             ),
         )
     }
 
     /**
-     * At rest the list holds two sections, Recent (the scopes' rows) and Commands (every verb); a typed query is one flat
+     * At rest the list holds the pinned rows, then Recent (the scopes' rows) and Commands (every verb); a typed query is one flat
      * ranked list with no headings at all (council 2026-12-14), except the no-match block, which keeps its one heading so
      * the rows read as what the query could be used with. A scoped list or a page names itself in the chip.
      */
@@ -1742,7 +1887,7 @@ export const PaletteNoDeps = PaletteDef.make({
         ? rows[0]?.key
         : undefined
     const headings = model.form === null && model.scope === everything && (typed === '' || fallbackShown)
-    const headingOf = (row: BoundPaletteRow) => (row.fallback === true ? row.group : row.group === 'Recent' ? 'Recent' : 'Commands')
+    const headingOf = (row: BoundPaletteRow) => (row.fallback === true || row.group === 'Pinned' || row.group === 'Recent' ? row.group : 'Commands')
     const sections = rows.reduce<Array<{ readonly heading: string; readonly rows: Array<BoundPaletteRow> }>>((found, row) => {
       const heading = headings ? headingOf(row) : ''
       const last = found.at(-1)
@@ -2020,7 +2165,7 @@ export const PaletteNoDeps = PaletteDef.make({
 
     /** The first row's actions the footer can open: an object's curated page or a command row's own actions. */
     const actionRow = rows.find(candidate => candidate.key === active)
-    const actionMessage = openedBy(actionRow)
+    const actionMessage = openedBy(actionRow, h.props.context.searchPins)
     const hasActions = actionMessage !== undefined
     // Nothing to run (a read still in flight, an empty scope) means no key does anything: the bar names only the ways out
     // (council r4), never a disabled Actions a finger cannot press.
@@ -2268,13 +2413,9 @@ export const PaletteNoDeps = PaletteDef.make({
           ({ key, meta, ctrl, alt }) => {
             if (key === 'ArrowDown') return alt ? scopeCycle(1) : move(1)
             if (key === 'ArrowUp') return alt ? scopeCycle(-1) : move(-1)
-            // ⌘K (and Mod+.) opens the highlighted row's own actions page when it stands for an object.
+            // ⌘K (and Mod+.) opens the highlighted row's own actions page.
             if ((key === 'k' || key === '.') && (meta || ctrl)) {
-              const row = rows.find(candidate => candidate.key === active)
-              if (row?.object !== undefined) return PaletteMessage.ObjectOpened({ object: row.object })
-              return row?.actions === undefined || row.actions.length === 0
-                ? undefined
-                : PaletteMessage.RowActionsOpened({ key: row.key, title: row.label, icon: row.icon, actions: row.actions })
+              return actionMessage
             }
             // A row's own secondary key runs from anywhere in the list (Raycast's ⌘↵): Mod+Enter is the row that
             // declares it, never the highlight.
@@ -2320,6 +2461,23 @@ export const PaletteNoDeps = PaletteDef.make({
           h.span.class(styles.lines).children(h.span.class(styles.label).children(`Ask the agent about “${typed}”`)),
         )
 
+    /** The pinned rows lead the resting Search screen too, whose tiles take the list's place. */
+    const pinnedAboveTiles = () => {
+      const pinned = rows.filter(row => row.group === 'Pinned')
+      if (pinned.length === 0) return []
+      return [
+        h.div
+          .key('pinned')
+          .attr('id', 'palette-pinned')
+          .class(styles.screenPins)
+          .attr('role', 'listbox')
+          .attr('aria-label', 'Pinned')
+          // No heading: the tiles' own Pinned group follows, and each row shows its pin.
+          .attr('data-quiet', model.focused === true ? undefined : 'true')
+          .children(h.div.class(overlayStyles.group).children(...pinned.map(rowView))),
+      ]
+    }
+
     const resultsContent = [
       ...(loading ? [h.div.attr('id', 'palette-loading').class(styles.loadingStrip)] : []),
       ...(Object.keys(model.scoped.failures ?? {}).length === 0 ? [] : [failuresView()]),
@@ -2354,7 +2512,7 @@ export const PaletteNoDeps = PaletteDef.make({
             h.div
               .class(styles.tilesHost)
               .attr('data-palette-tiles', '')
-              .children(h.slots.tiles ?? null),
+              .children(...pinnedAboveTiles(), h.slots.tiles ?? null),
           ]
         : [scopeChipsView(), ...resultsContent, ...(showAskRow ? [askRowView()] : [])]
       const fieldClose = model.query !== '' || model.focused === true

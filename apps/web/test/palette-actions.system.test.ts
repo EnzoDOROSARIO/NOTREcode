@@ -118,8 +118,8 @@ describe('a palette result’s actions', () => {
           yield* press(page, 'ControlOrMeta+Period')
           yield* wait(page, '#palette-object')
           // The kind's curated actions, each read as its verb, the one that takes the thread away last.
-          assert.deepStrictEqual(yield* optionLabels(page), ['Fork', 'Rename', 'Export', 'Set project', 'Diff', 'Archive'])
-          assert.isTrue((yield* optionKeys(page)).every(key => key.startsWith('object:threads.')))
+          assert.deepStrictEqual(yield* optionLabels(page), ['Fork', 'Rename', 'Export', 'Set project', 'Diff', 'Pin to the top', 'Archive'])
+          assert.isTrue((yield* optionKeys(page)).every(key => key.startsWith('object:threads.') || key === 'row-action:palette.pin'))
           // Its footer says what its two keys do: Enter runs the action under the highlight, Escape goes back.
           const pageFooter = yield* footerText(page)
           assert.include(pageFooter, 'EnterRun')
@@ -152,7 +152,7 @@ describe('a palette result’s actions', () => {
           yield* press(page, 'ControlOrMeta+Period')
           yield* wait(page, '#palette-row-actions-head')
           yield* wait(page, '[data-value="row-action:quickactions.add"]')
-          assert.deepStrictEqual(yield* optionKeys(page), ['row-action:quickactions.add'])
+          assert.deepStrictEqual(yield* optionKeys(page), ['row-action:quickactions.add', 'row-action:palette.pin'])
           // The page holds one row's actions, so its field asks for them and not for the whole palette's list.
           assert.strictEqual(yield* placeholderOf(page), 'Search actions…')
           // A command's page ends as a thread's does, in the same words: Enter runs its one action, Escape goes back.
@@ -171,7 +171,7 @@ describe('a palette result’s actions', () => {
           yield* wait(dark, `[data-value="scope:threads.threads:${threadId}"]`)
           yield* press(dark, 'ControlOrMeta+Period')
           yield* wait(dark, '#palette-object')
-          assert.deepStrictEqual(yield* optionLabels(dark), ['Fork', 'Rename', 'Export', 'Set project', 'Diff', 'Archive'])
+          assert.deepStrictEqual(yield* optionLabels(dark), ['Fork', 'Rename', 'Export', 'Set project', 'Diff', 'Pin to the top', 'Archive'])
           yield* paths.shoot(dark, 'palette-actions/desktop-dark-01-actions.png')
           yield* Effect.promise(() => dark.close())
 
@@ -230,9 +230,10 @@ describe('a palette result’s actions', () => {
           assert.include(shown, secondLabel, 'the actions of the row under the finger')
           const objectKeys = yield* optionKeys(small)
           assert.isTrue(
-            objectKeys.every(key => key.startsWith('object:')),
-            'its curated actions, not the list',
+            objectKeys.every(key => key.startsWith('object:') || key === 'row-action:palette.pin'),
+            'its curated actions and its pin, not the list',
           )
+          assert.include(objectKeys, 'row-action:palette.pin', 'a held row can be pinned, as from its Actions button')
           yield* paths.shoot(small, 'palette-actions/phone-light-02-held-row.png')
           // The lift lands on the sheet (the row it started on is gone), and ends the press without running anything.
           yield* Effect.promise(() => small.locator('#palette').dispatchEvent('pointerup', hold))

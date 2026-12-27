@@ -1,10 +1,10 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { type Panel, Layouts, Rails } from '@notrecode/runtime-contracts/layout'
-import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { pagePart } from '@notrecode/web-plugin/page-part'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { SettingsGroups } from '@notrecode/web-plugin/settings-groups'
-import type { LayoutH, makeLayoutView } from '@notrecode/docklayout/ui/view'
+import { railTileCategories, type LayoutH, type makeLayoutView } from '@notrecode/docklayout/ui/view'
 import { ModelChanges } from '@notrecode/threads/model-changes'
 import { contextPlace } from '@notrecode/threads/header-measures'
 import { Match, Option, Schema } from 'effect'
@@ -39,12 +39,13 @@ import { TabMenu } from './tab-menu.ts'
 import { type OpenSideChat, SideChatColumnStore, SideChatKey, sideChatLabel, sideChatPlugin, sideChatWidth } from './side-chat-state.ts'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotBudget } from './shell-layout.ts'
 import { HistoryMenu } from './history-menu.ts'
-import { ShellMessage, type ShellModel } from './shell-model.ts'
+import { LayoutMessage, ShellMessage, type ShellModel } from './shell-model.ts'
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { threadLaunchers } from '@notrecode/web-plugin/thread-launchers'
 import { PanelActions } from './panel-actions.ts'
 import { ShellRead } from './shell-read.ts'
 import { PhoneNav } from './phone-nav.ts'
+import { PhonePlaces, resolvePhonePlaces } from './phone-places.ts'
 import { quickActionItems } from './quick-actions.ts'
 import type { ShellActions } from './shell-update.ts'
 import { toastView } from './shell-toast.ts'
@@ -211,6 +212,12 @@ export interface ShellViewOptions {
 export const makeShellView = (options: ShellViewOptions) => {
   const { registry, layoutView } = options
 
+  /**
+   * The phone's Search screen (`web.searchOpensIn: 'screen'`): its own chunk, loaded on the first open as the palette
+   * body is, made over the shell's own layout view so its tiles are docklayout's own.
+   */
+  const SearchScreenChild = pagePart('SearchScreen', () => import('./search-screen.ts').then(module => module.makeSearchScreen({ layoutView })))
+
   /** A slot's items, drawn by the layout (`contributeUi`); a slot nothing fills draws nothing. */
   const filled = (name: string) => registry.slotItems(name).length > 0
   /**
@@ -246,9 +253,24 @@ export const makeShellView = (options: ShellViewOptions) => {
     return typeof kind === 'string' ? kind : undefined
   }
 
-  /** A kind's pill, from its live count or, until the plugins' kinds register, the one this device last saw. */
+  /** The phone bar's own declared badge by its `phone:<place>` key, while the bar is drawn on this window. */
+  const phoneBadgeKind = (model: ShellModel, id: string) => {
+    if (!model.panels.phone) return undefined
+    const bar = Option.getOrUndefined(model.phoneBar)
+    if (bar === undefined) return undefined
+    const places = resolvePhonePlaces(bar, { known: kind => registry.kind(kind) !== undefined, guest: viewer.guest() })
+    const found = PhonePlaces.badgeSources(bar, places).find(source => source.kind === id)
+    return found === undefined ? undefined : { id: found.kind, badge: found.badge }
+  }
+
+  /** A kind's or the phone bar's declared pill, from its live count or, until the plugins' kinds register, the one this device last saw. */
   const badgeOf = (model: ShellModel, id: string | undefined) =>
-    PanelBadgeCounts.badgeOf({ counts: model.badges, id, kind: id === undefined ? undefined : registry.kind(id), registered: model.pluginsLoaded })
+    PanelBadgeCounts.badgeOf({
+      counts: model.badges,
+      id,
+      kind: id === undefined ? undefined : (registry.kind(id) ?? phoneBadgeKind(model, id)),
+      registered: model.pluginsLoaded,
+    })
 
   /** One of the shell's regions (`regions.ts`): the slot's items, the shell's own among them as core items. */
   const { region } = makeRegion({ registry })
@@ -872,6 +894,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       enabledPlugins: model.enabledPlugins,
       pluginsLoaded: model.pluginsLoaded,
       boundQuickActions: model.quickActions.bound.length,
+      searchPins: model.searchPins,
       hiddenViews: hiddenViews(model),
     }
   }
@@ -1037,7 +1060,9 @@ export const makeShellView = (options: ShellViewOptions) => {
     shellChannel.publish({ activeThreadId: ShellRead.tabThreadId(model), openThreadIds: [...ShellRead.openThreadIdsOf(model)] })
     const item = ShellRead.currentThread(model)
     const empty = item === undefined || item.threadView.threadId === ''
+    const activeKind = Layouts.activePanel(model.panels.layout)?.kind
     const context = paletteContext(model)
+    const searchScreenOpen = model.panels.phone && model.search === 'screen' && model.palette.open
     const drawSheetRows = model.sidebarOpen || model.pluginsLoaded
     return (
       h.div
@@ -1079,6 +1104,9 @@ export const makeShellView = (options: ShellViewOptions) => {
             .attr('id', 'thread-view')
             .class(classes(shellStyles.main, styles.mainRegions))
             .attr('data-empty', empty ? 'true' : 'false')
+            // The Search screen covers the work area; what it covers is inert, while the phone's bar stays pressable.
+            .attr('inert', searchScreenOpen ? '' : undefined)
+            .attr('aria-hidden', searchScreenOpen ? 'true' : undefined)
             .children(
               phoneLead(h, model),
               // A floating card while the page is not connected or runs an older build: the state, and the way back (WW6).
@@ -1228,12 +1256,16 @@ export const makeShellView = (options: ShellViewOptions) => {
               // composer card ended, so it covers neither the send button nor the words being typed; a desktop draws it
               // fixed in the window's corner (`shell-toast.ts`).
               'core:toast': () => toastView(h, model),
-              // Zen mode is one panel and its own way out: the bar steps aside with the rest of the chrome.
+              // Focus panel is one panel and its own way out: the bar steps aside with the rest of the chrome.
               'core:phone-nav': () =>
-                model.panels.phone && model.panels.zen === null
+                model.panels.phone && model.panels.focused === null
                   ? PhoneNav.view(h, model, {
                       places: phoneBar(h, model),
-                      active: Layouts.activePanel(model.panels.layout)?.kind,
+                      known: PhoneNav.showsPlace(model.pluginsLoaded, kind => registry.kind(kind) !== undefined),
+                      kind: kind => registry.kind(kind),
+                      badge: kind => badgeOf(model, kind),
+                      active: activeKind,
+                      newPage: activeKind === 'thread' && empty,
                       shellActions: options.shellActions,
                     })
                   : null,
@@ -1281,16 +1313,63 @@ export const makeShellView = (options: ShellViewOptions) => {
                     })
                   : null,
               'core:palette': () =>
-                paletteFrame(h, {
-                  palette: model.palette,
-                  context,
-                  phone: model.panels.phone,
-                  needsReload: ShellRead.pluginCommandsHeld(model),
-                  onClose: ShellMessage.ClosedPalette(),
-                  onRan: command => ShellMessage.PaletteCommandRan({ command }),
-                  onPreview: event => ShellMessage.PalettePreviewed({ command: event.command, ends: event._tag === 'Unpreviewed' }),
-                  pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
-                }),
+                model.panels.phone && model.search === 'screen'
+                  ? searchScreenOpen
+                    ? SearchScreenChild(h, {
+                        key: 'search-screen',
+                        props: {
+                          panels: model.panels,
+                          categories: [...railTileCategories],
+                          palette: model.palette,
+                          context,
+                          needsReload: ShellRead.pluginCommandsHeld(model),
+                          pluginsLoaded: model.pluginsLoaded,
+                          registryHeld: ShellRead.pluginUiHeld(model),
+                          focusedThreadId: ShellRead.currentThreadId(model),
+                          newTab: !viewer.guest(),
+                          badges: Object.fromEntries(
+                            registry.kinds().flatMap(kind => {
+                              const badge = badgeOf(model, kind.id)
+                              return badge === undefined ? [] : [[kind.id, badge]]
+                            }),
+                          ),
+                          titles: Object.fromEntries(
+                            Object.values(model.panels.layout.panels).flatMap(panel => {
+                              const title = ShellRead.panelTitle(model, panel)
+                              return title === undefined ? [] : [[panel.id, title]]
+                            }),
+                          ),
+                        },
+                        onEmit: event =>
+                          Match.valueTags(event, {
+                            Ran: event => ShellMessage.PaletteCommandRan({ command: event.command }),
+                            Closed: () => ShellMessage.ClosedPalette(),
+                            Previewed: event => ShellMessage.PalettePreviewed({ command: event.command, ends: false }),
+                            Unpreviewed: event => ShellMessage.PalettePreviewed({ command: event.command, ends: true }),
+                            RowPinned: event => ShellMessage.PinnedSearchResult({ pin: event.pin, pinned: event.pinned }),
+                            Layout: event =>
+                              event.message._tag === 'OpenedPanel' || event.message._tag === 'ActivatedTab'
+                                ? ShellMessage.PickedSheetRow({ message: event.message })
+                                : ShellMessage.GotPanelsMessage({ message: event.message }),
+                          }),
+                        fallback: result =>
+                          result._tag === 'Failure'
+                            ? h.p.attr('role', 'status').children('The search screen could not load. ', HintActions.retry(h))
+                            : h.div.attr('hidden', ''),
+                      })
+                    : null
+                  : paletteFrame(h, {
+                      palette: model.palette,
+                      context,
+                      phone: model.panels.phone,
+                      needsReload: ShellRead.pluginCommandsHeld(model),
+                      onClose: ShellMessage.ClosedPalette(),
+                      onRan: command => ShellMessage.PaletteCommandRan({ command }),
+                      onPreview: event => ShellMessage.PalettePreviewed({ command: event.command, ends: event._tag === 'Unpreviewed' }),
+                      onRowPinned: event => ShellMessage.PinnedSearchResult({ pin: event.pin, pinned: event.pinned }),
+                      onPinned: event => ShellMessage.GotPanelsMessage({ message: LayoutMessage.PinnedView({ kind: event.kind, pinned: event.pinned }) }),
+                      pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
+                    }),
               'core:shortcuts': () => shortcuts(h, model),
               // A tab's own menu, against its tab (`tab-menu.ts`): open while the layout's menu is `tab:<panel>`.
               'core:tab-menu': () => TabMenu.view(h, model, { chips: (panel, threadId) => headerChips(h, model, { panel, threadId }) }),

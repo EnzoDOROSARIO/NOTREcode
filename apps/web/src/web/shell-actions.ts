@@ -20,6 +20,7 @@ import { ShellRead } from './shell/shell-read.ts'
 import { type OpenSideChat, SideChatKey, sideChatPlugin, sideChatWidth } from './shell/side-chat-state.ts'
 import { ThreadMark } from './shell/thread-tab-act.ts'
 import { ThemeMessage } from './shell/theme-part.ts'
+import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { QuickAction, canonicalQuickAction, isCommandQuickAction, isQuickActionId, quickActionAddPlan } from './shell/quick-actions.ts'
 import { QuickActionBinding } from './views/quick-action-binding.ts'
 import { RunControlMessage } from '@notrecode/runs/web/run-control-part'
@@ -3560,6 +3561,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Opens the command palette (⌘K), with `query` typed into it when given.',
     input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
     run: call => [call.m.OpenedPalette({ from: '' }), ...(call.input.query === undefined ? [] : [call.m.PaletteTyped({ value: call.input.query })])],
+  }),
+  action({
+    name: 'palette.pin',
+    affects: ['kernel', WebPaths.overlays],
+    paletteless: 'it needs a result: each result has its own pin button, and its actions page offers Pin to the top',
+    webmcpLocal: true,
+    title: 'Pin a search result to the top',
+    description:
+      'Pins one result to the top of Search (`web.searchPins`), or takes it out with `pinned: false`. `key` names the result: `action:<command>` for a command (`action:backlog.compose` is New backlog item, its `command` `{ id: "page.backlog.compose", input: {} }`), `tool:<operation>` for an operation, `scope:<scope>:<id>` for a thread or another object. Run only when the user asked.',
+    input: Schema.Struct({
+      ...SearchPin.fields,
+      pinned: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Whether the result is pinned; default true.' }),
+    }),
+    run: call => {
+      const { pinned, ...pin } = call.input
+      return [call.m.PinnedSearchResult({ pin, pinned: pinned ?? true })]
+    },
   }),
   action({
     name: 'palette.forobject',
