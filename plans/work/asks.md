@@ -172,7 +172,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Bound browser memory: cap resident per-session state in the browser tab ^ask00064 state:open owner:agent
 - [ ] Diffmap-style design reviews for agent changes ^ask00065 state:open owner:agent
 - [ ] Let agents send documents to an inbox for async review ^ask00066 state:open owner:agent
-- [ ] Measure the cost of a parent thread that waits on subagents ^ask00067 state:open owner:agent
+- [x] Measure the cost of a parent thread that waits on subagents ^ask00067 state:built owner:agent
 - [ ] Show what the agent understood before the prompt is sent ^ask00068 state:open owner:agent
 - [ ] Make the Jujutsu source control view easier to read ^ask00069 state:open owner:agent
 - [ ] Graph view of agent memory ^ask00070 state:open owner:agent
