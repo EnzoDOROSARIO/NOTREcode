@@ -768,6 +768,8 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               if (node.dataset.later === through) return
               if (scrollMotion.isMoving()) return
               through = node.dataset.later
+              // The rows drawn may push the block out of the pane: the reader did not leave it (`LeftLater`).
+              asked = ''
               measureGap()
               const anchor = anchors.find(({ row }) => column.contains(row))
               // The range must not be too short for the offset meanwhile: a block taller than any window, up to the layout

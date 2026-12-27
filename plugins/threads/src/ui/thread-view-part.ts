@@ -825,6 +825,11 @@ export const ThreadViewModel = Schema.Struct({
    * to read on, so the page after it is asked for once the row is in view (`RevealSettled`).
    */
   landing: Schema.Boolean,
+  /**
+   * The `later` at which the way to the newest message stopped, as the newest page was read before a message that is known
+   * by now: the reader is taken on with the next page, unless they scroll away or jump. Any other `later` ends it.
+   */
+  stoppedAt: Schema.NullOr(Schema.Number),
   /** The message a jump drew, until its reveal settled: the timeline puts it at its place as it draws it. `''` for none. */
   jumpedTo: Schema.String,
   /**
@@ -4324,7 +4329,7 @@ const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
   return {
     ...step,
     // The reader went somewhere: an unread line read later must not pull the window away from it.
-    model: { ...model, seek: null, trimmed: true, shown: Math.max(model.shown, below), jumpedTo },
+    model: { ...model, seek: null, stoppedAt: null, trimmed: true, shown: Math.max(model.shown, below), jumpedTo },
     commands: seek.restore === true ? step.commands : [...step.commands, RevealMessage.make({ root: seek.root, messageId, wash: seek.wash, glide })],
   }
 }
@@ -4397,6 +4402,12 @@ const joinedEarlier = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage
   return bounded(findAfterLoad(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands })))
 }
 
+/** Takes the reader to the newest message; where the loaded messages stop before it, the way goes on with the next page. */
+const toNewest = (step: ThreadViewStep): ThreadViewStep => ({
+  model: { ...step.model, stoppedAt: step.model.later },
+  commands: [...step.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })],
+})
+
 /** The page after the window joins it. */
 const joinedLater = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage>, next: number | null): ThreadViewStep => {
   const later = page.length === 0 ? null : next === null ? gapAfter(page, model.latest) : newestIn(page)
@@ -4406,7 +4417,9 @@ const joinedLater = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage>,
   const added = rowsOf(joined).length - rowsOf(model).length
   const loaded = withThumbs({ ...joined, shown: model.shown + Math.max(timelinePage, added) }, page)
   const seen = reportSeen(loaded.model)
-  return bounded({ ...seen, commands: [...loaded.commands, ...seen.commands, ...wholeBodies(loaded.model)] })
+  const read = bounded({ ...seen, commands: [...loaded.commands, ...seen.commands, ...wholeBodies(loaded.model)] })
+  const goesOn = model.stoppedAt !== null && model.stoppedAt === model.later && model.seek === null && !model.find.open
+  return goesOn ? toNewest(read) : read
 }
 
 /** The page the reader comes near: the messages let go there are drawn again at once, and only others are asked for. */
@@ -5412,15 +5425,15 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       )
       const settled = reportSeen(page.model)
       const step = { ...settled, commands: [...page.commands, ...settled.commands, ...wholeBodies(page.model)] }
-      return model.seek !== null || model.find.open
-        ? findAfterLoad(seekMessage(step))
-        : { ...step, commands: [...step.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
+      return model.seek !== null || model.find.open ? findAfterLoad(seekMessage(step)) : toNewest(step)
     },
     // An answer that comes once they read elsewhere would take the text from under them (`ReceivedTail`).
-    LeftLater: (): ThreadViewStep =>
-      model.asking.later?.ask === 'newest' && !model.landing
-        ? only({ ...answeredPage(model, 'later'), late: model.late?.edge === 'later' ? null : model.late })
-        : only(model),
+    LeftLater: (): ThreadViewStep => {
+      const away = model.stoppedAt === null ? model : { ...model, stoppedAt: null }
+      return away.asking.later?.ask === 'newest' && !away.landing
+        ? only({ ...answeredPage(away, 'later'), late: away.late?.edge === 'later' ? null : away.late })
+        : only(away)
+    },
     ShowedLater: (): ThreadViewStep => (model.landing ? only(model) : scrollMotion.isMoving() ? heldPage(model, 'later') : nextPage(model, 'later')),
     ScrollRested: (): ThreadViewStep => {
       if (scrollMotion.isMoving()) return only(model)
@@ -6573,6 +6586,7 @@ const emptyModel: ThreadViewModel = {
   turnsPartial: 0,
   later: null,
   landing: false,
+  stoppedAt: null,
   jumpedTo: '',
   latest: 0,
   latestDrawn: 0,

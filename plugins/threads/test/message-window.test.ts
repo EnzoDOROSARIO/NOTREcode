@@ -241,6 +241,80 @@ describe('the pages a thread tab holds', () => {
     assert.strictEqual(sent.model.ownSend?.after, 1_000, 'and is told apart from every message before it')
   })
 
+  /** The newest page, read before a message that is told of first: its own page is read next (`ReceivedTail`, then `ShowedLater`). */
+  const readTooEarly = (press: ThreadViewMessage) => {
+    const reader = new Reader(1_000)
+    reader.toTop()
+    const update = (model: ThreadViewModel, sent: ThreadViewMessage) => ThreadViewPart.update(model, sent)
+    const pressed = update({ ...reader.model, draft: 'And the tests?' }, press)
+    assert.include(names(pressed.commands), 'LoadTail')
+    const told = update(pressed.model, delta(1_001))
+    const tail = update(told.model, ThreadViewMessage.ReceivedTail({ threadId: 't1', opened: told.model.opened, messages: range(921, 1_000), next: 921 }))
+    assert.strictEqual(tail.model.later, 1_000, 'the page ends before the message')
+    assert.include(names(tail.commands), 'LandOnNewest')
+    const landed = update(tail.model, ThreadViewMessage.LandedOnNewest())
+    return update(landed.model, ThreadViewMessage.ShowedLater()).model
+  }
+  const nextRead = (model: ThreadViewModel, to: number) =>
+    ThreadViewPart.update(
+      model,
+      ThreadViewMessage.ReceivedLater({
+        threadId: 't1',
+        opened: model.opened,
+        cursor: model.later ?? 0,
+        messages: range((model.later ?? 0) + 1, to),
+        next: null,
+      }),
+    )
+
+  it.each([
+    ['a sent message', ThreadViewMessage.Submitted({})],
+    ['the newest message from the button', ThreadViewMessage.ReturnedToNewest()],
+  ])('reach %s when the newest page was read before it arrived', (_, press) => {
+    const joined = nextRead(readTooEarly(press), 1_001)
+    assert.strictEqual(seqs(joined.model).at(-1), 1_001)
+    assert.isNull(joined.model.later)
+    assert.include(names(joined.commands), 'LandOnNewest')
+    const more = ThreadViewPart.update(joined.model, delta(1_002))
+    assert.notInclude(names(more.commands), 'LandOnNewest', 'and only until it is reached')
+  })
+
+  it('go on to the newest message while more arrive than each page brings', () => {
+    const told = ThreadViewPart.update(readTooEarly(ThreadViewMessage.ReturnedToNewest()), delta(1_002)).model
+    const first = nextRead(told, 1_001)
+    assert.strictEqual(first.model.later, 1_001)
+    assert.include(names(first.commands), 'LandOnNewest')
+    const last = nextRead(first.model, 1_002)
+    assert.isNull(last.model.later)
+    assert.include(names(last.commands), 'LandOnNewest')
+  })
+
+  it('leave a reader alone who scrolled away, or jumped, before the newest message was read', () => {
+    const waiting = readTooEarly(ThreadViewMessage.Submitted({}))
+    const away = ThreadViewPart.update(waiting, ThreadViewMessage.LeftLater()).model
+    const jumped = ThreadViewPart.update(waiting, ThreadViewMessage.RevealedMessage({ messageId: 'm950', root: 'thread-scroll' })).model
+    for (const model of [away, jumped]) {
+      const joined = nextRead(model, 1_001)
+      assert.isNull(joined.model.later)
+      assert.notInclude(names(joined.commands), 'LandOnNewest')
+    }
+  })
+
+  it('never go to a message sent with `stay` as its page is read', () => {
+    const reader = new Reader(1_000)
+    reader.toTop()
+    const sent = ThreadViewPart.update({ ...reader.model, afterSend: 'stay', draft: 'And the tests?' }, ThreadViewMessage.Submitted({}))
+    reader.model = sent.model
+    reader.total = 1_001
+    const run = reader.send(delta(1_001))
+    while (reader.model.later !== null) {
+      reader.at = reader.model.later
+      run.push(...reader.send(ThreadViewMessage.ShowedLater()))
+    }
+    assert.strictEqual(seqs(reader.model).at(-1), 1_001)
+    assert.notInclude(run, 'LandOnNewest')
+  })
+
   it('stay on the line being read after a send when `web.afterSend` says so, near the newest message or far from it', () => {
     const far = new Reader(1_000)
     far.toTop()
