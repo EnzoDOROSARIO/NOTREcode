@@ -87,7 +87,10 @@ export const decideStats = defineOperation({
   kind: 'query',
   description:
     'Owner only. Summarizes the last 4096 judge calls in this generation by caller, from inclusive to until exclusive (Unix milliseconds at request time). Elapsed time and reported cost are totals. Human overrides are unknown when no override event exists.',
-  input: Schema.Struct({ from: Schema.Int, until: Schema.Int }).check(
+  input: Schema.Struct({
+    from: Schema.Int.annotate({ description: 'Include requests starting at this Unix timestamp in milliseconds.' }),
+    until: Schema.Int.annotate({ description: 'Exclude requests at or after this Unix timestamp in milliseconds.' }),
+  }).check(
     Schema.makeFilter(range => range.from < range.until || 'Choose a start before the end of the range.'),
   ),
   output: Schema.Struct({
@@ -100,6 +103,7 @@ export const decideStats = defineOperation({
       by: Schema.Array(Schema.Struct({ decidedBy: Schema.String, count: Schema.Int })),
       elapsedMs: Schema.Number,
       costMicros: Schema.Number,
+      reviewed: Schema.Int,
       overruled: Schema.NullOr(Schema.Int),
     })),
   }),

@@ -1,6 +1,12 @@
 {
   "plugins": [
     {
+      "plugin": "plugins/decide",
+      "verdict": "keep",
+      "concerns": ["decision advice and its review history"],
+      "reason": "The advice request owns the sample that records its answer and later review. The statistics read those same bounded samples. Each caller still owns the action and the human choice."
+    },
+    {
       "plugin": "plugins/thread-titles",
       "verdict": "keep",
       "concerns": ["automatic and requested thread titles"],

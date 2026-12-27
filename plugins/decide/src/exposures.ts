@@ -16,6 +16,21 @@ export const decideExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: decideStats.id,
     cli: { path: ['decide', 'stats'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'Decision history since {since} (Unix ms)  {truncated|map:true=partial range,*=full range}',
+        {
+          each: 'rows',
+          lines: [
+            '{caller}  {asked} asked  {answered} answered  {elapsedMs} ms  {costMicros} micros',
+            '  {reviewed} reviewed  {overruled|default:unknown} overruled',
+            { each: 'by', lines: ['  {decidedBy}  {count}'], empty: '  No answers' },
+          ],
+          empty: 'No requests recorded in this range.',
+        },
+      ],
+    },
   },
   // Who asks the judge: a read every channel gets (`notre decide callers`), and what Settings › Decide lists.
   {

@@ -8,7 +8,7 @@ import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { DecisionAdvice, type DecisionQuestion, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { CurrentDecisionReview, DecisionAdvice, type DecisionQuestion, DecisionCallers, type DecisionReview } from '@notrecode/runtime-contracts/decision-advice'
 import { migrate } from '@notrecode/storage'
 import { Cause, Clock, Context, Duration, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -191,6 +191,19 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
         fullTextSearch,
         sha256,
       })
+      // Retain only the opaque item id and its review until settlement, bounded like the judge history.
+      const pendingReviews = new Map<string, DecisionReview>()
+      const reviewed = (before: ReadonlyArray<ProposalItem>, after: ReadonlyArray<ProposalItem>, person: boolean) => {
+        for (const [index, item] of after.entries()) {
+          if (before[index]?.state !== 'pending' || item.state === 'pending') continue
+          const review = pendingReviews.get(item.id)
+          if (review === undefined) continue
+          pendingReviews.delete(item.id)
+          if (!person) continue
+          if (item.state === 'applied') review.outcome = 'accepted'
+          if (item.state === 'skipped') review.outcome = 'overruled'
+        }
+      }
       const redactLiterals = options.redactLiterals ?? []
       // Purify reads the repository with git; a host without a process runner keeps every other memory operation.
       const spawner = Option.getOrUndefined(yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner))
@@ -838,6 +851,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               })
               const modelPass = { notes: residue.length, bytes, route, state: modelState }
               const modelChanges: Array<ProposedChange> = []
+              const reviews = new Map<ProposedChange, DecisionReview>()
               if (modelState === 'ran') {
                 const kernel = yield* Kernel
                 const found = yield* Effect.forEach(
@@ -851,14 +865,18 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                         evidence: entry.text,
                         ...(options.purifyModelName === undefined ? {} : { model: options.purifyModelName }),
                       }
-                      const answer = yield* askReasoned(kernel, question)
+                      const review: DecisionReview = { outcome: null }
+                      const answer = yield* askReasoned(kernel, question).pipe(Effect.provideService(CurrentDecisionReview, review))
                       if (answer?.verdict !== 'fail') return undefined
 
-                      return {
-                        action: 'archive' as const,
+                      const change: ProposedChange = {
+                        action: 'archive',
                         notes: [entry.note.id],
                         reason: Utf8.clip(`${purifyReasonPrefix}${Utf8.oneLine(answer.reason)}`, 300),
                       }
+                      reviews.set(change, review)
+
+                      return change
                     }),
                   { concurrency: 1 },
                 )
@@ -896,6 +914,14 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 }
               }
               const proposal = yield* storeProposal({ title: 'Purify notes against the repository', source: 'purify', items: changes })
+              for (const [index, change] of changes.entries()) {
+                const review = reviews.get(change)
+                const item = proposal.items[index]
+                if (review === undefined || item === undefined) continue
+                const oldestId = pendingReviews.keys().next().value
+                if (pendingReviews.size >= 4096 && oldestId !== undefined) pendingReviews.delete(oldestId)
+                pendingReviews.set(item.id, review)
+              }
 
               return {
                 proposal,
@@ -1062,6 +1088,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               })
               yield* store.updateItems(proposal.id, items)
 
+              reviewed(proposal.items, items, true)
               const changed = items.filter((item, index) => item !== proposal.items[index])
               const appliedIds = changed
                 .filter(item => item.state === 'applied' && item.action !== 'distill')
@@ -1202,6 +1229,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                   : item,
               )
               yield* store.updateItems(proposal.id, items)
+              reviewed(proposal.items, items, yield* callerDecides)
 
               return { ...proposal, items }
             }),

@@ -43,7 +43,8 @@ The constant yes baseline has no model or measured runtime. Harm is a subset of 
 ## Remaining work
 
 - [ ] Regrade the four sets with independent outcomes when approved evidence includes final subagent reports, subsequent thread messages, wake necessity and matching baseline runs. Include both outcomes for every caller before judging benefit. ^cb7ms9ya
-- [ ] For cyekjhpk, count human overrides when a human decision can be linked to a particular judge answer. There is no such signal in the judge contract. Until then report unknown. ^dc7h3r8p
+- [x] For cyekjhpk, link each judged memory archive to its later human review. Emi 7d8d90239ef16619 failed before the link. b0bbcee85bddd3c7 passed 11 tests, including 3 judge answers, 2 human reviews and 1 override. ^dc7h3r8p
+- [ ] Extend the link beyond memory cleanup for cyekjhpk when a caller has an explicit human choice tied to one answer. A retry or a later message alone leaves the outcome unknown. ^h7jk3m2s
 - [ ] For cyekjhpk, bring self-improve’s separate model call into the count once its signal verdict can be measured without changing the prompt. ^ds5br8mq
 - [ ] For cyekjhpk, review the usage drawing for the existing Decisions panel before building the view. ^vw3d8q7b
 - [ ] For 4frjdxrm, check the intended scope with the owner before extending the existing quiet-hours urgency decision to notification inclusion. ^nt4b7m3s

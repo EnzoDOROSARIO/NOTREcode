@@ -100,7 +100,16 @@ The window includes its start and excludes its end. Pass `caller` as `plugin/id`
 declaration. Calls without it appear under `unattributed`. Only callers with activity have a row.
 The server retains the last 4,096 calls in memory for this generation and flags partial history with `truncated`.
 A pass or fail counts as answered. An error counts only as asked. Elapsed milliseconds cover finished attempts,
-cost sums reported microdollars, and `by` counts answers by implementation. A human override is unknown (`null`).
+cost sums reported microdollars, and `by` counts answers by implementation. For a caller that links a later human action,
+`reviewed` counts answers with a recorded choice. Divide `overruled` by `reviewed` for the override rate.
+Without a linked human choice, `overruled` is unknown (`null`).
+
+Memory cleanup links each judge-suggested archive to the proposal item it created. Applying it accepts the
+suggestion. Dismissing it overrides the suggestion. Neither action establishes whether the note was accurate.
+Only a person acting for themselves counts. A preview, stale item, automated change or retry adds no label.
+The time window selects the original calls, so later choices can update an earlier window while those calls
+are still in memory. Restarting the server or replacing the plugin loses pending links.
+
 The separate self-improve signal classifier calls the model directly and does not pass through this operation.
 
 Today's callers: a plan step's `Judge` condition (`plans`), backlog readiness, goal stalls, memory supersede and
