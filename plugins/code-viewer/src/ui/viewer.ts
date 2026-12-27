@@ -238,6 +238,8 @@ const Model = Schema.Struct({
   viewed: Schema.Array(Schema.String),
   folded: Schema.Array(Schema.String),
   treeOpen: Schema.Boolean,
+  /** Nobody named or picked a file yet, and there are several: a narrow viewer starts on the whole tree, not on one of them. */
+  treeFirst: Schema.Boolean,
   sheet: Schema.NullOr(Sheet),
   /** Where the last click's word sits in the code area: the hover card opens under it. */
   anchor: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
@@ -922,6 +924,7 @@ const fileBarBase = {
   display: 'flex',
   alignItems: 'center',
   gap: 0.5,
+  flex: 'none',
   minHeight: '32px',
   paddingInline: 1,
   borderBottomWidth: '1px',
@@ -929,6 +932,19 @@ const fileBarBase = {
   borderBottomColor: 'border',
   backgroundColor: 'bg-raised',
   fontSize: 'xs',
+} as const
+
+/** The tree's own look; each place it stands in (column, drawer, page) is one class over it, so no two widths compete. */
+const treeBase = {
+  display: 'flex',
+  flexDirection: 'column',
+  width: '280px',
+  flex: 'none',
+  minHeight: 0,
+  borderRightWidth: '1px',
+  borderRightStyle: 'solid',
+  borderRightColor: 'border',
+  backgroundColor: 'bg',
 } as const
 
 const checkBase = {
@@ -977,19 +993,11 @@ const styles = {
     fontSize: 'sm',
   }),
   body: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minHeight: 0 }),
-  tree: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    width: '280px',
-    flex: 'none',
-    minHeight: 0,
-    borderRightWidth: '1px',
-    borderRightStyle: 'solid',
-    borderRightColor: 'border',
-    backgroundColor: 'bg',
-  }),
+  tree: css.class(treeBase),
   /** The tree as a drawer over the code: a narrow panel or a phone. */
-  drawer: css.class({ position: 'absolute', insetBlock: 0, insetInlineStart: 0, zIndex: 2, width: 'min(320px, 88%)', boxShadow: 'popover' }),
+  drawer: css.class(treeBase, { position: 'absolute', insetBlock: 0, insetInlineStart: 0, zIndex: 2, width: 'min(320px, 88%)', boxShadow: 'popover' }),
+  /** The tree as the whole body of a narrow viewer, before a file is picked. */
+  treePage: css.class(treeBase, { position: 'absolute', inset: 0, zIndex: 2, width: '100%', borderRightWidth: 0 }),
   /** Behind the drawer: dims the code and closes the drawer on a tap. */
   scrim: css.class({
     position: 'absolute',
@@ -1106,7 +1114,7 @@ const styles = {
   added: css.class({ color: 'success-ink' }),
   deleted: css.class({ color: 'danger-ink' }),
   modified: css.class({ color: 'warning-ink' }),
-  count: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  count: css.class({ flex: 'none', whiteSpace: 'nowrap', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   main: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0 }),
   /** The open file's header, opaque over the code like GitHub's sticky file header. */
   fileBar: css.class(fileBarBase),
@@ -1488,6 +1496,7 @@ const onFile = (model: Model, path: string, place: { readonly side?: 'base' | 'h
   symbols: path === model.path ? model.symbols : null,
   anchor: null,
   copied: false,
+  treeFirst: false,
   fileError: '',
   fileLoading: model.resolved !== null && (path !== model.file?.path || model.file === null),
   reveal: model.reveal + 1,
@@ -1520,6 +1529,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       viewed: [],
       folded: [],
       treeOpen: false,
+      treeFirst: false,
       sheet: null,
       anchor: null,
       menu: null,
@@ -1569,7 +1579,9 @@ export const CodeViewerNoDeps = ViewerDef.make({
       const viewed = new Set($.model.viewed)
       const file = resolved.source._tag === 'File' ? resolved.source.path : $.model.path
       const path = file !== '' ? file : (order.find(each => !viewed.has(each)) ?? order[0] ?? '')
-      const next = $.evolve({ resolved, title, project, loading: false, error: '', path, file: null, fileLoading: path !== '' }).emit(
+      // A second read of the same source (a trusted head, a fetch) keeps the tree up while nobody picked a file.
+      const treeFirst = resolved.files.length > 1 && (file === '' || $.model.treeFirst)
+      const next = $.evolve({ resolved, title, project, loading: false, error: '', path, file: null, fileLoading: path !== '', treeFirst }).emit(
         IslandEvents.TitleChanged({ title }),
       )
       return path === '' ? next : next.run(loadFile(resolved, path))
@@ -1582,7 +1594,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       const moved = file !== '' && file !== $.model.path
       const next = $.evolve({
         filter: q,
-        ...(file === '' ? {} : { path: file }),
+        ...(file === '' ? {} : { path: file, treeFirst: false }),
         ...(at === '' ? {} : { side: sideOf(side), line: lineOf(line), reveal: $.model.reveal + 1 }),
       })
       return moved && $.model.resolved !== null ? next.evolve({ fileLoading: true, symbols: null }).run(loadFile($.model.resolved, file)) : next
@@ -1599,9 +1611,17 @@ export const CodeViewerNoDeps = ViewerDef.make({
       const sourceText = encodeSource(location.source)
       const place = { path: location.path ?? '', side: location.side ?? 'head', line: location.line ?? 0, col: location.col ?? 0 }
       if (sourceText !== $.model.sourceText)
-        return $.evolve({ sourceText, source: location.source, resolved: null, file: null, loading: true, error: '', history: [], ...place }).run(
-          LoadSource.make({ source: location.source }),
-        )
+        return $.evolve({
+          sourceText,
+          source: location.source,
+          resolved: null,
+          file: null,
+          loading: true,
+          error: '',
+          history: [],
+          treeFirst: false,
+          ...place,
+        }).run(LoadSource.make({ source: location.source }))
       if (place.path === '' || $.model.resolved === null) return $.evolve({ line: place.line, side: place.side, reveal: $.model.reveal + 1 })
       const moved = $.evolve({ history: pushed($.model), ...onFile($.model, place.path, place) })
       return place.path !== $.model.path ? moved.run(loadFile($.model.resolved, place.path)) : moved
@@ -1617,7 +1637,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       return (path === $.model.path && $.model.file !== null ? next : next.run(loadFile($.model.resolved, path))).run(viewerUrl.save({ file: path, at: '' }))
     },
     ToggledDir: ($, { path }) => $.evolve({ folded: $.model.folded.includes(path) ? $.model.folded.filter(each => each !== path) : [...$.model.folded, path] }),
-    ToggledTree: $ => $.evolve({ treeOpen: !$.model.treeOpen }),
+    ToggledTree: $ => $.evolve({ treeOpen: !($.model.treeOpen || $.model.treeFirst), treeFirst: false }),
     MovedFile: ($, { delta }) => {
       const paths = shownPaths($.model)
       if (paths.length === 0 || $.model.resolved === null) return $
@@ -1849,6 +1869,8 @@ export const CodeViewerNoDeps = ViewerDef.make({
       model.folded,
     )
     const drawer = model.narrow
+    const treePage = drawer && model.treeFirst && resolved.files.length > 1
+    const treeShown = !drawer || model.treeOpen || treePage
     const current = fileOf(model, model.path)
     const outlineColumn = model.sheet?.kind === 'outline' && !model.narrow
     const viewedCount = resolved.files.filter(file => viewedSet.has(file.path)).length
@@ -1904,7 +1926,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       h.button
         .attr('type', 'button')
         .attr('data-code-viewer-tree-toggle', '')
-        .attr('aria-expanded', String(!drawer || model.treeOpen))
+        .attr('aria-expanded', String(treeShown))
         .attr('data-tip', 'Files (t)')
         .class(buttonClasses.ghostSm)
         .on('click', () => ViewerMessage.ToggledTree())
@@ -2054,7 +2076,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
               ),
         resolved.truncated ? h.p.class(styles.note).children('A large source: only its first files are listed.') : [],
         h.div.class(styles.body).children(
-          drawer && model.treeOpen
+          drawer && model.treeOpen && !treePage
             ? h.button
                 .key('scrim')
                 .attr('type', 'button')
@@ -2064,12 +2086,12 @@ export const CodeViewerNoDeps = ViewerDef.make({
                 .class(styles.scrim)
                 .on('click', () => ViewerMessage.ToggledTree())
             : [],
-          resolved.files.length > 0 && (!drawer || model.treeOpen)
+          resolved.files.length > 0 && treeShown
             ? h.nav
                 .key('tree')
                 .attr('data-code-viewer-tree', '')
                 .attr('aria-label', 'Files')
-                .class(classes(styles.tree, drawer && styles.drawer))
+                .class(treePage ? styles.treePage : drawer ? styles.drawer : styles.tree)
                 .children(
                   drawer
                     ? h.div.class(styles.drawerHead).children(
@@ -2171,6 +2193,8 @@ export const CodeViewerNoDeps = ViewerDef.make({
             : [],
           h.div
             .key('main')
+            // Under the whole tree the file is only being read: nothing in it can be focused.
+            .attr('inert', treePage ? '' : undefined)
             .class(styles.main)
             .children(
               h.div
@@ -2208,14 +2232,17 @@ export const CodeViewerNoDeps = ViewerDef.make({
             ),
           outlineColumn && model.sheet !== null ? outlineView(h, model, model.sheet) : [],
         ),
-        phoneHead ? tapHint : [],
-        h.nav
-          .attr('data-code-viewer-bottom-bar', '')
-          .attr('data-panel-bottom-bar', '')
-          .attr('aria-label', 'Viewer keys')
-          .style({ '--bar-n': String(bar.length) })
-          .class(styles.bottomBar)
-          .children(bar),
+        phoneHead && !treePage ? tapHint : [],
+        // The keys act on the open file, so they wait for one to be picked.
+        treePage
+          ? []
+          : h.nav
+              .attr('data-code-viewer-bottom-bar', '')
+              .attr('data-panel-bottom-bar', '')
+              .attr('aria-label', 'Viewer keys')
+              .style({ '--bar-n': String(bar.length) })
+              .class(styles.bottomBar)
+              .children(bar),
       )
   },
 })

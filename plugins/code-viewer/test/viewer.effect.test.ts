@@ -89,11 +89,13 @@ const openedWith = (
     readonly title?: string
     readonly project?: string
     readonly panel?: string
+    /** The file the link or the command names. */
+    readonly path?: string
   } = {},
 ) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(CodeViewerNoDeps, {})
-    s.resolve(ReadParams, ViewerMessage.Located({ sourceText, path: '', side: 'head', line: 0 }))
+    s.resolve(ReadParams, ViewerMessage.Located({ sourceText, path: options.path ?? '', side: 'head', line: 0 }))
       .resolve(viewerUrl.reading, viewerUrl.defaults)
       .resolve(ReadPanel, ViewerMessage.InstanceRead({ instance: options.panel ?? 'p1' }))
       .resolve(
@@ -313,7 +315,7 @@ describe('the viewer panel', () => {
 
   it.effect('the default phone bar keeps Files, Previous, Next, Definition and References; a phone tap places only', () =>
     Effect.gen(function* () {
-      const s = yield* opened()
+      const s = yield* openedWith({ path: first })
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
@@ -327,7 +329,7 @@ describe('the viewer panel', () => {
 
   it.effect('phoneBar orders the bottom bar and leaves the other keys out', () =>
     Effect.gen(function* () {
-      const s = yield* openedWith({ phoneBar: ['next', 'outline', 'files'] })
+      const s = yield* openedWith({ path: first, phoneBar: ['next', 'outline', 'files'] })
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
@@ -360,7 +362,7 @@ describe('the viewer panel', () => {
 
   it.effect('a tap on a name opens the card on a phone when phoneTapCard, and the hint is shown once', () =>
     Effect.gen(function* () {
-      const s = yield* openedWith({ phoneTapCard: true })
+      const s = yield* openedWith({ path: first, phoneTapCard: true })
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
@@ -690,9 +692,54 @@ describe('the viewer panel', () => {
     }),
   )
 
-  it.effect('a narrow panel is unified, has no layout switch, opens the first changed file and keeps its tree in a drawer', () =>
+  it.effect('a narrow panel starts on the whole file tree, and a picked file takes its place', () =>
     Effect.gen(function* () {
       const s = yield* opened()
+      s.mounted(FrameNarrow, true)
+        .expect(Locator.attr('data-code-viewer-file'))
+        .toHaveCount(3)
+        .expect(Locator.attr('data-code-viewer-scrim'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-bottom-bar'))
+        .toBeAbsent()
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
+        .expectMount(codeArgs(first, { narrow: true, rowHeight: 24 }))
+        .click(Locator.attr('data-code-viewer-file', 'README.md'))
+        .expect(Locator.attr('data-code-viewer-tree'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-code-viewer-panel'))
+        .toHaveAttribute('data-code-viewer-path', 'README.md')
+        .expect(Locator.attr('data-code-viewer-bottom-bar'))
+        .toExist()
+        .resolve(viewerUrl.writing, undefined)
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts('README.md') }))
+        .expectMount(codeArgs('README.md', { narrow: true, rowHeight: 24, reveal: 3 }))
+    }),
+  )
+
+  it.effect('a narrow panel with one changed file, or asked for a named file, opens on the file', () =>
+    Effect.gen(function* () {
+      const single = yield* openedWith({ answer: { ...resolved, files: resolved.files.slice(0, 1) } })
+      single
+        .mounted(FrameNarrow, true)
+        .expect(Locator.attr('data-code-viewer-tree'))
+        .toBeAbsent()
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts('src/server.ts') }))
+        .expectMount(codeArgs('src/server.ts', { narrow: true, rowHeight: 24 }))
+
+      const named = yield* openedWith({ path: 'README.md' })
+      named
+        .mounted(FrameNarrow, true)
+        .expect(Locator.attr('data-code-viewer-tree'))
+        .toBeAbsent()
+        .resolve(LoadFile, ViewerMessage.Read({ file: texts('README.md') }))
+        .expectMount(codeArgs('README.md', { narrow: true, rowHeight: 24 }))
+    }),
+  )
+
+  it.effect('a narrow panel on a named file is unified, has no layout switch and keeps its tree in a drawer', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith({ path: first })
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
@@ -715,7 +762,7 @@ describe('the viewer panel', () => {
 
   it.effect('a narrow frame is measured before a file is drawn: loading, empty and error states are one pane, and an empty change set says it once', () =>
     Effect.gen(function* () {
-      const loading = yield* opened()
+      const loading = yield* openedWith({ path: first })
       loading
         .mounted(FrameNarrow, true)
         .expect(Locator.attr('data-code-viewer-panel'))
@@ -743,7 +790,7 @@ describe('the viewer panel', () => {
         .expect(Locator.text('No file to show.'))
         .toBeAbsent()
 
-      const failed = yield* opened()
+      const failed = yield* openedWith({ path: first })
       failed
         .resolve(LoadFile, ViewerMessage.FileFailed({ path: first, message: 'Nope.' }))
         .mounted(FrameNarrow, true)
@@ -994,7 +1041,7 @@ describe('the viewer panel', () => {
 
   it.effect('on a phone the tap hint sits right above the bottom bar', () =>
     Effect.gen(function* () {
-      const s = yield* openedWith({ phoneBar: ['files', 'outline', 'previous', 'next', 'review'], phoneTapCard: true })
+      const s = yield* openedWith({ path: first, phoneBar: ['files', 'outline', 'previous', 'next', 'review'], phoneTapCard: true })
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
@@ -1011,7 +1058,7 @@ describe('the viewer panel', () => {
 
   it.effect('the phone head reads code at 24 px lines, splits the path and keeps a jump on its line', () =>
     Effect.gen(function* () {
-      const s = yield* openedWith({ phoneBar: ['files', 'previous', 'next'], phoneTapCard: true })
+      const s = yield* openedWith({ path: first, phoneBar: ['files', 'previous', 'next'], phoneTapCard: true })
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
@@ -1043,7 +1090,7 @@ describe('the viewer panel', () => {
           }),
         )
 
-      const wide = yield* openedWith({ phoneBar: ['files', 'outline'] })
+      const wide = yield* openedWith({ path: first, phoneBar: ['files', 'outline'] })
       wide
         .resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
