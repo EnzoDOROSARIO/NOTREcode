@@ -126,7 +126,7 @@ describe('browser profile acquisition', () => {
             ),
           )
           const supervisor = yield* makeBrowserSupervisor({ profileRoot: root }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
-          const refused = yield* supervisor.call({ threadId: 'thread-bare', body: { method: 'navigate', url: 'about:blank' } }).pipe(Effect.flip)
+          const refused = yield* supervisor.call({ threadId: 'thread-bare', body: { method: 'navigate', url: 'http://127.0.0.1:1/' } }).pipe(Effect.flip)
           yield* supervisor.closeAll
           assert.include(refused.hint, `npx --yes playwright-core@${playwright.version} install --no-remove chromium`)
           assert.notInclude(refused.hint, 'snapshot')

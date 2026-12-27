@@ -163,6 +163,16 @@ describe('an action that needs a person', () => {
     }),
   )
 
+  scenario('waits for that person too when a person started the plan', ({ kernel, seen }) =>
+    Effect.gen(function* () {
+      const started = yield* startedBy(kernel, () => alice, signed)
+      const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+      assert.strictEqual(run.state, 'waiting')
+      assert.include(run.pendingWait?.reason?.detail ?? '', 'action 2 of step sign needs a person: fixture.sign')
+      assert.strictEqual(yield* Queue.size(seen), 1, 'the plan signed in the name of the person who started it')
+    }),
+  )
+
   scenario('goes on after it once a person says it is done, and runs nothing twice', ({ kernel, seen }) =>
     Effect.gen(function* () {
       const started = yield* startedBy(kernel, agentIn, signed)

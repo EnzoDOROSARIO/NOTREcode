@@ -52,7 +52,7 @@ const steering = (id: string): ReadonlyArray<Call> => [
   ['agent.external.sessions.wake', { threadId: id, confirm: false }],
   ['prSteward.watch', pull(id, 3)],
 ]
-const opening = (id: string): ReadonlyArray<Call> => [['browser.navigate', { threadId: id, url: 'about:blank' }]]
+const opening = (id: string): ReadonlyArray<Call> => [['browser.navigate', { threadId: id, url: 'http://127.0.0.1:1/' }]]
 const managing = (id: string): ReadonlyArray<Call> => [
   ['chatBridge.pause', { thread: id }],
   ['chatBridge.resume', { thread: id }],

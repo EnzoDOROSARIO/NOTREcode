@@ -12,6 +12,7 @@
  */
 import { Schema } from 'effect'
 import type { BrowserContext, Page } from 'playwright-core'
+import { webHostOf } from './address.ts'
 import { type SidecarReply, SidecarRequest } from './protocol.ts'
 
 /** A chatty page cannot grow a snapshot's console or network buffer past this. */
@@ -37,6 +38,8 @@ type SidecarValue =
 let context: BrowserContext | undefined
 let page: Page | undefined
 let generation = 0
+/** Hosts a `navigate` named: the guard asked a person about each one off this machine before the request came here. */
+const named = new Set<string>()
 
 const say = (frame: SidecarReply) => {
   process.stdout.write(`${JSON.stringify(frame)}\n`)
@@ -44,8 +47,8 @@ const say = (frame: SidecarReply) => {
 
 const clip = (text: string) => text.replaceAll(/\s+/gu, ' ').trim().slice(0, TEXT_CAP)
 
-/** The browser cannot open at all: no snapshot helps, so the failure carries the step that does. */
-class Unready extends Error {
+/** A failure no new snapshot helps with: it carries the step that does. */
+class Refusal extends Error {
   readonly hint: string
   constructor(message: string, hint: string) {
     super(message)
@@ -56,7 +59,7 @@ class Unready extends Error {
 /** Loaded when a browser opens: a build leaves the package outside itself, and a missing one is an answer, not a dead child. */
 const loadPlaywright = () =>
   import('playwright-core').catch(() => {
-    throw new Unready(
+    throw new Refusal(
       'this installation has no playwright-core package beside it, so it cannot open a browser',
       'Run `notre upgrade`, then restart the server.',
     )
@@ -70,7 +73,7 @@ const missingProgram = async (cause: unknown) => {
   const path = cause instanceof Error ? /Executable doesn't exist at ([^\r\n]+)/u.exec(cause.message)?.[1] : undefined
   if (path === undefined) return cause
   const { default: playwright } = await import('playwright-core/package.json', { with: { type: 'json' } })
-  return new Unready(
+  return new Refusal(
     `the browser program of this thread's browser is not installed: ${path.trim()}`,
     `With the person's yes, run \`npx --yes playwright-core@${playwright.version} install --no-remove chromium\` on the machine NOTREcode runs on, then navigate again.`,
   )
@@ -153,10 +156,27 @@ const targetOf = async (ref: string) => {
   return locator
 }
 
+/** A redirect, a link or a script can take the page to another host: one that nobody approved is left again, and not shown. */
+const checkPlace = async () => {
+  const address = page?.url() ?? ''
+  if (page === undefined || address === '' || /^(?:about|chrome-error):/u.test(address)) return
+  const host = webHostOf(address)
+  if (host !== undefined && (host.local || named.has(host.name))) return
+  await page.goto('about:blank').catch(() => undefined)
+  consoleEntries.length = 0
+  throw new Refusal(
+    `the page went to ${address.slice(0, 2048)}, which nobody approved, so the browser left it for an empty page`,
+    'Open that address with `browser.navigate`: it asks a person first. Or navigate back to your own page.',
+  )
+}
+
 const dispatch = async (request: SidecarRequest): Promise<SidecarValue> => {
   switch (request.method) {
     case 'navigate': {
+      const host = webHostOf(request.url)
+      if (host === undefined) throw new Refusal(`this browser does not open ${request.url}`, 'Give an address that starts with http:// or https://.')
       const open = await currentPage()
+      named.add(host.name)
       // The page's own load event, never a timer: a caller whose navigate returned has a page it can snapshot.
       await open.goto(request.url, { waitUntil: 'load', timeout: 20_000 })
       return null
@@ -209,7 +229,11 @@ const accept = (line: string) => {
     }
     const request = decoded.value
     try {
+      const checked = request.method !== 'close'
+      if (checked && request.method !== 'navigate') await checkPlace()
       const value = await dispatch(request)
+      // Again after it: what was read from a page that has moved on since is not answered.
+      if (checked) await checkPlace()
       if (request.method === 'close') {
         await close()
         say({ id: request.id, ok: true, value: null })
@@ -221,7 +245,7 @@ const accept = (line: string) => {
         id: request.id,
         ok: false,
         error: error instanceof Error ? error.message : String(error),
-        ...(error instanceof Unready ? { hint: error.hint } : {}),
+        ...(error instanceof Refusal ? { hint: error.hint } : {}),
       })
     }
   })
