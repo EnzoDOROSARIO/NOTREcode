@@ -114,3 +114,22 @@ Live hour 22:00 to 23:00 on 2026-12-24, with a page open, against 17:00 to 18:00
 What it shows: `fleet.hosts` left the top 200, `messages.list` and `landing.queue` fell, `processes.list` did not fall, and `runs.list` and `threads.counts` rose. The page was used differently (four times the subagent reads), so neither the falls nor the rises are the slices' alone. The same steps on both builds on a scratch server would tell. The hour's dearest repeated read was ^r3frg8bd.
 
 Resume here: ^r3knd6hq once its input is on main. Also turn `tracing.repeats` on for an hour on the live server (the orchestrator's call), then the rows by cost, each with its own before and after.
+
+## Sharing board reads (w5brdr7d, ask haar1et6)
+
+1. The Work panel and unfiltered CLI and TUI need every row and the changelog.
+2. Questions needs asks only, without the changelog.
+3. The thread card and banner need only that thread's linked rows.
+4. Members checks placement across rows and applies each caller's rights separately.
+5. Share the project files, revision evidence and written times before projecting rows.
+6. Use the kernel's makeSharedReads inside each workstream plugin instance.
+7. Match the canonical root, jj mode and changelog cutoff, ignoring the cutoff when omitted from the read.
+8. Keep the first read independent and give overlapping callers one fresh follow-up.
+9. Keep no completed result because files can change outside the server.
+10. Count reads of a scratch work file during a burst and check the next edit appears.
+
+On cachyos, one scratch file, one reader held across an edit and twenty arriving together.
+The same 21 source requests made 21 file reads in 4.862 ms before (973834b543fd6ab2)
+and 2 in 4.855 ms after (76813c95cb577f9b). The first reader got the original and the
+others got the edit. Elapsed time was effectively unchanged. This measures the sharing
+step alone. Board calls, bytes sent and live waiting time were not measured again.

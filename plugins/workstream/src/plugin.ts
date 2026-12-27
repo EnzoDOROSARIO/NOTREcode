@@ -67,6 +67,7 @@ import { workstreamInstructions } from './instructions.ts'
 import { Intake } from './intake.ts'
 import { questionBoardOf } from '@notrecode/agent-loop/question-board'
 import { Question, questionsBoard, WorkLink } from '@notrecode/agent-loop/questions'
+import { makeBoardSource, type BoardSourceInput } from './board-source.ts'
 import { WorkstreamBoard } from './board.ts'
 import { type BoardFilter, WorkstreamFilters } from './filters.ts'
 import { type AskLine, AskState, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'
@@ -1324,7 +1325,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         })
 
       /** What one project's rows are made of: its working copy's work files and its revisions; a failure names the project instead of failing the board. */
-      const boardSourceOf = (input: { readonly root: string; readonly jj: boolean; readonly since: number; readonly changelog: boolean }) =>
+      const loadBoardSource = (input: BoardSourceInput) =>
         Effect.gen(function* () {
           const sources = yield* askSources(input.root)
           const files = workFiles(sources)
@@ -1353,6 +1354,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             Effect.succeed({ root: input.root, error: failure.message, files: [], revisions: [], written: undefined }),
           ),
         )
+
+      const boardSourceOf = yield* makeBoardSource(loadBoardSource)
 
       /**
        * The bookmark each thread's workspace stands on. A jj repository answers for all its workspaces in one read
