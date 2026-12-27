@@ -7,6 +7,8 @@ const decodeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(GraphqlRequ
 interface FakeLinearIssue {
   readonly identifier: string
   readonly title: string
+  /** When the issue last changed on the team; the tracker's change marker. The same every read unless a test sets it. */
+  readonly updatedAt?: string
   readonly labels?: ReadonlyArray<string>
   readonly comments?: ReadonlyArray<{ readonly id: string; readonly body: string; readonly user: string }>
   /** Identifiers of the issues that block this one, answered as `inverseRelations` of type `blocks`. */
@@ -58,7 +60,7 @@ export const fakeLinear = (
               url: `https://linear.app/acme/issue/${issue.identifier}`,
               title: issue.title,
               description: null,
-              updatedAt: '2026-01-01T00:00:00Z',
+              updatedAt: issue.updatedAt ?? '2026-01-01T00:00:00Z',
               state: { type: state.value },
               labels: { nodes: (issue.labels ?? []).map(name => ({ name })) },
               comments: {

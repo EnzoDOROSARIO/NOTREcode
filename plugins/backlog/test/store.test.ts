@@ -17,7 +17,7 @@ describe('backlog store', () => {
           yield* Effect.forEach(migrations, migration => migration.run, { discard: true })
           const store = makeStore(sql)
           const write = (id: string, text: string) =>
-            store.addActivity({ id, item: 'aaaa', at: 100, actor, kind: 'created', text, onBehalfOf: null, reason: null } satisfies Activity)
+            store.addActivity({ id, item: 'aaaa', at: 100, actor, kind: 'created', text, changes: [], onBehalfOf: null, reason: null } satisfies Activity)
 
           // The first id sorts after the second lexically: only insertion order keeps `first` before `second`.
           yield* write('zzzz', 'first')

@@ -2,7 +2,7 @@ import type { UsageCorrection } from '@notrecode/runtime-contracts/usage'
 import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { Activity, BacklogFailure, Comment, Item, Principal, Receipt } from './contracts.ts'
+import { Activity, BacklogFailure, Comment, FieldChange, Item, Principal, Receipt } from './contracts.ts'
 
 /**
  * One row per item holding the whole item as JSON (decoded through the contract on every read), plus the columns the
@@ -84,14 +84,24 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '004-backlog-comment-image',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE backlog_comments ADD COLUMN image TEXT`)),
   },
+  {
+    // The fields a write changed, old and new: an item's earlier versions are its activity rows that carry one
+    // (plans/work/backlog-versions.md). Nullable, so every row written before it stays a row without a version.
+    id: '005-backlog-activity-changes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE backlog_activity ADD COLUMN changes TEXT`)),
+  },
 ]
 
 const ItemJson = Schema.fromJsonString(Item)
 const PrincipalJson = Schema.fromJsonString(Principal)
+/** What one write changed, as the row holds it: one declaration reads and writes it, so the two never drift. */
+const ChangesJson = Schema.fromJsonString(Schema.Array(FieldChange))
 const decodeItem = Schema.decodeUnknownEffect(ItemJson)
 const encodeItem = Schema.encodeEffect(ItemJson)
 const decodePrincipal = Schema.decodeUnknownEffect(PrincipalJson)
 const encodePrincipal = Schema.encodeEffect(PrincipalJson)
+const decodeChanges = Schema.decodeUnknownEffect(ChangesJson)
+const encodeChanges = Schema.encodeSync(ChangesJson)
 
 const DataRow = Schema.Struct({ data: Schema.String })
 const CommentRow = Schema.Struct({
@@ -110,6 +120,7 @@ const ActivityRow = Schema.Struct({
   actor: Schema.String,
   kind: Schema.String,
   text: Schema.String,
+  changes: Schema.NullOr(Schema.String),
   on_behalf_of: Schema.NullOr(Schema.String),
   reason: Schema.NullOr(Schema.String),
 })
@@ -233,29 +244,32 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
         Effect.flatMap(
           activity.onBehalfOf === null || activity.onBehalfOf === undefined ? Effect.succeed(null) : encodePrincipal(activity.onBehalfOf),
           behalf =>
-            sql`INSERT INTO backlog_activity (id, item, at, actor, kind, text, on_behalf_of, reason)
-              VALUES (${activity.id}, ${activity.item}, ${activity.at}, ${actor}, ${activity.kind}, ${activity.text}, ${behalf}, ${activity.reason ?? null})`,
+            sql`INSERT INTO backlog_activity (id, item, at, actor, kind, text, changes, on_behalf_of, reason)
+              VALUES (${activity.id}, ${activity.item}, ${activity.at}, ${actor}, ${activity.kind}, ${activity.text}, ${activity.changes.length === 0 ? null : encodeChanges(activity.changes)}, ${behalf}, ${activity.reason ?? null})`,
         ),
       ).pipe(Effect.asVoid, Effect.mapError(failure)),
 
     activity: (item: string) =>
       // `rowid` keeps two writes in the same millisecond in insertion order; their random UUID ids would tie-break randomly.
-      sql`SELECT id, item, at, actor, kind, text, on_behalf_of, reason FROM backlog_activity WHERE item = ${item} ORDER BY at ASC, rowid ASC`.pipe(
+      sql`SELECT id, item, at, actor, kind, text, changes, on_behalf_of, reason FROM backlog_activity WHERE item = ${item} ORDER BY at ASC, rowid ASC`.pipe(
         Effect.flatMap(rows(ActivityRow)),
         Effect.flatMap(found =>
           Effect.forEach(found, row =>
             Effect.flatMap(decodePrincipal(row.actor), actor =>
               Effect.flatMap(row.on_behalf_of === null ? Effect.succeed(null) : decodePrincipal(row.on_behalf_of), onBehalfOf =>
-                Schema.decodeUnknownEffect(Activity)({
-                  id: row.id,
-                  item: row.item,
-                  at: row.at,
-                  actor,
-                  kind: row.kind,
-                  text: row.text,
-                  onBehalfOf,
-                  reason: row.reason,
-                }),
+                Effect.flatMap(row.changes === null ? Effect.succeed<ReadonlyArray<FieldChange>>([]) : decodeChanges(row.changes), changes =>
+                  Schema.decodeUnknownEffect(Activity)({
+                    id: row.id,
+                    item: row.item,
+                    at: row.at,
+                    actor,
+                    kind: row.kind,
+                    text: row.text,
+                    changes,
+                    onBehalfOf,
+                    reason: row.reason,
+                  }),
+                ),
               ),
             ),
           ),

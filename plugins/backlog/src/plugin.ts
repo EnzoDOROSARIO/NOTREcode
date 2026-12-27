@@ -27,6 +27,8 @@ import {
   backlogImport,
   backlogList,
   backlogMove,
+  backlogRestore,
+  backlogVersion,
   backlogReorder,
   backlogCapture,
   backlogTriage,
@@ -119,6 +121,25 @@ const exposures = exposeTools({
       },
     },
     { _tag: 'Tool' as const, operation: backlogRemove.id, destructive: true },
+    {
+      _tag: 'Tool' as const,
+      operation: backlogRestore.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '{applied|map:true=restored · }b:{item.id}\t{field}: {from|default:nothing} → {to|default:nothing}[[ · {pushes}]]',
+          '`notre backlog get <id>` lists every earlier version of it.',
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: backlogVersion.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: ['{field}: {before|default:nothing} → {after|default:nothing}'],
+      },
+    },
     {
       _tag: 'Tool' as const,
       operation: backlogImport.id,
@@ -315,6 +336,8 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           }),
         }),
         contribute(backlogUpdate).impl({ name: 'sqlite', strength: 'default', run: backlog.update }),
+        contribute(backlogRestore).impl({ name: 'sqlite', strength: 'default', run: backlog.restore }),
+        contribute(backlogVersion).impl({ name: 'sqlite', strength: 'default', run: backlog.version }),
         contribute(backlogMove).impl({ name: 'sqlite', strength: 'default', run: backlog.moveTo }),
         contribute(backlogReorder).impl({ name: 'sqlite', strength: 'default', run: backlog.reorder }),
         contribute(backlogCapture).impl({ name: 'sqlite', strength: 'default', run: backlog.capture }),

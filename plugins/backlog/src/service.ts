@@ -20,6 +20,7 @@ import {
   ClaimConflict,
   type ColumnCategory,
   type Comment,
+  type FieldChange,
   type Item,
   ItemInvalid,
   ItemNotFound,
@@ -33,17 +34,21 @@ import {
   type backlogList,
   type backlogReady,
   type backlogReorder,
+  type backlogRestore,
   type backlogCapture,
   type backlogTriage,
   type TriageEntry,
   type backlogSplit,
   backlogStart,
   type backlogUpdate,
+  type backlogVersion,
   type ImportedItem,
   type StartSelection,
   type backlogStartSelection,
 } from './contracts.ts'
 import { Capture } from './capture.ts'
+import { ItemVersions } from './changes.ts'
+import { TrackerWords } from './tracker.ts'
 import type { ImportedBacklogRecord } from './import-dsh.ts'
 import { ItemRefs } from './refs.ts'
 import { type BacklogSettings, defaultColumns, defaultPrompt } from './settings.ts'
@@ -285,7 +290,14 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
 
   const record = (
     item: string,
-    attribution: { readonly actor: Principal; readonly kind: ActivityKind; readonly text: string; readonly onBehalfOf?: Principal; readonly reason?: string },
+    attribution: {
+      readonly actor: Principal
+      readonly kind: ActivityKind
+      readonly text: string
+      readonly changes?: ReadonlyArray<FieldChange>
+      readonly onBehalfOf?: Principal
+      readonly reason?: string
+    },
   ) =>
     Effect.gen(function* () {
       const at = yield* Clock.currentTimeMillis
@@ -296,6 +308,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         actor: attribution.actor,
         kind: attribution.kind,
         text: attribution.text,
+        changes: attribution.changes ?? [],
         onBehalfOf: attribution.onBehalfOf ?? null,
         reason: attribution.reason ?? null,
       }
@@ -310,7 +323,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     readonly reason?: string
   }
 
-  /** Writes the next state of an item: +1 revision, fresh `updatedAt`, activity, live change. */
+  /** Writes the next state of an item: +1 revision, fresh `updatedAt`, activity with what changed, live change. */
   const commit: (next: Item, activity: CommitActivity | null, options?: { readonly synced?: boolean }) => Effect.Effect<Item, BacklogFailure> = (
     next,
     activity,
@@ -318,15 +331,17 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
   ) =>
     Effect.gen(function* () {
       const at = yield* Clock.currentTimeMillis
-      const updatedAt = Math.max(at, next.updatedAt)
-      // A sync stamps `syncedAt` with the write's own time, so `updatedAt > syncedAt` later means a local change.
+      // A sync stamps `syncedAt` with the write's own time, so `updatedAt > syncedAt` later means a local change: an edit in
+      // the sync's own millisecond is stamped one later, or the next sync would take the tracker's text over it.
+      const updatedAt = Math.max(at, next.updatedAt, options.synced === true || next.external === null ? 0 : next.external.syncedAt + 1)
       const external = options.synced === true && next.external !== null ? { ...next.external, syncedAt: updatedAt } : next.external
       const written: Item = { ...next, external, revision: next.revision + 1, updatedAt }
       // A child closing may finish its parent: the roll-up runs after the write, through `move`, so a grandparent
       // rolls up in turn.
       const before = yield* store.find(next.id)
       yield* store.put(written)
-      if (activity !== null) yield* record(written.id, activity)
+      // The item's earlier versions are these rows: what this write changed, old and new, in the fields a person reads.
+      if (activity !== null) yield* record(written.id, { ...activity, changes: ItemVersions.between(Option.getOrUndefined(before), written) })
       yield* PubSub.publish(changes, { _tag: 'Changed', id: written.id, revision: written.revision, removed: false })
       if (written.parent !== null && board.isClosed(written) && !(Option.isSome(before) && board.isClosed(before.value))) yield* rollup(written)
 
@@ -479,7 +494,18 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         { calls: 0, tokens: 0, costMicros: 0 },
       )
       const children = all.filter(each => each.parent === item.id).map(each => each.id)
-      return { item, comments, activity, receipts, spent, children } satisfies ItemDetail
+      const source = item.external === null ? undefined : (settings.sources ?? []).find(each => each.id === item.external?.source)
+      return {
+        item,
+        comments,
+        // A description of ten thousand characters is read on demand (`backlog.version`): fifty edits of it would otherwise
+        // be a megabyte in every answer.
+        activity: activity.map(entry => ({ ...entry, changes: entry.changes.map(ItemVersions.sent) })),
+        receipts,
+        spent,
+        children,
+        tracker: item.external === null || source === undefined ? null : { id: source.id, kind: source.kind, push: source.push === true },
+      } satisfies ItemDetail
     })
 
   /** Creates one item under the caller (already inside `serialized`); `create` and `split` both land here. */
@@ -589,7 +615,12 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       }),
     )
 
-  const update = (input: typeof backlogUpdate.input.Type) =>
+  /**
+   * One edit of an item's fields, as `backlog.update` makes it and as a restore makes it again. `note` is the line the
+   * activity reads (`restored the earlier title`); it is not the operation's input, because the kernel calls a
+   * contributed run with a second argument of its own.
+   */
+  const edit = (input: typeof backlogUpdate.input.Type, note?: string) =>
     serialized(
       Effect.gen(function* () {
         const actor = yield* caller
@@ -642,9 +673,11 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             })
         }
         const fields = Object.keys(input).filter(key => key !== 'id' && key !== 'expectedRevision')
-        return yield* commit(next, { actor, kind: 'updated', text: `updated ${fields.join(', ')}` })
+        return yield* commit(next, { actor, kind: 'updated', text: note ?? `updated ${fields.join(', ')}` })
       }),
     )
+
+  const update = (input: typeof backlogUpdate.input.Type) => edit(input)
 
   /** Whether the judge reads one kept capture as actionable work; any abstain, refusal or unreadable answer is a no. */
   const judgedActionable = (item: Item) =>
@@ -833,7 +866,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       return yield* load(item.id)
     })
 
-  const moveNow = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number }) =>
+  const moveNow = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number }, note?: string) =>
     serialized(
       Effect.gen(function* () {
         const actor = yield* caller
@@ -852,7 +885,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
           ? { ...item, status: input.status, claim: null, attention: 'none', attentionNote: null }
           : // Moving the item is the person's answer to a tracker disagreement: the next sync pushes its column.
             { ...item, status: input.status, ...(item.attention === 'tracker' ? { attention: 'none' as const, attentionNote: null } : {}) }
-        return yield* commit(next, { actor, kind: 'moved', text: `${item.status} → ${input.status}` })
+        return yield* commit(next, { actor, kind: 'moved', text: note ?? `${item.status} → ${input.status}` })
       }),
     )
 
@@ -897,6 +930,83 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         })
       }),
     )
+
+  /**
+   * An earlier value of one field, put back (plans/work/backlog-versions.md, ask00043): a new edit, never a rewrite of
+   * the history. Any version of the field may be picked, not only the newest: its `before` is what gets written, checked
+   * against the item's revision like every other write. It runs through `backlog.update`, or `backlog.move` for a column,
+   * so it has their rights (an agent still cannot put an item back to done) and it records a version of its own. Our text
+   * stays ours; a column that crosses the tracker's own state is what the next sync sends, and `pushes` says which.
+   */
+  const restore = (input: typeof backlogRestore.input.Type) =>
+    Effect.gen(function* () {
+      const item = yield* load(input.id)
+      const version = (yield* store.activity(item.id)).find(entry => entry.id === input.change)
+      if (version === undefined)
+        return yield* new ItemInvalid({
+          message: `b:${item.id} has no activity ${input.change}`,
+          hint: 'backlog.get lists its activity, and each row that changed something carries the `id` a restore takes.',
+        })
+      const change = version.changes.find(entry => entry.field === input.field)
+      if (change === undefined)
+        return yield* new ItemInvalid({
+          message: `that change of b:${item.id} moved no ${input.field}`,
+          hint: `it changed ${version.changes.map(entry => entry.field).join(', ') || 'nothing a restore puts back'}; name one of those fields.`,
+        })
+      const name = ItemVersions.label(input.field).toLowerCase()
+      const earlier = change.before
+      const current = ItemVersions.asText(input.field, item)
+      if (earlier === current)
+        return yield* new ItemInvalid({
+          message: `the ${input.field} of b:${item.id} already reads what that version holds`,
+          hint: 'pick another version of it, or nothing: backlog.get lists the item’s activity, newest last.',
+        })
+      // What the next sync sends, said before anything is written: a column crossing the tracker's own state, where it pushes.
+      const source = item.external === null ? undefined : (settings.sources ?? []).find(each => each.id === item.external?.source)
+      const push =
+        input.field !== 'status' || earlier === null || source === undefined || item.external === null
+          ? null
+          : TrackerWords.pushSentence({
+              status: earlier,
+              closed: board.isClosed({ ...item, status: earlier }),
+              tracker: { name: TrackerWords.of(source.kind), push: source.push === true },
+              external: { key: item.external.key, state: item.external.state },
+            })
+      if (input.apply !== true) return { applied: false, field: input.field, from: current, to: earlier, item, pushes: push }
+      const reason = `restored the earlier ${name}`
+      if (input.field === 'status') {
+        if (earlier === null) return yield* new ItemInvalid({ message: 'that version of the column is empty', hint: 'Move the item by hand (backlog.move).' })
+        yield* moveNow({ id: item.id, status: earlier, expectedRevision: item.revision }, reason)
+      } else {
+        const write = ItemVersions.writeOf(input.field, earlier)
+        if (write === undefined)
+          return yield* new ItemInvalid({
+            message: `the ${input.field} of b:${item.id} is not a field an edit writes back`,
+            hint: 'A title, description, priority, label list, assignee, parent, estimate or due day restores; a claim, a link and an attention flag keep their own operations.',
+          })
+        yield* edit({ id: item.id, ...write, expectedRevision: item.revision }, reason)
+      }
+
+      return { applied: true, field: input.field, from: current, to: earlier, item: yield* load(item.id), pushes: push }
+    })
+
+  /**
+   * The whole text of one change (`backlog.version`): `backlog.get` sends a long value as its size, and the item's page
+   * reads it here when a person asks to see it before restoring it. A read, and nothing more.
+   */
+  const version = (input: typeof backlogVersion.input.Type) =>
+    Effect.gen(function* () {
+      const item = yield* load(input.id)
+      const entry = (yield* store.activity(item.id)).find(each => each.id === input.change)
+      const change = entry?.changes.find(each => each.field === input.field)
+      if (change === undefined)
+        return yield* new ItemNotFound({
+          id: item.id,
+          hint: `no activity ${input.change} of b:${item.id} moved its ${input.field}; backlog.get lists its activity, and each change row carries the field names.`,
+        })
+
+      return { field: change.field, before: change.before, after: change.after }
+    })
 
   const comment = (input: { readonly id: string; readonly body: string; readonly image?: string }) =>
     serialized(
@@ -1935,6 +2045,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
             actor: dshImportActor,
             kind: 'created',
             text: `imported from dshfiles backlog #${record.ref} (${record.sourceId}), ${record.dshStatus} there`,
+            changes: [],
             onBehalfOf: null,
             reason: null,
           })
@@ -1965,6 +2076,8 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     split,
     create,
     update,
+    restore,
+    version,
     reorder,
     capture,
     triage,

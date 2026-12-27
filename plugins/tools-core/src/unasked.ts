@@ -204,6 +204,7 @@ export const unasked = {
     'backlog.release',
     'backlog.remove',
     'backlog.reorder',
+    'backlog.restore',
     'backlog.split',
     'backlog.triage',
     'backlog.update',

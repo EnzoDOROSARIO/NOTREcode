@@ -2,7 +2,7 @@ import { ModelId } from '@notrecode/models/contracts'
 import { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
-import { Column, type ColumnCategory, TrackerSource } from './contracts.ts'
+import { Column, type ColumnCategory, HistoryLayout, TrackerSource } from './contracts.ts'
 import { DispatchLane } from './executor-dispatch.ts'
 
 export const defaultColumns: ReadonlyArray<Column> = [
@@ -84,6 +84,10 @@ export const BacklogSettings = Schema.Struct({
   slots: Schema.optionalKey(Schema.Record(Schema.String, Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)))).annotate({
     description:
       'Attempts that may run at once per host, e.g. { local: 6, emi: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default.',
+  }),
+  historyLayout: Schema.optionalKey(HistoryLayout).annotate({
+    description:
+      'How an item’s page shows its earlier versions: `reader` (default) lists them on the left with the picked one on the right, `inline` opens each one under its row. The icon beside History switches one panel, and this browser keeps that choice.',
   }),
   /**
    * Ask a judge (`decide.ask`) whether an item the rules already call ready is specified enough to start: `decide` adds

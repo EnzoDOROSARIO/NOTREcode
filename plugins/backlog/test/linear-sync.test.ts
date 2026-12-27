@@ -2,9 +2,19 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Redacted, type Scope } from 'effect'
-import { backlogComment, backlogGet, backlogList, backlogMove, backlogReady, backlogSync, backlogTrackerPush, type TrackerSource } from '../src/contracts.ts'
+import {
+  backlogComment,
+  backlogGet,
+  backlogList,
+  backlogMove,
+  backlogReady,
+  backlogSync,
+  backlogTrackerPush,
+  backlogUpdate,
+  type TrackerSource,
+} from '../src/contracts.ts'
 import { fakeLinear } from './fake-linear.ts'
-import { scratch, session } from './harness.ts'
+import { atOnce, scratch, session } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)), 20_000) // boots the local runtime
@@ -121,6 +131,39 @@ describe('linear sync', () => {
             1,
             'a second sync adds no second link',
           )
+        }),
+      )
+    }),
+  )
+
+  live('an edit made in the very millisecond of a sync is still an edit made here: the next sync keeps it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const linear = fakeLinear({ issues: [{ identifier: 'ENG-5', title: 'Fix login' }] })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          backlog: { sources: [source], http: linear.layer, resolveSecret: ref => Effect.succeed(Redacted.make(`token-for-${ref}`)) },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const id = yield* atOnce(
+            1_767_000_000_000,
+            Effect.gen(function* () {
+              yield* kernel.invoke(backlogSync, {})
+              const item = (yield* kernel.invoke(backlogList, {})).items.find(each => each.external?.key === 'ENG-5')
+              assert.isDefined(item)
+              yield* kernel.invoke(backlogUpdate, { id: item.id, title: 'Fix login, renamed here' })
+
+              return item.id
+            }),
+          )
+          linear.team.issues = [{ identifier: 'ENG-5', title: 'Fix login, renamed there', updatedAt: '2026-02-02T00:00:00Z' }]
+          yield* kernel.invoke(backlogSync, {})
+          const { item } = yield* kernel.invoke(backlogGet, { id })
+          assert.strictEqual(item.title, 'Fix login, renamed here', 'the text written here is not replaced by the tracker’s')
+          assert.strictEqual(item.attention, 'tracker', 'and the disagreement is left for a person')
         }),
       )
     }),

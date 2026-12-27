@@ -382,9 +382,11 @@ const drawn = {
           return
         }
         const module = yield* loading(() => import('@notrecode/backlog/ui/board'))
-        // The feed scrolls to its newest entry above the docked capture box, which only a panel of fixed height shows.
+        // The feed scrolls to its newest entry above the docked capture box, which only a panel of fixed height shows;
+        // an item's page scrolls to its history under its own head the same way.
         const feed = scene.startsWith('backlog-feed')
-        const box = feed ? panelBox(element, scene === 'backlog-feed-phone' ? '100dvh' : '720px') : element
+        const history = scene.startsWith('backlog-history')
+        const box = feed || history ? panelBox(element, history || scene === 'backlog-feed-phone' ? '100dvh' : '720px') : element
         yield* mountIsland({
           component: module.Backlog,
           events: module.default.events,
@@ -396,6 +398,11 @@ const drawn = {
         })
         // The Feed layout, opened with the layout's own button.
         if (feed) yield* pressUntilShown(box, { press: '[data-backlog-layout="feed"]', shows: '#backlog-capture' })
+        // An item opened on its page, for the history it ends with.
+        if (history) {
+          const card = scene === 'backlog-history-one' ? 'f8n1' : 't4m2'
+          yield* pressUntilShown(box, { press: `#backlog-card-${card}`, shows: '#backlog-sheet #backlog-history' })
+        }
         // The unclaimed mirrored item, opened on its page: the head the scene names, with Start agent.
         if (scene === 'backlog-item-phone') yield* pressUntilShown(box, { press: '#backlog-card-z2q6', shows: '#backlog-sheet #backlog-start' })
       }),

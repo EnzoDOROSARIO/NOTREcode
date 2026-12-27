@@ -12,6 +12,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
@@ -27,7 +28,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
-import { Clock, Context, Effect, Layer, Queue, Record, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Layer, Option, Queue, Record, Schema, Stream } from 'effect'
 import { BoardView, BoardViews, type Group } from '../board-view.ts'
 import { Capture } from '../capture.ts'
 import {
@@ -38,6 +39,7 @@ import {
   backlogList,
   backlogMove,
   backlogReconcile,
+  backlogRestore,
   backlogSuggestTitle,
   backlogTitling,
   backlogReorder,
@@ -48,6 +50,7 @@ import {
   backlogWatch,
   Column,
   type ColumnCategory,
+  HistoryLayout,
   Item,
   ItemDetail,
   ItemInvalid,
@@ -55,8 +58,11 @@ import {
   type StartSelection,
   TriageEntry,
 } from '../contracts.ts'
+import { ItemVersions } from '../changes.ts'
 import { Glyphs } from './glyphs.ts'
+import { ItemHistory } from './history.ts'
 import { StartRoute } from './start-route.ts'
+import { BoardWords } from './words.ts'
 
 /**
  * The kanban board (`ui-metadata.ts` `boardPanel`), an Effect UI island the page loads from this plugin's `./ui/board`
@@ -77,9 +83,28 @@ export const boardKind = 'backlog.board'
  */
 export const boardUrl = PanelUrl.make({
   plugin: boardKind,
-  fields: Object.fromEntries(BoardViews.paramNames.map(name => [name, Schema.String])),
-  defaults: Object.fromEntries(BoardViews.paramNames.map(name => [name, ''])),
+  fields: Object.fromEntries([...BoardViews.paramNames, 'history'].map(name => [name, Schema.String])),
+  defaults: Object.fromEntries([...BoardViews.paramNames, 'history'].map(name => [name, ''])),
 })
+
+/** The layout of an item's history a person picked: '' while the `historyLayout` setting decides. */
+const HistoryPick = Schema.Literals(['', ...HistoryLayout.literals])
+type HistoryPick = typeof HistoryPick.Type
+
+/** The last pick on this browser, which a panel whose link names none opens with. */
+const lastHistoryPick = deviceStore('notrecode.backlog.historyLayout', HistoryPick, '')
+
+const isHistoryPick = Schema.is(HistoryPick)
+
+const historyFromUrl = (values: PanelUrlValues<typeof boardUrl.fields>): HistoryPick => (isHistoryPick(values.history) ? values.history : '')
+
+/** Keeps the pick for the panels opened after this one. */
+export const RememberHistoryPick = Command.make('backlog-island/RememberHistoryPick', { args: { pick: HistoryPick } }, ({ pick }) =>
+  Effect.sync(() => {
+    lastHistoryPick.write(pick)
+    return Component.noop
+  }),
+)
 
 /** The view the address bar names; a value this build does not know opens the default. */
 export const viewFromUrl = (values: PanelUrlValues<typeof boardUrl.fields>): BoardView => BoardViews.fromParams(Record.filter(values, value => value !== ''))
@@ -115,6 +140,8 @@ export const BacklogMessage = UiSchema.TaggedEnum({
     at: Schema.optionalKey(Schema.Number),
     /** Whether `titleRoutes` names a model, so the item menu's Generate title can answer. */
     titling: Schema.optionalKey(Schema.Boolean),
+    /** The `historyLayout` setting. */
+    historyLayout: Schema.optionalKey(HistoryLayout),
     /** The live read's answer, not a write's: it says nothing about a write, its error or the composer that sent it. */
     live: Schema.optionalKey(Schema.Boolean),
   },
@@ -130,6 +157,10 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   Browsed: { menuId: Schema.String },
   ClosedSheet: {},
   LoadedDetail: { detail: ItemDetail, pictures: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
+  /** A `Restore` beside one changed field (`change`: the activity row, `field`: which of its fields to put back). */
+  RestoreAsked: { change: Schema.String, field: Schema.String },
+  /** The earlier value went back as a new edit: the board and the open item read again, and the status line says so. */
+  Restored: { field: Schema.String, from: Schema.NullOr(Schema.String), to: Schema.NullOr(Schema.String) },
   PickPicture: {},
   PickedPicture: { id: Schema.String, files: Schema.Array(PickedFile) },
   PictureRead: { id: Schema.String, picture: Pending },
@@ -175,9 +206,11 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   /** The display options or a filter changed: the whole next view, written to the URL. */
   Viewed: { view: BoardView },
   /** The view the address bar named as the panel opened: it may answer after the person already picked one. */
-  UrlViewOpened: { view: BoardView },
+  UrlViewOpened: { view: BoardView, history: HistoryPick },
   /** Back or Forward moved the address bar under the panel. */
-  UrlViewChanged: { view: BoardView },
+  UrlViewChanged: { view: BoardView, history: HistoryPick },
+  /** The icon beside History: this panel's layout, which the next panels open with too. */
+  HistoryLayoutPicked: { layout: HistoryLayout },
   AcceptConfirmed: {},
   AcceptCancelled: {},
   Refresh: {},
@@ -227,7 +260,10 @@ const dragType = 'application/x-notrecode-backlog'
 
 type BacklogReply = typeof BacklogMessage.Type
 
-/** The board read: the columns, the items, when, and whether a title can be generated. */
+const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
+const decodeHistoryLayout = Schema.decodeUnknownOption(HistoryLayout)
+
+/** The board read: the columns, the items, when, whether a title can be generated, and how a history lays out. */
 const readBoard = (client: Context.Service.Shape<typeof KernelClient>) =>
   Effect.all([
     client.invoke(backlogList, {}),
@@ -236,7 +272,13 @@ const readBoard = (client: Context.Service.Shape<typeof KernelClient>) =>
       Effect.map(titling => titling.configured),
       Effect.orElseSucceed(() => false),
     ),
-  ]).pipe(Effect.map(([board, at, titling]) => ({ columns: board.columns, items: board.items, at, titling })))
+    // Read by id, so the board needs no dependency on the config plugin; a server without it keeps the default.
+    client.invokeById('config.get', { key: 'backlog.historyLayout' }, { readOnly: true }).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
+      Effect.map(found => Option.getOrElse(decodeHistoryLayout(found.settings[0]?.value), (): HistoryLayout => 'reader')),
+      Effect.orElseSucceed((): HistoryLayout => 'reader'),
+    ),
+  ]).pipe(Effect.map(([board, at, titling, historyLayout]) => ({ columns: board.columns, items: board.items, at, titling, historyLayout })))
 
 /** One write, then the board again (the sheet reloads from the watch); a write failure names its reason. */
 const writeThenLoad =
@@ -381,6 +423,27 @@ export class MoveItem extends Command.Service<MoveItem>()('backlog-island/MoveIt
 
       return ({ id, status, acceptReview }: { readonly id: string; readonly status: string; readonly acceptReview: boolean }) =>
         writeThenLoad(client)(client.invoke(backlogMove, acceptReview ? { id, status, acceptReview } : { id, status }))
+    }),
+  )
+}
+
+/**
+ * One field of one earlier version, put back (plans/work/backlog-versions.md): `backlog.restore` writes it as a new edit,
+ * so the board and the open item read again and the change shows as the newest version.
+ */
+export class RestoreChange extends Command.Service<RestoreChange>()('backlog-island/RestoreChange', {
+  args: { id: Schema.String, change: Schema.String, field: Schema.String },
+  success: BacklogMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ id, change, field }: { readonly id: string; readonly change: string; readonly field: string }) =>
+        client.invoke(backlogRestore, { id, change, field, apply: true }).pipe(
+          Effect.map(result => BacklogMessage.Restored({ field: result.field, from: result.from, to: result.to })),
+          Effect.catch(error => Effect.succeed<BacklogReply>(BacklogMessage.Failed({ message: describeError(error) }))),
+        )
     }),
   )
 }
@@ -1324,7 +1387,7 @@ const styles = {
     gridTemplateRows: 'auto 1fr',
     gridTemplateAreas: '"title aside" "body aside"',
     alignItems: 'start',
-    flex: '1 0 auto',
+    flex: 'none',
     paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto', gridTemplateAreas: '"title" "aside" "body"' },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto', gridTemplateAreas: '"title" "aside" "body"' },
   }),
@@ -1355,6 +1418,10 @@ const styles = {
     paneCompact: { paddingInline: 2 },
     phone: { paddingInline: 1.5 },
   }),
+  /** Under the text and its sidebar, the history and the comments take both widths, on the text's own left edge. */
+  below: css.class({ paddingTop: 0, '&[data-page="true"]': { maxWidth: 'calc(760px + 280px)' } }),
+  comments: css.class({ maxWidth: '760px' }),
+  commentList: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none', '&:empty': { display: 'none' } }),
   // The breadcrumb gives way first: its id is cut with an ellipsis, never drawn on under the counter beside it.
   crumb: css.class({
     display: 'inline-flex',
@@ -1485,9 +1552,6 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     phone: { minHeight: '44px' },
   }),
-  timeline: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
-  event: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, color: 'fg-subtle', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  eventDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'border-strong', transform: 'translateY(-1px)' }),
   picture: css.class({ maxWidth: '100%', maxHeight: '180px', objectFit: 'contain' }),
   comment: css.class({
     display: 'flex',
@@ -1572,6 +1636,9 @@ const BacklogModel = Schema.Struct({
   itemMenu: Schema.Boolean,
   /** `titleRoutes` names a model: Generate title can answer, else it says which setting to fill. */
   titling: Schema.Boolean,
+  /** The `historyLayout` setting, and what this panel's person picked over it. */
+  historyLayout: HistoryLayout,
+  historyPick: HistoryPick,
   /** The draft shared across layouts. */
   dump: Schema.String,
   /**
@@ -1943,20 +2010,10 @@ const shows = (model: BacklogModel, property: (typeof BoardViews.properties)[num
 
 const categoryOf = (model: BacklogModel, status: string): ColumnCategory => model.columns.find(column => column.id === status)?.category ?? 'todo'
 
+/** The categories a tracker calls closed: an item there is done or dropped, and its issue is closed on the tracker's side. */
+const closedCategory: ReadonlyArray<ColumnCategory> = ['done', 'dropped']
+
 const columnName = (model: BacklogModel, status: string) => model.columns.find(column => column.id === status)?.name ?? status
-
-const priorityNames = { none: 'No priority', urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' } satisfies Record.ReadonlyRecord<Priority, string>
-
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
-
-/** `2026-12-24` as Linear prints a due day: `Dec 24`. */
-const dayLabel = (day: string) => `${months[Number(day.slice(5, 7)) - 1] ?? ''} ${Number(day.slice(8, 10))}`
-
-/** A moment as the list's date column prints it: `Dec 2`. */
-const dateLabel = (at: number) => {
-  const when = new Date(at)
-  return `${months[when.getMonth()]} ${when.getDate()}`
-}
 
 /** How long ago, in the feed's activity line: `now`, `5m`, `3h`, `2d`. */
 const ago = (at: number, now: number) => {
@@ -1966,12 +2023,7 @@ const ago = (at: number, now: number) => {
   const hours = Math.floor(minutes / 60)
   if (hours < 24) return `${hours}h`
   const days = Math.floor(hours / 24)
-  return days < 7 ? `${days}d` : dateLabel(at)
-}
-
-const clock = (at: number) => {
-  const when = new Date(at)
-  return `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
+  return days < 7 ? `${days}d` : BoardWords.date(at)
 }
 
 /** A due day already behind the board's read: the chip turns to the danger ink, as Linear's overdue date does. */
@@ -2002,7 +2054,7 @@ const chipsOf = ({ h, model }: Board, item: Item, options: { readonly priority: 
           h.span
             .class(styles.chip)
             .attr('aria-label', `Priority ${item.priority}`)
-            .attr('data-tip', priorityNames[item.priority])
+            .attr('data-tip', BoardWords.priorities[item.priority])
             .children(priorityGlyph(h, item.priority)),
         ]
       : []),
@@ -2015,7 +2067,7 @@ const chipsOf = ({ h, model }: Board, item: Item, options: { readonly priority: 
           h.span
             .class(overdue(model, item.dueOn) ? styles.chipOverdue : styles.chip)
             .attr('aria-label', `Due ${item.dueOn}`)
-            .children(h.span.class(Glyphs.mark.calendar).children(), dayLabel(item.dueOn)),
+            .children(h.span.class(Glyphs.mark.calendar).children(), BoardWords.day(item.dueOn)),
         ]
       : []),
     ...(shows(model, 'subs') && progress.total > 0
@@ -2173,7 +2225,7 @@ const row = (board: Board, item: Item, group: Group, after: string) => {
           h.span.class(styles.rowChips).children(...chipsOf(board, item, { priority: false })),
           ...(item.external === null ? [] : [h.span.class(styles.cardId).children(item.external.key)]),
           ...(shows(model, 'assignee') && item.assignee !== null ? [avatar(h, item.assignee)] : []),
-          h.span.class(styles.rowDate).children(dateLabel(item.createdAt)),
+          h.span.class(styles.rowDate).children(BoardWords.date(item.createdAt)),
         ),
     ),
   )
@@ -2305,7 +2357,7 @@ const prose = (h: Html.H<BacklogMessage>, text: string, className: string) => h.
 const feedEntry = (board: Board, item: Item, timeShown: boolean) => {
   const { h, model } = board
   const suggestion = suggestionOf(model, item.id)
-  const closed = ['done', 'dropped'].includes(categoryOf(model, item.status))
+  const closed = closedCategory.includes(categoryOf(model, item.status))
   const group: Group = { key: 'feed', title: 'Feed', items: [], estimate: 0, collapsed: false }
   const preview = item.body.trim().slice(0, 600)
   return h.article
@@ -2316,7 +2368,7 @@ const feedEntry = (board: Board, item: Item, timeShown: boolean) => {
       h.span
         .class(styles.entryTime)
         .attr('data-tip', new Date(item.updatedAt).toISOString())
-        .children(timeShown ? clock(item.updatedAt) : ''),
+        .children(timeShown ? BoardWords.clock(item.updatedAt) : ''),
       h.span
         .class(styles.entryGlyph)
         .attr('data-tip', columnName(model, item.status))
@@ -2334,7 +2386,7 @@ const feedEntry = (board: Board, item: Item, timeShown: boolean) => {
         h.div
           .class(styles.chips)
           .children(
-            ...(item.priority === 'none' ? [] : [h.span.class(styles.chip).children(priorityGlyph(h, item.priority), priorityNames[item.priority])]),
+            ...(item.priority === 'none' ? [] : [h.span.class(styles.chip).children(priorityGlyph(h, item.priority), BoardWords.priorities[item.priority])]),
             ...chipsOf(board, item, { priority: false }),
             ...(item.links.length === 0
               ? []
@@ -2390,7 +2442,7 @@ const parsedChips = (h: Html.H<BacklogMessage>, text: string) => {
   return first === undefined
     ? []
     : [
-        ...(first.priority === undefined ? [] : [h.span.class(styles.chip).children(priorityGlyph(h, first.priority), priorityNames[first.priority])]),
+        ...(first.priority === undefined ? [] : [h.span.class(styles.chip).children(priorityGlyph(h, first.priority), BoardWords.priorities[first.priority])]),
         ...first.tags.map(tag => h.span.class(styles.chip).children(h.span.class(styles.labelDot).children(), tag)),
         ...(first.body === '' ? [] : [h.span.children('with a description')]),
       ]
@@ -2568,7 +2620,7 @@ const feed = (board: Board) => {
             ...sections.flatMap(section => [
               h.div.key(`day-${section.title}`).class(styles.daySeparator).attr('role', 'separator').children(section.title),
               ...section.items.map((item, index) =>
-                feedEntry(board, item, index === 0 || clock(section.items[index - 1]?.updatedAt ?? 0) !== clock(item.updatedAt)),
+                feedEntry(board, item, index === 0 || BoardWords.clock(section.items[index - 1]?.updatedAt ?? 0) !== BoardWords.clock(item.updatedAt)),
               ),
             ]),
           ),
@@ -2750,7 +2802,7 @@ const pickBar = ({ h, model }: Board) => {
       )
     if (menu === 'status') return model.columns.map((shown, index) => option(shown.id, [statusGlyph(h, model, shown.id), shown.name], index + 1))
     if (menu === 'priority')
-      return BoardViews.priorityKeys.map((priority, index) => option(priority, [priorityGlyph(h, priority), priorityNames[priority]], index))
+      return BoardViews.priorityKeys.map((priority, index) => option(priority, [priorityGlyph(h, priority), BoardWords.priorities[priority]], index))
     return [
       h.form
         .class(styles.menuForm)
@@ -2975,12 +3027,8 @@ const sheet = ({ h, model }: Board) => {
   const startable = category !== 'done' && category !== 'dropped' && category !== 'review' && item.claim === null
   const progress = BoardViews.subProgress(model.columns, model.items, item.id)
   const parent = item.parent === null ? undefined : model.items.find(each => each.id === item.parent)
-  const timeline = [
-    ...detail.comments.map(comment => ({ at: comment.at, key: comment.id, comment })),
-    ...detail.activity.filter(entry => entry.kind !== 'commented').map(entry => ({ at: entry.at, key: entry.id, entry })),
-  ]
-    .toSorted((left, right) => left.at - right.at)
-    .slice(-40)
+  const comments = detail.comments.toSorted((left, right) => left.at - right.at)
+  const layout = model.historyPick || model.historyLayout
   const page = model.open === 'page'
   const order = shownIds(model)
   const index = order.indexOf(item.id)
@@ -3015,7 +3063,7 @@ const sheet = ({ h, model }: Board) => {
         name: 'Priority',
         kind: 'priority',
         unset: item.priority === 'none',
-        value: [priorityGlyph(h, item.priority), priorityNames[item.priority]],
+        value: [priorityGlyph(h, item.priority), BoardWords.priorities[item.priority]],
       }),
       propertyRow(h, {
         name: 'Assignee',
@@ -3217,36 +3265,50 @@ const sheet = ({ h, model }: Board) => {
             .children(
               `${detail.spent.calls} calls · ${detail.spent.tokens.toLocaleString('en-US')} tokens · ${cost(detail.spent.costMicros)} · ${detail.receipts.length} attempts`,
             ),
-          h.section.class(styles.sheetSection).children(
-            h.h4.class(styles.subhead).children('Activity'),
-            h.ul.class(styles.timeline).children(
-              ...timeline.map(entry =>
-                'comment' in entry && entry.comment !== undefined
-                  ? h.li
-                      .key(entry.key)
-                      .class(styles.comment)
-                      .children(
-                        h.span.class(styles.commentHead).children(avatar(h, entry.comment.author), entry.comment.author.id, `· ${ago(entry.at, model.readAt)}`),
-                        h.div.class(markdownProse).children(...markdownNodes(h, entry.comment.body)),
-                        ...(entry.comment.image
-                          ? [
-                              model.pictures[entry.comment.id]
-                                ? h.img.class(styles.picture).attr('src', model.pictures[entry.comment.id]).attr('alt', 'Attached picture')
-                                : h.span.children('Picture unavailable. Reopen to retry.'),
-                            ]
-                          : []),
-                      )
-                  : h.li
-                      .key(entry.key)
-                      .class(styles.event)
-                      .children(
-                        h.span.class(styles.eventDot).children(),
-                        // Kind, actor and the writer's own words in one line: an attributed write names who did it and for whom.
-                        h.span.children(
-                          'entry' in entry && entry.entry !== undefined ? `${entry.entry.kind} · ${entry.entry.actor.id} · ${entry.entry.text}` : '',
-                        ),
-                        h.span.children(`· ${ago(entry.at, model.readAt)}`),
-                      ),
+        ),
+        // Linear's issue page: the properties in a sidebar beside the text, above it in a narrow pane.
+        ...(page ? [h.div.class(styles.pageAside).children(properties)] : []),
+      ),
+      h.div
+        .attr('data-page', String(page))
+        .class(classes(styles.sheetMain, styles.below))
+        .children(
+          ItemHistory(h, {
+            key: `history-${item.id}`,
+            props: {
+              item,
+              activity: detail.activity,
+              tracker: detail.tracker,
+              columns: model.columns,
+              titles: Object.fromEntries(model.items.map(each => [each.id, each.title])),
+              readAt: model.readAt,
+              busy: model.busy,
+              layout,
+            },
+            onEmit: {
+              RestoreAsked: ({ change, field }) => BacklogMessage.RestoreAsked({ change, field }),
+              LayoutPicked: ({ layout: picked }) => BacklogMessage.HistoryLayoutPicked({ layout: picked }),
+            },
+          }),
+          h.section.class(classes(styles.sheetSection, styles.comments)).children(
+            h.h4.class(styles.subhead).children('Comments'),
+            // Always drawn, so a comment that arrives never moves the composer's place among its siblings: it would mount again.
+            h.ul.class(styles.commentList).children(
+              ...comments.map(comment =>
+                h.li
+                  .key(comment.id)
+                  .class(styles.comment)
+                  .children(
+                    h.span.class(styles.commentHead).children(avatar(h, comment.author), comment.author.id, `· ${ago(comment.at, model.readAt)}`),
+                    h.div.class(markdownProse).children(...markdownNodes(h, comment.body)),
+                    ...(comment.image
+                      ? [
+                          model.pictures[comment.id]
+                            ? h.img.class(styles.picture).attr('src', model.pictures[comment.id]).attr('alt', 'Attached picture')
+                            : h.span.children('Picture unavailable. Reopen to retry.'),
+                        ]
+                      : []),
+                  ),
               ),
             ),
             lentComposer(h, {
@@ -3271,9 +3333,6 @@ const sheet = ({ h, model }: Board) => {
             }),
           ),
         ),
-        // Linear's issue page: the properties in a sidebar beside the text, above it in a narrow pane.
-        ...(page ? [h.div.class(styles.pageAside).children(properties)] : []),
-      ),
     )
 }
 
@@ -3460,7 +3519,8 @@ const board = (context: Board) => {
       // Each overlay sits in a slot that is always drawn, so opening one never shifts the board, and a focused card
       // keeps the focus.
       h.div.key('display-slot').children(...(model.display ? [displayPopover(context)] : [])),
-      h.div.key('delete-report').attr('role', 'status').children(model.report),
+      // The board's one status line: what a delete or a restore did, read out when it changes.
+      h.div.key('report').attr('id', 'backlog-report').attr('role', 'status').children(model.report),
       problem === ''
         ? h.p.key('error').attr('id', 'backlog-error').attr('hidden', '')
         : h.p.key('error').attr('id', 'backlog-error').class(classes(inlineError, styles.errorLine)).attr('role', 'alert').children(problem),
@@ -3561,13 +3621,15 @@ export const BacklogNoDeps = BacklogDef.make({
       capture: null,
       captureAsk: 'none',
       suggestions: [],
-    }).run(boardUrl.load(values => BacklogMessage.UrlViewOpened({ view: viewFromUrl(values) }))),
+      historyLayout: 'reader',
+      historyPick: '',
+    }).run(boardUrl.load(values => BacklogMessage.UrlViewOpened({ view: viewFromUrl(values), history: historyFromUrl(values) || lastHistoryPick.read() }))),
   update: {
     // Asked again after a failed first read, the board waits again: the old failure is not this read's.
     Refresh: $ => $.evolve({ reads: $.model.reads + 1, ...($.model.available === 'failed' ? { available: 'loading' as const, readError: '' } : {}) }),
     // A write reloads the board; an open peek follows that reload, so the comment it just sent (or the status a move
     // changed) is drawn without reopening the item. A pick of an item that is gone is dropped.
-    Loaded: ($, { columns, items, item, capture, at, titling, live }) => {
+    Loaded: ($, { columns, items, item, capture, at, titling, historyLayout, live }) => {
       const asked = $.model.opened || item === undefined || item === '' ? $.model.selected : item
       const ids = new Set(items.map(entry => entry.id))
       const loaded = {
@@ -3576,6 +3638,7 @@ export const BacklogNoDeps = BacklogDef.make({
         items,
         readAt: at ?? $.model.readAt,
         titling: titling ?? $.model.titling,
+        historyLayout: historyLayout ?? $.model.historyLayout,
         busy: live === true ? $.model.busy : false,
         error: live === true ? $.model.error : '',
         readError: '',
@@ -3614,12 +3677,24 @@ export const BacklogNoDeps = BacklogDef.make({
     CaptureClosed: $ => ($.model.captureAsk === 'open' ? releaseCapture($) : $).run(focusNew),
     CardMenu: ($, { id }) => $.evolve({ caret: id, picked: $.model.picked.includes(id) ? $.model.picked : [id], menu: null, menuText: '' }),
     OverflowToggled: ($, { open }) => $.evolve({ overflow: open, display: false }),
-    UrlViewOpened: ($, { view }) => ($.model.viewPicked ? $ : step($, showUrlView($.model, view))),
-    UrlViewChanged: ($, { view }) => step($, showUrlView($.model, view)),
+    UrlViewOpened: ($, { view, history }) => {
+      const picked = { ...$.model, historyPick: $.model.historyPick || history }
+      return step($, picked.viewPicked ? stay(picked) : showUrlView(picked, view))
+    },
+    UrlViewChanged: ($, { view, history }) => step($, showUrlView({ ...$.model, historyPick: history || $.model.historyPick }, view)),
+    // A pick that says what the setting says is no pick: the panel follows the setting again.
+    HistoryLayoutPicked: ($, { layout }) => {
+      const pick = layout === $.model.historyLayout ? '' : layout
+      return $.evolve({ historyPick: pick }).run(boardUrl.save({ history: pick }), RememberHistoryPick.make({ pick }))
+    },
     ClosedSheet: $ => $.evolve({ selected: '', detail: null, itemMenu: false }),
     Expanded: $ => $.evolve({ open: 'page' }),
     Browsed: ($, { menuId }) => $.run(BrowseComposer.make({ menuId })),
     LoadedDetail: ($, { detail, pictures }) => (detail.item.id === $.model.selected ? $.evolve({ detail, pictures: pictures ?? {} }) : $),
+    RestoreAsked: ($, { change, field }) =>
+      $.model.selected === '' || $.model.busy ? $ : $.evolve({ busy: true, error: '' }).run(RestoreChange.make({ id: $.model.selected, change, field })),
+    // The write landed: the board reads again (its reload follows the open item), and the status line names what moved.
+    Restored: ($, { field }) => $.evolve({ busy: false, reads: $.model.reads + 1, report: `Restored the earlier ${ItemVersions.label(field)}` }),
     Moved: ($, { id, status }) => step($, moveOrConfirm($.model, id, status)),
     // A picked card carries the whole pick (dshfiles); an unpicked one carries itself.
     Dragged: ($, { id, from }) => $.evolve({ dragging: $.model.picked.includes(id) ? $.model.picked : [id], dragFrom: from }),
@@ -3739,7 +3814,10 @@ export const BacklogNoDeps = BacklogDef.make({
           ),
   },
   subscriptions: ({ model }) => [
-    Subscription.make('boardUrl', boardUrl.changes.pipe(Stream.map(values => BacklogMessage.UrlViewChanged({ view: viewFromUrl(values) })))),
+    Subscription.make(
+      'boardUrl',
+      boardUrl.changes.pipe(Stream.map(values => BacklogMessage.UrlViewChanged({ view: viewFromUrl(values), history: historyFromUrl(values) }))),
+    ),
     // Nothing reads while a write runs: an answer from before it would undo what the person just did. One read follows it.
     !model.busy && Subscription.make('board', [model.reads] as const, boardRead),
   ],
@@ -3752,6 +3830,7 @@ export const Backlog = BacklogNoDeps.pipe(
     [
       LoadItem.layer,
       MoveItem.layer,
+      RestoreChange.layer,
       ReadPicture.layer,
       CommentItem.layer,
       StartItem.layer,

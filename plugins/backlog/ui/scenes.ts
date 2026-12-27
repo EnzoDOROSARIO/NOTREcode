@@ -15,6 +15,9 @@ import type { Board, Column, Item, Readiness } from '../src/contracts.ts'
  * board in its Feed layout with the layout's own button: the capture box over the items by last activity, and triage's
  * suggestion.
  *
+ * `backlog-history`, `backlog-history-inline` and `backlog-history-one` open an item on its page, scrolled to its history
+ * (`plugins/backlog/src/ui/history.ts`): twelve versions in each layout, and an item nobody edited.
+ *
  * `backlog-ready` and `backlog-ready-phone` draw the Ready work panel (`plugins/backlog/src/ui/ready.ts`) over the same
  * week, as `backlog.ready` answers it: what an agent can start now, then why each other item waits, with the claimed
  * item opened on its reasons.
@@ -38,6 +41,7 @@ const columns: ReadonlyArray<Column> = [
 
 const person = { id: 'local', kind: 'human' }
 const agent = { id: 'explorer', kind: 'agent' }
+const source = { id: 'tracker:linear', kind: 'service' }
 
 const item = (input: {
   readonly id: string
@@ -219,7 +223,11 @@ const board = (items: ReadonlyArray<Item>) => ({ ok: true as const, output: { co
 
 const populated = [claimed, blocked, inReview, mirrored, shipped, firstChild, secondChild, ...week]
 
-/** The claimed item opened in the peek: its sub-items, a Markdown comment from its agent, and what it spent. */
+/**
+ * The claimed item opened in the peek: its sub-items, a Markdown comment from its agent, what it spent, and the earlier
+ * versions of it (plans/work/backlog-versions.md): a person's renamed title and column, and the agent's first
+ * description, with the line that changed. `backlog.restore` answers so the page's Restore can be pressed.
+ */
 const claimedDetail = {
   ok: true as const,
   output: {
@@ -235,15 +243,44 @@ const claimedDetail = {
       },
     ],
     activity: [
-      { id: 'a1', item: 'k3f9', at: now - 6 * hour, actor: person, kind: 'created' as const, text: 'created it' },
-      { id: 'a2', item: 'k3f9', at: now - 2 * hour, actor: agent, kind: 'claimed' as const, text: 'claimed it for an hour' },
-      { id: 'a3', item: 'k3f9', at: now - 2 * hour, actor: agent, kind: 'moved' as const, text: 'moved it todo → doing' },
+      { id: 'a1', item: 'k3f9', at: now - 6 * hour, actor: person, kind: 'created' as const, text: 'created in todo', changes: [] },
+      {
+        id: 'a5',
+        item: 'k3f9',
+        at: now - 5 * hour,
+        actor: person,
+        kind: 'updated' as const,
+        text: 'updated title, body',
+        changes: [
+          { field: 'title', before: 'Scene viewer', after: 'Open a scene by its URL in the viewer' },
+          {
+            field: 'body',
+            // Five lines gone, one added: more than a row shows, so the rest waits behind one press.
+            before: 'A deep link names one scene.\nA capture loads it.\nA docs page loads it.\nA person loads it.\nOne line per reader.',
+            after: claimed.body,
+          },
+        ],
+      },
+      { id: 'a2', item: 'k3f9', at: now - 2 * hour, actor: agent, kind: 'claimed' as const, text: 'claimed it for an hour', changes: [] },
+      {
+        id: 'a3',
+        item: 'k3f9',
+        at: now - 2 * hour,
+        actor: agent,
+        kind: 'moved' as const,
+        text: 'todo → doing',
+        changes: [{ field: 'status', before: 'todo', after: 'doing' }],
+      },
     ],
     receipts: [],
     spent: { calls: 12, tokens: 48_210, costMicros: 182_000 },
     children: ['c1h8', 'c2h9'],
+    tracker: null,
   },
 }
+
+/** `backlog.restore` on the scene: the earlier title goes back, and the page reads the item again. */
+const restored = { ok: true as const, output: { applied: true, field: 'title', from: claimed.title, to: 'Scene viewer', item: claimed, pushes: null } }
 
 /**
  * The mirrored item, unclaimed, opened on its page: the head carries the longest breadcrumb (the tracker key after the
@@ -254,12 +291,135 @@ const mirroredDetail = {
   output: {
     item: mirrored,
     comments: [],
-    activity: [{ id: 'a4', item: 'z2q6', at: now - 3 * hour, actor: person, kind: 'created' as const, text: 'created it' }],
+    activity: [
+      { id: 'a4', item: 'z2q6', at: now - 3 * hour, actor: source, kind: 'created' as const, text: 'imported NOTRE-142 from linear', changes: [] },
+      {
+        id: 'a6',
+        item: 'z2q6',
+        at: now - 2 * hour,
+        actor: source,
+        kind: 'synced' as const,
+        text: 'text; state closed',
+        changes: [{ field: 'title', before: 'Mirror the closed tracker issue', after: mirrored.title }],
+      },
+    ],
     receipts: [],
     spent: { calls: 0, tokens: 0, costMicros: 0 },
     children: [],
+    tracker: { id: 'linear', kind: 'linear', push: false },
   },
 }
+
+const rae = { id: 'rae', kind: 'human' }
+const kit = { id: 'agent:kit', kind: 'agent' }
+
+/** What the trail map item asks for, before and after its last edit: too long for `backlog.get`, so the page reads it. */
+const trailText = (kept: string) =>
+  `When someone saves a trail map, keep a copy on this device so they can open it without a signal.
+
+### Before leaving
+
+Show the download size and the name of the trail. Let the walker cancel while the map is downloading.
+
+${kept}
+
+### On the trail
+
+Open the saved map at the last zoom level. Show the date of the last update below the trail name.
+
+If the route changes, offer to download the new map the next time the device is online.`
+const trailBefore = trailText('Remove saved maps after 30 days.')
+const trailAfter = trailText('Keep saved maps until the walker removes them.')
+
+/** A mirrored item with twelve versions over three days, closed in Linear by its last move. */
+const trail = item({
+  id: 't4m2',
+  title: 'Save trail maps offline',
+  status: 'done',
+  priority: 'medium',
+  body: trailAfter,
+  tags: ['maps'],
+  assignee: rae,
+  dueOn: '2025-12-22',
+  external: { source: 'linear', key: 'TRAIL-42', url: 'https://linear.app/trail/issue/TRAIL-42', state: 'closed', version: '12', syncedAt: now - hour },
+  revision: 12,
+})
+
+/** The same item the day it was written: one version, nothing to open. */
+const fresh = item({ id: 'f8n1', title: 'Share a trail with a friend', status: 'todo', priority: 'medium', tags: ['maps'], assignee: rae })
+
+type Changes = ReadonlyArray<{
+  readonly field: string
+  readonly before: string | null
+  readonly after: string | null
+  readonly long?: { readonly before: number; readonly after: number }
+}>
+
+const trailWrites: ReadonlyArray<readonly [hours: number, who: typeof rae, changes: Changes]> = [
+  [50, rae, []],
+  [48.5, kit, [{ field: 'status', before: 'backlog', after: 'todo' }]],
+  [46.7, kit, [{ field: 'body', before: 'Keep a trail map on the device.', after: 'Keep a trail map on the device.\n\nShow its size before the download.' }]],
+  [44.2, rae, [{ field: 'priority', before: 'none', after: 'medium' }]],
+  [29.8, kit, [{ field: 'title', before: 'Offline maps', after: trail.title }]],
+  [27.5, kit, [{ field: 'assignee', before: null, after: 'human:rae' }]],
+  [
+    24.3,
+    rae,
+    [
+      { field: 'tags', before: null, after: 'maps' },
+      { field: 'estimate', before: null, after: '3' },
+    ],
+  ],
+  [22.9, kit, [{ field: 'status', before: 'todo', after: 'doing' }]],
+  [9.4, rae, [{ field: 'dueOn', before: null, after: '2025-12-22' }]],
+  [8.1, kit, [{ field: 'status', before: 'doing', after: 'review' }]],
+  [6.4, kit, [{ field: 'body', before: null, after: null, long: { before: trailBefore.length, after: trailAfter.length } }]],
+  [5, rae, [{ field: 'status', before: 'review', after: 'done' }]],
+]
+
+const trailDetail = {
+  ok: true as const,
+  output: {
+    item: trail,
+    comments: [],
+    activity: trailWrites.map(([hours, actor, changes], index) => ({
+      id: `v${String(index + 1)}`,
+      item: trail.id,
+      at: now - hours * hour,
+      actor,
+      kind: index === 0 ? ('created' as const) : ('updated' as const),
+      text: index === 0 ? 'created in backlog' : 'updated',
+      changes,
+    })),
+    receipts: [],
+    spent: { calls: 0, tokens: 0, costMicros: 0 },
+    children: [],
+    tracker: { id: 'linear', kind: 'linear', push: true },
+  },
+}
+
+const freshDetail = {
+  ok: true as const,
+  output: {
+    item: fresh,
+    comments: [],
+    activity: [{ id: 'w1', item: fresh.id, at: now - 5 * hour, actor: rae, kind: 'created' as const, text: 'created in todo', changes: [] }],
+    receipts: [],
+    spent: { calls: 0, tokens: 0, costMicros: 0 },
+    children: [],
+    tracker: null,
+  },
+}
+
+const trailFixtures = [
+  { operation: 'backlog.list', reply: board([trail, fresh]) },
+  { operation: 'backlog.get', reply: trailDetail },
+  { operation: 'backlog.version', reply: { ok: true as const, output: { field: 'body', before: trailBefore, after: trailAfter } } },
+  {
+    operation: 'backlog.restore',
+    reply: { ok: true as const, output: { applied: true, field: 'status', from: 'done', to: 'review', item: trail, pushes: null } },
+  },
+]
 
 /** What triage would do with the inbox: the feed draws the high bug as a suggestion to accept. */
 const suggestions = {
@@ -336,6 +496,7 @@ export default defineScenes({
         { operation: 'backlog.list', reply: board(populated) },
         { operation: 'backlog.triage', reply: suggestions },
         { operation: 'backlog.get', reply: claimedDetail },
+        { operation: 'backlog.restore', reply: restored },
       ],
     },
     {
@@ -375,6 +536,7 @@ export default defineScenes({
         { operation: 'backlog.list', reply: board(populated) },
         { operation: 'backlog.triage', reply: suggestions },
         { operation: 'backlog.get', reply: claimedDetail },
+        { operation: 'backlog.restore', reply: restored },
       ],
     },
     {
@@ -386,6 +548,57 @@ export default defineScenes({
         { operation: 'backlog.list', reply: board(populated) },
         { operation: 'backlog.triage', reply: suggestions },
         { operation: 'backlog.get', reply: mirroredDetail },
+      ],
+    },
+    {
+      id: 'backlog-history',
+      label: 'An item with twelve versions: the list on the left, the picked version on the right, and what a restore sends to Linear',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: trailFixtures,
+    },
+    {
+      id: 'backlog-history-inline',
+      label: 'The same twelve versions with the `historyLayout` setting on inline: a version opens under its row',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [
+        ...trailFixtures,
+        {
+          operation: 'config.get',
+          reply: {
+            ok: true,
+            output: {
+              settings: [
+                {
+                  key: 'backlog.historyLayout',
+                  plugin: 'backlog',
+                  value: 'inline',
+                  source: 'installation',
+                  default: 'reader',
+                  hasDefault: true,
+                  modified: true,
+                  layers: [{ source: 'installation', active: true, value: 'inline', location: '/Users/me/.notrecode/config.json' }],
+                  apply: 'live',
+                  scopes: ['installation', 'project'],
+                  secret: false,
+                  description: 'How an item’s page shows its earlier versions.',
+                  note: null,
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+    {
+      id: 'backlog-history-one',
+      label: 'An item with one version: who created it, and nothing to open',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: [
+        { operation: 'backlog.list', reply: board([trail, fresh]) },
+        { operation: 'backlog.get', reply: freshDetail },
       ],
     },
   ],

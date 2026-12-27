@@ -106,6 +106,32 @@ refused with a hint, or, with `acceptReview: true`, accepts the review (`reviews
 item the accept moved. Moving to done by hand after an accepted review needs no integration: it is the escape hatch
 for `doneWhen: integrated`.
 
+### Earlier versions
+
+An item keeps its earlier versions (`plans/work/backlog-versions.md`, VISION §8 line 28): every write that changed a
+field appends the fields it moved — title, description, column, priority, labels, assignee, parent, estimate, due day —
+to the activity row it records anyway, with the old value beside the new one and who wrote it: a person, an agent, or
+the sync that brought the issue (`tracker:<source>`). The item page draws them as its History, newest first; an item
+nobody edited reads "This is the only version."
+
+1. Two layouts, one body (`src/ui/history.ts`): `reader`, the default, keeps the list on the left and the picked version
+   on the right, and on a phone goes list, version, back; `inline` opens a version under its row. The setting
+   `backlog.historyLayout` picks the default, and the icon in the History header switches this panel and is remembered for
+   the next one. A title or a description reads whole with its changed lines marked. A text of more than
+   `ItemVersions.inlineLimit` characters travels as its size — fifty description edits of ten thousand characters are
+   25 KB in `backlog.get`, not a megabyte — and `backlog.version { id, change, field }` reads it when its version opens,
+   before anything can be put back.
+2. `backlog.restore { id, change, field, apply? }` puts one field of **any** of those versions back (not only the newest),
+   as a new edit: it runs through `backlog.update`, or `backlog.move` for a column, so it has their rights (an agent still
+   cannot put an item back to done) and its own version records it. It previews unless `apply: true` and refuses a value
+   the item already reads.
+3. What leaves this copy: our text stays ours, and a column that crosses the tracker's own state is pushed at the next
+   sync, where the source has `push: true` — its row says so in words (`reopens NOTRE-142 on Linear at the next sync`),
+   and `backlog.restore` answers the same sentence as `pushes`. Once under the history, when the item mirrors one.
+4. Nothing is recorded when nothing changed: a sync of a hundred unchanged issues appends no row at all (an unchanged
+   issue returns before its item is written), and an import or a capture records one activity per item and no version,
+   because a creation is no one's earlier version.
+
 ### Dependencies and decomposition
 
 Item links carry the dependency graph. An A → B edge means **A waits on B**, written one of two ways:

@@ -83,6 +83,7 @@ const detail = (shown: Item): ItemDetail => ({
   receipts: [],
   spent: { calls: 0, tokens: 0, costMicros: 0 },
   children: [],
+  tracker: null,
 })
 
 const loaded = (fields: { readonly columns?: ReadonlyArray<Column>; readonly items?: ReadonlyArray<Item> }) =>

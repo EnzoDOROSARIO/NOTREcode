@@ -12,7 +12,7 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspacePlugin, type WorkspaceOptions } from '@notrecode/workspace'
 import { integrationQueuePlugin } from '../../integration-queue/src/plugin.ts'
 import type { IntegrationQueueOptions } from '../../integration-queue/src/contracts.ts'
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { Clock, ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { backlogGet, backlogWatch, type Item, type ItemDetail } from '../src/contracts.ts'
@@ -37,6 +37,24 @@ export const scratch = Effect.gen(function* () {
 
   return { root, home: path.join(root, 'home'), workspace }
 })
+
+/** A live clock whose wall-clock reading is `at`, with everything else — nanos and sleep — on the real clock. */
+const frozenAt = (live: Clock.Clock, at: number): Clock.Clock => ({
+  currentTimeMillis: Effect.succeed(at),
+  currentTimeMillisUnsafe: () => at,
+  currentTimeNanos: live.currentTimeNanos,
+  currentTimeNanosUnsafe: () => live.currentTimeNanosUnsafe(),
+  monotonicTimeNanos: live.monotonicTimeNanos,
+  monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+  sleep: duration => live.sleep(duration),
+})
+
+/**
+ * One clock reading for everything under `effect`: two writes at one clock time, which a real millisecond gives
+ * only sometimes. Time still sleeps on the real clock, so a scripted turn keeps its own pace.
+ */
+export const atOnce = <A, E, R>(at: number, effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(Clock.Clock, live => Effect.provideService(effect, Clock.Clock, frozenAt(live, at)))
 
 /** The route a test's start picks: the scripted model the session's agent loop answers with. */
 export const scriptedRoute = { model: 'scripted/default', account: null, effort: null }

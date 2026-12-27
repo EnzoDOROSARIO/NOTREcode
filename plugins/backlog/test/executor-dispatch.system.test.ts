@@ -185,6 +185,7 @@ const fixturePlugin = (fixtures: Fixtures) =>
               receipts: [],
               spent: { calls: 0, tokens: 0, costMicros: 0 },
               children: [],
+              tracker: null,
             })),
           ),
       }),

@@ -4,11 +4,11 @@
     {
       "id": "board",
       "title": "The board",
-      "summary": "A kanban board shared by people and agents: columns of items, permanent deletion of picked items after one confirmation, an item sheet to add, comment with text or a picture, start an agent and read the activity, and a keyboard or drag move between columns. A panel of the backlog plugin, off by default; Settings › Plugins turns it on.",
+      "summary": "A kanban board shared by people and agents: columns of items, permanent deletion of picked items after one confirmation, an item sheet to add, comment with text or a picture, start an agent, read the activity, and put one of its earlier versions back as a new edit. A panel of the backlog plugin, off by default; Settings › Plugins turns it on.",
       "surfaces": ["web", "cli"],
-      "operations": ["backlog.list", "backlog.get", "backlog.create", "backlog.comment", "backlog.remove"],
-      "settings": ["backlog.enabled", "backlog.columns"],
-      "vision": ["8.1"],
+      "operations": ["backlog.list", "backlog.get", "backlog.create", "backlog.comment", "backlog.remove", "backlog.restore", "backlog.version"],
+      "settings": ["backlog.enabled", "backlog.columns", "backlog.historyLayout"],
+      "vision": ["8.1", "8.28"],
       "reach": { "at": "/", "expect": "Board" },
       "evidence": {
         "web": {
@@ -34,6 +34,51 @@
           "test": "the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done"
         },
         {
+          "kind": "unit",
+          "file": "plugins/backlog/test/version-history.test.ts",
+          "test": "a sync of a hundred unchanged issues adds no row at all, and one whose text changed records that change"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/version-history.test.ts",
+          "test": "bringing one back writes a new version, and any earlier version may be picked, not only the newest"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/version-history.test.ts",
+          "test": "an assignee goes back as the same principal, kind and all, even when its id gives the kind away wrong"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/version-history.test.ts",
+          "test": "a description too long to travel with every read is named by its size, and backlog.version reads the text"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/version-history.test.ts",
+          "test": "a column restored across the tracker’s own state is what the next sync sends, and the preview says so"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/version-payload.test.ts",
+          "test": "fifty edits of ten thousand characters stay out of backlog.get, which names each size instead"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/backlog/test/item-history.effect.test.ts",
+          "test": "two panels keep their own layout: inline in one leaves the other on the reader, in the page and in the URL"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/backlog/test/backlog-history.system.test.ts",
+          "test": "the version opens beside the list, or under its row by the setting; a phone goes list, version, back; Restore says what Linear is sent and works from the keyboard"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/backlog/test/backlog-versions.system.test.ts",
+          "test": "a long description reads back from the store, the layout a person picked survives a reload, and Restore writes the earlier title"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/backlog/artifacts/backlog-desktop-01-board.png",
           "phone": "plugins/backlog/artifacts/backlog-phone-01-board.png"
@@ -47,6 +92,16 @@
           "kind": "screenshot",
           "desktop": "plugins/backlog/artifacts/backlog-desktop-10-composer-chip.webp",
           "phone": "plugins/backlog/artifacts/backlog-phone-10-composer-chip.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-history-reader-text-desktop-dark.webp",
+          "phone": "plugins/backlog/artifacts/backlog-history-reader-text-phone-dark.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-history-inline-text-desktop-light.webp",
+          "phone": "plugins/backlog/artifacts/backlog-history-inline-text-phone-light.webp"
         },
         { "kind": "cli", "recording": "plugins/backlog/artifacts/backlog-list.txt" }
       ]

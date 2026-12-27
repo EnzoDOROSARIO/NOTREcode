@@ -131,7 +131,7 @@ const board = (): Surface => {
           panel = panel.resolve(boardUrl.writing, undefined)
         }
         readUrl = () => {
-          panel = panel.send(BacklogMessage.UrlViewChanged({ view: viewFromUrl(Effect.runSync(boardUrl.read)) }))
+          panel = panel.send(BacklogMessage.UrlViewChanged({ view: viewFromUrl(Effect.runSync(boardUrl.read)), history: '' }))
         }
         chosen = () => (panel.model.view.group === 'status' ? '' : panel.model.view.group)
       }),

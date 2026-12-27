@@ -162,6 +162,27 @@ export const ActivityKind = Schema.Literals([
 ])
 export type ActivityKind = typeof ActivityKind.Type
 
+/**
+ * One field one write changed, as the one string a row prints and a restore reads back (`null`: unset). `field` is free
+ * text so a row written by a later build still decodes; the fields that get a version are `plugins/backlog/src/changes.ts`.
+ */
+export const FieldChange = Schema.Struct({
+  field: Schema.String,
+  before: Schema.NullOr(Schema.String),
+  after: Schema.NullOr(Schema.String),
+  /**
+   * Set when a value is too long to travel with every read of the item (`ItemVersions.inlineLimit`): `before`/`after` are
+   * then null and these are how many characters each side holds. `backlog.version` reads the text itself.
+   */
+  long: Schema.optionalKey(
+    Schema.Struct({
+      before: Schema.NullOr(Count),
+      after: Schema.NullOr(Count),
+    }),
+  ),
+})
+export type FieldChange = typeof FieldChange.Type
+
 export const Activity = Schema.Struct({
   id: Schema.String,
   item: ItemId,
@@ -169,6 +190,11 @@ export const Activity = Schema.Struct({
   actor: Principal,
   kind: ActivityKind,
   text: Schema.String,
+  /**
+   * What this write changed, field by field, old and new: the item's earlier versions are its activity rows that carry
+   * one. Empty for a creation (an item is no one's earlier version) and for a write that changed no tracked field.
+   */
+  changes: Schema.Array(FieldChange).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /**
    * The person the actor acted for, when the write was attributed (`backlog.done`): the activity names the real actor,
    * the person accountable for it, and why. Absent on a direct write, where the actor is the person.
@@ -178,6 +204,10 @@ export const Activity = Schema.Struct({
   reason: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(500)))),
 })
 export type Activity = typeof Activity.Type
+
+/** How an item's page lays out its earlier versions: `reader` beside the list, `inline` under the pressed row. */
+export const HistoryLayout = Schema.Literals(['reader', 'inline'])
+export type HistoryLayout = typeof HistoryLayout.Type
 
 /** What an attempt's thread had spent in all, from `usage.report`, when the run reached review or ended. */
 export const Receipt = Schema.Struct({
@@ -200,6 +230,18 @@ export const ItemDetail = Schema.Struct({
   /** The newest receipt of each thread, added up. */
   spent: Schema.Struct({ calls: Count, tokens: Count, costMicros: Count }),
   children: Schema.Array(ItemId),
+  /**
+   * The tracker the item is mirrored from, when it is: what its page names (`kind` is the word a person knows, `id` the
+   * configured source) and whether a status that crosses the tracker's own state is sent there at the next sync. Never
+   * the source's token.
+   */
+  tracker: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      kind: Schema.String,
+      push: Schema.Boolean,
+    }),
+  ),
 })
 export type ItemDetail = typeof ItemDetail.Type
 
@@ -407,6 +449,69 @@ export const backlogMove = defineOperation({
   }),
   output: Item,
   error: WriteError,
+})
+
+/**
+ * An earlier value of one field, put back: a new edit, never a rewrite of the history (golden rule 17). It runs through
+ * `backlog.update` or `backlog.move`, so it has exactly those rights — an agent still cannot put an item back to done —
+ * and it records a version of its own. Any version of the field may be picked, not only the newest: the value it held
+ * before is written over whatever the field reads now, checked against the item's revision. The text of an item mirrored
+ * from GitHub or Linear changes here only; a column that crosses the tracker's own state is what the next sync sends,
+ * and `pushes` says so in words.
+ */
+export const backlogRestore = defineOperation({
+  id: 'backlog.restore',
+  kind: 'mutation',
+  exposure: ['default'],
+  description: `Put one field of an item back to what one of its earlier versions held, as a new edit. ${userAsked} \`change\` is the activity entry's id from backlog.get (the rows that carry \`changes\`) and \`field\` the field of that entry to put back; any row of the field may be picked, not only the newest. Previews unless \`apply: true\`, and moves a column through backlog.move with its rules (an agent cannot restore an item to done). Text changes stay here for an item mirrored from GitHub or Linear; \`pushes\` names the column the next sync sends to the tracker when the restore crosses its own state.`,
+  input: Schema.Struct({
+    id: Schema.String,
+    change: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)).annotate({
+      description: 'The activity entry whose change to undo: its `id` in backlog.get.',
+    }),
+    field: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(32)).annotate({
+      description: 'Which changed field of that entry to put back (`title`, `body`, `status`, `priority`, `tags`, `assignee`, `parent`, `estimate`, `dueOn`).',
+    }),
+    apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the earlier value back; without it, nothing changes.' })),
+  }),
+  output: Schema.Struct({
+    applied: Schema.Boolean,
+    field: Schema.String,
+    /** What the field reads now, and what restoring it writes. */
+    from: Schema.NullOr(Schema.String),
+    to: Schema.NullOr(Schema.String),
+    item: Item,
+    /**
+     * What the next sync sends to the tracker because of this restore, in one sentence (`reopens NOTRE-142 on linear`),
+     * or null: only a column that crosses the tracker's own state is sent, and only where the source pushes.
+     */
+    pushes: Schema.NullOr(Schema.String),
+  }),
+  error: WriteError,
+})
+
+/**
+ * The whole text of one change (`plans/work/backlog-versions.md`, review of ask00043): `backlog.get` leaves a value over
+ * `ItemVersions.inlineLimit` out and names its size, so fifty description edits cost a page a few kilobytes instead of a
+ * megabyte. The item's page reads the text here when a person asks to see it, before restoring it.
+ */
+export const backlogVersion = defineOperation({
+  id: 'backlog.version',
+  kind: 'query',
+  exposure: ['default'],
+  description: `The whole earlier and later text of one field of one activity entry, for a text too long to travel with every read of the item: backlog.get names the change and how many characters it holds. Read-only.`,
+  input: Schema.Struct({
+    id: ItemId,
+    change: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)).annotate({ description: 'The activity entry, as backlog.get lists it.' }),
+    field: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(32)).annotate({ description: 'The changed field of that entry to read.' }),
+  }),
+  output: Schema.Struct({
+    field: Schema.String,
+    /** What the field held before that write, and what it held after it; null when it was unset. */
+    before: Schema.NullOr(Schema.String),
+    after: Schema.NullOr(Schema.String),
+  }),
+  error: ReadError,
 })
 
 export const backlogCapture = defineOperation({
@@ -963,6 +1068,8 @@ export const operations = [
   backlogCreate,
   backlogUpdate,
   backlogMove,
+  backlogRestore,
+  backlogVersion,
   backlogReorder,
   backlogCapture,
   backlogTriage,
