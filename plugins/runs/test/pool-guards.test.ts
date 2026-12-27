@@ -28,7 +28,6 @@ const request = (overrides: Partial<PoolInput> = {}): PoolInput => ({
   paused: false,
   diskFreeBytes: 90_000_000_000,
   lowDiskBytes: 5_000_000_000,
-  accountRoom: null,
   items: [item('item-0'), item('item-1')],
   ...overrides,
 })
@@ -61,20 +60,6 @@ describe('the disk the pool keeps free', () => {
   it('reads a floor nobody set as no gate, and a disk nobody could read as no gate either', () => {
     assert.strictEqual(planPool(request({ diskFreeBytes: 1_000_000_000, lowDiskBytes: null })).idle, 'none')
     assert.strictEqual(planPool(request({ diskFreeBytes: null, lowDiskBytes: 5_000_000_000 })).idle, 'none')
-  })
-})
-
-describe('an account that has no room left', () => {
-  it('refuses, and says no account has room', () => {
-    const answer = planPool(request({ accountRoom: false }))
-    assert.deepStrictEqual(answer.start, [])
-    assert.strictEqual(answer.idle, 'accounts')
-    assert.strictEqual(answer.words, 'No account has room left before it fills: nothing starts.')
-  })
-
-  it('counts a read nobody answered as no guard', () => {
-    assert.strictEqual(planPool(request({ accountRoom: null })).idle, 'none')
-    assert.strictEqual(planPool(request({ accountRoom: true })).idle, 'none')
   })
 })
 

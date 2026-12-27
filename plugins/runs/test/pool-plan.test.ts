@@ -33,7 +33,6 @@ const request = (overrides: Partial<PoolInput> = {}): PoolInput => ({
   paused: false,
   diskFreeBytes: 90_000_000_000,
   lowDiskBytes: 5_000_000_000,
-  accountRoom: null,
   items: queue(10),
   ...overrides,
 })

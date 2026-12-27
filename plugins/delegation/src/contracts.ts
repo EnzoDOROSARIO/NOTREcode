@@ -189,7 +189,10 @@ export const delegationFill = defineOperation({
     }),
     loadBelow: Schema.Number.annotate({ description: 'Host 1-minute load at or above which fill starts nothing.' }),
     max: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).annotate({ description: 'The most items one fill starts.' }),
-    agent: Schema.NonEmptyString.annotate({ description: 'Agent each started item runs as.' }),
+    agent: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description:
+        'Agent each started item runs as. Left out, `runs.pool.agent` names it, and failing that the agent a new thread gets by default, read when the start runs; no model is ever written in the code.',
+    }),
     project: Schema.optionalKey(Schema.String).annotate({ description: 'Absolute project path passed to `backlog.start`.' }),
     tag: Schema.optionalKey(Schema.String).annotate({ description: 'Only ready items with this tag.' }),
     exclude: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
@@ -201,7 +204,7 @@ export const delegationFill = defineOperation({
     load: Schema.NullOr(Schema.Number),
     ready: Schema.Int,
     started: Schema.Array(Schema.Struct({ itemId: Schema.String, threadId: Schema.String })),
-    refused: Schema.Literals(['none', 'off', 'paused', 'disk', 'accounts', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked']),
+    refused: Schema.Literals(['none', 'off', 'paused', 'disk', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked']),
     /** The pool's reason line, plus why nothing an agent made could start when the open asks could not be read. */
     words: Schema.String,
     failed: Schema.Array(Schema.Struct({ itemId: Schema.String, message: Schema.String })),

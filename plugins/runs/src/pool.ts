@@ -23,7 +23,7 @@ export const PoolItem = Schema.Struct({
 export type PoolItem = typeof PoolItem.Type
 
 /** Why nothing started, or `none` when something does: the one word every surface shows beside the count. */
-const PoolIdle = Schema.Literals(['none', 'off', 'paused', 'disk', 'accounts', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked'])
+const PoolIdle = Schema.Literals(['none', 'off', 'paused', 'disk', 'atMinimum', 'atMaximum', 'load', 'loadUnknown', 'emptyQueue', 'blocked'])
 type PoolIdle = typeof PoolIdle.Type
 
 export const PoolInput = Schema.Struct({
@@ -53,10 +53,6 @@ export const PoolInput = Schema.Struct({
   diskFreeBytes: Schema.NullOr(Schema.Number).annotate({ description: 'Free space on the installation home’s volume; null when it could not be read.' }),
   lowDiskBytes: Schema.NullOr(Schema.Number).annotate({
     description: 'Free space under which nothing starts; null leaves this call without a disk gate.',
-  }),
-  accountRoom: Schema.NullOr(Schema.Boolean).annotate({
-    description:
-      'Whether an account has room left before it fills: false refuses, and null means no account read answered (the plugin is off).',
   }),
   items: Schema.Array(PoolItem).annotate({ description: 'The ready queue, in the order it should be started.' }),
 })
@@ -94,13 +90,11 @@ const gigabytes = (bytes: number) => Math.round(bytes / 1_000_000_000)
 export const planPool = (input: PoolInput): PoolPlan => {
   // An item whose start failed inside the window, or one that failed too often, takes no place and no count: the queue is
   // read again for it once the wait is over or a person starts it by hand.
-  const startable = input.items.filter(
-    item => !item.waiting && (input.trigger === 'minimum' ? onBoard(item) && askedFor(item) : onBoard(item)),
-  )
+  const startable = input.items.filter(item => !item.waiting && (input.trigger === 'minimum' ? onBoard(item) && askedFor(item) : onBoard(item)))
   const band = `${input.working} working, minimum ${input.minimum}${input.maximum === null ? '' : `, maximum ${input.maximum}`}`
   if (input.trigger === 'minimum' && input.minimum <= 0) return { start: [], idle: 'off', words: 'The minimum is 0: nothing starts on its own.' }
-  // The guards a person can see and work on, before the arithmetic: a paused pool, a full disk and an account that has no
-  // room left all start nothing, and each says which one it was.
+  // The guards a person can see and work on, before the arithmetic: a paused pool and a full disk both start nothing, and
+  // each says which one it was. Account room and a day's spend are routing's and `budgets`' own refusals, not the pool's.
   if (input.paused) return { start: [], idle: 'paused', words: 'The pool is paused: nothing starts on its own.' }
   if (input.lowDiskBytes !== null && input.diskFreeBytes !== null && input.diskFreeBytes < input.lowDiskBytes)
     return {
@@ -108,7 +102,6 @@ export const planPool = (input: PoolInput): PoolPlan => {
       idle: 'disk',
       words: `${gigabytes(input.diskFreeBytes)} GB free of the ${gigabytes(input.lowDiskBytes)} GB the pool keeps: nothing starts.`,
     }
-  if (input.accountRoom === false) return { start: [], idle: 'accounts', words: 'No account has room left before it fills: nothing starts.' }
   if (input.loadBelow !== null && input.load === null) return { start: [], idle: 'loadUnknown', words: 'The host load could not be read, so nothing starts.' }
   if (input.loadBelow !== null && input.load !== null && input.load >= input.loadBelow)
     return { start: [], idle: 'load', words: `Host load ${input.load} is at or above ${input.loadBelow}: nothing starts.` }

@@ -27,6 +27,10 @@ export const RunsConfig = Schema.Struct({
   }),
   pool: Schema.optionalKey(
     Schema.Struct({
+      agent: Schema.optionalKey(Schema.NonEmptyString).annotate({
+        description:
+          'The agent an automatic start runs as. Unset: the agent a new thread gets by default, read when the start runs, and a start that finds none says to set this. Its account and model are routing’s own choice, never written here.',
+      }),
       lowDiskBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
         description:
           'Free space on the installation home’s volume under which the automatic pool starts nothing. Default 5000000000 (5 GB). A disk nobody could read is no gate: the load gate still holds.',
@@ -47,8 +51,7 @@ export const RunsConfig = Schema.Struct({
       }),
     }),
   ).annotate({
-    description:
-      'The guards of the automatic pool (`runs.minRunningTurns`): the disk floor, a person’s pause, and how a failed start is remembered per item.',
+    description: 'The guards of the automatic pool (`runs.minRunningTurns`): the disk floor, a person’s pause, and how a failed start is remembered per item.',
   }),
   goesFirst: Schema.optionalKey(Schema.Boolean).annotate({
     description:

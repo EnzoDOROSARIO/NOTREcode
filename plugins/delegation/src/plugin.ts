@@ -34,7 +34,7 @@ import { MessagePages } from '@notrecode/threads/message-pages'
 import { type PlacementFacts, threadsPlacementFacts, threadsReadable } from '@notrecode/threads/facts'
 import { shellThreadJobs } from '@notrecode/tools-core/contracts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
-import { Cache, Cause, Clock, Duration, Effect, Exit, Option, RcMap, Result, Schedule, Schema, Semaphore, Stream } from 'effect'
+import { Cache, Cause, Clock, Duration, Effect, Exit, Option, Queue, RcMap, Result, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient, type Statement } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
@@ -114,7 +114,7 @@ import { SubagentLabels } from './ui/subagent-labels.ts'
 import { type RunDetail, type RunState, RunStates } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { HostLifetime } from '@notrecode/runtime-contracts/services'
+import { HostLifetime, LiveConfig } from '@notrecode/runtime-contracts/services'
 
 export interface DelegationOptions {
   /** Draw the turn footer's subagent list and the results notice among the messages. Default true. */
@@ -585,10 +585,14 @@ const decodeFillItems = Schema.decodeUnknownEffect(Schema.Struct({ items: Schema
 const decodeFillStart = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))
 /** The `runs.pool` settings one decision reads: the disk floor, the wait after a failed start, and the pause. */
 const FillPoolSettings = Schema.Struct({
+  /** The agent an automatic start runs as; left out, the agent a new thread gets by default, read when the start runs. */
+  agent: Schema.optionalKey(Schema.NonEmptyString),
   lowDiskBytes: Schema.optionalKey(Schema.Int),
   retryAfterMinutes: Schema.optionalKey(Schema.Int),
   maxFailures: Schema.optionalKey(Schema.Int),
   paused: Schema.optionalKey(Schema.Boolean),
+  /** Seconds between the automatic pool's safety decisions; 0 leaves it off. Read by the loop, not by a decision. */
+  every: Schema.optionalKey(Schema.Int),
 })
 /** The ask nodes one thread works on (`workstream.thread`): the ids a person's ask has in the work files. */
 const decodeFillThreadNodes = Schema.decodeUnknownEffect(Schema.Struct({ nodes: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })) }))
@@ -603,11 +607,43 @@ interface AskAnswer {
   readonly read: AskRead
 }
 type AskRead = 'read' | 'off' | 'failed'
-/** Whether a failed start blames the item itself, by the backlog's own error, rather than everything at once. */
-const itemFault = (error: { readonly _tag: string; readonly error?: unknown }) => {
-  const inner = decodeInner(error.error)
+/** The backlog errors that blame one item; a tracker, a budget or routing failing hits every start and charges none. */
+const itemFaultTags: ReadonlyArray<string> = ['BacklogFailure', 'ClaimConflict', 'ItemInvalid', 'ItemNotFound', 'RevisionConflict', 'TransitionRefused']
+/** One run event as the watcher carries it: its tag, and on a life the state it reached. */
+const RunLifecycle = Schema.Struct({ event: Schema.Struct({ _tag: Schema.String, state: Schema.optionalKey(Schema.String) }) })
+const decodeRunLifecycle = Schema.decodeUnknownOption(RunLifecycle)
+type RunEvent = typeof RunLifecycle.Type
+/** One item change as the board's watcher carries it. */
+const BacklogChanged = Schema.Struct({ _tag: Schema.String, removed: Schema.Boolean })
+const decodeBacklogChanged = Schema.decodeUnknownOption(BacklogChanged)
+type BoardChange = typeof BacklogChanged.Type
 
-  return inner._tag === 'Some' && inner.value._tag === 'BacklogFailure'
+/**
+ * The loop's own rules, in one place the loop and its tests read: which run event can open a place, which item change can
+ * make one ready, and which failed start blames the item rather than everything at once. Each takes an event the watch
+ * already decoded (`decodeRunLifecycle`, `decodeBacklogChanged`), so nothing here parses a payload twice.
+ */
+export class PoolRules {
+  /**
+   * A run event that can open a place for the pool: a life that ends or parks. A turn's own steps (an activity, a progress)
+   * open none, and the event names no run kind, so a settled life of any kind counts — one decision per event that can leave
+   * a gap, never one per step of a busy installation.
+   */
+  static opensGap(event: RunEvent) {
+    const { _tag, state } = event.event
+
+    return _tag === 'Lifecycle' && state !== undefined && RunStates.isResting(state)
+  }
+  /** An item change that can make one ready: a removal takes a ready item away, and the watch's own ping is no change. */
+  static readiesItem(change: BoardChange) {
+    return change._tag === 'Changed' && !change.removed
+  }
+  /** Whether a failed start blames the item itself rather than everything at once: anything else (a tracker, a budget, routing) hit every start. */
+  static itemFault(error: { readonly _tag: string; readonly error?: unknown }) {
+    const inner = decodeInner(error.error)
+
+    return inner._tag === 'Some' && itemFaultTags.includes(inner.value._tag)
+  }
 }
 
 /** The run states a run never leaves: a child in one of them is done working. */
@@ -3597,6 +3633,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             // own starts only what a person asked for.
             const trigger = input.target === undefined ? 'minimum' : 'request'
             const pool: typeof FillPoolSettings.Type = Option.getOrElse(yield* resolveSetting({ key: 'runs.pool', schema: FillPoolSettings }), () => ({}))
+            // The call's own agent, else the pool's, else nothing: `backlog.start` then runs the agent a new thread gets by
+            // default, and a start that cannot find one fails as any other fault does.
+            const agent = input.agent ?? pool.agent
             const lowDiskBytes = pool.lowDiskBytes ?? 5_000_000_000
             const retryAfterMs = (pool.retryAfterMinutes ?? 10) * 60_000
             const maxFailures = pool.maxFailures ?? 2
@@ -3660,9 +3699,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 paused,
                 diskFreeBytes,
                 lowDiskBytes,
-                // Nothing cheap answers whether an account has room across the installation: the accounts plugin reads one
-                // account at a time through its CLI, and already stops routing one near full. Left unread, the guard is off.
-                accountRoom: null,
                 items: ready.map(item => ({
                   id: item.id,
                   createdBy: creatorOf(item.createdBy.kind),
@@ -3685,41 +3721,63 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             // Exactly the ids the pool answered, in the queue's order: no caller slices a list any more, so the items a
             // minimum may start are the items that start.
             const wanted = new Set(plan.start)
-            const outcomes = yield* Effect.forEach(
-              ready.filter(item => wanted.has(item.id)),
-              item =>
-                kernel
-                  .invokeEncoded('backlog.start', {
-                    id: item.id,
-                    agent: input.agent,
-                    ...(input.project === undefined ? {} : { project: input.project }),
-                  })
-                  .pipe(
-                    Effect.result,
-                    Effect.map(outcome => ({ item, outcome })),
-                  ),
-              { concurrency: 1 },
-            )
+            const queue = ready.filter(item => wanted.has(item.id))
             const started: Array<{ readonly itemId: string; readonly threadId: string }> = []
             const failed: Array<{ readonly itemId: string; readonly message: string }> = []
             /** The fault that hit everything, if one did: it pauses the pool instead of charging the items it touched. */
             let pausedBy: string | null = null
-            for (const { item, outcome } of outcomes) {
+            /** Why the pass stopped with items still to try: a person turned the pool off or paused it, or a read failed. */
+            let stoppedEarly: string | null = null
+            /** The band as it stands now (`None` when it cannot be read), for a pass that began under another one. */
+            const bandNow = () =>
+              Effect.gen(function* () {
+                const minimum = Option.getOrElse(yield* resolveSetting({ key: 'runs.minRunningTurns', schema: Schema.Int }), () => 0)
+                const pool: typeof FillPoolSettings.Type = Option.getOrElse(yield* resolveSetting({ key: 'runs.pool', schema: FillPoolSettings }), () => ({}))
+
+                return { minimum, paused: pool.paused ?? false }
+              }).pipe(Effect.option)
+            for (const [position, item] of queue.entries()) {
+              // A person who turns the pool off, or pauses it, during a pass stops the rest of it: the start already under
+              // way finishes, and the decisions behind it wait for the next one. A call somebody made keeps its own course,
+              // as do the starts of a minimum that still holds.
+              if (trigger === 'minimum' && position > 0) {
+                const current = yield* bandNow()
+                if (Option.isNone(current)) {
+                  stoppedEarly = 'Stopped early: the band could not be read again, so nobody knows what the pool keeps.'
+                  break
+                }
+                if (current.value.minimum <= 0) {
+                  stoppedEarly = 'Stopped early: the minimum was set to 0 during the pass.'
+                  break
+                }
+                if (current.value.paused) {
+                  stoppedEarly = 'Stopped early: the pool was paused during the pass.'
+                  break
+                }
+              }
+              const outcome = yield* kernel
+                .invokeEncoded('backlog.start', {
+                  id: item.id,
+                  ...(agent === undefined ? {} : { agent }),
+                  ...(input.project === undefined ? {} : { project: input.project }),
+                })
+                .pipe(Effect.result)
               if (Result.isFailure(outcome)) {
                 const fault = describeFailure('backlog.start', outcome.failure, 'Check the item and the backlog plugin, then retry.')
-                if (itemFault(outcome.failure))
+                failed.push({ itemId: item.id, message: fault.message })
+                if (PoolRules.itemFault(outcome.failure)) {
                   yield* sql`INSERT INTO delegation_pool_items (item_id, failures, last_kind, last_at) VALUES (${item.id}, 1, 'start', ${now})
                     ON CONFLICT (item_id) DO UPDATE SET failures = failures + 1, last_kind = 'start', last_at = ${now}`.pipe(
                     Effect.mapError(storage('record a failed start')),
                   )
-                else {
-                  pausedBy = fault.message
-                  yield* sql`INSERT INTO delegation_pool_pause (id, reason, at) VALUES (1, ${fault.message}, ${now})
-                    ON CONFLICT (id) DO UPDATE SET reason = excluded.reason, at = excluded.at`.pipe(
-                    Effect.mapError(storage('record the pool pause')),
-                  )
+                  continue
                 }
-                failed.push({ itemId: item.id, message: fault.message })
+                pausedBy = fault.message
+                yield* sql`INSERT INTO delegation_pool_pause (id, reason, at) VALUES (1, ${fault.message}, ${now})
+                  ON CONFLICT (id) DO UPDATE SET reason = excluded.reason, at = excluded.at`.pipe(Effect.mapError(storage('record the pool pause')))
+                // A fault that is nobody's item's own is known to hit every start: a pool does not spend the rest of its pass
+                // on them, while a call somebody made still tries each item it was asked for.
+                if (trigger === 'minimum') break
                 continue
               }
               const read = decodeFillStart(outcome.success)
@@ -3732,8 +3790,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               started.push({ itemId: item.id, threadId: read.value.threadId })
             }
 
-            // A fault that hit every start is said in the same line, after the reason the decision itself gave.
-            const words = pausedBy === null ? opening : `${opening} The pool is paused now: a fault hit every start (${pausedBy}).`
+            // A fault that hit every start is said in the same line, after the reason the decision itself gave, and so is a
+            // pass that stopped with items still to try: a person reads one line, not a count they have to explain.
+            const pausedPart =
+              pausedBy === null
+                ? ''
+                : trigger === 'minimum'
+                  ? ` The pool is paused now: a fault hit every start (${pausedBy}), so no other item was tried.`
+                  : ` The pool is paused now: a fault hit every start (${pausedBy}).`
+            const words = `${opening}${stoppedEarly === null ? '' : ` ${stoppedEarly}`}${pausedPart}`
 
             return { active: working, load, ready: ready.length, started, refused, words, failed }
           }),
@@ -3813,6 +3878,147 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           ),
         )
       }
+
+      /**
+       * The automatic pool (D5): one decision when a turn settles, one when an item becomes ready, and a safety tick every
+       * `runs.pool.every` seconds. Armed by the settings themselves — a live change that turns the minimum on starts the
+       * loop with no reload, a change back to 0 stops it — so while it is off nothing is subscribed and no timer runs.
+       */
+      yield* Effect.forkScoped(
+        Effect.flatMap(handle.ready, kernel =>
+          Effect.gen(function* () {
+            // `serviceOption`: a bare kernel (a test's own, no runtime around it) has no live settings, and the loop must
+            // still run with the values it reads, without dragging that service into every composition of this plugin.
+            const live = Option.getOrNull(yield* Effect.serviceOption(LiveConfig))
+            // One subscription for the whole life of the loop, taken before the first read: `LiveConfig.applied` is a
+            // pub/sub source, so a change published while nothing listens is gone — including one published between a read
+            // and the wait that follows it, which would leave the pool off, or starting, until some later change.
+            const changes = yield* Queue.unbounded<void>()
+            if (live !== null)
+              // `startImmediately`: a fork returns before its fiber runs, and this subscription must be listening before the
+              // first read, or a change published in between is lost by nobody having heard it.
+              yield* Effect.forkScoped(
+                Stream.runForEach(live.applied, () => Queue.offer(changes, undefined)).pipe(
+                  Effect.catchCause(cause =>
+                    Effect.logWarning('delegation: the settings changes could not be followed; the next read still counts', { cause: String(cause) }),
+                  ),
+                ),
+                { startImmediately: true },
+              )
+            /** The tick while the pool is on, and none while it is off: read again after every settings change. */
+            const armed = Effect.gen(function* () {
+              const minimum = Option.getOrElse(yield* resolveSetting({ key: 'runs.minRunningTurns', schema: Schema.Int }), () => 0)
+              const pool: typeof FillPoolSettings.Type = Option.getOrElse(yield* resolveSetting({ key: 'runs.pool', schema: FillPoolSettings }), () => ({}))
+              const every = pool.every ?? 300
+
+              return minimum > 0 && every > 0 ? Option.some(every) : Option.none<number>()
+            }).pipe(
+              // A settings read that failed arms nothing: the next change reads again rather than the loop dying here.
+              Effect.catchCause(cause =>
+                Effect.logWarning('delegation: the pool settings could not be read; the next change decides', { cause: String(cause) }).pipe(
+                  Effect.as(Option.none<number>()),
+                ),
+              ),
+            )
+            /**
+             * One event source, open for as long as the pool is armed and opened again after a gap: `runs.watchLifecycle`
+             * has no `onGenerationChange: 'restart'`, so a source that stopped answering would otherwise leave the pool
+             * with the timer alone for ever. The wait between two openings repeats while this generation is current.
+             */
+            const follow = <A>(name: string, every: number, source: Stream.Stream<A, unknown>, keep: (event: A) => boolean, wakes: Queue.Queue<void>) =>
+              source
+                .pipe(
+                  Stream.filter(keep),
+                  Stream.runForEach(() => Queue.offer(wakes, undefined)),
+                )
+                .pipe(
+                  Effect.catchCause(cause =>
+                    Effect.logWarning(`delegation: ${name} ended; the timer decides until the next tick opens it again`, {
+                      cause: String(cause),
+                    }),
+                  ),
+                  repeatWhileCurrent(handle, Duration.seconds(every)),
+                )
+            /** One pass, finished once begun: a settings change wakes the loop but never interrupts work already started. */
+            const pass = unlessServed(fill({ loadBelow: options.loadBelow ?? Number.POSITIVE_INFINITY, max: 20 })).pipe(
+              Effect.catchCause(cause => Effect.logWarning('delegation: a pool pass failed; the next one retries', { cause: String(cause) })),
+            )
+            /** What a period waits on between two decisions: the next tick, one event, or the next settings change. */
+            const reason = (every: number, wakes: Queue.Queue<void>) =>
+              Effect.race(
+                Effect.race(
+                  Stream.runHead(Stream.drop(Stream.tick(Duration.seconds(every)), 1)).pipe(Effect.as('tick' as const)),
+                  Queue.take(wakes).pipe(Effect.as('event' as const)),
+                ),
+                Queue.take(changes).pipe(Effect.as('change' as const)),
+              )
+            /**
+             * One decision, and at most one more for the events it caused: fifty runs settling and a fill's own claims
+             * during one pass are one more pass, not fifty, which each would re-read the runs, the host, the queue and the asks.
+             */
+            const decide = (wakes: Queue.Queue<void>) =>
+              Effect.gen(function* () {
+                yield* Queue.clear(wakes)
+                yield* pass
+                if ((yield* Queue.size(wakes)) > 0) {
+                  yield* Queue.clear(wakes)
+                  yield* pass
+                }
+              })
+            /** Armed: both sources open once, then one decision per wake, until a settings change ends the period. */
+            const armedFor = (every: number) =>
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const wakes = yield* Queue.unbounded<void>()
+                  yield* Effect.forkScoped(
+                    follow(
+                      'runs.watchLifecycle',
+                      every,
+                      kernel
+                        .streamEncoded('runs.watchLifecycle', {})
+                        .pipe(Stream.filterMap(raw => Option.match(decodeRunLifecycle(raw), { onNone: () => Result.failVoid, onSome: Result.succeed }))),
+                      event => PoolRules.opensGap(event),
+                      wakes,
+                    ),
+                  )
+                  yield* Effect.forkScoped(
+                    follow(
+                      'backlog.watch',
+                      every,
+                      kernel
+                        .streamEncoded('backlog.watch', {})
+                        .pipe(Stream.filterMap(raw => Option.match(decodeBacklogChanged(raw), { onNone: () => Result.failVoid, onSome: Result.succeed }))),
+                      change => PoolRules.readiesItem(change),
+                      wakes,
+                    ),
+                  )
+                  // One decision and the wait after it, again and again, until a settings change ends the period.
+                  yield* Stream.fromEffectRepeat(Effect.andThen(decide(wakes), reason(every, wakes))).pipe(
+                    Stream.takeWhile(why => why !== 'change'),
+                    Stream.runDrain,
+                  )
+                }),
+              )
+            // Each round blocks on its own: a change (off reads again), or one armed period, which ends on a change. The
+            // wait between two rounds repeats while this generation is current, so a replaced one stops here.
+            yield* Effect.gen(function* () {
+              const every = yield* armed
+              // Off: nothing is subscribed and no timer is armed; only a settings change brings the loop back.
+              if (Option.isNone(every)) return yield* Queue.take(changes)
+              yield* armedFor(every.value)
+            }).pipe(repeatWhileCurrent(handle, Effect.void))
+          }).pipe(
+            Effect.provideService(Kernel, kernel),
+            // The pool is not the person at the keyboard: its starts, the claims they take and the threads they make are
+            // an automation's, and every guard that reads the caller sees one — as the other loops of this plugin do.
+            withInvocation({
+              participant: { id: 'automation:delegation-pool', kind: 'automation' },
+              scope: {},
+              correlationId: 'delegation-pool',
+            }),
+          ),
+        ).pipe(Effect.catchCause(cause => Effect.logWarning('delegation: the automatic pool stopped', { cause: String(cause) }))),
+      )
 
       return [
         whenLoaded(exposeTools({ name: 'delegation-catalog', defaults: true, entries: catalogRows })),

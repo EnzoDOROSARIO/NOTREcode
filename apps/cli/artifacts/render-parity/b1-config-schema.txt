@@ -36,6 +36,7 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
   runs.pool                    object, installation/project, live, no default
     The guards of the automatic pool (`runs.minRunningTurns`): the disk floor, a
     person’s pause, and how a failed start is remembered per item.
+    agent: string (optional)
     lowDiskBytes: integer (optional)
     every: integer (optional)
     retryAfterMinutes: integer (optional)

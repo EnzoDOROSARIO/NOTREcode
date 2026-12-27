@@ -134,7 +134,9 @@ const fixture = (state: FillState) =>
         name: 'fixture-fill',
         strength: 'force',
         run: input => {
-          const value = state.settings?.[input.key] ?? null
+          // The loop that decides on its own has its own file (pool-events.test.ts): here every pass is one this test asked
+          // for, so `runs.pool.every` stays 0 unless a test sets it.
+          const value = state.settings?.[input.key] ?? (input.key === 'runs.pool' ? { every: 0 } : null)
 
           return Effect.succeed({
             key: input.key,
@@ -155,10 +157,7 @@ const fixture = (state: FillState) =>
             cpuPercent: 0,
             load: state.load === null ? null : { one: state.load, five: state.load, fifteen: state.load },
             memory: null,
-            disk:
-              state.diskFreeBytes === undefined
-                ? null
-                : { path: '/home', totalBytes: 500_000_000_000, availableBytes: state.diskFreeBytes },
+            disk: state.diskFreeBytes === undefined ? null : { path: '/home', totalBytes: 500_000_000_000, availableBytes: state.diskFreeBytes },
             network: null,
             history: [],
             notrecode: [],
@@ -184,9 +183,7 @@ const fixture = (state: FillState) =>
         run: input => {
           // A fault that hit everything: the tracker behind the board does not answer, which is no item's own refusal.
           if (state.failSharedOn === input.id)
-            return Effect.fail(
-              new TrackerFailure({ source: 'github', message: 'the tracker could not be reached', hint: 'Retry once the tracker answers.' }),
-            )
+            return Effect.fail(new TrackerFailure({ source: 'github', message: 'the tracker could not be reached', hint: 'Retry once the tracker answers.' }))
           if (state.failOn === input.id) return Effect.fail(new BacklogFailure({ message: 'the item cannot start', hint: 'Fix the item, then retry.' }))
           state.starts.push(input.id)
           state.runs.push({ threadId: `thread-${input.id}` })
@@ -546,10 +543,7 @@ describe('delegation.fill', () => {
         load: 1,
         settings: { 'runs.minRunningTurns': 3 },
         workstream: 'off',
-        ready: [
-          { id: 'aaaa', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-open' },
-          { id: 'aaab' },
-        ],
+        ready: [{ id: 'aaaa', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-open' }, { id: 'aaab' }],
         starts: [],
       }
       yield* session(
@@ -613,9 +607,7 @@ describe('delegation.fill', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const call = (correlationId: string, overrides: Partial<typeof delegationFill.input.Type> = {}) =>
-            kernel
-              .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor', ...overrides })
-              .pipe(withInvocation(agent('executor', { correlationId })))
+            kernel.invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor', ...overrides }).pipe(withInvocation(agent('executor', { correlationId })))
           const first = yield* call('test-fill-item-fault-1')
           // The item that cannot start is charged and reported; the item beside it starts.
           assert.deepStrictEqual(first.started, [{ itemId: 'aaab', threadId: 'thread-aaab' }])
@@ -638,7 +630,10 @@ describe('delegation.fill', () => {
           assert.deepStrictEqual(state.starts, ['aaab'])
 
           // A person starts it by hand: it leaves the ready queue, and the failed starts after it are forgotten.
-          state.ready.splice(state.ready.findIndex(entry => entry.id === 'aaaa'), 1)
+          state.ready.splice(
+            state.ready.findIndex(entry => entry.id === 'aaaa'),
+            1,
+          )
           yield* call('test-fill-item-fault-left')
           assert.deepStrictEqual(state.starts, ['aaab'], 'the pool starts nothing while the queue holds only the failed item')
 
@@ -666,9 +661,7 @@ describe('delegation.fill', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const call = (correlationId: string, overrides: Partial<typeof delegationFill.input.Type> = {}) =>
-            kernel
-              .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor', ...overrides })
-              .pipe(withInvocation(agent('executor', { correlationId })))
+            kernel.invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor', ...overrides }).pipe(withInvocation(agent('executor', { correlationId })))
           const first = yield* call('test-fill-shared-1')
           assert.deepStrictEqual(first.started, [])
           assert.include(first.words, 'The pool is paused now')
