@@ -198,12 +198,13 @@ const tsrs = (options: {
       })
       for (const line of `${stdout}${stderr}`.split('\n')) if (line !== '') yield* Console.error(line)
       const code = yield* ChildEnd.code(handle)
-      if (ChildEnd.hostKilled(code)) {
-        return yield* new TypecheckFailed({
-          message: `tsrs was killed before it finished (exit ${code}): it judged nothing`,
-          hint: 'The host ended it, most often for memory: run node --run typecheck again once the host has room.',
-          code,
-        })
+      if (ChildEnd.crashed(code)) {
+        const message = `tsrs ended before it finished (exit ${code}): it judged nothing`
+        const hint = ChildEnd.hostKilled(code)
+          ? 'The host ended it, most often for memory: run node --run typecheck again once the host has room.'
+          : 'It crashed, which says nothing about the types: run node --run typecheck again, on another host if it crashes twice.'
+        yield* Console.error(`typecheck: ${message}. ${hint}`)
+        return yield* new TypecheckFailed({ message, hint, code })
       }
       if (code !== 0) {
         return yield* new TypecheckFailed({

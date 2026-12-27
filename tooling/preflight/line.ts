@@ -14,8 +14,8 @@ import { LineUndoes } from './undone.ts'
  * Compiler state, caches and packages stay from one line to the next.
  *
  * The enqueue calls it (`LANDQ_PREFLIGHT_COMMAND`). One line runs at a time. A verdict belongs to the merged tree and is
- * kept, so the same tree is never checked twice; one with a rule nobody judged is not reused. Exit: 0 green, 1 red
- * (one `red: <what>` line each), 2 not checked: a rule nobody judged, named on the last line, or the check could not run.
+ * kept, so the same tree is never checked twice; one with a rule nobody judged or a step that crashed is not reused. Exit: 0 green, 1 red
+ * (one `red: <what>` line each), 2 not checked: a rule nobody judged or a step that crashed, named on the last line, or the check could not run.
  * A `notice: <what>` line names files the line deletes or puts back to an older version; it changes no exit code.
  *
  * It overwrites the checkout it runs in, so it refuses one that does not hold the file `.git/line-checkout`.
@@ -76,7 +76,7 @@ const checkLine = Effect.fn('preflight line')(function* (input: { readonly root:
     const file = path.join(store, each.file)
     const read = fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(StoredVerdict)), Effect.option)
     const known = yield* read
-    if (Option.isSome(known) && known.value.unchecked.length === 0) return { ...known.value, known: true }
+    if (Option.isSome(known) && known.value.unchecked.length === 0 && QuickPreflight.crashedIn(known.value).length === 0) return { ...known.value, known: true }
     yield* fs.remove(file, { force: true })
     yield* must(root, 'git', 'update-ref', '--no-deref', 'HEAD', main)
     yield* must(root, 'git', 'read-tree', '--reset', '-u', each.tree)
@@ -96,20 +96,27 @@ const checkLine = Effect.fn('preflight line')(function* (input: { readonly root:
   })
 
   const line = yield* verdictOf({ tree, file: `${main.slice(0, 12)}-${tree}.json`, args: [] })
-  let reds = line.reds
+  // A crash on this host says nothing about the line: it is neither the line's red nor main's, and never a pass.
+  const crashed = QuickPreflight.crashedIn(line)
+  const crashes = line.reds.filter(red => crashed.includes(QuickPreflight.stepOf(red)))
+  const found = line.reds.filter(red => !crashes.includes(red))
+  let reds = found
   if (reds.length > 0) {
     // Only a red line pays for main's answer, only for its red steps, and once per main.
-    const steps = [...new Set(line.reds.map(QuickPreflight.stepOf))].sort().join(',')
+    const steps = [...new Set(found.map(QuickPreflight.stepOf))].sort().join(',')
     const mains = yield* verdictOf({ tree: `${main}^{tree}`, file: `${main.slice(0, 12)}-main-${steps}.json`, args: ['--only', steps] }).pipe(Effect.option)
-    if (Option.isNone(mains)) yield* Console.log(`${onto} could not be compared: a red below may be ${onto}'s own`)
-    reds = QuickPreflight.ownReds({ line: line.reds, main: Option.isSome(mains) ? mains.value.reds : [] })
-    for (const red of line.reds.filter(each => !reds.includes(each))) yield* Console.error(`${onto} is red too: ${red}`)
+    if (Option.isNone(mains) || QuickPreflight.crashedIn(mains.value).length > 0)
+      yield* Console.log(`${onto} could not be compared: a red below may be ${onto}'s own`)
+    reds = QuickPreflight.ownReds({ line: found, main: Option.isSome(mains) ? mains.value.reds : [] })
+    for (const red of found.filter(each => !reds.includes(each))) yield* Console.error(`${onto} is red too: ${red}`)
   }
   for (const missing of QuickPreflight.uncovered(line.steps)) yield* Console.log(missing)
+  if (reds.length === 0 && crashes.length > 0) return yield* notChecked(`${branch} is not green; ${crashes.join('; ')}`)
   if (reds.length === 0 && line.unchecked.length > 0) return yield* notChecked(`${branch} is not green${QuickPreflight.late(line)}`)
   if (reds.length === 0)
     return yield* Console.log(`green ${branch} (tree ${tree.slice(0, 12)}, ${(line.millis / 1000).toFixed(1)} s${line.known ? ', already checked' : ''})`)
   for (const red of reds) yield* Console.log(`red: ${red}`)
+  for (const crash of crashes) yield* Console.log(`not checked: ${crash}`)
   if (line.unchecked.length > 0) yield* Console.log(`${branch} is red${QuickPreflight.late(line)}`)
   return yield* new LineNotChecked({ message: 'red', code: 1 })
 })
