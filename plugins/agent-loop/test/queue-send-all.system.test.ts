@@ -198,7 +198,10 @@ describe('web: the whole queue sent at once', () => {
           ])
           yield* Effect.addFinalizer(() => fs.writeFileString(gate, '').pipe(Effect.ignore))
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'queue-send-all'), { recursive: true })
-          const { invoke, open, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', project], artifacts: path.join(project, 'artifacts') })
+          const { invoke, open, pageErrors, paths } = yield* openSession(script, {
+            devArgs: ['--project', project],
+            artifacts: path.join(project, 'artifacts'),
+          })
           yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'] }] })
           yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           // The command stays in the turn however slow the host is: by default it leaves it after 30 s.
