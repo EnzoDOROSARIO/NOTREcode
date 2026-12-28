@@ -315,6 +315,7 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
       changed()
     }
   }
+  const kindOf = (id: string) => kinds.get(id) ?? [...kinds.values()].find(kind => kind.aliases?.includes(id))
   const load = (key: string): Promise<Body<R> | undefined> => {
     const ready = bodies.get(key)
     if (ready !== undefined && !stale.has(key)) return Promise.resolve(ready)
@@ -348,10 +349,8 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
     },
     kinds: () => [...kinds.values()].map(named),
     kind: id => {
-      const direct = kinds.get(id)
-      if (direct !== undefined) return named(direct)
-      const aliased = [...kinds.values()].find(kind => kind.aliases?.includes(id) === true)
-      return aliased === undefined ? undefined : named(aliased)
+      const kind = kindOf(id)
+      return kind === undefined ? undefined : named(kind)
     },
     rename: next => {
       const entries = Object.entries(next)
@@ -360,7 +359,7 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
       for (const [id, name] of entries) names.set(id, name)
       changed()
     },
-    declaredTitle: id => (kinds.get(id) ?? [...kinds.values()].find(kind => kind.aliases?.includes(id) === true))?.title,
+    declaredTitle: id => kindOf(id)?.title,
     slotItems: slot => {
       const held = heldBySlot.get(slot) ?? [...items.values()].filter(item => item.slot === slot && !hidden.has(slotItemKey(item)))
       heldBySlot.set(slot, held)
