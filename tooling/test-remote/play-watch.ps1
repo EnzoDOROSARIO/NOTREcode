@@ -1,14 +1,16 @@
 # Is someone playing on this Windows PC? Read by play-watch.sh, which starts it
 # from Linux and decides. Nothing is installed, no admin rights are needed.
 #
-# Every 30 seconds one line: FULLSCREEN LOAD INPUT_AGE
+# Every 10 seconds one line: FULLSCREEN LOAD OWN INPUT_AGE
 #   FULLSCREEN  1 when a program fills the screen, else 0
-#   LOAD        graphics load in percent since the line before
+#   LOAD        graphics load of all programs in percent since the line before
+#   OWN         the part of LOAD that is this PC's own Linux side (WSL), 0 when
+#               that cannot be told: then all of it counts as someone's
 #   INPUT_AGE   seconds since the last key, mouse or controller input
 # or "unknown" when Windows does not answer. It reads numbers only, never the
-# name or the window of a program.
+# window of a program or its name. The one program it looks up is the WSL machine.
 $ErrorActionPreference = 'Stop'
-$every = 30
+$every = 10
 (Get-Process -Id $PID).PriorityClass = 'BelowNormal'
 
 Add-Type -TypeDefinition @'
@@ -34,6 +36,9 @@ public static class PlayWatch {
   [DllImport("pdh.dll")]
   static extern uint PdhGetFormattedCounterArrayW(IntPtr counter, uint format, ref uint size, out uint count, IntPtr items);
 
+  // The process number of the WSL machine, 0 when it is not known.
+  public static int Own;
+
   static IntPtr query, counter;
   static readonly uint[] packets = new uint[4];
   static uint padTime;
@@ -52,8 +57,10 @@ public static class PlayWatch {
     Controllers();
   }
 
-  // The load of all programs together, as the average since the last call.
-  static double Load() {
+  // The load of all programs together and the part of Own, as averages since
+  // the last call. Windows names each value `pid_<process number>_luid_...`.
+  static double Load(out double own) {
+    own = 0;
     Check(PdhCollectQueryData(query));
     uint size = 0, count;
     uint code = PdhGetFormattedCounterArrayW(counter, 0x200, ref size, out count, IntPtr.Zero);
@@ -67,7 +74,9 @@ public static class PlayWatch {
       for (int i = 0; i < count; i++) {
         Item item = (Item)Marshal.PtrToStructure(new IntPtr(items.ToInt64() + (long)i * width), typeof(Item));
         // A program that just started or ended has no value yet.
-        if (item.status <= 1) sum += item.value;
+        if (item.status > 1) continue;
+        sum += item.value;
+        if (Own > 0 && Marshal.PtrToStringUni(item.name).StartsWith("pid_" + Own + "_", StringComparison.Ordinal)) own += item.value;
       }
       return sum;
     } finally { Marshal.FreeHGlobal(items); }
@@ -97,11 +106,15 @@ public static class PlayWatch {
     // 2 a program fills the screen, 3 a full-screen game, 4 a presentation,
     // 7 a full-screen Store app.
     bool full = state == 2 || state == 3 || state == 4 || state == 7;
-    return (full ? 1 : 0) + " " + (int)Math.Round(Load()) + " " + age / 1000;
+    double own;
+    double load = Load(out own);
+    return (full ? 1 : 0) + " " + (int)Math.Round(load) + " " + (int)Math.Round(own) + " " + age / 1000;
   }
 }
 '@
 
+$wsl = @(Get-Process -Name vmmemWSL -ErrorAction SilentlyContinue)
+if ($wsl.Count -eq 1) { [PlayWatch]::Own = $wsl[0].Id }
 [PlayWatch]::Open()
 while ($true) {
   Start-Sleep -Seconds $every

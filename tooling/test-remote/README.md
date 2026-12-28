@@ -319,16 +319,20 @@ A test host can also be a Windows PC used for games, with the runs in its Linux 
 and opens by itself after 15 quiet minutes. `play-watch.sh FILE QUEUE` is the watcher, a systemd user service on that PC;
 `play-watch.sh unit FILE QUEUE` prints the unit and installs nothing.
 
-- **What it reads**, every 30 s, through `play-watch.ps1`: whether a program fills the screen (yes or no), the graphics load in percent, and the
-  seconds since the last key, mouse or controller input. It never reads the name of a program or anything of a window.
-- **What it stores**: one line in FILE, `yes SINCE` or `no SINCE`, each time in place of the one before. The three numbers are not stored,
+- **What it reads**, every 10 s, through `play-watch.ps1`: whether a program fills the screen (yes or no), the graphics load in percent, how much of
+  it is the PC's own Linux side, and the seconds since the last key, mouse or controller input. It tells programs apart by process number only and
+  never reads the name of one or anything of a window. The one program it looks up is the WSL machine (`vmmemWSL`), once at its start.
+- **What it stores**: one line in FILE, `yes SINCE` or `no SINCE`, each time in place of the one before. The four numbers are not stored,
   and no history is kept, in the journal neither.
 - **What counts as playing**: a full screen or a load of at least `NOTRECODE_PLAY_LOAD` (10), unless there was no input for 2 hours.
   Measured: 18 to 31 in a game, 0 to 1 on the empty desktop. A video may count too, which only keeps the host closed.
+  The load of the Linux side is left out, so a graphics job there does not close the host. When that load cannot be told apart, all of it counts.
   Unknown counts as playing: a FILE older than `NOTRECODE_PLAY_STALE_SECONDS` (120) closes the host too.
 
 Another program asks with `play-watch.sh answer FILE`: it prints `yes SINCE`, `no SINCE` or `unknown`, and succeeds only for `no`.
-A graphics job of the PC's own Linux side counts as load, so it cannot use this answer as its guard yet.
+A graphics job of the PC's own Linux side asks it every few seconds and ends on anything but `no`. A job that fills the card can push the load of a
+light game in a window under the limit: it has to rest now and then for 20 s, so that one whole reading shows that game. Not measured yet: whether
+Windows gives such a job's load to `vmmemWSL`. If not, its load counts as playing and ends the job.
 
 While the answer is `yes`, the slice `fj.slice` has one processor thread (`CPUQuota=100%`) and the watcher touches `QUEUE/slowed`. The limit
 lifts itself: after a `no`, when the watcher ends for any reason (`ExecStopPost` covers a kill), and when nothing readable came for 120 s. A run or

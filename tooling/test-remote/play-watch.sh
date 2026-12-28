@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # play-watch.sh FILE QUEUE: the watcher of a PC someone plays on (README.md, "A PC someone plays on"). The probe prints a line
-# every 30 s, the first one about 32 s after its start:
-#   FULLSCREEN LOAD INPUT_AGE    0 or 1, the graphics load in percent, seconds since the last input (`unknown` when Windows does not answer)
+# every 10 s, the first one about 12 s after its start:
+#   FULLSCREEN LOAD OWN INPUT_AGE    0 or 1, the graphics load in percent, how much of it is the PC's own Linux side (0 when nobody
+#                                    can tell), seconds since the last input (`unknown` when Windows does not answer)
 # The watcher stores one line in FILE, `yes SINCE` or `no SINCE` (whole seconds, since when the answer holds). It prints
 # no answer, so the journal of the service keeps no history of them.
 # While the answer is yes it touches QUEUE/slowed and limits the slice fj.slice to one processor thread.
@@ -80,7 +81,7 @@ exec 3<"$fifo"
 rm -f "$fifo"
 apply no
 
-re='^([01]) ([0-9]+) ([0-9]+)$'
+re='^([01]) ([0-9]+) ([0-9]+) ([0-9]+)$'
 read_at=$(date +%s)
 while :; do
   rc=0; IFS= read -r -t "$stale" line <&3 || rc=$?
@@ -91,12 +92,12 @@ while :; do
   line=${line%$'\r'}
   # Anything else, `unknown` included, is an unreadable line: the file is not touched, so it grows old. When only such lines
   # come, the watcher ends as with a silent probe: nothing may stay limited for good.
-  if [[ ! $line =~ $re ]]; then
+  if [[ ! $line =~ $re ]] || [ $((10#${BASH_REMATCH[3]})) -gt $((10#${BASH_REMATCH[2]})) ]; then
     [ $(($(date +%s) - read_at)) -lt "$stale" ] || { echo "play-watch: no readable line for $stale s" >&2; exit 1; }
     continue
   fi
   read_at=$(date +%s)
-  fullscreen=${BASH_REMATCH[1]}; load=$((10#${BASH_REMATCH[2]})); input=$((10#${BASH_REMATCH[3]}))
+  fullscreen=${BASH_REMATCH[1]}; load=$((10#${BASH_REMATCH[2]} - 10#${BASH_REMATCH[3]})); input=$((10#${BASH_REMATCH[4]}))
   answer=no
   if [ "$input" -lt 7200 ] && { [ "$fullscreen" = 1 ] || [ "$load" -ge "$load_limit" ]; }; then answer=yes; fi
 
