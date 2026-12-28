@@ -188,10 +188,7 @@ const capped = (asked: Pick<Asked<never, never>, 'changed' | 'durations'>, selec
   const seconds = (file: string) => asked.durations[file] ?? unknownSeconds
   const ranked = [...answer.files].sort(
     (left, right) =>
-      tier(left) - tier(right) ||
-      Number(unrecorded.has(left)) - Number(unrecorded.has(right)) ||
-      seconds(left) - seconds(right) ||
-      left.localeCompare(right),
+      tier(left) - tier(right) || Number(unrecorded.has(left)) - Number(unrecorded.has(right)) || seconds(left) - seconds(right) || left.localeCompare(right),
   )
 
   return {
