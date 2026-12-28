@@ -106,7 +106,7 @@ const accountRouter = (input: {
   readonly carried?: Ref.Ref<ReadonlyArray<Carried>>
   /** False: a carry is recorded and fails. */
   readonly copies?: boolean
-  /** Set: leases the account a live session runs on when a turn asks for exactly that one, after this ran. */
+  /** Set: leases the account a live session runs on when a turn offers it, after this ran. */
   readonly asked?: Effect.Effect<void>
   /** Set: also fills the plan-check seam: whether the plan of the account a turn runs on is spent, asked every `nextCheckMs`. */
   readonly planSpent?: { readonly of: (account: string) => Effect.Effect<boolean>; readonly nextCheckMs: number }
@@ -130,10 +130,10 @@ const accountRouter = (input: {
         run: request =>
           Effect.gen(function* () {
             const environmentOf = (id: string) => ({ CLAUDE_CONFIG_DIR: `${input.profiles}/${id}`, ANTHROPIC_API_KEY: null })
-            if (input.asked !== undefined && request.requiredAccount !== undefined) {
+            if (input.asked !== undefined && request.warmAccount !== undefined) {
               yield* input.asked
 
-              return { account: request.requiredAccount, environment: environmentOf(request.requiredAccount) }
+              return { account: request.warmAccount, environment: environmentOf(request.warmAccount) }
             }
             const refused = new Set((yield* Ref.get(input.refused)).map(entry => entry.account))
             const account = (yield* Ref.get(input.preference)).find(id => !request.exclude.includes(id) && !refused.has(id))
