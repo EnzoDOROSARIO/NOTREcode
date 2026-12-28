@@ -60,7 +60,8 @@ describe('web: the board’s project filter', () => {
             yield* Effect.promise(() => page.getByRole('option', { name: 'website', exact: true }).click())
             yield* Effect.promise(() => card('Renew the domain name').waitFor({ state: 'detached', timeout: 10_000 }))
             assert.strictEqual(yield* Effect.promise(() => card('Draw shadows under moving objects').count()), 0)
-            assert.include(decodeURIComponent(page.url()), `project=${website}`, 'the link keeps the project')
+            // The link follows the cards by a moment, so wait for it instead of reading it once.
+            yield* Effect.promise(() => page.waitForURL(url => decodeURIComponent(url.href).includes(`project=${website}`), { timeout: 10_000 }))
             yield* shoot(page, `backlog-${viewport.name}-15-one-project.png`)
             yield* Effect.promise(() => page.reload())
             yield* Effect.promise(() => card('New pricing page').waitFor({ timeout: 30_000 }))
