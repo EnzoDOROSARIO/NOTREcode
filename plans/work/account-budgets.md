@@ -88,9 +88,14 @@ Settings › Budgets today); "then stop" after N windows needs a follow-up rule 
 
 ## Open work from the December 7 list
 
-- [ ] **NOT STARTED** Find why some keep-warm calls write thousands of tokens instead of one short word ^k3wpt8mz
+- [ ] **LOOKED AT, FIX NOT BUILT** Find why some keep-warm calls write thousands of tokens instead of one short word ^k3wpt8mz
   - Seen: five on 27 Dec 2026 between 19:27 and 20:28, with 8,426 to 43,832 output tokens, $4.73 together. Such a call normally writes 4.
-  - To check, reading only, on 28 Dec 2026: how many since 24 Dec wrote over 100 tokens, what they cost, and whether each came just before a compaction. A guess, not checked: the call itself sets off the compaction.
+  - Checked on 28 Dec 2026, reading only: 17 of the 325 calls since 24 Dec wrote over 100 tokens (3,548 to 43,832), $11.65 of $24.56. Likely, not proven: the call itself sets off a summary of the session, which is then thrown away. The token counts of all 17 fit that, but nobody saw one happen.
+  - Since the server start of 26 Dec 11:05, 67 of 147 calls went to a thread with a newer Claude turn ($6.70 of $9.52), all 5 large ones among them. Read in the code: a turn the session starts itself never cancels the waiting call. Likely, not proven: a plugin reload leaves a waiting call in the old copy, where the next turn cannot cancel it.
+  - Closed when a look at live calls after `q7hv4mzd` has landed shows none to a thread with a newer turn.
+- [ ] **NOT STARTED** Right before a keep-warm call, check that the turn that set it up is still the thread's newest Claude turn; send nothing otherwise, nor while a Claude turn runs, nor when the lookup fails ^q7hv4mzd
+  - DECIDED (orchestrator, 28 Dec 2026): the check comes after any wait in a queue, and each skipped call leaves a counted reason (newer turn, running, lookup failed). A session that woke itself then loses its call; that price is accepted for now.
+  - Waits for the orchestrator's hand-out mail, then one `executor` helper builds it. It lands after the compaction trial decision of 31 Dec 2026 23:00, because fewer calls change which later turns still find their cache.
 - [ ] **NOT STARTED** Find why the Flash models send old prompt text again uncached within 5 minutes of the last request: 0.90 points of the prompt here against 0.38 in dshfiles, after 17 Dec 2026 (ask t13bqr5w) ^f5hk8rwe
   - Known: account changes explain 0.03 points. Opus 5.6 does not have this (0.02 points).
   - The stored records do not show the cause. One small record per request would: a hash of each part of the prompt (instructions, tools, messages) and the provider that answered, so a miss shows either a changed part or an unchanged prompt the provider did not find. Start after the compaction trial ends on 31 Dec 2026.
