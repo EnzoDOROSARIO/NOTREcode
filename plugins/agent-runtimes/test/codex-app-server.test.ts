@@ -524,9 +524,10 @@ describe.concurrent('codex app-server: one process per thread', () => {
     Effect.gen(function* () {
       const session = yield* serverOf({ mode: ['--fake-retry-then-final'] })
       const events = yield* eventsOfTurn(session, 'first')
-      assert.deepStrictEqual(events.flatMap(event => (event._tag === 'Failure' ? [event.message] : [])), [
-        'stream disconnected before completion: error sending request',
-      ])
+      assert.deepStrictEqual(
+        events.flatMap(event => (event._tag === 'Failure' ? [event.message] : [])),
+        ['stream disconnected before completion: error sending request'],
+      )
     }),
   )
 

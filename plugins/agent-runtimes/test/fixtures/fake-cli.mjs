@@ -326,8 +326,7 @@ const codexAnswer = (prompt, resumed) => {
     process.exitCode = 1
     return
   }
-  if (prompt.includes('retries'))
-    write({ type: 'error', message: 'Reconnecting... 1/5 (stream disconnected before completion: error sending request)' })
+  if (prompt.includes('retries')) write({ type: 'error', message: 'Reconnecting... 1/5 (stream disconnected before completion: error sending request)' })
   write({ type: 'item.completed', item: { id: 'item-2', type: 'agent_message', text: answer } })
   // A prompt asking for it exits cleanly before its `turn.completed` line, as a CLI whose answer never came does.
   if (prompt.includes('stop-early')) {

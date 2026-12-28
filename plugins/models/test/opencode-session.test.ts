@@ -67,7 +67,11 @@ describe('OpenCode Go conversation session header', () => {
         accounts: [{ id: 'go', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_TEST_KEY', baseUrl: server.baseUrl }],
       })
       assert.strictEqual(textOf(yield* collect(kernel, { ...ask('opencode-go/deepseek-v4.1-flash', 'hello'), cache: { key: 'thread-a' } })), 'ok')
-      assert.deepStrictEqual(server.userAgents, [`notrecode/${notrecodeVersion}`], 'the user agent names the program and its version, no person, path, project or machine')
+      assert.deepStrictEqual(
+        server.userAgents,
+        [`notrecode/${notrecodeVersion}`],
+        'the user agent names the program and its version, no person, path, project or machine',
+      )
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ OPENCODE_GO_TEST_KEY: 'sk-opencode-go-test' })))),
   )
 })
