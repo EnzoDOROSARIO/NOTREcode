@@ -1,4 +1,4 @@
-import { ConfirmOptIn, defineOperation } from '@notrecode/kernel/operation'
+import { ConfirmOptIn, defineOperation, PlainOptIn } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { MachineName, SshName } from './settings.ts'
 
@@ -223,7 +223,7 @@ export const removeSetup = defineOperation({
   input: Schema.Struct({
     /** One machine to forget. Leave it out with `everything` to remove the window itself. */
     machine: Schema.optionalKey(MachineName),
-    everything: Schema.optionalKey(Schema.Literal(true)).annotate({
+    everything: Schema.optionalKey(PlainOptIn).annotate({
       description: 'Also remove the approval window, its key and its folder on this Mac.',
     }),
     confirm: Schema.optionalKey(ConfirmOptIn),
