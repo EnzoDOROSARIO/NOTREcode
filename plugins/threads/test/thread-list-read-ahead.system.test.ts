@@ -252,7 +252,8 @@ describe('web: the thread list reads further pages only while its end is in view
           yield* Effect.promise(() => page.goto(`${origin}/`, { timeout: 60_000 }))
           // Wait for the third page's answer and every answer still pending except the held facts reads, then for the page to be quiet.
           yield* Effect.promise(async () => {
-            while (!(line.listAnswers >= 3 && line.held.length > 0 && line.pending.size === line.held.length)) await new Promise<void>(resolve => line.waiters.push(resolve))
+            while (!(line.listAnswers >= 3 && line.held.length > 0 && line.pending.size === line.held.length))
+              await new Promise<void>(resolve => line.waiters.push(resolve))
           })
           yield* Effect.promise(() => frames(page, 12))
           const before = yield* stateOf(page)
