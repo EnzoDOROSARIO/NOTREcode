@@ -3132,23 +3132,31 @@ const makeEngine = (options: {
     })
 
   /** One `wake` signal per wait: the first of the deadline and the event wins, a redelivery records nothing. */
-  const wakeWait = (
+  const recordWake = (
     wait: { readonly runId: string; readonly key: string },
     payload: { readonly by: string; readonly reason: 'timer' | 'event' | 'child'; readonly data?: typeof Schema.Json.Type; readonly person?: true },
   ) =>
+    journal.recordSignal({
+      runId: wait.runId,
+      signalId: `wake:${wait.key}`,
+      kind: 'wake',
+      payload: { key: wait.key, ...payload },
+    })
+
+  /** Drives the woken run until it rests or ends, then tells whoever follows runs of where it stopped. */
+  const driveWake = (wait: { readonly runId: string; readonly key: string }, recorded: boolean) =>
     Effect.gen(function* () {
-      const recorded = yield* journal.recordSignal({
-        runId: wait.runId,
-        signalId: `wake:${wait.key}`,
-        kind: 'wake',
-        payload: { key: wait.key, ...payload },
-      })
       const run = yield* kick(wait.runId)
       yield* announceRested(wait.runId)
 
       const delivery: SignalDelivery = { runId: wait.runId, key: wait.key, recorded, state: run.state }
       return delivery
     })
+
+  const wakeWait = (
+    wait: { readonly runId: string; readonly key: string },
+    payload: { readonly by: string; readonly reason: 'timer' | 'event' | 'child'; readonly data?: typeof Schema.Json.Type; readonly person?: true },
+  ) => Effect.andThen(recordWake(wait, payload), recorded => driveWake(wait, recorded))
 
   /**
    * A parked run past its deadline is cancelled: one fire across processes, through the usual cancel signal.
@@ -3166,12 +3174,25 @@ const makeEngine = (options: {
         payload: { key: null, by: timerParticipant.id, as: 'timeout', reason: timeoutReason(run.timeout_millis) },
       })
       if (!(yield* journal.expireDeadline(run.run_id))) return
-      yield* kick(run.run_id)
-      yield* announceRested(run.run_id)
+      // The deadline is cleared before the loop sleeps again, so it fires once; its drive forks off the loop.
+      yield* Effect.forkScoped(
+        Effect.gen(function* () {
+          yield* kick(run.run_id)
+          yield* announceRested(run.run_id)
+        }).pipe(
+          Effect.catchCause(cause =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logWarning(`run ${run.run_id} timed out but could not be cancelled; cancel it with \`notre runs cancel ${run.run_id}\``, cause),
+          ),
+        ),
+      )
     }).pipe(
       Effect.withSpan('run timeout', { attributes: { runId: run.run_id } }),
       Effect.catchCause(cause =>
-        Effect.logWarning(`run ${run.run_id} timed out but could not be cancelled; cancel it with \`notre runs cancel ${run.run_id}\``, cause),
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning(`run ${run.run_id} timed out but could not be cancelled; cancel it with \`notre runs cancel ${run.run_id}\``, cause),
       ),
     )
 
@@ -3531,15 +3552,56 @@ const makeEngine = (options: {
   const timerLoop = Effect.gen(function* () {
     /** Runs whose due wait did not move them, each with when it is tried again. */
     const stuckWaits = new Map<string, number>()
+    /** Waits being woken now, by `waitId`, with their run: never fired twice while their run is woken or waits for a slot. */
+    const waking = new Map<string, string>()
+    /** Bounds the signal writes recorded together; the drive runs after the permit is back, bounded by the due reads (100 a tick) and the turn slots. */
+    const permits = yield* Semaphore.make(8)
     const subscription = yield* PubSub.subscribe(options.timers)
     const ceiling = Duration.toMillis(Duration.fromInputUnsafe(timerPollInterval))
+    /** Wakes one due wait off the loop, so its run's drive never holds up the other waits and deadlines. */
+    const wakeDue = (wait: { readonly run_id: string; readonly key: string }) =>
+      Effect.gen(function* () {
+        const woken = { runId: wait.run_id, key: wait.key }
+        yield* Effect.gen(function* () {
+          const recorded = yield* permits.withPermits(1)(recordWake(woken, { by: timerParticipant.id, reason: 'timer' }))
+          yield* driveWake(woken, recorded)
+        }).pipe(
+          Effect.withSpan('run timer fire', { attributes: { runId: wait.run_id, key: wait.key } }),
+          Effect.catchCause(cause => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : timerFailed(wait, cause))),
+        )
+        const now = yield* Clock.currentTimeMillis
+        // A wait that fired and is still due and open: its run was not driven here (held for its project's settings), or
+        // the write failed. If this check fails too, treat it as open. Marked before the wake ends so waking it does not
+        // spin; a wait recorded after this key (a new due date) is left to the next tick.
+        const stuck = yield* journal.runWaits(wait.run_id).pipe(
+          Effect.map(waits => waits.some(entry => entry.key === wait.key && entry.settled_at === null && entry.due_at !== null && entry.due_at <= now)),
+          Effect.catchCause(cause =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.as(
+                  Effect.logWarning(`timer wait ${wait.key} of run ${wait.run_id} could not be checked after its wake; trying it again later`, cause),
+                  true,
+                ),
+          ),
+        )
+        if (stuck) stuckWaits.set(wait.run_id, now + ceiling)
+      }).pipe(
+        // A wait parked during the wake was published while this run was still out of the loop's reads: tell the loop
+        // once the run is readable again.
+        Effect.ensuring(
+          Effect.gen(function* () {
+            waking.delete(waitId(wait))
+            yield* PubSub.publish(options.timers, undefined)
+          }),
+        ),
+      )
     // The first tick does not sweep lapsed runs: everything a previous process left is boot recovery's (`runs.recover`),
     // and sweeping it here raced that pass for its lock, leaving the boot report saying nothing was stranded.
     let waited = false
     while (true) {
       yield* recoverTerminalDrifts
       const now = yield* Clock.currentTimeMillis
-      const waitsOn = () => [...stuckWaits].flatMap(([runId, until]) => (until > now ? [runId] : []))
+      const waitsOn = () => [...[...stuckWaits].flatMap(([runId, until]) => (until > now ? [runId] : [])), ...waking.values()]
       const among = guest !== undefined && (yield* servers).length > 0 ? [...options.drivers.created] : undefined
       const next = yield* journal.nextDue({ except: waitsOn(), holds: heldRunsToCheck(among), among })
       // One read per tick: the earliest open deadline decides whether anything is due, when to sleep, and nothing else.
@@ -3547,21 +3609,15 @@ const makeEngine = (options: {
       const due = overdue ? yield* journal.dueWaits({ now, limit: 100, except: waitsOn(), among }) : []
       yield* Effect.forEach(
         due,
-        wait =>
-          wakeWait({ runId: wait.run_id, key: wait.key }, { by: timerParticipant.id, reason: 'timer' }).pipe(
-            Effect.withSpan('run timer fire', { attributes: { runId: wait.run_id, key: wait.key } }),
-            Effect.catchCause(cause => timerFailed(wait, cause)),
-          ),
-        { concurrency: 8, discard: true },
+        wait => {
+          const id = waitId(wait)
+          if (waking.has(id)) return Effect.void
+          waking.set(id, wait.run_id)
+          return Effect.forkScoped(wakeDue(wait))
+        },
+        { discard: true },
       )
-      // A wait that fired and is still open: its run was not driven here (held for its project's settings). It is tried
-      // again at a later tick instead of keeping this loop from sleeping.
       for (const [runId, until] of stuckWaits) if (until <= now) stuckWaits.delete(runId)
-      if (due.length > 0) {
-        const fired = new Set(due.map(waitId))
-        for (const wait of yield* journal.dueWaits({ now, limit: 200, except: waitsOn(), among }))
-          if (fired.has(waitId(wait))) stuckWaits.set(wait.run_id, now + ceiling)
-      }
       const holds = overdue ? yield* journal.takeDueHolds({ now, limit: 100, only: heldRunsToCheck(among) }) : []
       yield* Effect.forEach(holds, row => Effect.forkScoped(lookAtHeld(row)), { discard: true })
       const expired = overdue ? yield* journal.dueDeadlines({ now, limit: 100, among }) : []
