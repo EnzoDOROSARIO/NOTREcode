@@ -23,14 +23,20 @@ import { HealthEntry, healthDismiss, healthList } from '../health-contracts.ts'
  * It replicates Sentry's issue stream and GitHub's checks list (research/panels-b14-2026-12-06.md): one row per
  * failure titled by what broke, its source in mono and how often and how lately it happened under it, a state chip at
  * the end; a failing row opens on its hint, the command that fixes it as a block to copy, its last error and Dismiss, a
- * recovered row folds until pressed. The page's two actions (Re-check, Run doctor) sit once at the top, and the doctor's
- * report is a checks list, worst first, each with its status glyph.
+ * recovered row folds until pressed. The page's two actions (Re-check, Run doctor) sit once at the top. Run doctor opens
+ * its own section right under that toolbar, above the list: it says at once that it is checking, then shows the report
+ * (the failed and warning checks worst first, the passed ones folded into one line) with the time it ran, or why it could
+ * not run. The doctor has its own running state, so Re-check, Dismiss and the folds stay usable while it checks.
  */
 
 export const HealthMessage = UiSchema.TaggedEnum({
   /** The list, and the clock it was read at: every "2m ago" a row says is measured from it. */
   Loaded: { entries: Schema.Array(HealthEntry), now: Schema.Number },
-  LoadedDoctor: { report: DoctorReport },
+  /** The doctor's answer, and the clock it was read at: the report says when it ran. */
+  LoadedDoctor: { report: DoctorReport, now: Schema.Number },
+  /** The doctor could not answer; the time is when it was tried. */
+  FailedDoctor: { message: Schema.String, now: Schema.Number },
+  ToggledDoctorPassed: {},
   ClickedDismiss: { key: Schema.String },
   Dismissed: { key: Schema.String, removed: Schema.Boolean },
   ClickedDoctor: {},
@@ -96,12 +102,21 @@ export class RunDoctor extends Command.Service<RunDoctor>()('health-island/RunDo
     Effect.gen(function* () {
       const client = yield* KernelClient
 
+      // Every way the doctor can end is an answer of its own (a defect too), so the doctor's running state always ends.
       return () =>
-        client.invoke(installationDoctor, {}).pipe(
-          Effect.match({
-            onSuccess: report => HealthMessage.LoadedDoctor({ report }),
-            onFailure: error => HealthMessage.Failed({ message: describeError(error) }),
-          }),
+        Effect.all([
+          client.invoke(installationDoctor, {}).pipe(
+            Effect.match({
+              onSuccess: report => ({ ok: true as const, report }),
+              onFailure: error => ({ ok: false as const, message: describeError(error) }),
+            }),
+            Effect.catchDefect(defect => Effect.succeed({ ok: false as const, message: describeError(defect) })),
+          ),
+          Clock.currentTimeMillis,
+        ]).pipe(
+          Effect.map(([answer, now]) =>
+            answer.ok ? HealthMessage.LoadedDoctor({ report: answer.report, now }) : HealthMessage.FailedDoctor({ message: answer.message, now }),
+          ),
         )
     }),
   )
@@ -166,6 +181,24 @@ const styles = {
   }),
   commandText: css.class({ flex: '1 1 0', minWidth: 0, fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap', overflowX: 'auto' }),
   tap: css.class({ flex: 'none', phone: { minWidth: '44px', minHeight: '44px' } }),
+  /** The folded line of passed checks: a text button, 44 px high on a phone like every other target. */
+  fold: css.class({
+    boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    alignSelf: 'flex-start',
+    minHeight: '28px',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'sm' },
+  }),
   lastError: css.class({
     margin: 0,
     paddingBlock: 0.75,
@@ -190,8 +223,14 @@ const HealthModel = Schema.Struct({
   now: Schema.Number,
   /** The first `health.list` has not answered yet: the list is unknown, so the view says it is reading, not that it is empty. */
   loading: Schema.Boolean,
-  /** The doctor's last report: `null` until Run doctor ran once. */
-  doctor: Schema.NullOr(DoctorReport),
+  /** Run doctor's own state: it is checking, or it is not. Nothing else waits on it. */
+  doctorState: Schema.Literals(['idle', 'running']),
+  /** The doctor's last report and the time it ran: `null` until Run doctor answered once. An earlier report stays while a new run checks. */
+  doctor: Schema.NullOr(Schema.Struct({ report: DoctorReport, at: Schema.Number })),
+  /** Why the last Run doctor could not answer, and when it was tried: `null` when the last try answered. */
+  doctorFailure: Schema.NullOr(Schema.Struct({ message: Schema.String, at: Schema.Number })),
+  /** Whether the passed and skipped checks are open: folded until the person opens them. */
+  doctorPassedOpen: Schema.Boolean,
   /** The rows whose fold the person flipped: a failing row starts open, a recovered one folded. */
   flipped: Schema.Array(Schema.String),
   notice: Schema.String,
@@ -322,47 +361,120 @@ const reportSummary = (report: DoctorReport): string =>
     .map(each => TextKit.plural({ count: each.count, one: checkChip[each.status].one, many: checkChip[each.status].many }))
     .join(' · ')
 
-/** What Run doctor found, GitHub's checks list: a summary, then each check worst first with its status, hint and command. */
-const doctorView = HealthDef.fragment((h, report: DoctorReport) =>
-  h.div
+/** One check: its summary, its check name, its status, and the hint with its command to copy. */
+const checkRow = HealthDef.fragment((h, finding: HealthFinding) =>
+  h.li
+    .key(finding.check)
+    .attr('data-doctor-check', finding.check)
+    .class(classes(panelClasses.row, panelClasses.rowStack))
+    .children(
+      h.div
+        .class(panelClasses.rowHead)
+        .children(
+          h.span
+            .class(panelClasses.rowMain)
+            .children(
+              h.span.class(panelClasses.rowTitle).children(sentence(finding.summary)),
+              h.span.class(panelClasses.mono).children(finding.check),
+            ),
+          h.span.attr('data-doctor-status', finding.status).class(checkChip[finding.status].tone).children(checkChip[finding.status].label),
+        ),
+      finding.hint === null ? [] : h.p.class(panelClasses.note).children(...PanelParts.inlineCode(h, finding.hint)),
+      finding.hint === null ? [] : copyBlock(h, finding.hint),
+    ),
+)
+
+/** The checks a person must read: failed and warned, worst first. */
+const needsReading = (findings: ReadonlyArray<HealthFinding>): ReadonlyArray<HealthFinding> =>
+  orderedFindings(findings).filter(finding => finding.status === 'fail' || finding.status === 'warn')
+
+/** The checks that passed or never ran: folded into one line that opens on a press. */
+const passedChecks = (findings: ReadonlyArray<HealthFinding>): ReadonlyArray<HealthFinding> =>
+  orderedFindings(findings).filter(finding => finding.status === 'ok' || finding.status === 'skipped')
+
+/** `17 passed · 1 skipped`: the folded line's label. */
+const passedSummary = (findings: ReadonlyArray<HealthFinding>): string =>
+  (['ok', 'skipped'] as const)
+    .map(status => ({ status, count: findings.filter(finding => finding.status === status).length }))
+    .filter(each => each.count > 0)
+    .map(each => TextKit.plural({ count: each.count, one: checkChip[each.status].one, many: checkChip[each.status].many }))
+    .join(' · ')
+
+/**
+ * Run doctor's section, right under the toolbar and above the list: a status line (checking, the summary, or that it did not
+ * finish), the time of the last answer, its error with the time tried, the failed and warned checks, and the passed ones folded.
+ */
+const doctorSection = HealthDef.fragment((h, model: HealthModel) => {
+  const running = model.doctorState === 'running'
+  const answer = model.doctor
+  const failure = model.doctorFailure
+  const status = running
+    ? 'Checking this installation…'
+    : answer !== null
+      ? answer.report.worst === 'ok'
+        ? 'Everything checked out.'
+        : reportSummary(answer.report)
+      : 'Run doctor did not finish.'
+  return h.div
     .attr('data-doctor', '')
     .class(styles.section)
     .children(
       h.div.class(styles.bar).children(
         h.h3.class(styles.sectionTitle).children('Doctor'),
         h.p
-          .attr('data-doctor-worst', report.worst)
+          .attr('role', 'status')
+          .attr('data-doctor-worst', running || answer === null ? '' : answer.report.worst)
           .class(panelClasses.note)
-          .children(report.worst === 'ok' ? 'Everything checked out.' : reportSummary(report)),
+          .children(status),
       ),
-      h.ul
-        .attr('data-doctor-checks', '')
-        .class(panelClasses.list)
-        .children(
-          ...orderedFindings(report.findings).map(finding =>
-            h.li
-              .key(finding.check)
-              .attr('data-doctor-check', finding.check)
-              .class(classes(panelClasses.row, panelClasses.rowStack))
-              .children(
-                h.div
-                  .class(panelClasses.rowHead)
-                  .children(
-                    h.span
-                      .class(panelClasses.rowMain)
-                      .children(
-                        h.span.class(panelClasses.rowTitle).children(sentence(finding.summary)),
-                        h.span.class(panelClasses.mono).children(finding.check),
-                      ),
-                    h.span.attr('data-doctor-status', finding.status).class(checkChip[finding.status].tone).children(checkChip[finding.status].label),
-                  ),
-                finding.hint === null ? [] : h.p.class(panelClasses.note).children(...PanelParts.inlineCode(h, finding.hint)),
-                finding.hint === null ? [] : copyBlock(h, finding.hint),
-              ),
-          ),
-        ),
-    ),
-)
+      answer === null
+        ? []
+        : h.p.attr('data-doctor-ran', '').class(panelClasses.note).children(`Ran at ${TextKit.time({ at: answer.at })}`),
+      failure === null
+        ? []
+        : PanelParts.error(h, {
+            id: 'health-doctor-error',
+            message: failure.message,
+            recovery: `Tried at ${TextKit.time({ at: failure.at })}. Press Run doctor to try again.`,
+          }),
+      // Flat on purpose: the scene walker reads each child as one node, so a nested list of nodes is not a child it can read.
+      ...(answer === null
+        ? []
+        : [
+            ...(needsReading(answer.report.findings).length === 0
+              ? []
+              : [
+                  h.ul
+                    .attr('data-doctor-checks', '')
+                    .class(panelClasses.list)
+                    .children(...needsReading(answer.report.findings).map(finding => checkRow(h, finding))),
+                ]),
+            ...(passedChecks(answer.report.findings).length === 0
+              ? []
+              : [
+                  h.button
+                    .attr('type', 'button')
+                    .attr('data-doctor-passed', '')
+                    .attr('aria-expanded', String(model.doctorPassedOpen))
+                    .attr('aria-controls', 'health-doctor-passed')
+                    .class(classes(styles.fold, styles.tap))
+                    .on('click', () => HealthMessage.ToggledDoctorPassed())
+                    .children(
+                      h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)),
+                      passedSummary(answer.report.findings),
+                    ),
+                ]),
+            ...(answer !== null && model.doctorPassedOpen && passedChecks(answer.report.findings).length > 0
+              ? [
+                  h.ul
+                    .attr('id', 'health-doctor-passed')
+                    .class(panelClasses.list)
+                    .children(...passedChecks(answer.report.findings).map(finding => checkRow(h, finding))),
+                ]
+              : []),
+          ]),
+    )
+})
 
 /** `2 failing · 1 recovered`: what the list holds, before any row is read. */
 const listSummary = (entries: ReadonlyArray<HealthRow>): string => {
@@ -372,16 +484,33 @@ const listSummary = (entries: ReadonlyArray<HealthRow>): string => {
 }
 
 export const HealthNoDeps = HealthDef.make({
-  init: $ => $.set({ entries: [], now: 0, loading: true, doctor: null, flipped: [], notice: '', error: '', busy: false }).run(LoadHealth.make()),
+  init: $ =>
+    $.set({
+      entries: [],
+      now: 0,
+      loading: true,
+      doctorState: 'idle',
+      doctor: null,
+      doctorFailure: null,
+      doctorPassedOpen: false,
+      flipped: [],
+      notice: '',
+      error: '',
+      busy: false,
+    }).run(LoadHealth.make()),
   update: {
     Loaded: ($, { entries, now }) => $.evolve({ entries, now, loading: false, busy: false, error: '' }),
-    LoadedDoctor: ($, { report }) => $.evolve({ doctor: report, busy: false, error: '' }),
+    // The doctor's answer ends its own running state only; a list read in flight is not the doctor's.
+    LoadedDoctor: ($, { report, now }) => $.evolve({ doctorState: 'idle', doctor: { report, at: now }, doctorFailure: null }),
+    FailedDoctor: ($, { message, now }) => $.evolve({ doctorState: 'idle', doctorFailure: { message, at: now } }),
+    ToggledDoctorPassed: $ => $.evolve({ doctorPassedOpen: open => !open }),
     ClickedDismiss: ($, { key }) => $.evolve({ busy: true, notice: '', error: '' }).run(Dismiss.make({ key })),
     Dismissed: ($, { key, removed }) => {
       const title = sentence($.model.entries.find(entry => entry.key === key)?.problem ?? key)
       return $.evolve({ busy: false, notice: removed ? `Dismissed “${title}”.` : `“${title}” was already gone.` }).run(LoadHealth.make())
     },
-    ClickedDoctor: $ => $.evolve({ busy: true, notice: '', error: '' }).run(RunDoctor.make({})),
+    // Run doctor has its own state: Re-check, Dismiss and the folds stay usable while it checks.
+    ClickedDoctor: $ => $.evolve({ doctorState: 'running', doctorFailure: null }).run(RunDoctor.make({})),
     // Copying never leaves the page, so it is not busy: the list stays usable while a read is in flight.
     ClickedCopyHint: ($, { text }) => $.run(CopyHint.make({ text })),
     CopiedHint: ($, { text }) => $.evolve({ notice: `Copied ${text}.`, error: '' }),
@@ -406,12 +535,15 @@ export const HealthNoDeps = HealthDef.make({
               .attr('data-action', 'recheck-all')
               .class(classes(buttonClasses.secondarySm, styles.tap))
               .children('Re-check'),
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDoctor() })
+            Button(h, { props: { type: 'button', disabled: model.doctorState === 'running' }, onPress: HealthMessage.ClickedDoctor() })
               .attr('data-action', 'doctor')
+              .attr('aria-busy', String(model.doctorState === 'running'))
               .class(classes(buttonClasses.secondarySm, styles.tap))
-              .children('Run doctor'),
+              .children(model.doctorState === 'running' ? 'Running doctor…' : 'Run doctor'),
           ),
         ),
+        // The doctor's section sits right under the toolbar, above the list: its report is what a person reads first.
+        model.doctorState === 'running' || model.doctor !== null || model.doctorFailure !== null ? doctorSection(h, model) : [],
         model.error === '' ? h.p.attr('id', 'health-error') : PanelParts.error(h, { id: 'health-error', message: model.error }),
         model.notice === '' ? [] : h.p.attr('id', 'health-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.entries.length === 0
@@ -426,7 +558,6 @@ export const HealthNoDeps = HealthDef.make({
               .attr('id', 'health-list')
               .class(panelClasses.list)
               .children(...model.entries.map(row => entryRow(h, model, row))),
-        model.doctor === null ? [] : doctorView(h, model.doctor),
       ),
 })
 

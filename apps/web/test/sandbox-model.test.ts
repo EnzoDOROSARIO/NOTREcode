@@ -40,6 +40,7 @@ describe('the viewer lists every declared scene', () => {
             'health-error',
             'health-populated',
             'health-populated-doctor',
+            'health-many',
             'health-phone',
             'health-cache-alert',
             'health-cache-alert-phone',
@@ -47,7 +48,7 @@ describe('the viewer lists every declared scene', () => {
         )
         assert.deepStrictEqual(
           health.scenes.map(scene => `${scene.state} ${scene.viewport}`),
-          ['empty desktop', 'loading desktop', 'error desktop', 'populated desktop', 'populated desktop', 'phone phone', 'populated desktop', 'phone phone'],
+          ['empty desktop', 'loading desktop', 'error desktop', 'populated desktop', 'populated desktop', 'populated desktop', 'phone phone', 'populated desktop', 'phone phone'],
         )
         // Every id one declaration declares, sorted: the same read a capture runner and a feature reference make.
         assert.deepStrictEqual(Scenes.ids(index.filter(entry => entry.scenes.plugin === 'health')), [
@@ -56,6 +57,7 @@ describe('the viewer lists every declared scene', () => {
           'health-empty',
           'health-error',
           'health-loading',
+          'health-many',
           'health-phone',
           'health-populated',
           'health-populated-doctor',

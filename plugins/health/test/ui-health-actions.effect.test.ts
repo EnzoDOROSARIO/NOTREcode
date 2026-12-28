@@ -145,10 +145,12 @@ describe('Health actions', () => {
               { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
               { check: 'plugins', status: 'fail', summary: 'a plugin is not installed', hint: 'Run `notre plugins install x`, then re-check.' },
             ]),
+            now: at,
           }),
         )
         .expect(Locator.attr('data-doctor-check', 'plugins'))
         .toExist()
+        .click(Locator.attr('data-doctor-passed'))
       assert.deepStrictEqual(
         s.all(Locator.attr('data-doctor-check')).map(node => node.attrs?.['data-doctor-check']),
         ['plugins', 'database', 'home', 'trust'],
@@ -167,6 +169,7 @@ describe('Health actions', () => {
             report: report([
               { check: 'database', status: 'warn', summary: 'the database is 1 800 MB', hint: 'Run `notre installation backup`, then prune settled runs.' },
             ]),
+            now: at,
           }),
         )
         .click(Locator.inside(Locator.attr('data-doctor-check', 'database'), HtmlLocator.role('button', { name: 'Copy notre installation backup' })))

@@ -200,7 +200,7 @@ const drawn = {
           onEvent: () => {},
         })
         // The doctor's report is what Run doctor opens: the scene presses it, as a person would.
-        if (scene === 'health-populated-doctor') yield* pressWhenDrawn(element, '[data-action="doctor"]')
+        if (scene === 'health-populated-doctor' || scene === 'health-many') yield* pressWhenDrawn(element, '[data-action="doctor"]')
       }),
   },
   // The thread list, with its one-tap filters on a phone (`plugins/threads/ui/scenes.ts`).

@@ -134,7 +134,7 @@ describe('Health on Effect UI', () => {
       s.resolve(LoadHealth, loaded(entriesOf('health-populated')))
         .click(button('Run doctor'))
         .expectExact(RunDoctor.make({}))
-        .resolve(RunDoctor, HealthMessage.LoadedDoctor({ report: doctorOf('health-populated') }))
+        .resolve(RunDoctor, HealthMessage.LoadedDoctor({ report: doctorOf('health-populated'), now }))
         .expect(Locator.attr('data-doctor-worst', 'warn'))
         .toHaveText('1 warning · 1 passed · 1 skipped')
         .expect(Locator.attr('data-doctor-check', 'database'))
@@ -145,6 +145,8 @@ describe('Health on Effect UI', () => {
         .toExist()
         .expect(Locator.text('`'))
         .toBeAbsent()
+        // The passed and skipped checks fold into one line: the skipped one is read once the line opens.
+        .click(Locator.attr('data-doctor-passed'))
         .expect(Locator.attr('data-doctor-status', 'skipped'))
         .toExist()
     }),
@@ -159,6 +161,7 @@ describe('Health on Effect UI', () => {
           RunDoctor,
           HealthMessage.LoadedDoctor({
             report: { worst: 'ok', findings: [{ check: 'home', status: 'ok', summary: 'the home directory is writable', hint: null }] },
+            now,
           }),
         )
         .expect(Locator.attr('data-doctor-worst', 'ok'))
@@ -171,8 +174,13 @@ describe('Health on Effect UI', () => {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
       s.resolve(LoadHealth, loaded(entriesOf('health-empty')))
         .click(button('Run doctor'))
-        .resolve(RunDoctor, HealthMessage.Failed({ message: 'OperationDenied: installation.doctor is not exposed by this server' }))
+        .resolve(
+          RunDoctor,
+          HealthMessage.FailedDoctor({ message: 'OperationDenied: installation.doctor is not exposed by this server', now }),
+        )
         .expect(HtmlLocator.role('alert'))
+        .toExist()
+        .expect(Locator.attr('data-panel-error-message'))
         .toHaveText('OperationDenied: installation.doctor is not exposed by this server')
     }),
   )

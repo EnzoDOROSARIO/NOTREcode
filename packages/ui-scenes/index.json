@@ -17831,6 +17831,509 @@
         ]
       },
       {
+        "id": "health-many",
+        "label": "Twenty-seven background failures, with Run doctor pressed",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "health.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [
+                  {
+                    "key": "usage.record|the usage write failed",
+                    "source": "usage.record",
+                    "problem": "the usage write failed",
+                    "hint": "Check that the SQLite database under NOTRECODE_HOME is writable, then retry.",
+                    "state": "failing",
+                    "count": 3,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": "SqlError: database is locked\n    at Statement.run (db/statement.ts:41:9)\n    at UsageStore.write (usage/store.ts:118:7)\n    at async recordUsage (usage/record.ts:64:5)\n    at async flushBatch (usage/batch.ts:27:3)\n    at async Scheduler.tick (runtime/scheduler.ts:203:11)\n    at async main (cli/main.ts:12:3)",
+                    "notifiedAt": 1796404000000
+                  },
+                  {
+                    "key": "inbox.observer|the observer threw",
+                    "source": "inbox.observer",
+                    "problem": "the observer threw",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "failing",
+                    "count": 2,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": "TypeError: observer.handle is not a function",
+                    "notifiedAt": 1796486400000
+                  },
+                  {
+                    "key": "trace.export|the trace export was refused",
+                    "source": "trace.export",
+                    "problem": "the trace export was refused",
+                    "hint": "Check the collector address in the tracing settings, then retry.",
+                    "state": "failing",
+                    "count": 5,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": "HttpError: 503 Service Unavailable",
+                    "notifiedAt": 1796482800000
+                  },
+                  {
+                    "key": "delivery.send|the delivery timed out",
+                    "source": "delivery.send",
+                    "problem": "the delivery timed out",
+                    "hint": "Retry the delivery from Settings › Health.",
+                    "state": "failing",
+                    "count": 2,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": "TimeoutError: no answer in 30 s",
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "index.refresh|the index refresh failed",
+                    "source": "index.refresh",
+                    "problem": "the index refresh failed",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the refresh.",
+                    "state": "failing",
+                    "count": 1,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": "Error: index file is missing",
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "backup.write|the backup write failed",
+                    "source": "backup.write",
+                    "problem": "the backup write failed",
+                    "hint": "Run `notre installation backup`, then retry.",
+                    "state": "failing",
+                    "count": 4,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": "ENOSPC: no space left on the backup volume",
+                    "notifiedAt": 1796488200000
+                  },
+                  {
+                    "key": "job.run|the check 1 timed out",
+                    "source": "job.run",
+                    "problem": "the check 1 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 1,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 2 timed out",
+                    "source": "job.run",
+                    "problem": "the check 2 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 2,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 3 timed out",
+                    "source": "job.run",
+                    "problem": "the check 3 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 3,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 4 timed out",
+                    "source": "job.run",
+                    "problem": "the check 4 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 1,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 5 timed out",
+                    "source": "job.run",
+                    "problem": "the check 5 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 2,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 6 timed out",
+                    "source": "job.run",
+                    "problem": "the check 6 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 3,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 7 timed out",
+                    "source": "job.run",
+                    "problem": "the check 7 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 1,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 8 timed out",
+                    "source": "job.run",
+                    "problem": "the check 8 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 2,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 9 timed out",
+                    "source": "job.run",
+                    "problem": "the check 9 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 3,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 10 timed out",
+                    "source": "job.run",
+                    "problem": "the check 10 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 1,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 11 timed out",
+                    "source": "job.run",
+                    "problem": "the check 11 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 2,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 12 timed out",
+                    "source": "job.run",
+                    "problem": "the check 12 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 3,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 13 timed out",
+                    "source": "job.run",
+                    "problem": "the check 13 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 1,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 14 timed out",
+                    "source": "job.run",
+                    "problem": "the check 14 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 2,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 15 timed out",
+                    "source": "job.run",
+                    "problem": "the check 15 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 3,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 16 timed out",
+                    "source": "job.run",
+                    "problem": "the check 16 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 1,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 17 timed out",
+                    "source": "job.run",
+                    "problem": "the check 17 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 2,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 18 timed out",
+                    "source": "job.run",
+                    "problem": "the check 18 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 3,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 19 timed out",
+                    "source": "job.run",
+                    "problem": "the check 19 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 1,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 20 timed out",
+                    "source": "job.run",
+                    "problem": "the check 20 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 2,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  },
+                  {
+                    "key": "job.run|the check 21 timed out",
+                    "source": "job.run",
+                    "problem": "the check 21 timed out",
+                    "hint": "Run `notre doctor` for the check that failed, then retry the delivery from Settings › Health.",
+                    "state": "recovered",
+                    "count": 3,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": null,
+                    "notifiedAt": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "installation.doctor",
+            "reply": {
+              "ok": true,
+              "output": {
+                "worst": "warn",
+                "findings": [
+                  {
+                    "check": "backup",
+                    "status": "warn",
+                    "summary": "the last backup is 9 days old",
+                    "hint": "Run `notre installation backup`, then prune settled runs."
+                  },
+                  {
+                    "check": "database",
+                    "status": "warn",
+                    "summary": "the database is 1 800 MB",
+                    "hint": "Run `notre installation backup`, then prune settled runs."
+                  },
+                  {
+                    "check": "disk",
+                    "status": "warn",
+                    "summary": "the disk has 4 GB free",
+                    "hint": "Free space on the NOTRECODE_HOME volume, then re-check."
+                  },
+                  {
+                    "check": "queue",
+                    "status": "warn",
+                    "summary": "two landing runs waited over an hour",
+                    "hint": "Run `notre landing queue`, then cancel the stale run."
+                  },
+                  {
+                    "check": "accounts",
+                    "status": "warn",
+                    "summary": "a provider key expires in 3 days",
+                    "hint": "Run `notre accounts list`, then sign in again."
+                  },
+                  {
+                    "check": "trust",
+                    "status": "warn",
+                    "summary": "the project trust file was edited by hand",
+                    "hint": null
+                  },
+                  {
+                    "check": "home",
+                    "status": "ok",
+                    "summary": "the home directory is writable",
+                    "hint": null
+                  },
+                  {
+                    "check": "config",
+                    "status": "ok",
+                    "summary": "the configuration parses",
+                    "hint": null
+                  },
+                  {
+                    "check": "git",
+                    "status": "ok",
+                    "summary": "git is on the path",
+                    "hint": null
+                  },
+                  {
+                    "check": "jj",
+                    "status": "ok",
+                    "summary": "jj is on the path",
+                    "hint": null
+                  },
+                  {
+                    "check": "node",
+                    "status": "ok",
+                    "summary": "the Node version matches .node-version",
+                    "hint": null
+                  },
+                  {
+                    "check": "cache",
+                    "status": "ok",
+                    "summary": "the cache folder is writable",
+                    "hint": null
+                  },
+                  {
+                    "check": "tracing",
+                    "status": "ok",
+                    "summary": "the trace exporter is configured",
+                    "hint": null
+                  },
+                  {
+                    "check": "otlp",
+                    "status": "ok",
+                    "summary": "the collector answers",
+                    "hint": null
+                  },
+                  {
+                    "check": "plugins",
+                    "status": "ok",
+                    "summary": "every enabled plugin loads",
+                    "hint": null
+                  },
+                  {
+                    "check": "workspaces",
+                    "status": "ok",
+                    "summary": "every workspace points at a checkout",
+                    "hint": null
+                  },
+                  {
+                    "check": "threads",
+                    "status": "ok",
+                    "summary": "the thread store opens",
+                    "hint": null
+                  },
+                  {
+                    "check": "runs",
+                    "status": "ok",
+                    "summary": "the run store opens",
+                    "hint": null
+                  },
+                  {
+                    "check": "usage",
+                    "status": "ok",
+                    "summary": "the usage store opens",
+                    "hint": null
+                  },
+                  {
+                    "check": "network",
+                    "status": "ok",
+                    "summary": "the network answers",
+                    "hint": null
+                  },
+                  {
+                    "check": "keys",
+                    "status": "ok",
+                    "summary": "the keys store opens",
+                    "hint": null
+                  },
+                  {
+                    "check": "locks",
+                    "status": "ok",
+                    "summary": "no stale lock file is left",
+                    "hint": null
+                  },
+                  {
+                    "check": "clock",
+                    "status": "ok",
+                    "summary": "the clock is in step",
+                    "hint": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "11111111-2222-3333-4444-555555555555",
+                "expiresAt": 1796490300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "health-phone",
         "label": "Background failures on a phone",
         "state": "phone",
