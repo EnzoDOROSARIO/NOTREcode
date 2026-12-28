@@ -1742,6 +1742,7 @@ const styles = {
     '@media (prefers-reduced-motion: reduce)': { transitionProperty: 'none' },
     // The room under a new thread's composer is `startRoom`'s.
     '[data-thread-empty="true"] &': { marginBottom: 'auto', paddingBottom: 0 },
+    '[data-phone] [data-thread-empty="true"] &': { marginBottom: 0, $raw: { paddingBottom: '12px' } },
   }),
   /** The empty room under a new thread's chips: the start line comes and goes in it, the composer stays. */
   startRoom: css.class({
