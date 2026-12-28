@@ -442,6 +442,23 @@ every line is applied again as before, each message still posted once.
 - [ ] **NOT STARTED** A reasoning effort changed in the middle of a Codex thread on which no model was ever chosen reaches Codex. A resume that names no model keeps the session's effort and ignores `model_reasoning_effort` of the launch (codex-cli 0.179.0); one that names a model takes both. Not as `config` on the resume: that moved the thread to Codex's default model. To try: `effort` on `turn/start`, which the server's schema takes. ^cdxeff7k
 - [x] Only a person trusts or revokes Codex's guard hook, whichever way it is called; anyone may read its state (orchestrator, mail 4e806d46). Proof: `plugins/agent-runtimes/test/codex-guard-hook-person.test.ts`, `plugins/ai-accounts/test/codex-guard-hook.test.ts` ^cdxhk7rv
 
+## Codex and Claude control: what the wrapping council found (2026-12-28, mail aa712056)
+
+From [the blind council on wrapping CLIs](../../research/blind-council-harness-wrapping-2026-12-28.md), read in the code and
+not run. That job built nothing. `cdxwretr` was given out the same day (mail 2618d02b); the others wait until somebody
+is given them, or for what their line names.
+
+- [ ] **NOT STARTED** An error Codex retries by itself no longer fails the turn. `codex exec` 0.179.0 prints an `error` line also when it will retry, `codex-lines.ts` reads it as the turn's failure and a later `turn.completed` does not clear it; the app-server path ends the turn on any `error` and ignores `willRetry`. First a red test for each path with a stand-in that errors, recovers and completes. ^cdxwretr
+- [ ] **NOT STARTED** A message reaches a running Codex app-server turn through `turn/steer` with the turn id it expects (today it always waits, `plugin.ts` steer), and app-server turns run under the keeper (`handover-cli-retry.md` §5). Starts after `cdxwretr`. ^cdxst3er
+- [ ] **NOT STARTED** A Claude `control_request` of a kind we do not know gets an error answer and is counted; today `protocols.ts` takes it as a silent line. Whether Claude hangs on it is not proven: try that first. ^cxctrq5t
+- [ ] **NOT STARTED** The model of a running Claude session can change without a new process (`process.ts`, `contributions/steering.ts`), as t3code does. ^mdwch4ng
+- [ ] **NOT STARTED** Our own loop stores with each tool call whether it may run again, and after a crash repeats it only if the stored and the current rule both allow it (`plugins/agent-loop/src/`), as pi does. ^rpysafe5
+- [ ] **NOT STARTED** The cache ping is sent when its expected saving is above its price, instead of above 50k tokens (`cli-cache-warm.ts`), as pi does. Measure first how often a pinged session is used again. ^cpngpr1c
+- [ ] **NOT STARTED** After a crash whose last step is unsettled, a person is asked before the turn goes on (`contributions/runs-control.ts`), as DSH does. Compare with `handoverRetry` first: it may cover this. ^asksett7
+- [ ] **NOT STARTED** Delete the repeated decoding of Claude's lines in `protocols.ts`, `session-lines.ts` and `keeper/open-asks.ts`: one shared module. The native keeper keeps its own copy. ^frmsh4re
+- [ ] **NOT STARTED** Delete one of the two keepers. Starts when `nkweek7d` has decided the default, not before 2027-01-01. ^twkeep2d
+- [ ] **NOT STARTED** Delete the `codex exec` path. Starts when app-server turns have the keeper and steering (`cdxst3er`). ^cdxexec9
+
 ## Names on a paired machine (2026-12-26, mail 18a245fc)
 
 - [ ] "Mark all as read" on a paired machine names who pressed it, like a message does. Recorded only, by the orchestrator's decision; starts with the next change to the list of paired threads ^mrkpd4rd
