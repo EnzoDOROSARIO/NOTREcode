@@ -64,7 +64,12 @@ const withLongName = (spare: LandingSpare) =>
   first === undefined
     ? []
     : [
-        { ...first, project: '/home/dev/a-quite-long-project-directory-name-for-a-phone', name: 'a-quite-long-project-directory-name-for-a-phone', spare },
+        {
+          ...first,
+          project: '/home/dev/a-quite-long-project-directory-name-for-a-phone-that-definitely-exceeds-the-width-of-the-phone',
+          name: 'a-quite-long-project-directory-name-for-a-phone-that-definitely-exceeds-the-width-of-the-phone',
+          spare,
+        },
         ...others,
       ]
 

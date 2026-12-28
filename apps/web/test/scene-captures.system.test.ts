@@ -377,7 +377,11 @@ describe('the scene captures', () => {
         const { drawn, url } = yield* Viewer
         const wanted = [
           { id: 'workspace-spare-phone', project: '/home/dev/notrecode', cut: false },
-          { id: 'workspace-spare-phone-long', project: '/home/dev/a-quite-long-project-directory-name-for-a-phone', cut: true },
+          {
+            id: 'workspace-spare-phone-long',
+            project: '/home/dev/a-quite-long-project-directory-name-for-a-phone-that-definitely-exceeds-the-width-of-the-phone',
+            cut: true,
+          },
         ]
         const page = yield* scenePage('390')
         for (const each of wanted) {
