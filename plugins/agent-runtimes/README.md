@@ -460,6 +460,10 @@ installation with a file control channel and a byte log, made for dev servers a 
 lifetime of its own (it ends with its CLI), numbered lines with acknowledgements, and must work with the processes
 plugin off (golden rule 1).
 
+### Codex reads the whole project AGENTS.md (`agent-runtimes.codexProjectDocBytes`, default 131072)
+
+Codex keeps the first 32 KiB of a project AGENTS.md and drops the rest without a word, so the last rules of a longer file never reach the turn; notrecode raises the limit to 131072 bytes with `-c project_doc_max_bytes=N` on both launch paths, `codex exec` and `codex app-server`, and an isolated turn keeps Codex's own 0, and the flag wins over a profile `config.toml` that sets a smaller `project_doc_max_bytes` (checked 2026-12-28 with codex-cli 0.179.0, `codex debug prompt-input`, scratch CODEX_HOME). A session started with the default limit and resumed with the raised one gets the full text once, as an added message, so the first part then stands twice; a second resume adds nothing (measured 2026-12-28 with codex-cli 0.179.0, `codex exec`, a fake local endpoint; not checked for the app-server path).
+
 ## Isolated turns
 
 `isolation` on `agent.run` keeps the profile's own setup out of one turn, through the CLI's own switches: `workspace`

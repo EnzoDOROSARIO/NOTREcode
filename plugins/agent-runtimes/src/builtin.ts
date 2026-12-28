@@ -160,6 +160,10 @@ export const AgentRuntimesConfig = Schema.Struct({
       default: 'allHomes',
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed('allHomes' as const))),
+  codexProjectDocBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_024))).annotate({
+    description:
+      'Codex only: how many bytes of the project AGENTS.md a turn reads, in bytes (at least 1024). Codex keeps the first 32 KiB of a longer file and drops the rest without a word, so a project whose last rules are cut is run with them missing. The default reads a file up to 131072 bytes whole; a longer file is cut at this limit. Isolated turns read none of it, whatever this says. This limit wins over a profile config.toml that sets project_doc_max_bytes. Default 131072.',
+  }),
   globalInstructions: Schema.Boolean.annotate({
     description:
       "Let Claude Code and OpenCode load your own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`) in a turn on this machine. Off runs them with the thread's instructions only (Claude Code then skips every CLAUDE.md); Codex has no switch and always reads `$CODEX_HOME/AGENTS.md`. Default true.",

@@ -604,6 +604,8 @@ describe('codex exec --json', () => {
       '--skip-git-repo-check',
       '--sandbox',
       'read-only',
+      '-c',
+      'project_doc_max_bytes=131072',
       'hi',
     ])
     assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: 'thr-1', fullAccess: false }).slice(-3), ['resume', 'thr-1', 'hi'])
@@ -1036,13 +1038,19 @@ describe('the MCP gateway a CLI turn is handed', () => {
       `mcp_servers.notrecode.args=${JSON.stringify(gateway.args)}`,
       '-c',
       'mcp_servers.notrecode.env={ NOTRECODE_HOME = "/tmp/a home/.notrecode" }',
+      '-c',
+      'project_doc_max_bytes=131072',
     ])
     assert.deepStrictEqual(args.slice(-3), ['--model', 'gpt-5-codex', 'hi'])
   })
 
   it('adds nothing when the gateway is off or the turn runs on a worker', () => {
     assert.notInclude(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: null }), '--mcp-config')
-    assert.notInclude(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '-c')
+    assert.deepStrictEqual(
+      codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }).filter(arg => arg.startsWith('mcp_servers.')),
+      [],
+      'no gateway override without a gateway',
+    )
   })
 
   describe('over HTTP (`mcpGatewayTransport: http`)', () => {

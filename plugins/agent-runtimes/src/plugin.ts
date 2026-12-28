@@ -1441,6 +1441,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         followsLimits: resumeQuotaIn,
         mcpGateway: yield* McpGateway,
         plainChatRoot: yield* PlainChatRoot,
+        projectDocBytes: definition.codexProjectDocBytes,
         publish: event => publishAgentEvent(bus, event),
         spawner,
         fileSystem,

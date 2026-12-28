@@ -140,6 +140,8 @@ export interface ExternalProtocolArgs {
   readonly isolation?: TurnIsolation | null
   /** The thread only reads: the CLI starts so that nothing it runs can write, whatever its mode. Absent or null holds nothing. */
   readonly onlyReads?: ReadingHold | null
+  /** Codex only: the bytes of the project AGENTS.md a turn reads (`agent-runtimes.codexProjectDocBytes`); absent takes the default. */
+  readonly projectDocBytes?: number | undefined
   /**
    * Claude Code only: the word count its compaction summary is held to for this turn: the thread's
    * `agent-runtimes.claudeSummaryWords`, else the installation's. 0 or absent holds nothing. A protocol whose CLI has no such

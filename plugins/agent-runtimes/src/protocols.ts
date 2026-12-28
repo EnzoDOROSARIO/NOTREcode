@@ -1116,6 +1116,8 @@ const codexArgsOf = (input: ExternalProtocolArgs) => [
     instructions: input.instructions,
     onlyReads: input.onlyReads != null,
     fullAccess: input.fullAccess,
+    projectDocBytes: input.projectDocBytes,
+    isolated: input.isolation != null,
   }),
   // `codex exec` takes its model before the `resume` subcommand and the prompt, which are the turn's positionals.
   ...(input.model == null ? [] : ['--model', input.model]),

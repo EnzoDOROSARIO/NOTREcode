@@ -538,6 +538,8 @@ export interface TurnDeps {
   readonly mcpGateway: McpGatewayServer | undefined
   /** The root of the plain chats' own directories (`PlainChatRoot`); unset, a plain chat's turn is refused. */
   readonly plainChatRoot: string | undefined
+  /** Codex only: the project AGENTS.md limit the setting names (`agent-runtimes.codexProjectDocBytes`); absent takes the default. */
+  readonly projectDocBytes?: number | undefined
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
   readonly register: (run: { readonly runId: string; readonly thread: string; readonly started: StartedCli }) => void
   readonly unregister: (runId: string) => void
@@ -2563,6 +2565,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             approvalMode,
             toolList,
             summaryWords: input.summaryWords,
+            projectDocBytes: deps.projectDocBytes,
             presetSignature,
             // The CLI may wait on a request it made before or during the restart, or make one in a turn of its own: without
             // these nobody answers it, and the turn waits until the watchdog stops it (2026-12-22, 59 minutes).
@@ -2935,6 +2938,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               onlyReads: held ? { threadId: input.threadId, held: hold } : undefined,
               toolList,
               summaryWords: input.summaryWords,
+              projectDocBytes: deps.projectDocBytes,
               presetSignature,
               freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
               exportDir,

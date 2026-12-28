@@ -92,6 +92,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...unansweredLimit,
     ...outputNotice,
     ...warmCap,
+    ...(config.codexProjectDocBytes === undefined ? {} : { codexProjectDocBytes: config.codexProjectDocBytes }),
   }
   // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
   const auth = config.auth

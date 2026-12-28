@@ -125,6 +125,8 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * milliseconds (at least 2000); 0 leaves it to the command's own timeout. Default 30 s.
    */
   claudeDetachAfterMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(2_000))])),
+  /** Codex only: the bytes of the project AGENTS.md a turn reads (`codexDefaultProjectDocBytes` when unset). */
+  codexProjectDocBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_024))),
   /**
    * Claude Code only: the word count its compaction summary is held to, through a `PreCompact` hook that adds the limit to
    * the summary's instructions; 0 (or unset) leaves the summary to the CLI. 300 to 10000.

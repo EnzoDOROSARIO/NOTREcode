@@ -184,6 +184,7 @@ export const runRemoteExternalProcess = <E>(
           // instructions only in trusted folders reads this project's AGENTS.md anyway.
           trustWorkspace: true,
           ...(request.summaryWords === undefined ? {} : { summaryWords: request.summaryWords }),
+          projectDocBytes: request.projectDocBytes,
         }),
       ]
       const scanner = makeOscScanner()
