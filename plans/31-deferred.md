@@ -1363,3 +1363,9 @@ not make:
 an alarm scheduler but no consumer for sync wakes (`deploy/src/worker.ts`). Revisit a Durable Object writer
 when a Worker can reach a consumer's local state and deliver its wakes. The current adapter and storage decisions
 are in [Workstream backends](work/workstream-backends.md).
+
+## Memory search by meaning (2026-12-28)
+
+**SM10 · DEFERRED (^3byysqyr).** Memory finds words only. The test that decides it: 50 invented questions, words against
+meaning, a ready open model on the user's own machine, no training. The row is SM10 in
+[inspiration](15-inspiration.md).
