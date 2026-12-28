@@ -6091,7 +6091,12 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        * named them: never a paired server's row (its chip names the machine). An agent's row wears its square face only
        * when the answer carries its `agent` (M35); from an older server it keeps its maker's logo in the trail instead.
        */
+      // A phone's row has room for one mark: what every loaded row would repeat (one project, one person) is left out there.
+      const phone = phoneScreen()
+      const severalProjects = !phone || (ListScope.projects(model.project).length !== 1 && new Set(model.threads.map(thread => thread.project)).size > 1)
+      const severalCreators = !phone || new Set(model.threads.map(thread => thread.createdBy.id)).size > 1
       const rowFace = (thread: Thread) => {
+        if (!severalCreators) return undefined
         const face = model.listDisplayLoaded && model.creators && ThreadRow.hostOf(thread.id) === '' ? model.creatorFaces[thread.createdBy.id] : undefined
         return thread.createdBy.kind === 'agent' && face?.agent == null ? undefined : face
       }
@@ -6110,7 +6115,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        * row under that header does not repeat it. Its room is kept until the setting is read, so the title does not move.
        */
       const projectIcon = (thread: Thread) => {
-        const project = model.projectIcon && model.group !== 'project' ? rowProject(thread) : null
+        const project = severalProjects && model.projectIcon && model.group !== 'project' ? rowProject(thread) : null
         if (project === null) return []
         if (!model.listDisplayLoaded) return [h.span.class(styles.projectIconRoom).attr('data-part', 'project-icon-room').attr('aria-hidden', 'true')]
         const label = rowProjectLabel(project)
@@ -7710,7 +7715,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                         // room from the title, and its name is the tip. A row whose face is drawn names nobody beside its title.
                         ...(face === undefined
                           ? // Its room is kept while the list still waits, so the title does not move when the face comes.
-                            !model.painted && model.creators && ThreadRow.hostOf(thread.id) === '' && model.creatorFaces[thread.createdBy.id] === undefined
+                            severalCreators &&
+                            !model.painted &&
+                            model.creators &&
+                            ThreadRow.hostOf(thread.id) === '' &&
+                            model.creatorFaces[thread.createdBy.id] === undefined
                             ? [h.span.class(styles.faceSpacer).attr('data-part', 'creator-face-room').attr('aria-hidden', 'true')]
                             : []
                           : [
@@ -7723,7 +7732,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                         ...projectIcon(thread),
                         // All in the page's project scope (VP12): each row carries its project's colour, the bubble's own; the
                         // project's own icon says it already.
-                        ...(model.scoped === '' && thread.project !== null && projectIcon(thread).length === 0
+                        ...(severalProjects && model.scoped === '' && thread.project !== null && projectIcon(thread).length === 0
                           ? [
                               h.span
                                 .class(classes(styles.projectDot, viewToneOf(thread.project).solid))
@@ -9004,6 +9013,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        */
       const summaryView = () => {
         if (model.compact || quietHead || readGroup(model) !== 'state' || searchActive || !model.painted) return null
+        // The filter row at the thumb already offers these states: the cards would say them a second time.
+        if (phoneScreen() && model.filterRow) return null
         const countIn = (section: StateGroup) => listed.sections.find(entry => entry.key === section)?.count ?? 0
         // A card for a section with nothing in it is dead weight (visual council round 8): only the counts that hold some.
         const card = (section: 'needs-you' | 'running' | 'waiting' | 'earlier', label: string, count = countIn(section)) => {
@@ -9219,25 +9230,32 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const count = model.counts?.archived ?? ((model.countsReading || !model.painted) && model.scoped === null ? model.lastArchived : null)
         // Said once for the whole list, where nothing moves when it goes (Apple Mail's foot).
         const checking = readGroup(model) === 'state' && !searchActive && !model.painted && !model.factsRead && listed.sections.length > 0
+        // A phone gives a line to the archive only when something is in it.
+        const archive = !phoneScreen() || inArchive || (count !== null && count > 0)
+        if (!archive && !checking) return []
         return [
           h.div.class(styles.footer).children(
-            h.button
-              .attr('type', 'button')
-              .attr('id', domId('thread-archived'))
-              .class(styles.footerButton)
-              .attr('data-look-foot', '')
-              .attr('aria-pressed', inArchive ? 'true' : 'false')
-              .attr('data-tip', inArchive ? 'Back to every thread' : 'Show archived threads')
-              .on('click', ThreadListMessage.ChoseFilter({ filter: inArchive ? '' : 'archived' }))
-              .children(
-                h.span.attr('data-look-wide', '').children(count === null ? 'Archived' : `Archived · ${count}`),
-                // Hidden but under the floating phone look, whose button names the way out.
-                inArchive &&
-                  h.span
-                    .attr('hidden', '')
-                    .attr('data-look-back', '')
-                    .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true'), 'Back to threads'),
-              ),
+            ...(archive
+              ? [
+                  h.button
+                    .attr('type', 'button')
+                    .attr('id', domId('thread-archived'))
+                    .class(styles.footerButton)
+                    .attr('data-look-foot', '')
+                    .attr('aria-pressed', inArchive ? 'true' : 'false')
+                    .attr('data-tip', inArchive ? 'Back to every thread' : 'Show archived threads')
+                    .on('click', ThreadListMessage.ChoseFilter({ filter: inArchive ? '' : 'archived' }))
+                    .children(
+                      h.span.attr('data-look-wide', '').children(count === null ? 'Archived' : `Archived · ${count}`),
+                      // Hidden but under the floating phone look, whose button names the way out.
+                      inArchive &&
+                        h.span
+                          .attr('hidden', '')
+                          .attr('data-look-back', '')
+                          .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true'), 'Back to threads'),
+                    ),
+                ]
+              : []),
             ...(checking ? [h.span.class(styles.footerChecking).attr('data-part', 'list-checking').attr('role', 'status').children('Checking status…')] : []),
           ),
         ]
