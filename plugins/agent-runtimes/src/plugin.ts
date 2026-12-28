@@ -98,6 +98,7 @@ import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { CompactWindowTrials } from './compact-window-trial.ts'
 import { KeeperClient } from './keeper/client.ts'
+import type { KeeperRecord } from './keeper/wire.ts'
 import { LogNotice } from './keeper/log-notice.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
@@ -719,13 +720,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         })
         return Effect.gen(function* () {
           const present = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
+          // A keeper that died before this watch attached leaves a record that still names its CLI and commands.
+          const stale = Option.isSome(present) ? Option.none<KeeperRecord>() : yield* KeeperClient.recorded({ home: keeperHome, runId: wake.keeperId })
+          const named = Option.isSome(stale) && (wake.cli === undefined || stale.value.pid === wake.cli) ? stale : present
           const earlier = EarlierHelper.isFor(wake, present, yield* EarlierHelper.endsOf({ home: keeperHome, keeperId: wake.keeperId }))
           if (!earlier) {
             const before = watches.get(wake.keeperId)
             watches.set(wake.keeperId, replaced)
             if (before !== undefined) Deferred.doneUnsafe(before, Effect.void)
           }
-          const groups = earlier || quiet ? undefined : Option.getOrUndefined(Option.map(present, EarlierHelper.groupsOf))
+          const groups = earlier || quiet ? undefined : Option.getOrUndefined(Option.map(named, EarlierHelper.groupsOf))
           const written: PendingWake = { ...wake, ...(groups === undefined ? {} : { groups }), armedPid: host.pid }
           yield* fileSystem.writeFileString(file, encodePendingWake(written), { mode: 0o600 })
           if (!quiet && !earlier) working.set(file, written)
@@ -884,6 +888,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               return yield* dropWake(file)
             }
             const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
+            // Its keeper is gone: the CLI its record names runs on under a pending task with nobody left to stop it.
+            if (Option.isNone(record))
+              yield* Effect.forkIn(
+                KeeperClient.stopOrphaned({
+                  home: keeperHome,
+                  runId: wake.keeperId,
+                  ...(wake.cli === undefined ? {} : { keeperPid: wake.cli }),
+                }),
+                forkScope,
+              )
             let answeredHere = false
             let heard = false
             let gone = Option.isNone(record)
@@ -958,6 +972,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.onError(() => release),
           Effect.catchCause(followFailed),
           Effect.asVoid,

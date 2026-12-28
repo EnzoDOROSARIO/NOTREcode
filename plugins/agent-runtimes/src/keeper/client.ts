@@ -5,6 +5,7 @@ import { processState } from '@notrecode/kernel/process-state'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { LogNotice } from './log-notice.ts'
+import { processStartedAt } from './tool-groups.ts'
 import type { OpenAsk } from './open-asks.ts'
 import {
   decodeKeeperFrame,
@@ -173,6 +174,67 @@ const find = Effect.fn('keeper find')(function* (options: { readonly home: strin
   const alive = yield* host.isAlive(record.value.pid)
 
   return alive ? record : Option.none<KeeperRecord>()
+})
+
+/** `ps -o lstart=` has whole seconds: a CLI that started in the same second the record was written still matches. */
+const recordStartSlackMs = 1_000
+
+/** When the keeper last wrote its record: a pid whose process started after this is not the CLI the record named. */
+const recordWrittenAt = Effect.fn('keeper record written at')(function* (options: { readonly home: string; readonly runId: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const stat = yield* fs.stat(recordOf({ path, home: options.home, runId: options.runId })).pipe(Effect.option)
+
+  return Option.isSome(stat) ? Option.flatMap(stat.value.mtime, date => Option.some(date.getTime())) : Option.none<number>()
+})
+
+/** Whether the pid is still the process the record named, or another program that got the number after it. */
+const recordedCli = Effect.fn('keeper recorded cli')(function* (options: { readonly pid: number; readonly writtenAt?: number | undefined }) {
+  if (options.writtenAt === undefined) {
+    yield* Effect.logWarning('the write time of a dead keeper record could not be read; nothing was stopped', { pid: options.pid })
+    return false
+  }
+  const started = yield* processStartedAt(options.pid)
+  if (started._tag === 'Absent') return false
+  if (started._tag === 'Unreadable') {
+    yield* Effect.logWarning('the start time of the pid a dead keeper record named could not be read; nothing was stopped', {
+      pid: options.pid,
+      recordWrittenAt: options.writtenAt,
+    })
+    return false
+  }
+  if (started.at <= options.writtenAt + recordStartSlackMs) return true
+  yield* Effect.logWarning('the pid a dead keeper record named is not the CLI it started; nothing was stopped', {
+    pid: options.pid,
+    startedAt: started.at,
+    recordWrittenAt: options.writtenAt,
+  })
+
+  return false
+})
+
+/**
+ * Stops the CLI a dead keeper left behind: its record names a CLI, the keeper process no longer runs and no connection can
+ * report its end. False when the keeper still runs, its record names another keeper or no CLI, or that pid now runs a
+ * program that started after the record was written.
+ */
+const stopOrphaned = Effect.fn('keeper stop orphaned')(function* (options: {
+  readonly home: string
+  readonly runId: string
+  /** The keeper the record must name, when the caller only knows that keeper's place. */
+  readonly keeperPid?: number | undefined
+}) {
+  const left = yield* recorded(options)
+  if (Option.isNone(left)) return false
+  if (options.keeperPid !== undefined && left.value.pid !== options.keeperPid) return false
+  if (left.value.childPid === null) return false
+  const host = yield* Host
+  if (yield* host.isAlive(left.value.pid)) return false
+  const writtenAt = yield* recordWrittenAt(options)
+  if (!(yield* recordedCli({ pid: left.value.childPid, writtenAt: Option.getOrUndefined(writtenAt) }))) return false
+  yield* host.signalGroup({ pid: left.value.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+
+  return true
 })
 
 /** How long a native keeper gets to listen before the built-in one takes its place: it needs some 20 ms on a busy host. */
@@ -374,11 +436,28 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   const currentKill = Ref.get(writers).pipe(Effect.flatMap(current => current.kill))
   let started = false
   let attached = false
-  let child: number | null = null
+  // The record names the CLI a keeper already started: a keeper that dies before this connection hears its Welcome still
+  // leaves that CLI running, and stopping it needs its pid.
+  let child: number | null = options.record.childPid
+  // A pid heard from a live keeper on this connection is its CLI; one read from the record needs its start time checked.
+  let childHeard = false
   let cursor: number | null = options.after === undefined ? 0 : options.after
   /** The last line of the unbroken row a server stored: one Ack covers every line before it, so a gap must not be passed. */
   let marked = 0
-  const orphaned = Effect.suspend(() => (child === null ? Effect.void : Effect.ignore(host.signalGroup({ pid: child, signal: 'SIGKILL' }))))
+  const orphanIfDead = (pid: number) =>
+    Effect.gen(function* () {
+      if (!childHeard) {
+        const writtenAt = yield* recordWrittenAt({ home: options.record.owner.home, runId: options.record.runId })
+        if (!(yield* recordedCli({ pid, writtenAt: Option.getOrUndefined(writtenAt) }))) return
+      }
+      yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+    })
+  const orphaned = Effect.suspend(() => (child === null ? Effect.void : orphanIfDead(child)))
+  /** A connection that failed with the keeper gone leaves its CLI without an owner: stop it as a closed connection does. */
+  const stopIfKeeperGone = Effect.gen(function* () {
+    if (yield* host.isAlive(options.record.pid)) return
+    yield* orphaned
+  })
   while (true) {
     const outcome = yield* Effect.scoped(
       Effect.gen(function* () {
@@ -482,6 +561,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
             })
           if (w.childPid !== null) {
             child = w.childPid
+            childHeard = true
             attached = true
             yield* options.onAttached({ childPid: w.childPid, kill: currentKill })
           }
@@ -493,6 +573,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
           if (frame._tag === 'Launched' && !attached) {
             attached = true
             child = frame.childPid
+            childHeard = true
             yield* options.onAttached({ childPid: frame.childPid, kill: currentKill })
             continue
           }
@@ -526,7 +607,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
           }
         }
       }),
-    )
+    ).pipe(Effect.onError(() => stopIfKeeperGone))
     if (outcome._tag === 'done') return outcome.result
     // A closed connection while the keeper lives is a hiccup, not the turn's failure: reconnect from the last line
     // handled. Only a dead keeper ends this attach, and its CLI has no owner left: stop it here by its process group.
@@ -758,6 +839,7 @@ export const KeeperClient = {
   start,
   recorded,
   find,
+  stopOrphaned,
   attach,
   stop,
   finish,

@@ -1922,4 +1922,7 @@ export const runExternalProcess = <E>(
         ...(notCarried ? { notCarried: true as const } : {}),
       }
     }),
-  ).pipe(Effect.withSpan('agent external process', { attributes: { binary: request.binary } }))
+  ).pipe(
+    Effect.withSpan('agent external process', { attributes: { binary: request.binary } }),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+  )
