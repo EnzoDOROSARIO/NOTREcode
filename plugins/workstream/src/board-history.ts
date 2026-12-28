@@ -9,7 +9,7 @@ export const firstReadWaitMs = 1000
 
 /**
  * How long a call waits for the refreshes it found behind when the process ends after its answer (`HostLifetime.submitOnly`,
- * the CLI's short calls): no server is left to finish them, so the answer waits once and comes back `current`.
+ * the CLI's short calls). No server remains to finish them, so the call waits up to this limit.
  */
 export const shortProcessWaitMs = 30_000
 
@@ -21,7 +21,7 @@ const widestWindow = 90 * 24 * 60 * 60 * 1000
 
 /**
  * Whether the commits behind a board answer are the repository's current ones: `current` when they were read at the
- * repository's present state (or by a refresh that started after the call asked), `behind` when the repository moved since
+ * repository's present state (or, if heads are unavailable, by a refresh started after the call), `behind` when the repository moved since
  * and a refresh runs behind the answer, `unread` when nothing was read yet and the answer is the work files alone.
  */
 export type CommitsState = 'current' | 'behind' | 'unread'
@@ -62,7 +62,7 @@ export interface HistoryRequest<H, E, R> {
 interface Held<H> {
   /** The operation heads the value was read at. */
   readonly heads: string
-  /** The clock tick the refresh that produced it started at: a call that asked before it is answered `current`. */
+  /** When the refresh started, for repositories where jj's operation heads cannot be read. */
   readonly startedAt: number
   /** What the refresh covered: its window is the one it was given, which is the widest its callers asked for. */
   readonly covers: HistoryCovers
@@ -81,7 +81,6 @@ interface Kept<H, E, R> {
   /** The message of the last refresh that failed, cleared by the next one that works. */
   failure: string | null
   inflight: Run | undefined
-  lastUse: number
 }
 
 /** The window a refresh reads from: the older of the held window and the asked one, never further back than the widest. */
@@ -103,7 +102,7 @@ const coversSince = (held: number | null, asked: number | null) => asked === nul
  */
 export const makeBoardHistory = <H, E = never, R = never>(options: {
   readonly scope: Scope.Scope
-  /** How many keys stay held; the one used least recently goes first, never one with a refresh running. */
+  /** How many idle answers stay held. Callers must still be able to join every running refresh. */
   readonly atMost: number
   readonly describe?: (error: unknown) => string
 }) => {
@@ -112,21 +111,19 @@ export const makeBoardHistory = <H, E = never, R = never>(options: {
   let clock = 0
 
   const evict = () => {
-    while (kept.size > options.atMost) {
-      let oldest: [string, Kept<H, E, R>] | undefined
-      for (const pair of kept) if (pair[1].inflight === undefined && (oldest === undefined || pair[1].lastUse < oldest[1].lastUse)) oldest = pair
-      if (oldest === undefined) return
-      kept.delete(oldest[0])
-    }
+    if (kept.size <= options.atMost) return
+    // Map order follows the last read. A finishing refresh adds at most one idle answer.
+    const idle = [...kept].filter(([, entry]) => entry.inflight === undefined)
+    const oldest = idle[0]
+    if (oldest !== undefined && idle.length > options.atMost) kept.delete(oldest[0])
   }
 
   /** The entry of a key, made when missing; its latest request is the one given. */
   const touch = (request: HistoryRequest<H, E, R>) => {
-    const entry: Kept<H, E, R> = kept.get(request.key) ?? { request, held: undefined, failure: null, inflight: undefined, lastUse: 0 }
+    const entry: Kept<H, E, R> = kept.get(request.key) ?? { request, held: undefined, failure: null, inflight: undefined }
     entry.request = request
-    entry.lastUse = ++clock
+    kept.delete(request.key)
     kept.set(request.key, entry)
-    evict()
 
     return entry
   }
@@ -159,6 +156,7 @@ export const makeBoardHistory = <H, E = never, R = never>(options: {
           Effect.andThen(
             Effect.sync(() => {
               entry.inflight = undefined
+              evict()
             }),
             Deferred.succeed(run.done, undefined),
           ),
@@ -175,22 +173,26 @@ export const makeBoardHistory = <H, E = never, R = never>(options: {
 
   const headsOf = (root: string) => Effect.map(JjState.operationHeads(root), heads => Option.getOrElse(heads, () => 'unknown'))
 
+  // A refresh can finish and then the repository can move again before this call reads its answer.
+  // Only rely on the start of the refresh when we cannot compare the operation heads.
+  const current = (held: Held<H>, wanted: HistoryCovers, heads: string, asked: number | undefined) =>
+    coversAll(held, wanted) && (heads === 'unknown' ? asked !== undefined && held.startedAt > asked : held.heads === heads)
+
   /**
    * One answer for a call, which never waits. `current` when the held value covers this read and was taken at the present
-   * heads, or by a refresh that started after `asked` (the clock the call took before its reads); otherwise the held or
+   * heads, or, without heads, by a refresh that started after `asked`. Otherwise the held or
    * cached value, `behind`, with a refresh started behind it; with nothing known, `unread` and the refresh behind it.
    */
   const read = (request: HistoryRequest<H, E, R>, asked?: number): Effect.Effect<HistoryAnswer<H>, never, R | FileSystem.FileSystem | Path.Path> =>
     Effect.gen(function* () {
       const heads = yield* headsOf(request.root)
+      // Another caller can finish its refresh during the disk read. Pick up its answer before starting more work.
+      const cached = kept.get(request.key)?.held === undefined ? yield* request.cached : Option.none<H>()
       const entry = touch(request)
       const held = entry.held
-      if (held !== undefined && coversAll(held, request.covers)) {
-        const atHeads = heads !== 'unknown' && held.heads === heads
-        const afterAsk = asked !== undefined && held.startedAt > asked
-        if (atHeads || afterAsk) return { value: Option.some(held.value), state: 'current', error: entry.failure }
+      if (held !== undefined && current(held, request.covers, heads, asked)) {
+        return { value: Option.some(held.value), state: 'current', error: entry.failure }
       }
-      const cached = held === undefined ? yield* request.cached : Option.none<H>()
       yield* start(entry, heads)
       const value = held !== undefined ? Option.some(held.value) : cached
 
@@ -208,12 +210,12 @@ export const makeBoardHistory = <H, E = never, R = never>(options: {
       // The heads are read before the check, not between the check and `start`: reading them yields, and a refresh in
       // flight can finish in that gap, which would start a second one for nothing.
       const heads = yield* headsOf(root)
-      if (entry.held !== undefined && entry.held.startedAt > asked) return
+      if (entry.held !== undefined && current(entry.held, entry.request.covers, heads, asked)) return
       let run = yield* start(entry, heads)
       if (run.startedAt <= asked) {
         yield* Deferred.await(run.done)
         const again = yield* headsOf(root)
-        if (entry.held !== undefined && entry.held.startedAt > asked) return
+        if (entry.held !== undefined && current(entry.held, entry.request.covers, again, asked)) return
         run = yield* start(entry, again)
       }
       yield* Deferred.await(run.done)

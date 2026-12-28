@@ -7,10 +7,9 @@ export interface BoardSourceInput {
   readonly since: number
   readonly changelog: boolean
   /**
-   * The clock the calling read took before its own reads (`boardHistory.mark`): a read made after a wait counts a refresh that
-   * started after it as current. Only that read carries it, so the shared reads before a wait stay shared.
+   * Each history counts its own refreshes. Only a read after a wait carries these marks, so initial reads stay shared.
    */
-  readonly asked?: number | undefined
+  readonly asked?: { readonly commits: number; readonly bookmarks: number } | undefined
 }
 
 export const makeBoardSource = Effect.fn('workstream board source make')(function* <A, R>(load: (input: BoardSourceInput) => Effect.Effect<A, never, R>) {

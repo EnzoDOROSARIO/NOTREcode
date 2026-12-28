@@ -161,12 +161,13 @@ keeps its own data, panel and actions. The backlog adds its items, shared tasks 
 
 The Board and Changelog views show work files and asks alone.
 
-The board answers from what it knows. A repository whose operation heads have not moved since its last read is answered from
-that read; one that moved gets its last known stages at once, marked `commits: behind` on the project and `behind` on the
-source (never `complete`), while jj reads the new commits behind the answer. A call with `waitMs` (0 to 30000) waits for
-`current`. The work panel makes that second read itself.
+The board reads work files on every call. When a repository changes, the server returns the last known stages
+and marks the project and its source `behind` while jj reads new commits. The panel asks again for the updated stages.
 
-With nothing known, the board answers the work files alone after one second (`unread`).
+On the board and asks list, `waitMs` sets one wait for all projects, from 0 to 30000 milliseconds. The server defaults
+to 0. A standalone command defaults to 30000 because its process exits after the answer. With no cached commits the
+board gives jj at least a second to respond. If time runs out, a project with no commits to show returns just its
+work files and reports `unread`. On `workstream.rows`, `waitMs` is the separate timeout for each source.
 
 Opened from the rail or the palette the panel shows the whole project; only a thread's Work card opens it on that thread
 (`narrowedBy` in its panel declaration). The thread filter keeps the rows linked to the thread and those of the plans and

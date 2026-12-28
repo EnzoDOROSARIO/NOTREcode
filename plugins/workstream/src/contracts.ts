@@ -816,12 +816,12 @@ export type BoardView = typeof BoardView.Type
 
 /**
  * How long a call waits for jj to bring the commits up to date, in ms (0 to 30000), shared by the board and the asks list.
- * 0, the default, answers at once with what is known and says in `projects` when the commits are behind; a read with a wait
- * answers the same, never a failure. Its one wait covers the whole call, and the answer is never older than the call.
+ * The server returns known stages immediately by default. A standalone command waits because its process exits after
+ * the answer. When time runs out, each project says how current its stages are.
  */
 const WaitForCommits = Schema.optionalKey(
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 30000 })).annotate({
-    description: 'Wait for current commits, ms (0-30000); default 0.',
+    description: 'Wait for commits in ms (0–30000). Defaults to 0 on the server or 30000 standalone. Without a cache the minimum timeout is 1000 ms.',
   }),
 )
 

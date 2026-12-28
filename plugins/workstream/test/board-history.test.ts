@@ -73,6 +73,66 @@ const readSettled = (
   })
 
 describe('board history', () => {
+  it.effect('waiting for the board leaves an already current history alone', () =>
+    Effect.gen(function* () {
+      const { root } = yield* repository()
+      const seen = yield* Ref.make<Array<number | null>>([])
+      const request = { root, key: 'bookmarks', covers: revs(), cached: nothingCached, refresh: recording(seen, 'main') }
+
+      yield* withHistory(history =>
+        Effect.gen(function* () {
+          yield* readSettled(history, request)
+          const asked = history.mark()
+          const answer = yield* history.read(request)
+          assert.strictEqual(answer.state, 'current')
+          // A wider changelog can need a refresh even though the same repository's bookmarks are current.
+          yield* history.settle(request.key, asked, root)
+          assert.deepStrictEqual(yield* Ref.get(seen), [null])
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a move after a refresh leaves the answer behind even when the caller waited', () =>
+    Effect.gen(function* () {
+      const { root, moveTo } = yield* repository()
+      const request = { root, key: 'rows', covers: revs(), cached: nothingCached, refresh: () => Effect.succeed('old') }
+
+      yield* withHistory(history =>
+        Effect.gen(function* () {
+          const asked = history.mark()
+          yield* readSettled(history, request)
+          yield* moveTo('op-2')
+          const answer = yield* history.read({ ...request, refresh: () => Effect.succeed('new') }, asked)
+
+          assert.strictEqual(answer.state, 'behind')
+          assert.deepStrictEqual(answer.value, Option.some('old'))
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a full cache with a refresh in progress still shares the next read', () =>
+    Effect.gen(function* () {
+      const { root } = yield* repository()
+      const history = makeBoardHistory<string>({ scope: yield* Effect.scope, atMost: 1 })
+      const starts = yield* Ref.make(0)
+      const gate = yield* Deferred.make<void>()
+      const first = { root, key: 'first', covers: revs(), cached: nothingCached, refresh: () => gated(gate, 'rows', starts) }
+      const next = { ...first, key: 'next' }
+      const asked = history.mark()
+      yield* history.read(first)
+      yield* history.read(next)
+      yield* history.read(next)
+      yield* Deferred.succeed(gate, undefined)
+      yield* history.settle(next.key, asked, root)
+      const answer = yield* history.read(next)
+
+      assert.strictEqual(answer.state, 'current')
+      assert.strictEqual(yield* Ref.get(starts), 2)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a known board answers at once as behind when the repository moved and jj is silent', () =>
     Effect.gen(function* () {
       const { root, moveTo } = yield* repository()

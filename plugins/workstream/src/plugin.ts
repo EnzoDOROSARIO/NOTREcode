@@ -1448,9 +1448,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const [held, found] = yield* Effect.all(
             [
               input.jj
-                ? readHeldCommits({ root: input.root, revs, since: input.changelog ? input.since : null, paths, asked: input.asked })
+                ? readHeldCommits({ root: input.root, revs, since: input.changelog ? input.since : null, paths, asked: input.asked?.commits })
                 : Effect.succeed(nothingHeld),
-              input.jj ? bookmarksOf(input.root, input.asked) : Effect.succeed(nothingFound),
+              input.jj ? bookmarksOf(input.root, input.asked?.bookmarks) : Effect.succeed(nothingFound),
             ],
             { concurrency: 'unbounded' },
           )
@@ -1583,8 +1583,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           // What is known answers at once. A project whose commits are unknown or behind is waited for, once, within one
           // deadline for the whole call (a first read waits at most `firstReadWaitMs`; a call with `waitMs` waits that long),
           // and the call then reads again: a refresh that started after the call asked counts as current.
-          const asked = boardHistory.mark()
-          const readSources = (askedAt: number | undefined) =>
+          // A wider changelog can refresh commits without touching bookmarks, so these marks can differ.
+          const asked = { commits: boardHistory.mark(), bookmarks: bookmarksHistory.mark() }
+          const readSources = (askedAt: BoardSourceInput['asked']) =>
             Effect.forEach(unique, each => boardSourceOf({ root: each.root, jj: each.jj, since, changelog, asked: askedAt }), { concurrency: 4 })
           let sources = yield* readSources(undefined)
           // A short process (the CLI, which ends after its answer) has no server to finish a refresh: it waits by default.
@@ -1600,8 +1601,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 each =>
                   Effect.all(
                     [
-                      boardHistory.settle(commitsKey(each.root, changelog), asked, each.root),
-                      ...(waitMs > 0 ? [bookmarksHistory.settle(each.root, asked, each.root)] : []),
+                      boardHistory.settle(commitsKey(each.root, changelog), asked.commits, each.root),
+                      ...(waitMs > 0 ? [bookmarksHistory.settle(each.root, asked.bookmarks, each.root)] : []),
                     ],
                     { concurrency: 2, discard: true },
                   ),
