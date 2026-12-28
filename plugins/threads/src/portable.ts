@@ -507,9 +507,8 @@ export const makePortableThreadsPlugin = (
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
-      // Before any search answers: the entries of service messages hold the words a reader is shown. `noteInserted` comes first, so the hold reaches every one of them.
-      yield* ThreadSearchIndex.noteInserted(sql)
-      yield* ThreadSearchIndex.holdShownWords(sql)
+      // Before any search answers: the entries of service messages hold the words a reader is shown. Once per database; a later start only reads the mark.
+      yield* ThreadSearchIndex.holdShownWordsOnce(sql)
       const wordsReady = yield* Ref.make(options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql))
       const wordsComing = yield* Ref.make(false)
       // Search takes the index the moment it is whole; until then it reads the entries' text.
