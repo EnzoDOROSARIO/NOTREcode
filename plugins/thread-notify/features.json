@@ -4,7 +4,7 @@
     {
       "id": "creator-turn-notices",
       "title": "A thread an agent started or watches reports back to it",
-      "summary": "threads.create called by an agent subscribes the calling thread to the new thread's turn ends (notifyCreator: false opts out); messages.send { watch: true } subscribes to a thread the caller did not create; a thread a person creates records nothing. On every agent.turn run end, one compact notice with the status and a bounded answer (or \"ended without an answer\") is posted into each subscribed thread and its agent is woken. Claims are keyed by run and subscriber, so a replay or a second process sends it once; delegation children opt out because delegation.report already wakes the coordinator.",
+      "summary": "threads.create called by an agent subscribes the calling thread to the new thread's turn ends (notifyCreator: false opts out); messages.send { watch: true } subscribes to a thread the caller did not create; a thread a person creates records nothing. On every agent.turn run end, one compact notice with the status and a bounded answer (or \"ended without an answer\") is posted into each subscribed thread. A question, a failure or a stopped goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. Claims are keyed by run and subscriber, so a replay or a second process sends it once; delegation children opt out because delegation.report already wakes the coordinator.",
       "surfaces": ["agent"],
       "operations": ["threads.create", "messages.send", "threads.unsubscribe"],
       "settings": ["thread-notify.previewChars"],
@@ -55,7 +55,7 @@
     {
       "id": "child-question-goal-notices",
       "title": "A lead hears a child that failed, asks or stops its goal",
-      "summary": "The same subscribers that hear a thread's turn ends hear a failed turn with its reason, a question when questions.ask starts (before the answer), and a goal that completes, blocks or pauses (goals.complete, goals.block once blocked, an automatic stop from goals.continue), once per subscriber per event, each followed by a wake. questions: false and goals: false turn the two extra notices off.",
+      "summary": "The same subscribers that hear a thread's turn ends hear a failed turn with its reason, a question when questions.ask starts (before the answer), and a goal that completes, blocks or pauses (goals.complete, goals.block once blocked, an automatic stop from goals.continue), once per subscriber per event. A question, a failure, a blocked or a paused goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. questions: false and goals: false turn the two extra notices off.",
       "surfaces": ["agent"],
       "operations": ["questions.ask", "goals.complete", "goals.block", "goals.continue"],
       "settings": ["thread-notify.questions", "thread-notify.goals"],

@@ -1,7 +1,8 @@
 # @notrecode/thread-notify
 
 An agent that started or prompted another thread hears each of its turns end: one compact notice with the status and a
-bounded answer, posted into the creating thread, which is then woken. Ported from dshfiles `thread-sidebar`'s creator
+bounded answer, posted into the creating thread. A question, a failure or a stopped goal wakes you at once. A finished
+turn waits for your next turn; you are woken for it only when nothing else will wake you. Ported from dshfiles `thread-sidebar`'s creator
 notices (commit `5960579b3b8`, "threads an agent creates report back to it"): an agent that opened ~30 threads and left
 them running heard nothing about the ones that stopped to ask a question or did nothing. Delegated subagents already
 report through [`@notrecode/delegation`](../delegation/README.md); every other thread an agent starts or prompts does not.
@@ -37,16 +38,26 @@ thread scope passes it.
 2. One background fiber follows `runs.watch` from a stored cursor (also across restarts) and, on the `Lifecycle` event of
    an `agent.turn` run in a terminal state, calls `runs.get` and `messages.list` for the target.
 3. Per subscribed thread, one notice is recorded in `thread_turn_notices` keyed by `(run_id, subscriber_thread)`, so a
-   replay after a restart, or a second process on the same installation, never sends it twice. It is done only once it is
+   replay after a restart, or a second process on the same installation, never sends it twice. A notice is done once it is
    posted and its reader woken (`done_at`): a server that stops in between finishes it when it starts again, with steps
    that are safe to repeat (`messages.send` with `once`, and `agent.run`, which joins a running turn or finds nothing new). A muted edge is still a
    subscriber: its notice is recorded and posted, and `finish` returns before `agent.run`, so nothing starts a turn to
    read it.
 4. The notice is a `messages.send` of a `Text` part plus the single typed `Extension` part `thread-notify.notice`,
-   authored by the `thread-notify` automation, followed by `agent.run` on the subscriber thread: its agent reads the
-   notice as input, and several notices that land while it is busy join its turn. The part carries one of three variants:
-   `Turn` (the target's title, run, status, reason and bounded answer), `Question` (the asked questions and their
-   choices) or `Goal` (the goal id, phase, objective and bounded detail).
+   authored by the `thread-notify` automation. The part carries one of three variants: `Turn` (the target's title, run,
+   status, reason and bounded answer), `Question` (the asked questions and their choices) or `Goal` (the goal id, phase,
+   objective and bounded detail). A question, a failed or cancelled turn, and a blocked or paused goal call `agent.run`
+   on the subscriber thread at once, acting for whoever recorded the watch. A completed turn (and a completed goal) is
+   marked `waiting` in the same statement that marks the notice posted, and is left for the reader's next turn:
+   `reader-wake.ts` starts one `agent.run` for all waiting notices of that reader only when nothing else will wake it.
+   Its `waiting` flag is cleared once that `agent.run` answers, `NothingToRun` included: that means a turn already read
+   the notice. One scheduled fiber per reader checks again at the clock wake it waits for, at latest after 30 minutes.
+   A waiting or muted notice carries `wake: false` in its typed variant, which `UnreadMail.wakes` reads as quiet.
+5. A waiting notice sees the reader as armed while a turn of its own is not terminal, a subagent is running or queued
+   (or ended and not reported), its last turn waits on background jobs (`backgroundJobs`, not `jobs`), or a clock wake of
+   its own is due within 30 minutes. Watches, far timers, dead wakes and open questions of an ended turn do not arm it,
+   and an unreadable triggers or delegation read counts as not armed with one log line. After a restart the check runs
+   again for every reader with waiting notices when `HostLifetime.recoverRuns` is not false.
 
 The text names the target thread, the status (`completed`, `failed`, `cancelled`), the run's reason when it failed or was
 cancelled, and `answer: …` with the last agent text of that turn clipped to `previewChars`, or
@@ -90,7 +101,8 @@ thread the card belongs to. The TUI's `/subscriptions` screen draws the same act
 
 A turn that parks on `questions.ask` has not ended, and a goal can stop between turns, so a lead hearing only turn ends
 would wait on a child that is blocked on a person. Two more variants of the same `thread-notify.notice` part go to the
-same subscribers, through the same claim table (one per subscriber per event) and the same wake:
+same subscribers, through the same claim table (one per subscriber per event) and the same wake rules: a question, a
+blocked or a paused goal wakes at once; a completed goal waits for the reader's next turn:
 
 1. `Question`: an `observe` on `questions.ask` (`Started`) posts the question and its choices when it is asked, keyed by
    the asking call so a resumed turn that re-asks it sends nothing new. The text names the command a person answers it

@@ -10,6 +10,9 @@ export const NoticeBody = Schema.Struct({
 })
 export type NoticeBody = typeof NoticeBody.Type
 
+/** False when this notice must not start a turn by itself: a waiting or muted notice. Absent means it wakes its reader. */
+const Wake = Schema.optionalKey(Schema.Boolean)
+
 const TurnNotice = Schema.TaggedStruct('Turn', {
   target: Schema.String,
   subscriber: Schema.String,
@@ -18,6 +21,7 @@ const TurnNotice = Schema.TaggedStruct('Turn', {
   status: Schema.String,
   reason: Schema.NullOr(Schema.String),
   answer: Schema.NullOr(NoticeBody),
+  wake: Wake,
 })
 
 const QuestionNotice = Schema.TaggedStruct('Question', {
@@ -30,6 +34,7 @@ const QuestionNotice = Schema.TaggedStruct('Question', {
       choices: Schema.Array(Schema.String),
     }),
   ),
+  wake: Wake,
 })
 
 const GoalNotice = Schema.TaggedStruct('Goal', {
@@ -40,6 +45,7 @@ const GoalNotice = Schema.TaggedStruct('Goal', {
   phase: Schema.String,
   objective: Schema.String,
   detail: Schema.NullOr(NoticeBody),
+  wake: Wake,
 })
 
 /** The typed payload of a notice message: a turn end, a question or a goal stop, under one kind. */
