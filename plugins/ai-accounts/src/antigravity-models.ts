@@ -30,6 +30,11 @@ export class AntigravityModels {
     return [...levels].map(([id, names]) => ({ id, efforts: Efforts.among(names) }))
   }
 
+  /** The model `gemini-4-neon-high` runs, `gemini-4-neon`; `undefined` for an id that ends in no level. */
+  static withoutLevel(model: string): string | undefined {
+    return partsOf(model)?.base
+  }
+
   /**
    * Whether `model` is a listed model spelled with one of its levels, as older lists did and a thread may still name it:
    * agy runs that id too.

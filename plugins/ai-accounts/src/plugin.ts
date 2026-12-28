@@ -869,7 +869,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           }
 
           const { only } = cliOf(kind)
-          if (input.model !== null && only.length > 0 && !only.includes(input.model)) {
+          if (input.model !== null && !(yield* allowsModel(kind, input.model))) {
             const reason = `${input.model} is not one of the models ai-accounts.cli.${kind}.only allows (${only.join(', ')})`
             const local = yield* store.list({ kind, host: localHost })
             return yield* refuse(local.length === 0 ? [{ account: kind, reason }] : local.map(stored => ({ account: stored.account.id, reason })), null)
@@ -984,7 +984,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
            */
           const unnamed = yield* modelForUnnamed({ agent, kind, model: input.model })
           if (unnamed._tag === 'refused') return yield* unnamed.error
-          if (input.model !== undefined && only.length > 0 && !only.includes(input.model)) {
+          if (input.model !== undefined && !(yield* allowsModel(kind, input.model))) {
             const held = yield* store.list({ kind })
             return yield* new ExternalAccountUnavailable({
               agent,
@@ -1324,6 +1324,19 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           fastMode: override?.fastMode ?? false,
         }
       }
+      /**
+       * Whether `ai-accounts.cli.<kind>.only` lets this kind run `model`. agy reports the model it runs with its level
+       * (`gemini-4-neon-high`) and an older thread may name it so: that is the listed `gemini-4-neon`, unless agy lists the
+       * whole id as a model of its own.
+       */
+      const allowsModel = (kind: CliKind, model: string) =>
+        Effect.gen(function* () {
+          const { only } = cliOf(kind)
+          if (only.length === 0 || only.includes(model)) return true
+          const base = kind === 'antigravity' ? AntigravityModels.withoutLevel(model) : undefined
+          if (base === undefined || !only.includes(base)) return false
+          return !Object.entries(yield* Ref.get(catalogs)).some(([key, entry]) => key.startsWith(`${kind}:`) && entry.reading.ids.includes(model))
+        })
       const isCliKind = (kind: AccountKind): kind is CliKind => kind !== 'api'
       /**
        * One profile's catalog, re-read when its record is older than the TTL. A profile that lives on a worker is not
@@ -1888,16 +1901,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(agentExternalModelAllowed).impl({
           name: `model-allowed-${agent}`,
           match: { keys: [agent] },
-          run: input => {
-            const { only } = cliOf(kind)
-            if (only.length === 0 || only.includes(input.model)) return Effect.succeed({ allowed: true, message: '' })
-            const where = input.account === null ? `on ${kind} CLI sessions` : `on the ${kind} account ${input.account}`
+          run: input =>
+            Effect.gen(function* () {
+              if (yield* allowsModel(kind, input.model)) return { allowed: true, message: '' }
+              const where = input.account === null ? `on ${kind} CLI sessions` : `on the ${kind} account ${input.account}`
 
-            return Effect.succeed({
-              allowed: false,
-              message: `${input.model} is not one of the models this installation allows ${where} (ai-accounts.cli.${kind}.only holds ${only.join(', ')}).`,
-            })
-          },
+              return {
+                allowed: false,
+                message: `${input.model} is not one of the models this installation allows ${where} (ai-accounts.cli.${kind}.only holds ${cliOf(kind).only.join(', ')}).`,
+              }
+            }),
         }),
         contribute(agentExternalRoom).impl({
           name: `room-${agent}`,

@@ -759,6 +759,27 @@ describe('an account-backed CLI model catalog', () => {
   )
 
   it.live(
+    'an allowed Antigravity model may run under the id that names its level, as agy reports it; another model may not',
+    () =>
+      Effect.gen(function* () {
+        const cli = { binary: 'sh', args: ['-c', 'printf %s "$0"', agyModels], only: ['gemini-5-neon', 'gemini-5'] }
+        const { kernel } = yield* accountsKernel({ accounts: { cli: { antigravity: cli }, catalogTimeoutMs: 10_000, probeOnSelect: false } })
+        yield* kernel.invoke(accountsAdd, { id: 'agy-1', kind: 'antigravity' })
+        yield* kernel.invoke(agentExternalModels, { agent: 'antigravity', read: true })
+        const allowed = (model: string) =>
+          Effect.map(kernel.invoke(agentExternalModelAllowed, { agent: 'antigravity', account: 'agy-1', model }), answer => answer.allowed)
+        assert.isTrue(yield* allowed('gemini-5-neon'))
+        assert.isTrue(yield* allowed('gemini-5-neon-high'), 'the same model, with the level it runs at')
+        assert.isFalse(yield* allowed('gemini-orchestrator'))
+        assert.isFalse(yield* allowed('gemini-5-max'), 'a model of its own, not `gemini-5` at max')
+        const leased = (model: string) => Effect.exit(kernel.invoke(agentExternalAccount, { agent: 'antigravity', threadId: 't1', exclude: [], model }))
+        assert.isTrue(Exit.isSuccess(yield* leased('gemini-5-neon-high')), 'an older thread still runs')
+        assert.isTrue(Exit.isFailure(yield* leased('gemini-orchestrator')))
+      }),
+    20_000,
+  )
+
+  it.live(
     'a signed-out agy lists nothing, so the kept models stay',
     () =>
       Effect.gen(function* () {
