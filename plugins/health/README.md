@@ -18,6 +18,10 @@ the configured participant's inbox once (`health.finding`).
 1. `health.list` `{ source?, includeRecovered?, limit? }` → `{ entries: [{ key, source, problem, hint, state, count, firstAt, lastAt, lastError, notifiedAt }] }`, newest first.
 2. `health.dismiss` `{ key }` → `{ removed }`.
 3. `health.report` (internal) folds a failure into its `source|problem` row; with `notifyEveryMillis` (a check that measured a condition, not a transient failure) the first report notifies at once and a streak still failing notifies again once per window.
+4. `health.startThread` takes the `key` of one failing row or the `check` of one doctor warning or failure. It returns the thread id, title, suggested text and whether the thread already existed. Creating the thread sends no message and starts no run.
+5. `health.threads` lists the open threads for those rows and checks. When the threads plugin is off, it reports `available: false`.
+
+In Settings > Health, choose **Start a thread** to open the suggested text in the composer. Review and edit it before sending. Leaving without sending keeps the empty thread. **Open thread** returns to it with your edits. Archiving the thread lets you start another one.
 
 ## Design
 
