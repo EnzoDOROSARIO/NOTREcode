@@ -5,6 +5,7 @@ import { AntigravityModels } from './antigravity-models.ts'
 import type { CliRunner } from './cli-runner.ts'
 import type { AccountKind } from './contracts.ts'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'
+import { ProviderLists } from './provider-models.ts'
 
 /**
  * The model catalog of one subscription CLI, read in one account profile's environment: which exact model ids that CLI
@@ -34,8 +35,11 @@ export interface CatalogReading {
   readonly aliases?: Readonly<Record<string, string>> | undefined
   /** The reasoning efforts each id takes, when the CLI says; `maintainedEffortsOf` answers for an id it does not name. */
   readonly efforts?: Readonly<Record<string, ReadonlyArray<ReasoningEffort>>> | undefined
-  /** `unread`: an account can read it, nobody asked yet (listing models never starts a CLI). */
-  readonly state: 'discovered' | 'configured' | 'unread' | 'unavailable'
+  /**
+   * `unread`: an account can read it, nobody asked yet (listing models never starts a CLI). `excluded`: it listed models,
+   * and `cli.<kind>.only` allows none of them.
+   */
+  readonly state: 'discovered' | 'configured' | 'unread' | 'excluded' | 'unavailable'
   /** The ids among `ids` the installation added (`cli.<kind>.extraModels`): `configured`, whatever `state` says. */
   readonly extra?: ReadonlyArray<string> | undefined
   /** One line a picker can show: what was read, or why nothing could be. Never a path, a token or a CLI's raw output. */
@@ -527,7 +531,8 @@ const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => {
  * becomes `configured` with them. Then the allow-list (`ai-accounts.cli.<kind>.only`), cut last so neither the read nor those
  * additions can offer an id it leaves out: an older release a CLI keeps under "more", or one it gains later, stays off
  * until someone names it. An alias row survives only while its own id is allowed — the exact ids a person blessed are
- * the rows. An unset (or empty) list leaves the reading whole, and a read that allowed nothing says so in `detail`.
+ * the rows. An unset (or empty) list leaves the reading whole, and one that names none of its ids is
+ * `excluded`, with what to allow instead in `detail`.
  */
 export const withAllowedModels = ({
   reading,
@@ -555,6 +560,10 @@ export const withAllowedModels = ({
   // A reading that lists nothing but allowed ids is already what the list says: its own detail stays as it answered.
   if (added.ids.every(id => allowed.includes(id))) return added
   const ids = added.ids.filter(id => allowed.includes(id))
+  if (ids.length === 0) {
+    const { message, hint } = ProviderLists.noneListed({ kind, only: allowed, listed: added.ids })
+    return { ids, state: 'excluded', detail: `${message}. ${hint}` }
+  }
   const aliases = Record.filter(added.aliases ?? {}, (_, alias) => ids.includes(alias))
 
   return {
@@ -562,11 +571,7 @@ export const withAllowedModels = ({
     ids,
     ...(added.aliases === undefined ? {} : { aliases }),
     ...(added.extra === undefined ? {} : { extra: added.extra.filter(id => ids.includes(id)) }),
-    state: ids.length === 0 ? 'unavailable' : added.state,
-    detail:
-      ids.length === 0
-        ? `${added.detail} None of its ids is one ai-accounts.cli.${kind}.only allows (${allowed.join(', ')}).`
-        : `${added.detail} ${added.ids.length - ids.length} id(s) left out by ai-accounts.cli.${kind}.only.`,
+    detail: `${added.detail} ${added.ids.length - ids.length} id(s) left out by ai-accounts.cli.${kind}.only.`,
   }
 }
 

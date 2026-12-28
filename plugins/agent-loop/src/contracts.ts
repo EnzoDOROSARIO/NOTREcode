@@ -70,7 +70,7 @@ export type AgentModelChoice = typeof AgentModelChoice.Type
 
 /** How far an agent's catalog read got, so a picker says `configured` instead of pretending discovery. */
 export const AgentModelCatalog = Schema.Struct({
-  state: Schema.Literals(['discovered', 'configured', 'unread', 'unavailable']),
+  state: Schema.Literals(['discovered', 'configured', 'unread', 'excluded', 'unavailable']),
   detail: Schema.String,
 })
 export type AgentModelCatalog = typeof AgentModelCatalog.Type

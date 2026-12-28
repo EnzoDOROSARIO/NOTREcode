@@ -7,6 +7,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { type ComposerRoute, composerSeat } from '@notrecode/web-plugin/composer-route'
+import { Refusal } from '@notrecode/web-plugin/refusal'
 import { settingsFix } from '@notrecode/web-plugin/settings-fix'
 import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { closeGlyph } from '@notrecode/web-plugin/dialog-chrome'
@@ -1411,6 +1412,12 @@ export const PickerNoDeps = PickerDef.make({
           .style({ visibility: isSelected ? 'visible' : 'hidden' })
           .attr('aria-hidden', 'true'),
       ]
+      // Not an option: nothing here can be picked, and its command has a copy button of its own.
+      if (row.notice !== undefined)
+        return h.div
+          .key(row.key)
+          .attr('data-value', row.key)
+          .children(Refusal.view(h, { message: row.label, hint: row.notice, quiet: true }))
       const label = payer === undefined ? row.label : `${row.label}, ${payer.name}`
       return h.button
         .key(row.key)
@@ -1452,7 +1459,7 @@ export const PickerNoDeps = PickerDef.make({
     const efforts = shown === undefined ? [] : effortChoices(shown, selectedEffort)
     // Nothing the keys can land on (every account signed out, council r3): the pane names the provider and why, and its one
     // step opens the section that signs an account in, or names the host command when no plugin does.
-    const blocked = rows.find(row => !row.available)
+    const blocked = rows.find(row => !row.available && row.notice === undefined)
     const signIn = () =>
       blocked === undefined
         ? []

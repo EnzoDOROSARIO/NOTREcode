@@ -781,6 +781,26 @@ describe('an account-backed CLI model catalog', () => {
   )
 
   it.live(
+    'an allow-list of ids that still name a level says which ids to allow today, in the catalog and to a turn that names no model',
+    () =>
+      Effect.gen(function* () {
+        const cli = { binary: 'sh', args: ['-c', 'printf %s "$0"', agyModels], only: ['gemini-5-neon-high', 'gemini-5-neon-low', 'gemini-4-gone'] }
+        const { kernel } = yield* accountsKernel({ accounts: { cli: { antigravity: cli }, catalogTimeoutMs: 10_000, probeOnSelect: false } })
+        yield* kernel.invoke(accountsAdd, { id: 'agy-1', kind: 'antigravity' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'antigravity', read: true })
+        assert.deepStrictEqual(catalog.choices, [])
+        assert.strictEqual(catalog.state, 'excluded')
+        const refused = yield* kernel.invoke(agentExternalAccount, { agent: 'antigravity', threadId: 't1', exclude: [] }).pipe(Effect.flip)
+        assert.strictEqual(refused._tag, 'ExternalAccountUnavailable')
+        for (const text of [catalog.detail, `${refused.message}. ${refused.hint}`]) {
+          assert.include(text, 'ai-accounts.cli.antigravity.only names no model antigravity lists: gemini-5-neon-high, gemini-5-neon-low, gemini-4-gone')
+          assert.include(text, '`notre accounts models allow antigravity --only gemini-5-neon`')
+        }
+      }),
+    20_000,
+  )
+
+  it.live(
     'a signed-out agy lists nothing, so the kept models stay',
     () =>
       Effect.gen(function* () {

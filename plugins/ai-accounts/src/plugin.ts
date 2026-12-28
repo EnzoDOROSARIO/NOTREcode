@@ -942,15 +942,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const chosen = ProviderLists.runnable({ list: only, offered })
           if (chosen !== null) return { _tag: 'chosen', model: chosen } as const
           const held = yield* store.list({ kind: input.kind })
+          const { message, hint } = ProviderLists.noneListed({ kind: input.kind, only, listed: offered })
 
           return {
             _tag: 'refused',
             error: new ExternalAccountUnavailable({
               agent: input.agent,
-              message: `this installation allows ${ProviderLists.describe(only)} on ${input.kind}, and ${input.kind} offers none of them any more${
-                held.length === 0 ? `; no ${input.kind} account is added either, so the CLI's own login has nothing to run` : ''
-              }`,
-              hint: `Allow a model ${input.kind} still offers with \`notre accounts models allow ${input.kind} --only <id>\`, or allow every model again with \`--every\`.`,
+              message: `${message}${held.length === 0 ? `; no ${input.kind} account is added either, so the CLI's own login has nothing to run` : ''}`,
+              hint,
             }),
           } as const
         })
@@ -1796,7 +1795,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           for (const { reading } of read) for (const [alias, id] of Object.entries(reading.aliases ?? {})) if (!resolved.has(alias)) resolved.set(alias, id)
           const states = read.map(entry => entry.reading.state)
           // The furthest any profile's read got: one discovered list wins over configured ids, those over an unread one.
-          const state: ExternalModelCatalog['state'] = (['discovered', 'configured', 'unread'] as const).find(each => states.includes(each)) ?? 'unavailable'
+          const state: ExternalModelCatalog['state'] =
+            (['discovered', 'configured', 'unread', 'excluded'] as const).find(each => states.includes(each)) ?? 'unavailable'
           const details = [...new Set(read.map(entry => entry.reading.detail))]
           return {
             choices: [...merged]
