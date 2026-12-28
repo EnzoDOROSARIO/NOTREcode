@@ -941,6 +941,7 @@
     "drop.open",
     "drop.send",
     "drop.watch",
+    "messages.find",
     "messages.list",
     "messages.send",
     "messages.watch",

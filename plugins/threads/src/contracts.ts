@@ -299,7 +299,7 @@ export type MessageFindHit = typeof MessageFindHit.Type
 export const messagesFind = defineOperation({
   id: 'messages.find',
   kind: 'query',
-  exposure: ['ui'],
+  exposure: ['ui', 'guest'],
   description:
     'Finds any part of a word in one thread’s messages, newest first, with a count per message. One call reads one slice: pass `searchedTo` as `before` to go on; null means all was searched. `toolsHidden`: tool calls were left out, the caller may not approve them. To search words over threads use threads.search.',
   input: Schema.Struct({
