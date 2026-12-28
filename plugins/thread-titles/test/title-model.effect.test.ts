@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Component } from '@effect/ui'
+import { Command, Component } from '@effect/ui'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
@@ -32,10 +32,20 @@ const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: 'high' 
 const payers = [
   { id: 'codex-work', name: 'Codex Work', provider: 'codex' },
   { id: 'claude-work', name: 'Claude Work', provider: 'claude-code' },
+  { id: 'claude-login', name: 'Claude login', provider: null, enabled: true, local: true, signedOut: false },
 ]
 const models = [
   { id: 'codex/gpt-6-sol', provider: 'codex' },
   { id: 'claude-code/opus', provider: 'claude-code' },
+]
+const runtimes = [
+  {
+    id: 'claude-code',
+    choices: [
+      { id: 'opus', accounts: ['claude-login'] },
+      { id: 'haiku', accounts: ['claude-login'] },
+    ],
+  },
 ]
 
 const control = Locator.attr('data-title-model-control', 'thread-titles.model')
@@ -62,7 +72,7 @@ const mount = (options: {
       }),
     )
       .resolve(LoadTitleAccounts, TitleModelMessage.AccountsRead({ payers }))
-      .resolve(LoadTitleModels, TitleModelMessage.ModelsRead({ models }))
+      .resolve(LoadTitleModels, TitleModelMessage.ModelsRead({ models, runtimes }))
 
     // Two rows or more: the list hands a drag to its rows, and the scene waits for it to be running.
     return options.routes.length > 1 ? s.expectMount(listDrag) : s
@@ -86,7 +96,7 @@ describe('the title model setting control', () => {
       s.expect(control).toHaveAttribute('data-title-model-routes', JSON.stringify([route, second]))
       s.expect(Locator.attr('data-title-model-row', '0')).toHaveAttribute('data-title-model-row-model', 'codex/gpt-6-sol')
       s.expect(Locator.attr('data-title-model-row-payer', '0')).toHaveText('Codex Work')
-      s.expect(Locator.attr('data-title-model-row-payer', '1')).toHaveText('Any account')
+      s.expect(Locator.attr('data-title-model-row-payer', '1')).toHaveText('Any account, runs in Claude Code')
       // An open row shows the picker that sets its model, account and effort, and the buttons that change the list.
       s.click(Locator.attr('data-title-model-toggle', '0'))
       s.expect(Locator.attr('data-title-model-row-switch', '')).toExist()
@@ -104,6 +114,31 @@ describe('the title model setting control', () => {
       s.expect(Locator.attr('data-title-model-row', '1')).toHaveAttribute('data-title-model-row-enabled', 'false')
       s.click(Locator.attr('data-title-model-row-remove', '')).emitted(IslandEvents.SettingChanged({ value: [route] }))
       s.expect(Locator.attr('data-title-model-row', '1')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a CLI account is known by name, a CLI row names its CLI, and the add menu offers its models without a harness on the saved route', () =>
+    Effect.gen(function* () {
+      const cliRoute = { model: 'claude-code/opus', account: 'claude-login', effort: null }
+      const s = yield* mount({ id: 'setting-thread-titles-model', routes: [cliRoute] })
+      s.expect(Locator.attr('data-title-model-account-missing')).toBeAbsent()
+      s.expect(Locator.attr('data-title-model-row-payer', '0')).toHaveText('Claude login, runs in Claude Code')
+      const empty = yield* mount({ id: 'setting-thread-titles-model', routes: [] })
+      empty.expect(Locator.attr('data-title-model-add-group', 'runtime:claude-code:any')).toHaveText('Any Claude Code account')
+      empty
+        .expect(Locator.attr('data-title-model-add-option', '|claude-code/opus'))
+        .toHaveAttribute('aria-label', 'claude-code/opus, Any Claude Code account, runs in Claude Code')
+      empty.expect(Locator.attr('data-title-model-add-option', 'claude-login|claude-code/opus')).toExist()
+      const story = yield* Story.make(Control, {})
+      story
+        .resolve(
+          LoadTitleModelParams,
+          TitleModelMessage.ParamsRead({ params: { id: 'setting-thread-titles-model', setting: 'thread-titles.model', label: 'Title model', routes: [] } }),
+        )
+        .resolve(LoadTitleAccounts, TitleModelMessage.AccountsRead({ payers }))
+        .resolve(LoadTitleModels, TitleModelMessage.ModelsRead({ models, runtimes }))
+        .send(TitleModelMessage.Added({ pick: { value: 'claude-login|claude-code/opus', model: 'claude-code/opus', account: 'claude-login' } }))
+        .emitted(IslandEvents.SettingChanged({ value: [cliRoute] }))
     }),
   )
 
@@ -151,7 +186,7 @@ describe('the title model setting control', () => {
         TitleModelMessage.ParamsRead({ params: { id: 'models', setting: 'thread-titles.model', label: 'Model', routes: [route, second] } }),
       )
       s.resolve(LoadTitleAccounts, TitleModelMessage.AccountsRead({ payers }))
-      s.resolve(LoadTitleModels, TitleModelMessage.ModelsRead({ models }))
+      s.resolve(LoadTitleModels, TitleModelMessage.ModelsRead({ models, runtimes }))
       const pick = { agent: '', model: 'scripted/default', account: '', accountName: '', effort: 'high' }
       s.send(TitleModelMessage.Picked({ index: 1, pick }))
       const value = [route, { model: pick.model, account: null, effort: 'high' as const }]
@@ -252,6 +287,40 @@ describe('the title model setting control', () => {
       secondField.expect(row(0)).toHaveAttribute('data-dragging', false)
       secondField.expect(row(0)).toHaveAttribute('data-title-model-row-model', 'codex/gpt-6-sol')
       secondField.expect(row(1)).toHaveAttribute('data-title-model-row-model', 'claude-code/haiku')
+    }),
+  )
+})
+
+/** The read a Command service returns is typed with the framework's own service; a unit test provides none, so it is cast here. */
+// SAFETY: this command only calls KernelClient, which the test provides, and never asks for the framework's service.
+const alone = <A>(answer: Effect.Effect<A, never, Command.FrameworkService>) => answer as Effect.Effect<A>
+
+describe('the title model menu reads', () => {
+  it.effect('the add menu offers only the models that can run, as the Agents page does', () =>
+    Effect.gen(function* () {
+      const modelRows = [
+        { id: 'claude-code/opus', provider: 'claude-code', available: true },
+        { id: 'claude-opus-4-5', provider: 'anthropic', available: false },
+      ]
+      const reading = KernelClient.of({
+        participant: { id: 'local', kind: 'human' },
+        invoke: () => Effect.die(new Error('no invoke in this unit')),
+        invokeById: id => {
+          if (id === 'models.list') return Effect.succeed(modelRows)
+          if (id === 'agents.list') return Effect.succeed([])
+          return Effect.die(new Error(`unexpected invokeById ${id}`))
+        },
+        stream: () => Stream.die(new Error('no stream in this unit')),
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(2),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      })
+      const run = yield* LoadTitleModels.pipe(Effect.provide(LoadTitleModels.layer), Effect.provideService(KernelClient, reading))
+      const message = yield* alone(run({}))
+      assert.deepStrictEqual(message, TitleModelMessage.ModelsRead({ models: [{ id: 'claude-code/opus', provider: 'claude-code' }], runtimes: [] }))
     }),
   )
 })

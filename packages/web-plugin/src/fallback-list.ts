@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { classes, truncate } from '@notrecode/web-plugin/design'
+import { classes } from '@notrecode/web-plugin/design'
 import { dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
 import { chromeMasks } from '@notrecode/web-plugin/agent-glyphs'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
@@ -27,6 +27,33 @@ interface FallbackOffer {
   readonly value: string
   readonly model: string
   readonly account: string
+  /** The CLI runtime that runs the row; `''` for a native model. */
+  readonly harness: string
+  /** The exact id an alias stands for when that id is also listed (`claude-haiku-5-5`); `''` for any other row. */
+  readonly resolves: string
+  /** The runtime's name when `harness` is not `''`, for the row's quiet "runs in" words. */
+  readonly runner: string
+}
+
+/** One CLI runtime's recorded models, as `agents.list { includeModels: true }` publishes them. */
+export interface FallbackRuntime {
+  readonly id: string
+  readonly name?: string | undefined
+  readonly choices: ReadonlyArray<{
+    readonly id: string
+    readonly accounts: ReadonlyArray<string>
+    readonly resolves?: string | undefined
+  }>
+}
+
+/** One account as the fallback menu reads it; the flags default to an enabled local signed-in account. */
+export interface FallbackAccount {
+  readonly id: string
+  readonly name: string
+  readonly provider: string | null
+  readonly enabled?: boolean | undefined
+  readonly local?: boolean | undefined
+  readonly signedOut?: boolean | undefined
 }
 
 export interface FallbackGroup {
@@ -45,10 +72,15 @@ export class FallbackRoutes {
    * model and it can be a route twice. A provider no account pays for (a local server, a key in the environment) is its
    * own group. Every search word must land in the account name or the model id; a model already routed through that
    * account (`routed`, as `account|model`) is left out.
+   *
+   * After them, each CLI runtime offers what its recorded models name: "Any <name> account", then one group per account
+   * that is on here and signed in (a spent one still counts). Its id is `<runtime>/<choice id>` unless the choice already
+   * names a provider, and an alias stands for both when the exact id it resolves to is listed too.
    */
   static readonly groups = (input: {
     readonly models: ReadonlyArray<{ readonly id: string; readonly provider: string }>
-    readonly accounts: ReadonlyArray<{ readonly id: string; readonly name: string; readonly provider: string }>
+    readonly accounts: ReadonlyArray<FallbackAccount>
+    readonly runtimes: ReadonlyArray<FallbackRuntime>
     readonly routed: ReadonlyArray<string>
     readonly query: string
   }): ReadonlyArray<FallbackGroup> => {
@@ -57,19 +89,49 @@ export class FallbackRoutes {
       .toLowerCase()
       .split(/\s+/u)
       .filter(term => term !== '')
+    const matches = (text: string) => terms.every(term => text.toLowerCase().includes(term))
     const providers = [...new Set(input.models.map(model => model.provider))]
     const routed = new Set(input.routed)
-    return providers.flatMap(provider => {
+    const native = providers.flatMap(provider => {
       const models = input.models.filter(model => model.provider === provider)
       const payers = input.accounts.filter(account => account.provider === provider)
-      const owners = payers.length === 0 ? [{ id: '', name: provider }] : payers
+      const owners: ReadonlyArray<{ readonly id: string; readonly name: string }> = payers.length === 0 ? [{ id: '', name: provider }] : payers
       return owners.flatMap(owner => {
         const rows = models
-          .map(model => ({ value: FallbackRoutes.value(owner.id, model.id), model: model.id, account: owner.id }))
-          .filter(row => !routed.has(row.value) && terms.every(term => `${owner.name} ${row.model}`.toLowerCase().includes(term)))
+          .map(model => ({ value: FallbackRoutes.value(owner.id, model.id), model: model.id, account: owner.id, harness: '', resolves: '', runner: '' }))
+          .filter(row => !routed.has(row.value) && matches(`${owner.name} ${row.model}`))
         return rows.length === 0 ? [] : [{ key: `${provider}:${owner.id}`, title: owner.name, rows }]
       })
     })
+    const runtimeGroups = input.runtimes.flatMap(runtime => {
+      const label = runtime.name ?? runtime.id
+      const offeredIds = new Set(runtime.choices.map(choice => choice.id))
+      const resolvesOf = (choice: FallbackRuntime['choices'][number]) =>
+        choice.resolves !== undefined && offeredIds.has(choice.resolves) ? choice.resolves : ''
+      const covered = new Set(runtime.choices.map(resolvesOf).filter(id => id !== ''))
+      const offered = runtime.choices.filter(choice => !covered.has(choice.id))
+      const named = new Set(runtime.choices.flatMap(choice => choice.accounts))
+      const eligible = input.accounts.filter(
+        account => named.has(account.id) && account.enabled !== false && account.local !== false && account.signedOut !== true,
+      )
+      if (eligible.length === 0) return []
+      const rowOf = (choice: FallbackRuntime['choices'][number], account: string): FallbackOffer => {
+        const model = choice.id.includes('/') ? choice.id : `${runtime.id}/${choice.id}`
+        return { value: FallbackRoutes.value(account, model), model, account, harness: runtime.id, resolves: resolvesOf(choice), runner: label }
+      }
+      const searchable = (owner: string, row: FallbackOffer) => `${owner} ${label} ${row.model} ${row.resolves}`
+      const anyRows = offered.map(choice => rowOf(choice, '')).filter(row => !routed.has(row.value) && matches(searchable(`Any ${label} account`, row)))
+      const anyGroup = anyRows.length === 0 ? [] : [{ key: `runtime:${runtime.id}:any`, title: `Any ${label} account`, rows: anyRows }]
+      const accountGroups = eligible.flatMap(account => {
+        const rows = offered
+          .filter(choice => choice.accounts.includes(account.id))
+          .map(choice => rowOf(choice, account.id))
+          .filter(row => !routed.has(row.value) && matches(searchable(account.name, row)))
+        return rows.length === 0 ? [] : [{ key: `runtime:${runtime.id}:${account.id}`, title: account.name, rows }]
+      })
+      return [...anyGroup, ...accountGroups]
+    })
+    return [...native, ...runtimeGroups]
   }
 }
 
@@ -189,6 +251,9 @@ const styles = {
     '&:first-child': { marginTop: 0, paddingTop: 0.5, borderTopWidth: 0 },
   }),
   note: css.class({ margin: 0, paddingBlock: 0.75, color: 'fg-muted', fontSize: 'sm' }),
+  offer: css.class({ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 0.75, minWidth: 0, width: '100%' }),
+  offerModel: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
+  offerRunner: css.class({ color: 'fg-muted', fontSize: 'xs' }),
 }
 
 /** What a row says about itself beyond its model: who pays, what runs it, and what holds it back now. */
@@ -399,7 +464,8 @@ export interface FallbackMenuInput<M> {
  */
 export const FallbackMenu = <M>(h: Html.H<M>, input: FallbackMenuInput<M>): View.Content<M> => {
   const offered = input.groups.flatMap(group => group.rows)
-  const items = offered.map(row => ({ value: row.value, label: row.model }))
+  const offerLabel = (row: FallbackOffer) => (row.resolves === '' ? shortModel(row.model) : `${shortModel(row.model)} · ${row.resolves}`)
+  const items = offered.map(row => ({ value: row.value, label: offerLabel(row) }))
   return Combobox(h, {
     key: input.id,
     props: {
@@ -452,15 +518,21 @@ export const FallbackMenu = <M>(h: Html.H<M>, input: FallbackMenuInput<M>): View
               combobox.list(h.div.class(styles.offers)).children(
                 ...input.groups.flatMap(group => [
                   h.div.class(styles.heading).attr('aria-hidden', 'true').attr(input.attributes.group, group.key).children(group.title),
-                  ...group.rows.map(row =>
-                    combobox
+                  ...group.rows.map(row => {
+                    const runsIn = row.runner === '' ? '' : `runs in ${row.runner}`
+                    return combobox
                       .item({ element: h.div, value: row.value })
                       .class(headerChip.entry)
                       .attr(input.attributes.option, row.value)
-                      .attr('aria-label', `${row.model}, ${group.title}`)
-                      // The heading names the account and so the provider: the row keeps the model's own name.
-                      .children(h.span.class(truncate).children(shortModel(row.model))),
-                  ),
+                      .attr('aria-label', `${row.model}${row.resolves === '' ? '' : ` · ${row.resolves}`}, ${group.title}${runsIn === '' ? '' : `, ${runsIn}`}`)
+                      .children(
+                        h.span.class(styles.offer).children(
+                          // The heading names the account and so the provider: the row keeps the model's own name.
+                          h.span.class(styles.offerModel).children(offerLabel(row)),
+                          ...(runsIn === '' ? [] : [h.span.class(styles.offerRunner).children(runsIn)]),
+                        ),
+                      )
+                  }),
                 ]),
               ),
               offered.length === 0 && h.p.class(styles.note).attr(input.attributes.empty, '').children('No model matches.'),

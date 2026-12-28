@@ -1,7 +1,8 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { AccountView } from '@notrecode/ai-accounts/contracts'
+import { runtimeProductName } from '@notrecode/ai-accounts/account-names'
+import { AccountView, localHost } from '@notrecode/ai-accounts/contracts'
 import { PickerPick, pickerPickOf, routeOfPickerPick } from '@notrecode/models/picker-contracts'
 import {
   chevronDown,
@@ -42,16 +43,44 @@ const readParams = (values: Readonly<Record<string, string>>): TitleModelParams 
   routes: TitleRoutes.from(decodeSaved(values['value'] ?? 'null')),
 })
 
-const Offer = Schema.Struct({ value: Schema.String, model: Schema.String, account: Schema.String })
+const Offer = Schema.Struct({
+  value: Schema.String,
+  model: Schema.String,
+  account: Schema.String,
+  harness: Schema.optionalKey(Schema.String),
+  runner: Schema.optionalKey(Schema.String),
+})
 const ModelOffers = Schema.Array(Schema.Struct({ id: Schema.String, provider: Schema.String }))
+/** Every row of `models.list`; only the ones that can run are offered, as the Agents page offers them. */
+const ModelReads = Schema.Array(Schema.Struct({ id: Schema.String, provider: Schema.String, available: Schema.optionalKey(Schema.Boolean) }))
 const AccountViews = Schema.Array(AccountView)
-/** The accounts the fallback menu offers models under: their name and the provider that pays. */
-const PayerList = Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, provider: Schema.String }))
+/** The accounts the fallback menu offers models under: their name and the provider (null for a CLI account). */
+const PayerList = Schema.Array(
+  Schema.Struct({
+    id: Schema.String,
+    name: Schema.String,
+    provider: Schema.NullOr(Schema.String),
+    enabled: Schema.optionalKey(Schema.Boolean),
+    local: Schema.optionalKey(Schema.Boolean),
+    signedOut: Schema.optionalKey(Schema.Boolean),
+  }),
+)
+const RuntimeChoices = Schema.Array(Schema.Struct({ id: Schema.String, accounts: Schema.Array(Schema.String), resolves: Schema.optionalKey(Schema.String) }))
+const RuntimeOffers = Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema.String), choices: RuntimeChoices }))
+const AgentRows = Schema.Array(
+  Schema.Struct({
+    id: Schema.String,
+    name: Schema.optionalKey(Schema.String),
+    external: Schema.optionalKey(Schema.Boolean),
+    available: Schema.optionalKey(Schema.Boolean),
+    modelChoices: Schema.optionalKey(RuntimeChoices),
+  }),
+)
 
 export const TitleModelMessage = UiSchema.TaggedEnum({
   ParamsRead: { params: TitleModelParams },
   AccountsRead: { payers: Schema.NullOr(PayerList) },
-  ModelsRead: { models: ModelOffers },
+  ModelsRead: { models: ModelOffers, runtimes: RuntimeOffers },
   /** A model picked in the add menu: it becomes the next row. */
   Added: { pick: Offer },
   /** A model picked inside a row's own picker: it keeps that row's place and whether it may run. */
@@ -97,9 +126,14 @@ export class LoadTitleAccounts extends Command.Service<LoadTitleAccounts>()('tit
           Effect.flatMap(Schema.decodeUnknownEffect(AccountViews)),
           Effect.map(views =>
             TitleModelMessage.AccountsRead({
-              payers: views.flatMap(view =>
-                view.account.provider === null ? [] : [{ id: view.account.id, name: view.account.displayName, provider: view.account.provider }],
-              ),
+              payers: views.map(view => ({
+                id: view.account.id,
+                name: view.account.displayName,
+                provider: view.account.provider,
+                enabled: view.account.enabled,
+                local: view.account.host === localHost,
+                signedOut: view.auth?.state === 'unauthenticated',
+              })),
             }),
           ),
           Effect.catch(() => Effect.succeed(TitleModelMessage.AccountsRead({ payers: null }))),
@@ -118,11 +152,27 @@ export class LoadTitleModels extends Command.Service<LoadTitleModels>()('title-m
       const client = yield* KernelClient
 
       return () =>
-        client.invokeById('models.list', {}, { readOnly: true }).pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(ModelOffers)),
-          Effect.map(models => TitleModelMessage.ModelsRead({ models })),
-          Effect.catch(() => Effect.succeed(TitleModelMessage.ModelsRead({ models: [] }))),
-        )
+        Effect.all(
+          [
+            client.invokeById('models.list', {}, { readOnly: true }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(ModelReads)),
+              Effect.map(models => models.flatMap(model => (model.available ? [{ id: model.id, provider: model.provider }] : []))),
+              Effect.orElseSucceed((): typeof ModelOffers.Type => []),
+            ),
+            client.invokeById('agents.list', { includeModels: true }, { readOnly: true }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(AgentRows)),
+              Effect.map(rows =>
+                rows.flatMap(row =>
+                  row.external === true && row.available !== false
+                    ? [{ id: row.id, ...(row.name === undefined ? {} : { name: row.name }), choices: row.modelChoices ?? [] }]
+                    : [],
+                ),
+              ),
+              Effect.orElseSucceed((): typeof RuntimeOffers.Type => []),
+            ),
+          ],
+          { concurrency: 2 },
+        ).pipe(Effect.map(([models, runtimes]) => TitleModelMessage.ModelsRead({ models, runtimes })))
     }),
   )
 }
@@ -143,6 +193,7 @@ const TitleModelModel = Schema.Struct({
   params: Schema.NullOr(TitleModelParams),
   accounts: Schema.NullOr(PayerList),
   models: ModelOffers,
+  runtimes: RuntimeOffers,
   open: Schema.NullOr(Schema.Number),
   /** The row a drag carries and the place it hovers, in the list without it; `null` while none runs. */
   drag: transient(Schema.NullOr(Schema.Struct({ from: Schema.Int, over: Schema.Int }))),
@@ -183,7 +234,7 @@ const TitleModelDef = Html.component({
 
 export const TitleModelControlNoDeps = TitleModelDef.make({
   init: $ =>
-    $.set({ params: null, accounts: null, models: [], open: null, drag: null, query: '', menu: false }).run(
+    $.set({ params: null, accounts: null, models: [], runtimes: [], open: null, drag: null, query: '', menu: false }).run(
       LoadTitleModelParams.make({}),
       LoadTitleAccounts.make({}),
       LoadTitleModels.make({}),
@@ -191,7 +242,7 @@ export const TitleModelControlNoDeps = TitleModelDef.make({
   update: {
     ParamsRead: ($, { params }) => $.evolve({ params }),
     AccountsRead: ($, { payers }) => $.evolve({ accounts: payers }),
-    ModelsRead: ($, { models }) => $.evolve({ models }),
+    ModelsRead: ($, { models, runtimes }) => $.evolve({ models, runtimes }),
     Added: ($, { pick }) => {
       const params = $.model.params
       if (params === null) return $.evolve({})
@@ -251,11 +302,12 @@ export const TitleModelControlNoDeps = TitleModelDef.make({
     const named = (account: string | null) => (account === null ? 'Any account' : (model.accounts?.find(each => each.id === account)?.name ?? account))
     const missing = routes.filter(route => route.account !== null && model.accounts !== null && !model.accounts.some(each => each.id === route.account))
     const control = controlOf(params)
+    const runtimes = model.runtimes.map(runtime => ({ ...runtime, name: runtimeProductName(runtime.id, runtime.name) }))
     const rows: ReadonlyArray<FallbackRowView> = routes.map(route => ({
       model: route.model,
       enabled: route.enabled !== false,
       payer: named(route.account),
-      runner: '',
+      runner: runtimes.find(runtime => runtime.id === (route.model.split('/')[0] ?? ''))?.name ?? '',
       state: null,
     }))
     const add = FallbackMenu(h, {
@@ -263,8 +315,9 @@ export const TitleModelControlNoDeps = TitleModelDef.make({
       open: model.menu,
       query: model.query,
       groups: FallbackRoutes.groups({
-        models: model.models ?? [],
+        models: model.models,
         accounts: model.accounts ?? [],
+        runtimes,
         routed: routes.map(route => FallbackRoutes.value(route.account ?? '', route.model)),
         query: model.query,
       }),

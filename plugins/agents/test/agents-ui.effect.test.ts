@@ -24,6 +24,39 @@ import {
 
 const { accountLabel, distinctNames, draftOf, editedChoice, fallbackGroups } = AgentsForm
 
+/** The CLI model catalog a Claude Code account offers, as `agents.list { includeModels: true }` publishes it. */
+const claudeChoices = [
+  {
+    id: 'opus',
+    source: 'discovered' as const,
+    accounts: ['claude-work', 'claude-off', 'claude-out', 'claude-remote'],
+    available: true,
+    efforts: ['high'] as const,
+    resolves: 'claude-opus-5-6',
+  },
+  {
+    id: 'claude-opus-5-6',
+    source: 'discovered' as const,
+    accounts: ['claude-work', 'claude-off', 'claude-out', 'claude-remote'],
+    available: true,
+    efforts: ['high'] as const,
+  },
+  {
+    id: 'haiku',
+    source: 'discovered' as const,
+    accounts: ['claude-work', 'claude-off', 'claude-out', 'claude-remote'],
+    available: true,
+    efforts: ['high'] as const,
+    resolves: 'claude-haiku-5-5',
+  },
+  {
+    id: 'claude-haiku-5-5',
+    source: 'discovered' as const,
+    accounts: ['claude-work', 'claude-off', 'claude-out', 'claude-remote'],
+    available: true,
+    efforts: ['high'] as const,
+  },
+]
 const agent = (id: string, fields: Partial<AgentInfo>): AgentInfo => ({
   id,
   description: '',
@@ -103,6 +136,9 @@ const loaded = AgentsMessage.Loaded({
   now: 1_000_000,
 })
 const usage = AgentsMessage.UsageLoaded({ handle: 'reviewer', usage: { total: 0, lastUsedAt: null, threads: [] } })
+const claudeRuntime = agent('claude-code', { external: true, available: true, modelChoices: claudeChoices })
+const claudeAccount = { id: 'claude-work', name: 'Claude Work', provider: 'claude-code', enabled: true, local: true, signedOut: false }
+const claudeLoaded = AgentsMessage.Loaded({ ...loaded, agents: [...agents, claudeRuntime], accounts: [...loaded.accounts, claudeAccount] })
 /** The reviewer's switched-on routes, as the editor asks `models.routes` what they would try. */
 const reviewerPlan = PlanRoutes.make({ routes: [{ model: 'scripted/default' }] })
 const unplanned = AgentsMessage.RoutesPlanned({ plan: null })
@@ -341,8 +377,8 @@ describe('the Agents panel', () => {
           AgentsMessage.RoutesPlanned({
             plan: {
               attempts: [
-                { model: 'scripted/fast', account: null, route: 1, left: 64 },
-                { model: 'deepseek/flash', account: 'ds-work', route: 2, left: null },
+                { model: 'scripted/fast', account: null, route: 1, left: 64, until: null },
+                { model: 'deepseek/flash', account: 'ds-work', route: 2, left: null, until: null },
               ],
               skipped: [{ model: 'scripted/default', account: 'ds-work', route: 0, reason: 'spent', until: 1_000_000 + 3_600_000 }],
             },
@@ -375,7 +411,7 @@ describe('the Agents panel', () => {
           PlanRoutes,
           AgentsMessage.RoutesPlanned({
             plan: {
-              attempts: [{ model: 'deepseek/flash', account: 'ds-work', route: 1, left: null }],
+              attempts: [{ model: 'deepseek/flash', account: 'ds-work', route: 1, left: null, until: null }],
               skipped: [{ model: 'scripted/default', account: 'ds-work', route: 0, reason: 'spent', until: 1_000_000 + 3_600_000 }],
             },
           }),
@@ -595,8 +631,8 @@ describe('the Agents panel', () => {
         AgentsMessage.RoutesPlanned({
           plan: {
             attempts: [
-              { model: 'scripted/default', account: null, route: 0, left: null },
-              { model: 'deepseek/flash', account: 'ds-home', route: 1, left: 64 },
+              { model: 'scripted/default', account: null, route: 0, left: null, until: null },
+              { model: 'deepseek/flash', account: 'ds-home', route: 1, left: 64, until: null },
             ],
             skipped: [{ model: 'deepseek/flash', account: 'ds-work', route: 1, reason: 'signed out', until: null }],
           },
@@ -650,16 +686,162 @@ describe('the Agents panel', () => {
       { id: 'go-mine', name: 'OpenCode Go Mine', provider: 'opencode-go' },
     ]
     const shape = (groups: ReturnType<typeof fallbackGroups>) => groups.map(group => [group.title, group.rows.map(row => row.value)])
-    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes: [], query: '' })), [
+    const runtimes = [{ id: 'claude-code', choices: claudeChoices }]
+    const native = fallbackGroups({ models, accounts, runtimes: [], routes: [], query: '' })
+    assert.deepStrictEqual(shape(native), [
       ['OpenCode Go Mathias', ['go-mathias|opencode-go/kimi-k3', 'go-mathias|opencode-go/glm-5.3']],
       ['OpenCode Go Mine', ['go-mine|opencode-go/kimi-k3', 'go-mine|opencode-go/glm-5.3']],
       ['Mistral 1', ['mistral-1|mistral/mistral-large-latest']],
       ['scripted', ['|scripted/default']],
     ])
+    const cliAccounts = [
+      { id: 'claude-work', name: 'Claude Work', provider: null, enabled: true, local: true, signedOut: false },
+      { id: 'claude-off', name: 'Claude Off', provider: null, enabled: false, local: true, signedOut: false },
+      { id: 'claude-out', name: 'Claude Signed Out', provider: null, enabled: true, local: true, signedOut: true },
+      { id: 'claude-remote', name: 'Claude Remote', provider: null, enabled: true, local: false, signedOut: false },
+    ]
+    // One runtime offers its models under "Any Claude Code account" and each account that is on here and signed in;
+    // an off, signed-out or remote account is left out, and a runtime with none of them has no groups at all.
+    const withCli = fallbackGroups({ models, accounts: [...accounts, ...cliAccounts], runtimes, routes: [], query: '' })
+    assert.deepStrictEqual(shape(withCli), [
+      ...shape(native),
+      ['Any Claude Code account', ['|claude-code/opus', '|claude-code/haiku']],
+      ['Claude Work', ['claude-work|claude-code/opus', 'claude-work|claude-code/haiku']],
+    ])
+    const cliRows = withCli.at(-2)?.rows ?? []
+    assert.deepStrictEqual(cliRows[0], {
+      value: '|claude-code/opus',
+      model: 'claude-code/opus',
+      account: '',
+      harness: 'claude-code',
+      resolves: 'claude-opus-5-6',
+      runner: 'Claude Code',
+    })
+    const aliasRows = fallbackGroups({
+      models,
+      accounts: [...accounts, ...cliAccounts],
+      runtimes,
+      routes: [],
+      query: 'haiku-5-5',
+    })
+    assert.deepStrictEqual(shape(aliasRows), [
+      ['Any Claude Code account', ['|claude-code/haiku']],
+      ['Claude Work', ['claude-work|claude-code/haiku']],
+    ])
+    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts: [...accounts, ...cliAccounts], runtimes, routes: [], query: 'haiku 5' })), shape(aliasRows))
+    assert.deepStrictEqual(
+      shape(
+        fallbackGroups({
+          models,
+          accounts: [...accounts, ...cliAccounts],
+          runtimes: [{ id: 'codex', choices: [{ id: 'gpt', accounts: ['claude-off'] }] }],
+          routes: [],
+          query: '',
+        }),
+      ),
+      shape(native),
+      'a runtime whose only account is off lists nothing',
+    )
+    // Search finds the runtime's name and the account's, and a routed row is left out by its `account|model` value.
+    const cliSearch = fallbackGroups({ models, accounts: [...accounts, ...cliAccounts], runtimes, routes: [], query: 'claude code haiku' })
+    assert.deepStrictEqual(shape(cliSearch), [
+      ['Any Claude Code account', ['|claude-code/haiku']],
+      ['Claude Work', ['claude-work|claude-code/haiku']],
+    ])
+    const cliRouted = fallbackGroups({
+      models,
+      accounts: [...accounts, ...cliAccounts],
+      runtimes,
+      routes: [{ model: 'claude-code/haiku', account: null, enabled: true, harness: 'claude-code' }],
+      query: '',
+    })
+    assert.deepStrictEqual(shape(cliRouted), [
+      ...shape(native),
+      ['Any Claude Code account', ['|claude-code/opus']],
+      ['Claude Work', ['claude-work|claude-code/opus', 'claude-work|claude-code/haiku']],
+    ])
     const routes = [{ model: 'opencode-go/kimi-k3', account: 'go-mathias', enabled: true, harness: '' }]
-    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'KIMI' })), [['OpenCode Go Mine', ['go-mine|opencode-go/kimi-k3']]])
-    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'mine glm' })), [['OpenCode Go Mine', ['go-mine|opencode-go/glm-5.3']]])
+    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, runtimes: [], routes, query: 'KIMI' })), [
+      ['OpenCode Go Mine', ['go-mine|opencode-go/kimi-k3']],
+    ])
+    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, runtimes: [], routes, query: 'mine glm' })), [
+      ['OpenCode Go Mine', ['go-mine|opencode-go/glm-5.3']],
+    ])
   })
+
+  it.effect('a CLI fallback saves its harness, "Any Claude Code account" saves no account, and the first row is not offered another CLI', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, claudeLoaded)
+      s.click(rowButton('reviewer')).expectMount(listDrag)
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
+        .resolve(LoadUsage, usage)
+        .resolve(PlanRoutes, unplanned)
+      s.expect(Locator.attr('data-agent-add-option', 'claude-work|claude-code/haiku')).toHaveText(/^haiku · claude-haiku-5-5/u)
+      s.expect(Locator.attr('data-agent-add-option', 'claude-work|claude-code/haiku')).toHaveAttribute(
+        'aria-label',
+        'claude-code/haiku · claude-haiku-5-5, Claude Work, runs in Claude Code',
+      )
+      // A native agent's first row offers no CLI's models: picking one changes nothing.
+      s.click(modelRow(0))
+      s.childEmit(Combobox, 'agent-route-model-0', ComboboxEvents.Picked({ value: 'claude-work|claude-code/opus', reason: 'item-press' }))
+      s.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/default')
+      // A fallback may run in another CLI, under one account or any account of it.
+      s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.Picked({ value: 'claude-work|claude-code/opus', reason: 'item-press' }))
+      s.resolve(PlanRoutes, unplanned)
+      s.expect(route(2)).toHaveAttribute('data-route-model', 'claude-code/opus')
+      s.expect(route(2)).toHaveAttribute('data-route-enabled', 'true')
+      s.expect(Locator.attr('data-route-payer', '2')).toHaveText('Claude Work, runs in Claude Code')
+      s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.Picked({ value: '|claude-code/haiku', reason: 'item-press' }))
+      s.resolve(PlanRoutes, unplanned)
+      s.expect(route(3)).toHaveAttribute('data-route-model', 'claude-code/haiku')
+      s.expect(Locator.attr('data-route-payer', '3')).toHaveText('Any Claude Code account')
+      s.click(Locator.attr('data-agent-action', 'save'))
+      const base = draftOf(agents[1] ?? agent('x', {}))
+      const draft = {
+        ...base,
+        routes: [
+          ...base.routes,
+          { model: 'claude-code/opus', account: 'claude-work', enabled: true, harness: 'claude-code' },
+          { model: 'claude-code/haiku', account: null, enabled: true, harness: 'claude-code' },
+        ],
+      }
+      s.expectExact(SaveAgent.make({ draft, creating: false })).resolve(SaveAgent, AgentsMessage.Saved({ handle: 'reviewer', created: false }))
+      assert.deepStrictEqual((AgentsForm.saveInputOf(draft, false).fallbacks ?? []).slice(1), [
+        { model: 'claude-code/opus', account: 'claude-work', harness: 'claude-code' },
+        { model: 'claude-code/haiku', harness: 'claude-code' },
+      ])
+      s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle: 'reviewer' }))
+        .resolve(LoadDirectory, claudeLoaded)
+        .resolve(LoadUsage, usage)
+      s.expectMount(listDrag)
+    }),
+  )
+
+  it.effect('a row whose every attempt rounds to 0% left waits for the earliest reset, and Runs next goes to the first row with room', () =>
+    Effect.gen(function* () {
+      const limited = agent('limited', { name: 'Limited', model: 'deepseek/flash', fallbacks: [{ model: 'scripted/fast' }] })
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, AgentsMessage.Loaded({ ...loaded, agents: [...agents, limited] }))
+      s.click(rowButton('limited')).expectMount(listDrag)
+      const later = 1_000_000 + 2 * 3_600_000
+      const earlier = 1_000_000 + 3_600_000
+      const plan = {
+        attempts: [
+          { model: 'deepseek/flash', account: 'ds-work', route: 0, left: 0.2, until: later },
+          { model: 'deepseek/flash', account: 'ds-home', route: 0, left: 0.1, until: earlier },
+          { model: 'scripted/fast', account: null, route: 1, left: null, until: null },
+        ],
+        skipped: [],
+      }
+      s.expectExact(LoadUsage.make({ handle: 'limited' }), PlanRoutes.make({ routes: [{ model: 'deepseek/flash' }, { model: 'scripted/fast' }] }))
+        .resolve(LoadUsage, idleUsage('limited'))
+        .resolve(PlanRoutes, AgentsMessage.RoutesPlanned({ plan }))
+      const time = new Date(earlier).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      s.expect(routeState(0)).toHaveText(`Limit reached until ${time}`)
+      s.expect(routeState(1)).toHaveText('Runs next')
+    }),
+  )
 
   // Owner round 51: "Why do we have a default model at all, and why can't I even see it?" The default agent read "The
   // harness default model" while it ran on the installation's model. It shows that model as its own; with none, the
@@ -764,7 +946,7 @@ describe('the Agents panel', () => {
       s.childEmit(SelectField, 'route-harness-1', SelectFieldEvents.Changed({ value: 'codex' }))
       s.expectExact(PlanRoutes.make({ routes: [{ model: 'scripted/default' }, { model: 'codex/fast' }] })).resolve(
         PlanRoutes,
-        AgentsMessage.RoutesPlanned({ plan: { attempts: [{ model: 'codex/fast', account: null, route: 1, left: null }], skipped: [] } }),
+        AgentsMessage.RoutesPlanned({ plan: { attempts: [{ model: 'codex/fast', account: null, route: 1, left: null, until: null }], skipped: [] } }),
       )
       s.expect(Locator.attr('data-route-state', '1')).toHaveText('Runs next')
       // The agent's own harness runs the first model, so a model with another one cannot take that place.
