@@ -2700,7 +2700,7 @@
     "usage.threadTiming": ["policies","relay","tracing"],
     "usage.watchThread": ["policies","relay","tracing"],
     "vcs.abandon": ["mcp","members","policies","relay","self-improve","tools","tracing"],
-    "vcs.abandon.set": ["mcp","members","policies","relay","self-improve","tracing"],
+    "vcs.abandon.set": ["mcp","members","policies","relay","self-improve","tools","tracing"],
     "vcs.bookmark.set": ["mcp","members","policies","relay","self-improve","tools","tracing"],
     "vcs.describe": ["mcp","members","policies","relay","self-improve","tools","tracing"],
     "vcs.diff": ["members","policies","relay","tracing"],
