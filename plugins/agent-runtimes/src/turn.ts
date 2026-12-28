@@ -1,6 +1,7 @@
 import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { Host } from '@notrecode/host'
 import { type AgentEvent, AskedHavingRead, postOnce } from '@notrecode/agent-loop'
+import { deliveryUncertain } from '@notrecode/agent-loop/delivery-uncertain'
 import { AskedForCall, AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { Participants, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -770,6 +771,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (presetFailure !== undefined) {
       const record = input.wake === undefined ? yield* kernel.invoke(runsRecord, { runId }).pipe(withInvocation(as), Effect.option) : Option.none()
       if (!Option.exists(record, each => each.entries.some(entry => entry.name === launchStep || entry.name === warmStep))) return yield* presetFailure
+    }
+    /**
+     * A failure that says `delivery uncertain` also names a missing preset, so both reach the caller. The uncertainty stays,
+     * because the message may have been acted on; the preset's hint is the one to follow, since asking again is refused
+     * until the preset is repaired.
+     */
+    const alsoPreset = (failure: ExternalAgentFailure): ExternalAgentFailure => {
+      if (presetFailure === undefined || !failure.message.includes(deliveryUncertain)) return failure
+      return new ExternalAgentFailure({
+        message: `${failure.message}. Also, ${presetFailure.message}, so no new CLI starts for this thread until that is repaired`,
+        hint: presetFailure.hint ?? failure.hint,
+      })
     }
     const preset = resolvedPreset._tag === 'Success' ? resolvedPreset.success : undefined
     const toolList = isolation === 'no-tools' || preset === undefined ? undefined : heldToolList(preset)
@@ -3396,7 +3409,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               ? yield* provedByReport(earlier.report.value)
               : null
           if (proved !== null) return { intent: earlier.intent.value, proved }
-          return yield* ExternalReceipt.lostDispatch(earlier.intent.value)
+          return yield* alsoPreset(ExternalReceipt.lostDispatch(earlier.intent.value))
         }
         // No CLI starts without the list its preset names: one that no longer resolves names none.
         if (presetFailure !== undefined) return yield* presetFailure
@@ -3527,10 +3540,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
       })
     if (outcome.exitCode !== 0 && stopped === null)
-      return yield* new ExternalAgentFailure({
-        message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: wayOut(),
-      })
+      return yield* alsoPreset(
+        new ExternalAgentFailure({
+          message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
+          hint: wayOut(),
+        }),
+      )
     if (stopped !== null)
       yield* Effect.logInfo('the external agent stopped its turn after answering; the run settles with what it did', {
         runId,

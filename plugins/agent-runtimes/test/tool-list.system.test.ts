@@ -121,12 +121,12 @@ const serviceOnlyPresetRead = definePlugin({
 
 /**
  * A held turn cut by a restart: the drive stops with the turn handed over while its CLI still works, `change` edits the
- * preset, the CLI answers while no server listens (or is stopped, with `cliEnds`), and `after` runs in the next server
- * once the turn was driven again.
+ * preset, the CLI answers while no server listens (or is stopped, with `cliEnds`: `named` once it printed its session's
+ * `init`, `unnamed` before it printed anything), and `after` runs in the next server once the turn was driven again.
  */
 const acrossRestart = <E>(options: {
   readonly change: Effect.Effect<unknown, E, Kernel>
-  readonly cliEnds?: boolean
+  readonly cliEnds?: 'named' | 'unnamed'
   readonly after: (at: {
     readonly threadId: string
     readonly resumed: Effect.Success<ReturnType<typeof waitRun>>
@@ -138,7 +138,12 @@ const acrossRestart = <E>(options: {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const gate = path.join(path.dirname(dirs.home), 'turn-gate')
-    const claude = yield* warmClaude(dirs, { FAKE_WARM_GATE: gate })
+    // `unnamed`: the CLI waits at this start gate before it prints anything, and nobody writes the file.
+    const startGate = path.join(path.dirname(dirs.home), 'start-gate')
+    const claude = yield* warmClaude(dirs, {
+      FAKE_WARM_GATE: gate,
+      ...(options.cliEnds === 'unnamed' ? { FAKE_WARM_START_GATE: startGate } : {}),
+    })
     yield* Effect.addFinalizer(() => stopWarm(dirs.home).pipe(Effect.orDie))
     const server = {
       ...dirs,
@@ -172,13 +177,26 @@ const acrossRestart = <E>(options: {
         return { threadId, runId }
       }),
     )
-    if (options.cliEnds === true) {
+    if (options.cliEnds === 'named') {
       // Only a session the CLI named can be resumed: one stopped before that ends as uncertain, whatever its preset.
       const [name = ''] = yield* sessionsOf(dirs.home)
       yield* KeeperClient.readSpool({ home: dirs.home, runId: name.slice(0, -'.json'.length) }).pipe(
         Effect.map(spool => Option.exists(spool, each => each.lines.some(line => line.text.includes('"subtype":"init"')))),
         Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: named => named }),
         Effect.timeout('10 seconds'),
+      )
+      yield* stopWarm(dirs.home)
+    }
+    if (options.cliEnds === 'unnamed') {
+      // The CLI runs and holds the message at its start gate. Its keeper's spool is there and names no session, or this
+      // test would not prove what it says.
+      yield* claude.launched.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: started => started.length > 0 }), Effect.timeout('10 seconds'))
+      const [name = ''] = yield* sessionsOf(dirs.home)
+      const spool = yield* KeeperClient.readSpool({ home: dirs.home, runId: name.slice(0, -'.json'.length) })
+      if (Option.isNone(spool)) return assert.fail('the session has no spool to read')
+      assert.isFalse(
+        spool.value.lines.some(line => line.text.includes('"subtype":"init"')),
+        'the CLI named its session before it ended',
       )
       yield* stopWarm(dirs.home)
     }
@@ -247,12 +265,30 @@ describe('a held turn a restart cut, its preset edited meanwhile', () => {
     () =>
       acrossRestart({
         change: encoded('agentPresets.remove', { id: 'mine', confirm: true }),
-        cliEnds: true,
+        cliEnds: 'named',
         after: ({ resumed, launched }) =>
           Effect.gen(function* () {
             assert.strictEqual(resumed.state, 'failed')
             assert.include(resumed.reason ?? '', 'agent preset mine does not exist')
             assert.lengthOf(yield* launched, 1)
+          }),
+      }),
+    spawns(1),
+  )
+
+  live(
+    'says that its delivery is uncertain and that its preset is missing when its CLI ended before it named its session',
+    () =>
+      acrossRestart({
+        change: encoded('agentPresets.remove', { id: 'mine', confirm: true }),
+        cliEnds: 'unnamed',
+        after: ({ resumed, launched }) =>
+          Effect.gen(function* () {
+            assert.strictEqual(resumed.state, 'failed')
+            assert.include(resumed.reason ?? '', 'delivery uncertain')
+            assert.include(resumed.reason ?? '', 'agent preset mine does not exist')
+            assert.include(resumed.reason ?? '', 'notre presets set', 'the one next step is the one that repairs the preset')
+            assert.lengthOf(yield* launched, 1, 'no CLI started again')
           }),
       }),
     spawns(1),
