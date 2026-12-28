@@ -665,17 +665,15 @@ describe('a child whose turn hit a limit is started again by a new message', () 
           setup: Effect.succeed([
             contribute(agentRun).around({
               name: 'refuse the resume',
-              wrap: next => input =>
-                inSweep(
-                  Effect.andThen(Deferred.await(ready), Effect.die(new AgentLoopFailure({ message: 'the model is gone', hint: 'Pick another.' }))),
-                  next(input),
-                ),
+              wrap: next => input => inSweep(Effect.die(new AgentLoopFailure({ message: 'the model is gone', hint: 'Pick another.' })), next(input)),
             }),
             contribute(runsKinds).around({
-              name: 'count sweeps after the notice',
+              name: 'wait for the report, then count sweeps after the notice',
               wrap: next => input =>
                 inSweep(
                   Effect.gen(function* () {
+                    // Held before the claim: a sweep that claims the child ahead of its report leaves nothing to promise.
+                    yield* Deferred.await(ready)
                     if (!(yield* Ref.get(counting))) return
                     const count = yield* Ref.updateAndGet(passes, value => value + 1)
                     if (count >= 2) yield* Deferred.succeed(swept, undefined)
