@@ -83766,7 +83766,7 @@
                 "plugins": {
                   "load": "watch",
                   "sources": [],
-                  "builtin": ["workspace", "workstream-github"]
+                  "builtin": ["workspace", "pull-requests-github"]
                 },
                 "approvals": "ask",
                 "trust": null,
@@ -83821,7 +83821,7 @@
                 "plugins": {
                   "load": "watch",
                   "sources": [],
-                  "builtin": ["workspace", "workstream-github"]
+                  "builtin": ["workspace", "pull-requests-github"]
                 },
                 "approvals": "ask",
                 "trust": null,
@@ -83864,7 +83864,7 @@
                 "plugins": {
                   "load": "watch",
                   "sources": [],
-                  "builtin": ["workspace", "workstream-github"]
+                  "builtin": ["workspace", "pull-requests-github"]
                 },
                 "approvals": "ask",
                 "trust": null,
@@ -83914,7 +83914,7 @@
                 "plugins": {
                   "load": "watch",
                   "sources": [],
-                  "builtin": ["workspace", "workstream-github"]
+                  "builtin": ["workspace", "pull-requests-github"]
                 },
                 "approvals": "ask",
                 "trust": null,
@@ -84025,7 +84025,7 @@
                 "plugins": {
                   "load": "watch",
                   "sources": [],
-                  "builtin": ["workspace", "workstream-github"]
+                  "builtin": ["workspace", "pull-requests-github"]
                 },
                 "approvals": "ask",
                 "trust": null,

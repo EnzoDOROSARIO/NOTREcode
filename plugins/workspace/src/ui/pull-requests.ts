@@ -395,13 +395,13 @@ const rowView = (h: Html.H<typeof PullRequestsMessage.Type>, item: PullRequestLi
  * the page can take is its button; one that needs the server's computer is a command to copy there.
  */
 const setupView = (h: Html.H<typeof PullRequestsMessage.Type>, problem: Problem, copied: boolean | null) => {
-  const enable = HintActions.of(problem.hint).find(action => action._tag === 'PluginEnable' && action.plugin === 'workstream-github')
+  const enable = HintActions.of(problem.hint).find(action => action._tag === 'PluginEnable' && action.plugin === 'pull-requests-github')
   return h.div
     .attr('data-pull-requests-setup', '')
     .class(panelClasses.empty)
     .children(
       h.span.attr('aria-hidden', 'true').class(panelClasses.emptyIcon).children(h.span.class(iconMasks.pullRequest)),
-      h.p.class(panelClasses.emptyTitle).children(enable === undefined ? problem.message : 'GitHub is off'),
+      h.p.class(panelClasses.emptyTitle).children(enable === undefined ? problem.message : 'GitHub pull requests are off'),
       // The hint names a terminal command: the page takes that step itself, so it says what the step gives instead.
       h.p
         .class(panelClasses.emptyText)
@@ -409,7 +409,7 @@ const setupView = (h: Html.H<typeof PullRequestsMessage.Type>, problem: Problem,
       enable === undefined && HintActions.buttons(h, problem.hint),
       h.div.class(styles.steps).children(
         enable !== undefined &&
-          h.button.attr('type', 'button').attr(HintActions.attribute, HintActions.encode(enable)).class(buttonClasses.primarySm).children('Enable GitHub'),
+          h.button.attr('type', 'button').attr(HintActions.attribute, HintActions.encode(enable)).class(buttonClasses.primarySm).children('Enable GitHub pull requests'),
         problem.command !== '' &&
           h.button
             .attr('type', 'button')

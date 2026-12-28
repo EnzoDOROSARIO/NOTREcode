@@ -8,11 +8,10 @@ import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { vcsGraphPlugin } from '@notrecode/workspace'
 import { vcsPullRequestList, vcsPullRequestRefs } from '@notrecode/workspace/vcs-source-contracts'
-import { workstreamPlugin } from '@notrecode/workstream'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { workstreamGithubPlugin } from '../src/index.ts'
+import { pullRequestsGithubPlugin } from '../src/index.ts'
 
 /**
  * Slice 5 of the code viewer (plans/work/code-viewer.md): `vcs.pullRequest.refs` against real git and jj. A bare
@@ -164,8 +163,7 @@ const scene = Effect.gen(function* () {
     basePlugin,
     graph,
     runsPlugin(),
-    workstreamPlugin(),
-    workstreamGithubPlugin({ repo: 'acme/widget', command: globalThis.process.execPath, args: [script, '--state', ghState] }),
+    pullRequestsGithubPlugin({ command: globalThis.process.execPath, args: [script, '--state', ghState] }),
   ]).pipe(
     Effect.provide(
       Layer.mergeAll(

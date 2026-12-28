@@ -17,8 +17,8 @@ import { Cache, Clock, Effect, Exit, Schema } from 'effect'
 
 /**
  * Slice 5 of the code viewer (research/code-viewer-2026-12-20.md, plans/work/code-viewer.md): `vcs.pullRequest.refs`
- * for GitHub remotes. The pull request's metadata comes from the official `gh` CLI through the backlog tracker's runner
- * (golden rule 7, one runner for every GitHub call); the workspace plugin's fetch brings the commits, keeps the ledger
+ * for GitHub remotes. The pull request's metadata comes from the official `gh` CLI through the shared runner
+ * (`@notrecode/host/github-cli`, one runner for every GitHub call); the workspace plugin's fetch brings the commits, keeps the ledger
  * and sweeps the refs. Every other remote goes on to the workspace plugin's own answer. `vcs.pullRequest.list` answers the
  * owner's Pull requests page through the same runner.
  */

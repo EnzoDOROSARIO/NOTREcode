@@ -111,19 +111,19 @@ describe('web: pull requests in one tap on a phone', () => {
           const session = yield* openSession('[]', { artifacts, env: { HOME: home }, devArgs: ['--project', project] })
           const shoot = (page: Page, name: string) => session.paths.shoot(page, `pull-requests/${name}.png`)
 
-          // The GitHub plugin ships off: the page says so with its one step, and nothing else breaks.
+          // The GitHub pull requests plugin ships off: the page says so with its one step, and nothing else breaks.
           const first = yield* session.open(phone('light'))
           yield* ready(first)
           yield* Effect.promise(() => first.locator(place).tap())
           yield* seeVisible(first, '[data-pull-requests-setup]')
-          yield* seeText(first, '[data-pull-requests-setup]', 'GitHub is off')
+          yield* seeText(first, '[data-pull-requests-setup]', 'GitHub pull requests are off')
           yield* seeVisible(first, '[data-pull-requests-setup] [data-hint-action]')
-          yield* saysOnce(first, '[data-pull-requests-setup]', 'Enable GitHub')
+          yield* saysOnce(first, '[data-pull-requests-setup]', 'Enable GitHub pull requests')
           yield* shoot(first, 'phone-light-plugin-off')
 
           // On, but gh has no login: one step, and Retry reads again once it is there.
-          yield* session.invoke('config.set', { key: 'workstream-github.command', value: gh })
-          yield* session.invoke('plugins.enable', { id: 'workstream-github' })
+          yield* session.invoke('config.set', { key: 'pull-requests-github.command', value: gh })
+          yield* session.invoke('plugins.enable', { id: 'pull-requests-github' })
           const setup = first.locator('[data-pull-requests-setup]')
           yield* Effect.promise(() => setup.getByRole('button', { name: 'Retry' }).tap())
           yield* seeText(first, '[data-pull-requests-setup]', 'gh auth login')

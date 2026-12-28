@@ -769,8 +769,8 @@ export const vcsSourceContributions = ({
       run: () =>
         Effect.fail(
           new PullRequestProviderMissing({
-            message: 'The GitHub plugin is off, so pull requests cannot be listed.',
-            hint: 'Enable the GitHub plugin: `notre plugins enable workstream-github`',
+            message: 'The GitHub pull requests plugin is off, so pull requests cannot be listed.',
+            hint: 'Enable the GitHub pull requests plugin: `notre plugins enable pull-requests-github`',
           }),
         ),
     }),

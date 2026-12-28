@@ -143,6 +143,9 @@
         "workstream-github": {
           "source": "notrecode:standard"
         },
+        "pull-requests-github": {
+          "source": "notrecode:standard"
+        },
         "approved-command": {
           "source": "notrecode:standard",
           "enabled": false

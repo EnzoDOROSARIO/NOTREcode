@@ -9228,6 +9228,30 @@ importers:
         specifier: workspace:*
         version: link:../../packages/kernel/test
 
+  plugins/pull-requests-github:
+    dependencies:
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@notrecode/workspace':
+        specifier: workspace:*
+        version: link:../workspace
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
   plugins/references:
     dependencies:
       '@notrecode/cli-plugin':
@@ -12734,9 +12758,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/workspace':
-        specifier: workspace:*
-        version: link:../workspace
       '@notrecode/workstream':
         specifier: workspace:*
         version: link:../workstream
