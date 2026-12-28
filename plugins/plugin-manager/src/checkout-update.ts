@@ -48,7 +48,7 @@ interface Output {
 /** A `git log` of the newest revisions is far below this; it bounds a checkout that prints something else. */
 const maxOutputBytes = 1024 * 1024
 
-/** The most revisions one What's new read goes through: about two weeks of a busy line, 5 MB of messages in 0.2 s. */
+/** The most revisions one What's new read goes through: about two weeks of a busy line. */
 const historyLimit = 6_000
 const maxHistoryBytes = 16 * 1024 * 1024
 /** How far back What's new shows changes already read. */
@@ -400,42 +400,76 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
 
   const version = yield* Effect.cached(readVersion())
 
+  /** The running build's first-parent line over `range`, newest first, one more than `historyLimit` when it goes on. */
+  const revisionsIn = Effect.fn('installed revisions read')(function* (checkout: string, range: ReadonlyArray<string>) {
+    // The whole message: git's own trailers drop a `Changelog:` sentence wrapped over two lines, about one in thirty.
+    const args = ['log', '--first-parent', '--no-show-signature', '-z', '--format=%H%n%P%n%ct%n%B', `--max-count=${historyLimit + 1}`, ...range]
+    const output = yield* provide(text({ command: 'git', cwd: checkout, maxBytes: maxHistoryBytes, args }))
+
+    return output.split('\0').flatMap(entry => {
+      const [, commit = '', parents = '', seconds = '', body = ''] = /^([0-9a-f]+)\n([0-9a-f ]*)\n(\d+)\n([\s\S]*)$/u.exec(entry) ?? []
+      if (commit === '') return []
+      const decision = Changelog.of(body)
+      return [
+        {
+          commit,
+          parent: parents.split(' ')[0] ?? '',
+          at: Number(seconds) * 1_000,
+          area: Changelog.area(body.split('\n')[0] ?? '') ?? 'Other',
+          lines: decision._tag === 'Lines' ? decision.lines : [],
+        },
+      ]
+    })
+  })
+
+  type Revisions = Effect.Success<ReturnType<typeof revisionsIn>>
+
+  /** The two weeks before the running build, kept once read: this process runs one build, and its history never changes. */
+  let recent: Revisions | undefined
+  const recentIn = Effect.fn('recent installed revisions read')(function* (checkout: string, build: string, builtAt: string | null) {
+    if (recent !== undefined) return recent
+    const since = builtAt === null ? [] : [`--since=${new Date(Date.parse(builtAt) - historyWindow).toISOString()}`]
+    const read = yield* revisionsIn(checkout, [...since, build])
+    recent = read
+
+    return read
+  })
+
   /**
-   * The running build's own changes, newest first, down to `cursor` (the build a person last read) or two weeks before
-   * the build, whichever is older. Only its first-parent line: a moving checkout may already hold the next update.
+   * The running build's own changes, newest first, down to `cursor` (the build a person last read) and, with `seen`, at
+   * least two weeks before the build. Only its first-parent line: a moving checkout may already hold the next update.
+   * Without `seen` it asks git for the unread revisions alone, so a build already read costs nothing.
    */
-  const history = Effect.fn('installed changes read')(function* (cursor: string | undefined) {
-    const build = (yield* version).commit
+  const history = Effect.fn('installed changes read')(function* (input: { readonly cursor: string | undefined; readonly seen: boolean }) {
+    const { cursor, seen } = input
+    const { commit: build, releasedAt } = yield* version
     const unavailable: InstalledHistory = { build: null, changes: [], historyHint: 'Local update history is unavailable. Open the release notes on GitHub.' }
     if (build === null || options.checkout === null) return unavailable
-    const output = yield* provide(
-      text({
-        command: 'git',
-        cwd: options.checkout,
-        maxBytes: maxHistoryBytes,
-        args: ['log', '--first-parent', '--no-show-signature', '-z', '--format=%H%n%ct%n%B', `--max-count=${historyLimit + 1}`, build],
-      }),
-    ).pipe(Effect.option)
-    if (Option.isNone(output)) return unavailable
-    const revisions = output.value.split('\0').flatMap(entry => {
-      const [, commit = '', seconds = '', body = ''] = /^([0-9a-f]+)\n(\d+)\n([\s\S]*)$/u.exec(entry) ?? []
-      return commit === '' ? [] : [{ commit, at: Number(seconds) * 1_000, body }]
-    })
-    const newest = revisions[0]
-    if (newest?.commit !== build) return unavailable
-    const read = cursor === undefined ? 0 : revisions.findIndex(revision => revision.commit === cursor)
-    // The whole line was read and the cursor is not on it: another branch's build, so nothing here says what is new.
-    if (read < 0 && revisions.length <= historyLimit) return unavailable
-    const unreadEnd = read < 0 ? historyLimit : read
-    const changes = revisions.slice(0, historyLimit).flatMap(({ commit, at, body }, index) => {
-      if (index >= unreadEnd && at < newest.at - historyWindow) return []
-      const decision = Changelog.of(body)
-      if (decision._tag !== 'Lines') return []
-      const area = Changelog.area(body.split('\n')[0] ?? '') ?? 'Other'
-      return decision.lines.map((text, line) => ({ id: `${commit.slice(0, 12)}.${line}`, text: Changelog.sentence(text), area, at, unread: index < unreadEnd }))
-    })
+    if (cursor === build && !seen) return { build, changes: [], historyHint: '' } satisfies InstalledHistory
+    const listOf = (revisions: Revisions, unreadEnd: number) =>
+      revisions.flatMap(({ commit, at, area, lines }, index) =>
+        lines.map((line, position) => ({ id: `${commit.slice(0, 12)}.${position}`, text: Changelog.sentence(line), area, at, unread: index < unreadEnd })),
+      )
 
-    return { build, changes, historyHint: read < 0 ? 'Older changes are in the release notes on GitHub.' : '' } satisfies InstalledHistory
+    if (cursor === undefined || seen) {
+      // Nobody read a build here yet, so nothing is unread: one revision proves the checkout holds the build.
+      const window = yield* (seen ? recentIn(options.checkout, build, releasedAt) : revisionsIn(options.checkout, ['--max-count=1', build])).pipe(Effect.option)
+      if (Option.isNone(window) || window.value[0]?.commit !== build) return unavailable
+      const read = cursor === undefined ? 0 : window.value.findIndex(revision => revision.commit === cursor)
+      if (read >= 0) return { build, changes: seen ? listOf(window.value.slice(0, historyLimit), read) : [], historyHint: '' } satisfies InstalledHistory
+    }
+    // Every unread revision, which holds the two weeks when the cursor is older than they are.
+    const unread = yield* revisionsIn(options.checkout, [`${cursor}..${build}`]).pipe(Effect.option)
+    if (Option.isNone(unread)) return unavailable
+    const cut = unread.value.length > historyLimit
+    // The line does not come down to the cursor: another branch's build, so nothing here says what is new.
+    if (!cut && unread.value.at(-1)?.parent !== cursor) return unavailable
+
+    return {
+      build,
+      changes: listOf(unread.value.slice(0, historyLimit), historyLimit),
+      historyHint: cut ? 'Older changes are in the release notes on GitHub.' : '',
+    } satisfies InstalledHistory
   })
 
   const statusIn = (directory: string, snapshot: boolean): Effect.Effect<UpdateStatus, ReturnType<typeof Store.failed>> =>

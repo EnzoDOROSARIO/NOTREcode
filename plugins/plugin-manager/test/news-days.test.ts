@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { NewsDays } from '../src/ui/news-days.ts'
 
 const now = new Date(2026, 11, 27, 15).getTime()
@@ -22,7 +23,7 @@ describe('NewsDays', () => {
       [
         ['2026-12-21', 'This week', 3],
         ['2026-12-14', 'Last week', 1],
-        ['2026-12-07', 'Week of Dec 7', 1],
+        ['2026-12-07', `Week of ${TextKit.day({ at: new Date(2026, 11, 7).getTime(), now })}`, 1],
       ],
     )
   })

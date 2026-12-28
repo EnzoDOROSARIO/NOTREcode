@@ -202,7 +202,7 @@ const orFailed = <A, E extends { readonly message: string }, R>(effect: Effect.E
  * from. A read and an acknowledgement answer the same report, so the panel replaces its state instead of guessing.
  */
 export const makeWhatsNew = Effect.fn('whats new make')(function* <Requirements = never>(options: {
-  readonly history: (cursor: string | undefined) => Effect.Effect<InstalledHistory>
+  readonly history: (input: { readonly cursor: string | undefined; readonly seen: boolean }) => Effect.Effect<InstalledHistory>
   readonly home: string
   /** The plugins this installation runs and the version each serves (`plugins.list`). */
   readonly plugins: () => Effect.Effect<ReadonlyArray<PluginSummary>, PluginManagerError, Requirements>
@@ -222,7 +222,10 @@ export const makeWhatsNew = Effect.fn('whats new make')(function* <Requirements 
         const cursors = yield* readCursors(cursorsFile)
         const own = cursors.participants[localParticipant] ?? {}
         const seen = new Set(cursors.seen?.[localParticipant])
-        const history = since === undefined ? yield* options.history(cursors.builds?.[localParticipant]) : { changes: [], build: null, historyHint: '' }
+        const history =
+          since === undefined
+            ? yield* options.history({ cursor: cursors.builds?.[localParticipant], seen: input.seen === true })
+            : { changes: [], build: null, historyHint: '' }
         const oldest = (yield* Clock.currentTimeMillis) - seenWindow
 
         const unreadNotes: Array<ChangeNote> = []
@@ -349,7 +352,7 @@ export const makeWhatsNew = Effect.fn('whats new make')(function* <Requirements 
           const missing = Object.entries(lock.plugins).filter(([id]) => own[id] === undefined)
           const builds = { ...cursors.builds }
           if (builds[localParticipant] === undefined) {
-            const { build } = yield* options.history(undefined)
+            const { build } = yield* options.history({ cursor: undefined, seen: false })
             if (build !== null) builds[localParticipant] = build
           }
           if (missing.length === 0 && builds[localParticipant] === cursors.builds?.[localParticipant]) return

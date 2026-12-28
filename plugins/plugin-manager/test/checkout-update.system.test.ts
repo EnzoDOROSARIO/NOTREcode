@@ -121,6 +121,34 @@ describe('Update notrecode: the checkout it runs from', () => {
       assert.notInclude(yield* fs.readFileString(`${home}/whats-new.json`), last?.id ?? '')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+  it.effect('unread changes come from the revisions above the last read build, and the full list goes on below it', () =>
+    Effect.gen(function* () {
+      const { checkout } = yield* fixture([])
+      const head = git(checkout, 'rev-parse', 'HEAD').pipe(Effect.map(output => output.trim()))
+      yield* commit(checkout, 'a', 'feat(runs): one\n\nChangelog: One goes on\nover a second line.')
+      const cursor = yield* head
+      yield* git(checkout, 'checkout', '--quiet', '-b', 'side')
+      yield* commit(checkout, 'side', 'feat: side\n\nChangelog: Side.')
+      const side = yield* head
+      yield* git(checkout, 'checkout', '--quiet', 'main')
+      yield* commit(checkout, 'b', 'feat(runs): two\n\nChangelog: Two.')
+      const { history } = yield* make(checkout)
+      const build = yield* head
+      const read = (from: string | undefined, seen: boolean) =>
+        Effect.map(history({ cursor: from, seen }), found => [found.build, found.changes.map(change => [change.text, change.unread])])
+      assert.deepStrictEqual(yield* read(cursor, false), [build, [['Two.', true]]])
+      const both = [
+        ['Two.', true],
+        ['One goes on over a second line.', false],
+      ]
+      assert.deepStrictEqual(yield* read(cursor, true), [build, both])
+      assert.deepStrictEqual(yield* read(build, false), [build, []])
+      assert.deepStrictEqual(yield* read(undefined, false), [build, []])
+      // Another branch's build says nothing about what is new here.
+      assert.deepStrictEqual(yield* read(side, false), [null, []])
+      assert.deepStrictEqual(yield* read(side, true), [null, []])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
   it.effect(
     'reads nothing new until fetched, lists the fetched revisions newest first, then fast-forwards onto them',
     () =>
