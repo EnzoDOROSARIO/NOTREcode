@@ -818,6 +818,107 @@ describe('the Agents panel', () => {
     }),
   )
 
+  // Owner: "ideally its not specific to claude like if i wanna just add ds.41 flash it should work too or astra 6.3". A
+  // fallback menu offers any provider's model: a model under the account that pays for it (OpenCode Go), and a CLI's model
+  // under any account of that CLI or under one of them. Each pick saves with the harness that runs it, and only then.
+  const goAccount = { id: 'go-work', name: 'OpenCode Go Work', provider: 'opencode-go' }
+  const codexAccounts = [
+    { id: 'codex-work', name: 'Codex Work', provider: 'codex', enabled: true, local: true, signedOut: false },
+    { id: 'codex-home', name: 'Codex Home', provider: 'codex', enabled: true, local: true, signedOut: false },
+  ]
+  const codexRuntime = agent('codex', {
+    external: true,
+    available: true,
+    description: 'Codex through `codex exec --json`.',
+    modelChoices: [{ id: 'gpt-6.3-astra', source: 'discovered', accounts: ['codex-work', 'codex-home'], available: true, efforts: ['high'] }],
+  })
+  const claudeHelper = agent('claude-helper', { name: 'Claude helper', model: 'claude-code/haiku', harness: 'claude-code' })
+  const anyProviderLoaded = AgentsMessage.Loaded({
+    ...loaded,
+    agents: [...agents.filter(entry => entry.id !== 'codex'), codexRuntime, claudeRuntime, claudeHelper],
+    models: [...loaded.models, { id: 'opencode-go/deepseek-v4.1-flash', provider: 'opencode-go' }],
+    accounts: [...loaded.accounts, goAccount, ...codexAccounts, claudeAccount],
+  })
+  /** Picks Flash, then Astra under any Codex account, then Astra under one Codex account, and saves the three routes. */
+  const anyProviderFallbacks = (handle: string, primary: string) =>
+    Effect.gen(function* () {
+      const base = draftOf(anyProviderLoaded.agents.find(entry => entry.id === handle) ?? agent(handle, {}))
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, anyProviderLoaded)
+      s.click(rowButton(handle))
+      // The route list drags only from two rows: a one-route agent gets its drag handle with the second row, the first pick.
+      if (base.routes.length >= 2) s.expectMount(listDrag)
+      // A CLI harness plans no routes (`replan` in the panel): a Claude Code agent loads its usage and no plan.
+      const planned = base.harness === ''
+      const usage = s
+        .expectExact(LoadUsage.make({ handle }), ...(planned ? [PlanRoutes.make({ routes: [{ model: primary }] })] : []))
+        .resolve(LoadUsage, idleUsage(handle))
+      if (planned) usage.resolve(PlanRoutes, unplanned)
+      const flash = 'go-work|opencode-go/deepseek-v4.1-flash'
+      const astraAny = '|codex/gpt-6.3-astra'
+      const astraNamed = 'codex-work|codex/gpt-6.3-astra'
+      const option = (value: string) => Locator.attr('data-agent-add-option', value)
+      s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.RequestedInputValue({ inputValue: 'flash', reason: 'input-change' }))
+      s.expect(option(flash)).toExist()
+      s.expect(option(astraAny)).toBeAbsent()
+      s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.Picked({ value: flash, reason: 'item-press' }))
+      if (planned) s.resolve(PlanRoutes, unplanned)
+      if (base.routes.length < 2) s.expectMount(listDrag)
+      s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.RequestedInputValue({ inputValue: 'astra', reason: 'input-change' }))
+      s.expect(option(astraAny)).toExist()
+      s.expect(option(astraNamed)).toExist()
+      s.expect(option(flash)).toBeAbsent()
+      s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.Picked({ value: astraAny, reason: 'item-press' }))
+      if (planned) s.resolve(PlanRoutes, unplanned)
+      s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.RequestedInputValue({ inputValue: 'astra', reason: 'input-change' }))
+      s.expect(option(astraNamed)).toExist()
+      s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.Picked({ value: astraNamed, reason: 'item-press' }))
+      if (planned) s.resolve(PlanRoutes, unplanned)
+      s.click(Locator.attr('data-agent-action', 'save'))
+      const draft = {
+        ...base,
+        routes: [
+          ...base.routes,
+          { model: 'opencode-go/deepseek-v4.1-flash', account: 'go-work', enabled: true, harness: '' },
+          { model: 'codex/gpt-6.3-astra', account: null, enabled: true, harness: 'codex' },
+          { model: 'codex/gpt-6.3-astra', account: 'codex-work', enabled: true, harness: 'codex' },
+        ],
+      }
+      s.expectExact(SaveAgent.make({ draft, creating: false })).resolve(SaveAgent, AgentsMessage.Saved({ handle, created: false }))
+      const saved = AgentsForm.saveInputOf(draft, false).fallbacks ?? []
+      assert.deepStrictEqual(saved.slice(-3), [
+        { model: 'opencode-go/deepseek-v4.1-flash', account: 'go-work' },
+        { model: 'codex/gpt-6.3-astra', harness: 'codex' },
+        { model: 'codex/gpt-6.3-astra', account: 'codex-work', harness: 'codex' },
+      ])
+      // A real server answers with what was just saved: the reload carries the saved fallbacks, not the state before.
+      const savedLoaded = AgentsMessage.Loaded({
+        ...anyProviderLoaded,
+        agents: anyProviderLoaded.agents.map(entry => (entry.id === handle ? { ...entry, fallbacks: saved } : entry)),
+      })
+      assert.deepStrictEqual(draftOf(savedLoaded.agents.find(entry => entry.id === handle) ?? agent(handle, {})).routes, draft.routes)
+      s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle }))
+        .resolve(LoadDirectory, savedLoaded)
+        .resolve(LoadUsage, idleUsage(handle))
+      // The three picks survive the reload: model and order for each, and who pays where an account is named.
+      const picked = base.routes.length
+      s.expect(route(picked)).toHaveAttribute('data-route-model', 'opencode-go/deepseek-v4.1-flash')
+      // The row names the account that pays; which program runs it is not claimed here.
+      s.expect(Locator.attr('data-route-payer', String(picked))).toHaveText(/OpenCode Go Work/u)
+      s.expect(route(picked + 1)).toHaveAttribute('data-route-model', 'codex/gpt-6.3-astra')
+      s.expect(route(picked + 2)).toHaveAttribute('data-route-model', 'codex/gpt-6.3-astra')
+      s.expect(Locator.attr('data-route-payer', String(picked + 2))).toHaveText('Codex Work')
+      s.expectMount(listDrag)
+    })
+
+  it.effect("a native agent offers any provider's model as a fallback: Flash under its account, Astra under Codex, each saved as its own route", () =>
+    anyProviderFallbacks('reviewer', 'scripted/default'),
+  )
+
+  it.effect('a Claude Code agent offers the same fallbacks: Flash and Astra are not Claude models, so neither is saved under Claude Code', () =>
+    anyProviderFallbacks('claude-helper', 'claude-code/haiku'),
+  )
+
   it.effect('a row whose every attempt rounds to 0% left waits for the earliest reset, and Runs next goes to the first row with room', () =>
     Effect.gen(function* () {
       const limited = agent('limited', { name: 'Limited', model: 'deepseek/flash', fallbacks: [{ model: 'scripted/fast' }] })

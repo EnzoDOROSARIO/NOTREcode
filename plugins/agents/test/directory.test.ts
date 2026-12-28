@@ -183,6 +183,70 @@ describe('the agent directory', () => {
     20_000,
   )
 
+  // A Codex runtime as its plugin lists it: its recorded catalog holds `gpt-6.3-astra`, so a fallback may run it on Codex.
+  const codexHarness = definePlugin({
+    id: 'fixture-harness-codex',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(agentsList).finalize({
+        name: 'codex',
+        map: (agents, input) => {
+          const row = {
+            id: 'codex',
+            description: 'Codex through `codex exec --json`.',
+            model: null,
+            systemPrompt: '',
+            tools: [],
+            approvalMode: 'inherit' as const,
+            maxSteps: 50,
+            isDefault: false,
+            external: true,
+          }
+          const modelChoices = [{ id: 'gpt-6.3-astra', source: 'discovered' as const, accounts: ['codex-work'], available: true, efforts: [] }]
+          return Effect.succeed([...agents, input.includeModels === true ? { ...row, modelChoices } : row])
+        },
+      }),
+    ]),
+  })
+
+  it.live(
+    'a fallback of any provider saves: a DeepSeek-style model on its own account has no harness, and a Codex model names codex',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, turns: [], plugins: [codexHarness] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(agentsSave, { agent: { ...reviewer, model: 'scripted/fast' }, create: true })
+            const routes = [
+              { model: 'opencode-go/deepseek-v4.1-flash', account: 'go-work', enabled: true },
+              { model: 'codex/gpt-6.3-astra', enabled: true, harness: 'codex' },
+              { model: 'codex/gpt-6.3-astra', account: 'codex-work', enabled: true, harness: 'codex' },
+            ]
+            const saved = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', fallbacks: routes } })
+            assert.deepStrictEqual(saved.changed, ['fallbacks'])
+            const listed = (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer')
+            // The listing shows an enabled route without its `enabled: true` flag.
+            assert.deepInclude(listed, {
+              fallbacks: [
+                { model: 'opencode-go/deepseek-v4.1-flash', account: 'go-work' },
+                { model: 'codex/gpt-6.3-astra', harness: 'codex' },
+                { model: 'codex/gpt-6.3-astra', account: 'codex-work', harness: 'codex' },
+              ],
+            })
+            // A Codex model its catalog does not list is refused, and names the one it offers.
+            const unlisted = yield* Effect.flip(
+              kernel.invoke(agentsSave, { agent: { handle: 'reviewer', fallbacks: [{ model: 'codex/gpt-9', harness: 'codex' }] } }),
+            )
+            assert.deepInclude(unlisted, { _tag: 'HarnessModelRequired', harness: 'codex', model: 'codex/gpt-9' })
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime profile and writes the configuration twice.
+    20_000,
+  )
+
   it.live(
     'a turn that names a saved agent runs its brief and effort, and joins the threads that agent lists',
     () => {
