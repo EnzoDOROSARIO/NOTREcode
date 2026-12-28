@@ -144,7 +144,8 @@ describe('a program this plugin looks for', () => {
               dataDir: dir.path('data'),
               sqlite: dir.path('data/none.sqlite'),
               approvals: { mode: 'ask' },
-            }),
+              // SAFETY: the lookup reads the fields of the shared shape alone; the runtime's own sections stay away.
+            } as typeof RuntimeConfig.Service),
           )
 
           assert.isNull(programs.go)
