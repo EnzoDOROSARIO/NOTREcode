@@ -24,6 +24,14 @@ export interface CliCacheWarmer {
     readonly promptTokens: number
     /** The prompt size at which the CLI compacts the session; absent when the runtime does not know it. */
     readonly compactAt?: number | undefined
+    /** When the turn's cache was last written: the origin of the duration. Absent: now. */
+    readonly cachedAt?: number | undefined
+    /** When the thread's last call started (a restored wait after earlier calls): the first due call counts from it. Absent: the origin. */
+    readonly sentAt?: number | undefined
+    /** The first call not before this time (a restored call that is overdue waits for its place in the stagger). */
+    readonly notBefore?: number | undefined
+    /** Arms only when the thread has no wait: a restored wait never replaces the live one a turn armed meanwhile. */
+    readonly onlyIfMissing?: boolean | undefined
   }) => Effect.Effect<void>
   /** A turn is starting on the thread: it refreshes the cache itself. */
   readonly disarm: (threadId: string) => Effect.Effect<void>
@@ -80,11 +88,14 @@ export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (
 
   const warm = (input: Parameters<CliCacheWarmer['arm']>[0]) =>
     Effect.gen(function* () {
-      const armed = yield* Clock.currentTimeMillis
-      let sent = armed
+      // The duration counts from the turn's cache write, not from when this wait was armed (a restored wait arms later).
+      const origin = input.cachedAt ?? (yield* Clock.currentTimeMillis)
+      let sent = input.sentAt ?? origin
+      let first = true
       while (true) {
-        const due = sent + input.lifetimeMs * 0.9
-        if (due >= armed + input.durationMs) return
+        const due = Math.max(sent + input.lifetimeMs * 0.9, first ? (input.notBefore ?? 0) : 0)
+        first = false
+        if (due >= origin + input.durationMs) return
         yield* Effect.sleep(Duration.millis(Math.max(0, due - (yield* Clock.currentTimeMillis))))
         sent = yield* Clock.currentTimeMillis
         const usage = yield* gates
@@ -98,10 +109,13 @@ export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (
       }
     })
   const warmer: CliCacheWarmer = {
-    arm: input =>
-      input.promptTokens < options.minPromptTokens || (input.compactAt !== undefined && input.promptTokens + compactionMargin >= input.compactAt)
-        ? FiberMap.remove(loops, input.threadId)
-        : FiberMap.run(loops, input.threadId, warm(input)).pipe(Effect.asVoid),
+    arm: input => {
+      const small = input.promptTokens < options.minPromptTokens || (input.compactAt !== undefined && input.promptTokens + compactionMargin >= input.compactAt)
+      // `onlyIfMissing` is checked and forked in one step by FiberMap, so a live wait armed meanwhile is kept, never replaced.
+      if (input.onlyIfMissing === true)
+        return small ? Effect.void : FiberMap.run(loops, input.threadId, warm(input), { onlyIfMissing: true }).pipe(Effect.asVoid)
+      return small ? FiberMap.remove(loops, input.threadId) : FiberMap.run(loops, input.threadId, warm(input)).pipe(Effect.asVoid)
+    },
     disarm: threadId => Effect.andThen(FiberMap.remove(loops, threadId), () => Effect.sync(() => refreshed.delete(threadId))),
     refreshedAt: threadId => refreshed.get(threadId) ?? null,
   }

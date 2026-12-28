@@ -288,6 +288,7 @@ and small:
 - **Nonessential traffic is off**: the CLI starts with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and
   `DISABLE_AUTOUPDATER=1` (no update checks, telemetry or error reporting). Restore the CLI's own behaviour with
   `notre config set agent-runtimes.claudeNonessentialTraffic true`.
+- **A keep-warm wait survives a server restart** by reading its calls from the `usage` plugin's rows, and a restored call is skipped for a thread that moved on to another account or whose plan is spent; with `usage` switched off, the waits do not survive a restart (they are lost, and no call is sent without a row to count from).
 - **A pattern that matches no file reaches the command**, as in bash. Claude Code's shell on a Mac is zsh, which refuses
   the command instead (`no matches found`), so an unquoted `grep --include=*.ts` never ran and the rest of the line
   answered without it. A turn on this machine starts with `CLAUDE_ENV_FILE` naming `shell/claude-env.sh` under the

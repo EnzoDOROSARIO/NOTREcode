@@ -35,6 +35,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

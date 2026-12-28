@@ -2880,6 +2880,9 @@ importers:
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
+      '@notrecode/usage':
+        specifier: workspace:*
+        version: link:../usage
       effect:
         specifier: 'catalog:'
         version: 4.2.1

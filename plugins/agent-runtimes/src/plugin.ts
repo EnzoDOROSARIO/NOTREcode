@@ -105,6 +105,8 @@ import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 import { SessionSpool } from './session-spool.ts'
 import { agentExternalCacheWarmClaim, cacheWarmClaimOf } from './cache-warm-check.ts'
+import { restoreCacheWarm } from './cache-warm-restore.ts'
+import { restoredCacheWarmCall } from './cache-warm-restored.ts'
 import { claudeCacheLifetimeMs, claudeCacheWarmDefaultMs, claudeCacheWarmMinPromptTokens, makeCliCacheWarmer } from './cli-cache-warm.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -1779,6 +1781,48 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         Effect.forever,
         Effect.forkIn(forkScope),
       )
+      // The keep-warm waits a restart lost, re-armed from the facts each turn journaled (cache-warm-restore.ts): on the same
+      // warmer as the live waits, forked into the plugin's scope so the start does not wait for it. A failure is one log line.
+      if (turnDeps.cacheWarm !== null) {
+        const warm = turnDeps.cacheWarm
+        yield* Effect.forkIn(
+          Effect.flatMap(kernelHandle.ready, kernel => {
+            // The restored call and its deps read the kernel; the warmer's call takes no requirement, so the kernel is provided here.
+            const withKernel = <A, E>(effect: Effect.Effect<A, E, Kernel>) => effect.pipe(Effect.provideService(Kernel, kernel))
+            const restoredCall = restoredCacheWarmCall({
+              agent: definition.id,
+              spawner,
+              path,
+              deps: withKernel(
+                Effect.map(currentCli, cli => ({
+                  binary: cli.binary,
+                  args: cli.args,
+                  protocol,
+                  localLaunch,
+                  launchPriority: turnDeps.launchPriority,
+                  keeperHome,
+                  mcpGateway: turnDeps.mcpGateway,
+                  fileSystem,
+                })),
+              ),
+            })
+            return withKernel(
+              restoreCacheWarm({
+                agent: definition.id,
+                warmer: warm.warmer,
+                lifetimeMs: warm.lifetimeMs,
+                durationMs: warm.durationMs,
+                call: turn => withKernel(restoredCall(turn)),
+              }),
+            )
+          }).pipe(
+            Effect.catchCause(cause =>
+              Effect.logWarning('the keep-warm waits could not be restored after a start', { agent: definition.id, cause: Cause.pretty(cause) }),
+            ),
+          ),
+          forkScope,
+        )
+      }
       const retryUnread = Effect.flatMap(kernelHandle.ready, kernel =>
         UnreadRetry.retryAll({ agent: definition.id, modelOf: threadModel, resume: resumeLatest }).pipe(Effect.provideService(Kernel, kernel)),
       )

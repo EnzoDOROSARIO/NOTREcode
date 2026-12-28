@@ -2,6 +2,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { externalTurnKindOf } from '@notrecode/agent-runtime-contracts/ids'
 import { runsList } from '@notrecode/runs/contracts'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Cause, Clock, Effect, Option, Schema } from 'effect'
 import { activeStates } from './active-states.ts'
 
@@ -25,6 +26,13 @@ class CacheWarmNewerTurn extends Schema.TaggedError<CacheWarmNewerTurn>()('Cache
   hint: Schema.String,
 }) {}
 
+/** The thread was archived after the call was armed: an archived thread refuses every turn, so it gets no keep-warm call either. */
+class CacheWarmThreadArchived extends Schema.TaggedError<CacheWarmThreadArchived>()('CacheWarmThreadArchived', {
+  threadId: Schema.String,
+  runId: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** The stored runs could not say: the lookup failed, or the turn that armed the call is not in its answer. Never a go-ahead. */
 class CacheWarmLookupFailed extends Schema.TaggedError<CacheWarmLookupFailed>()('CacheWarmLookupFailed', {
   threadId: Schema.String,
@@ -39,7 +47,7 @@ class CacheWarmAlreadyClaimed extends Schema.TaggedError<CacheWarmAlreadyClaimed
   hint: Schema.String,
 }) {}
 
-const cacheWarmErrors = [CacheWarmTurnRunning, CacheWarmNewerTurn, CacheWarmLookupFailed, CacheWarmAlreadyClaimed] as const
+const cacheWarmErrors = [CacheWarmTurnRunning, CacheWarmNewerTurn, CacheWarmThreadArchived, CacheWarmLookupFailed, CacheWarmAlreadyClaimed] as const
 
 /** How long a claim is remembered: a call is never due twice within two hours of its turn. */
 const cacheWarmClaimTtlMs = 2 * 3_600_000
@@ -102,6 +110,25 @@ export const cacheWarmClaimOf = () => {
       const kernel = yield* Kernel
       const now = yield* Clock.currentTimeMillis
       const { threadId, runId } = input
+      // Read first: an archived thread gets no call, whatever its turns say. A thread that cannot be read is no go-ahead either.
+      const thread = yield* kernel.invoke(threadsGet, { thread: threadId }).pipe(
+        Effect.mapError(
+          () =>
+            new CacheWarmLookupFailed({
+              threadId,
+              runId,
+              hint: 'The thread could not be read. Check `notre threads get <thread>`; the call is skipped until it can.',
+            }),
+        ),
+      )
+      if (thread.archivedAt !== null)
+        return yield* Effect.fail(
+          new CacheWarmThreadArchived({
+            threadId,
+            runId,
+            hint: 'This thread is archived, so it gets no keep-warm call. Unarchive it to keep its cache warm.',
+          }),
+        )
       const listed = yield* kernel.invoke(runsList, { kind: externalTurnKindOf(input.agent), threadId, limit: 50 }).pipe(
         Effect.mapError(
           () =>
@@ -127,7 +154,7 @@ export const cacheWarmClaimOf = () => {
     })
 }
 
-export type CacheWarmClaimError = CacheWarmTurnRunning | CacheWarmNewerTurn | CacheWarmLookupFailed | CacheWarmAlreadyClaimed
+export type CacheWarmClaimError = CacheWarmTurnRunning | CacheWarmNewerTurn | CacheWarmThreadArchived | CacheWarmLookupFailed | CacheWarmAlreadyClaimed
 
 /** Why a call was not sent, as a short tag for the log line: the tag of the failure, or `defect`. */
 const reasonOf = (cause: Cause.Cause<unknown>): string =>

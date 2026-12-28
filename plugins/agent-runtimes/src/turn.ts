@@ -76,6 +76,7 @@ import {
   launchStep,
   codexHomeStep,
   reportStep,
+  cacheWarmStep,
   warmStep,
 } from './external-receipt.ts'
 import { callBound } from './call-bound.ts'
@@ -94,7 +95,10 @@ import { cannotHold, planningNote } from './reading-hold.ts'
 import { cannotHoldToolList, heldToolList, warmSessionSignature } from './tool-list.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
-import { type CliCacheWarmer, pingSpend } from './cli-cache-warm.ts'
+import { type CliCacheWarmer } from './cli-cache-warm.ts'
+import { type CacheWarmFacts } from './cache-warm-facts.ts'
+import { cacheWarmCall } from './cache-warm-call.ts'
+import { sha256Hex } from '@notrecode/transport/sha256'
 import {
   type CliAnswer,
   type CliQuestion,
@@ -116,7 +120,6 @@ import { nearResetOf } from './near-reset.ts'
 import { sameModel } from './model-names.ts'
 import { ClaudeCliPolicy, cliModel } from './protocols.ts'
 import { WarmSpool } from './warm-unposted.ts'
-import { agentExternalCacheWarmClaim, guardedCacheWarmCall } from './cache-warm-check.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeTurnEnvironment } from './protocol-vibe.ts'
 import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-process.ts'
@@ -3061,82 +3064,69 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const warm = deps.cacheWarm
             const warmSession = yield* Ref.get(sessionId)
             if (warm !== null && local && outcome.exitCode === 0 && outcome.signal === null && instructionsDirectory === null && warmSession !== null) {
-              const spent = yield* Ref.make<Extract<ExternalEvent, { readonly _tag: 'Usage' }> | undefined>(undefined)
               const session = yield* Ref.get(lastReported)
-              const pinged = runExternalProcess(deps.spawner, {
-                ...request,
-                // The turn's own launch, so the ping reads the prefix it wrote; nothing is saved to the session.
-                extraArgs: [...deps.args, '--no-session-persistence'],
-                prompt: 'Reply with ok.',
-                images: [],
+              const cachedAt = yield* Clock.currentTimeMillis
+              const size = yield* Ref.get(context)
+              const windowFor = windowOf(warmSession)
+              const facts: CacheWarmFacts = {
+                agent: input.agent,
+                threadId: input.threadId,
+                runId,
+                user: input.user,
+                account: leased.account,
+                ...(input.project === undefined ? {} : { project: input.project }),
                 sessionId: warmSession,
-                forkAt: undefined,
-                exportDir: null,
-                askPermission: request.askPermission === undefined ? undefined : () => Effect.succeed(false),
-                askQuestion: request.askQuestion === undefined ? undefined : () => Effect.succeed([]),
-                register: () => Effect.void,
-                unregister: () => Effect.void,
-                onEvents: events => Effect.forEach(events, event => (event._tag === 'Usage' ? Ref.set(spent, event) : Effect.void), { discard: true }),
-                onNotifications: () => Effect.void,
-                keeper: undefined,
-              }).pipe(
-                withPlatform,
-                Effect.andThen(Ref.get(spent)),
-                Effect.map(usage =>
-                  usage === undefined
-                    ? undefined
-                    : {
-                        usage,
-                        own: pingSpend({
-                          reported: {
-                            inputTokens: usage.inputTokens,
-                            outputTokens: usage.outputTokens,
-                            cachedTokens: usage.cachedTokens,
-                            cacheWriteTokens: usage.cacheWriteTokens ?? 0,
-                            costMicros: usage.costMicros,
-                            ledger: usage.ledger,
-                          },
-                          session: { ...session, cacheWriteTokens: session.cacheWriteTokens ?? 0 },
-                        }),
-                      },
-                ),
-                Effect.tap(read =>
-                  read === undefined
-                    ? Effect.void
-                    : kernel
-                        .invoke(usageRecord, {
-                          provider: read.usage.provider,
-                          model: read.usage.model ?? runModel ?? deps.protocol.defaultModel,
-                          ...(temporary ? {} : { thread: input.threadId }),
-                          ...attribution(leased.account),
-                          ...read.own,
-                          measured: true,
-                          purpose: 'cache-warm',
-                        })
-                        .pipe(withInvocation(as)),
-                ),
-                Effect.map(read => read?.own),
-                Effect.catchCause(cause =>
-                  Effect.as(Effect.logWarning('a cache-warm ping failed', { threadId: input.threadId, cause: Cause.pretty(cause) }), undefined),
-                ),
-              )
+                cwd: root.root,
+                approvalMode,
+                editsAllowed: mode === 'auto-edit',
+                isolation: isolation ?? null,
+                ownsHome: leased.ownsHome === true,
+                directories: local ? projectDirectories : [],
+                onlyReads: held ? hold : null,
+                toolList: toolList ?? null,
+                presetSignature: presetSignature ?? null,
+                agentPreset: input.agentPreset ?? null,
+                model: runModel ?? null,
+                effort: input.reasoningEffort ?? null,
+                askPermission: askPermission !== undefined,
+                askQuestion: askQuestion !== undefined,
+                askCall: askCall !== undefined,
+                askMissed: askMissed !== undefined,
+                gatewayRunId: warmSessions === null,
+                ...(windowFor === undefined ? {} : { compactWindow: windowFor }),
+                ...(input.contextCap === undefined ? {} : { contextCap: input.contextCap }),
+                instructionsRun: appended !== '',
+                appendedHash: appended === '' ? null : yield* sha256Hex(appended, globalThis.crypto?.subtle),
+                session,
+                promptTokens: size?.tokens ?? 0,
+                ...(size?.compactAt === undefined ? {} : { compactAt: size.compactAt }),
+                cachedAt,
+              }
+              // A temporary thread's usage rows carry no thread, so a restart could not count its calls: it records no facts
+              // and keeps its live wait only.
+              if (!temporary) yield* scope.record(cacheWarmStep, facts)
               const account = leased.account
               // The warmer calls `ping` once per due call, so the call's number counts them. A ping is a billed call like any
               // other: none on an account whose plan is spent, and none once a newer turn of the thread ran (cache-warm-check.ts).
+              const once = yield* cacheWarmCall({
+                spawner: deps.spawner,
+                deps,
+                path: deps.path,
+                facts,
+                appended,
+                environment: Effect.succeed(leasedEnvironment),
+                as,
+                plan: () =>
+                  account === null || !planChecked ? Effect.succeed(true) : Effect.map(planCheck(account), answer => answer === null || answer.stop === null),
+                thread: temporary ? undefined : input.threadId,
+                attribution: attribution(leased.account),
+                model: runModel,
+              })
               let pings = 0
               const ping = Effect.suspend(() => {
                 pings += 1
-                return guardedCacheWarmCall({
-                  threadId: input.threadId,
-                  plan:
-                    account === null || !planChecked ? Effect.succeed(true) : Effect.map(planCheck(account), answer => answer === null || answer.stop === null),
-                  claim: kernel
-                    .invoke(agentExternalCacheWarmClaim, { agent: input.agent, threadId: input.threadId, runId, call: pings })
-                    .pipe(withInvocation(as)),
-                  call: pinged,
-                })
+                return once(pings)
               })
-              const size = yield* Ref.get(context)
               yield* warm.warmer.arm({
                 threadId: input.threadId,
                 ping,
