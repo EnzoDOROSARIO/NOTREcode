@@ -8,7 +8,7 @@ import { createCssExtractionService } from 'yumcss/vite/css-extract'
 /**
  * The phone Search page and bottom bar measures the lead read off the approved mockups. They are data in the YumCSS
  * recipes of the files that draw them, so the check reads the declarations the extractor emits: the 48 px tiles and
- * their 22 px glyphs, the category tones and 15 px headings, one 16 px left edge, the 24 px fade, the 44 px folded Open
+ * their 22 px glyphs, the category tones and 15 px headings, one 16 px left edge, the chips' hairline, the 44 px folded Open
  * row, the red attention pill, and the app's bar stepping aside under a panel that brings its own.
  */
 
@@ -83,14 +83,11 @@ describe('the phone Search page measures', () => {
     )
   })
 
-  it('keeps the field and the typed rows on that edge, with a 24 px fade over the field', async () => {
+  it('keeps the field and the typed rows on that edge', async () => {
     const styles = await stylesOf('../src/web/views/palette-component.ts')
     assert.isTrue(
-      objectsIn(styles).some(style => {
-        const fade = styleOf(style['&::before'])
-        return style['paddingInline'] === 2 && style['paddingBlock'] === 1 && fade?.['height'] === '24px'
-      }),
-      'the search field keeps the same 16 px edge and its 24 px fade',
+      objectsIn(styles).some(style => style['position'] === 'relative' && style['paddingInline'] === 2 && style['paddingBlock'] === 1),
+      'the search field keeps the same 16 px edge',
     )
     // The row's other end holds its pin button, so the edge is the left one.
     assert.isTrue(hasEntry(styles, '& > div > button[role="option"]', { paddingLeft: 2 }), 'typed rows keep the same 16 px edge')
@@ -98,11 +95,19 @@ describe('the phone Search page measures', () => {
     assert.isTrue(hasEntry(styles, '& > p[id^="palette-section"]', { paddingInline: 2 }), 'result headings keep the same 16 px edge')
   })
 
-  it('keeps the category tabs on the same 16 px edge', async () => {
-    const styles = await stylesOf('../src/web/shell/search-screen.ts')
+  it('keeps the filter chips on the same 16 px edge, and marks them on the side that touches the list', async () => {
+    const styles = await stylesOf('../src/web/views/search-chips.ts')
     assert.isTrue(
       objectsIn(styles).some(style => style['paddingInline'] === 2 && style['overflowX'] === 'auto' && style['display'] === 'flex'),
-      'the scrollable category chips keep the same 16 px edge',
+      'the scrollable chips keep the same 16 px edge',
+    )
+    assert.isTrue(
+      objectsIn(styles).some(style => style['borderTopWidth'] === '1px' && style['borderTopColor'] === 'border'),
+      'a hairline parts the phone’s chips from the list over them',
+    )
+    assert.isTrue(
+      objectsIn(styles).some(style => style['minHeight'] === '44px'),
+      'a chip is a 44 px target',
     )
   })
 
