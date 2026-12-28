@@ -5,7 +5,7 @@ import { fill, notreCli, openSession, openThreads, platform, press, seeText, see
 /**
  * Compact rows with subagents at work, in the real app at 1280 and 390 px (owner 2026-12-26: "our compact rows used to be
  * .. actually compact"): each running subagent is one line under its parent, and folding the parent moves them to Running
- * without duplicating them.
+ * without duplicating them, or leaves them on the parent's line when Display › Running shows says so.
  *
  * The head above the list is measured too: "All threads" stays whole from the toolbar's 22 rem threshold up, at every
  * sidebar width from the default down to 224 px (six keyboard presses; narrower is not measured here), and a saved
@@ -131,11 +131,19 @@ describe('web: compact rows with subagents at work', () => {
           const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-compact-rows-' })
           const gate = path.join(gates, 'all.open')
           const script = JSON.stringify(
+            // Keep each turn active through all three viewports, even past the shell’s automatic background cutoff.
             tasks.flatMap(task => [
               {
                 match: task,
                 toolCalls: [
-                  { name: 'shell_run', params: { command: `while [ ! -e ${gate} ] && [ -d ${path.dirname(gate)} ]; do sleep 0.05; done; echo released` } },
+                  {
+                    name: 'shell_run',
+                    params: {
+                      onTimeout: 'kill',
+                      timeoutMs: 180_000,
+                      command: `while [ ! -e ${gate} ] && [ -d ${path.dirname(gate)} ]; do sleep 0.05; done; echo released`,
+                    },
+                  },
                 ],
               },
               { match: task, text: ['Done.'] },
@@ -171,7 +179,6 @@ describe('web: compact rows with subagents at work', () => {
             if (viewport.name === 'panel') {
               const splitter = '[data-wb-dock-splitter="left"]'
               const width = Effect.promise(async () => Number(await page.locator(splitter).getAttribute('aria-valuenow')))
-              for (let step = 0; step < 20 && (yield* width) < 520; step += 1) yield* press(page, splitter, 'ArrowRight')
               const offset = 520 - (yield* width)
               if (offset !== 0)
                 yield* Effect.promise(async () => {
@@ -180,7 +187,9 @@ describe('web: compact rows with subagents at work', () => {
                   const x = box.x + box.width / 2
                   await page.mouse.move(x, box.y + 100)
                   await page.mouse.down()
-                  await page.mouse.move(x + offset, box.y + 100)
+                  // The layout listens for the drag only once it drew the press.
+                  await page.locator(`${splitter}[data-active="true"]`).waitFor({ timeout: 5000 })
+                  await page.mouse.move(x + offset, box.y + 100, { steps: 8 })
                   // The splitter publishes its new width on the next render.
                   await page.locator(`${splitter}[aria-valuenow="520"]`).waitFor({ timeout: 5000 })
                   await page.mouse.up()
@@ -206,9 +215,50 @@ describe('web: compact rows with subagents at work', () => {
             yield* paths.shoot(page, `thread-list-compact-${viewport.name}-folded.png`)
             const alone = yield* Effect.forEach(running, id => Effect.promise(() => row(id).count()))
             measured.push({ at: viewport.name, opened, finished, alone: alone.reduce((sum, count) => sum + count, 0) })
+            // Display › Running shows: the list behind the menu changes at the pick, with no reload.
+            const heading = page.locator('#section-running [data-part="section-count"]')
+            // The number at Running is the status bar's with either choice, folded or opened; a phone has no status bar.
+            const sameNumber = Effect.fn('test running number')(function* () {
+              assert.strictEqual(yield* Effect.promise(() => heading.textContent()), String(tasks.length))
+              if (viewport.name !== 'phone') yield* seeText(page, '[data-statusbar]', `${tasks.length} running`)
+            })
+            yield* sameNumber()
+            const choose = Effect.fn('test running shows')(function* (words: string, picture?: string) {
+              yield* Effect.promise(async () => {
+                await page.locator('#thread-display').click()
+                await page.locator('[data-list-option="view:running"]').click()
+                await page.locator(`#thread-running-menu [data-list-option]`, { hasText: words }).waitFor()
+              })
+              if (picture !== undefined) yield* paths.shoot(page, `thread-list-compact-${viewport.name}-${picture}.png`)
+              yield* Effect.promise(async () => {
+                await page.locator(`#thread-running-menu [data-list-option]`, { hasText: words }).click()
+                // A phone's sheet has its own Done; a desktop menu closes with Escape, the submenu first.
+                if (viewport.name === 'phone') await page.locator('[data-sheet-done="Display"]').click()
+                else {
+                  await page.keyboard.press('Escape')
+                  await page.locator('#thread-running-menu').waitFor({ state: 'hidden' })
+                  await page.keyboard.press('Escape')
+                }
+                await page.locator('#thread-display-menu').waitFor({ state: 'hidden' })
+                await page.mouse.move(viewport.width - 5, 5)
+              })
+            })
+            yield* choose('Parents only', 'running-setting')
+            for (const id of running) yield* Effect.promise(() => row(id).waitFor({ state: 'detached', timeout: 10_000 }))
+            yield* sameNumber()
+            yield* paths.shoot(page, `thread-list-compact-${viewport.name}-parents.png`)
+            yield* choose('Every subagent')
+            for (const id of running) yield* seeVisible(page, `#threads [data-thread="${id}"]`)
+            yield* sameNumber()
+
             const done = page.locator(`[data-row-done="${lead}"]`)
             // The swipe action and the hover button use the same command.
-            yield* Effect.promise(() => done.dispatchEvent('click'))
+            yield* Effect.promise(async () => {
+              if (viewport.touch) return done.dispatchEvent('click')
+              await row(lead).hover()
+              await done.click()
+              await page.mouse.move(viewport.width - 5, 5)
+            })
             const confirm = page.getByRole('button', { name: 'Mark done', exact: true })
             yield* Effect.promise(() => confirm.waitFor({ timeout: 10_000 }))
             yield* seeVisible(page, 'text=4 subagents are still running.')
@@ -256,6 +306,13 @@ describe('web: compact rows with subagents at work', () => {
               yield* Effect.promise(() => page.locator(`[data-row-done="${lead}"][data-tip="Not done"]`).waitFor({ state: 'attached', timeout: 10_000 }))
               yield* press(page, select, 'e')
               yield* Effect.promise(() => page.locator(`[data-row-done="${lead}"][data-tip="Done"]`).waitFor({ state: 'attached', timeout: 10_000 }))
+              // Undo paints optimistically. Closing the page before its write finishes can leave the next viewport undoing Done.
+              const marks = Schema.Struct({ facts: Schema.Array(Schema.Struct({ done: Schema.Boolean })) })
+              yield* invoke('threads.facts', { threads: [lead] }).pipe(
+                Effect.flatMap(Schema.decodeUnknownEffect(marks)),
+                Effect.repeat({ until: result => result.facts[0]?.done === false }),
+                Effect.timeout('10 seconds'),
+              )
             }
             yield* Effect.promise(() => page.close())
           }

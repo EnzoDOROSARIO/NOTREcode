@@ -76,6 +76,7 @@ import { type BoardMove, StateGroup, ThreadBoard } from './thread-board.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { LastSections, readLastSections, rememberLastSections } from './last-sections.ts'
 import { DisplayChoice, DisplayOption, InstallationDisplay, readDisplayChoice, RememberListDisplay, resolveListDisplay } from './list-display.ts'
+import { RunningGroup, RunningShows } from './running-group.ts'
 import { ProjectMark } from './project-mark.ts'
 import { ThreadFeed, ThreadFeedState } from '@notrecode/runtime-contracts/thread-feed'
 import { UrlSearch } from './search-writer.ts'
@@ -540,6 +541,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The Display menu (Sort, Group and the switches, beside the View button) opened or closed. */
   ToggledDisplayMenu: { open: Schema.Boolean },
   ToggledDisplay: { option: DisplayOption },
+  ChoseRunningShows: { shows: RunningShows },
   ChoseProject: { project: Schema.String },
   /**
    * The page's project scope changed (views-and-projects VP7): a project path, `''` for All, `null` once scope is off and
@@ -2370,7 +2372,8 @@ const namedThreads = (model: Pick<ActiveInput, 'counts' | 'filter'>): Counts['ac
  * The subagents a turn works on at any depth that the Active section draws, each with its ancestors root first (owner
  * 2026-12-20: running grandchildren drew nowhere): each one no drawn row draws under it already. A parent the filter or
  * a folded section leaves out, one behind "N finished", or a line of the item under a row (it nests nothing) draws
- * no subagent, so its subagents are here. A folded parent draws no children. One that asks for the
+ * no subagent, so its subagents are here. A folded parent draws no children: its working ones are here too, or stay on
+ * its own line (`RunningGroup.draws`). One that asks for the
  * person is never folded away. One that rests is not: its parent's "N waiting" line stands for it. The sections are the state grouping's, under All and Running.
  * The Running filter also draws here, in any grouping, a running thread no loaded page holds.
  */
@@ -2384,10 +2387,14 @@ const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread:
   const rows = childRows(model)
   const covered = new Set<string>()
   const visited = new Set<string>()
+  const folded = new Set<string>()
   const cover = (parent: string): void => {
     if (visited.has(parent)) return
     visited.add(parent)
-    if (!opensChildren(model, parent)) return
+    if (!opensChildren(model, parent)) {
+      folded.add(parent)
+      return
+    }
     for (const id of rows.drawnByItem(parent)) covered.add(id)
     for (const child of rows.shownOf(parent)) {
       covered.add(child.id)
@@ -2407,6 +2414,8 @@ const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread:
       const thread = known.get(entry.thread)
       if (entry.ancestors.length === 0 && listed.has(entry.thread)) return []
       if (thread === undefined || covered.has(thread.id) || stateUnread(model, thread.id) || rows.rests(thread.id) || !inScope(model, thread)) return []
+      const underFolded = entry.ancestors.some(ancestor => folded.has(ancestor))
+      if (!RunningGroup.draws(model.runningShows, { working: stateOfModel(model, thread.id) === 'working', underFolded })) return []
       // Drawn here, it draws its own opened subagents under it.
       covered.add(thread.id)
       cover(thread.id)
@@ -2442,6 +2451,7 @@ const activeKey = (
 type DrawnInput = SettleInput &
   ActiveInput & {
     readonly layout: ThreadLayout
+    readonly runningShows: RunningShows
     readonly project: string
     readonly layoutProjects: ReadonlyArray<string> | null
     readonly collapsed: ReadonlyArray<string>
@@ -4134,6 +4144,8 @@ const ThreadListDef = Html.component({
     expandSubagents: Schema.Boolean,
     /** A parent open only because it runs draws its running subagents alone; one the person opened draws them all. */
     runningSubagentsOnly: Schema.Boolean,
+    /** What Running shows of a folded parent's working subagents (`running-group.ts`). */
+    runningShows: RunningShows,
     /** Who started a row, beside its title, when it was not you or an agent (`mcp:claude-code`, a teammate). */
     creators: Schema.Boolean,
     /** Who is on a row now (`presence.row-avatars`): off, the row leaves that item out. */
@@ -4360,6 +4372,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         modelNames: display.modelNames,
         expandSubagents: display.expandSubagents,
         runningSubagentsOnly: display.runningSubagentsOnly,
+        runningShows: display.runningShows,
         creators: display.creators,
         presence: display.presence,
         hereNow: display.hereNow,
@@ -4879,6 +4892,14 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         return $.evolve({ ...display, displayChoice: choice, expandedParents, foldedParents }).run(
           RememberListDisplay.make({ display: choice }),
           ...(resets ? [RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } })] : []),
+        )
+      },
+      ChoseRunningShows: ($, { shows }) => {
+        const display = { ...$.model.displayChoice, runningShows: shows }
+        // A row that is no longer drawn leaves the batch, as a folded group's do.
+        const drawn = selectableThreads({ ...$.model, runningShows: shows })
+        return $.evolve({ displayChoice: display, runningShows: shows, selected: $.model.selected.filter(id => drawn.has(id)) }).run(
+          RememberListDisplay.make({ display }),
         )
       },
       ChoseProject: ($, { project }) => {
@@ -6298,6 +6319,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       const sortDirection = sortDirections[resolvedSort]
       // Who started it has one order (Me first, then people, then agents), so its row draws no arrow to reverse.
       const flippable = sortDirection.flipped !== resolvedSort
+      const runningWords = { subagents: 'Every subagent', parents: 'Parents only' } satisfies Record<RunningShows, string>
       const groupWords = { state: 'State', project: 'Project', host: 'Machine', creator: 'Started by', none: 'None' } satisfies Record<ThreadGroup, string>
       const layoutWords = { list: 'List', board: 'Board' } satisfies Record<ThreadLayout, string>
       const layouts: ReadonlyArray<{ readonly value: ThreadLayout; readonly label: string }> = [
@@ -6524,6 +6546,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           ...(flippable ? [{ value: 'sort:flip', label: 'Reverse order' }] : []),
           { value: 'view:group', label: 'Group' },
           ...displays.flatMap(section => section.switches).map(display => ({ value: `display:${display.value}`, label: display.label })),
+          { value: 'view:running', label: 'Running shows' },
         ]
         const picked = (value: string): ThreadListMessage | undefined => {
           const at = value.indexOf(':')
@@ -6547,6 +6570,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           if (kind === 'by') return option === '@all' ? ThreadListMessage.ChoseAnyCreator() : ThreadListMessage.PickedCreator({ key: option })
           if (kind === 'project')
             return option === allProjects ? ThreadListMessage.ChoseProject({ project: '' }) : ThreadListMessage.PickedProject({ project: option })
+          if (kind === 'running' && Schema.is(RunningShows)(option)) return ThreadListMessage.ChoseRunningShows({ shows: option })
           if (kind === 'display' && Schema.is(DisplayOption)(option)) return ThreadListMessage.ToggledDisplay({ option })
           if (kind === 'list' && (option === 'search' || option === 'add-project' || option === 'select' || option === 'archived'))
             return ThreadListMessage.ChoseListAction({ value: option })
@@ -6599,7 +6623,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             )
         const submenu = (
           menu: RowMenuParts,
-          name: 'states' | 'project' | 'by' | 'sort' | 'group' | 'layout',
+          name: 'states' | 'project' | 'by' | 'sort' | 'group' | 'layout' | 'running',
           label: string,
           current: string,
           entries: ReadonlyArray<{
@@ -7158,6 +7182,16 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                           ),
                       ),
                     ]),
+                    // Last under Subagents: the working ones of a folded parent.
+                    submenu(
+                      menu,
+                      'running',
+                      'Running shows',
+                      runningWords[model.runningShows],
+                      RunningShows.literals.map(value => ({ value: `running:${value}`, label: runningWords[value] })),
+                      `running:${model.runningShows}`,
+                      false,
+                    ),
                   ),
               ),
             ),
@@ -8500,6 +8534,19 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           const section = sectionOf(thread)
           return section === 'needs-you' || section === 'failed' || ancestorsOf.get(thread.id)?.length === 0 ? section : 'active'
         }
+        const runningHeading = (inside: ReadonlyArray<Thread>, listed: number) =>
+          RunningGroup.heading({
+            rows: inside.length,
+            listed,
+            // An opened parent's page holds subagents the list also read for Running: each thread counts once.
+            held: [...new Map(knownThreads(model).map(thread => [thread.id, thread])).values()]
+              .filter(thread => inScope(model, thread))
+              .map(thread => {
+                const facts = model.facts[thread.id]
+                return { host: ThreadRow.hostOf(thread.id), state: stateOf(thread.id), inLine: facts !== undefined && standsInLine(facts) }
+              }),
+            counted,
+          })
         // The other groupings draw them among their rows; only the Running filter names any there.
         const besides = readGroup(model) === 'state' ? [] : subagentRows.map(entry => entry.thread)
         return {
@@ -8510,20 +8557,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 // A running subagent at any depth joins Active (owner 2026-12-20), or Needs you when it waits on the owner or stalled.
                 const subagents = subagentRows.map(entry => entry.thread).filter(thread => group.sections.includes(namedSection(thread)))
                 const inside = [...roots, ...subagents]
-                const running = group.key === 'running'
-                // Count the same siblings the heading draws. Expanded children belong to their parent's row.
-                const count = running ? inside.length : countOf(group.sections, roots.length) + subagents.length
-                if (count === 0) return []
-                return [
-                  {
-                    key: group.key,
-                    title: group.title,
-                    inside,
-                    count,
-                    words: String(count),
-                    waits: running && inside.every(thread => stateOf(thread.id) === 'waiting' && workingUnder(thread.id) === 0),
-                  },
-                ]
+                const count = countOf(group.sections, roots.length) + subagents.length
+                const heading = group.key === 'running' ? runningHeading(inside, count) : { count, words: String(count), waits: false }
+                return heading.count === 0 ? [] : [{ key: group.key, title: group.title, inside, ...heading }]
               }),
           flat: readGroup(model) === 'none' ? ThreadRow.orderThreads([...ordered, ...besides], resolvedSort, naming) : [],
           groups: groupsOf([...threads.filter(thread => placeOf(thread) === 'row'), ...besides]),

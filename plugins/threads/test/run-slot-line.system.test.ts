@@ -126,7 +126,7 @@ describe('web: a turn in line says its place', () => {
             }
 
             yield* openThreads(page, viewport)
-            yield* seeText(page, '#section-running [data-part="section-count"]', '1')
+            yield* seeText(page, '#section-running [data-part="section-count"]', `1 · ${String(titles.length)} in line`)
             const waiting = `[data-row-children-waiting="${lead}"]`
             yield* seeText(page, waiting, `${String(titles.length)} in line · resume by themselves`)
             yield* Effect.promise(() => page.locator(waiting).click())
