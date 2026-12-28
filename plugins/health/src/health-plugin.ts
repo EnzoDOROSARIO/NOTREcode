@@ -56,9 +56,18 @@ const migrations: ReadonlyArray<Migration> = [
       )`
     }),
   },
+  {
+    id: '003_health_reporting_interval',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`ALTER TABLE health_entries ADD COLUMN expected_every_ms INTEGER`
+    }),
+  },
 ]
 
 export interface HealthOptions {
+  /** Only a serving process can establish the restart boundary. */
+  readonly serverStartedAt?: number
   /** Failures in one streak before the inbox gets one notification. Default 3; 0 never notifies. */
   readonly notifyAfter?: number
   /** Who the notification goes to. Default the local human (`local`). */
@@ -78,9 +87,17 @@ const Row = Schema.Struct({
   lastAt: Schema.Int,
   lastError: Schema.NullOr(Schema.String),
   notifiedAt: Schema.NullOr(Schema.Int),
+  expectedEveryMillis: Schema.NullOr(Schema.Int),
 })
 
 const decodeEntry = Schema.decodeUnknownEffect(HealthEntry)
+
+/** Project freshness at read time. Never write a recovery or reset a notification when a server restarts. */
+const stateAt = (row: typeof Row.Type, started: number | undefined, now: number) => {
+  if (row.state !== 'failing' || started === undefined || row.lastAt >= started || now < started) return row.state
+  const overdue = row.expectedEveryMillis === null ? now - row.lastAt > 86_400_000 : now - started >= row.expectedEveryMillis
+  return overdue ? 'unconfirmed' : row.state
+}
 
 /** The thread `threads.get` answers with, read for the link check; `threads.create` answers its `id` and `title` too. */
 const ThreadRead = Schema.Struct({ id: Schema.String, title: Schema.String, archivedAt: Schema.NullOr(Schema.Number) })
@@ -114,9 +131,11 @@ export const healthPlugin = (options: HealthOptions = {}) => {
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'observability-health', migrations })
-      const columns = sql`key, source, problem, hint, state, count, first_at AS "firstAt", last_at AS "lastAt", last_error AS "lastError", notified_at AS "notifiedAt"`
+      const columns = sql`key, source, problem, hint, state, count, first_at AS "firstAt", last_at AS "lastAt", last_error AS "lastError",
+        notified_at AS "notifiedAt", expected_every_ms AS "expectedEveryMillis"`
       const findOne = SqlSchema.findAll({ Request: Schema.String, Result: Row, execute: key => sql`SELECT ${columns} FROM health_entries WHERE key = ${key}` })
-      const toEntry = (row: typeof Row.Type) => decodeEntry(row).pipe(Effect.mapError(error => toStoreError(error)))
+      const toEntry = (row: typeof Row.Type, now: number) =>
+        decodeEntry({ ...row, state: stateAt(row, options.serverStartedAt, now) }).pipe(Effect.mapError(error => toStoreError(error)))
 
       // A start reads the link, makes a thread and stores the link: one at a time, so two presses at once make one thread.
       const startGate = yield* Semaphore.make(1)
@@ -164,11 +183,11 @@ export const healthPlugin = (options: HealthOptions = {}) => {
               reason: `no health row has the key ${key}`,
               hint: 'Read the keys with `notre health list`, then start again.',
             })
-          const entry = yield* toEntry(row)
-          if (entry.state !== 'failing')
+          const entry = yield* toEntry(row, yield* Clock.currentTimeMillis)
+          if (entry.state === 'recovered')
             return yield* new HealthStartError({
               reason: `the row ${entry.key} has recovered`,
-              hint: 'Only a failing row starts a thread: `notre health list` shows the failing ones.',
+              hint: 'Run `notre health list` to see which failures still need attention.',
             })
 
           return {
@@ -321,13 +340,16 @@ export const healthPlugin = (options: HealthOptions = {}) => {
             lastAt: at,
             lastError: recovered ? (existing?.lastError ?? null) : (input.error ?? null),
             notifiedAt: streak || recovered ? (existing?.notifiedAt ?? null) : null,
+            expectedEveryMillis: input.expectedEveryMillis ?? null,
           }
-          yield* sql`INSERT INTO health_entries (key, source, problem, hint, state, count, first_at, last_at, last_error, notified_at)
-            VALUES (${next.key}, ${next.source}, ${next.problem}, ${next.hint}, ${next.state}, ${next.count}, ${next.firstAt}, ${next.lastAt}, ${next.lastError}, ${next.notifiedAt})
+          yield* sql`INSERT INTO health_entries (key, source, problem, hint, state, count, first_at, last_at, last_error, notified_at, expected_every_ms)
+            VALUES (${next.key}, ${next.source}, ${next.problem}, ${next.hint}, ${next.state}, ${next.count}, ${next.firstAt}, ${next.lastAt},
+              ${next.lastError}, ${next.notifiedAt}, ${next.expectedEveryMillis})
             ON CONFLICT (key) DO UPDATE SET source = excluded.source, problem = excluded.problem, hint = excluded.hint, state = excluded.state,
-              count = excluded.count, first_at = excluded.first_at, last_at = excluded.last_at, last_error = excluded.last_error, notified_at = excluded.notified_at`
+              count = excluded.count, first_at = excluded.first_at, last_at = excluded.last_at, last_error = excluded.last_error,
+              notified_at = excluded.notified_at, expected_every_ms = excluded.expected_every_ms`
           yield* sql`DELETE FROM health_entries WHERE key NOT IN (SELECT key FROM health_entries ORDER BY last_at DESC LIMIT ${maxEntries})`
-          const entry = yield* toEntry(next)
+          const entry = yield* toEntry(next, at)
           const every = input.notifyEveryMillis
           const due =
             every === undefined ? entry.count >= notifyAfter && entry.notifiedAt === null : entry.notifiedAt === null || at - entry.notifiedAt >= every
@@ -355,7 +377,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
           run: input =>
             list({ source: input.source ?? null, includeRecovered: input.includeRecovered ?? false, limit: input.limit ?? 100 }).pipe(
               Effect.mapError(toStoreError),
-              Effect.flatMap(rows => Effect.forEach(rows, toEntry)),
+              Effect.flatMap(rows => Effect.flatMap(Clock.currentTimeMillis, now => Effect.forEach(rows, row => toEntry(row, now)))),
               Effect.map(entries => ({ entries })),
             ),
         }),

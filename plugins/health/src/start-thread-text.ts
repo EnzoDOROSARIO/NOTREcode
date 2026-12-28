@@ -47,12 +47,16 @@ export class StartThreadText {
    * the last error's first lines, the names an agent needs to look the row up, and the one suggested step.
    */
   static rowThreadText(
-    entry: Pick<HealthEntry, 'key' | 'source' | 'problem' | 'hint' | 'count' | 'firstAt' | 'lastAt' | 'lastError'>,
+    entry: Pick<HealthEntry, 'key' | 'source' | 'problem' | 'hint' | 'state' | 'count' | 'firstAt' | 'lastAt' | 'lastError'>,
     home: string | undefined,
   ): string {
     const problem = endedWithStop(entry.problem)
     const lines = [
-      entry.count === 1 ? `A background job failed in NOTREcode: ${problem}` : `A background job keeps failing in NOTREcode: ${problem}`,
+      entry.state === 'unconfirmed'
+        ? `This NOTREcode failure has not been seen since restart: ${problem} Please check whether it still occurs.`
+        : entry.count === 1
+          ? `A background job failed in NOTREcode: ${problem}`
+          : `A background job keeps failing in NOTREcode: ${problem}`,
       `Source: ${entry.source}. Key: ${entry.key}.`,
       `It failed ${entry.count} ${entry.count === 1 ? 'time' : 'times'} since ${atText(entry.firstAt)}, last seen ${atText(entry.lastAt)}.`,
       // The error is sanitized before it is cut: a credential that crosses the cut would otherwise keep its head.

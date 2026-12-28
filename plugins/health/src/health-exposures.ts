@@ -13,7 +13,7 @@ export const entries: ReadonlyArray<Exposure> = [
           each: 'entries',
           empty: 'healthy: no background failure recorded.',
           lines: [
-            '{state|map:failing=FAILING,*=recovered} {source} ×{count} since {firstAt|time} (last {lastAt|time})',
+            '{state|map:failing=FAILING,unconfirmed=not seen since restart,*=recovered} {source} ×{count} since {firstAt|time} (last {lastAt|time})',
             '  {problem}',
             '  fix: {hint}',
             '[[  last error: {lastError|firstLine}]]',

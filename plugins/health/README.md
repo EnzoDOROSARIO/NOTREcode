@@ -25,6 +25,12 @@ In Settings > Health, choose **Start a thread** to open the suggested text in th
 
 ## Design
 
+The server labels an unresolved failure **Unconfirmed** if its last report predates this process and one full
+reporting interval has elapsed since startup. A scheduled check gives its interval in `expectedEveryMillis`,
+independently of its notification window. Without an interval the last report must be more than 24 hours old.
+Reloading a plugin does not restart this clock. A local command without a server start time keeps the recorded state.
+The list still includes unconfirmed entries, and the doctor counts them separately. Only a recovery closes the streak.
+
 1. **Health folds, notifies once, and is reversible.** One row per `source|problem`; `count` grows within a failing streak; the `notifyAfter`-th failure sends one inbox notification (when the inbox is loaded); a `recovered` report ends the streak; `health.dismiss` removes a row. `notifyAfter: 0` still silences it.
 2. **Store errors carry their recovery.** `HealthStoreError` names the SQLite database under `NOTRECODE_HOME` and how to fix it.
 3. **The catalog rows ride on the entry.** `src/builtin.ts` contributes the harness exposure rows through `withCatalogRows`, importing `health-exposures.ts` dynamically so a boot that keeps health off never evaluates them.

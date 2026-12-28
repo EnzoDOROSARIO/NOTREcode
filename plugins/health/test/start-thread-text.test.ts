@@ -13,6 +13,7 @@ const home = '/Users/someone'
 const secret = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789'
 
 const row = {
+  state: 'failing' as const,
   key: 'usage.record|a model call was not recorded',
   source: 'usage.record',
   problem: 'a model call was not recorded',
@@ -24,6 +25,12 @@ const row = {
 }
 
 describe('start thread text', () => {
+  it('does not claim an older failure is still happening', () => {
+    const text = rowThreadText({ ...row, state: 'unconfirmed' }, home)
+    assert.include(text, 'not been seen since restart')
+    assert.notInclude(text, 'keeps failing')
+  })
+
   it('a row text names the source and key, says since when and how often, and keeps the last error to its first lines', () => {
     const text = rowThreadText(row, home)
     assert.include(text, 'Source: usage.record. Key: usage.record|a model call was not recorded.')

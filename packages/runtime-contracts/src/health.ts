@@ -7,7 +7,8 @@ const Source = Schema.NonEmptyString.check(Schema.isMaxLength(120))
 const Problem = Schema.NonEmptyString.check(Schema.isMaxLength(500))
 const Hint = Schema.NonEmptyString.check(Schema.isMaxLength(500))
 
-const HealthState = Schema.Literals(['failing', 'recovered'])
+/** Only a reporter can close a streak. An unconfirmed entry was last seen before this server started. */
+const HealthState = Schema.Literals(['failing', 'unconfirmed', 'recovered'])
 
 /** One background failure, folded by `source` + `problem`: repeated failures raise `count`, never add rows. */
 export const HealthEntry = Schema.Struct({
@@ -37,6 +38,8 @@ export const HealthReportInput = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
   /** `recovered` closes a failing streak (the next failure counts from 1 and may notify again). Default `failed`. */
   status: Schema.optionalKey(Schema.Literals(['failed', 'recovered'])),
+  /** How often the check runs. Independent of how often the inbox should be notified. */
+  expectedEveryMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   /**
    * For a check that measured a condition rather than a transient failure (storage past a threshold): the first report
    * notifies at once, whatever `notifyAfter`, and a streak still failing notifies again once this long passed.
@@ -140,6 +143,7 @@ export const reportHealth = (input: {
   /** The failure: a string, or the error value (a tagged error is shown as `<tag>: <reason or message>`). */
   readonly error?: unknown
   readonly status?: 'failed' | 'recovered'
+  readonly expectedEveryMillis?: number
   /** A measured condition: notify at the first report, and again once this long passed (`HealthReportInput`). */
   readonly notifyEveryMillis?: number
 }): Effect.Effect<void> =>
@@ -154,6 +158,7 @@ export const reportHealth = (input: {
     }
     if (error !== undefined) report.error = cut(error)
     if (input.status !== undefined) report.status = input.status
+    if (input.expectedEveryMillis !== undefined) report.expectedEveryMillis = input.expectedEveryMillis
     if (input.notifyEveryMillis !== undefined) report.notifyEveryMillis = input.notifyEveryMillis
     yield* kernel.value.invoke(healthReport, report)
   }).pipe(

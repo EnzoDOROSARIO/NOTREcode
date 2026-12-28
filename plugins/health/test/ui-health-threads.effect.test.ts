@@ -58,6 +58,23 @@ const startButton = HtmlLocator.role('button', { name: 'Start a thread' })
 const openButton = HtmlLocator.role('button', { name: 'Open thread' })
 
 describe('Health start a thread', () => {
+  it.effect('a failure not seen since restart stays visible with its own count and a thread action', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HealthNoDeps, {})
+      const old = { ...failing, state: 'unconfirmed' as const }
+      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [old, recovered], now: at }))
+        .expect(Locator.attr('id', 'health-summary'))
+        .toHaveText('1 unconfirmed · 1 recovered')
+        .expect(inEntry(old.key, Locator.attr('data-health-chip', 'unconfirmed')))
+        .toHaveText('Unconfirmed')
+        .expect(inEntry(old.key, Locator.text('Not seen since restart')))
+        .toExist()
+        .click(Locator.attr('data-health-toggle', old.key))
+        .expect(inEntry(old.key, startButton))
+        .toExist()
+    }),
+  )
+
   it.effect('a failing row and a warning or failing check offer Start a thread; a recovered row and passed checks offer nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})

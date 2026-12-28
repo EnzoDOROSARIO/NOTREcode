@@ -424,6 +424,7 @@ const copyBlock = (h: H, hint: string) => {
 
 const stateChip = {
   failing: { label: 'Failing', tone: panelClasses.chipDanger },
+  unconfirmed: { label: 'Unconfirmed', tone: panelClasses.chipWarning },
   recovered: { label: 'Recovered', tone: panelClasses.chipSuccess },
 } satisfies Record<HealthRow['state'], { readonly label: string; readonly tone: string }>
 
@@ -448,7 +449,7 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
         .children(
           h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)),
           h.span
-            .class(panelClasses.rowMain)
+            .class(classes(panelClasses.rowMain, styles.checkMain))
             .children(
               h.span.attr('data-health-title', '').class(panelClasses.rowTitle).children(sentence(row.problem)),
               h.span
@@ -461,8 +462,11 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
                     .children(`last ${TextKit.age({ now: model.now, at: row.lastAt, style: 'detail' })}`),
                 ),
             ),
-          h.span.attr('data-health-chip', row.state).class(stateChip[row.state].tone).children(stateChip[row.state].label),
+          h.span.attr('data-health-chip', row.state).class(classes(stateChip[row.state].tone, styles.checkStatus)).children(stateChip[row.state].label),
         ),
+      row.state === 'unconfirmed'
+        ? h.p.class(panelClasses.note).children('Not seen since restart', ` · Last seen ${TextKit.timestamp({ at: row.lastAt })}`)
+        : [],
       open
         ? h.div
             .attr('id', bodyId)
@@ -475,14 +479,14 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
               copyBlock(h, row.hint),
               row.lastError === null ? [] : h.pre.class(styles.lastError).children(row.lastError),
               h.div.class(styles.actions).children(
-                ...(row.state === 'failing' ? threadAction(h, model, HealthTarget.row(row.key)) : []),
+                ...(row.state !== 'recovered' ? threadAction(h, model, HealthTarget.row(row.key)) : []),
                 Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDismiss({ key: row.key }) })
                   .attr('data-health-action', 'dismiss')
                   .class(classes(buttonClasses.ghostSm, styles.tap))
                   .children('Dismiss'),
               ),
-              ...(row.state === 'failing' ? keptText(h, model, HealthTarget.row(row.key)) : []),
-              ...(row.state === 'failing' ? startAlert(h, model, HealthTarget.row(row.key)) : []),
+              ...(row.state !== 'recovered' ? keptText(h, model, HealthTarget.row(row.key)) : []),
+              ...(row.state !== 'recovered' ? startAlert(h, model, HealthTarget.row(row.key)) : []),
             )
         : [],
     )
@@ -634,8 +638,11 @@ const doctorSection = HealthDef.fragment((h, model: HealthModel) => {
 /** `2 failing · 1 recovered`: what the list holds, before any row is read. */
 const listSummary = (entries: ReadonlyArray<HealthRow>): string => {
   const failing = entries.filter(entry => entry.state === 'failing').length
-  const recovered = entries.length - failing
-  return [failing === 0 ? '' : `${failing} failing`, recovered === 0 ? '' : `${recovered} recovered`].filter(each => each !== '').join(' · ')
+  const unconfirmed = entries.filter(entry => entry.state === 'unconfirmed').length
+  const recovered = entries.length - failing - unconfirmed
+  return [failing === 0 ? '' : `${failing} failing`, unconfirmed === 0 ? '' : `${unconfirmed} unconfirmed`, recovered === 0 ? '' : `${recovered} recovered`]
+    .filter(each => each !== '')
+    .join(' · ')
 }
 
 export const HealthNoDeps = HealthDef.make({

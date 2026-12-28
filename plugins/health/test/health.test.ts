@@ -32,6 +32,43 @@ const receiverFixture = (accepted: Array<NotificationEvent>) =>
 const failure = { source: 'usage.record', problem: 'a model call was not recorded', hint: 'Check the database.' }
 
 describe('health', () => {
+  it.effect('a restart alone proves nothing, and a failure not seen since restart never becomes a recovery', () =>
+    Effect.gen(function* () {
+      const before = yield* makeKernel([healthPlugin()])
+      yield* before.invoke(healthReport, failure)
+      yield* TestClock.adjust('1 hour')
+      const server = yield* makeKernel([healthPlugin({ serverStartedAt: 3_600_000 })])
+      yield* TestClock.adjust('23 hours')
+      assert.strictEqual((yield* server.invoke(healthList, {})).entries[0]?.state, 'failing')
+      yield* TestClock.adjust('1 millisecond')
+      const [old] = (yield* server.invoke(healthList, {})).entries
+      assert.include(old, { state: 'unconfirmed', count: 1, lastAt: 0 })
+      // Another reader has no evidence of a restart. The read did not rewrite the recorded failure.
+      assert.strictEqual((yield* before.invoke(healthList, {})).entries[0]?.state, 'failing')
+      yield* server.invoke(healthReport, failure)
+      yield* TestClock.adjust('2 days')
+      assert.include((yield* server.invoke(healthList, {})).entries[0], { state: 'failing', count: 2 })
+      yield* server.invoke(healthReport, { ...failure, status: 'recovered' })
+      assert.strictEqual((yield* server.invoke(healthList, { includeRecovered: true })).entries[0]?.state, 'recovered')
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
+  )
+
+  it.effect('a scheduled failure waits one full reporting interval after startup, independent of the notification window', () =>
+    Effect.gen(function* () {
+      const before = yield* makeKernel([healthPlugin()])
+      yield* before.invoke(healthReport, { ...failure, expectedEveryMillis: 60_000, notifyEveryMillis: 604_800_000 })
+      yield* TestClock.adjust('2 days')
+      const server = yield* makeKernel([healthPlugin({ serverStartedAt: 172_800_000 })])
+      yield* TestClock.adjust('59 seconds')
+      assert.strictEqual((yield* server.invoke(healthList, {})).entries[0]?.state, 'failing')
+      yield* TestClock.adjust('1 second')
+      assert.strictEqual((yield* server.invoke(healthList, {})).entries[0]?.state, 'unconfirmed')
+      yield* server.invoke(healthReport, { ...failure, expectedEveryMillis: 60_000 })
+      yield* TestClock.adjust('1 day')
+      assert.strictEqual((yield* server.invoke(healthList, {})).entries[0]?.state, 'failing')
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
+  )
+
   it.effect('folds repeated failures into one entry and publishes one finding, at the threshold', () =>
     Effect.gen(function* () {
       const sent: Array<NotificationEvent> = []

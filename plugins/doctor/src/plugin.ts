@@ -546,11 +546,15 @@ export const doctorPlugin = definePlugin({
       if (listed === undefined) return skipped('health', 'observability is off')
       if ('failure' in listed) return warn('health', listed.failure.reason, listed.failure.hint)
       const failing = listed.entries.filter(entry => entry.state === 'failing')
-      if (failing.length === 0) return ok('health', 'no background failure recorded')
+      const unconfirmed = listed.entries.filter(entry => entry.state === 'unconfirmed').length
+      if (failing.length === 0 && unconfirmed === 0) return ok('health', 'no background failure recorded')
+      const older = `${unconfirmed} ${unconfirmed === 1 ? 'failure' : 'failures'} not seen since restart`
+      if (failing.length === 0)
+        return warn('health', older, 'Run `notre health list` to see when each failure last occurred. Check the affected jobs before dismissing them.')
       const [first] = failing
       return warn(
         'health',
-        `${failing.length} background failure(s), newest: ${first?.problem ?? ''}`,
+        `${failing.length} background failure(s)${unconfirmed === 0 ? '' : `, ${older}`}, newest: ${first?.problem ?? ''}`,
         first?.hint ?? 'Open the health entries with `notre health`.',
       )
     })
