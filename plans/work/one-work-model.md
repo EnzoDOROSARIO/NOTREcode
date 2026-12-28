@@ -37,6 +37,7 @@ Source audit of main `e4ba541b` for `y1pcpqts`. Paths below start at `plugins/<p
 **Council** · Is the decided model still right with crew? Yes. Astra 8/10 and DeepSeek Flash 7/10 both flagged competing claims. One active publisher is proposed. Keep the existing split if claim ownership cannot be enforced. [Task decision, line 164](../09-decisions.md) · [Sharing rules](workstream-backends.md#work-shared-with-contributors-decided-2026-12-26-a-service-of-our-own).
 
 - [ ] Opus review of the same crew question for y1pcpqts waits for tonight’s account reset. Resume with the saved prompt in `.tmp/one-work/2026-12-27/`. ^pr7f6x3k
+- [ ] Bring the request-list counting rule onto main as a new branch from `fix/request-stages-2-c298` (three revisions, head 8b87ba2c87e3; the old branch stays). "It lands on its own" (orchestrator, mail 8840ab0d, which holds the rules to check; owner ask `^djc8xmrp`). It waits because it conflicts with main in nine files; it starts again when f952511a6b04, b156d638bbe2 and 99409a1312f7 are on main. Once it is live: the totals before and after ^rqcntw8k
 
 <details>
 <summary>Commands by plugin, including internal operations (contracts.ts)</summary>
