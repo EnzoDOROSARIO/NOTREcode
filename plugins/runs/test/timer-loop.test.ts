@@ -405,7 +405,11 @@ describe('the runs timer loop', () => {
             const text = Array.isArray(parts) ? parts.join('?') : ''
             const mine = values[0] === 'unreadable'
             const refused = (counter: Ref.Ref<number>) =>
-              Effect.flatMap(Ref.update(counter, count => count + 1), () => Effect.flatMap(Ref.get(refusing), refuse => (refuse ? Effect.fail(new Error('test: the statement is refused')) : target(parts, ...values))))
+              Effect.flatMap(
+                Ref.update(counter, count => count + 1),
+                () =>
+                  Effect.flatMap(Ref.get(refusing), refuse => (refuse ? Effect.fail(new Error('test: the statement is refused')) : target(parts, ...values))),
+              )
             if (mine && text.includes('INSERT OR IGNORE INTO run_signals')) return refused(writes)
             if (mine && text.includes('FROM run_waits WHERE run_id')) return refused(checks)
 
