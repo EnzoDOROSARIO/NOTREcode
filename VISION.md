@@ -303,6 +303,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 36. ✓ Archiving a thread turns off the automations that would wake it and says how many; restoring it offers them back, each or all together, and none comes back by itself. missing: none.
 
+37. ◐ A GitHub pull request wake hears GitHub's events at once through `gh event listen` while looking every minute for a wait that includes comments and every 5 minutes otherwise, comments included where GitHub sends `com.github.pull_request.comment.created.v1` (otherwise at the next look), and keeps looking where gh or the account cannot listen, waiting longer each time up to an hour when a stream ends at once. missing: a run against real GitHub, so the event stream, whether the comment event is accepted and the subscription gh leaves behind are proven only through a fake gh.
+
 ## 8. Work management
 
 1. ✓ A backlog board shared by people and agents: columns and claims, and each item flows from a thread with its workspace and run, to review, to done.
