@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -397,113 +398,6 @@ func parseEnvironmentFiles(value string) ([]string, error) {
 	return out, nil
 }
 
-func splitExecBlocks(value string) ([]string, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil, nil
-	}
-	var blocks []string
-	rest := value
-	for rest != "" {
-		rest = strings.TrimSpace(rest)
-		if rest == "" {
-			break
-		}
-		if rest[0] != '{' {
-			return nil, errors.New("exec value does not start with a block")
-		}
-		found := -1
-		for i := 1; i < len(rest); i++ {
-			if rest[i] != '}' {
-				continue
-			}
-			after := strings.TrimSpace(rest[i+1:])
-			if after == "" || after[0] == '{' {
-				found = i
-				break
-			}
-		}
-		if found < 0 {
-			return nil, errors.New("unterminated exec block")
-		}
-		blocks = append(blocks, rest[1:found])
-		rest = strings.TrimSpace(rest[found+1:])
-	}
-	return blocks, nil
-}
-
-func splitExecFields(block string) ([]string, error) {
-	var fields []string
-	var cur strings.Builder
-	mode := byte(0)
-	for i := 0; i < len(block); i++ {
-		c := block[i]
-		if mode == 0 {
-			switch c {
-			case ';':
-				fields = append(fields, cur.String())
-				cur.Reset()
-				continue
-			case '\\':
-				cur.WriteByte(c)
-				if i+1 < len(block) {
-					i++
-					cur.WriteByte(block[i])
-				}
-				continue
-			case '\'':
-				mode = '\''
-				cur.WriteByte(c)
-				continue
-			case '"':
-				mode = '"'
-				cur.WriteByte(c)
-				continue
-			case '$':
-				if i+1 < len(block) && block[i+1] == '\'' {
-					mode = 'A'
-					cur.WriteByte(c)
-					i++
-					cur.WriteByte(block[i])
-					continue
-				}
-			}
-			cur.WriteByte(c)
-			continue
-		}
-		cur.WriteByte(c)
-		switch mode {
-		case '\'':
-			if c == '\'' {
-				mode = 0
-			}
-		case '"':
-			if c == '\\' && i+1 < len(block) {
-				i++
-				cur.WriteByte(block[i])
-				continue
-			}
-			if c == '"' {
-				mode = 0
-			}
-		case 'A':
-			if c == '\\' && i+1 < len(block) {
-				i++
-				cur.WriteByte(block[i])
-				continue
-			}
-			if c == '\'' {
-				mode = 0
-			}
-		}
-	}
-	if mode != 0 {
-		return nil, errors.New("unclosed quote in exec block")
-	}
-	fields = append(fields, cur.String())
-	return fields, nil
-}
-
 func hexNibble(c byte) (byte, bool) {
 	switch {
 	case c >= '0' && c <= '9':
@@ -759,100 +653,94 @@ func parseArgvTokens(value string) ([]string, error) {
 	return tokens, nil
 }
 
-func parseExecPathValue(value string) (string, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return "", errors.New("empty exec path")
-	}
-	if value[0] == '\'' || value[0] == '"' || strings.HasPrefix(value, "$'") {
-		tokens, err := parseArgvTokens(value)
-		if err != nil {
-			return "", err
-		}
-		if len(tokens) != 1 {
-			return "", errors.New("exec path is not one value")
-		}
-		return tokens[0], nil
-	}
-	return decodeSystemdValue(value)
-}
+// execLine is one command as systemctl show prints it, with every field it
+// writes. systemd prints one command per line and never quotes, so the line is
+// read as a whole: whatever stands between argv[]= and the last fields belongs
+// to the arguments. A line whose first argument is empty is refused, because the
+// words after it would move up by one; a time is only what systemd writes as one.
+var execLine = regexp.MustCompile(`^\{ path=([^;]+) ; argv\[\]=([^ ].*) ; ignore_errors=(?:yes|no) ; start_time=\[(?:n/a|[A-Za-z-]{3} [0-9X-]+ [0-9X:]+(?: [A-Za-z0-9+-]+)?)\] ; stop_time=\[(?:n/a|[A-Za-z-]{3} [0-9X-]+ [0-9X:]+(?: [A-Za-z0-9+-]+)?)\] ; pid=[0-9]+ ; code=(?:\(null\)|[a-z]+) ; status=[0-9]+(?:/[A-Z0-9+-]*)? \}$`)
 
 func parseExecProperty(props *showProps, value string) error {
-	blocks, err := splitExecBlocks(value)
+	m := execLine.FindStringSubmatch(value)
+	if m == nil {
+		return errors.New("exec line does not have the fields systemd prints")
+	}
+	program, args := m[1], m[2]
+	if strings.Contains(args, " ; argv[]=") {
+		return errors.New("exec line has argv[] twice")
+	}
+	if strings.ContainsAny(program, "\\'\"") {
+		return errors.New("exec path has a quote or a backslash")
+	}
+	switch {
+	case strings.HasPrefix(program, "/"):
+		props.execPrograms = append(props.execPrograms, program)
+	case validProgramName(program):
+		props.execNames = append(props.execNames, program)
+	default:
+		return errors.New("exec path is neither absolute nor a plain program name")
+	}
+	// The arguments are joined by spaces, so a quote in them is either part of
+	// an argument or what the unit file put around it. Both readings must pass.
+	space := func(r rune) bool { return r == ' ' }
+	plain := strings.FieldsFunc(args, space)
+	quoted, err := parseArgvTokens(args)
 	if err != nil {
 		return err
 	}
-	for _, block := range blocks {
-		var program string
-		haveProgram := false
-		var argv []string
-		haveArgv := false
-		seen := map[string]bool{}
-		fields, err := splitExecFields(block)
-		if err != nil {
-			return err
+	// An argument can hold a line break and look like the end of this line, so
+	// the words of the other fields are checked like arguments too.
+	props.execArgv = append(props.execArgv, strings.FieldsFunc(value, space))
+	for _, argv := range [][]string{plain, quoted} {
+		if len(argv) == 0 {
+			return errors.New("empty argv")
 		}
-		for _, rawField := range fields {
-			field := strings.TrimSpace(rawField)
-			if field == "" {
-				continue
-			}
-			eq := strings.IndexByte(field, '=')
-			if eq <= 0 {
-				return errors.New("exec field has no value")
-			}
-			key := strings.TrimSpace(field[:eq])
-			val := strings.TrimSpace(field[eq+1:])
-			switch key {
-			case "path":
-				if haveProgram {
-					return errors.New("exec block has path twice")
-				}
-				decoded, err := parseExecPathValue(val)
-				if err != nil {
-					return err
-				}
-				program = decoded
-				haveProgram = true
-			case "argv[]":
-				if haveArgv {
-					return errors.New("exec block has argv[] twice")
-				}
-				decodedArgv, err := parseArgvTokens(val)
-				if err != nil {
-					return err
-				}
-				if len(decodedArgv) == 0 {
-					return errors.New("empty argv")
-				}
-				argv = decodedArgv
-				haveArgv = true
-			case "ignore_errors", "start_time", "stop_time", "pid", "code", "status":
-				if seen[key] {
-					return errors.New("exec block has a field twice")
-				}
-				seen[key] = true
-			default:
-				return errors.New("exec block has an unknown field")
-			}
-		}
-		if !haveProgram || program == "" {
-			return errors.New("exec block has no path")
-		}
-		if !haveArgv || len(argv) == 0 {
-			return errors.New("exec block has no argv")
-		}
-		switch {
-		case strings.HasPrefix(program, "/"):
-			props.execPrograms = append(props.execPrograms, program)
-		case validProgramName(program):
-			props.execNames = append(props.execNames, program)
-		default:
-			return errors.New("exec path is neither absolute nor a plain program name")
+		if why := unseenProgram(program, argv); why != "" {
+			return unseenProgramError(why)
 		}
 		props.execArgv = append(props.execArgv, argv)
 	}
 	return nil
+}
+
+// unseenProgramError is a start command whose real program the unit does not
+// show, with what to write instead.
+type unseenProgramError string
+
+func (e unseenProgramError) Error() string { return string(e) }
+
+// unseenProgram says why the program that really runs is not the one the unit
+// shows, or "" when it is.
+//
+// The "|" prefix (systemd 258) shows /bin/sh and runs the login shell of the
+// service's user. Only the first argument tells: systemd writes "sh" or "-sh"
+// there, and the program's own path in a line without a prefix. A line that
+// sets that same first argument with "@" is refused too.
+//
+// env looks the program up in the service's own PATH, so it must be given
+// with its full path. Only assignments and the options that empty the
+// environment may stand before it: any other option can take the next word.
+func unseenProgram(program string, argv []string) string {
+	if argv[0] != program && (argv[0] == "sh" || argv[0] == "-sh") {
+		return "the unit starts a program through the login shell of its user; write the full path of the program in the unit file, without the | prefix or a first argument of its own"
+	}
+	words := argv[1:]
+	for program[strings.LastIndexByte(program, '/')+1:] == "env" {
+		for len(words) > 0 && (words[0] == "-i" || words[0] == "--ignore-environment") {
+			words = words[1:]
+		}
+		if len(words) > 0 && (words[0] == "--" || words[0] == "-") {
+			words = words[1:]
+		}
+		for len(words) > 0 && strings.IndexByte(words[0], '=') > 0 && words[0][0] != '-' && words[0][0] != '$' {
+			words = words[1:]
+		}
+		if len(words) == 0 || !strings.HasPrefix(words[0], "/") || strings.Contains(words[0], "$") {
+			return "the unit starts a program through env and the word after the assignments is not a full path; write the full path of the program there, and move a value with spaces to Environment="
+		}
+		program, words = words[0], words[1:]
+	}
+	return ""
 }
 
 func parseWorkingDirectory(value string) (string, error) {
@@ -983,6 +871,10 @@ func parseShowOutput(out string) (showProps, *refusal) {
 		case "ExecCondition", "ExecStartPre", "ExecStart", "ExecStartPost", "ExecReload", "ExecStop", "ExecStopPost":
 			if value != "" {
 				if err := parseExecProperty(&props, value); err != nil {
+					var unseen unseenProgramError
+					if errors.As(err, &unseen) {
+						return props, unitUnreadable(string(unseen))
+					}
 					return props, unitUnreadable("an Exec property cannot be parsed")
 				}
 			}

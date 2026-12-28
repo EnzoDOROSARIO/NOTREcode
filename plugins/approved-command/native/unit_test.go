@@ -60,8 +60,8 @@ func TestParseShowOutputRefusals(t *testing.T) {
 		{"bad property name", with("Bad-Name=x"), codeUnitUnreadable},
 		{"missing loadstate", "NeedDaemonReload=no\nFragmentPath=/x.service", codeUnitUnreadable},
 		{"duplicate loadstate", with("LoadState=loaded"), codeUnitUnreadable},
-		{"exec bad block", with("ExecStart={ path=/bin/true ; ignore_errors=no }"), codeUnitUnreadable},
-		{"exec relative path", with("ExecStart={ path=bin/true ; argv[]=bin/true ; }"), codeUnitUnreadable},
+		{"exec bad block", with("ExecStart={ path=/bin/true ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"), codeUnitUnreadable},
+		{"exec relative path", with("ExecStart={ path=bin/true ; argv[]=bin/true ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"), codeUnitUnreadable},
 		{"exec no braces", with("ExecStart=/bin/true"), codeUnitUnreadable},
 		{"dropin not absolute", with("DropInPaths=relative.conf"), codeUnitUnreadable},
 	}

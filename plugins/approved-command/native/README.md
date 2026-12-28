@@ -54,7 +54,7 @@ the next step: `systemctl status notrecode-approved-command.socket`.
 
 `services` also needs no root and only reads. It prints one JSON line,
 `{"v":1,"services":[{"unit":"a.service","ok":true},{"unit":"b.service","ok":false,"code":"...","message":"..."}]}`,
-with every running service and whether the checks below accept it now. It
+with every running service whose unit file is loaded, and whether the checks below accept it now. It
 leaves out its own service and names `config.json` could not hold. An ordinary
 user sees less than root, so a service whose files sit in a closed folder is
 reported as `unit-unreadable` here although the helper could read them.
@@ -131,9 +131,11 @@ starting with `-`) are joined to `WorkingDirectory` (default `/`, one leading
 `WorkingDirectory` is refused. An absolute value after the first `=` in an
 argument (such as `--config=/path` or `KEY=/path`) is checked too, and a
 relative value after the first `=` is joined to `WorkingDirectory` and checked
-when it exists. Quoted
-arguments from newer systemd (single, double and `$'...'`) are parsed
-properly; anything uncertain is refused. For each path, and for
+when it exists. systemd prints each command on one line with its arguments
+joined by spaces and without quotes. The helper reads that line as a whole,
+with every field systemd writes, and splits the arguments twice: at each space,
+and as a unit file would quote them. Both readings must pass, and a quote left
+open is refused. For each path, and for
 `/usr/bin/systemctl` itself, the helper walks every path component and
 symlink target: each must belong to root and not be writable by group or
 others. A directory writable by its group is allowed only with the sticky
@@ -151,12 +153,20 @@ one match must be an executable file. Folders without a match are recorded, so
 a program that appears there before the start is a change. A unit that names a
 program this way and sets `ExecSearchPath` is refused.
 
+The start command must show the program that runs. A program started through
+`env` needs its full path (`/usr/bin/env A=1 /usr/bin/tool`), with nothing
+before it but `-i` or `--ignore-environment`, then one `-` or `--`, then
+assignments. A value with spaces belongs in `Environment=`. A command with
+systemd's `|` prefix, which runs the login shell of the service's user, is
+refused, and so is one that sets `sh` as its first argument with `@`.
+
 This check sees the unit file and the files its current `Exec*` lines name.
 It does not see files a service opens by itself, text inside
-`sh -c "..."`, or the programs of other units that restart together with
-this one (`Requires=`, `PartOf=`, `Wants=`). Some systemd versions print
-arguments without quotes, so an argument with a space cannot be split for
-certain and a path with a space may be missed.
+`sh -c "..."`, the value of a variable in an argument (`$NAME`), or the
+programs of other units that restart together with this one (`Requires=`,
+`PartOf=`, `Wants=`). systemd prints arguments without quotes, so an argument
+with a space cannot be split for certain and a path with a space may be
+missed.
 
 The start uses `os/exec` with no shell, working directory `/`, stdin null,
 and exactly the environment above. Output and errors are combined, escaped

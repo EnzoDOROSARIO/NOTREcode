@@ -26,7 +26,7 @@ func writeExecShow(t *testing.T, env *testEnv, workingDir, argvLine string) {
 	if workingDir != "" {
 		props = strings.Replace(props, "WorkingDirectory=\n", "WorkingDirectory="+workingDir+"\n", 1)
 	}
-	props += fmt.Sprintf("ExecStart={ path=%s ; argv[]=%s ; ignore_errors=no }\n", env.program, argvLine)
+	props += fmt.Sprintf("ExecStart={ path=%s ; argv[]=%s ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n", env.program, argvLine)
 	writeShowScript(t, env, props)
 }
 
@@ -349,10 +349,10 @@ func TestQuotedExecArgumentsInspected(t *testing.T) {
 
 func TestMalformedQuotesInExecRefused(t *testing.T) {
 	cases := []string{
-		`ExecStart={ path=/bin/foo ; argv[]=/bin/foo "/opt/a b ; ignore_errors=no }`,
-		`ExecStart={ path=/bin/foo ; argv[]=/bin/foo 'opt ; ignore_errors=no }`,
-		`ExecStart={ path=/bin/foo ; argv[]=/bin/foo $'opt ; ignore_errors=no }`,
-		`ExecStart={ path=/bin/foo ; argv[]=/bin/foo $'/opt/\q' ; ignore_errors=no }`,
+		`ExecStart={ path=/bin/foo ; argv[]=/bin/foo "/opt/a b ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }`,
+		`ExecStart={ path=/bin/foo ; argv[]=/bin/foo 'opt ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }`,
+		`ExecStart={ path=/bin/foo ; argv[]=/bin/foo $'opt ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }`,
+		`ExecStart={ path=/bin/foo ; argv[]=/bin/foo $'/opt/\q' ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }`,
 	}
 	for _, extra := range cases {
 		out := strings.Join([]string{
@@ -370,8 +370,8 @@ func TestMalformedQuotesInExecRefused(t *testing.T) {
 
 func TestExecBlockDuplicatePathOrArgvRefused(t *testing.T) {
 	cases := []string{
-		`ExecStart={ path=/bin/a ; path=/bin/a ; argv[]=/bin/a ; }`,
-		`ExecStart={ path=/bin/a ; argv[]=/bin/a ; argv[]=/bin/a ; }`,
+		`ExecStart={ path=/bin/a ; path=/bin/a ; argv[]=/bin/a ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }`,
+		`ExecStart={ path=/bin/a ; argv[]=/bin/a ; argv[]=/bin/a ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }`,
 	}
 	for _, extra := range cases {
 		out := strings.Join([]string{
@@ -418,7 +418,7 @@ func TestUnaskedPropertyRefused(t *testing.T) {
 func TestSystemctlShowAsksOnlyReadProperties(t *testing.T) {
 	env := newTestEnv(t)
 	argsFile := filepath.Join(env.root, "show-args")
-	props := showPropsBase(env.unitFile) + fmt.Sprintf("ExecStart={ path=%s ; argv[]=%s ; }\n", env.program, env.program)
+	props := showPropsBase(env.unitFile) + fmt.Sprintf("ExecStart={ path=%s ; argv[]=%s ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n", env.program, env.program)
 	script := "#!/bin/sh\nif [ \"$1\" = \"show\" ]; then\nprintf '%s\\n' \"$@\" > " + argsFile + "\ncat <<'EOF'\n" + props + "\nEOF\nexit 0\nfi\nexit 9\n"
 	writeFile(t, env.fakeScript, []byte(script), 0o755)
 	if _, ref := checkUnit(env.paths.Systemctl, "demo.service", defaultShowTimeout); ref != nil {
