@@ -114,17 +114,6 @@ const WebConfig = Schema.Struct({
       default: 'go',
     }),
   ),
-  draftNames: Schema.optionalKey(
-    Schema.Union([
-      Schema.Literal('auto').annotate({ title: 'Ask by itself' }),
-      Schema.Literal('press').annotate({ title: 'Only when I press' }),
-      Schema.Literal('off').annotate({ title: 'Off' }),
-    ]).annotate({
-      description:
-        'Ask which file or recent thread you mean as you type, or only when you press Check names. Matching runs on this page without a model. Off, the default, loads no names. Enter sends your words as written unless you confirm a reference.',
-      default: 'off',
-    }),
-  ),
   forceStopAfter: Schema.optionalKey(
     Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 600 }))).annotate({
       description:
