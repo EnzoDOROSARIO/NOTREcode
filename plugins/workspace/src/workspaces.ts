@@ -73,6 +73,7 @@ import { type OriginalBytes, repairStackConflict, stackRepairRootEnv } from './c
 import type { Git } from './git.ts'
 import { Ignored } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
+import { RemovalLock } from './removal-lock.ts'
 import { makePool } from './pool.ts'
 import type { PoolStore } from './pool-store.ts'
 import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
@@ -469,7 +470,7 @@ export const workspaceContributions = ({
   /**
    * Who still works in a workspace: the thread's runs that are queued, running or waiting on an approval (a runs plugin
    * that is not loaded answers none), other jj workspaces whose `@` is one of its revisions above the base or builds on
-   * them, and processes whose working folder is inside it. Removing it under any of them deletes the folder it works in.
+   * them, and processes that work in it or hold a file open there. Removing it under any of them deletes the folder it works in.
    */
   const holdersOf = (workspace: Workspace) =>
     Effect.gen(function* () {
@@ -1138,6 +1139,8 @@ export const workspaceContributions = ({
                 Effect.gen(function* () {
                   // An isolated turn works in the folder its caller made for it, which is no repository.
                   if (input.isolation !== undefined) return yield* next(input)
+                  // A removal under way ends first: the turn then finds no workspace and gets a new one.
+                  yield* RemovalLock.settled(input.threadId)
                   const existing = yield* store.find(input.threadId).pipe(
                     Effect.mapError(
                       error =>
@@ -2050,7 +2053,8 @@ export const workspaceContributions = ({
           const person = yield* callerIsPerson
           const discards = input.force === true && person
           const wayOut = (forced: string) => (person ? forced : 'or ask the person to remove it: only they can discard it.')
-          if (exists && input.force !== true) {
+          const refuseInUse = Effect.gen(function* () {
+            if (!exists || input.force === true) return
             const holders = yield* holdersOf(workspace)
             if (holders.length > 0)
               return yield* new WorkspaceInUse({
@@ -2059,7 +2063,8 @@ export const workspaceContributions = ({
                 holders,
                 hint: 'Wait for the run to settle (or cancel it), move the other workspace off these revisions and end the process or shell that works in the folder, or pass `force: true` to remove it anyway.',
               })
-          }
+          })
+          yield* refuseInUse
           if (exists && !discards) {
             // Read first: listing jj's files records the folder's edits, so the revisions counted next include them.
             const ignored = yield* Ignored.inWorkspace({ fs, path, home, jj, git }, workspace)
@@ -2093,6 +2098,8 @@ export const workspaceContributions = ({
                 hint: `The folder is no longer a checkout, but files are still in it. ${loss.reason} ${person ? 'Save them from the Leftovers panel or move them, delete the folder by hand, then try again.' : 'Ask the person to save them and delete the folder.'}`,
               })
           }
+          // Asked again: reading a large folder takes a while, and a run or a process may have begun in it since.
+          yield* refuseInUse
           // Submodules first: removing the superproject's worktree also removes their folders.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- removal order matters: a submodule before the superproject that contains it
           for (const repo of workspaceRepos(workspace).toReversed()) {
@@ -2124,7 +2131,7 @@ export const workspaceContributions = ({
           yield* recipes.remove(workspace.thread)
 
           return { thread: workspace.thread, name: workspace.name, path: workspace.path }
-        }),
+        }).pipe(RemovalLock.hold(input.thread)),
     }),
 
     contribute(workspacesRecipe).impl({
@@ -2206,7 +2213,11 @@ export const workspaceContributions = ({
               // recorded workspace whose folder is gone stays the root: the file and shell tools then refuse with a
               // recovery hint instead of editing the project.
               const workspace = yield* store.find(thread).pipe(Effect.orDie)
-              if (Option.isSome(workspace)) return { root: workspace.value.path }
+              if (Option.isSome(workspace)) {
+                // Still this folder when a removal took it meanwhile: what works in a missing folder refuses, never edits the project.
+                yield* RemovalLock.settled(thread)
+                return { root: workspace.value.path }
+              }
             }
             if (Option.isSome(previous)) return yield* previous.value(input)
             const project = invocation.scope.project
