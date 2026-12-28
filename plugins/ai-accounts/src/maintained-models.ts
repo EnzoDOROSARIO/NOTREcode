@@ -155,15 +155,17 @@ const vibeEfforts = new Map<string, ReadonlyArray<ReasoningEffort>>([
   ['deepseek-v4-1-flash-1017', ['off', ...lowHighMax]],
 ])
 
-const toXhigh = [...commonEfforts, 'xhigh'] as const satisfies ReadonlyArray<ReasoningEffort>
-
-/** Antigravity: the levels `agy models` prints an id for, per model (Antigravity CLI 1.6.2, read 2026-12-28); the orchestrators have none. */
+/**
+ * Antigravity: the levels every `agy models` read so far printed an id for, per model (Antigravity CLI 1.5.32, read
+ * 2026-12-19, and 1.6.2, read 2026-12-28), so a level an installed agy may lack is offered only once its own list was
+ * read: 1.6.2 added `xhigh` on Neon and Hydrogen, and `low` on Opus. Only 1.6.2 lists Helium. The orchestrators have none.
+ */
 const antigravityEfforts = new Map<string, ReadonlyArray<ReasoningEffort>>([
-  ['gemini-4-neon', toXhigh],
+  ['gemini-4-neon', commonEfforts],
   ['gemini-4-carbon', commonEfforts],
-  ['gemini-helium', toXhigh],
-  ['gemini-4-hydrogen', toXhigh],
-  ['claude-opus-5-5', commonEfforts],
+  ['gemini-helium', [...commonEfforts, 'xhigh']],
+  ['gemini-4-hydrogen', commonEfforts],
+  ['claude-opus-5-5', ['medium', 'high']],
   ['claude-sonnet-5-5', commonEfforts],
 ])
 
