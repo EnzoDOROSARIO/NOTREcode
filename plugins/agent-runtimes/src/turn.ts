@@ -1101,6 +1101,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const modelStop = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
     const failureCause = yield* Ref.make<string | null>(null)
+    // Whether the stored failure is one the CLI may recover from (`Failure.recoverable`): only then a `Completed` takes it back.
+    const failureRecoverable = yield* Ref.make(false)
     // The CLI's own context at its latest main-session request, stamped on the steps that follow it.
     const context = yield* Ref.make<Omit<Extract<ExternalEvent, { readonly _tag: 'Context' }>, '_tag' | 'call'> | null>(null)
     /** Reads that size where `codex exec` leaves it: its stream has none, the session's file does. Null for any other CLI. */
@@ -1559,6 +1561,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         for (const event of events.map(throughGateway)) {
           modelTime.see(event, yield* Clock.currentTimeMillis)
           if (event._tag === 'ToolClock') continue
+          // The turn completed after a failure the CLI recovered from: that failure is not the turn's. Not a row, not a wait.
+          if (event._tag === 'Completed') {
+            if (yield* Ref.get(failureRecoverable)) {
+              yield* Ref.set(failure, null)
+              yield* Ref.set(failureRecoverable, false)
+            }
+            continue
+          }
           // The CLI repeats its notice while it waits: one start, ended by whatever it says next.
           const left = yield* Ref.get(leftover)
           if (event._tag === 'Leftover' ? !left.waiting : left.waiting) {
@@ -1627,6 +1637,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           if (event._tag === 'Failure') {
             if (event.cause === true) yield* Ref.set(failureCause, event.message)
+            yield* Ref.set(failureRecoverable, event.recoverable === true)
             const cause = yield* Ref.get(failureCause)
             yield* Ref.set(failure, cause === null || event.message.includes(cause) ? event.message : `${cause}. ${event.message}`)
             continue
