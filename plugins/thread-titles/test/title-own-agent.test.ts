@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute } from '@notrecode/kernel/contribution'
-import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { agentRun } from '@notrecode/agent-loop/contracts'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -61,6 +62,25 @@ const withProbe = <A, E>(use: (kernel: KernelShape, queues: Queues) => Effect.Ef
     return yield* withTitleCli({ model, cli: { binary: process.execPath, args: [cliFixture] }, plugins: [probe({ settled, temporary })] }, kernel =>
       use(kernel, { settled, temporary }),
     )
+  })
+
+/** Refuses every turn Claude Code starts itself, as a spent budget of that agent does, and notes who asked. */
+const noStartsBy = (agent: string, askedBy: Queue.Queue<string>) =>
+  definePlugin({
+    id: 'title-own-agent-guard',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(agentRun).admit({
+        name: 'no-starts-by-agent',
+        guard: () =>
+          Effect.gen(function* () {
+            const { participant } = yield* CurrentInvocation
+            yield* Queue.offer(askedBy, participant.id)
+
+            return participant.id === agent ? Verdict.deny('the budget of this agent is spent') : Verdict.allow
+          }),
+      }),
+    ]),
   })
 
 const inThread = (invocation: Invocation, thread: string): Invocation => ({ ...invocation, scope: { thread } })
@@ -157,6 +177,28 @@ describe('a title generated when the title model’s own agent answered', () => 
         }),
       ),
     // reason: boots the real runtime and starts the fake title CLI as a real process: about 2 s alone, more on a loaded host.
+    20_000,
+  )
+
+  it.live(
+    'a guard that refuses the agent’s turns refuses its title turn too, and the title stays',
+    () =>
+      Effect.gen(function* () {
+        const settled = yield* Queue.unbounded<Settled>()
+        const temporary = yield* Queue.unbounded<string>()
+        const askedBy = yield* Queue.unbounded<string>()
+        const plugins = [probe({ settled, temporary }), noStartsBy(claude.participant.id, askedBy)]
+        yield* withTitleCli({ model, cli: { binary: process.execPath, args: [cliFixture] }, plugins }, kernel =>
+          Effect.gen(function* () {
+            const thread = yield* titledThread(kernel, 'TITLE_OK_MARKER fix the login redirect loop')
+            yield* send(kernel, thread.id, 'Fixed the SameSite cookie.', inThread(claude, thread.id))
+            yield* settledFor(settled, thread.id)
+            assert.strictEqual(yield* Queue.take(askedBy), claude.participant.id)
+            assert.strictEqual(yield* titleOf(kernel, thread.id), thread.title)
+          }),
+        )
+      }),
+    // reason: boots the real runtime and may start the fake title CLI as a real process: about 2 s alone, more on a loaded host.
     20_000,
   )
 })

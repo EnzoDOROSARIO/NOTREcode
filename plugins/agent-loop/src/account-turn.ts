@@ -5,7 +5,7 @@ import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-eff
 import type { TurnIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsGet } from '@notrecode/runs/contracts'
-import { messagesList, threadsArchive, threadsCreateTemporary, threadsPurge } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsArchive, threadsCreateTemporary, threadsPurge } from '@notrecode/threads/contracts'
 import { Clock, Data, Duration, Effect, Fiber, type FileSystem, Option, type Path } from 'effect'
 import { agentInterrupt, agentRun } from './contracts.ts'
 
@@ -94,28 +94,30 @@ export const accountTurn = Effect.fn('account turn')(function* (input: {
   const startedAt = yield* Clock.currentTimeMillis
   const interrupt = (force: boolean) => kernel.invoke(agentInterrupt, { runId, reason: 'the caller stopped this turn', force }).pipe(ownCleanup, Effect.ignore)
   yield* Effect.addFinalizer(() => interrupt(true))
-  const invocation = yield* CurrentInvocation
-  const promptWouldBeItsOwnMessage = invocation.participant.kind === 'agent' && invocation.participant.id === `agent:${input.agent}`
-  const running = kernel
-    .invoke(agentRun, {
-      threadId: thread.id,
-      runId,
-      agent: input.agent,
-      route: { model: input.model, account: input.account, effort: input.effort },
-      isolation: input.isolation,
-      message: { parts: [{ _tag: 'Text', text: input.prompt }] },
-      wait: true,
-    })
-    .pipe(Effect.mapError(said))
+  const caller = yield* CurrentInvocation
+  const prompt = { parts: [{ _tag: 'Text' as const, text: input.prompt }] }
+  // An agent's own message is no input to its turn, so another name signs the prompt it writes for itself. The start
+  // stays the agent's: what is decided per agent before a turn, a spent budget for one, still sees who asks.
+  const asksItself = caller.participant.kind === 'agent' && caller.participant.id === `agent:${input.agent}`
+  if (asksItself)
+    yield* kernel
+      .invoke(messagesSend, { thread: thread.id, ...prompt })
+      .pipe(
+        withInvocation({ ...caller, participant: { id: `account-turn:${input.agent}`, kind: 'automation', onBehalfOf: caller.participant } }),
+        Effect.mapError(said),
+      )
   const turn = yield* Effect.forkScoped(
-    promptWouldBeItsOwnMessage
-      ? running.pipe(
-          withInvocation({
-            ...invocation,
-            participant: { id: `account-turn:${input.agent}`, kind: 'automation', onBehalfOf: invocation.participant },
-          }),
-        )
-      : running,
+    kernel
+      .invoke(agentRun, {
+        threadId: thread.id,
+        runId,
+        agent: input.agent,
+        route: { model: input.model, account: input.account, effort: input.effort },
+        isolation: input.isolation,
+        ...(asksItself ? {} : { message: prompt }),
+        wait: true,
+      })
+      .pipe(Effect.mapError(said)),
   )
   const settled = yield* Fiber.join(turn).pipe(Effect.timeoutOption(Duration.seconds(input.timeoutSeconds)))
   if (Option.isNone(settled)) {
