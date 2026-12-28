@@ -1,10 +1,12 @@
 import { Host } from '@notrecode/host'
 import type { ApprovalRequired } from '@notrecode/kernel/errors'
+import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Queue, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { ChildProcessHandle } from 'effect/process/ChildProcessSpawner'
 import { type CodemodeBackend, ProgramError, SandboxUnavailable } from './contracts.ts'
 import { type IdleChild, makePrestart } from './prestart.ts'
+import { resolveSandboxRunner } from './runner-file.ts'
 
 export interface ResolvedLimits {
   readonly timeoutMs: number
@@ -74,9 +76,6 @@ const failed = (name: string, message: string, logs: ReadonlyArray<string> = [])
 })
 
 const refuse = (operationId: string, tag: string, message: string): CallReply => ({ ok: false, error: { tag, operationId, message, data: null } })
-
-/** The sandbox runner, resolved next to this module: the parent only ever passes its path to `node`. */
-const runnerUrl = new URL('./sandbox-runner.ts', import.meta.url)
 
 /** What an interpreter child may read, and the runner arguments that name it and its entries. */
 interface InterpreterFiles {
@@ -158,27 +157,30 @@ export interface SandboxOptions {
 export const makeSandbox = Effect.fn('sandbox make')(function* (options: SandboxOptions = {}) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const path = yield* Path.Path
-  const runner = yield* path.fromFileUrl(runnerUrl)
+  const fs = yield* FileSystem.FileSystem
   const node = options.nodePath ?? (yield* Host).execPath
   const wrapper = options.wrapper ?? []
   const backend = options.backend ?? 'process'
-  const fs = yield* FileSystem.FileSystem
+  const locations = Option.getOrNull(Option.flatMap(yield* Effect.serviceOption(RuntimeLocations), Option.fromNullishOr))
+  const directory = locations === null ? undefined : path.join(locations.dataDir, 'codemode-child')
+  // Resolved on the first program, so a boot that runs none reads no file and writes none out.
+  const runner = yield* Effect.cached(resolveSandboxRunner({ fs, path, directory }))
   const interpreterFiles =
     backend === 'psychoscript'
-      ? yield* Effect.cached(resolvePsychoscript({ fs, path, runner }))
+      ? yield* Effect.cached(Effect.flatMap(runner, file => resolvePsychoscript({ fs, path, runner: file })))
       : backend === 'quickjs'
-        ? yield* Effect.cached(resolveQuickjs({ fs, path, runner }))
+        ? yield* Effect.cached(Effect.flatMap(runner, file => resolveQuickjs({ fs, path, runner: file })))
         : undefined
 
-  const commandFor = (limits: ResolvedLimits, interpreter: InterpreterFiles | undefined) => {
-    const reads = interpreter === undefined ? [runner] : [runner, ...interpreter.reads]
+  const commandFor = (limits: ResolvedLimits, interpreter: InterpreterFiles | undefined, file: string) => {
+    const reads = interpreter === undefined ? [file] : [file, ...interpreter.reads]
     const nodeArgs = [
       '--permission',
       ...reads.map(read => `--allow-fs-read=${read}`),
       '--disallow-code-generation-from-strings',
       '--no-warnings',
       `--max-old-space-size=${limits.maxMemoryMb}`,
-      runner,
+      file,
       ...(interpreter === undefined ? [] : [...interpreter.args, String(limits.maxMemoryMb)]),
     ]
     const [program, ...prefix] = wrapper
@@ -188,7 +190,8 @@ export const makeSandbox = Effect.fn('sandbox make')(function* (options: Sandbox
   /** One sandbox child, started but not yet given a program: the same command `execute` would spawn. */
   const spawnChild = (limits: ResolvedLimits) =>
     Effect.gen(function* () {
-      const { command, args } = commandFor(limits, interpreterFiles === undefined ? undefined : yield* interpreterFiles)
+      const file = yield* runner
+      const { command, args } = commandFor(limits, interpreterFiles === undefined ? undefined : yield* interpreterFiles, file)
       return yield* spawner.spawn(ChildProcess.make(command, args, { env: {}, extendEnv: false, forceKillAfter: '1 second' })).pipe(
         Effect.mapError(
           error =>

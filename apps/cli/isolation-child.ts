@@ -65,3 +65,16 @@ export const isolationChildPlugin = (child: EmbeddedChildBuild): Plugin => ({
     return `export const embeddedChild = ${JSON.stringify({ id: child.id, gzip: child.gzip })}\n`
   },
 })
+
+/**
+ * The same for the codemode sandbox child: `plugins/codemode/src/embedded-runner.ts` exports the placeholder `null`, and
+ * this `load` hook answers it with the packed runner. The plugin imports that module lazily, so a boot that runs no
+ * program never parses it.
+ */
+export const embeddedRunnerPlugin = (child: EmbeddedChildBuild): Plugin => ({
+  name: 'notre-codemode-runner',
+  load(id) {
+    if (!id.replaceAll('\\', '/').endsWith('/plugins/codemode/src/embedded-runner.ts')) return null
+    return `export const embeddedRunner = ${JSON.stringify({ id: child.id, gzip: child.gzip })}\n`
+  },
+})
