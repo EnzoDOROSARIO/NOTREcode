@@ -27,7 +27,7 @@ const logged = (file: string) =>
 /** A refusal the helper sends instead of starting anything. */
 const refusal = (code: string, message: string) => JSON.stringify({ op: 'refused', code, message })
 
-describe('approved-command.restart', () => {
+describe('approvedCommand.restart', () => {
   it.live(
     'carries one approved restart through ssh and the window, and hands every line through unchanged',
     () =>
@@ -663,7 +663,7 @@ describe('approved-command.restart', () => {
   )
 })
 
-describe('approved-command.pending and .refuse', () => {
+describe('approvedCommand.pending and .refuse', () => {
   it.live(
     'lists the request waiting for a fingerprint, with the arguments from the signed bytes',
     () =>
@@ -722,7 +722,7 @@ describe('approved-command.pending and .refuse', () => {
   )
 })
 
-describe('approved-command.status', () => {
+describe('approvedCommand.status', () => {
   it.live(
     'says what is missing without connecting anywhere',
     () =>
@@ -750,7 +750,7 @@ describe('approved-command.status', () => {
           )
           const next = report.missing.map(part => part.next).join('\n')
           assert.include(next, 'notre approved-command prepare')
-          assert.notInclude(next, 'approved-command.prepare')
+          assert.notInclude(next, 'approvedCommand.prepare')
         }),
       ),
     20_000,
@@ -804,7 +804,7 @@ describe('approved-command.status', () => {
   )
 })
 
-describe('approved-command.prepare', () => {
+describe('approvedCommand.prepare', () => {
   it.live(
     'refuses ssh names starting with a dash in the settings and through prepare, before starting anything',
     () =>
@@ -867,7 +867,7 @@ describe('approved-command.prepare', () => {
   )
 })
 
-describe('approved-command.remove', () => {
+describe('approvedCommand.remove', () => {
   it.live(
     'without confirm lists what it would remove and changes nothing',
     () =>
@@ -1106,8 +1106,8 @@ describe('the built-in entry', () => {
           // A kernel without this plugin boots and answers: nothing else needs it.
           const kernel = yield* makeKernel([quietPlugin])
           const ids = (yield* kernel.operations).map(operation => operation.id)
-          assert.notInclude(ids, 'approved-command.restart')
-          const missing = yield* kernel.operation('approved-command.restart').pipe(Effect.flip)
+          assert.notInclude(ids, 'approvedCommand.restart')
+          const missing = yield* kernel.operation('approvedCommand.restart').pipe(Effect.flip)
           assert.strictEqual(missing._tag, 'ResolutionError')
         }),
       ),

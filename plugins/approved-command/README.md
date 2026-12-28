@@ -43,14 +43,14 @@ Off by default: nothing runs until you set a machine up.
    checks every request claiming to be that machine against that key. To pin a new key under a name the window already
    has, remove the old pin first (`notre approved-command remove --machine box --yes` tells the window to forget it, and
    the window's own mode is `approve-command forget-machine box`).
-5. **Ask**: an agent calls `approved-command.restart` (machine, service, reason) when its task needs the restart; the
+5. **Ask**: an agent calls `approvedCommand.restart` (machine, service, reason) when its task needs the restart; the
    command is `notre approved-command restart --machine box --service nginx.service --reason "the deploy"`. You touch
    the fingerprint sensor, the command runs once, and the answer says what it printed and what it exited with.
 
 `notre approved-command status` says which of those parts is still missing, and the one step that fixes it. It connects
 to nothing unless you pass `--check`.
 
-A phone may list a waiting request and refuse it (`approved-command.pending`, `approved-command.refuse`). Nothing can
+A phone may list a waiting request and refuse it (`approvedCommand.pending`, `approvedCommand.refuse`). Nothing can
 approve but a fingerprint on the Mac.
 
 ## What it answers

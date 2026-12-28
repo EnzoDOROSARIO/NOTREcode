@@ -83,5 +83,5 @@ export const remoteFolderName = 'notrecode-approved-command-install'
 export const remoteHelper = '/usr/local/libexec/notrecode-approved-command'
 const remoteRemove = '/usr/local/libexec/notrecode-approved-command-remove'
 
-/** The one command that removes the helper on a machine, which `approved-command.remove` answers. */
+/** The one command that removes the helper on a machine, which `approvedCommand.remove` answers. */
 export const remoteRemoveCommand = `sudo ${remoteRemove}`

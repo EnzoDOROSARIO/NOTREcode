@@ -65,7 +65,7 @@ export const unasked = {
   'it asks a person by a rule of its own': [
     'accounts.models.allow',
     'agentPresets.set',
-    'approved-command.restart',
+    'approvedCommand.restart',
     'budgets.set',
     'chrome.back',
     'chrome.choose',

@@ -194,7 +194,7 @@ describe('approved-command prepare good path', () => {
           ].join('\n')
           assert.strictEqual(prepared.install, expectedInstall)
 
-          const entry = approvedCommandExposures.find(each => each._tag === 'Tool' && each.operation === 'approved-command.prepare')
+          const entry = approvedCommandExposures.find(each => each._tag === 'Tool' && each.operation === 'approvedCommand.prepare')
           assert.isDefined(entry)
           if (entry?._tag !== 'Tool' || entry.render === undefined) return
           const rendered = renderOutput({ spec: entry.render, output: prepared })
@@ -204,8 +204,8 @@ describe('approved-command prepare good path', () => {
           assert.include(text, '2. Compare its `approver-key`')
           assert.include(text, '3. On this Mac run `notre approved-command add-machine --machine box --public-key <the machine-public-key line>`')
           assert.include(text, '4. Then ask with `notre approved-command restart --machine box --service nginx.service --reason "…"`')
-          assert.notInclude(text, 'approved-command.add-machine')
-          assert.notInclude(text, 'approved-command.restart')
+          assert.notInclude(text, 'approvedCommand.addMachine')
+          assert.notInclude(text, 'approvedCommand.restart')
         }),
       ),
     30_000,
