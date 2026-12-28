@@ -14,6 +14,7 @@ interface WorldOptions {
   readonly system?: string
   readonly folderReply?: string
   readonly failCopyOn?: string
+  readonly unreadableRepository?: boolean
 }
 
 /** The Mac's programs, all stand-ins that log their starts and keep what ssh was sent on stdin. */
@@ -52,11 +53,17 @@ const makeWorld = (options: WorldOptions = {}) =>
       'fake-sh',
       [`printf 'sh %s\\n' "$*" >> ${word(log)}`, `cp ${word(windowSource)} "$2/approve-command"`, `chmod 0755 "$2/approve-command"`].join('\n'),
     )
+    // What Go does when a folder above the sources holds a repository git cannot read.
+    const unreadableRepository =
+      options.unreadableRepository === true
+        ? ['case " $* " in', '*" -buildvcs=false "*) ;;', `*) printf 'error obtaining VCS status: exit status 128\\n' >&2; exit 1 ;;`, 'esac']
+        : []
     const go = yield* script(
       dir,
       'fake-go',
       [
         `printf 'go\\n' >> ${word(log)}`,
+        ...unreadableRepository,
         'out=',
         'while [ $# -gt 0 ]; do',
         '  if [ "$1" = "-o" ]; then out=$2; shift 2; continue; fi',
@@ -202,6 +209,23 @@ describe('approved-command prepare good path', () => {
         }),
       ),
     30_000,
+  )
+
+  it.live(
+    'builds the helper when a repository above the sources cannot be read',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const world = yield* makeWorld({ unreadableRepository: true })
+          const writes = yield* Ref.make<ReadonlyArray<ConfigWrite>>([])
+          const kernel = yield* boot({ dir: world.dir, programs: world.programs, machines: {}, writes })
+
+          yield* kernel.invoke(prepareMachine, { machine: 'box', ssh: 'me@box', services: ['nginx.service'] })
+
+          assert.strictEqual(yield* world.fs.readFileString(`${world.capture}/notrecode-approved-command`), 'HELPERBYTES')
+        }),
+      ),
+    20_000,
   )
 
   it.live(

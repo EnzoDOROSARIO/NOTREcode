@@ -288,7 +288,8 @@ const buildHelper = Effect.fn('approved-command build helper')(function* (input:
   readonly processor: string
 }) {
   const what = `Building the helper for linux/${input.processor}`
-  const args = ['build', '-trimpath', '-ldflags=-s -w', '-o', input.paths.helper, '.']
+  // Go otherwise asks git about any repository above the sources, and stops when it cannot be read.
+  const args = ['build', '-trimpath', '-buildvcs=false', '-ldflags=-s -w', '-o', input.paths.helper, '.']
   const toolchain =
     input.programs.go !== null
       ? { program: input.programs.go, args }
