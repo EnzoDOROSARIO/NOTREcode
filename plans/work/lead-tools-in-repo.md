@@ -190,8 +190,9 @@ owner's installation.
 
 ## Verification still open
 
-- [ ] Prove the browser search of the `search-swarm` skill (ask `9kcfkt24`; the owner, 2026-12-27: "using browser use that is just fine"): one searcher in Browser use answers with links, closes its tab, also after an error, and stops at a robot check; then two or three at once. Waits because Browser use is not live on the owner's server yet; starts when `chrome.status` there answers `ready`. The ask is not built before this ^s7wmb4rc
+- [ ] Prove the browser search of the `search-swarm` skill (ask `9kcfkt24`; the owner, 2026-12-27: "using browser use that is just fine"): one helper in Browser use answers with links and the text of a page `web.fetch` could not read, closes its tab, also after an error, and stops at a robot check. One agent at a time in the browser (ask `ymymktzc`, 2026-12-28: "feel free to use opencode browse too if the free search index run out of quota"). `chrome.status` answers `ready` since 2026-12-28; starts with the next swarm. The ask is not built before this ^s7wmb4rc
 - [ ] The search-swarm skill searches with web.search and its about field instead of a list of addresses; waits until that field is on main; starts when thread ae0854df mails that it landed. ^swrm9x2k
+- [ ] Firecrawl becomes one more search and page reader in the same rotation as the free search indexes of `plugins/web-tools`, with the key `FIRECRAWL_API_KEY` (ask `3xxrnfkn`: a Firecrawl account made for our searches, "thats still needed"). It is used until its free monthly amount (1,000 credits) is spent, then skipped until the next month; never pay-as-you-go. Waits until the free indexes are on main and the key is stored; starts when both are true. ^frcrwk1d
 
 ## Browser use setup
 
