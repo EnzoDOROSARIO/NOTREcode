@@ -637,6 +637,10 @@ func TestStartFailureAndPause(t *testing.T) {
 	if len(env.startCalls()) != 1 {
 		t.Fatalf("expected one start attempt, got %d", len(env.startCalls()))
 	}
+	// The helper frees its slot after the answer and before it hangs up.
+	if line, err := c.readLine(); err == nil {
+		t.Fatalf("got another line: %s", line)
+	}
 	c2 := env.dial(env.cfg.UID)
 	c2.sendRaw(requestRaw("demo.service", ""))
 	if msg := c2.readRefusal(); msg.Code != codeWait {
