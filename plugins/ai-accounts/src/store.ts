@@ -491,6 +491,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.mapError(storeFailure('read the removed accounts')),
     )
 
+  /** Doctor needs only the matching names and times. The profile paths used by reconciliation stay in this plugin. */
+  const removalsFor = (ids: ReadonlyArray<string>) =>
+    ids.length === 0
+      ? Effect.succeed([])
+      : sql<{ readonly id: string; readonly removedAt: number }>`SELECT id, removed_at AS "removedAt" FROM ai_accounts_removed
+          WHERE ${sql.in('id', ids)} ORDER BY id`.pipe(Effect.mapError(storeFailure('read the removed accounts')))
+
   const remove = (id: string, removedAt: number) =>
     Effect.all([
       sql`INSERT OR REPLACE INTO ai_accounts_removed (id, profile_dir, removed_at) SELECT id, profile_dir, ${removedAt} FROM ai_accounts WHERE id = ${id}`,
@@ -754,6 +761,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     saveModelSettings,
     remove,
     removed,
+    removalsFor,
     fold,
     states,
     state,

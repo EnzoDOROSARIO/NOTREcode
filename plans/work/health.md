@@ -26,6 +26,7 @@ The owner asked why Run doctor appeared to do nothing (ccjp7yv2) and how to star
 
 - [ ] Finish fqawsy29 after the verification hold lifts. Compare read-growth with main, check both bundle budgets, run the named Work and Health browser files on the fleet, repeat Health with pictures, then run preflight. The lead sees the desktop and phone pictures before one combined visual review, including Running doctor. ^hth29thr
 - [ ] For ccjp7yv2, prove the REPL requirement and removed-account fixes against the old and new code and refresh the scratch CLI recording when fleet verification resumes. ^hth29drs
+- [ ] For ccjp7yv2, add a command to remove an account declaration from a profile without deleting the account or its login. The doctor repair is read-only. Resume when profile edits are in scope and the rule for inherited declarations is settled. ^hth29acc
 - [ ] For ccjp7yv2, cover the restart rule, group repeated causes and recovered rows, fold long errors and offer safe repairs. Resume the remaining page decisions when council and visual review are allowed. Keep destructive changes, settings and sign-in under the person's control. ^hth29sts
 
 Resume here with the saved Health thread revisions when fleet checks are allowed again.

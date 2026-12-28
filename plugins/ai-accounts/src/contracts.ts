@@ -302,6 +302,16 @@ export const accountsList = defineOperation({
   error: AccountsError,
 })
 
+/** Internal read for doctor. It asks for no approval and never returns a profile directory. */
+export const accountsRemoved = defineOperation({
+  id: 'accounts.removed',
+  kind: 'query',
+  description: 'Which of the given account names a person removed and has not added back, with the time of removal. Read-only.',
+  input: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+  output: Schema.Array(Schema.Struct({ id: AccountId, removedAt: Millis })),
+  error: AccountStoreFailure,
+})
+
 export const AccountsAddInput = Schema.Struct({
   id: Schema.optionalKey(AccountId).annotate({
     description:
@@ -869,6 +879,7 @@ export const accountsWatch = defineOperation({
 export const accountsOperations = [
   accountAnnouncement,
   accountsList,
+  accountsRemoved,
   accountsWatch,
   accountsQuotaHistory,
   accountsWorking,

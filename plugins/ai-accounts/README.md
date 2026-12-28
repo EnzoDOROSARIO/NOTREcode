@@ -124,7 +124,8 @@ on the CLI's own profile, and a declaration with none gets its own profile direc
 about a declared account nobody created, with the command that finishes it. `provider: "api"` is reported with its exact
 `notre accounts add …` line: an API key needs the models provider it pays for, which a profile does not carry.
 `accounts.remove` is remembered: a declaration never creates that id again, nor adopts the CLI login it held, until
-`accounts.add` or `accounts.adopt` brings it back.
+`accounts.add` or `accounts.adopt` brings it back. Doctor checks missing names with the internal read
+`accounts.removed`. It returns only matching ids and their removal times. A deliberately removed id needs no action.
 
 ## A second account of the same provider
 

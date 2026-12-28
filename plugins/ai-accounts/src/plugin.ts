@@ -77,6 +77,7 @@ import {
   accountsRank,
   accountsRefresh,
   accountsRemove,
+  accountsRemoved,
   accountsSelect,
   accountsStatus,
   type Selection,
@@ -2013,6 +2014,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         unmappedCli,
         contribute(accountAnnouncement).impl({ name: 'no-announcement', run: () => Effect.succeed(null) }),
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
+        contribute(accountsRemoved).impl({ name: 'sqlite', run: input => store.removalsFor(input.ids) }),
         contribute(accountsWatch).impl({
           name: 'pubsub',
           run: () =>

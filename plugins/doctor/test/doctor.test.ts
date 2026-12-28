@@ -454,6 +454,40 @@ describe('installation.doctor', () => {
   )
 
   it.live(
+    'doctor respects a deliberate removal even when the active profile still declares the account',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'ai-accounts': { enabled: true } } } })
+        yield* dirs.writeJson(path.join(dirs.home, 'profiles', 'mine.json'), {
+          format: 'notrecode.profile',
+          version: 1,
+          name: 'mine',
+          accounts: [{ provider: 'codex', name: 'codex-work' }],
+        })
+        yield* session({
+          home: dirs.home,
+          env: { HOME: dirs.home, NOTRECODE_PROFILE: 'mine' },
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // First use reconciles the profile. Removing its one account leaves the declaration in place.
+            yield* kernel.invokeEncoded('accounts.list', {})
+            yield* kernel.invokeEncoded('accounts.remove', { account: 'codex-work', confirm: true })
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const accounts = report.findings.find(finding => finding.check === 'accounts')
+            assert.strictEqual(accounts?.status, 'ok')
+            assert.isNull(accounts?.hint)
+            assert.deepStrictEqual(yield* kernel.invokeEncoded('accounts.list', {}), [])
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime and the real account store, as the adjacent doctor cases do.
+    15_000,
+  )
+
+  it.live(
     'an account the active profile declares but the store does not have is a warn with the command that creates it',
     () =>
       Effect.gen(function* () {

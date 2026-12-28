@@ -91,6 +91,8 @@ const AccountsView = Schema.Array(
   }),
 )
 
+const RemovedAccounts = Schema.Array(Schema.Struct({ id: Schema.String, removedAt: Schema.Int }))
+
 /** `harness.versions` as far as the `clis` check needs it, decoded locally so the check needs no ai-accounts dependency. */
 const ClisView = Schema.Array(
   Schema.Struct({
@@ -373,17 +375,30 @@ export const doctorPlugin = definePlugin({
         )
       const signedOut = listed.accounts.filter(view => view.account.enabled && view.auth?.state === 'unauthenticated')
       const unknown = listed.accounts.filter(view => view.account.enabled && (view.auth == null || view.auth.state === 'unknown'))
-      // A profile declares the accounts a person expects; ai-accounts reconciles them on first use, so one still missing
-      // here needs a person (an API key's models provider, a renamed id): say which, with the command that finishes it.
+      // Reconciliation deliberately skips a removed id. Asking the person to declare it again cannot clear the warning.
       const declared = Option.getOrElse(yield* Effect.serviceOption(RuntimeProfile), () => null)?.accounts ?? []
-
-      const missing = declared.filter(account => !listed.accounts.some(view => view.account.id === account.name))
+      const absent = declared.map(account => account.name).filter(id => !listed.accounts.some(view => view.account.id === id))
+      const removed = new Set<string>()
+      if (absent.length > 0) {
+        const result = yield* kernel.invokeEncoded('accounts.removed', { ids: absent }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(RemovedAccounts)),
+          // A replacement for accounts.list need not track removals. Only positive evidence suppresses a warning.
+          Effect.catchTag('ResolutionError', () => Effect.succeed([])),
+          Effect.result,
+        )
+        if (result._tag === 'Failure')
+          return fail(
+            'accounts',
+            `Could not check which accounts were removed: ${failureText(result.failure)}`,
+            'Check that the accounts database is readable under `notre config get dataDir`, then run `notre doctor` again.',
+          )
+        for (const row of result.success) removed.add(row.id)
+      }
+      const missing = absent.filter(id => !removed.has(id))
       if (signedOut.length === 0 && missing.length === 0 && unknown.length === 0)
         return ok('accounts', `${listed.accounts.length} account(s), every enabled one signed in`)
       const parts = [
-        ...(missing.length === 0
-          ? []
-          : [`${missing.length} account(s) the active profile declares are not in the store: ${missing.map(account => account.name).join(', ')}`]),
+        ...(missing.length === 0 ? [] : [`${missing.length} account(s) the active profile declares are not in the store: ${missing.join(', ')}`]),
         ...(signedOut.length === 0 ? [] : [`${signedOut.length} enabled account(s) are signed out: ${signedOut.map(view => view.account.id).join(', ')}`]),
         ...(unknown.length === 0 ? [] : [`${unknown.length} enabled account(s) have unknown status: ${unknown.map(view => view.account.id).join(', ')}`]),
       ]
