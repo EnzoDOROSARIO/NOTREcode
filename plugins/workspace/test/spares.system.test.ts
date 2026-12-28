@@ -157,9 +157,7 @@ describe('a new thread with spare workspaces', () => {
         assert.include(yield* heldIn(git), 'one jj repository')
         // The keeper may already be making the next folder: its record leaves once that making fails too.
         assert.deepStrictEqual(
-          yield* failing.store.list().pipe(
-            Effect.repeat({ until: folders => folders.length === 0, schedule: Schedule.spaced('50 millis') }),
-          ),
+          yield* failing.store.list().pipe(Effect.repeat({ until: folders => folders.length === 0, schedule: Schedule.spaced('50 millis') })),
           [],
         )
         assert.deepStrictEqual(yield* failing.fs.readDirectory(`${failing.root}-threads`), ['thread-t1'])

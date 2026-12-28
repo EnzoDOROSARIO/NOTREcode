@@ -125,8 +125,7 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: a project with spare workspaces says nothing while all is well, two words when one is missing', () =>
     Effect.gen(function* () {
       const spare = (path: string) => inProject(path, Locator.attr('data-spare'))
-      const reads = (value: LandingProject['spare']) =>
-        Effect.map(fresh(), s => s.resolve(LoadBoard, loaded([{ ...notrecode, spare: value }, dshfiles])))
+      const reads = (value: LandingProject['spare']) => Effect.map(fresh(), s => s.resolve(LoadBoard, loaded([{ ...notrecode, spare: value }, dshfiles])))
       // Both ready, and one on its way: the number lives in the setting's own row, not on the page.
       ;(yield* reads({ size: 2, ready: 2, held: null })).expect(spare('/p/notrecode')).toBeAbsent()
       ;(yield* reads({ size: 2, ready: 1, held: null })).expect(spare('/p/notrecode')).toBeAbsent()

@@ -83,8 +83,7 @@ const headerGap = 8
 
 /** A header no taller than the reviewed one, on the same content: the reviewed block held the chevron, the name and the
  * counts a phone row gap apart, was at least 44 px tall, and stood the header's gap above the controls. */
-const reviewedHeight = (measured: Measured) =>
-  Math.max(44, measured.line.height + phoneRowGap + measured.counts.height) + headerGap + measured.actions.height
+const reviewedHeight = (measured: Measured) => Math.max(44, measured.line.height + phoneRowGap + measured.counts.height) + headerGap + measured.actions.height
 
 /** The three promises above, on one measured header: a mismatch names the project it read. */
 export const assertHeader = (where: string, measured: Measured) => {
