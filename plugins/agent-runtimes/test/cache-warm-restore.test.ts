@@ -578,7 +578,7 @@ const routingPlugin = (rows: Ref.Ref<ReadonlyArray<string>>, leases: Ref.Ref<num
       contribute(routingOf).impl({
         name: 'fixture',
         strength: 'normal',
-        run: () => Effect.map(Ref.get(rows), accounts => ({ accounts: accounts.map(account => ({ kind: 'claude', account, pinned: false })) })),
+        run: () => Effect.map(Ref.get(rows), accounts => ({ accounts: accounts.map((account, index) => ({ kind: `kind-${index}`, account, pinned: false })) })),
       }),
       contribute(agentExternalPlanCheck).impl({ name: 'fixture', strength: 'normal', run: () => Effect.succeed({ stop: null, nextCheckMs: 600_000 }) }),
       contribute(agentExternalAccount).impl({
@@ -711,6 +711,30 @@ describe('the restored keep-warm call follows the thread routing', () => {
       assert.strictEqual(yield* Ref.get(leases), 1, 'one lease, of the facts account')
       assert.strictEqual(yield* Ref.get(launches), 1, 'one CLI launch')
       assert.deepStrictEqual(yield* Ref.get(rows), ['account-fixture'], 'the thread stays on its account')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a thread that also used another provider gets its one lease and one call', () =>
+    Effect.gen(function* () {
+      const filename = yield* filenameIn
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const rows = yield* Ref.make<ReadonlyArray<string>>(['account-of-another-provider', 'account-fixture'])
+      const leases = yield* Ref.make(0)
+      const launches = yield* Ref.make(0)
+      yield* routedRun(filename, rows, leases, kernel =>
+        Effect.gen(function* () {
+          const threadId = yield* armedTurn(kernel, 'turn-restored')
+          yield* restoredCacheWarmCall({ agent, spawner: countingSpawner(launches), path, deps: Effect.succeed(launchDeps(fs)) })({
+            facts: { ...factsOf(threadId, 1_000, null), runId: 'turn-restored', cwd: path.dirname(filename) },
+            appended: '',
+            call: 1,
+          }).pipe(Effect.provideService(Kernel, kernel))
+        }),
+      )
+      assert.strictEqual(yield* Ref.get(leases), 1, 'one lease, of the facts account')
+      assert.strictEqual(yield* Ref.get(launches), 1, 'one CLI launch')
+      assert.deepStrictEqual(yield* Ref.get(rows), ['account-of-another-provider', 'account-fixture'], 'the thread stays on its account')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

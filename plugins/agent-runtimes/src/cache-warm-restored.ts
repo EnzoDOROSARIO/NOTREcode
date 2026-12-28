@@ -41,11 +41,11 @@ const restoredActor = (facts: CacheWarmFacts): Invocation => ({
 })
 
 /**
- * The thread's routing rows (`accounts.thread`) must all name `account`. A thread with no row, a row on another account,
- * a failed read or no account plugin is a refusal: a call that would lease `account` again would bind the thread to it
- * (`stick`) and move its last-used time, which is only right while the thread is still on it. The rows are not filtered by
- * kind: the kind an agent runs as is configured in ai-accounts, not known here, so a thread with a row of any other kind
- * is refused too (no call, never a wrong one).
+ * One of the thread's routing rows (`accounts.thread`) must name `account`. The thread has one row per kind of account and an
+ * account has one kind, so the row that names it is its kind's row: the rows of other providers the thread also used say
+ * nothing about it. A thread with no row, no row on `account`, a failed read or no account plugin is a refusal: a call that
+ * would lease `account` again would bind the thread to it (`stick`) and move its last-used time, which is only right while
+ * the thread is still on it.
  *
  * The read and the lease that follows are two steps: a switch between them is a few milliseconds and is accepted.
  */
@@ -59,7 +59,7 @@ const routingRefusal = Effect.fn('keep-warm routing read')(function* (input: { r
   const rows = decoded.value.accounts
   if (rows.length === 0) return 'no-routing-row' as const
 
-  return rows.every(row => row.account === input.account) ? null : ('routed-elsewhere' as const)
+  return rows.some(row => row.account === input.account) ? null : ('routed-elsewhere' as const)
 })
 
 /**
