@@ -11,8 +11,8 @@ import {
   postOnce,
   publishAgentEvent,
 } from '@notrecode/agent-loop'
-import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
-import { agentQueueAdd } from '@notrecode/agent-loop/queue'
+import { liveGoalRounds, nothingToRunHint, ThreadModelRoute, turnRunKind } from '@notrecode/agent-loop/contracts'
+import { agentQueueAdd, agentTurnRoom } from '@notrecode/agent-loop/queue'
 import { ThreadSettings } from '@notrecode/agent-loop/thread-settings'
 import { TurnMessages } from '@notrecode/agent-loop/turn-messages'
 import { EventBus } from '@notrecode/events-bus'
@@ -1495,12 +1495,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * Starts the turn that reads `unread`: for whoever asks when every writer may join their turn, else for the writer who
        * may do least. When nobody's rights hold them all, the messages stay on the thread for the next turn a person starts.
        */
-      const startReading = Effect.fn('runtime start turn for unread')(function* (unread: ReadonlyArray<Message>, input: typeof agentRun.input.Type) {
+      const startReading = Effect.fn('runtime start turn for unread')(function* (
+        unread: ReadonlyArray<Message>,
+        input: typeof agentRun.input.Type,
+        options?: { readonly asWriter?: boolean },
+      ) {
         const kernel = yield* Kernel
         const current = yield* CurrentInvocation
+        // A recovery pass acts for nobody: when the person did not write the unread input, the turn may not carry their name,
+        // so it has no caller and runs for whom its writers' own rights answer (`TurnMessages.starterOf`, `answersAs`).
+        const caller = options?.asWriter === true && !TurnMessages.wrote(unread, current.participant) ? undefined : current.participant
         const starter = yield* TurnMessages.starterOf(unread, {
           threadId: input.threadId,
-          caller: current.participant,
+          caller,
           selfId: ExternalThreadHistory.participantIdOf(definition.id),
         })
         if (Option.isSome(starter)) {
@@ -1581,6 +1588,41 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // Nobody can say: the turn starts as it always did, and its own limit answers.
           Effect.catchCause(cause => Effect.as(Effect.logDebug('the room for unread input could not be read', { threadId }, cause), false)),
         )
+      /** Whether the native turn that ran a thread last waits for room, as the message queue answers for it (`agent.turn.room`). */
+      const nativeWaits = (runId: string, threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const { waitsUntil } = yield* kernel.invoke(agentTurnRoom, { runId })
+          if (waitsUntil === null || waitsUntil <= (yield* Clock.currentTimeMillis)) return false
+          yield* UnreadRetry.keep({ agent: definition.id, threadId, reason: 'the agent of the last turn has no room', model: null })
+
+          return true
+        }).pipe(
+          // Nobody can say: the turn starts as it always did.
+          Effect.catchCause(cause => Effect.as(Effect.logDebug('the room of the native turn could not be read', { threadId, runId }, cause), false)),
+        )
+      /**
+       * What the native turn that ran a thread last starts with. A thread with a saved model starts on it (`{ threadId }`),
+       * as the composer chose. Without one, the agent, model, profile and route that turn ran on come from its stored input,
+       * so the room asked for that turn and the start speak of the same agent. An unreadable input starts `{ threadId }`.
+       */
+      const nativeStartOf = (runId: string, threadId: string) =>
+        Effect.gen(function* () {
+          if ((yield* threadModel(threadId)) !== undefined) return { threadId }
+          const kernel = yield* Kernel
+          const detail = yield* kernel.invoke(runsGet, { runId })
+          const read = Schema.decodeUnknownOption(agentRun.input)(detail.input)
+          if (Option.isNone(read)) return { threadId }
+          const { agent, model, profile, route } = read.value
+
+          return {
+            threadId,
+            ...(agent === undefined ? {} : { agent }),
+            ...(model === undefined ? {} : { model }),
+            ...(profile === undefined ? {} : { profile }),
+            ...(route === undefined ? {} : { route }),
+          }
+        }).pipe(Effect.catchCause(() => Effect.succeed({ threadId })))
       const mailSkips = definition.unreadMailSkips ?? unreadMailSkipsDefault
       /**
        * Whether the thread holds input its latest turn of this kind never read; if so, starts the turn that reads it.
@@ -1629,13 +1671,25 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (mailOnly && old) return yield* settled
           // Recovery visits the last turn of each runtime. Only the one still serving this thread may wake it.
           if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread: waking })) return yield* settled
+          // The thread's last turn is a native one that finished before this input arrived (`readElsewhere` kept every CLI's turn
+          // out): the native agent reads it, on the thread's own model, not this CLI's old route (2026-12-28: a CLI that ran there
+          // earlier took the thread). It waits while the native agent has no room.
+          const present = yield* UnreadNotice.latestTurn(latest.threadId)
+          if (present !== undefined && present.kind === turnRunKind) {
+            if (mailOnly && UnreadMail.startsByName(definition.id, mailSkips)) return yield* settled
+            if (yield* nativeWaits(present.runId, latest.threadId)) return false
+            const run = yield* startReading(unread, yield* nativeStartOf(present.runId, latest.threadId), { asWriter: true })
+            yield* settled
+
+            return run.started
+          }
           const continuation: Pick<typeof agentRun.input.Type, 'route'> = mailOnly ? UnreadMail.continuation(turn.value) : {}
           const model = continuation.route?.model ?? (yield* threadModel(latest.threadId))
           if (model !== undefined && (yield* modelVerdict({ threadId: latest.threadId, model }))._tag === 'Deny') {
             // An agent's mail does not wait for a person: the turn that reads it runs on the thread's own model, as for a
             // mail that meets an idle thread (2026-12-25: a moved thread left four mails unread).
             if (unread.some(UnreadMail.isMail) && !old && !UnreadMail.startsByName(model, mailSkips)) {
-              const moved = yield* Effect.exit(startReading(unread, { threadId: latest.threadId }))
+              const moved = yield* Effect.exit(startReading(unread, { threadId: latest.threadId }, { asWriter: true }))
               if (Exit.isSuccess(moved)) {
                 yield* settled
                 return moved.value.started
@@ -1651,8 +1705,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             return false
           }
           if (mailOnly && UnreadMail.startsByName(definition.id, mailSkips)) return yield* settled
-          if (latest.state === 'cancelled' && (yield* waitsForRoom(latest.threadId))) return false
-          const run = yield* startReading(unread, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn), ...continuation })
+          if (yield* waitsForRoom(latest.threadId)) return false
+          const run = yield* startReading(unread, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn), ...continuation }, { asWriter: true })
           yield* settled
 
           return run.started
