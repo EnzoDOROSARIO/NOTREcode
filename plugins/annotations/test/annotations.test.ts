@@ -28,6 +28,20 @@ import { SqlClient } from 'effect/sql'
 import { scratch, session } from './harness.ts'
 
 /**
+ * Waits for the turn `annotations.send` started, whether it still runs or has already ended: once it has ended, a second
+ * `agent.run` has nothing to run. The agent's answer must be there either way.
+ */
+const sentTurnEnded = Effect.fn('sentTurnEnded')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  yield* kernel.invoke(agentRun, { threadId, wait: true }).pipe(Effect.catchTag('NothingToRun', () => Effect.void))
+  const { messages } = yield* kernel.invoke(messagesList, { thread: threadId })
+  assert.isTrue(
+    messages.some(message => message.author.kind === 'agent'),
+    'the turn the send started answered',
+  )
+})
+
+/**
  * Annotations end to end on the runtime a release boots: drafts are one person's on one thread, the next message that
  * person sends carries them as quote parts and settles them, and the agent's prompt reads each quote with its comment.
  */
@@ -348,7 +362,7 @@ describe('annotations', () => {
           ])
 
           // Send started the turn there; it ends before the context is read, so the scratch home is idle at the end.
-          yield* kernel.invoke(agentRun, { threadId: fixes.id, wait: true })
+          yield* sentTurnEnded(fixes.id)
           const prompt = JSON.stringify(yield* kernel.invoke(agentContext, { threadId: fixes.id }))
           assert.include(prompt, 'src/upload.ts:4-5')
           assert.include(prompt, 'for (let attempt = 0; attempt < 3; attempt++)')
@@ -359,7 +373,7 @@ describe('annotations', () => {
           yield* kernel.invoke(annotationsAdd, { threadId: review.id, text: 'throw', comment: 'Say why', path: 'src/upload.ts', startLine: 12 })
           const fresh = yield* kernel.invoke(annotationsSend, { threadId: review.id, to: 'new', text: 'Please fix' })
           // Its turn started with the send; wait for it so the scratch home is idle when the test ends.
-          yield* kernel.invoke(agentRun, { threadId: fresh.threadId, wait: true })
+          yield* sentTurnEnded(fresh.threadId)
           assert.notInclude([review.id, fixes.id], fresh.threadId)
           assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: fresh.threadId })).title, 'Comments on src/upload.ts')
           const posted = (yield* kernel.invoke(messagesList, { thread: fresh.threadId })).messages[0]
