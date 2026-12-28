@@ -15,6 +15,8 @@ in row TR3 of [plans/17](../17-verification-debt.md).
 - [x] One real try on a new private scratch repository, with a separate copy of gh 2.108.0 (ask zqxcdfty, owner: "yes ok"). Proof: run on 28 December, 77 s, every step passed; numbers under "The real try" ^jfgtc6st
 - [ ] Delete the archived private repository `notrecode-gh-listen-scratch` (ask zqxcdfty). It waits for the owner's own yes to the deletion; nothing else is left on GitHub ^dkp4vw7r
 - [ ] gh 2.102.0 to 2.108.0 on the M4, the M1 and cachyos (ask zqxcdfty). The try was good; it waits for the build and comparison on cachyos, then for the owner's yes to the sudo steps below by name; nothing else needs it. Untested: whether a password typed at the App Store step gets through; the prepared fix removes that step on the M4 and the M1, and only the way back still runs it. Details below ^vyg6wtk1
+- [x] A push makes a wait for checks fire with `checks … none` before any check has started, with plain polling too (seen in the real try; the orchestrator asked for its own item). Repair: `none` is no checks event, with a test that is red first. Proof: `github-pr.test.ts` (red: `pr:acme/app#12:checks:b2:none`) and the wake test in `github-pr-events.test.ts` ^h4n8w2cz
+- [ ] A wait on a pull request that is closed without a merge does not end: it keeps asking GitHub, and the agent is not told (found while reading h4n8w2cz; the orchestrator asked for its own item). Repair after h4n8w2cz: the wait ends and says "closed without a merge", and that a reopened pull request needs a new wait; test red first. A wait without `once` does not end on a merge either, so that case is part of it ^m7c3q9ry
 
 ## The real try
 

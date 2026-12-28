@@ -62,8 +62,9 @@ default agent's allowlist.
 `github.pr` names its events in `events?`. A `checks` event is keyed by the head it settled for
 (`pr:acme/app#12:checks:b2:passing`), so a push whose checks finish before the next poll fires it even when the result
 matches the previous head; a rollup still running (`state: PENDING`, or a `status` other than `COMPLETED`) fires nothing,
-and a legacy commit `StatusContext` (`state: SUCCESS | FAILURE | ERROR | PENDING`, no `status`/`conclusion`) counts like a
-check run's `conclusion`.
+and so does a head with no checks yet (`none`) until its first check runs; a legacy commit `StatusContext`
+(`state: SUCCESS | FAILURE | ERROR | PENDING`, no `status`/`conclusion`) counts like a check run's `conclusion`. `checks` fires
+when the checks have finished, and stays quiet while the pull request has none.
 
 `github.pr` looks with `gh pr view` every minute by default, or on `every`. With `pullRequestEvents: auto` it also
 hears GitHub's pull request events at once through `gh event listen` while the pull request is open on `github.com`

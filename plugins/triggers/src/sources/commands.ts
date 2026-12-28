@@ -263,8 +263,9 @@ const prEvents = (current: Json, previous: Json | null): ReadonlyArray<{ readonl
   if (previous !== null) {
     if (changed('review') && Template.fieldOf(current, 'review') !== null) events.push({ name: 'review', detail: String(Template.fieldOf(current, 'review')) })
     // Keyed by head, not by the aggregate alone: a push whose checks finish before the next poll with the same result
-    // as the previous head must still say checks settled for the new head.
-    if ((changed('checks') || changed('head')) && Template.fieldOf(current, 'checks') !== 'pending')
+    // as the previous head must still say checks settled for the new head. 'none' is not a result either: a head with
+    // no checks yet has not settled, and the event waits for the first check to run.
+    if ((changed('checks') || changed('head')) && !['pending', 'none'].includes(String(Template.fieldOf(current, 'checks'))))
       events.push({ name: 'checks', detail: `${String(Template.fieldOf(current, 'head'))}:${String(Template.fieldOf(current, 'checks'))}` })
     if (changed('comments') && Number(Template.fieldOf(current, 'comments')) > Number(Template.fieldOf(previous, 'comments')))
       events.push({ name: 'comment', detail: String(Template.fieldOf(current, 'comments')) })
@@ -423,7 +424,7 @@ export const commandSources = (input: {
     ...triggerSource({
       type: 'github.pr',
       description:
-        'A GitHub pull request changed, read with `gh pr view` every minute; with `pullRequestEvents: auto` also heard through `gh event listen` (gh 2.105.0 or later, github.com): merged, closed, reopened, review, checks (settled), comment, push.',
+        'A GitHub pull request changed, read with `gh pr view` every minute; with `pullRequestEvents: auto` also heard through `gh event listen` (gh 2.105.0 or later, github.com): merged, closed, reopened, review, checks (settled), comment, push. `checks` fires when the checks have finished, and stays quiet while the pull request has none.',
       config: PrConfig,
       eventData: Schema.Struct({
         repo: Schema.String,

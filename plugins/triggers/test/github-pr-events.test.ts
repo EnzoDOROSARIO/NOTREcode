@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import {
   Clock,
   Deferred,
@@ -15,6 +16,7 @@ import {
   Option,
   Path,
   Queue,
+  Ref,
   References,
   Schedule,
   Schema,
@@ -24,7 +26,8 @@ import {
 } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TestClock } from 'effect/testing'
-import { type SourceEvent, triggersPlugin, triggersSource } from '../src/index.ts'
+import { type Fire, type SourceEvent, triggersPlugin, triggersSource, wakeMe } from '../src/index.ts'
+import { as, boot, type Recorded, scratch, supervise } from './harness.ts'
 import { makePullRequestListeners } from '../src/sources/pull-request-listeners.ts'
 
 const database = temporaryDatabase('notrecode.sqlite')
@@ -804,5 +807,68 @@ describe('github.pr event listening', () => {
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database)))
     },
     15_000,
+  )
+})
+
+describe('wake.me on checks', () => {
+  it.effect(
+    'wake.me on checks says in its answer that no checks yet is not an event, and a merged wait does not',
+    () => {
+      const gh = memoryGh(() => undefined)
+
+      return Effect.gen(function* () {
+        const { db } = yield* scratch
+        const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+        const kernel = yield* boot({ db, calls, triggers: { reconcileInterval: '1 day', restartDelay: '1 day' } }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, gh.spawner),
+        )
+        const thread = yield* as(kernel.invoke(threadsCreate, { title: 'waits for checks' }))
+        const armed = yield* as(kernel.invoke(wakeMe, { threadId: thread.id, on: 'pr', target: 'acme/app#12', event: 'checks' }))
+        assert.include(
+          armed.summary,
+          'No checks yet is not an event: this wakes when the checks have finished, and stays quiet while the pull request has none.',
+        )
+        const merged = yield* as(kernel.invoke(wakeMe, { threadId: thread.id, on: 'pr', target: 'acme/app#12', event: 'merged' }))
+        assert.notInclude(merged.summary, 'No checks yet')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database)))
+    },
+    15_000,
+  )
+
+  it.effect(
+    'a checks wait fires once, when a head with no checks gets a finished check, and stays quiet on equal looks',
+    () => {
+      let snapshot: ReturnType<typeof view> = view('a1')
+      const gh = memoryGh(call => (call.args[0] === 'pr' && call.args[1] === 'view' ? { stdout: JSON.stringify(snapshot) } : undefined))
+      // One minute per step, so each look on the way runs; `none` when nothing fired in the time.
+      const nextWithin = (next: Effect.Effect<Fire>, minutes: number) =>
+        Effect.raceFirst(
+          Effect.asSome(next),
+          Effect.as(
+            Effect.forEach(Array.from({ length: minutes }), () => TestClock.adjust('1 minute'), { discard: true }),
+            Option.none<Fire>(),
+          ),
+        )
+
+      return Effect.gen(function* () {
+        const { db } = yield* scratch
+        const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+        const kernel = yield* boot({ db, calls, spawner: gh.spawner, triggers: { reconcileInterval: '1 day', restartDelay: '1 day' } })
+        const thread = yield* as(kernel.invoke(threadsCreate, { title: 'waits for checks' }))
+        yield* as(kernel.invoke(wakeMe, { threadId: thread.id, on: 'pr', target: 'acme/app#12', event: 'checks' }))
+        const fires = yield* supervise(kernel)
+
+        // The first look only records a finished head: nothing fires.
+        assert.isTrue(Option.isNone(yield* nextWithin(fires.next, 10)), 'the first look only records a finished head: nothing fires')
+        // A push to a head with no checks yet is not a finished check: it fires nothing, however many looks follow.
+        snapshot = { ...view('b2'), statusCheckRollup: [] }
+        assert.isTrue(Option.isNone(yield* nextWithin(fires.next, 10)), 'a push to a head with no checks yet fires nothing')
+        snapshot = view('b2')
+        const fired = Option.getOrThrow(yield* nextWithin(fires.next, 5))
+        assert.strictEqual(fired.event.key, 'pr:acme/app#12:checks:b2:passing')
+        assert.isTrue(Option.isNone(yield* nextWithin(fires.next, 10)), 'equal looks after the finished check fire nothing')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    },
+    30_000,
   )
 })

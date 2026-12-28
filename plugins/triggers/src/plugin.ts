@@ -1303,9 +1303,19 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
 
               const watched = input.on === 'thread' && target !== undefined && target !== threadId ? `, on messages in ${yield* threadNamed(target)}` : ''
 
+              // A checks wait on a repository without checks can stay quiet for good: say so where the agent reads the answer.
+              const noChecksYet =
+                input.on === 'pr' &&
+                (input.event ?? '')
+                  .split(',')
+                  .map(part => part.trim())
+                  .includes('checks')
+                  ? '. No checks yet is not an event: this wakes when the checks have finished, and stays quiet while the pull request has none.'
+                  : ''
+
               return {
                 trigger,
-                summary: `${trigger.name}: ${trigger.summary}${trigger.once ? ' (once)' : ''} → wakes ${yield* threadNamed(threadId)}${watched}`,
+                summary: `${trigger.name}: ${trigger.summary}${trigger.once ? ' (once)' : ''} → wakes ${yield* threadNamed(threadId)}${watched}${noChecksYet}`,
               }
             }),
         }),
