@@ -1737,7 +1737,7 @@ const styles = {
     transitionProperty: 'transform',
     transitionDuration: 'slow',
     transitionTimingFunction: 'drawer',
-    'body:has(#phone-nav[data-phone-bar-over]:not([data-hidden])):not(:has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus)):not(:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus)) [data-phone] &':
+    'body:has(#phone-nav[data-phone-bar-over]:not([data-hidden])):is([data-keyboard-down] *, :not(:has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus)):not(:has(#search-screen :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])):focus))) [data-phone] &':
       { transform: 'translateY(-24px)', transitionDuration: 'fast' },
     '@media (prefers-reduced-motion: reduce)': { transitionProperty: 'none' },
     // The room under a new thread's composer is `startRoom`'s.
