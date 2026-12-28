@@ -4660,6 +4660,85 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
+  it.effect('scene: folding a parent takes its hidden subagent out of the selection, and Done marks only the rows on screen', () =>
+    Effect.gen(function* () {
+      const { s, fold } = yield* mixedTree
+      // Its subagents work, so lead is open by itself: mid is a row on screen.
+      s.expect(Locator.attr('data-thread', 'mid')).toHaveAttribute('data-child-of', 'lead')
+      const picked = Locator.attr('id', 'selection-count')
+      s.click(Locator.attr('id', 'thread-select-start'))
+      for (const id of ['mid', 'alone']) s.click(Locator.inside(Locator.attr('data-thread', id), Locator.attr('type', 'checkbox')))
+      s.expect(picked).toHaveText('2 selected')
+      // mid does not run, so the fold draws it nowhere: it leaves the batch with the screen.
+      fold()
+      s.expect(Locator.attr('data-thread', 'mid')).toBeAbsent()
+      s.expect(picked).toHaveText('1 selected')
+      s.click(Locator.attr('id', 'done-selected'))
+        .expectExact(MarkThread.make({ threadId: 'alone', mark: 'done', selection: ['alone'] }))
+        .resolve(MarkThread, ThreadListMessage.RemoteMarked())
+    }),
+  )
+
+  it.effect('scene: closing "N finished" takes the subagents it hides out of the selection', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('works', 8), thread('settled', 7), thread('alone', 6)], { facts: 'pending' })
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...fact('works', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            { ...fact('settled', false), parent: 'lead' },
+            { ...fact('alone', false), state: 'working', activity: 'Thinking' },
+          ],
+        }),
+      )
+      // Its subagent works, so lead is open by itself; the settled one stays behind its line.
+      s.expect(Locator.attr('data-thread', 'settled')).toBeAbsent()
+      const line = Locator.attr('data-row-children-finished', 'lead')
+      s.click(line)
+      s.expect(Locator.attr('data-thread', 'settled')).toHaveAttribute('data-child-of', 'lead')
+      const picked = Locator.attr('id', 'selection-count')
+      s.click(Locator.attr('id', 'thread-select-start'))
+      for (const id of ['settled', 'alone']) s.click(Locator.inside(Locator.attr('data-thread', id), Locator.attr('type', 'checkbox')))
+      s.expect(picked).toHaveText('2 selected')
+      // Closing the line draws it nowhere: it leaves the batch with the screen.
+      s.click(line)
+      s.expect(Locator.attr('data-thread', 'settled')).toBeAbsent()
+      s.expect(picked).toHaveText('1 selected')
+    }),
+  )
+
+  it.effect('scene: closing "N waiting" takes the subagents it hides out of the selection', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('works', 8), thread('parked', 7), thread('alone', 6)], { facts: 'pending' })
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...fact('works', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            // It waits on a timer, so it goes on by itself: behind the line, drawn once that line opened.
+            { ...fact('parked', false), state: 'waiting', wake: { on: 'a timer', at: 4_000_000_000_000 }, parent: 'lead' },
+            { ...fact('alone', false), state: 'working', activity: 'Thinking' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-thread', 'parked')).toBeAbsent()
+      const line = Locator.attr('data-row-children-waiting', 'lead')
+      s.expect(line).toHaveText('1 waiting · resumes by itself')
+      s.click(line)
+      s.expect(Locator.attr('data-thread', 'parked')).toHaveAttribute('data-child-of', 'lead')
+      const picked = Locator.attr('id', 'selection-count')
+      s.click(Locator.attr('id', 'thread-select-start'))
+      for (const id of ['parked', 'alone']) s.click(Locator.inside(Locator.attr('data-thread', id), Locator.attr('type', 'checkbox')))
+      s.expect(picked).toHaveText('2 selected')
+      s.click(line)
+      s.expect(Locator.attr('data-thread', 'parked')).toBeAbsent()
+      s.expect(picked).toHaveText('1 selected')
+    }),
+  )
+
   it.effect('scene: a subagent that asks for the person is drawn with either choice', () =>
     Effect.gen(function* () {
       const { s, fold, choose } = yield* mixedTree

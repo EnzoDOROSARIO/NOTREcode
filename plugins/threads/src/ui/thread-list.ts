@@ -2563,9 +2563,10 @@ const drawnRoots = (model: DrawnInput): ReadonlyArray<Thread> => {
 
 /**
  * The loaded rows the list draws now: the rows of its open sections or groups, the opened extra groups' rows, and the
- * subagents under each opened row that is drawn. What the list asks the server about, so a folded Done costs nothing.
+ * subagents under each opened row that is drawn, either every loaded one (`'loaded'`, what the list asks the server
+ * about) or only those on screen (`'shown'`, what a batch may touch). A folded Done thus costs nothing.
  */
-const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
+const drawnRows = (model: DrawnInput, nests: 'loaded' | 'shown' = 'loaded'): ReadonlySet<string> => {
   if (model.query.trim() !== '') return new Set(model.hits.map(hit => hit.thread.id))
   if (readGroup(model) === 'state' && !model.factsRead) return new Set()
   const { facts, threads, placeOf } = placesOf(model)
@@ -2574,11 +2575,13 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
     if (place === 'draft') return model.collapsed.includes('extra:drafts')
     return place === 'orphan' && model.collapsed.includes(`extra:parent:${facts[thread.id]?.parent ?? ''}`)
   })
-  const { childrenOf } = childRows({ ...model, facts })
+  const { childrenOf, shownOf, drawnByItem } = childRows({ ...model, facts })
+  const nested = (id: string): ReadonlyArray<string> =>
+    nests === 'loaded' ? childrenOf(id).map(child => child.id) : [...shownOf(id).map(child => child.id), ...drawnByItem(id)]
   const withOpened = (level: ReadonlyArray<string>, drawn: ReadonlySet<string>): ReadonlySet<string> => {
     const children = level
       .filter(id => opensChildren(model, id))
-      .flatMap(id => childrenOf(id).map(child => child.id))
+      .flatMap(nested)
       .filter(id => !drawn.has(id))
     return children.length === 0 ? drawn : withOpened(children, new Set([...drawn, ...children]))
   }
@@ -2664,7 +2667,7 @@ const paintedAfter = (model: PaintInput) => model.painted || !firstPaintPending(
 
 /** An archived row is read-only, so a batch never takes one: the Archived view offers no selection at all. */
 const selectableThreads = (model: DrawnInput): ReadonlySet<string> => {
-  const drawn = drawnRows(model)
+  const drawn = drawnRows(model, 'shown')
   return new Set(
     knownThreads(model)
       .filter(thread => thread.archivedAt === null && drawn.has(thread.id))
@@ -2680,6 +2683,12 @@ const bandMessage = (step: BandStep) =>
     Ended: () => ThreadListMessage.EndedBand(),
     Cancelled: () => ThreadListMessage.CancelledBand(),
   })
+
+/** What of the batch stays drawn: a row that leaves the screen leaves the batch with it. */
+const selectionLeft = (model: DrawnInput & { readonly selected: ReadonlyArray<string> }) => {
+  const drawn = selectableThreads(model)
+  return model.selected.filter(id => drawn.has(id))
+}
 
 /** The title the notice names a row by; the row is still drawn unless it was archived, so the id is the last resort. */
 const titleOf = (threads: ReadonlyArray<Thread>, threadId: string): string => threads.find(thread => thread.id === threadId)?.title ?? threadId
@@ -4889,16 +4898,15 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const resets = option === 'expandSubagents'
         const expandedParents = resets ? [] : $.model.expandedParents
         const foldedParents = resets ? [] : $.model.foldedParents
-        return $.evolve({ ...display, displayChoice: choice, expandedParents, foldedParents }).run(
+        const selected = selectionLeft({ ...$.model, ...display, expandedParents, foldedParents })
+        return $.evolve({ ...display, displayChoice: choice, expandedParents, foldedParents, selected }).run(
           RememberListDisplay.make({ display: choice }),
           ...(resets ? [RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } })] : []),
         )
       },
       ChoseRunningShows: ($, { shows }) => {
         const display = { ...$.model.displayChoice, runningShows: shows }
-        // A row that is no longer drawn leaves the batch, as a folded group's do.
-        const drawn = selectableThreads({ ...$.model, runningShows: shows })
-        return $.evolve({ displayChoice: display, runningShows: shows, selected: $.model.selected.filter(id => drawn.has(id)) }).run(
+        return $.evolve({ displayChoice: display, runningShows: shows, selected: selectionLeft({ ...$.model, runningShows: shows }) }).run(
           RememberListDisplay.make({ display }),
         )
       },
@@ -5189,6 +5197,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           : $.model.childPages[threadId] === undefined
             ? { ...$.model.childReads, [threadId]: { loading: true, error: '' } }
             : Record.remove($.model.childReads, threadId)
+        const selected = selectionLeft({ ...$.model, expandedParents, foldedParents, finishedShown, waitingShown, childrenDrawn })
         const folded = $.evolve({
           expandedParents,
           foldedParents,
@@ -5196,6 +5205,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           waitingShown,
           childrenDrawn,
           childReads,
+          selected,
           ...(open ? { childAhead: $.model.childAhead === threadId ? '' : $.model.childAhead } : {}),
         })
         if (open || $.model.childPages[threadId] === undefined) return folded.run(remember)
@@ -5220,14 +5230,16 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           ? loading
           : loading.run(LoadChildren.make({ parent: threadId, limit: childPageLimit($.model), ...askedAt($.model.feed) }))
       },
-      ToggledFinishedChildren: ($, { threadId }) =>
-        $.evolve({
-          finishedShown: $.model.finishedShown.includes(threadId) ? $.model.finishedShown.filter(id => id !== threadId) : [...$.model.finishedShown, threadId],
-        }),
-      ToggledWaitingChildren: ($, { threadId }) =>
-        $.evolve({
-          waitingShown: $.model.waitingShown.includes(threadId) ? $.model.waitingShown.filter(id => id !== threadId) : [...$.model.waitingShown, threadId],
-        }),
+      ToggledFinishedChildren: ($, { threadId }) => {
+        const finishedShown = $.model.finishedShown.includes(threadId)
+          ? $.model.finishedShown.filter(id => id !== threadId)
+          : [...$.model.finishedShown, threadId]
+        return $.evolve({ finishedShown, selected: selectionLeft({ ...$.model, finishedShown }) })
+      },
+      ToggledWaitingChildren: ($, { threadId }) => {
+        const waitingShown = $.model.waitingShown.includes(threadId) ? $.model.waitingShown.filter(id => id !== threadId) : [...$.model.waitingShown, threadId]
+        return $.evolve({ waitingShown, selected: selectionLeft({ ...$.model, waitingShown }) })
+      },
       ShowMoreChildren: ($, { threadId }) => {
         const page = $.model.childPages[threadId]
         const read = $.model.childReads[threadId]
@@ -5787,9 +5799,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       },
       ToggledProject: ($, { project }) => {
         const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
-        // A folded group's rows are not drawn, so they leave the batch with the screen.
-        const shown = selectableThreads({ ...$.model, collapsed })
-        return $.evolve({ collapsed, selected: $.model.selected.filter(threadId => shown.has(threadId)) }).run(
+        return $.evolve({ collapsed, selected: selectionLeft({ ...$.model, collapsed }) }).run(
           RememberListFolds.make({ folds: { collapsed, expandedParents: $.model.expandedParents, foldedParents: $.model.foldedParents } }),
         )
       },
