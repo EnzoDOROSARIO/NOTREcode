@@ -627,7 +627,12 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       }
 
       /** The lease of a selected account, with why it was that one. `ineligible`: accounts dropped before the ranking, with their real reason. */
-      const leaseSelected = (selection: Selection, host: string, model: string | null | undefined, ineligible: ReadonlyArray<Skipped>): Effect.Effect<ExternalAccountLease> => {
+      const leaseSelected = (
+        selection: Selection,
+        host: string,
+        model: string | null | undefined,
+        ineligible: ReadonlyArray<Skipped>,
+      ): Effect.Effect<ExternalAccountLease> => {
         const dropped = new Set(ineligible.map(entry => entry.account))
         const skipped = [...ineligible, ...selection.skipped.filter(entry => !dropped.has(entry.account))]
 
