@@ -291,6 +291,11 @@ and says which of its own lines it retracts.
       Starts again: one kind at a time, its docs and a scratch profile. ^pm2w8nqf
 - [ ] API-key providers get a provider-level list, in the models plugin (step 7, OpenRouter/LiteLLM shape). Waits: it is a
       second system for one concern until step 6 lands. Starts again: after step 6, with `plans/31-deferred.md`. ^pm5c1jyd
+- [ ] The model picker names the ids an allow-list leaves out when the list matches only in part. Today it shows the models
+      that match, and the ids that match nothing are counted only in the catalogue detail; the picker's text with the
+      command to copy comes only when no id matches. Waits: found in the review of pull request 166, kept for later by
+      the orchestrator. Starts again: `ProviderLists.noneListed` and the `notice` row of `picker-rows.ts`, with a render
+      test and pictures. ^pm4v7rkx
 
 ## Can one model have defaults across providers and harnesses? (6e1e5tze)
 
