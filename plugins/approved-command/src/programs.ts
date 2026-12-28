@@ -3,6 +3,8 @@
  * through the plugin's internal option, so nothing here reads `process`, a home folder or the environment by itself.
  */
 
+import type { Path } from 'effect'
+
 export interface ApprovedCommandPrograms {
   /** Absolute path of the ssh client: a bare name is refused, PATH lookups are not trusted for what dials a machine. */
   readonly ssh: string
@@ -28,6 +30,25 @@ export interface ApprovedCommandPrograms {
   readonly connectSeconds: number
   /** How long one exchange may last, the person's fingerprint included. Default 300 000. */
   readonly exchangeMs: number
+}
+
+/** The folder a build ships this plugin's `mac/`, `native/` and `install/` in, beside its bundle (`apps/cli/build.ts`). */
+const shippedSourcesFolder = 'approved-command'
+
+/**
+ * The folder with `mac/`, `native/` and `install/` for the code that runs from `modulePath`: the plugin's own folder in a
+ * checkout (`src/` beside it), the `approved-command` folder beside a bundle (its code in `chunks/`, or in the entry
+ * beside it), and, for a single-file binary, the folder beside the binary. The same rule the skills pack uses
+ * (`plugins/skills/src/plugin.ts`). The folder is not checked here; `prepare` names what is missing.
+ */
+export const sourcesFolderOf = (input: { readonly modulePath: string; readonly execPath: string; readonly path: Path.Path }): string => {
+  const { modulePath, execPath, path } = input
+  if (modulePath.includes('/$bunfs/')) return path.join(path.dirname(execPath), shippedSourcesFolder)
+  const directory = path.dirname(modulePath)
+  if (modulePath.endsWith('.mjs'))
+    return path.join(path.basename(directory) === 'chunks' ? path.dirname(directory) : directory, shippedSourcesFolder)
+
+  return path.resolve(directory, '..')
 }
 
 /** Both macOS and Linux join with `/`, and every path here is one of those. */

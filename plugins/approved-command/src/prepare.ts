@@ -35,6 +35,26 @@ const linuxProcessors = new Map([
 ])
 
 const failure = (message: string, hint: string) => new ApprovedCommandFailure({ message, hint })
+
+/** The source folders this setup builds from that are not in `programs.sources`: `mac`, `native`, `install`, or none. */
+export const missingSourceFolders = Effect.fn('approved-command source folders')(function* (programs: ApprovedCommandPrograms) {
+  const fs = yield* FileSystem.FileSystem
+  const paths = pathsOf(programs)
+  const folders = [
+    ['mac', paths.macSources],
+    ['native', paths.nativeSources],
+    ['install', paths.installSources],
+  ] as const
+  const absent = yield* Effect.forEach(folders, ([name, folder]) =>
+    fs.exists(folder).pipe(
+      Effect.orElseSucceed(() => false),
+      Effect.map(present => (present ? null : name)),
+    ),
+  )
+
+  return absent.filter(name => name !== null)
+})
+
 const fsFailure = (what: string) => (error: { readonly message: string }) =>
   failure(`${what}: ${error.message}`, 'Check that folder’s permissions and that the disk has room.')
 
@@ -56,6 +76,14 @@ export const prepareMachine = Effect.fn('approved-command prepare machine')(func
     return yield* failure(
       `Setting a machine up starts from the Mac that approves its requests, and this server is not one (${input.programs.platform})`,
       'Run `notre approved-command prepare …` from this installation on the Mac: the helper and the installer it copies are what the Linux machine runs.',
+    )
+
+  // Before anything is built, written or connected to: the folders this setup builds from come with the build.
+  const absent = yield* missingSourceFolders(input.programs)
+  if (absent.length > 0)
+    return yield* failure(
+      `The files this setup builds from are missing from ${input.programs.sources} (${absent.map(name => `${name}/`).join(', ')})`,
+      'This `notre` has no approved-command folder beside it. Run `notre approved-command prepare …` from a source checkout, or use a build that ships the folder beside `notre` (`node apps/cli/build.ts --no-binaries` puts it beside `dist/notre.mjs`).',
     )
 
   const paths = pathsOf(input.programs)

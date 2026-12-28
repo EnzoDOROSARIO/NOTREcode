@@ -105,7 +105,7 @@ export const refuseRequest = defineOperation({
 
 /** One part of the setup that is not ready, with the one step that makes it ready. */
 export const MissingPart = Schema.Struct({
-  part: Schema.Literals(['mac', 'window', 'key', 'machines', 'helper']),
+  part: Schema.Literals(['mac', 'sources', 'window', 'key', 'machines', 'helper']),
   detail: Schema.String,
   /** The command or step that fixes it, in the person's words. */
   next: Schema.String,
@@ -123,6 +123,8 @@ export type MachineStatus = typeof MachineStatus.Type
 export const StatusReport = Schema.Struct({
   /** This server is the Mac whose fingerprint approves a request. */
   mac: Schema.Boolean,
+  /** The folder the setup builds from (`mac/`, `native/`, `install/`), as the running build resolved it. */
+  sources: Schema.String,
   /** The approval window is built from `mac/` here. */
   windowBuilt: Schema.Boolean,
   /** The approver key exists, so a fingerprint can sign. */

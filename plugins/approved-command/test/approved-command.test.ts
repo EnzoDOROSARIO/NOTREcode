@@ -729,7 +729,13 @@ describe('approved-command.status', () => {
       live(
         Effect.gen(function* () {
           const dir = yield* scratch
-          const kernel = yield* boot({ dir, programs: programsOf(dir), machines: { [machine]: { ssh: 'me@box' } } })
+          const fs = yield* FileSystem.FileSystem
+          const programs = programsOf(dir)
+          // The folders the build ships beside the plugin, so a missing sources folder is not what this test reports.
+          yield* Effect.forEach(['mac', 'native', 'install'], folder => fs.makeDirectory(`${programs.sources}/${folder}`, { recursive: true }), {
+            discard: true,
+          })
+          const kernel = yield* boot({ dir, programs, machines: { [machine]: { ssh: 'me@box' } } })
 
           const report = yield* kernel.invoke(statusOf, {})
 

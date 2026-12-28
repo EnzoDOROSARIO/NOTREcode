@@ -28,8 +28,8 @@ import {
   statusOf,
 } from './contracts.ts'
 import { restartExchange } from './exchange.ts'
-import { prepareMachine as prepareTheMachine } from './prepare.ts'
-import { pathsOf, remoteHelper, remoteRemoveCommand, type ApprovedCommandPrograms } from './programs.ts'
+import { missingSourceFolders, prepareMachine as prepareTheMachine } from './prepare.ts'
+import { pathsOf, remoteHelper, remoteRemoveCommand, sourcesFolderOf, type ApprovedCommandPrograms } from './programs.ts'
 import { refuseLine } from './protocol.ts'
 import { settingsOf, sshNamePattern, type ApprovedCommandConfig, type MachineSettings } from './settings.ts'
 import { runSsh } from './ssh.ts'
@@ -81,7 +81,7 @@ export const installationPrograms = Effect.gen(function* () {
     arch: host.arch,
     data: `${config.dataDir}/approved-command`,
     support: `${config.home}/Library/Application Support/NOTREcode approved command`,
-    sources: path.resolve(import.meta.dirname, '..'),
+    sources: sourcesFolderOf({ modulePath: yield* path.fromFileUrl(new URL(import.meta.url)), execPath: host.execPath, path }),
     go: yield* programOnPath(env['PATH'], 'go'),
     nix: yield* programOnPath(env['PATH'], 'nix'),
     connectSeconds: 10,
@@ -302,6 +302,13 @@ export const approvedCommandPlugin = (settings: ApprovedCommandConfig, programs:
                       detail: `This server runs ${programs.platform}: only the Mac with the approver key asks for a fingerprint.`,
                       next: 'Run `notre approved-command prepare --machine <name> --ssh <me@box> --services <x.service>` from this installation on that Mac: it is the one that reaches the machines it set up.',
                     })
+                  const absentSources = mac ? yield* missingSourceFolders(programs) : []
+                  if (absentSources.length > 0)
+                    missing.push({
+                      part: 'sources',
+                      detail: `The files this setup builds from are missing from ${programs.sources} (${absentSources.map(name => `${name}/`).join(', ')}).`,
+                      next: 'Run `notre approved-command prepare …` from a source checkout, or use a build that ships the folder beside `notre` (`node apps/cli/build.ts --no-binaries` puts it beside `dist/notre.mjs`).',
+                    })
                   if (mac && !windowBuilt)
                     missing.push({
                       part: 'window',
@@ -353,7 +360,7 @@ export const approvedCommandPlugin = (settings: ApprovedCommandConfig, programs:
                     statuses.push({ machine: name, ssh: setting.ssh, helper: answered ?? null })
                   }
 
-                  return { mac, windowBuilt, keyMade, machines: statuses, missing, checked }
+                  return { mac, sources: programs.sources, windowBuilt, keyMade, machines: statuses, missing, checked }
                 }),
               ),
             ),
