@@ -574,6 +574,137 @@ describe('the status bar account chips', () => {
     }),
   )
 
+  it.effect('scene: the "+N" chip says there is no room in the bar, and its list starts with that line', () =>
+    Effect.gen(function* () {
+      const chips = many.slice(0, 6)
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      s.subscription(chipsRead(0), loaded(chips, [], 'all'))
+        .resolve(RefreshAccounts, loaded(chips, [], 'all'))
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .mounted(FitChips, { shown: 1, of: 6 })
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-part', 'account-overflow'))
+        .toHaveAttribute('aria-label', '5 more accounts, no room in the bar')
+        .expect(Locator.attr('data-part', 'account-overflow'))
+        .toHaveAttribute('data-tip', '5 more accounts, no room in the bar')
+        .click(Locator.attr('data-part', 'account-overflow'))
+        .expect(Locator.attr('data-part', 'account-overflow-note'))
+        .toHaveText('No room in the bar')
+        .expect(Locator.attr('data-part', 'account-overflow-list'))
+        .toHaveText(/^No room in the bar/u)
+        .expect(Locator.attr('data-account-overflow-row'))
+        .toHaveCount(5)
+    }),
+  )
+
+  it.effect('scene: the "+N" chip says one more account has no room in the bar', () =>
+    Effect.gen(function* () {
+      const chips = many.slice(0, 2)
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      s.subscription(chipsRead(0), loaded(chips, [], 'all'))
+        .resolve(RefreshAccounts, loaded(chips, [], 'all'))
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .mounted(FitChips, { shown: 1, of: 2 })
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-part', 'account-overflow'))
+        .toHaveAttribute('aria-label', '1 more account, no room in the bar')
+        .expect(Locator.attr('data-part', 'account-overflow'))
+        .toHaveAttribute('data-tip', '1 more account, no room in the bar')
+    }),
+  )
+
+  const atLimit = (id: string, name: string) =>
+    chip({
+      id,
+      name,
+      windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: 100, resetsAt: now + hour, windowMinutes: 300 }],
+      checkedAt: now - 60_000,
+    })
+  const withRoom = (id: string, used: number) =>
+    chip({
+      id,
+      name: `Room ${id}`,
+      windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: used, resetsAt: now + hour, windowMinutes: 300 }],
+      checkedAt: now - 60_000,
+    })
+
+  it.effect('scene: with room for three of five, the accounts with quota left draw and those at their limit fold', () =>
+    Effect.gen(function* () {
+      const chips = [
+        atLimit('limit-a', 'Limit A'),
+        atLimit('limit-b', 'Limit B'),
+        withRoom('room-a', 20),
+        withRoom('room-b', 40),
+        withRoom('room-c', 60),
+      ]
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      s.subscription(chipsRead(0), loaded(chips, [], 'all'))
+        .resolve(RefreshAccounts, loaded(chips, [], 'all'))
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .mounted(FitChips, { shown: 3, of: 5 })
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-account-chip'))
+        .toHaveCount(3)
+        .expect(Locator.attr('data-account-chip', 'room-a'))
+        .toExist()
+        .expect(Locator.attr('data-account-chip', 'room-b'))
+        .toExist()
+        .expect(Locator.attr('data-account-chip', 'room-c'))
+        .toExist()
+        .expect(Locator.attr('data-account-chip', 'limit-a'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-account-chip', 'limit-b'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-overflow'))
+        .toHaveText('+2')
+        .click(Locator.attr('data-part', 'account-overflow'))
+        .expect(Locator.attr('data-account-overflow-row', 'limit-a'))
+        .toExist()
+        .expect(Locator.attr('data-account-overflow-row', 'limit-b'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a pinned account at its limit is drawn first, even with room for only three of five', () =>
+    Effect.gen(function* () {
+      const chips = [
+        atLimit('limit-a', 'Pinned Limit'),
+        atLimit('limit-b', 'Limit B'),
+        withRoom('room-a', 20),
+        withRoom('room-b', 40),
+        withRoom('room-c', 60),
+      ]
+      const reading = AccountStatusMessage.Loaded({
+        chips,
+        now,
+        dueAt: null,
+        thread: '',
+        prefs: { order: [], pinned: ['limit-a'], hidden: [], shortNames: true },
+        edits: 0,
+        bar: 'all',
+        off: 'show',
+      })
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      s.subscription(chipsRead(0), reading)
+        .resolve(RefreshAccounts, reading)
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .mounted(FitChips, { shown: 3, of: 5 })
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-part', 'account-status'))
+        .toHaveText(/^PLlimit/u)
+        .expect(Locator.attr('data-account-chip'))
+        .toHaveCount(3)
+        .expect(Locator.attr('data-account-chip', 'limit-a'))
+        .toExist()
+        .expect(Locator.attr('data-part', 'account-overflow'))
+        .toHaveText('+2')
+    }),
+  )
+
   it.effect('scene: a chip added after the bar measured fewer chips is drawn, not folded into "+1"', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})

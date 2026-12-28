@@ -927,6 +927,7 @@ const styles = {
   }),
   // One folded account in the "+N" chip's list: its mark, its name, then the words the bar could not fit.
   overflowRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, minHeight: '28px', paddingInline: 1.25, fontSize: 'xs' }),
+  overflowNote: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.25, fontSize: '3xs', color: 'fg-muted', phone: { fontSize: '2xs' } }),
   overflowName: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
   overflowWords: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums', color: 'fg-muted' }),
   // DSH's compact segment: 20 px tall, a hover fill only, no box while healthy.
@@ -1859,6 +1860,7 @@ export const AccountStatusNoDeps = StatusDef.make({
     // The chips the bar's one line takes (`FitChips`); before it measured a list of this length nothing folds.
     const drawn = model.fit?.of === listed.length ? listed.slice(0, model.fit.shown) : listed
     const folded = listed.slice(drawn.length)
+    const overflowWords = folded.length === 1 ? '1 more account, no room in the bar' : `${folded.length} more accounts, no room in the bar`
     const mark = (each: Chip) => chipMark(h, each)
     const shortNames = shortNamesOf(model.chips)
     const tipLines = (each: Chip) => [
@@ -2024,8 +2026,8 @@ export const AccountStatusNoDeps = StatusDef.make({
                     .attr('data-part', 'account-overflow')
                     .attr('aria-haspopup', 'dialog')
                     .attr('aria-expanded', String(model.overflowOpen))
-                    .attr('aria-label', `${folded.length} more accounts`)
-                    .attr('data-tip', `${folded.length} more accounts`)
+                    .attr('aria-label', overflowWords)
+                    .attr('data-tip', overflowWords)
                     .attr('data-tip-side', 'top')
                     .class(styles.chip)
                     .on('click', Message.ToggledOverflow({ open: !model.overflowOpen }))
@@ -2382,6 +2384,7 @@ export const AccountStatusNoDeps = StatusDef.make({
                       .attr('aria-label', 'More accounts')
                       .attr('data-part', 'account-overflow-list')
                       .children(
+                        h.p.class(styles.overflowNote).attr('data-part', 'account-overflow-note').children('No room in the bar'),
                         ...folded.map(each => {
                           const segment = QuotaSummary.segment(quotaOf(each), model.now)
                           return h.div
@@ -2403,6 +2406,9 @@ export const AccountStatusNoDeps = StatusDef.make({
     })
     return h.div
       .class(styles.wrap)
+      // The element `FitChips` sizes to every chip, folded ones too: the bar lets the item that holds it give its room
+      // first, so the accounts fold rather than take a pixel from each neighbour (`chrome.ts`, `data-gives-way`).
+      .attr('data-gives-way', listed.length === 0 ? undefined : '')
       .onMount(FitChips({}).pipe(Mount.map(fit => Message.Fitted(fit))))
       .children(
         menu,
