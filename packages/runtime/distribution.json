@@ -97,6 +97,7 @@
     "@notrecode/policies",
     "@notrecode/pools",
     "@notrecode/portals",
+    "@notrecode/pr-cockpit",
     "@notrecode/pr-steward",
     "@notrecode/presence",
     "@notrecode/processes",

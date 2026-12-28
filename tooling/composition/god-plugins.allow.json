@@ -605,6 +605,12 @@
       "verdict": "keep",
       "concerns": ["thread notices"],
       "reason": "One record, the subscription: the watcher that writes a notice, the typed data it carries, and the card and row that draw it share one lifecycle, and the row is about a quarter of the source with no second implementation."
+    },
+    {
+      "plugin": "plugins/pr-cockpit",
+      "verdict": "keep",
+      "concerns": ["pull request forge reads and writes", "thread pull-request links and badges", "pull request panels"],
+      "reason": "One pull-request cockpit over one forge registry and one thread-link store: the operations are the panel contracts for that same model, and most of the source is the Effect UI views and their scene tests. Splitting the list, detail and thread panels out would copy the pull-request model and the forge reads each one draws."
     }
   ]
 }

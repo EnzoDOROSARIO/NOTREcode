@@ -735,6 +735,74 @@ const drawn = {
         })
       }),
   },
+  // PR Cockpit's four islands: the Pull requests list, the Pull request detail (its Summary, Discussion and Files
+  // changed tabs), a thread's Linked pull requests, and the thread row badge (`plugins/pr-cockpit/ui/scenes.ts`).
+  'pr-cockpit': {
+    draw: ({ element, client, scene, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        const layerOf = (params: Readonly<Record<string, string>>) => Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, params))
+        if (scene.startsWith('pr-cockpit-list-')) {
+          const list = yield* loading(() => import('@notrecode/pr-cockpit/ui/pull-request-list'))
+          const box = panelBox(element, state === 'phone' ? '100dvh' : '720px')
+          return yield* mountIsland({
+            component: list.default.component,
+            events: list.default.events,
+            props: {},
+            element: box,
+            layer: layerOf({ state: 'open' }),
+            onEvent: () => {},
+          })
+        }
+        if (scene.startsWith('pr-cockpit-detail-')) {
+          const detail = yield* loading(() => import('@notrecode/pr-cockpit/ui/pull-request-detail'))
+          const box = panelBox(element, state === 'phone' ? '100dvh' : '800px')
+          yield* mountIsland({
+            component: detail.default.component,
+            events: detail.default.events,
+            props: {},
+            element: box,
+            layer: layerOf({
+              host: 'github.com',
+              repository: 'example/billing',
+              number: '42',
+              pullRequest: 'github.com/example/billing#42',
+            }),
+            onEvent: () => {},
+          })
+          if (scene === 'pr-cockpit-detail-files') {
+            yield* pressUntilShown(box, { press: '[data-pr-view="files"]', shows: '[data-diff-file]' })
+          } else {
+            yield* pressUntilShown(box, { press: '[data-pr-view="conversation"]', shows: '[data-pr-conversation-entry]' })
+          }
+          return
+        }
+        if (scene.startsWith('pr-cockpit-thread-links')) {
+          const links = yield* loading(() => import('@notrecode/pr-cockpit/ui/thread-pull-requests'))
+          const box = panelBox(element, state === 'phone' ? '100dvh' : '640px')
+          return yield* mountIsland({
+            component: links.default.component,
+            events: links.default.events,
+            props: {},
+            element: box,
+            layer: layerOf({ threadId: 'thread-1' }),
+            onEvent: () => {},
+          })
+        }
+        if (scene.startsWith('pr-cockpit-badge')) {
+          const badge = yield* loading(() => import('@notrecode/pr-cockpit/ui/thread-pull-request-badge'))
+          const box = panelBox(element, '120px')
+          box.style.padding = '16px'
+          return yield* mountIsland({
+            component: badge.default.component,
+            events: badge.default.events,
+            props: {},
+            element: box,
+            layer: layerOf({ threadId: 'thread-1' }),
+            onEvent: () => {},
+          })
+        }
+      }),
+  },
   processes: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {

@@ -247,6 +247,9 @@
         "pr-steward": {
           "source": "notrecode:standard"
         },
+        "pr-cockpit": {
+          "source": "notrecode:standard"
+        },
         "pools": {
           "source": "notrecode:standard"
         },
