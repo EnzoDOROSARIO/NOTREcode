@@ -1739,7 +1739,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       notrecode: partial(
         'plugins/notreui keeps the values of its own cards on the server, without live updates; an HTML page keeps nothing (planned: plans/work/pages-that-remember.md)',
       ),
-      'pi-roam': yes('`pi.state`: up to 1 MiB kept across versions, live, last change wins per key; `pi.presence` for who is there (plugin html-widgets, 2026-12-27)'),
+      'pi-roam': yes(
+        '`pi.state`: up to 1 MiB kept across versions, live, last change wins per key; `pi.presence` for who is there (plugin html-widgets, 2026-12-27)',
+      ),
     },
   },
   {
