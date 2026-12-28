@@ -49,15 +49,18 @@ const styles = {
 /**
  * One item's answers, following the page's focused thread: its query input is refilled with `{threadId}` from
  * `FocusedThread`, or switched to `withoutThread` (and to nothing when the item declares none) while no thread is
- * focused. A focus change restarts the query so the literal placeholder is never sent.
+ * focused. Only a change of that input restarts the query, so the literal placeholder is never sent; an input that names
+ * no thread stays the same, and its query and watch keep running when the focus moves (`Stream.changes` compares the
+ * inputs by value).
  */
 const answersOf = (item: StatusItem) =>
   Stream.unwrap(
     FocusedThread.use(focused =>
       Effect.succeed(
         focused.changes.pipe(
-          Stream.switchMap(threadId => {
-            const input = StatusItems.input({ query: item.query, threadId: threadId === '' ? undefined : threadId })
+          Stream.map(threadId => StatusItems.input({ query: item.query, threadId: threadId === '' ? undefined : threadId })),
+          Stream.changes,
+          Stream.switchMap(input => {
             if (input === undefined) return Stream.make(StatusItemMessage.Answered({ text: null, rows: [] }))
             return queryAnswers({ ...item.query, input }).pipe(
               WaitingLine.provided,
