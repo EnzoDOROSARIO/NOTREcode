@@ -990,3 +990,8 @@ reads every frame of the opening and holds that.
 - [x] xqt17kpa — The annotation field uses PluginComposer, completion and the shared file tray. Escape keeps the passage’s draft. CachyOS unit 3ae1e0fa2b603d25 and field.system.test.ts efe1c8137431272c passed. Before and after at 1280 and 390 in thread 189f962d under .tmp/annotations/2026-12-27/review/. ^a7n3f3kw
 - [x] xqt17kpa — M1 handover 12a3ce17b5976c02 passed on e0b06a2a3f0c against 8837f48d4297. ^a7n3f4kw
 - [x] pb4m2r4f Ocean dark message tint on desktop and phone. Fleet browser test 08db9d8eca8e2429 passed. ^tntdrk27
+
+## Left by the Stop check with real Claude (2026-12-28)
+
+- [ ] In the turn after a Stop the page may show no Stop button: real Claude Code 2.1.354 did not show it within 45 s (2026-12-28, desktop; mail b8b9da46). Cause not found. `stop-after-stop` fixed one fault that hides it (another run's end idled the page), but here the log speaks against it: the stopped turn ended before the next began. The page dump came after the turn. At the next allowed check with real Claude: take a picture, the run id and the busy state as soon as the button is missing. ^stpaft2n
+- [x] "1 failed" in a turn's running tool line breaks letter by letter at 390 px and into two lines at 1280 px (asked for in mail b8b9da46). Done on bookmark `counts-one-line`: the counts never shrink or wrap, the command text takes the ellipsis. Page test red `dcb3414fc065dfec` (2 lines for `1 failed` at 1280 px), green `81a7d58ab832cb56`, typecheck `d3ce41c3ad85821e`; pictures at 390 and 1280 in .tmp/counts-one-line/2026-12-28/before/ and after/. ^cnt9wrap
