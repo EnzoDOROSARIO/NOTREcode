@@ -40,7 +40,7 @@ describe('health', () => {
       const server = yield* makeKernel([healthPlugin({ serverStartedAt: 3_600_000 })])
       yield* TestClock.adjust('23 hours')
       assert.strictEqual((yield* server.invoke(healthList, {})).entries[0]?.state, 'failing')
-      yield* TestClock.adjust('1 millisecond')
+      yield* TestClock.adjust(1)
       const [old] = (yield* server.invoke(healthList, {})).entries
       assert.include(old, { state: 'unconfirmed', count: 1, lastAt: 0 })
       // Another reader has no evidence of a restart. The read did not rewrite the recorded failure.
@@ -122,6 +122,22 @@ describe('health', () => {
       const key = again.entry.key
       assert.deepStrictEqual(yield* kernel.invoke(healthDismiss, { key }), { removed: true })
       assert.deepStrictEqual((yield* kernel.invoke(healthList, { includeRecovered: true })).entries, [])
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
+  )
+
+  it.effect('both direct and helper reports redact credentials before shortening a long last error', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([healthPlugin()])
+      const error = `${'x'.repeat(486)} sk-ant-${'a'.repeat(42)}`
+      yield* kernel.invoke(healthReport, { ...failure, error })
+      yield* reportHealth({ ...failure, source: 'other', error }).pipe(Effect.provideService(Kernel, kernel))
+      const { entries } = yield* kernel.invoke(healthList, {})
+      assert.lengthOf(entries, 2)
+      for (const entry of entries) {
+        assert.isAtMost(entry.lastError?.length ?? 0, 500)
+        assert.include(entry.lastError ?? '', '[REDACTED')
+        assert.notInclude(entry.lastError ?? '', 'sk-ant-')
+      }
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
   )
 

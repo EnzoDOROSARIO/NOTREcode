@@ -23,8 +23,8 @@ import { HealthEntry, healthDismiss, healthList, healthStartThread, healthThread
  *
  * It replicates Sentry's issue stream and GitHub's checks list (research/panels-b14-2026-12-06.md): one row per
  * failure titled by what broke, its source in mono and how often and how lately it happened under it, a state chip at
- * the end; a failing row opens on its hint, the command that fixes it as a block to copy, its last error and Dismiss, a
- * recovered row folds until pressed. The page's two actions (Re-check, Run doctor) sit once at the top. Run doctor opens
+ * the end. Failures open on the hint and actions. Error details and earlier recoveries fold separately.
+ * The page's two actions (Re-check, Run doctor) sit once at the top. Run doctor opens
  * its own section right under that toolbar, above the list: it says at once that it is checking, then shows the report
  * (the failed and warning checks worst first, the passed ones folded into one line) with the time it ran, or why it could
  * not run. The doctor has its own running state, so Re-check, Dismiss and the folds stay usable while it checks.
@@ -46,6 +46,8 @@ export const HealthMessage = UiSchema.TaggedEnum({
   /** The doctor could not answer; the time is when it was tried. */
   FailedDoctor: { message: Schema.String, now: Schema.Number },
   ToggledDoctorPassed: {},
+  ToggledRecovered: {},
+  ToggledLastError: { key: Schema.String },
   ClickedDismiss: { key: Schema.String },
   Dismissed: { key: Schema.String, removed: Schema.Boolean },
   ClickedDoctor: {},
@@ -274,6 +276,8 @@ const styles = {
   }),
   lastError: css.class({
     margin: 0,
+    maxHeight: '10em',
+    overflowY: 'auto',
     paddingBlock: 0.75,
     paddingInline: 1.25,
     backgroundColor: 'bg-code',
@@ -304,6 +308,8 @@ const HealthModel = Schema.Struct({
   doctorFailure: Schema.NullOr(Schema.Struct({ message: Schema.String, at: Schema.Number })),
   /** Whether the passed and skipped checks are open: folded until the person opens them. */
   doctorPassedOpen: Schema.Boolean,
+  recoveredOpen: Schema.Boolean,
+  errorsOpen: Schema.Array(Schema.String),
   /** The rows whose fold the person flipped: a failing row starts open, a recovered one folded. */
   flipped: Schema.Array(Schema.String),
   /** The threads still open for a row or check: their button says Open thread. */
@@ -337,6 +343,8 @@ const sentence = (text: string): string => (text === '' ? text : `${text.charAt(
 
 /** Whether a row shows its details: what its state opens with, unless the person flipped it. */
 const isOpen = (model: HealthModel, row: HealthRow): boolean => (row.state === 'failing') !== model.flipped.includes(row.key)
+
+const toggleKey = (keys: ReadonlyArray<string>, key: string) => (keys.includes(key) ? keys.filter(each => each !== key) : [...keys, key])
 
 /**
  * The thread button of a failing row or a warning or failing check: Open thread when a thread is still open for it, else
@@ -431,6 +439,7 @@ const stateChip = {
 /** One failure, Sentry's row: what broke, its source and how often and how lately, its state; open, what to do next. */
 const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
   const open = isOpen(model, row)
+  const errorOpen = model.errorsOpen.includes(row.key)
   const bodyId = `health-body-${row.key.replaceAll(/[^a-z0-9-]+/giu, '-')}`
   return h.li
     .key(row.key)
@@ -477,7 +486,17 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
                 .class(panelClasses.note)
                 .children(...PanelParts.inlineCode(h, row.hint)),
               copyBlock(h, row.hint),
-              row.lastError === null ? [] : h.pre.class(styles.lastError).children(row.lastError),
+              row.lastError === null || row.lastError.trim() === ''
+                ? []
+                : [
+                    h.button
+                      .attr('type', 'button')
+                      .attr('aria-expanded', String(errorOpen))
+                      .class(classes(styles.fold, styles.tap))
+                      .on('click', () => HealthMessage.ToggledLastError({ key: row.key }))
+                      .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)), 'Last error'),
+                    ...(errorOpen ? [h.pre.attr('data-health-error-text', '').attr('tabindex', '0').class(styles.lastError).children(row.lastError)] : []),
+                  ],
               h.div.class(styles.actions).children(
                 ...(row.state !== 'recovered' ? threadAction(h, model, HealthTarget.row(row.key)) : []),
                 Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDismiss({ key: row.key }) })
@@ -489,6 +508,34 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
               ...(row.state !== 'recovered' ? startAlert(h, model, HealthTarget.row(row.key)) : []),
             )
         : [],
+    )
+})
+
+/** Keep the newest first within each group. A lone recovered row already folds into one line. */
+const entryList = HealthDef.fragment((h, model: HealthModel) => {
+  const failing = model.entries.filter(row => row.state === 'failing')
+  const unconfirmed = model.entries.filter(row => row.state === 'unconfirmed')
+  const recovered = model.entries.filter(row => row.state === 'recovered')
+  return h.ul
+    .attr('id', 'health-list')
+    .class(panelClasses.list)
+    .children(
+      ...failing.map(row => entryRow(h, model, row)),
+      ...unconfirmed.map(row => entryRow(h, model, row)),
+      ...(recovered.length > 1
+        ? [
+            h.li.key('recovered').children(
+              h.button
+                .attr('type', 'button')
+                .attr('data-health-recovered', '')
+                .attr('aria-expanded', String(model.recoveredOpen))
+                .class(classes(styles.fold, styles.tap))
+                .on('click', () => HealthMessage.ToggledRecovered())
+                .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)), `${recovered.length} recovered`),
+            ),
+          ]
+        : []),
+      ...(recovered.length === 1 || model.recoveredOpen ? recovered.map(row => entryRow(h, model, row)) : []),
     )
 })
 
@@ -655,6 +702,8 @@ export const HealthNoDeps = HealthDef.make({
       doctor: null,
       doctorFailure: null,
       doctorPassedOpen: false,
+      recoveredOpen: false,
+      errorsOpen: [],
       flipped: [],
       threads: [],
       texts: [],
@@ -681,6 +730,8 @@ export const HealthNoDeps = HealthDef.make({
     LoadedDoctor: ($, { report, now }) => $.evolve({ doctorState: 'idle', doctor: { report, at: now }, doctorFailure: null }),
     FailedDoctor: ($, { message, now }) => $.evolve({ doctorState: 'idle', doctorFailure: { message, at: now } }),
     ToggledDoctorPassed: $ => $.evolve({ doctorPassedOpen: open => !open }),
+    ToggledRecovered: $ => $.evolve({ recoveredOpen: open => !open }),
+    ToggledLastError: ($, { key }) => $.evolve({ errorsOpen: keys => toggleKey(keys, key) }),
     ClickedDismiss: ($, { key }) => $.evolve({ busy: true, notice: '', error: '' }).run(Dismiss.make({ key })),
     Dismissed: ($, { key, removed }) => {
       const title = sentence($.model.entries.find(entry => entry.key === key)?.problem ?? key)
@@ -688,6 +739,8 @@ export const HealthNoDeps = HealthDef.make({
       return $.evolve({
         busy: false,
         notice: removed ? `Dismissed “${title}”.` : `“${title}” was already gone.`,
+        errorsOpen: keys => keys.filter(each => each !== key),
+        flipped: keys => keys.filter(each => each !== key),
         texts: texts => texts.filter(each => each.target !== target),
       }).run(LoadHealth.make())
     },
@@ -697,7 +750,7 @@ export const HealthNoDeps = HealthDef.make({
     ClickedCopyHint: ($, { text }) => $.run(CopyHint.make({ text })),
     CopiedHint: ($, { text }) => $.evolve({ notice: `Copied ${text}.`, error: '' }),
     ClickedRecheck: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadHealth.make()),
-    ToggledEntry: ($, { key }) => $.evolve({ flipped: flipped => (flipped.includes(key) ? flipped.filter(each => each !== key) : [...flipped, key]) }),
+    ToggledEntry: ($, { key }) => $.evolve({ flipped: keys => toggleKey(keys, key) }),
     // One start at a time: a press while a start waits does nothing, so two presses make one thread.
     ClickedStartThread: ($, { target }) =>
       $.model.starting !== '' ? $ : $.evolve({ starting: target, startError: null, notice: '', error: '' }).run(StartThread.make({ target })),
@@ -753,10 +806,7 @@ export const HealthNoDeps = HealthDef.make({
               model.error === ''
               ? PanelParts.empty(h, { icon: panelIcons.check, title: 'No background failures', marker: 'data-health-empty' })
               : []
-          : h.ul
-              .attr('id', 'health-list')
-              .class(panelClasses.list)
-              .children(...model.entries.map(row => entryRow(h, model, row))),
+          : entryList(h, model),
       ),
 })
 

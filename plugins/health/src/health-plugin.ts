@@ -3,7 +3,7 @@ import { type Participant } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { installationDoctor } from '@notrecode/runtime-contracts/doctor'
-import { HealthTarget } from '@notrecode/runtime-contracts/health'
+import { healthErrorText, HealthTarget } from '@notrecode/runtime-contracts/health'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Config, Effect, Option, Schema, Semaphore } from 'effect'
@@ -135,7 +135,12 @@ export const healthPlugin = (options: HealthOptions = {}) => {
         notified_at AS "notifiedAt", expected_every_ms AS "expectedEveryMillis"`
       const findOne = SqlSchema.findAll({ Request: Schema.String, Result: Row, execute: key => sql`SELECT ${columns} FROM health_entries WHERE key = ${key}` })
       const toEntry = (row: typeof Row.Type, now: number) =>
-        decodeEntry({ ...row, state: stateAt(row, options.serverStartedAt, now) }).pipe(Effect.mapError(error => toStoreError(error)))
+        decodeEntry({
+          ...row,
+          state: stateAt(row, options.serverStartedAt, now),
+          // A report written before the size limit can still hold an entire stack trace.
+          lastError: row.lastError === null ? null : healthErrorText(row.lastError),
+        }).pipe(Effect.mapError(error => toStoreError(error)))
 
       // A start reads the link, makes a thread and stores the link: one at a time, so two presses at once make one thread.
       const startGate = yield* Semaphore.make(1)
@@ -338,7 +343,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
             count: recovered ? (existing?.count ?? 0) : streak ? (existing?.count ?? 0) + 1 : 1,
             firstAt: streak || recovered ? (existing?.firstAt ?? at) : at,
             lastAt: at,
-            lastError: recovered ? (existing?.lastError ?? null) : (input.error ?? null),
+            lastError: recovered ? (existing?.lastError ?? null) : input.error === undefined ? null : healthErrorText(input.error),
             notifiedAt: streak || recovered ? (existing?.notifiedAt ?? null) : null,
             expectedEveryMillis: input.expectedEveryMillis ?? null,
           }

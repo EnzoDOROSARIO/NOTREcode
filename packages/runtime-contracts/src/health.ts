@@ -1,6 +1,7 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Cause, Effect, Option, Schema } from 'effect'
+import { redactText } from './redaction.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Source = Schema.NonEmptyString.check(Schema.isMaxLength(120))
@@ -117,6 +118,9 @@ export const openHealth = (isSource: (source: string) => boolean): Effect.Effect
 
 const cut = (text: string) => (text.length > 500 ? `${text.slice(0, 497)}...` : text)
 
+/** Match the whole credential before the cut can turn it into an unrecognizable prefix. */
+export const healthErrorText = (text: string) => cut(redactText(text).text)
+
 const TaggedFailure = Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })
 
 /**
@@ -156,7 +160,7 @@ export const reportHealth = (input: {
       problem: cut(input.problem),
       hint: cut(input.hint),
     }
-    if (error !== undefined) report.error = cut(error)
+    if (error !== undefined) report.error = healthErrorText(error)
     if (input.status !== undefined) report.status = input.status
     if (input.expectedEveryMillis !== undefined) report.expectedEveryMillis = input.expectedEveryMillis
     if (input.notifyEveryMillis !== undefined) report.notifyEveryMillis = input.notifyEveryMillis
