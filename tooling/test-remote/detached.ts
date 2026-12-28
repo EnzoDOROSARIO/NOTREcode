@@ -470,7 +470,7 @@ const lostResults: ReadonlyMap<number | undefined, string> = new Map([
   [137, 'it was killed for lack of memory, also when it was repeated: that is not a red test'],
   [
     76,
-    'its memory limit beside a landing gate stopped it, and in 30 minutes no moment without a gate came to repeat it: that is not a red test, send it again',
+    'its memory limit beside a landing gate stopped it, and in 30 minutes no moment without a gate came to repeat it; or its host was needed for something else and limited it (the log says which): that is not a red test, send it again',
   ],
 ])
 

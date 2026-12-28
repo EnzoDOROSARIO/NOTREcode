@@ -190,6 +190,24 @@ closed)
   check "a disk under the limit of its line holds a job too, and run says which" '[ $rc = 75 ] && [ ! -e "$S/fj/$id/start" ] && grep -q "closed (/ has 20000 MB free of the 30000 MB it must keep)" <<<"$said"'
   room 30000; fj wait "$id" 20 >"$T/out"
   check "with that room again the job starts" 'grep -q "done rc=0" "$T/out"'
+  printf 'quiet %s 15\n' "$T/playing" >"$Q/host-limits"; echo "yes $(date +%s)" >"$T/playing"
+  id=$(fj run game -- true); said=$(cat "$T/err"); fj wait "$id" 3 >"$T/out"; rc=$?
+  check "a PC someone plays on holds a job, and run says so" '[ $rc = 75 ] && [ ! -e "$S/fj/$id/start" ] && grep -q "closed (it is in use)" <<<"$said"'
+  echo "no $(( $(date +%s) - 14 * 60 ))" >"$T/playing"; id=$(fj run quiet14 -- true); said=$(cat "$T/err"); fj wait "$id" 3 >"$T/out"; rc=$?
+  check "14 quiet minutes later it is still closed, and says what opens it" '[ $rc = 75 ] && grep -q "closed (it was in use a short time ago" <<<"$said"'
+  echo "no $(( $(date +%s) - 15 * 60 ))" >"$T/playing"; id=$(fj run quiet15 -- true); fj wait "$id" 20 >"$T/out"
+  check "15 quiet minutes later the job starts" 'grep -q "done rc=0" "$T/out"'
+  ;;
+limited)
+  # Someone plays on this PC: the queue touches its `slowed` file while it limits the processors. A job that began before
+  # that and ended red says so with 76; one that ended green stays green; one that never met a limit stays red.
+  room 20000; Q=$T/queue; mkdir -p "$Q"
+  id=$(fj run red -- sh -c "touch $Q/slowed; exit 1"); fj wait "$id" 20 >"$T/out"
+  check "a red run that a play limit touched ends with 76 and says why, not as a red test" '[ "$(cat "$S/fj/$id/rc")" = 76 ] && grep -q "done rc=76 .*not finished: this host was needed for something else" "$S/fj/$id/state" && grep -q "\[queue\] not finished: this host was needed for something else" "$T/out"'
+  rm -f "$Q/slowed"; id=$(fj run green -- sh -c "touch $Q/slowed"); fj wait "$id" 20 >"$T/out"
+  check "a green run that a play limit touched stays green" 'grep -q "done rc=0" "$T/out" && [ "$(cat "$S/fj/$id/rc")" = 0 ]'
+  rm -f "$Q/slowed"; touch -t 202001010000 "$Q/slowed"; id=$(fj run plain -- sh -c "exit 1"); fj wait "$id" 20 >"$T/out"
+  check "a red run with no play limit in its time stays red" '[ "$(cat "$S/fj/$id/rc")" = 1 ] && grep -q "done rc=1" "$T/out" && ! grep -q "not finished" "$T/out"'
   ;;
 outlives)
   # A process in a session of its own, as a typecheck has: the end of the job's process group does not reach it.

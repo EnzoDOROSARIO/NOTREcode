@@ -140,6 +140,11 @@ _job) d=$2; alone=$3; max=$4; said=$5; shift 5; asked=${said:-$(asked_by "$@")};
   nice -n 19 ${box[@]+"${box[@]}"} ${limit[@]+"${limit[@]}"} perl -e 'if(open(S,">",($ENV{FJ_PROC}||"/proc")."/self/oom_score_adj")){print S shift; close S}else{shift} $m=shift; $p=fork; if(!$p){setpgrp(0,0); exec @ARGV; exit 127} if($^O eq "darwin"){open(G,">",$ENV{FJ_PG});print G $p;close G} $SIG{TERM}=$SIG{INT}=sub{kill "TERM",-$p; sleep 3; kill "KILL",-$p; exit 143}; $SIG{ALRM}=sub{kill "TERM",-$p; sleep 5; kill "KILL",-$p; exit 124}; alarm $m; waitpid $p,0; exit($? & 127 ? 128+($? & 127) : $?>>8)' "$run_kill_score" "$max" "$@" 8>&- 9>&-; rc=$?; [ -n "$f" ] && { kill "$f"; wait "$f" 2>/dev/null; [ ${#box[@]} -eq 0 ] || cpus 0-11; }
   unset FJ_PG; case $rc in 124|137|143) end_marked "FJ_PG=$d/pgid";; esac
   date +%s > "$d/end"; uptime >> "$d/load"; why=; [ "$rc" != 137 ] || why=" (killed from outside, most likely because memory was short; it is not repeated by itself)"
+  # play-watch.sh limited this host while it ran, so it had one processor thread: a red says nothing about the change. A green one stays green.
+  if [ "$rc" != 0 ] && [ "$rc" != 137 ] && [ "$rc" != 143 ] && was_limited "$queue" "$(cat "$d/start" 2>/dev/null || echo 0)"; then
+    echo "[queue] not finished: this host was needed for something else, so this run had one processor thread. Not a red test: send it again"
+    rc=76; why=", not finished: this host was needed for something else, so this run had one processor thread. Not a red test: send it again"
+  fi
   echo "done rc=$rc $(( $(cat "$d/end") - $(cat "$d/start") ))s$why" > "$d/state"; echo "$rc" > "$d/rc";; # `rc` last: a wait reads the state once it is there
 wait) d=$J/${2:-}; [ -n "${2:-}" ] && [ -d "$d" ] || { say "no job ${2:-} here; $0 ls names them"; exit 2; }
   if previous_boot "$d"; then say "$2 ended when the host restarted. Start it again"; exit 1; fi
