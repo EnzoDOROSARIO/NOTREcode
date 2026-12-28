@@ -453,7 +453,12 @@ const answers = Effect.fn('mentions load')(function* (input: LoadInput) {
         return listed(
           source.title.toLowerCase(),
           notes,
-          client.invokeById(source.operation, inputOf(source.input, { query: typed, threadId: input.threadId, project: input.project, limit })),
+          client.invokeById(source.operation, inputOf(source.input, { query: typed, threadId: input.threadId, project: input.project, limit }), {
+            // A person waits for these rows on each key, so the call leaves at once instead of behind the page's reads,
+            // and `invalidates: []` keeps it from making any held answer old: it changes nothing.
+            readOnly: false,
+            invalidates: [],
+          }),
         ).pipe(Effect.map((answer): SourceRows => ({ source, rows: answer === null ? [] : listOf(source, answer) })))
       },
       { concurrency: 'unbounded', unordered: true },
