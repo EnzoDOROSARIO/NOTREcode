@@ -289,8 +289,7 @@ const sectionView = WhatsNewDef.fragment((h, model: WhatsNewModel, section: News
       h.div.class(styles.head).children(
         h.h2.class(styles.title).children(section.title),
         // One change says its own area.
-        section.changes.length > 1 &&
-          h.p.attr('data-news-summary', '').class(styles.summary).children(NewsDays.summary(section.changes, summaryAreas)),
+        section.changes.length > 1 && h.p.attr('data-news-summary', '').class(styles.summary).children(NewsDays.summary(section.changes, summaryAreas)),
       ),
       ...areasView(h, model, section),
     ),

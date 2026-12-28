@@ -157,7 +157,8 @@ describe('What’s new panel', () => {
       s.resolve(whatsNewUrl.reading, whatsNewUrl.defaults)
         .resolve(LoadChanges, reported(...read, change('late', 'Runs', 0)))
         .resolve(LoadUpdate, upToDate)
-        .expect(HtmlLocator.role('button', { name: 'Show 3 more, some unread' })).toExist()
+        .expect(HtmlLocator.role('button', { name: 'Show 3 more, some unread' }))
+        .toExist()
     }),
   )
 
