@@ -897,9 +897,7 @@ describe('the Agents panel', () => {
         agents: anyProviderLoaded.agents.map(entry => (entry.id === handle ? { ...entry, fallbacks: saved } : entry)),
       })
       assert.deepStrictEqual(draftOf(savedLoaded.agents.find(entry => entry.id === handle) ?? agent(handle, {})).routes, draft.routes)
-      s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle }))
-        .resolve(LoadDirectory, savedLoaded)
-        .resolve(LoadUsage, idleUsage(handle))
+      s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle })).resolve(LoadDirectory, savedLoaded).resolve(LoadUsage, idleUsage(handle))
       // The three picks survive the reload: model and order for each, and who pays where an account is named.
       const picked = base.routes.length
       s.expect(route(picked)).toHaveAttribute('data-route-model', 'opencode-go/deepseek-v4.1-flash')
