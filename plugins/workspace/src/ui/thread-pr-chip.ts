@@ -5,7 +5,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Effect, Schema } from 'effect'
-import { workspacesChanges, workspacesStatus } from '../contracts.ts'
+import { workspacesChanges } from '../contracts.ts'
 import { type PullRequestSummary, threadPullRequestList } from '../pull-request-contracts.ts'
 
 /**
@@ -33,27 +33,21 @@ export class Load extends Command.Service<Load>()('workspace-thread-pr-chip/Load
       const client = yield* KernelClient
       const thread = (yield* IslandParams).threadId ?? ''
 
-      const changes = client.invoke(workspacesChanges, { thread }).pipe(
-        Effect.flatMap(workspaceChanges =>
-          workspaceChanges.branch === null
-            ? Effect.succeed(null)
-            : client
-                .invoke(threadPullRequestList, { thread, head: workspaceChanges.branch, state: 'all' })
-                .pipe(Effect.map(read => ThreadPullRequest.of(read.pullRequests))),
-        ),
-        // No workspace, no GitHub origin or no token: the header simply has no pull request to name.
-        Effect.orElseSucceed(() => null),
-        Effect.map(pr => Message.Loaded({ pr })),
-      )
-
+      // Asks `workspaces.changes` at once, without waiting for `workspaces.status`: waiting added about half a second on a 150 ms round-trip line; a thread without a workspace costs one refused call.
       return () =>
         thread === ''
           ? Effect.succeed(Message.Loaded({ pr: null }))
-          : client.invoke(workspacesStatus, { thread }).pipe(
-              Effect.as(false),
-              Effect.catchTag('WorkspaceNotFound', () => Effect.succeed(true)),
-              Effect.orElseSucceed(() => false),
-              Effect.flatMap(noWorkspace => (noWorkspace ? Effect.succeed(Message.Loaded({ pr: null })) : changes)),
+          : client.invoke(workspacesChanges, { thread }).pipe(
+              Effect.flatMap(changes =>
+                changes.branch === null
+                  ? Effect.succeed(null)
+                  : client
+                      .invoke(threadPullRequestList, { thread, head: changes.branch, state: 'all' })
+                      .pipe(Effect.map(read => ThreadPullRequest.of(read.pullRequests))),
+              ),
+              // No workspace, no GitHub origin or no token: the header simply has no pull request to name.
+              Effect.orElseSucceed(() => null),
+              Effect.map(pr => Message.Loaded({ pr })),
             )
     }),
   )

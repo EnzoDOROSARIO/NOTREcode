@@ -22,10 +22,10 @@ import { WorkspaceChip } from '@notrecode/workspace/ui/workspace-chip'
 import { Effect, FileSystem, Layer, Path, Queue, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
 
 /**
- * A thread without a workspace used to ask `workspaces.status`, `.base` and `.changes`, each refused with
- * `WorkspaceNotFound`. `workspaces.status` is the one shared question: a `WorkspaceNotFound` answer is “none”, so
- * neither `.base` nor `.changes` is asked, and a workspace created while the thread is open shows at the next agent
- * message. A thread with a workspace or a missing folder behaves as before.
+ * A thread without a workspace: the header chip and the missing-workspace notice share one `workspaces.status` read,
+ * and a `WorkspaceNotFound` answer is “none”, so neither asks `.base`. The pull-request chip asks `workspaces.changes`
+ * at once, without waiting for that status answer, and is refused once. A workspace created while the thread is open
+ * shows at the next agent message. A thread with a workspace or a missing folder behaves as before.
  */
 
 const owner = { participant: { id: 'owner', kind: 'human' as const }, scope: {}, owner: true }
@@ -144,7 +144,7 @@ describe('a thread without a workspace', () => {
               const missingElement = yield* newElement()
               const chipElement = yield* newElement()
               const prElement = yield* newElement()
-              // The page draws the three at once, so their identical status read is one call in flight.
+              // The page draws the three at once: the notice and the header chip share one status read in flight; the pull-request chip asks its changes at once.
               yield* Effect.all(
                 [
                   client(BrowserHost.mountEffect(MissingWorkspace, {}, missingElement, { head: false })),
@@ -159,7 +159,7 @@ describe('a thread without a workspace', () => {
               const absent = yield* Ref.get(t.counts)
               assert.strictEqual(absent['workspaces.status'], 1, `one shared status call: ${JSON.stringify(absent)}`)
               assert.isUndefined(absent['workspaces.base'], `no base read without a workspace: ${JSON.stringify(absent)}`)
-              assert.isUndefined(absent['workspaces.changes'], `no changes read without a workspace: ${JSON.stringify(absent)}`)
+              assert.strictEqual(absent['workspaces.changes'], 1, `the pull-request chip asks its changes once, at once: ${JSON.stringify(absent)}`)
             }),
           )
 
@@ -211,6 +211,33 @@ describe('a thread without a workspace', () => {
             }),
           )
           assert.include(notice, createdPath, 'the notice names the gone folder, as before')
+        }).pipe(Effect.scoped, Effect.provide(services)),
+      90_000,
+    )
+
+    it.effect(
+      'the pull-request chip asks its changes without waiting for a status answer',
+      () =>
+        Effect.gen(function* () {
+          const t = yield* start
+          // `workspaces.status` is held: its answer never comes, so only a chip that does not wait for it can ask its changes.
+          const held: TransportClient = {
+            ...t.client,
+            invoke: (operation, input, options) => (operation.id === workspacesStatus.id ? Effect.never : t.client.invoke(operation, input, options)),
+          }
+          const client = provideClient(held)
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const element = yield* newElement()
+              yield* client(BrowserHost.mountEffect(ThreadPrChip, {}, element, { head: false }))
+              const seen = yield* Ref.get(t.counts).pipe(
+                Effect.repeat({ schedule: Schedule.spaced('10 millis'), until: counted => (counted['workspaces.changes'] ?? 0) > 0 }),
+                Effect.timeout('10 seconds'),
+              )
+              assert.isAbove(seen['workspaces.changes'] ?? 0, 0, `the chip asked its changes: ${JSON.stringify(seen)}`)
+              yield* waitFor(element, '[data-thread-pr="none"]')
+            }),
+          )
         }).pipe(Effect.scoped, Effect.provide(services)),
       90_000,
     )
