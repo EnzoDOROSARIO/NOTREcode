@@ -741,7 +741,9 @@ export const pluginsWhatsNewAck = defineOperation({
     seen: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(1_000))).annotate({
       description: 'Mark only these changes read, by id: what the panel sends for the lines a person saw.',
     }),
-    build: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[0-9a-f]{40,64}$/u))),
+    build: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[0-9a-f]{40,64}$/u))).annotate({
+      description: 'With `through` all: the build on screen, as `plugins.whatsNew` answered it.',
+    }),
     through: Schema.optionalKey(Schema.Union([NoteVersion, Schema.Literal('all')])).annotate({
       description:
         'Use all with the displayed build for all installed changes, or the released version to mark read through, as the note heading names it (0.2.0): never moves a cursor down.',
