@@ -7548,12 +7548,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // row's height onto it, and so on (`fold` in the design preset).
         const foldAt = model.folding === null ? -1 : model.folding.ids.indexOf(thread.id)
         return (
-          (boardDrawn
-            ? h.li
-                .draggable({ [dragType]: thread.id }, { effectAllowed: 'move' })
-                .on('dragstart', () => ThreadListMessage.Dragged({ threadId: thread.id }))
-                .on('dragend', () => ThreadListMessage.Dropped())
-            : h.li
+          (
+            boardDrawn
+              ? h.li
+                  .draggable({ [dragType]: thread.id }, { effectAllowed: 'move' })
+                  .on('dragstart', () => ThreadListMessage.Dragged({ threadId: thread.id }))
+                  .on('dragend', () => ThreadListMessage.Dropped())
+              : h.li
           )
             .key(rowKey)
             .class(
