@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { agentExternalAccount, agentExternalModelAllowed } from '@notrecode/agent-runtime-contracts/accounts'
 import { Clock, Effect, Exit, FileSystem, Path, Schedule, Schema, Tracer } from 'effect'
+import { TestClock } from 'effect/testing'
 import { accountsAdd, accountsDisable } from '../src/contracts.ts'
 import { maintainedModelIds } from '../src/maintained-models.ts'
 import { AiAccountsOptions } from '../src/options.ts'
@@ -818,6 +819,24 @@ describe('an account-backed CLI model catalog', () => {
         assert.deepStrictEqual(yield* ids, ['gemini-5-neon', 'gemini-6'])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
+  )
+
+  it.effect(
+    'agy is not started in the background unless `catalogFollowMs` is set: only the reads somebody asks for start it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const listing = (yield* Path.Path).join(yield* fs.makeTempDirectoryScoped({ prefix: 'notre-agy-models-' }), 'models')
+        const script = '[ "$1" = models ] && printf . >> "$0.reads"; cat "$0"'
+        const { kernel } = yield* antigravityKernel({ binary: 'sh', args: ['-c', script, listing] })
+        yield* fs.writeFileString(listing, 'gemini-5-neon-high\tGemini Neon (High)\n')
+        yield* kernel.invoke(accountsAdd, { id: 'agy-1', kind: 'antigravity' })
+        const readAfterADay = TestClock.adjust('1 day').pipe(Effect.andThen(kernel.invoke(agentExternalModels, { agent: 'antigravity', read: true })))
+        yield* readAfterADay
+        yield* readAfterADay
+        assert.strictEqual(yield* fs.readFileString(`${listing}.reads`), '..', 'one start per read somebody asked for')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
   )
 
   it('cli.<kind> settings decode: a model list alone is valid, an empty or non-string extra id is refused', () => {

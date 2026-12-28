@@ -1427,11 +1427,11 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         })
       /**
        * Listing models never starts a CLI, and an Antigravity list always has kept ids to show, so nothing would ever ask
-       * agy for the models Google added since. This reads it a few times a day instead, away from pickers and turns.
+       * agy for the models Google added since. `catalogFollowMs` reads it that often, away from pickers and turns.
        */
-      const catalogFollow = decoded.catalogFollowMs ?? 6 * 60 * minute
+      const catalogFollow = decoded.catalogFollowMs
       const followCatalogs = Effect.gen(function* () {
-        if (decoded.cli?.antigravity?.models !== undefined) return
+        if (catalogFollow === undefined || decoded.cli?.antigravity?.models !== undefined) return
         const held = yield* store.list({ kind: 'antigravity', host: localHost, enabled: true })
         yield* Effect.forEach(
           held,
@@ -1453,7 +1453,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           { discard: true },
         )
       }).pipe(Effect.catchCause(cause => Effect.logWarning('the background model list read failed; the next one retries', { cause })))
-      if (Object.values(agents).includes('antigravity')) {
+      if (catalogFollow !== undefined && Object.values(agents).includes('antigravity')) {
         const handle = yield* KernelHandle
         const look = Effect.flatMap(handle.ready, kernel => Effect.provideService(followCatalogs, Kernel, kernel))
         // Sleep first: a boot never pays for a process start, and a command that ends at once never reads.
