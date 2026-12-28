@@ -305,6 +305,13 @@ const drawn = {
           yield* whenDrawn(element, chart, 'show')
           return yield* pressUntilShown(element, { press: range, shows: `:has(${range}[aria-pressed="true"]) ${chart}` })
         }
+        // The cache hit card is one card of the Usage page: the page mounts, and the card's line chart is what the scene shows.
+        if (scene.startsWith('usage-cache-card')) {
+          const page = yield* loading(() => import('@notrecode/usage/ui/usage'))
+          const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {}))
+          yield* mountIsland({ component: page.default.component, events: page.default.events, props: {}, element, layer, onEvent: () => {} })
+          return yield* whenDrawn(element, '#usage-cache-chart', 'show')
+        }
         const meter = yield* loading(() => import('@notrecode/usage/ui/thread-meter'))
         yield* mountIsland({
           component: meter.default.component,

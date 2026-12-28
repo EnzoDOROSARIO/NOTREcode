@@ -11856,6 +11856,9 @@ importers:
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../../packages/cli-testing
+      '@notrecode/health':
+        specifier: workspace:*
+        version: link:../../health
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel

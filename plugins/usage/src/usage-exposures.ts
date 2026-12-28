@@ -53,6 +53,24 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'usage.cacheFalls',
+    render: {
+      _tag: 'Table',
+      rows: 'models',
+      columns: [
+        { label: 'MODEL', value: '{model}' },
+        { label: 'STATE', value: '{state}' },
+        { label: 'CALLS', value: '{calls}' },
+        { label: 'HIT', value: '{hit|default:(none)}' },
+        { label: 'USUAL', value: '{usual|default:(none)}' },
+        { label: 'CAUSE', value: '{cause|default:(none)}' },
+      ],
+      empty: 'no model had enough calls on this day to judge its cache hit (the `cacheAlert.minCalls` setting says how many).',
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'usage.quotaRises',
     render: {
       _tag: 'Table',

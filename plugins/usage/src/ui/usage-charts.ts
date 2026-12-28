@@ -113,7 +113,7 @@ interface Stack {
 }
 
 /** One line: a value per column, `null` where nothing was measured (the line breaks there). */
-interface Line {
+export interface Line {
   readonly key: string
   readonly label: string
   readonly tone: string
@@ -145,11 +145,11 @@ const legend = <M>(h: Html.H<M>, items: ReadonlyArray<{ readonly key: string; re
       ),
     )
 
-const axis = <M>(h: Html.H<M>, top: number, format: (value: number) => string) =>
+const axis = <M>(h: Html.H<M>, top: number, format: (value: number) => string, bottom = 0) =>
   h.div
     .attr('aria-hidden', 'true')
     .class(styles.axis)
-    .children([4, 3, 2, 1, 0].map(step => h.span.key(String(step)).children(format((top * step) / 4))))
+    .children([4, 3, 2, 1, 0].map(step => h.span.key(String(step)).children(format(bottom + ((top - bottom) * step) / 4))))
 
 /** The names under a chart: one per column, or one per group of neighbours, starting where the group's first column does. */
 const xLabels = <M>(h: Html.H<M>, columns: ReadonlyArray<string>) => {
@@ -239,22 +239,25 @@ const lineChart = <M>(
     readonly lines: ReadonlyArray<Line>
     readonly format: (value: number) => string
     readonly max?: number
+    /** The bottom line; default 0. A chart of values all near one level starts above zero, so their differences show. */
+    readonly min?: number
   },
 ) => {
   const measured = options.lines.flatMap(line => line.values.flatMap(value => (value === null ? [] : [value])))
   if (measured.length === 0) return h.div.attr('id', options.id).class(styles.empty).children('Nothing measured in this window.')
   const top = options.max ?? UsageFormat.niceMax(Math.max(...measured))
+  const bottom = options.min ?? 0
   const width = options.columns.length
   /** A column's centre in the plot's 0–100 box. */
   const xOf = (index: number) => ((index + 0.5) / width) * 100
-  const yOf = (value: number) => 100 - (value / top) * 100
+  const yOf = (value: number) => 100 - ((value - bottom) / (top - bottom)) * 100
   return h.figure
     .attr('id', options.id)
     .attr('role', 'img')
     .attr('aria-label', options.label)
     .class(styles.figure)
     .children(
-      axis(h, top, options.format),
+      axis(h, top, options.format, bottom),
       h.div.class(styles.plot).children(
         h
           .el('svg')

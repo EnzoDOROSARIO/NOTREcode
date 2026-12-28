@@ -773,6 +773,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "usage cache-falls": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "usage requests": {
       "spawns": 0,
       "bytes": 0

@@ -316,6 +316,7 @@
     "triggers.history",
     "triggers.list",
     "trust.status",
+    "usage.cacheFalls",
     "usage.dashboard",
     "usage.quotaRises",
     "usage.report",

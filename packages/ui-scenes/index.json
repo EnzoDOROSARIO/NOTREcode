@@ -17883,6 +17883,119 @@
             }
           }
         ]
+      },
+      {
+        "id": "health-cache-alert",
+        "label": "A model’s cache hit fell: the warning names the day, the hit, the cause and the threads",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "health.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [
+                  {
+                    "key": "usage.cache|The cache hit of example-ai/atlas-1 fell",
+                    "source": "usage.cache",
+                    "problem": "The cache hit of example-ai/atlas-1 fell",
+                    "hint": "Open Usage and look at \"Cache hit ratio\" and \"Cache misses\". Change usage.cacheAlert to move or stop this warning.",
+                    "state": "failing",
+                    "count": 1,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": "76.4% of the prompt came from the cache on 23 Dec (UTC), 90.5% is usual (compared with example-ai/atlas-0, the model used before it). Largest cause: cache expired. Most affected: \"Refactor the billing tables\", \"Draft the release notes\".",
+                    "notifiedAt": 1796489940000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "installation.doctor",
+            "reply": {
+              "ok": true,
+              "output": {
+                "worst": "warn",
+                "findings": [
+                  {
+                    "check": "home",
+                    "status": "ok",
+                    "summary": "the home directory is writable",
+                    "hint": null
+                  },
+                  {
+                    "check": "database",
+                    "status": "warn",
+                    "summary": "the database is 1 800 MB",
+                    "hint": "Run `notre installation backup`, then prune settled runs."
+                  },
+                  {
+                    "check": "trust",
+                    "status": "skipped",
+                    "summary": "the project is not trusted",
+                    "hint": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "11111111-2222-3333-4444-555555555555",
+                "expiresAt": 1796490300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "health-cache-alert-phone",
+        "label": "A model’s cache hit fell, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "health.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [
+                  {
+                    "key": "usage.cache|The cache hit of example-ai/atlas-1 fell",
+                    "source": "usage.cache",
+                    "problem": "The cache hit of example-ai/atlas-1 fell",
+                    "hint": "Open Usage and look at \"Cache hit ratio\" and \"Cache misses\". Change usage.cacheAlert to move or stop this warning.",
+                    "state": "failing",
+                    "count": 1,
+                    "firstAt": 1796403600000,
+                    "lastAt": 1796489940000,
+                    "lastError": "76.4% of the prompt came from the cache on 23 Dec (UTC), 90.5% is usual (compared with example-ai/atlas-0, the model used before it). Largest cause: cache expired. Most affected: \"Refactor the billing tables\", \"Draft the release notes\".",
+                    "notifiedAt": 1796489940000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "11111111-2222-3333-4444-555555555555",
+                "expiresAt": 1796490300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -58125,6 +58238,2987 @@
                 },
                 "series": ["anthropic/claude-opus-4.5"],
                 "other": false,
+                "cacheByModel": [],
+                "buckets": [
+                  {
+                    "start": 1793923200000,
+                    "series": [
+                      {
+                        "requests": 20,
+                        "tokens": 1960000,
+                        "costMicros": 3200000
+                      }
+                    ],
+                    "uncachedTokens": 180000,
+                    "cachedTokens": 1600000,
+                    "cacheWriteTokens": 120000,
+                    "outputTokens": 60000,
+                    "requests": 20,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794009600000,
+                    "series": [
+                      {
+                        "requests": 4,
+                        "tokens": 392000,
+                        "costMicros": 640000
+                      }
+                    ],
+                    "uncachedTokens": 36000,
+                    "cachedTokens": 320000,
+                    "cacheWriteTokens": 24000,
+                    "outputTokens": 12000,
+                    "requests": 4,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794096000000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794182400000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794268800000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794355200000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794441600000,
+                    "series": [
+                      {
+                        "requests": 19,
+                        "tokens": 1862000,
+                        "costMicros": 3040000
+                      }
+                    ],
+                    "uncachedTokens": 171000,
+                    "cachedTokens": 1520000,
+                    "cacheWriteTokens": 114000,
+                    "outputTokens": 57000,
+                    "requests": 19,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794528000000,
+                    "series": [
+                      {
+                        "requests": 20,
+                        "tokens": 1960000,
+                        "costMicros": 3200000
+                      }
+                    ],
+                    "uncachedTokens": 180000,
+                    "cachedTokens": 1600000,
+                    "cacheWriteTokens": 120000,
+                    "outputTokens": 60000,
+                    "requests": 20,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794614400000,
+                    "series": [
+                      {
+                        "requests": 4,
+                        "tokens": 392000,
+                        "costMicros": 640000
+                      }
+                    ],
+                    "uncachedTokens": 36000,
+                    "cachedTokens": 320000,
+                    "cacheWriteTokens": 24000,
+                    "outputTokens": 12000,
+                    "requests": 4,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794700800000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794787200000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794873600000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794960000000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795046400000,
+                    "series": [
+                      {
+                        "requests": 19,
+                        "tokens": 1862000,
+                        "costMicros": 3040000
+                      }
+                    ],
+                    "uncachedTokens": 171000,
+                    "cachedTokens": 1520000,
+                    "cacheWriteTokens": 114000,
+                    "outputTokens": 57000,
+                    "requests": 19,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795132800000,
+                    "series": [
+                      {
+                        "requests": 20,
+                        "tokens": 1960000,
+                        "costMicros": 3200000
+                      }
+                    ],
+                    "uncachedTokens": 180000,
+                    "cachedTokens": 1600000,
+                    "cacheWriteTokens": 120000,
+                    "outputTokens": 60000,
+                    "requests": 20,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795219200000,
+                    "series": [
+                      {
+                        "requests": 4,
+                        "tokens": 392000,
+                        "costMicros": 640000
+                      }
+                    ],
+                    "uncachedTokens": 36000,
+                    "cachedTokens": 320000,
+                    "cacheWriteTokens": 24000,
+                    "outputTokens": 12000,
+                    "requests": 4,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795305600000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795392000000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795478400000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795564800000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795651200000,
+                    "series": [
+                      {
+                        "requests": 19,
+                        "tokens": 1862000,
+                        "costMicros": 3040000
+                      }
+                    ],
+                    "uncachedTokens": 171000,
+                    "cachedTokens": 1520000,
+                    "cacheWriteTokens": 114000,
+                    "outputTokens": 57000,
+                    "requests": 19,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795737600000,
+                    "series": [
+                      {
+                        "requests": 20,
+                        "tokens": 1960000,
+                        "costMicros": 3200000
+                      }
+                    ],
+                    "uncachedTokens": 180000,
+                    "cachedTokens": 1600000,
+                    "cacheWriteTokens": 120000,
+                    "outputTokens": 60000,
+                    "requests": 20,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795824000000,
+                    "series": [
+                      {
+                        "requests": 4,
+                        "tokens": 392000,
+                        "costMicros": 640000
+                      }
+                    ],
+                    "uncachedTokens": 36000,
+                    "cachedTokens": 320000,
+                    "cacheWriteTokens": 24000,
+                    "outputTokens": 12000,
+                    "requests": 4,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795910400000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795996800000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796083200000,
+                    "series": [
+                      {
+                        "requests": 15,
+                        "tokens": 1470000,
+                        "costMicros": 2400000
+                      }
+                    ],
+                    "uncachedTokens": 135000,
+                    "cachedTokens": 1200000,
+                    "cacheWriteTokens": 90000,
+                    "outputTokens": 45000,
+                    "requests": 15,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796169600000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796256000000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796342400000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796428800000,
+                    "series": [
+                      {
+                        "requests": 9,
+                        "tokens": 882000,
+                        "costMicros": 1440000
+                      }
+                    ],
+                    "uncachedTokens": 81000,
+                    "cachedTokens": 720000,
+                    "cacheWriteTokens": 54000,
+                    "outputTokens": 27000,
+                    "requests": 9,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  }
+                ],
+                "rows": [
+                  {
+                    "key": "anthropic/claude-opus-4.5",
+                    "requests": 417,
+                    "failures": 0,
+                    "threads": 1,
+                    "inputTokens": 39615000,
+                    "cachedTokens": 33360000,
+                    "cacheWriteTokens": 2502000,
+                    "outputTokens": 1251000,
+                    "costMicros": 66720000,
+                    "estimatedCalls": 0
+                  }
+                ],
+                "shares": {
+                  "model": [
+                    {
+                      "key": "anthropic/claude-opus-4.5",
+                      "requests": 417,
+                      "tokens": 40866000,
+                      "costMicros": 66720000
+                    }
+                  ],
+                  "account": [
+                    {
+                      "key": "claude-work",
+                      "requests": 417,
+                      "tokens": 40866000,
+                      "costMicros": 66720000
+                    }
+                  ],
+                  "project": [
+                    {
+                      "key": "/home/me/dev/site",
+                      "requests": 417,
+                      "tokens": 40866000,
+                      "costMicros": 66720000
+                    }
+                  ],
+                  "purpose": [
+                    {
+                      "key": "agent",
+                      "requests": 417,
+                      "tokens": 40866000,
+                      "costMicros": 66720000
+                    }
+                  ]
+                },
+                "days": [
+                  {
+                    "start": 1793923200000,
+                    "requests": 20,
+                    "tokens": 1960000,
+                    "costMicros": 3200000
+                  },
+                  {
+                    "start": 1794009600000,
+                    "requests": 4,
+                    "tokens": 392000,
+                    "costMicros": 640000
+                  },
+                  {
+                    "start": 1794096000000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1794182400000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1794268800000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1794355200000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1794441600000,
+                    "requests": 19,
+                    "tokens": 1862000,
+                    "costMicros": 3040000
+                  },
+                  {
+                    "start": 1794528000000,
+                    "requests": 20,
+                    "tokens": 1960000,
+                    "costMicros": 3200000
+                  },
+                  {
+                    "start": 1794614400000,
+                    "requests": 4,
+                    "tokens": 392000,
+                    "costMicros": 640000
+                  },
+                  {
+                    "start": 1794700800000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1794787200000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1794873600000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1794960000000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1795046400000,
+                    "requests": 19,
+                    "tokens": 1862000,
+                    "costMicros": 3040000
+                  },
+                  {
+                    "start": 1795132800000,
+                    "requests": 20,
+                    "tokens": 1960000,
+                    "costMicros": 3200000
+                  },
+                  {
+                    "start": 1795219200000,
+                    "requests": 4,
+                    "tokens": 392000,
+                    "costMicros": 640000
+                  },
+                  {
+                    "start": 1795305600000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1795392000000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1795478400000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1795564800000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1795651200000,
+                    "requests": 19,
+                    "tokens": 1862000,
+                    "costMicros": 3040000
+                  },
+                  {
+                    "start": 1795737600000,
+                    "requests": 20,
+                    "tokens": 1960000,
+                    "costMicros": 3200000
+                  },
+                  {
+                    "start": 1795824000000,
+                    "requests": 4,
+                    "tokens": 392000,
+                    "costMicros": 640000
+                  },
+                  {
+                    "start": 1795910400000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1795996800000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1796083200000,
+                    "requests": 15,
+                    "tokens": 1470000,
+                    "costMicros": 2400000
+                  },
+                  {
+                    "start": 1796169600000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1796256000000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1796342400000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1796428800000,
+                    "requests": 9,
+                    "tokens": 882000,
+                    "costMicros": 1440000
+                  }
+                ],
+                "topThreads": [
+                  {
+                    "thread": "t1",
+                    "project": "/home/me/dev/site",
+                    "requests": 417,
+                    "tokens": 40866000,
+                    "costMicros": 66720000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "usage.report",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": []
+              }
+            }
+          },
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [],
+                "next": null,
+                "empty": []
+              }
+            }
+          },
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "usage-cache-card",
+        "label": "The cache hit ratio over 30 days, one line per model, a gap where a model had too few calls",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.dashboard",
+            "reply": {
+              "ok": true,
+              "output": {
+                "from": 1793923200000,
+                "to": 1796515200000,
+                "previousFrom": 1791331200000,
+                "grain": "day",
+                "group": "model",
+                "totals": {
+                  "requests": 417,
+                  "failures": 0,
+                  "threads": 1,
+                  "inputTokens": 39615000,
+                  "cachedTokens": 33360000,
+                  "cacheWriteTokens": 2502000,
+                  "outputTokens": 1251000,
+                  "costMicros": 66720000,
+                  "estimatedCalls": 0
+                },
+                "previous": {
+                  "requests": 0,
+                  "failures": 0,
+                  "threads": 0,
+                  "inputTokens": 0,
+                  "cachedTokens": 0,
+                  "cacheWriteTokens": 0,
+                  "outputTokens": 0,
+                  "costMicros": 0,
+                  "estimatedCalls": 0
+                },
+                "cacheMisses": {
+                  "current": {
+                    "newText": 6255000,
+                    "compaction": 0,
+                    "expired": 0,
+                    "rewritten": 0,
+                    "firstCall": 0,
+                    "switched": 0,
+                    "unclassified": 0
+                  },
+                  "previous": {
+                    "newText": 0,
+                    "compaction": 0,
+                    "expired": 0,
+                    "rewritten": 0,
+                    "firstCall": 0,
+                    "switched": 0,
+                    "unclassified": 0
+                  }
+                },
+                "series": ["anthropic/claude-opus-4.5"],
+                "other": false,
+                "cacheByModel": [
+                  {
+                    "key": "example-lab/ember-large",
+                    "points": [
+                      {
+                        "start": 1793923200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1794009600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1794096000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1794182400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1794268800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1794355200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1794441600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1794528000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1794614400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1794700800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1794787200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1794873600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1794960000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1795046400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1795132800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1795219200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1795305600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1795392000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1795478400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1795564800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1795651200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1795737600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1795824000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1795910400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1795996800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1796083200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1796169600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1796256000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1796342400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1796428800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      }
+                    ]
+                  },
+                  {
+                    "key": "example-lab/quill-small",
+                    "points": [
+                      {
+                        "start": 1793923200000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1794009600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1794096000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1794182400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1794268800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1794355200000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1794441600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1794528000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1794614400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1794700800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1794787200000,
+                        "requests": 5,
+                        "inputTokens": 50000,
+                        "cachedTokens": 48250
+                      },
+                      {
+                        "start": 1794873600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1794960000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1795046400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1795132800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1795219200000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1795305600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1795392000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1795478400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1795564800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1795651200000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1795737600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1795824000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1795910400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1795996800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1796083200000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1796169600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1796256000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1796342400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1796428800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      }
+                    ]
+                  },
+                  {
+                    "key": "example-ai/atlas-1",
+                    "points": [
+                      {
+                        "start": 1793923200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794009600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794096000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794182400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794268800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794355200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794441600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794528000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794614400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794700800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794787200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794873600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794960000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795046400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795132800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795219200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795305600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795392000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795478400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795564800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795651200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795737600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795824000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795910400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795996800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1796083200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1796169600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 195000
+                      },
+                      {
+                        "start": 1796256000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 190000
+                      },
+                      {
+                        "start": 1796342400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 192500
+                      },
+                      {
+                        "start": 1796428800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 195000
+                      }
+                    ]
+                  }
+                ],
+                "buckets": [
+                  {
+                    "start": 1793923200000,
+                    "series": [
+                      {
+                        "requests": 20,
+                        "tokens": 1960000,
+                        "costMicros": 3200000
+                      }
+                    ],
+                    "uncachedTokens": 180000,
+                    "cachedTokens": 1600000,
+                    "cacheWriteTokens": 120000,
+                    "outputTokens": 60000,
+                    "requests": 20,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794009600000,
+                    "series": [
+                      {
+                        "requests": 4,
+                        "tokens": 392000,
+                        "costMicros": 640000
+                      }
+                    ],
+                    "uncachedTokens": 36000,
+                    "cachedTokens": 320000,
+                    "cacheWriteTokens": 24000,
+                    "outputTokens": 12000,
+                    "requests": 4,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794096000000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794182400000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794268800000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794355200000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794441600000,
+                    "series": [
+                      {
+                        "requests": 19,
+                        "tokens": 1862000,
+                        "costMicros": 3040000
+                      }
+                    ],
+                    "uncachedTokens": 171000,
+                    "cachedTokens": 1520000,
+                    "cacheWriteTokens": 114000,
+                    "outputTokens": 57000,
+                    "requests": 19,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794528000000,
+                    "series": [
+                      {
+                        "requests": 20,
+                        "tokens": 1960000,
+                        "costMicros": 3200000
+                      }
+                    ],
+                    "uncachedTokens": 180000,
+                    "cachedTokens": 1600000,
+                    "cacheWriteTokens": 120000,
+                    "outputTokens": 60000,
+                    "requests": 20,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794614400000,
+                    "series": [
+                      {
+                        "requests": 4,
+                        "tokens": 392000,
+                        "costMicros": 640000
+                      }
+                    ],
+                    "uncachedTokens": 36000,
+                    "cachedTokens": 320000,
+                    "cacheWriteTokens": 24000,
+                    "outputTokens": 12000,
+                    "requests": 4,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794700800000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794787200000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794873600000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1794960000000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795046400000,
+                    "series": [
+                      {
+                        "requests": 19,
+                        "tokens": 1862000,
+                        "costMicros": 3040000
+                      }
+                    ],
+                    "uncachedTokens": 171000,
+                    "cachedTokens": 1520000,
+                    "cacheWriteTokens": 114000,
+                    "outputTokens": 57000,
+                    "requests": 19,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795132800000,
+                    "series": [
+                      {
+                        "requests": 20,
+                        "tokens": 1960000,
+                        "costMicros": 3200000
+                      }
+                    ],
+                    "uncachedTokens": 180000,
+                    "cachedTokens": 1600000,
+                    "cacheWriteTokens": 120000,
+                    "outputTokens": 60000,
+                    "requests": 20,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795219200000,
+                    "series": [
+                      {
+                        "requests": 4,
+                        "tokens": 392000,
+                        "costMicros": 640000
+                      }
+                    ],
+                    "uncachedTokens": 36000,
+                    "cachedTokens": 320000,
+                    "cacheWriteTokens": 24000,
+                    "outputTokens": 12000,
+                    "requests": 4,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795305600000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795392000000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795478400000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795564800000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795651200000,
+                    "series": [
+                      {
+                        "requests": 19,
+                        "tokens": 1862000,
+                        "costMicros": 3040000
+                      }
+                    ],
+                    "uncachedTokens": 171000,
+                    "cachedTokens": 1520000,
+                    "cacheWriteTokens": 114000,
+                    "outputTokens": 57000,
+                    "requests": 19,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795737600000,
+                    "series": [
+                      {
+                        "requests": 20,
+                        "tokens": 1960000,
+                        "costMicros": 3200000
+                      }
+                    ],
+                    "uncachedTokens": 180000,
+                    "cachedTokens": 1600000,
+                    "cacheWriteTokens": 120000,
+                    "outputTokens": 60000,
+                    "requests": 20,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795824000000,
+                    "series": [
+                      {
+                        "requests": 4,
+                        "tokens": 392000,
+                        "costMicros": 640000
+                      }
+                    ],
+                    "uncachedTokens": 36000,
+                    "cachedTokens": 320000,
+                    "cacheWriteTokens": 24000,
+                    "outputTokens": 12000,
+                    "requests": 4,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795910400000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795996800000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796083200000,
+                    "series": [
+                      {
+                        "requests": 15,
+                        "tokens": 1470000,
+                        "costMicros": 2400000
+                      }
+                    ],
+                    "uncachedTokens": 135000,
+                    "cachedTokens": 1200000,
+                    "cacheWriteTokens": 90000,
+                    "outputTokens": 45000,
+                    "requests": 15,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796169600000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796256000000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796342400000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796428800000,
+                    "series": [
+                      {
+                        "requests": 9,
+                        "tokens": 882000,
+                        "costMicros": 1440000
+                      }
+                    ],
+                    "uncachedTokens": 81000,
+                    "cachedTokens": 720000,
+                    "cacheWriteTokens": 54000,
+                    "outputTokens": 27000,
+                    "requests": 9,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  }
+                ],
+                "rows": [
+                  {
+                    "key": "anthropic/claude-opus-4.5",
+                    "requests": 417,
+                    "failures": 0,
+                    "threads": 1,
+                    "inputTokens": 39615000,
+                    "cachedTokens": 33360000,
+                    "cacheWriteTokens": 2502000,
+                    "outputTokens": 1251000,
+                    "costMicros": 66720000,
+                    "estimatedCalls": 0
+                  }
+                ],
+                "shares": {
+                  "model": [
+                    {
+                      "key": "anthropic/claude-opus-4.5",
+                      "requests": 417,
+                      "tokens": 40866000,
+                      "costMicros": 66720000
+                    }
+                  ],
+                  "account": [
+                    {
+                      "key": "claude-work",
+                      "requests": 417,
+                      "tokens": 40866000,
+                      "costMicros": 66720000
+                    }
+                  ],
+                  "project": [
+                    {
+                      "key": "/home/me/dev/site",
+                      "requests": 417,
+                      "tokens": 40866000,
+                      "costMicros": 66720000
+                    }
+                  ],
+                  "purpose": [
+                    {
+                      "key": "agent",
+                      "requests": 417,
+                      "tokens": 40866000,
+                      "costMicros": 66720000
+                    }
+                  ]
+                },
+                "days": [
+                  {
+                    "start": 1793923200000,
+                    "requests": 20,
+                    "tokens": 1960000,
+                    "costMicros": 3200000
+                  },
+                  {
+                    "start": 1794009600000,
+                    "requests": 4,
+                    "tokens": 392000,
+                    "costMicros": 640000
+                  },
+                  {
+                    "start": 1794096000000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1794182400000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1794268800000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1794355200000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1794441600000,
+                    "requests": 19,
+                    "tokens": 1862000,
+                    "costMicros": 3040000
+                  },
+                  {
+                    "start": 1794528000000,
+                    "requests": 20,
+                    "tokens": 1960000,
+                    "costMicros": 3200000
+                  },
+                  {
+                    "start": 1794614400000,
+                    "requests": 4,
+                    "tokens": 392000,
+                    "costMicros": 640000
+                  },
+                  {
+                    "start": 1794700800000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1794787200000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1794873600000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1794960000000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1795046400000,
+                    "requests": 19,
+                    "tokens": 1862000,
+                    "costMicros": 3040000
+                  },
+                  {
+                    "start": 1795132800000,
+                    "requests": 20,
+                    "tokens": 1960000,
+                    "costMicros": 3200000
+                  },
+                  {
+                    "start": 1795219200000,
+                    "requests": 4,
+                    "tokens": 392000,
+                    "costMicros": 640000
+                  },
+                  {
+                    "start": 1795305600000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1795392000000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1795478400000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1795564800000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1795651200000,
+                    "requests": 19,
+                    "tokens": 1862000,
+                    "costMicros": 3040000
+                  },
+                  {
+                    "start": 1795737600000,
+                    "requests": 20,
+                    "tokens": 1960000,
+                    "costMicros": 3200000
+                  },
+                  {
+                    "start": 1795824000000,
+                    "requests": 4,
+                    "tokens": 392000,
+                    "costMicros": 640000
+                  },
+                  {
+                    "start": 1795910400000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1795996800000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1796083200000,
+                    "requests": 15,
+                    "tokens": 1470000,
+                    "costMicros": 2400000
+                  },
+                  {
+                    "start": 1796169600000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1796256000000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1796342400000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1796428800000,
+                    "requests": 9,
+                    "tokens": 882000,
+                    "costMicros": 1440000
+                  }
+                ],
+                "topThreads": [
+                  {
+                    "thread": "t1",
+                    "project": "/home/me/dev/site",
+                    "requests": 417,
+                    "tokens": 40866000,
+                    "costMicros": 66720000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "usage.report",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": []
+              }
+            }
+          },
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [],
+                "next": null,
+                "empty": []
+              }
+            }
+          },
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "usage-cache-card-phone",
+        "label": "The cache hit ratio over 30 days on a phone, one line per model",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "usage.dashboard",
+            "reply": {
+              "ok": true,
+              "output": {
+                "from": 1793923200000,
+                "to": 1796515200000,
+                "previousFrom": 1791331200000,
+                "grain": "day",
+                "group": "model",
+                "totals": {
+                  "requests": 417,
+                  "failures": 0,
+                  "threads": 1,
+                  "inputTokens": 39615000,
+                  "cachedTokens": 33360000,
+                  "cacheWriteTokens": 2502000,
+                  "outputTokens": 1251000,
+                  "costMicros": 66720000,
+                  "estimatedCalls": 0
+                },
+                "previous": {
+                  "requests": 0,
+                  "failures": 0,
+                  "threads": 0,
+                  "inputTokens": 0,
+                  "cachedTokens": 0,
+                  "cacheWriteTokens": 0,
+                  "outputTokens": 0,
+                  "costMicros": 0,
+                  "estimatedCalls": 0
+                },
+                "cacheMisses": {
+                  "current": {
+                    "newText": 6255000,
+                    "compaction": 0,
+                    "expired": 0,
+                    "rewritten": 0,
+                    "firstCall": 0,
+                    "switched": 0,
+                    "unclassified": 0
+                  },
+                  "previous": {
+                    "newText": 0,
+                    "compaction": 0,
+                    "expired": 0,
+                    "rewritten": 0,
+                    "firstCall": 0,
+                    "switched": 0,
+                    "unclassified": 0
+                  }
+                },
+                "series": ["anthropic/claude-opus-4.5"],
+                "other": false,
+                "cacheByModel": [
+                  {
+                    "key": "example-lab/ember-large",
+                    "points": [
+                      {
+                        "start": 1793923200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1794009600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1794096000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1794182400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1794268800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1794355200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1794441600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1794528000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1794614400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1794700800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1794787200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1794873600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1794960000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1795046400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1795132800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1795219200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1795305600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1795392000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1795478400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1795564800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1795651200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1795737600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1795824000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1795910400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1795996800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1796083200000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      },
+                      {
+                        "start": 1796169600000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 568200
+                      },
+                      {
+                        "start": 1796256000000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 565800
+                      },
+                      {
+                        "start": 1796342400000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 573000
+                      },
+                      {
+                        "start": 1796428800000,
+                        "requests": 60,
+                        "inputTokens": 600000,
+                        "cachedTokens": 570600
+                      }
+                    ]
+                  },
+                  {
+                    "key": "example-lab/quill-small",
+                    "points": [
+                      {
+                        "start": 1793923200000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1794009600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1794096000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1794182400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1794268800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1794355200000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1794441600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1794528000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1794614400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1794700800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1794787200000,
+                        "requests": 5,
+                        "inputTokens": 50000,
+                        "cachedTokens": 48250
+                      },
+                      {
+                        "start": 1794873600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1794960000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1795046400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1795132800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1795219200000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1795305600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1795392000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1795478400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1795564800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1795651200000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1795737600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1795824000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1795910400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1795996800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1796083200000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1796169600000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      },
+                      {
+                        "start": 1796256000000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 436500
+                      },
+                      {
+                        "start": 1796342400000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 434250
+                      },
+                      {
+                        "start": 1796428800000,
+                        "requests": 45,
+                        "inputTokens": 450000,
+                        "cachedTokens": 432000
+                      }
+                    ]
+                  },
+                  {
+                    "key": "example-ai/atlas-1",
+                    "points": [
+                      {
+                        "start": 1793923200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794009600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794096000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794182400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794268800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794355200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794441600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794528000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794614400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794700800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794787200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1794873600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1794960000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795046400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795132800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795219200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795305600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795392000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795478400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795564800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795651200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795737600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795824000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1795910400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1795996800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 225000
+                      },
+                      {
+                        "start": 1796083200000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 227500
+                      },
+                      {
+                        "start": 1796169600000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 195000
+                      },
+                      {
+                        "start": 1796256000000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 190000
+                      },
+                      {
+                        "start": 1796342400000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 192500
+                      },
+                      {
+                        "start": 1796428800000,
+                        "requests": 25,
+                        "inputTokens": 250000,
+                        "cachedTokens": 195000
+                      }
+                    ]
+                  }
+                ],
                 "buckets": [
                   {
                     "start": 1793923200000,
@@ -59058,6 +62152,7 @@
                 },
                 "series": ["anthropic/claude-opus-4.5"],
                 "other": false,
+                "cacheByModel": [],
                 "buckets": [
                   {
                     "start": 1764979200000,

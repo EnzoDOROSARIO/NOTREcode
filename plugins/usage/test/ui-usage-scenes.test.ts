@@ -15,10 +15,14 @@ describe('Usage scenes', () => {
         'usage-meter-tokens populated desktop',
         'usage-meter-phone phone phone',
         'usage-chart-month populated desktop',
+        'usage-cache-card populated desktop',
+        'usage-cache-card-phone phone phone',
         'usage-chart-year phone phone',
       ],
     )
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/usage/ui/scenes.ts', scenes }]), [
+      'usage-cache-card',
+      'usage-cache-card-phone',
       'usage-chart-month',
       'usage-chart-year',
       'usage-empty',

@@ -48,9 +48,13 @@ describe('Health scenes', () => {
         'health-populated populated desktop',
         'health-populated-doctor populated desktop',
         'health-phone phone phone',
+        'health-cache-alert populated desktop',
+        'health-cache-alert-phone phone phone',
       ],
     )
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/health/ui/scenes.ts', scenes }]), [
+      'health-cache-alert',
+      'health-cache-alert-phone',
       'health-empty',
       'health-error',
       'health-loading',

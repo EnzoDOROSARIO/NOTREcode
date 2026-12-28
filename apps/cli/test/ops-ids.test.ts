@@ -602,6 +602,7 @@ trust.grant
 trust.revoke
 trust.status
 usage.archive
+usage.cacheFalls
 usage.check
 usage.correct
 usage.dashboard

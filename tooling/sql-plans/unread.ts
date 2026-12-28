@@ -234,6 +234,15 @@ export const unread: ReadonlyArray<Unread> = [
     ),
   },
   {
+    file: 'plugins/usage/src/usage-store-sql.ts',
+    begins: 'SELECT at - at % 86400000 AS "day", provider',
+    why: usageStep,
+    sent: usageSteps.map(
+      ({ table, where }) =>
+        `SELECT at - at % 86400000 AS "day", provider, CASE WHEN substr(model, 1, length(provider) + 1) = provider || '/' THEN substr(model, length(provider) + 2) ELSE model END AS "model", thread, SUM(1) FROM ${table} WHERE (${where}) GROUP BY 1, 2, 3, 4`,
+    ),
+  },
+  {
     file: 'plugins/usage/src/usage-refill.ts',
     begins: 'SELECT day FROM (?)',
     why: 'The days whose archived calls are gone come from UsageHours.',

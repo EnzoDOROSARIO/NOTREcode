@@ -57,8 +57,28 @@ const bucketOf = (start: number): UsageBucket => {
   }
 }
 
+/**
+ * Three invented models for the cache hit card, costliest first: the first two stay steady and one of them has a day with
+ * too few calls to say (a gap in its line); the third was steady and falls over its last four days.
+ */
+const cacheModels = (buckets: ReadonlyArray<UsageBucket>) => {
+  const models = [
+    { key: 'example-lab/ember-large', requests: () => 60, hit: (index: number) => 95.5 - (index % 4) * 0.4 },
+    { key: 'example-lab/quill-small', requests: (index: number) => (index === 10 ? 5 : 45), hit: (index: number) => 97 - (index % 3) * 0.5 },
+    { key: 'example-ai/atlas-1', requests: () => 25, hit: (index: number) => (index < buckets.length - 4 ? 90 + (index % 2) : 76 + (index % 3)) },
+  ]
+  return models.map(model => ({
+    key: model.key,
+    points: buckets.map((bucket, index) => {
+      const requests = model.requests(index)
+      const inputTokens = requests * 10_000
+      return { start: bucket.start, requests, inputTokens, cachedTokens: Math.round((inputTokens * model.hit(index)) / 100) }
+    }),
+  }))
+}
+
 /** The page's answers for the last `days` days, every figure added up from the bars. */
-const chartFixtures = (days: number) => {
+const chartFixtures = (days: number, withCache = false) => {
   const from = lastDay - (days - 1) * day
   const buckets = Array.from({ length: days }, (_, index) => bucketOf(from + index * day))
   const sum = (of: (bucket: UsageBucket) => number) => buckets.reduce((total, bucket) => total + of(bucket), 0)
@@ -103,6 +123,7 @@ const chartFixtures = (days: number) => {
     cacheMisses: { current: { ...noMisses, newText: inputTokens - cachedTokens }, previous: noMisses },
     series: ['anthropic/claude-opus-4.5'],
     other: false,
+    cacheByModel: withCache ? cacheModels(buckets) : [],
     buckets,
     rows: [{ key: 'anthropic/claude-opus-4.5', ...totals }],
     shares: {
@@ -209,6 +230,20 @@ export default defineScenes({
       state: 'populated',
       viewport: 'desktop',
       fixtures: chartFixtures(30),
+    },
+    {
+      id: 'usage-cache-card',
+      label: 'The cache hit ratio over 30 days, one line per model, a gap where a model had too few calls',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: chartFixtures(30, true),
+    },
+    {
+      id: 'usage-cache-card-phone',
+      label: 'The cache hit ratio over 30 days on a phone, one line per model',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: chartFixtures(30, true),
     },
     {
       id: 'usage-chart-year',

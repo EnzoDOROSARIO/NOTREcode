@@ -67,6 +67,19 @@ const doctor = {
   ],
 }
 
+// The cache warning of the Usage plugin, with the text its alert gives: invented figures and thread titles.
+const cacheFell = failure({
+  key: 'usage.cache|The cache hit of example-ai/atlas-1 fell',
+  source: 'usage.cache',
+  problem: 'The cache hit of example-ai/atlas-1 fell',
+  hint: 'Open Usage and look at "Cache hit ratio" and "Cache misses". Change usage.cacheAlert to move or stop this warning.',
+  state: 'failing',
+  count: 1,
+  notifiedAt: now - 60_000,
+  lastError:
+    '76.4% of the prompt came from the cache on 23 Dec (UTC), 90.5% is usual (compared with example-ai/atlas-0, the model used before it). Largest cause: cache expired. Most affected: "Refactor the billing tables", "Draft the release notes".',
+})
+
 const list = (entries: ReadonlyArray<ReturnType<typeof failure>>) => ({ ok: true as const, output: { entries } })
 
 /**
@@ -137,6 +150,27 @@ export default defineScenes({
       viewport: 'phone',
       fixtures: [
         { operation: 'health.list', reply: list([usage, inbox]) },
+        { operation: 'tui.pair', reply: lease },
+      ],
+    },
+    {
+      id: 'health-cache-alert',
+      label: 'A model’s cache hit fell: the warning names the day, the hit, the cause and the threads',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [
+        { operation: 'health.list', reply: list([cacheFell]) },
+        { operation: 'installation.doctor', reply: { ok: true, output: doctor } },
+        { operation: 'tui.pair', reply: lease },
+      ],
+    },
+    {
+      id: 'health-cache-alert-phone',
+      label: 'A model’s cache hit fell, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [
+        { operation: 'health.list', reply: list([cacheFell]) },
         { operation: 'tui.pair', reply: lease },
       ],
     },
