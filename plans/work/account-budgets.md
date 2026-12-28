@@ -71,13 +71,13 @@ Owner asks this plan covers (built, not live yet; ticked once they run on the se
 - [ ] An account can have its own weekly maximum, such as 40 %, on any provider; left: see it hold on the server ^jjz313hd
 - [ ] That maximum is set on the account's page in AI accounts; left: set one there on the server ^jdzfqgyz
 - [ ] NOTREcode knows of announced Codex resets from codex-resets.com, so an account is used up before one instead of wasted; left: switch it on and see one announced reset ^mthwteqa
-- [ ] A saved Codex reset is not used while enough of the week is left, only shortly before it expires; left: land it and see one real use ^c3dydpdh
-- [ ] An account with a lower weekly maximum uses a saved reset at that maximum by itself, without a button; left: land it and see one real use ^kyhb3kk1
-- [ ] The card has one simple view: a reset is used 5 minutes before it expires or when the week is used up; left: land it and see one real use ^xhz3cm86
-- [ ] An agent can ask for a saved reset; left: land it ^5th89bg3
-- [ ] A saved reset can be used while the person sleeps, without wasting one; left: land it and see one real use ^eah1c3m9
-- [ ] A simpler card that also uses a reset 5 minutes before it expires; left: land it ^636zytbv
-- [ ] The same on a phone; left: land it ^dk7ajyz8
+- [ ] A saved Codex reset is not used while enough of the week is left, only shortly before it expires; left: switch it on and see one real use ^c3dydpdh
+- [ ] An account with a lower weekly maximum uses a saved reset at that maximum by itself, without a button; left: switch it on and see one real use ^kyhb3kk1
+- [ ] The card has one simple view: a reset is used 5 minutes before it expires or when the week is used up; left: switch it on and see one real use ^xhz3cm86
+- [x] An agent can ask for a saved reset ^5th89bg3
+- [ ] A saved reset can be used while the person sleeps, without wasting one; left: switch it on and see one real use ^eah1c3m9
+- [x] A simpler card that also uses a reset 5 minutes before it expires ^636zytbv
+- [x] The same on a phone ^dk7ajyz8
 - [ ] Where Revoke stands on a computer: the approval form it was about is gone, the one switch replaces it; left: land it ^sn4t8dhn
 - [ ] Where Revoke stands on a phone: the approval form it was about is gone, the one switch replaces it; left: land it ^7jgftnj0
 - [ ] The wording and width of the approval form on a computer: the approval form it was about is gone, the one switch replaces it; left: land it ^agwgvbq6
