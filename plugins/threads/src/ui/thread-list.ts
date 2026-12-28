@@ -3,6 +3,7 @@ import { pageCode } from '@notrecode/web-plugin/page-part'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { Link } from '@notrecode/web-plugin/link'
 import { ListKeys } from '@notrecode/web-plugin/list-keys'
+import { DoneCheck } from './done-check.ts'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Html, HtmlCommand, HtmlSubscription } from '@effect/ui/html'
 import { Button, MenuTrigger } from '@effect/ui-kit'
@@ -550,6 +551,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
   MarkThread: { threadId: Schema.String, mark: Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']) },
   Marked: { threadId: Schema.String, mark: Schema.optionalKey(Schema.String) },
+  DoneSelected: {},
+  FinishedSelection: { threads: Schema.Array(Schema.String) },
   /** `threads.mark` failed: the optimistic facts roll back to what the row showed before. */
   MarkFailed: { threadId: Schema.String, mark: Schema.String, message: Schema.String },
   /** Mark all read in the filters popover: every unread row reads at the press, `threads.markAllRead` writes it. */
@@ -1748,24 +1751,28 @@ const dropOf = (model: SectionInput, thread: Thread, to: StateGroup): BoardMove 
   })
 
 export class MarkThread extends Command.Service<MarkThread>()('thread-list-island/MarkThread', {
-  args: { threadId: Schema.String, mark: Schema.String },
+  args: { threadId: Schema.String, mark: Schema.String, selection: Schema.optionalKey(Schema.Array(Schema.String)) },
   success: ThreadListMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, mark }) =>
+      return ({ threadId, mark, selection }) =>
         Effect.gen(function* () {
+          const threads = selection ?? [threadId]
+          if (mark === 'done' && !(yield* DoneCheck.confirm(threads).pipe(Effect.provideService(KernelClient, client)))) return ThreadListMessage.RemoteMarked()
           const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
           const now = yield* Clock.currentTimeMillis
           const marked = markInput(mark, now)
-          yield* ThreadGuesses.during({
-            guess: { _tag: 'Marked', threadId, mark: marked },
-            write: client.invoke(contracts.threadsMark, { thread: threadId, ...marked }),
-          })
+          for (const thread of threads) {
+            yield* ThreadGuesses.during({
+              guess: { _tag: 'Marked', threadId: thread, mark: marked },
+              write: client.invoke(contracts.threadsMark, { thread, ...marked }),
+            })
+          }
 
-          return ThreadListMessage.Marked({ threadId, mark })
+          return selection === undefined ? ThreadListMessage.Marked({ threadId, mark }) : ThreadListMessage.FinishedSelection({ threads })
         }).pipe(
           Effect.catch(error =>
             Effect.succeed(ThreadListMessage.MarkFailed({ threadId, mark, message: `Could not mark the thread: ${describeError(error)}` })),
@@ -5383,7 +5390,18 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const drawn = markDrawn($.model, { threadId, mark })
         return (drawn === null ? $.evolve({ dragging: '' }) : $.evolve({ dragging: '', ...drawn })).run(MarkThread.make({ threadId, mark }))
       },
+      DoneSelected: $ => {
+        const selection = $.model.selected
+        const first = selection[0]
+        return first === undefined ? $.evolve({}) : $.evolve({}).run(MarkThread.make({ threadId: first, mark: 'done', selection }))
+      },
+      FinishedSelection: ($, { threads }) => {
+        const selected = $.model.selected.filter(id => !threads.includes(id))
+        return $.evolve({ selected, selecting: selected.length > 0, factsVersion: $.model.factsVersion + 1 })
+      },
       MarkThread: ($, { threadId, mark }) => {
+        const current = $.model.facts[threadId]
+        if (mark === 'done' || current === undefined) return $.evolve({ menu: '' }).run(MarkThread.make({ threadId, mark }))
         // Optimistic: the row takes the mark and its section at once, while `threads.mark` is in flight.
         const drawn = markDrawn($.model, { threadId, mark })
         return (drawn === null ? $.evolve({ menu: '' }) : $.evolve({ menu: '', ...drawn })).run(MarkThread.make({ threadId, mark }))
@@ -5391,6 +5409,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       // The marks moved a row between sections: read the facts again to reconcile the server's answer.
       Marked: ($, { threadId, mark }) => {
         const pending = $.model.pendingMarks[threadId]
+        // Done can wait on a dialog. Only show its mark once the write has succeeded.
+        const current = $.model.facts[threadId]
+        if (mark === 'done' && pending === undefined && current !== undefined) {
+          return $.evolve({ facts: { ...$.model.facts, [threadId]: { ...current, done: true } }, factsVersion: $.model.factsVersion + 1 })
+        }
         if (pending === undefined || (mark !== undefined && pending.mark !== mark)) return $.evolve({ factsVersion: $.model.factsVersion + 1 })
         const { [threadId]: _reconciled, ...pendingMarks } = $.model.pendingMarks
         return $.evolve({ pendingMarks, factsVersion: $.model.factsVersion + 1 })
@@ -8917,17 +8940,21 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                   h.span
                     .attr('id', domId('selection-count'))
                     .class(styles.selectionCount)
-                    .children(model.selected.length === 0 ? 'Select threads to archive' : `${model.selected.length} selected`),
+                    .children(model.selected.length === 0 ? 'Select threads' : `${model.selected.length} selected`),
+                  Button(h, { props: { type: 'button', disabled: model.selected.length === 0 }, onPress: ThreadListMessage.DoneSelected() })
+                    .attr('id', 'done-selected')
+                    .class(buttonClasses.ghostSm)
+                    .children('Mark done'),
                   Button(h, { props: { type: 'button', disabled: model.selected.length === 0 }, onPress: ThreadListMessage.ArchiveSelected() })
                     .attr('id', domId('archive-selected'))
                     .class(buttonClasses.primarySm)
-                    .children('Archive selected'),
+                    .children('Archive'),
                   // The mode is entered from the head's Select threads button and left here.
                   Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ToggledSelecting() })
                     .attr('id', domId('thread-select'))
                     .attr('aria-pressed', 'true')
                     .class(buttonClasses.ghostSm)
-                    .children('Done'),
+                    .children('Cancel'),
                 ),
             ]
           : []

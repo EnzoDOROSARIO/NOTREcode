@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Thread } from '../src/contracts.ts'
+import { DoneCheck } from '../src/ui/done-check.ts'
 import type { ThreadFacts } from '../src/facts-contracts.ts'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { HtmlCommand } from '@effect/ui/html'
@@ -3675,6 +3676,34 @@ describe('the thread list archives a selection', () => {
   const pick = (title: string) => HtmlLocator.role('checkbox', { name: `Select ${title}` })
   const row = (id: string) => Locator.attr('data-thread', id)
 
+  it('counts nested selections once, plus own turns and background commands, and skips quiet threads', () => {
+    const ids = new Set(['lead', 'mid', 'leaf'])
+    const activeSubagents = [{ thread: 'leaf', ancestors: ['lead', 'mid'] }]
+    const subagents = ['lead', 'mid'].map(thread => ({ thread, working: 1, asks: 0, inLine: 0, waiting: 0 }))
+    const quiet = { activeSubagents: [], subagents: [] }
+    assert.strictEqual(DoneCheck.words(ids, quiet, [fact('lead', false)]), '')
+    assert.strictEqual(DoneCheck.words(ids, quiet, [{ ...fact('lead', false), jobs: 1 }]), '1 background command is still running.')
+    assert.strictEqual(
+      DoneCheck.words(ids, { activeSubagents, subagents }, [
+        { ...fact('lead', false), state: 'working', jobs: 1 },
+        { ...fact('mid', false), backgroundJobs: 2 },
+        { ...fact('leaf', false), state: 'working' },
+      ]),
+      '1 turn, 1 subagent, 3 background commands are still running.',
+    )
+  })
+
+  it.effect('checks the entire selection once and keeps it on cancellation', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 3), thread('b', 2)])
+      s.click(Locator.attr('id', 'thread-select-start')).click(pick('a')).click(pick('b'))
+      s.click(Locator.attr('id', 'done-selected'))
+        .expectExact(MarkThread.make({ threadId: 'a', mark: 'done', selection: ['a', 'b'] }))
+        .resolve(MarkThread, ThreadListMessage.RemoteMarked())
+      s.expect(count).toHaveText('2 selected')
+    }),
+  )
+
   it.effect('scene: offers a selection mode with one accessible checkbox per drawn row, and only the rows agree', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
@@ -3683,7 +3712,7 @@ describe('the thread list archives a selection', () => {
       for (const title of ['a', 'b', 'c']) s.expect(pick(title)).toExist()
       s.click(pick('a')).expect(pick('a')).toBeChecked().expect(pick('b')).toBeChecked(false).expect(count).toHaveText('1 selected')
       // Picking the same row again drops it: the checkbox is the whole state, not a one-way switch.
-      s.click(pick('a')).expect(count).toHaveText('Select threads to archive')
+      s.click(pick('a')).expect(count).toHaveText('Select threads')
       // Leaving the mode forgets the picks and the checkboxes.
       s.click(pick('b')).click(Locator.attr('id', 'thread-select'))
       s.expect(Locator.attr('id', 'thread-select')).toBeAbsent()
@@ -3699,7 +3728,7 @@ describe('the thread list archives a selection', () => {
       s.expect(start).toHaveAttribute('aria-pressed', 'false')
       s.click(start)
       s.expect(start).toHaveAttribute('aria-pressed', 'true')
-      s.expect(count).toHaveText('Select threads to archive')
+      s.expect(count).toHaveText('Select threads')
       s.click(start)
       s.expect(start).toHaveAttribute('aria-pressed', 'false')
       s.expect(count).toBeAbsent()
@@ -5029,12 +5058,15 @@ describe("a thread's sub-threads in the list", () => {
       const failedAt = lines.findIndex(line => line.includes('broke-sub'), 1)
       const showAt = lines.indexOf('1 finished')
       assert.isTrue(failedAt !== -1 && showAt !== -1 && failedAt < showAt, `failed at ${failedAt}, Show at ${showAt}`)
-      // Dismiss marks it done: it joins the finished ones behind the line at once.
+      // Dismiss shares Done's check, so the row stays until the write succeeds.
       s.click(Locator.attr('data-row-dismiss', 'broke-sub'))
+      s.expect(Locator.attr('data-thread', 'broke-sub')).toExist()
+      s.expectExact(MarkThread.make({ threadId: 'broke-sub', mark: 'done' })).resolve(
+        MarkThread,
+        ThreadListMessage.Marked({ threadId: 'broke-sub', mark: 'done' }),
+      )
       s.expect(Locator.attr('data-thread', 'broke-sub')).toBeAbsent()
       s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('2 finished')
-      s.expectExact(MarkThread.make({ threadId: 'broke-sub', mark: 'done' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'broke-sub' }))
-      s.expect(Locator.attr('data-thread', 'broke-sub')).toBeAbsent()
     }),
   )
 
@@ -5836,7 +5868,7 @@ describe('the thread list first paint and subagent toggles', () => {
       for (const child of old) s.expect(Locator.attr('data-thread', child.id)).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('597 finished')
       s.click(Locator.attr('data-row-dismiss', 'old-2'))
-      s.expectExact(MarkThread.make({ threadId: 'old-2', mark: 'done' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'old-2' }))
+      s.expectExact(MarkThread.make({ threadId: 'old-2', mark: 'done' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'old-2', mark: 'done' }))
       s.expect(Locator.attr('data-thread', 'old-2')).toBeAbsent()
       s.expect(Locator.attr('data-thread', 'old-1')).toHaveAttribute('data-child-of', 'lead')
     }),

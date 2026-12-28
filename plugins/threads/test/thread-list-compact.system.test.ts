@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { notreCli, openSession, openThreads, platform, press, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, notreCli, openSession, openThreads, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Compact rows with subagents at work, in the real app at 1280 and 390 px (owner 2026-12-26: "our compact rows used to be
@@ -180,7 +180,9 @@ describe('web: compact rows with subagents at work', () => {
                   const x = box.x + box.width / 2
                   await page.mouse.move(x, box.y + 100)
                   await page.mouse.down()
-                  await page.mouse.move(x + offset, box.y + 100, { steps: 4 })
+                  await page.mouse.move(x + offset, box.y + 100)
+                  // The splitter publishes its new width on the next render.
+                  await page.locator(`${splitter}[aria-valuenow="520"]`).waitFor({ timeout: 5000 })
                   await page.mouse.up()
                 })
               assert.strictEqual(yield* width, 520)
@@ -204,6 +206,32 @@ describe('web: compact rows with subagents at work', () => {
             yield* paths.shoot(page, `thread-list-compact-${viewport.name}-folded.png`)
             const alone = yield* Effect.forEach(running, id => Effect.promise(() => row(id).count()))
             measured.push({ at: viewport.name, opened, finished, alone: alone.reduce((sum, count) => sum + count, 0) })
+            const done = page.locator(`[data-row-done="${lead}"]`)
+            // The swipe action and the hover button use the same command.
+            yield* Effect.promise(() => done.dispatchEvent('click'))
+            const confirm = page.getByRole('button', { name: 'Mark done', exact: true })
+            yield* Effect.promise(() => confirm.waitFor({ timeout: 10_000 }))
+            yield* seeVisible(page, 'text=4 subagents are still running.')
+            yield* paths.shoot(page, `thread-list-compact-${viewport.name}-confirm.png`)
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* Effect.promise(() => confirm.waitFor({ state: 'hidden' }))
+            assert.strictEqual(yield* Effect.promise(() => done.getAttribute('data-tip')), 'Done')
+            if (viewport.name === 'desktop') {
+              const select = `#select-${lead}`
+              yield* Effect.promise(() => page.locator(select).click())
+              yield* seeText(page, '#messages', 'Plan the island trip')
+              yield* fill(page, '#message-draft', '/settle')
+              yield* seeText(page, '[role="listbox"][aria-label="Mentions and commands"] [data-active="true"]', 'Done/settle')
+              yield* press(page, '#message-draft', 'Enter')
+              yield* Effect.promise(() => confirm.waitFor({ timeout: 10_000 }))
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
+              yield* Effect.promise(() => confirm.waitFor({ state: 'hidden' }))
+              yield* press(page, select, 'e')
+              yield* Effect.promise(() => confirm.click({ timeout: 10_000 }))
+              yield* Effect.promise(() => page.locator(`[data-row-done="${lead}"][data-tip="Not done"]`).waitFor({ state: 'attached', timeout: 10_000 }))
+              yield* press(page, select, 'e')
+              yield* Effect.promise(() => page.locator(`[data-row-done="${lead}"][data-tip="Done"]`).waitFor({ state: 'attached', timeout: 10_000 }))
+            }
             yield* Effect.promise(() => page.close())
           }
 
