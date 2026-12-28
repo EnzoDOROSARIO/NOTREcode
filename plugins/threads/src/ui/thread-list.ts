@@ -25,7 +25,7 @@ import {
   threadsWatch,
 } from '../contracts.ts'
 import { Array, Clock, Duration, Effect, Layer, Match, Option, Queue, Record, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
+import { classes, inlineError, menuSheet, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { boardLane } from '@notrecode/web-plugin/board-lane'
 import { phoneLookHooks } from '@notrecode/web-plugin/phone-look'
 import { KeepListPlace, phoneListOrder } from '@notrecode/web-plugin/phone-list'
@@ -3733,12 +3733,14 @@ const styles = {
     color: 'fg-muted',
     fontSize: 'xs',
     textAlign: 'center',
+    phone: { display: 'none' },
   }),
   /** The row's card over its actions, for a finger: as wide as the actions, a hairline under it. */
   menuCard: css.class({
     maxWidth: '300px',
     marginBottom: 0.5,
     paddingBlock: 0.5,
+    phone: { maxWidth: 'none' },
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
@@ -7403,7 +7405,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                   .children(...entryBody(item), h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
                 sub
                   .positioner(h.div.class(styles.menuPositioner))
-                  .children(sub.popup(h.div.class(classes(styles.menuPopup, popupHeight))).children(...entries.map(each => entry(sub, each)))),
+                  .children(sub.popup(h.div.class(classes(styles.menuPopup, popupHeight, menuSheet))).children(...entries.map(each => entry(sub, each)))),
               ),
           })
         return Menu(h, {
@@ -7436,7 +7438,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           view: (menu: RowMenuParts) =>
             menu.positioner(h.div.class(styles.menuPositioner)).children(
               menu
-                .popup(h.div.class(classes(styles.menuPopup, popupHeight)))
+                .popup(h.div.class(classes(styles.menuPopup, popupHeight, menuSheet)))
                 .attr('aria-label', thread === undefined ? 'Thread actions' : `Actions for ${thread.title}`)
                 .attr('aria-describedby', head.length === 0 ? undefined : domId('thread-row-menu-card'))
                 .children(
