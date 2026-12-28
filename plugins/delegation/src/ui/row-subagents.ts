@@ -88,7 +88,9 @@ const ticks = Stream.tick('10 seconds').pipe(Stream.mapEffect(() => Effect.map(C
 /** Newest first: the subagent a person just started sits at the top. */
 const ordered = (rows: ReadonlyArray<TurnChild>) => rows.toSorted((a, b) => b.startedAt - a.startedAt)
 
+/** Gives up its width before a neighbour that shrinks by 1. */
 const shrinkFirst = '0 9999 auto'
+/** What a subagent's name keeps, about ten letters, before the model beside it has given up its own name. */
 const nameRoom = '72px'
 
 const styles = {
@@ -122,6 +124,7 @@ const styles = {
   }),
   waiting: css.class({ flex: 'none', $raw: { marginInline: '3.5px' }, width: '7px', height: '7px', borderRadius: 'full', backgroundColor: 'fg-subtle' }),
   named: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flex: `1 1 ${nameRoom}`, minWidth: 0 }),
+  // The name gives way before the state beside it: a line whose state read "Waiti…" said nothing (orchestrator 2026-12-24).
   name: css.class({ flex: shrinkFirst, minWidth: 'min(40px, 100%)' }),
   wait: css.class({ flex: '0 1 auto', color: 'fg-muted', fontSize: 'xs' }),
   model: css.class({
@@ -134,6 +137,7 @@ const styles = {
     color: 'fg-subtle',
     fontSize: 'xs',
   }),
+  // Under this width a cut model name is a letter or two: the maker's mark stands alone, and the subagent's name takes the room.
   modelName: css.class({ '@container (inline-size < 198px)': { display: 'none' } }),
   age: css.class({ flex: 'none', minWidth: '26px', color: 'fg-muted', fontSize: 'xs', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }),
 }
