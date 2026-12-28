@@ -1325,7 +1325,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 const walkthrough = model.walkthrough
                 if (walkthrough === null) return null
                 return WalkthroughHostChild(h, {
-                  key: `walkthrough:${walkthrough.id}`,
+                  key: `walkthrough:${walkthrough.id}:${walkthrough.panelId}`,
                   props: {
                     id: walkthrough.id,
                     title: walkthrough.title,

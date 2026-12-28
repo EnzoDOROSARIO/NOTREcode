@@ -27,7 +27,7 @@ const desktopViewport: Viewport = { name: '1280', width: 1280, height: 800 }
 const phoneViewport: Viewport = { name: '390', width: 390, height: 844, touch: true }
 const viewports: ReadonlyArray<Viewport> = [desktopViewport, phoneViewport]
 
-const targets = ['[data-backlog-layout]', '#backlog-search', '#backlog-display-toggle', '#backlog-new']
+const targets = ['[data-backlog-layout-switch]', '#backlog-search', '#backlog-display-toggle', '#backlog-new']
 
 /**
  * The arrow keys walk the open menu's rows to `value`. A menu takes the focus and the keys a moment after it opens
@@ -74,6 +74,20 @@ const cardGeometry = (page: Page) =>
         title: card.querySelector('[data-walkthrough-title]')?.textContent ?? '',
         count: card.querySelector('[data-walkthrough-count]')?.textContent ?? '',
         next: card.querySelector('[data-walkthrough-next]')?.textContent ?? '',
+        height: Math.round(cardBox.height * 10) / 10,
+        text: card.querySelector('[data-walkthrough-text]')?.textContent ?? '',
+        prev: card.querySelector('[data-walkthrough-prev]') !== null,
+        dividers: [...card.querySelectorAll('*')].some(element => {
+          if (element.tagName === 'BUTTON') return false
+          const style = getComputedStyle(element)
+          const line = (width: string, kind: string) => width !== '' && width !== '0px' && kind !== 'none'
+          return line(style.borderTopWidth, style.borderTopStyle) || line(style.borderBottomWidth, style.borderBottomStyle)
+        }),
+        smallButtons: [...card.querySelectorAll('button')].flatMap(button => {
+          const box = button.getBoundingClientRect()
+          return box.width < 43.5 || box.height < 43.5 ? [`${button.getAttribute('aria-label') ?? button.textContent ?? ''}:${box.width}x${box.height}`] : []
+        }),
+        atBottom: Math.abs(cardBox.bottom - innerHeight) <= 1 && cardBox.left <= 1 && cardBox.right >= innerWidth - 1,
         card: { left: cardBox.left, top: cardBox.top, right: cardBox.right, bottom: cardBox.bottom },
         target: { left: targetBox.left, top: targetBox.top, right: targetBox.right, bottom: targetBox.bottom },
         ring: { left: ringBox.left, top: ringBox.top, right: ringBox.right, bottom: ringBox.bottom },
@@ -167,6 +181,21 @@ describe('web: show me around the board', () => {
                 assert.isTrue(geometry.apart, `${viewport.name} step ${index + 1}: the card does not cover the ringed control`)
                 assert.isTrue(geometry.inViewport, `${viewport.name} step ${index + 1}: the card stays inside the viewport`)
                 assert.isTrue(geometry.targetInViewport, `${viewport.name} step ${index + 1}: the control is scrolled above the card`)
+                assert.strictEqual(geometry.prev, index > 0, `${viewport.name} step ${index + 1}: Back is drawn only from step 2`)
+                assert.isFalse(geometry.dividers, `${viewport.name} step ${index + 1}: the card has no divider lines`)
+                assert.isBelow(
+                  geometry.height,
+                  viewport.name === '1280' ? 138 : 214,
+                  `${viewport.name} step ${index + 1}: the card is shorter than before (${geometry.height} px)`,
+                )
+                if (viewport.name === '390') {
+                  assert.deepStrictEqual(geometry.smallButtons, [], 'every button on the phone is at least 44x44 px')
+                  assert.isTrue(geometry.atBottom, 'the phone card is a bottom sheet')
+                }
+                if (index === 3) {
+                  if (viewport.name === '1280') assert.match(geometry.text, /\bC\b/u, 'the desktop sentence names C')
+                  else assert.isFalse(/\bC\b/u.test(geometry.text), 'the phone sentence leaves out C')
+                }
                 yield* shoot(page, `after-${viewport.name}-step-${index + 1}.png`)
               }
 
@@ -176,7 +205,30 @@ describe('web: show me around the board', () => {
               yield* pressKey(page, 'ArrowRight')
               assert.strictEqual((yield* cardGeometry(page)).title, 'Add an item')
 
+              // Back disappearing to step 1 hands the focus to Next, never the page body.
+              yield* pressKey(page, 'ArrowLeft')
+              yield* pressKey(page, 'ArrowLeft')
+              yield* Effect.promise(() =>
+                page.waitForFunction(() => document.querySelector('[data-walkthrough-title]')?.textContent === 'Filter the board', undefined, {
+                  timeout: 5_000,
+                }),
+              )
+              yield* Effect.promise(() => page.locator('[data-walkthrough-prev]').focus())
+              yield* pressKey(page, 'Enter')
+              yield* Effect.promise(() =>
+                page.waitForFunction(() => document.querySelector('[data-walkthrough-title]')?.textContent === 'Pick a layout', undefined, { timeout: 5_000 }),
+              )
+              const focusOnNext = yield* Effect.promise(() => page.evaluate(() => document.activeElement?.getAttribute('data-walkthrough-next') !== null))
+              assert.isTrue(focusOnNext, 'focus falls on Next when Back disappears')
+              for (const expectedTitle of ['Filter the board', 'Open display options', 'Add an item']) {
+                yield* pressKey(page, 'ArrowRight')
+                yield* Effect.promise(() =>
+                  page.waitForFunction(title => document.querySelector('[data-walkthrough-title]')?.textContent === title, expectedTitle, { timeout: 5_000 }),
+                )
+              }
+
               // Finish with the Done button, reached by Tab from the card, as a keyboard alone does.
+              yield* Effect.promise(() => page.locator('[data-walkthrough-card]').focus())
               let reached = false
               for (let step = 0; step < 8; step += 1) {
                 yield* pressKey(page, 'Tab')

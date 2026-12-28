@@ -14,10 +14,15 @@ export const boardWalkthrough = {
   title: 'Show me around the board',
   panel: 'backlog.board',
   steps: [
-    { target: '[data-backlog-layout]', title: 'Pick a layout', text: 'Switch between the board, a list and the feed.' },
-    { target: '#backlog-search', title: 'Filter the board', text: 'Type to filter the items shown on the board.' },
-    { target: '#backlog-display-toggle', title: 'Open display options', text: 'Choose grouping, ordering and what each card shows.' },
-    { target: '#backlog-new', title: 'Add an item', text: 'Add an item with a title and details, or press C.' },
+    { target: '[data-backlog-layout-switch]', title: 'Pick a layout', text: 'The feed shows items by day; your search and filters stay when you switch.' },
+    { target: '#backlog-search', title: 'Filter the board', text: "Looks in titles and descriptions; an item's short id works too." },
+    { target: '#backlog-display-toggle', title: 'Open display options', text: 'Group by assignee, priority or label, and pick what cards show.' },
+    {
+      target: '#backlog-new',
+      title: 'Add an item',
+      text: 'Press C to add one from anywhere on the board.',
+      phoneText: 'Write a title first; a description can follow.',
+    },
   ],
 } satisfies UiContribution
 

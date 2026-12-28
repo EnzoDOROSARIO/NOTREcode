@@ -372,8 +372,9 @@ button {
     ⌘K lists them above everything else, the first two answer Enter and Mod+Enter, and each reads as its verb under the
     row's heading (`Thread: Fix login` › `Archive`), as Raycast's action panel does.
 16. **A short walkthrough is data**: a `Walkthrough` (`plugin`, `id`, `title`, `panel` and 1 to 4 `steps` of
-    `{ target, title, text }`) points at one panel kind's controls one after the other. `target` is `#id`,
-    `[data-name]` or `[data-name="value"]`, never a free selector, and `text` is one sentence under 90 characters.
+    `{ target, title, text, phoneText? }`) points at one panel kind's controls one after the other. `target` is `#id`,
+    `[data-name]` or `[data-name="value"]`, never a free selector, and `text` is one sentence under 90 characters
+    (`phoneText` replaces it on a phone when the step names something a phone does not show).
     The shell offers it in the palette (and a plugin's own menu runs the same `page.walkthrough.start` command with its
     id), rings the control inside the focused panel of that kind and puts a small card beside it; missing or hidden
     controls are skipped, and nothing opens on its own or is stored. `plugins/backlog/src/ui-metadata.ts`

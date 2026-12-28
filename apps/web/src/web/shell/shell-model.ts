@@ -110,7 +110,12 @@ export type RegionPrefs = typeof RegionPrefs.Type
 export const RegionLayout = Schema.Record(Schema.String, RegionPrefs)
 export type RegionLayout = typeof RegionLayout.Type
 
-const WalkthroughStepState = Schema.Struct({ target: Schema.String, title: Schema.String, text: Schema.String })
+const WalkthroughStepState = Schema.Struct({
+  target: Schema.String,
+  title: Schema.String,
+  text: Schema.String,
+  phoneText: Schema.optionalKey(Schema.String),
+})
 const WalkthroughState = Schema.Struct({
   id: Schema.String,
   title: Schema.String,

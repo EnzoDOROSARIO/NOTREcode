@@ -14,7 +14,7 @@ describe('the board’s walkthrough declaration', () => {
     assert.deepStrictEqual(
       boardWalkthrough.steps.map(each => [each.title, each.target]),
       [
-        ['Pick a layout', '[data-backlog-layout]'],
+        ['Pick a layout', '[data-backlog-layout-switch]'],
         ['Filter the board', '#backlog-search'],
         ['Open display options', '#backlog-display-toggle'],
         ['Add an item', '#backlog-new'],
@@ -24,6 +24,16 @@ describe('the board’s walkthrough declaration', () => {
       boardWalkthrough.steps.every(each => each.text.length < 90),
       'every sentence fits on one line',
     )
+    assert.deepStrictEqual(
+      boardWalkthrough.steps.map(each => each.text),
+      [
+        'The feed shows items by day; your search and filters stay when you switch.',
+        "Looks in titles and descriptions; an item's short id works too.",
+        'Group by assignee, priority or label, and pick what cards show.',
+        'Press C to add one from anywhere on the board.',
+      ],
+    )
+    assert.deepStrictEqual(boardWalkthrough.steps[3]?.phoneText, 'Write a title first; a description can follow.')
   })
 
   it('refuses a fifth step and a free selector, and accepts the three target forms', () => {

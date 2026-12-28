@@ -433,12 +433,14 @@ const ThemeEntry = Schema.TaggedStruct('Theme', {
 
 /**
  * One step of a `Walkthrough`: the control it rings (`target`, a constrained selector: `#id`, `[data-name]` or
- * `[data-name="value"]`; never a free selector), its short title and one sentence (under 90 characters).
+ * `[data-name="value"]`; never a free selector), its short title and one sentence (under 90 characters). `phoneText`
+ * replaces that sentence on a phone, for the part a phone does not show (`C` on a board's New button).
  */
 const WalkthroughStep = Schema.Struct({
   target: Schema.String.check(Schema.isPattern(/^(?:#[A-Za-z][A-Za-z0-9_-]*|\[data-[a-z][a-z0-9-]*(?:="[A-Za-z0-9_.:-]+")?\])$/u)),
   title: Schema.NonEmptyString,
   text: Schema.String.check(Schema.isMaxLength(89)),
+  phoneText: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(89))),
 })
 
 /**

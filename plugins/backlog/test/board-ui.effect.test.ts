@@ -618,6 +618,23 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
+  it.effect('the layout switch is one group that holds the Board, List and Feed segments', () =>
+    Effect.gen(function* () {
+      const scene = yield* boardScene
+      scene
+        .subscription('board:0', loaded({ items: [] }))
+        .expectMount(PluginComposer.Completion({ editor: 'backlog-dump' }))
+        .expect(Locator.attr('data-backlog-layout-switch'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-backlog-layout-switch'), Locator.attr('data-backlog-layout', 'board')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-backlog-layout-switch'), Locator.attr('data-backlog-layout', 'list')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-backlog-layout-switch'), Locator.attr('data-backlog-layout', 'feed')))
+        .toExist()
+    }),
+  )
+
   it.effect("the item menu's Generate title fills the rename field with the routes' suggestion; with no route it is disabled and names the setting", () =>
     Effect.gen(function* () {
       const shown = item({ id: 'x2ct', title: 'the board header still says Kanban after the rename', status: 'todo' })

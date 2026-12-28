@@ -3512,6 +3512,7 @@ const header = (context: Board) => {
         })),
         onPick: layout => BacklogMessage.Viewed({ view: { ...model.view, layout } }),
         marker: 'data-backlog-layout',
+        containerMarker: 'data-backlog-layout-switch',
       }),
       h.div.class(styles.searchBox).children(
         h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true').children(),

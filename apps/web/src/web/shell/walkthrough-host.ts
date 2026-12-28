@@ -17,7 +17,12 @@ import { placeBeside } from './placement.ts'
  * `phoneTargets` and `iconMasks` for its controls.
  */
 
-const WalkthroughStep = Schema.Struct({ target: Schema.String, title: Schema.String, text: Schema.String })
+const WalkthroughStep = Schema.Struct({
+  target: Schema.String,
+  title: Schema.String,
+  text: Schema.String,
+  phoneText: Schema.optionalKey(Schema.String),
+})
 
 const WalkthroughHostEvents = UiSchema.TaggedEnum({
   Stepped: { step: Schema.Number },
@@ -49,9 +54,12 @@ const styles = {
     borderColor: 'accent',
     borderRadius: 'md',
   }),
+  card: css.class({ outline: 'none', padding: 1.25, gap: 1 }),
+  head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
   text: css.class({ margin: 0, fontSize: 'sm', color: 'fg', lineHeight: 'tight' }),
+  foot: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
   count: css.class({ fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
-  actions: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
+  actions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5 }),
 }
 
 const editable = (target: EventTarget | null) =>
@@ -92,7 +100,7 @@ const WalkthroughMount = Mount.makeStream(
         ring.style.display = 'none'
 
         const card = doc.createElement('div')
-        card.className = classes(anchoredPanel.popup, phoneTargets)
+        card.className = classes(styles.card, anchoredPanel.popup, phoneTargets)
         card.dataset['walkthroughCard'] = ''
         card.setAttribute('role', 'dialog')
         card.setAttribute('aria-modal', 'false')
@@ -104,7 +112,7 @@ const WalkthroughMount = Mount.makeStream(
         card.style.display = 'none'
 
         const header = doc.createElement('div')
-        header.className = anchoredPanel.header
+        header.className = styles.head
         const titleEl = doc.createElement('h2')
         titleEl.className = anchoredPanel.title
         titleEl.id = 'walkthrough-title'
@@ -120,19 +128,16 @@ const WalkthroughMount = Mount.makeStream(
         closeButton.append(closeIcon)
         header.append(titleEl, closeButton)
 
-        const body = doc.createElement('div')
-        body.className = anchoredPanel.body
         const textEl = doc.createElement('p')
         textEl.className = styles.text
         textEl.id = 'walkthrough-text'
         textEl.dataset['walkthroughText'] = ''
+
+        const footer = doc.createElement('div')
+        footer.className = styles.foot
         const countEl = doc.createElement('span')
         countEl.className = styles.count
         countEl.dataset['walkthroughCount'] = ''
-        body.append(textEl, countEl)
-
-        const footer = doc.createElement('div')
-        footer.className = anchoredPanel.footer
         const backButton = doc.createElement('button')
         backButton.type = 'button'
         backButton.className = buttonClasses.ghostSm
@@ -145,10 +150,10 @@ const WalkthroughMount = Mount.makeStream(
         nextButton.textContent = 'Next'
         const actions = doc.createElement('div')
         actions.className = styles.actions
-        actions.append(backButton, nextButton)
-        footer.append(actions)
+        actions.append(nextButton)
+        footer.append(countEl, actions)
 
-        card.append(header, body, footer)
+        card.append(header, textEl, footer)
         host.append(ring, card)
 
         const schedule = (run: () => void) => {
@@ -229,11 +234,14 @@ const WalkthroughMount = Mount.makeStream(
 
         const place = (element: HTMLElement, moveIntoView: boolean) => {
           const step = args.steps[current]
-          if (step !== undefined) ring.dataset['walkthroughTarget'] = step.target
-          ring.dataset['walkthroughPanel'] = args.panelId
           const width = view.innerWidth
           const height = view.innerHeight
           const phone = width < 768
+          if (step !== undefined) {
+            ring.dataset['walkthroughTarget'] = step.target
+            textEl.textContent = phone ? (step.phoneText ?? step.text) : step.text
+          }
+          ring.dataset['walkthroughPanel'] = args.panelId
           if (moveIntoView && typeof element.scrollIntoView === 'function') element.scrollIntoView({ block: phone ? 'center' : 'nearest', inline: 'nearest' })
           const paintRing = (rect: DOMRect) => {
             const pad = 3
@@ -304,10 +312,15 @@ const WalkthroughMount = Mount.makeStream(
           const item = items[position]
           if (item === undefined) return
           titleEl.textContent = item.step.title
-          textEl.textContent = item.step.text
           countEl.textContent = `${position + 1} of ${items.length}`
-          backButton.disabled = position === 0
           nextButton.textContent = position === items.length - 1 ? 'Done' : 'Next'
+          if (position === 0) {
+            const hadFocus = doc.activeElement === backButton
+            backButton.remove()
+            if (hadFocus) nextButton.focus({ preventScroll: true })
+          } else if (backButton.parentElement !== actions) {
+            actions.insertBefore(backButton, nextButton)
+          }
           card.dataset['walkthroughId'] = args.id
           card.dataset['walkthroughStep'] = String(current + 1)
           ring.dataset['walkthroughPanel'] = args.panelId
@@ -334,7 +347,7 @@ const WalkthroughMount = Mount.makeStream(
           if (root.childElementCount === 0) {
             emptyFrames += 1
             if (emptyFrames < 2) {
-              schedule(evaluate)
+              schedule(() => evaluate())
               return
             }
           }
@@ -438,6 +451,8 @@ const WalkthroughMount = Mount.makeStream(
             return
           }
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+          const active = doc.activeElement
+          if (active !== null && active !== doc.body && !card.contains(active)) return
           if (event.metaKey || event.ctrlKey || event.altKey || editable(event.target)) return
           event.preventDefault()
           move(event.key === 'ArrowRight' ? 1 : -1)
@@ -465,8 +480,12 @@ const WalkthroughMount = Mount.makeStream(
           doc.removeEventListener('keydown', onKeyDown)
           view.removeEventListener('scroll', reposition, { capture: true })
           view.removeEventListener('resize', reposition)
+          // Read the focus before removing the card: taking it away drops the active element to the body.
+          const active = doc.activeElement
+          const elsewhere = active !== null && active !== doc.body && active.isConnected && !card.contains(active)
           ring.remove()
           card.remove()
+          if (elsewhere) return
           if (savedFocus !== null && savedFocus.isConnected && savedFocus !== doc.body) {
             savedFocus.focus({ preventScroll: true })
             return
