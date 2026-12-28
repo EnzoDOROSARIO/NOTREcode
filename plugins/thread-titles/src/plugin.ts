@@ -5,8 +5,17 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { modelsRecommend } from '@notrecode/models/contracts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { messagesList, messagesSend, ThreadArchived, threadsGet, threadsRename, ThreadTitles, threadsTree } from '@notrecode/threads/contracts'
-import { Cause, Effect } from 'effect'
+import {
+  type MessagePart,
+  messagesList,
+  messagesSend,
+  ThreadArchived,
+  threadsGet,
+  threadsRename,
+  ThreadTitles,
+  threadsTree,
+} from '@notrecode/threads/contracts'
+import { Cause, Effect, Option, Schema } from 'effect'
 import { agentNamedTitles } from './agent-named.ts'
 import { type ThreadTitlesConfigInput, TitleRoutes } from './config.ts'
 import { readCurrentTitleContext } from './context.ts'
@@ -104,6 +113,18 @@ const suggestionOf = (config: ThreadTitlesConfigInput) => {
     }).pipe(Effect.withSpan('thread title suggest', { attributes: { source: input.source ?? 'first-exchange' } }))
 }
 
+const subagentNamedPartKind = 'agent.subagent-named'
+const decodeSubagentNamed = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
+
+const runtimeNamedTitleOf = (parts: ReadonlyArray<MessagePart>): string | undefined => {
+  for (const part of parts) {
+    if (part._tag !== 'Extension' || part.kind !== subagentNamedPartKind) continue
+    const decoded = decodeSubagentNamed(part.data)
+    if (Option.isSome(decoded)) return decoded.value.title
+  }
+  return undefined
+}
+
 /** Whether `threadId` hangs under its parent as a subagent's own thread (a CLI subagent's mirror or a delegation). */
 const subagentThreadOf = (kernel: KernelShape, threadId: string) =>
   kernel.invoke(threadsTree, { threadId }).pipe(
@@ -189,10 +210,13 @@ const retitle = (input: typeof threadsRetitle.input.Type) =>
     if (exchange === undefined || exchange.answer?.id !== input.answer) return kept('not-first-answer')
     const byPerson = thread.createdBy.kind === 'human'
     if (!byPerson && !(yield* subagentThreadOf(kernel, thread.id))) return kept('not-started-by-a-person')
+    const firstMessage = page.messages[0]
+    const runtimeNamed = runtimeNamedTitleOf(firstMessage?.parts ?? [])
     const unnamed =
       thread.title === 'Subagent' ||
       thread.title === ThreadTitles.fromMessage(textOf(exchange.prompt)) ||
-      thread.title === ThreadTitles.fromParts(page.messages[0]?.parts ?? [])
+      thread.title === ThreadTitles.fromParts(firstMessage?.parts ?? []) ||
+      (runtimeNamed !== undefined && thread.title === runtimeNamed)
     if (!unnamed) return kept('named')
     const suggestion = yield* kernel.invoke(threadsSuggestTitle, { thread: thread.id })
     if (suggestion.title === thread.title) return kept('same-title')

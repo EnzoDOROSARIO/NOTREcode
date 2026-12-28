@@ -22,6 +22,24 @@ process.stdin.on('end', () => {
               ? 'placeholder-failed'
               : 'reported'
   line({ type: 'system', subtype: 'init', session_id: 'sess-title', model: 'claude-haiku-9-9' })
+  if (input.includes('TITLE_OK_MARKER')) {
+    const title = 'Generated title by fake Claude Code'
+    line({
+      type: 'assistant',
+      session_id: 'sess-title',
+      message: { model: 'claude-haiku-9-9', content: [{ type: 'text', text: title }] },
+    })
+    line({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: title,
+      session_id: 'sess-title',
+      total_cost_usd: 0.001,
+      usage: { input_tokens: 12, output_tokens: 6 },
+    })
+    return
+  }
   if (mode === 'long-exit') {
     process.stderr.write(`fake-title-cli: exited after reading ${input.length} bytes: ${'x'.repeat(300)}\n`)
     process.exit(3)

@@ -51,6 +51,7 @@ import {
   externalTurnKindOf,
   sessionMarkerKind,
   sessionSpentKind,
+  subagentNamedPartKind,
   subagentPartKind,
   subagentThreadPartKind,
   TurnMessageId,
@@ -1396,9 +1397,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     ) =>
       Effect.gen(function* () {
         const known = subagentThreads.get(launch)
-        if (known !== undefined) return { threadId: known, made: false }
+        if (known !== undefined) return { threadId: known, made: false, named: null }
         const launchInput = launches.inputOf(launch)
         const title = SubagentThreads.title(started?.name ?? SubagentThreads.nameOf(launchInput), ThreadTitles.fromParts(first))
+        const skill = started?.name == null ? SubagentThreads.skillOf(launchInput) : null
+        const named = skill === null || skill.trim() === '' ? null : title
         const made = yield* kernel.invoke(threadsCreate, SubagentThreads.createInput({ title, project: input.project })).pipe(withInvocation(as))
         yield* kernel.invoke(threadsLink, { threadId: made.id, parentId: input.threadId, kind: 'subagent' }).pipe(withInvocation(as))
         subagentThreads.set(launch, made.id)
@@ -1416,7 +1419,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             Effect.catchCause(cause => Effect.logWarning("a subagent's thread could not record the model it runs on", { cause })),
           )
 
-        return { threadId: made.id, made: true }
+        return { threadId: made.id, made: true, named }
       })
 
     /**
@@ -1767,7 +1770,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (child === null) continue
             startedByLaunch.delete(launch)
             if (child.made) parts.push({ _tag: 'Extension', kind: subagentThreadPartKind, data: { parent: launch, threadId: child.threadId } })
-            mirrored.set(child.threadId, [...(mirrored.get(child.threadId) ?? []), ...own])
+            const marked =
+              child.named === null ? own : [{ _tag: 'Extension', kind: subagentNamedPartKind, data: { title: child.named } } satisfies MessagePart, ...own]
+            mirrored.set(child.threadId, [...(mirrored.get(child.threadId) ?? []), ...marked])
           }
         if (parts.length > 0) {
           yield* Ref.update(produced, count => count + 1)
@@ -2283,7 +2288,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const link: MessagePart = { _tag: 'Extension', kind: subagentThreadPartKind, data: { parent: launch, threadId: child.threadId } }
             yield* postOnce({ threadId: input.threadId, parts: [link], key: `${named.key}/thread`, once: undefined, as })
           }
-          yield* postOnce({ threadId: child.threadId, parts: [said], ...named, as })
+          const first: readonly [MessagePart, ...Array<MessagePart>] =
+            child.named === null ? [said] : [{ _tag: 'Extension', kind: subagentNamedPartKind, data: { title: child.named } }, said]
+          yield* postOnce({ threadId: child.threadId, parts: first, ...named, as })
         }),
       )
     })

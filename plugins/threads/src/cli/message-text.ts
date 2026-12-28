@@ -18,10 +18,11 @@ import { type CallerShape, type CliFailure, failure, isoTime } from '@notrecode/
 import { Effect, Match, Result, Schema } from 'effect'
 
 /**
- * Extension kinds the loop writes as metadata only (`agent.step` carries `{ runId, step, promptThrough }`): the web and
- * the TUI timelines read them and draw nothing, so a transcript line leaves them out too.
+ * Extension kinds the runtime writes as metadata only (`agent.step` carries `{ runId, step, promptThrough }`;
+ * `agent.subagent-named` records the title a runtime gave a thread): the web and the TUI timelines read them and draw
+ * nothing, so a transcript line leaves them out too.
  */
-const stampKinds = new Set(['agent.step'])
+const stampKinds = new Set(['agent.step', 'agent.subagent-named'])
 
 /** One part as a terminal line fragment: text verbatim, everything else as a bracketed marker (a stamp prints nothing). */
 const partText = (part: MessagePart): string =>
