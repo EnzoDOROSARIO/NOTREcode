@@ -179,8 +179,10 @@ describe('MCP servers on Effect UI', () => {
         .resolve(LoadAliases, McpServersMessage.GotAliases({ aliases: [] }))
         .resolve(
           LoadConfig,
-          McpServersMessage.LoadedConfig({ report: { server: { name: 'local', transport: { _tag: 'Stdio', command: 'npx' } }, redacted: [] } }),
+          McpServersMessage.LoadedConfig({ report: { server: { name: 'local', transport: { _tag: 'Stdio', command: 'npx', args: ['(hidden)'] } }, redacted: [] } }),
         )
+        .expect(Locator.attr('id', 'mcp-servers-notice'))
+        .toHaveText(/Enter the hidden values again before saving/)
         .expect(Locator.attr('id', 'mcp-form-commandLine'))
         .toExist()
     }),

@@ -93,6 +93,35 @@ describe('a yes covers the change it was shown, and no other', () => {
   const create = (kernel: Kernel['Service'], change?: ReturnType<typeof changeAt>) =>
     kernel.invoke(threadsCreate, input).pipe(withApproval(issuer.issue({ operationId: threadsCreate.id, input, change, by: 'human:me' })))
 
+  it.live('one described approval admits one invocation', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads, describing('limits')], { approvalIssuer: issuer })
+      const grant = issuer.issue({ operationId: threadsCreate.id, input, change: read, by: 'human:me' })
+      const invoke = kernel.invoke(threadsCreate, input).pipe(withApproval(grant))
+      const results = yield* Effect.all([Effect.result(invoke), Effect.result(invoke)], { concurrency: 'unbounded' })
+      assert.deepStrictEqual(results.map(result => result._tag).sort(), ['Failure', 'Success'])
+    }),
+  )
+
+  it.live('a fresh kernel requires its own answer for the same selection', () =>
+    Effect.gen(function* () {
+      const before = makeApprovalIssuer()
+      const plugins = [coreThreads, describing('restart')]
+      const first = yield* makeKernel(plugins, { approvalIssuer: before })
+      const question = yield* Effect.flip(first.invoke(threadsCreate, input))
+      if (question._tag !== 'ApprovalRequired') return assert.fail('expected a question')
+      const issued = { operationId: threadsCreate.id, input, change: read, by: 'human:me', person: true }
+      const grant = before.issue(issued)
+      const after = makeApprovalIssuer()
+      const restarted = yield* makeKernel(plugins, { approvalIssuer: after })
+      const invoke = () => restarted.invoke(threadsCreate, input)
+      assert.strictEqual((yield* Effect.flip(invoke().pipe(withApproval(grant))))._tag, 'ApprovalRequired')
+      const current = after.issue(issued)
+      assert.strictEqual((yield* invoke().pipe(withApproval(current))).title, 'ok')
+      assert.strictEqual((yield* Effect.flip(invoke().pipe(withApproval(current))))._tag, 'ApprovalRequired')
+    }),
+  )
+
   it.live('the ask carries the change, and a yes to it runs the call', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([coreThreads, describing('limits')], { approvalIssuer: issuer })

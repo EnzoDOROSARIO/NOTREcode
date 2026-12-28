@@ -59,6 +59,52 @@ const gate = (line: string) =>
   })
 
 describe.concurrent('durable runs across in-process restarts', () => {
+  it.live('a restart before a selected write asks again and a committed write stays committed', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('deploy-selected')
+      const answer = { runId: 'run-1', approval: 'approval:1' }
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const parked = yield* session.kernel.invoke(runsStart, lines(file, 'deploy-selected'))
+            assert.strictEqual(parked.pendingApproval?.key, answer.approval)
+            const drive = yield* Effect.forkChild(session.kernel.invoke(runsApprove, answer))
+            yield* held.reached
+            assert.deepStrictEqual(yield* fileLines(file), [])
+            yield* Fiber.interrupt(drive)
+          }),
+      })
+      const idle = yield* gate('none')
+      yield* restart({
+        db,
+        plugins: [idle.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel))
+            assert.deepStrictEqual(yield* fileLines(file), [])
+            const pending = yield* session.kernel.invoke(runsGet, { runId: answer.runId })
+            assert.strictEqual(pending.state, 'waitingApproval')
+            assert.notStrictEqual(pending.pendingApproval?.key, answer.approval)
+            const repeat = yield* session.kernel.invoke(runsApprove, answer)
+            assert.isFalse(repeat.recorded)
+            const fresh = yield* session.kernel.invoke(runsApprove, { runId: answer.runId, approval: pending.pendingApproval?.key ?? '' })
+            assert.strictEqual(fresh.run.state, 'completed')
+            assert.deepStrictEqual(session.appended(), ['deploy-selected:appended'])
+            return fresh
+          }),
+      })
+      yield* restart({
+        db,
+        plugins: [idle.plugin],
+        use: session => recoverRuns().pipe(Effect.provideService(Kernel, session.kernel)),
+      })
+      assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:deploy-selected\tdeploy-selected'])
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('a restart skips committed activities: recovery at boot runs only what was left', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch

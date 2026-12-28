@@ -11,10 +11,11 @@ import { codemodeApiId, codemodeCodeDescription, codemodeRunId } from '@notrecod
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { agentPresetsResolve, type PresetOverlay, ToolPolicy } from '@notrecode/runtime-contracts/tool-policy'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
-import { Cause, Context, Effect, Layer, Match, Option, Predicate, Result, Schedule, Schema, Scope, Semaphore, Sink, Stream } from 'effect'
+import { Context, Effect, Layer, Match, Option, Predicate, Result, Schedule, Schema, Scope, Semaphore, Sink, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { CardApprovals } from './card-approvals.ts'
+import { mcpServersAdd } from './contracts/servers.ts'
 import { forwardedCallerHeader, forwardedClaimFor } from './forward.ts'
 import { shellWord } from '@notrecode/runtime-contracts/notre-command'
 import { type ResourceDescriptor, type ToolDescriptor, toolsList, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
@@ -362,6 +363,8 @@ const errorResult = (error: WireError, deferred = false, input: Schema.Json = {}
   const failed = error._tag === 'OperationFailed' ? Option.getOrUndefined(jsonOf(error.error)) : undefined
   const what = whatOf(error, failed)
   const hintOf = () => {
+    if (error._tag === 'ApprovalRequired' && error.operationId === mcpServersAdd.id)
+      return 'Ask the person to review this server in MCP servers. The configuration is hidden here.'
     if (error._tag === 'ApprovalRequired')
       return `Ask the user to run \`${terminalCommand(error.operationId, input)}\` in their own terminal${isLongInput(input) ? ', followed by the same input as one JSON object' : ''}; an answer from this client does not approve the call.`
     if (error._tag === 'InvalidInput')
@@ -655,7 +658,7 @@ export const registrations = (options: McpServeOptions) =>
                   Stream.aggregateWithin(Sink.drain, Schedule.spaced(updateWindow)),
                   Stream.runForEach(() => server.notifications['notifications/resources/updated']({ uri: resource.uri }).pipe(Effect.ignore)),
                   withInvocation(serverInvocation),
-                  Effect.catchCause(cause => Effect.logWarning(`resource ${resource.uri} stopped watching ${resource.watch}`, Cause.pretty(cause))),
+                  Effect.catchCause(() => Effect.logWarning('An MCP resource watch stopped. Check the server and reconnect.')),
                   Effect.forkScoped,
                 ),
               ),
@@ -760,7 +763,7 @@ export const registrations = (options: McpServeOptions) =>
         // A plugin reload while the first list was read is a later generation than the one it was read from.
         Stream.dropWhile(generation => generation.id === listedAt.id),
         Stream.runForEach(() =>
-          sync.pipe(Effect.catchCause(cause => Effect.logWarning('the MCP tool list could not follow a plugin reload', Cause.pretty(cause)))),
+          sync.pipe(Effect.catchCause(() => Effect.logWarning('The MCP tool list could not follow a plugin reload. Reconnect to reload the tools.'))),
         ),
         Effect.forkScoped,
       )

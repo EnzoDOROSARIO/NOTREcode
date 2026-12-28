@@ -72,10 +72,10 @@ describe('MCP client', () => {
           assert.strictEqual(changed.type, 'notifications/tools/list_changed')
           assert.strictEqual(changed.source, 'mcp:fake')
 
-          // The subscribed resource: bump sends resources/updated, which becomes an event with the URI as subject.
+          // A resource update remains observable without the address.
           yield* kernel.invokeEncoded('mcp.fake.bump', {})
           const updated = yield* Queue.take(events).pipe(Effect.repeat({ until: event => event.type === 'notifications/resources/updated' }))
-          assert.strictEqual(updated.subject, 'fake://counter')
+          assert.notInclude(JSON.stringify(updated), 'fake://counter')
 
           yield* Effect.flip(kernel.invokeEncoded('mcp.servers.remove', { name: 'fake' }))
           assert.isTrue(hasOperation('mcp.fake.echo')(yield* kernel.operations), 'a remove without confirm: true changes nothing')

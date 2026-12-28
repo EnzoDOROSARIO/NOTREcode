@@ -1,3 +1,4 @@
+import { McpServerAsks } from '@notrecode/runtime-contracts/mcp-server-asks'
 import type { ServerProblem, ServerStatus } from './contracts/servers.ts'
 
 /** How a connection attempt failed, as the pool saw it: before the raw message is reduced to words. */
@@ -33,4 +34,7 @@ const of = (input: { readonly transport: ServerStatus['transport']; readonly tar
 /** A connection that worked and dropped: the next call reconnects, a person may retry now. */
 const lost: ServerProblem = { summary: 'Connection lost', fix: 'retry', detail: 'The connection closed after it worked; the next call reconnects.' }
 
-export const ServerProblems = { of, lost }
+const subscription = (name: string, count: number) =>
+  `MCP server ${McpServerAsks.displayName(name)} declined ${count} resource subscription${count === 1 ? '' : 's'} (remote error).`
+
+export const ServerProblems = { of, lost, subscription }

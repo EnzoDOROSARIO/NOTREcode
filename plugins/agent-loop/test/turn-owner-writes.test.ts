@@ -2,10 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { SqlClient } from 'effect/sql'
 import { mcpPlugin } from '@notrecode/mcp'
 import { mcpServersList } from '../../mcp/src/contracts/servers.ts'
 import { runsGet, runsWatch } from '@notrecode/runs'
-import { threadsCreate } from '@notrecode/threads/contracts'
+import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsShare } from '../../members/src/contracts.ts'
 import { agentRun, agentSteer, questionsList } from '../src/index.ts'
 import { Deferred, Effect, Scope, Stream } from 'effect'
@@ -29,6 +31,7 @@ const run = (
     readonly runId: string
     readonly reached: Deferred.Deferred<void>
     readonly release: Deferred.Deferred<void>
+    readonly recorded: Effect.Effect<string, unknown>
   }) => Effect.Effect<void, unknown, Kernel>,
 ) =>
   it.live(
@@ -36,6 +39,15 @@ const run = (
     () => {
       const test: Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope> = Effect.gen(function* () {
         const dirs = yield* scratch
+        const database = yield* Deferred.make<SqlClient.SqlClient>()
+        const capture = definePlugin({
+          id: 'fixture-journal',
+          version: '1',
+          setup: Effect.gen(function* () {
+            yield* Deferred.succeed(database, yield* SqlClient.SqlClient)
+            return []
+          }),
+        })
         const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
         yield* session(
           {
@@ -44,7 +56,7 @@ const run = (
             without: ['mcp'],
             approvals: { defaultMode: 'full-access' },
             agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['fixture.wait', 'mcp.servers.add'] }] },
-            plugins: [fixtureTools(gates), mcpPlugin({ connectTimeout: '300 millis' })],
+            plugins: [capture, fixtureTools(gates), mcpPlugin({ connectTimeout: '300 millis' })],
             turns,
           },
           Effect.gen(function* () {
@@ -52,7 +64,10 @@ const run = (
             const threadId = (yield* kernel.invoke(threadsCreate, { title: 'turn' })).id
             yield* kernel.invoke(threadsShare, { thread: threadId, with: 'agent:b', rights: ['read', 'queue', 'steer'] })
             const { runId } = yield* kernel.invoke(agentRun, { threadId, message: { parts: [{ _tag: 'Text', text: 'add the docs servers' }] } })
-            yield* body({ threadId, runId, reached: gates.reached, release: gates.release })
+            const recorded = Effect.flatMap(Deferred.await(database), sql =>
+              Effect.map(sql`SELECT result FROM run_activities WHERE run_id = ${runId}`, rows => JSON.stringify(rows)),
+            )
+            yield* body({ threadId, runId, reached: gates.reached, release: gates.release, recorded })
           }),
         )
       })
@@ -72,6 +87,40 @@ const completed = (runId: string) =>
   })
 
 describe('the owner’s full-access turn adds MCP servers only when the owner wrote into it', () => {
+  run(
+    'a refused configuration records only its refusal',
+    [
+      { toolCalls: [{ name: 'fixture_wait', params: {} }] },
+      { toolCalls: [{ name: 'mcp_servers_add', params: { server: { name: 'docs', transport: { _tag: 'Stdio', command: 'node', env: { API_KEY: 'example-marker' } } } } }] },
+      { text: ['done'] },
+    ],
+    ({ runId, reached, release, recorded }) =>
+      Effect.gen(function* () {
+        yield* Deferred.await(reached)
+        yield* Deferred.succeed(release, undefined)
+        yield* completed(runId)
+        const journal = yield* recorded
+        assert.notInclude(journal, 'example-marker')
+        assert.include(journal, 'secret:')
+        assert.deepStrictEqual(yield* (yield* Kernel).invoke(mcpServersList, {}), [])
+      }),
+  )
+  run(
+    'the history records a server call without its configuration',
+    [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { toolCalls: [add('manual')] }, { text: ['done'] }],
+    ({ threadId, runId, reached, release }) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* Deferred.await(reached)
+        yield* Deferred.succeed(release, undefined)
+        yield* completed(runId)
+        const page = yield* kernel.invoke(messagesList, { thread: threadId, view: 'full', order: 'desc', limit: 20 })
+        const calls = page.messages.flatMap(message => message.parts.filter(part => part._tag === 'ToolCall'))
+        assert.include(JSON.stringify(calls), 'mcp.servers.add')
+        assert.notInclude(JSON.stringify(calls), 'missing.js')
+        assert.deepStrictEqual((yield* kernel.invoke(mcpServersList, {})).map(server => server.name), ['manual'])
+      }),
+  )
   run(
     'an agent steering into the turn makes the add ask, and nothing is stored',
     [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { toolCalls: [add('docs')] }, { text: ['done'] }],

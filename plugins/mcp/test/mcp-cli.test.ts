@@ -120,8 +120,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
           lines.every(line => line.length <= 80),
           `every line fits 80 columns:\n${added.stdout}`,
         )
-        // The value is kept whole: the field's first line and its continuations join back to the command that was
-        // added, nothing truncated or elided.
+        // The program and its public flags survive line wrapping. The directory is private.
         const field = (label: string) => {
           const rows: Array<string> = []
           let inside = false
@@ -132,7 +131,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
           }
           return rows.join(' ').replace(/\s+/gu, ' ')
         }
-        assert.strictEqual(field('target'), [command, ...flags].join(' '))
+        assert.strictEqual(field('target'), ['(hidden)/an-mcp-server-binary-that-is-not-installed', ...flags].join(' '))
         assert.notInclude(added.stdout, '\t')
         assert.match(added.stdout, /^long  \S+  \d+ tools$/m)
       }),
@@ -176,7 +175,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
         assert.include(status.error, 'mcp.servers.refresh')
         assert.strictEqual(status.target, 'http://127.0.0.1:9/mcp')
         const listed = yield* run(['mcp', 'list'])
-        assert.match(listed.stdout, /^offline\s+http\s+failed\s+secret:OFFLINE is not set/mu)
+        assert.match(listed.stdout, /^offline\s+http\s+failed\s+check stored secrets: secret:OFFLINE/mu)
         const duplicate = yield* run(['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])
         assert.include(duplicate.failure?.message ?? '', 'replace')
         const refreshed = yield* run(['mcp', 'refresh', 'offline'])
@@ -305,7 +304,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
         assert.notInclude(listed.stdout, '\t')
         const lines = listed.stdout.split('\n').filter(line => line.length > 0)
         assert.match(lines[0] ?? '', /^SERVER\s+TRANSPORT\s+STATE\s+ERROR$/)
-        assert.match(lines[1] ?? '', /^offline\s+http\s+failed\s+MCP HTTP request failed/u)
+        assert.match(lines[1] ?? '', /^offline\s+http\s+failed\s+request failed; check the command, URL and secrets/u)
         assert.isTrue(
           lines.every(line => presentation.cellWidth(line) <= 80),
           `every line fits 80 columns:\n${listed.stdout}`,
@@ -314,6 +313,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
         const json = yield* run(['mcp', 'list', '--json'])
         const [status] = parse<ReadonlyArray<{ target: string; error: string }>>(json.stdout)
         assert.strictEqual(status?.target, target)
+        assert.include(status?.error ?? '', 'mcp.servers.refresh')
         assert.include(status?.error ?? '', 'check the command, URL and secrets')
       }),
     20_000,

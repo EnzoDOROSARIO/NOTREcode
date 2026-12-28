@@ -19,6 +19,7 @@ import {
   WaitRequests,
 } from '@notrecode/runs/authoring'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
+import { McpServerAsks } from '@notrecode/runtime-contracts/mcp-server-asks'
 import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { type Finish, ModelError, type ModelMessage, type ModelRequest, modelsLimits, routeAttemptSink } from '@notrecode/models/contracts'
 import { CommandHandoff, CommandNotice, MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
@@ -99,7 +100,13 @@ export const TurnOutput = Schema.Struct({
 })
 export type TurnOutput = typeof TurnOutput.Type
 
-const ToolCallRecord = Schema.Struct({ callId: Schema.String, toolName: Schema.String, operationId: Schema.NullOr(Schema.String), input: Schema.Json })
+const ToolCallRecord = Schema.Struct({
+  callId: Schema.String,
+  toolName: Schema.String,
+  operationId: Schema.NullOr(Schema.String),
+  input: Schema.Json,
+  refusal: Schema.optionalKey(Schema.String),
+})
 type ToolCallRecord = typeof ToolCallRecord.Type
 
 const ModelStep = Schema.Struct({
@@ -817,12 +824,16 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const toolCalls: Array<ToolCallRecord> =
           limitSummary || answer.interrupted || answer.steered
             ? []
-            : answer.toolCalls.map(call => ({
-                callId: call.id,
-                toolName: call.name,
-                operationId: toolset.operationOf.get(call.name)?.id ?? null,
-                input: call.params,
-              }))
+            : answer.toolCalls.map(call => {
+                const operationId = toolset.operationOf.get(call.name)?.id ?? null
+                const refusal = McpServerAsks.beforeRecord(operationId ?? call.name, call.params)
+                return {
+                  callId: call.id,
+                  toolName: call.name,
+                  operationId,
+                  ...(refusal === undefined ? { input: call.params } : { input: {}, refusal }),
+                }
+              })
         // Only a step that missed carries a section: a stamp without one is a step the provider cache served.
         const offeredNames = new Set(prompt.tools.map(spec => spec.name))
         firstUseDescriptions = new Map(
@@ -847,7 +858,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const content: Array<MessagePart> = []
         if (answer.reasoning.length > 0) content.push({ _tag: 'Extension', kind: partKinds.reasoning, data: { text: answer.reasoning } })
         if (answer.text.length > 0) content.push({ _tag: 'Text', text: answer.text })
-        for (const call of toolCalls) content.push({ _tag: 'ToolCall', callId: call.callId, tool: call.operationId ?? call.toolName, input: call.input })
+        for (const call of toolCalls) {
+          const tool = call.operationId ?? call.toolName
+          content.push({ _tag: 'ToolCall', callId: call.callId, tool, input: McpServerAsks.historyInput(tool, call.input) })
+        }
         const change = answer.finish === undefined ? undefined : yield* modelChangeFor(answer.finish)
         if (change !== undefined) content.unshift({ _tag: 'Extension', kind: modelChangePartKind, data: change })
         const agentChange = content.length === 0 ? undefined : yield* Ref.getAndSet(pendingAgentChange, undefined)
@@ -857,8 +871,11 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             ? null
             : yield* postOnce({ threadId: input.threadId, parts: [{ _tag: 'Extension', kind: partKinds.step, data: meta }, ...content], key, as })
         yield* recorder.record({ name: `step:${step}:model`, prompt, toolset, calls: toolCalls, threadId: input.threadId, params, as })
-        for (const call of toolCalls)
-          yield* deps.publish({ _tag: 'ToolCalled', ...base, step, callId: call.callId, operationId: call.operationId ?? call.toolName, input: call.input })
+        for (const call of toolCalls) {
+          const operationId = call.operationId ?? call.toolName
+          const shown = McpServerAsks.historyInput(operationId, call.input)
+          yield* deps.publish({ _tag: 'ToolCalled', ...base, step, callId: call.callId, operationId, input: shown })
+        }
         yield* deps.publish({
           _tag: 'StepFinished',
           ...base,
@@ -995,6 +1012,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
 
     const toolStep = (step: number, index: number, calls: ReadonlyArray<ToolCallRecord>, call: ToolCallRecord, through: number, slot: ToolSlot) =>
       Effect.gen(function* () {
+        if (call.refusal !== undefined) return { _tag: 'Done' as const, output: { error: call.refusal, refused: true }, isError: true }
         // The activity keeps the call it ran in its name, beside its step: the index alone repeats across steps, so a
         // journal that named the call `step:<n>:tool:<i>` could not tell two tools' failures apart (runs.timeline groups
         // repeated failures by activity). It is the tool's operation when the kernel knows one, its name otherwise.
@@ -1079,7 +1097,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
               : yield* alikeCalls({ key: at, call, later: calls.slice(index + 1), operation, asksFirst })
           const request = {
             tool: operation.id,
-            input: call.input,
+            ...(change === undefined ? {} : { untilActivity: `${at}:approved` }),
+            input: change === undefined ? call.input : McpServerAsks.historyInput(operation.id, call.input),
             alike: alike.map(each => ({ callId: each.callId, input: each.input })),
             cwd: yield* callDirectory(call.input, as),
             agent: agent.id,

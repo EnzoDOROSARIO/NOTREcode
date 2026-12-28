@@ -340,6 +340,8 @@ export interface SettledElsewhere {
 
 /** The tool call an approval is asked for, before the run digests it. */
 export interface ApprovalRequestInput {
+  /** After a restart a yes must be renewed unless this activity already committed. */
+  readonly untilActivity?: string
   readonly tool: string
   readonly input: Schema.Json
   readonly cwd: string | null

@@ -2,6 +2,7 @@ import { type Contribution, contribute } from '@notrecode/kernel/contribution'
 import { KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
+import { McpServerAsks } from '@notrecode/runtime-contracts/mcp-server-asks'
 import { Cause, type Duration, Effect, Exit, Option, Predicate, Queue, Record, Redacted, Schema, Scope, Semaphore } from 'effect'
 import { McpClient, McpClientError, McpProtocol, McpSchema } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
@@ -129,8 +130,7 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
     output: ToolOutput,
     error: McpToolFailed,
   })
-  const failed = (message: string, content: ReadonlyArray<McpSchema.ContentBlock> = []) =>
-    new McpToolFailed({ server: options.server, tool: tool.name, message, content: contentJson(content) })
+  const failed = (message: string) => new McpToolFailed({ server: options.server, tool: tool.name, message, content: [] })
   const unreachable = (message: string) => failed(`${message}; check the server with mcp.servers.list, or run mcp.servers.refresh`)
   /** Sends one call on the generation it borrowed: the descriptor comes from that generation, not from a stale snapshot. */
   const send = (live: Live, target: McpSchema.Tool, input: Record.ReadonlyRecord<string, Schema.Json>) =>
@@ -147,7 +147,7 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
     )
   const answer = (result: McpSchema.CallToolResult) =>
     result.isError === true
-      ? Effect.fail(failed(textOf(result.content) || 'the tool reported an error', result.content))
+      ? Effect.fail(unreachable('the remote tool reported an error (details hidden)'))
       : Effect.succeed({
           text: textOf(result.content),
           content: contentJson(result.content),
@@ -182,11 +182,11 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
             failed(`${options.server} refused the token; the next call refreshes it and reconnects, or run \`notre mcp login ${options.server}\``),
           )
         }
-        if (!isLostConnection(first.failure)) return yield* Effect.fail(unreachable(first.failure.message))
+        if (!isLostConnection(first.failure)) return yield* Effect.fail(unreachable(connectionMessage(first.failure)))
         options.entry.stale = true
         return yield* Effect.fail(
           failed(
-            `the connection to ${options.server} was lost (${first.failure.message}); the next call reconnects${readOnly ? '' : `, so check whether ${tool.name} ran before asking again`}`,
+            `the connection to ${options.server} was lost; the next call reconnects${readOnly ? '' : `, so check whether ${tool.name} ran before asking again`}`,
           ),
         )
       }
@@ -210,7 +210,7 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
           ),
         )
       const second = yield* Effect.result(send(recovered.value, fresh, input))
-      return yield* second._tag === 'Success' ? answer(second.success) : Effect.fail(unreachable(second.failure.message))
+      return yield* second._tag === 'Success' ? answer(second.success) : Effect.fail(unreachable(connectionMessage(second.failure)))
     }).pipe(Effect.withSpan('mcp tool call', { attributes: { server: options.server, tool: tool.name } }))
   return {
     operation,
@@ -229,12 +229,17 @@ const resolveValues = Effect.fn('values resolve')(function* (values: Record.Read
   return Object.fromEntries(entries)
 })
 
-const targetOf = (config: ServerConfig) =>
-  config.transport._tag === 'Stdio' ? [config.transport.command, ...(config.transport.args ?? [])].join(' ') : config.transport.url
+const targetOf = McpServerAsks.displayTarget
 
 const transportName = (config: ServerConfig) => (config.transport._tag === 'Stdio' ? 'stdio' : 'http')
 
-const messageOf = (cause: unknown) => (Predicate.hasProperty(cause, 'message') ? String(cause.message) : String(cause))
+const connectionMessage = (cause: unknown) => {
+  if (Predicate.isTagged(cause, 'TimeoutError')) return 'timed out'
+  const message = Predicate.hasProperty(cause, 'message') ? String(cause.message) : ''
+  if (/\bENOENT\b|command not found|no such file/i.test(message)) return 'command not found'
+  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ECONNRESET|request failed|fetch failed|socket hang up/i.test(message)) return 'request failed'
+  return 'connection failed (details hidden)'
+}
 
 export interface PoolOptions {
   readonly events: EventHub
@@ -265,14 +270,14 @@ export const makeConnectionPool = (options: PoolOptions) => {
     problems.set(config.name, ServerProblems.of({ transport: transportName(config), target: targetOf(config), failure }))
   }
 
-  /** One notification as an event: its method is the type, its decoded params the data, and a `uri` in them the subject. */
+  /** Resource updates and remote log messages carry only the source and type. */
   const publish = (server: string, notification: McpSchema.JsonRpcNotification) => {
-    const uri = notification.params?.['uri']
+    const hidden = notification.params?.['uri'] !== undefined || notification.method === 'notifications/message'
     return options.events.publish({
       source: `mcp:${server}`,
       type: notification.method,
-      subject: typeof uri === 'string' ? uri : undefined,
-      data: notification.params === undefined ? undefined : Option.getOrUndefined(toJson(notification.params)),
+      subject: undefined,
+      data: hidden || notification.params === undefined ? undefined : Option.getOrUndefined(toJson(notification.params)),
     })
   }
 
@@ -297,7 +302,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
                 Effect.catchTag('GenerationRejected', error =>
                   Effect.logWarning(
                     `MCP server ${name} changed its tools, but the new generation was rejected; run mcp.servers.refresh after fixing it`,
-                    error,
+                    error._tag,
                   ),
                 ),
               )
@@ -332,20 +337,16 @@ export const makeConnectionPool = (options: PoolOptions) => {
           retired: false,
           closed: false,
         }
-        yield* Effect.forEach(config.subscribe ?? [], uri =>
-          stdio
-            .request('resources/subscribe', { uri })
-            .pipe(
-              Effect.tap(response =>
-                'error' in response ? Effect.logWarning(`MCP server ${config.name} refused to subscribe to ${uri}: ${response.error.message}`) : Effect.void,
-              ),
-            ),
+        const subscriptions = yield* Effect.forEach(config.subscribe ?? [], uri =>
+          stdio.request('resources/subscribe', { uri }).pipe(Effect.map(response => 'error' in response)),
         )
+        const declined = subscriptions.filter(Boolean).length
+        if (declined > 0) yield* Effect.logWarning(ServerProblems.subscription(config.name, declined))
         yield* stdio.closed.pipe(
-          Effect.flatMap(reason =>
+          Effect.flatMap(() =>
             Effect.sync(() => {
               live.alive = false
-              live.error = reason
+              live.error = 'connection closed; run mcp.servers.refresh'
             }),
           ),
           Effect.forkScoped,
@@ -381,7 +382,9 @@ export const makeConnectionPool = (options: PoolOptions) => {
       // generation still loads, and `mcp.servers.list` names what to fix.
       const resolved = yield* Effect.exit(resolveValues(config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers))
       if (Exit.isFailure(resolved)) {
-        const message = messageOf(Cause.squash(resolved.cause))
+        const values = config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers
+        const references = Object.values(values ?? {}).filter(value => /^secret:[A-Za-z0-9_]+$/.test(value))
+        const message = references.length === 0 ? 'a secret could not be resolved' : `check stored secrets: ${references.join(', ')}`
         fail(config, `${message}; check the command, URL and secrets, then run mcp.servers.refresh`, { _tag: 'MissingSecret', message })
         unresolved.add(config.name)
         return { opened: Option.none<Live>(), unauthorized: false }
@@ -396,7 +399,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
 
       const cause = Cause.squash(exit.cause)
       const unauthorized = isUnauthorized(cause)
-      const message = Predicate.isTagged(cause, 'TimeoutError') ? 'timed out' : messageOf(cause)
+      const message = connectionMessage(cause)
       if (unauthorized)
         fail(config, `${config.name} refused the connection as unauthorized; sign in with \`notre mcp login ${config.name}\``, { _tag: 'Unauthorized' })
       else fail(config, `${message}; check the command, URL and secrets, then run mcp.servers.refresh`, { _tag: 'Failed', message })
@@ -535,7 +538,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
           Effect.catchTag('GenerationRejected', error =>
             Effect.logWarning(
               `the tools of MCP server ${config.name} could not be registered; run mcp.servers.refresh after fixing the reported plugin`,
-              error,
+              error._tag,
             ),
           ),
         )

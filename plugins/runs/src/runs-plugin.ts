@@ -109,10 +109,11 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { DrivingSettings, HostLifetime } from '@notrecode/runtime-contracts/services'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
-const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
+const RecordedDecision = Schema.Struct({ decision: ApprovalDecision, owner: Schema.optionalKey(Schema.String) })
+const StoredApproval = Schema.Union([RecordedDecision, Schema.Struct({ value: Schema.String })])
 const decodeStoredApproval = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredApproval))
 const decodeJsonText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))
-const encodeDecision = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({ decision: ApprovalDecision })))
+const encodeDecision = Schema.encodeEffect(Schema.fromJsonString(RecordedDecision))
 const decodeWaitOutcome = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ value: WaitOutcome })))
 const encodeWaitOutcome = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({ value: WaitOutcome })))
 const decisionOfStored = (stored: typeof StoredApproval.Type): ApprovalDecision =>
@@ -1041,7 +1042,7 @@ const makeEngine = (options: {
 
     const commitDecision = (key: string, decision: ApprovalDecision) =>
       Effect.gen(function* () {
-        const result = yield* Effect.orDie(encodeDecision({ decision }))
+        const result = yield* Effect.orDie(encodeDecision({ decision, owner: options.drivers.owner }))
         yield* journal.commitActivity({ runId, epoch, name: key, idempotencyKey: `${runId}/${key}`, result })
       })
 
@@ -1249,10 +1250,21 @@ const makeEngine = (options: {
             journal.consumeSignal({ runId, epoch, signalId }),
           ),
         nextApprovalKey: Effect.sync(() => `approval:${++approvals}`),
-        approval: (key, reason, onReject, request) =>
+        approval: (original, reason, onReject, request) =>
           Effect.gen(function* () {
-            const already = yield* decisionOf(key)
-            if (Option.isSome(already)) return already.value
+            let key = original
+            // Keep each answer in the journal. A late delivery has its original key
+            // and cannot decide a new question on a different driver.
+            for (let renewal = 1; ; renewal++) {
+              const stored = yield* journal.findActivity(runId, key)
+              if (Option.isNone(stored)) break
+              const envelope = yield* Effect.orDie(decodeStoredApproval(stored.value))
+              const decision = decisionOfStored(envelope)
+              if (request?.untilActivity === undefined || decision._tag === 'Rejected' || mode !== 'forward') return decision
+              if ('owner' in envelope && envelope.owner === options.drivers.owner) return decision
+              if (Option.isSome(yield* journal.findActivity(runId, request.untilActivity))) return decision
+              key = `${original}:renew:${renewal}`
+            }
             if (mode === 'compensate') return yield* new RunSuspended()
             yield* boundary
             yield* transition({

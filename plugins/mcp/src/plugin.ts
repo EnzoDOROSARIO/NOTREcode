@@ -209,9 +209,15 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     Effect.map(rows => new Set(rows.map(row => row.name))),
     Effect.mapError(SqlFailure.of),
   ),
-  setDisabled: (name: string, disabled: boolean) =>
-    sql`UPDATE mcp_servers SET disabled = ${disabled ? 1 : 0}, updated_at = ${WallClock.currentTimeMillis()} WHERE name = ${name}`.pipe(
-      Effect.asVoid,
+  selection: (name: string) =>
+    sql<{ readonly config: string }>`SELECT config FROM mcp_servers WHERE name = ${name}`.pipe(
+      Effect.map(rows => rows[0]?.config),
+      Effect.mapError(SqlFailure.of),
+    ),
+  setDisabled: (name: string, disabled: boolean, selected: string | undefined) =>
+    sql`UPDATE mcp_servers SET disabled = ${disabled ? 1 : 0}, updated_at = ${WallClock.currentTimeMillis()}
+        WHERE name = ${name} AND (${disabled ? 1 : 0} = 1 OR config = ${selected ?? null}) RETURNING name`.pipe(
+      Effect.map(rows => rows.length > 0),
       Effect.mapError(SqlFailure.of),
     ),
   has: (name: string) =>
@@ -280,8 +286,10 @@ const redactConfig = (server: ServerConfig) => {
     values === undefined
       ? undefined
       : Record.map(values, (value, key) => {
-          if (value.startsWith('secret:') || !McpServerAsks.looksSecret(key, value)) return value
+          const shown = McpServerAsks.shownPair(key, value)
+          if (shown === value) return value
           redacted.push(key)
+          if (!McpServerAsks.looksSecret(key, value)) return shown
           return `secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}`
         })
   /** The transport with its credentials replaced by references; one carrying none is kept as it is. */
@@ -293,7 +301,12 @@ const redactConfig = (server: ServerConfig) => {
     const headers = redact(transport.headers)
     return headers === undefined ? transport : { ...transport, headers }
   }
-  const safe: ServerConfig = { ...server, transport: redactTransport(server.transport) }
+  const safe: ServerConfig = {
+    name: server.name,
+    transport: redactTransport(McpServerAsks.displayTransport(server.transport)),
+    ...(server.subscribe === undefined ? {} : { subscribe: server.subscribe.map(() => '(hidden)') }),
+    ...(server.tools === undefined ? {} : { tools: server.tools.map(() => '(hidden)') }),
+  }
   return { server: safe, redacted }
 }
 
@@ -302,7 +315,7 @@ const refreshKernel = Effect.flatMap(Effect.service(Kernel), kernel =>
     Effect.mapError(
       error =>
         new McpStorageFailure({
-          message: `the plugins could not be reloaded: ${error.errors.map(each => each.message).join('; ')}; fix the reported plugin, then run mcp.servers.refresh`,
+          message: `the plugins could not be reloaded (${error.errors.length} errors); check the plugins, then run mcp.servers.refresh`,
         }),
     ),
   ),
@@ -403,7 +416,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const offStatus = (config: ServerConfig): ServerStatus => ({
         name: config.name,
         transport: config.transport._tag === 'Stdio' ? 'stdio' : 'http',
-        target: config.transport._tag === 'Stdio' ? [config.transport.command, ...(config.transport.args ?? [])].join(' ') : config.transport.url,
+        target: McpServerAsks.displayTarget(config),
         state: 'disconnected',
         error: null,
         problem: null,
@@ -417,11 +430,17 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const statusOf = (name: string) => everyStatus().find(status => status.name === name)
       const statuses = Effect.sync(everyStatus)
       /** Switch a server off or on, then load the generation that follows from it, and answer how it stands there. */
-      const switched = (name: string, disabled: boolean) =>
+      const selections = new WeakMap<typeof mcpServersEnable.input.Type, string>()
+      const switched = (input: typeof mcpServersEnable.input.Type, disabled: boolean) =>
         Effect.gen(function* () {
-          if (!(yield* store.has(name)))
-            return yield* new McpServerNotFound({ name, message: `no MCP server named ${name}; mcp.servers.list shows the configured ones` })
-          yield* store.setDisabled(name, disabled)
+          const { name } = input
+          const selected = selections.get(input)
+          selections.delete(input)
+          if (!(yield* store.setDisabled(name, disabled, selected))) {
+            if (!(yield* store.has(name)))
+              return yield* new McpServerNotFound({ name: McpServerAsks.displayName(name), message: `no MCP server named ${McpServerAsks.displayName(name)}; mcp.servers.list shows the configured ones` })
+            return yield* new McpServerConflict({ name, message: `${name} changed. Review it in MCP servers and switch it on again.` })
+          }
           yield* refreshKernel
           const found = statusOf(name)
           if (found === undefined) return yield* new McpStorageFailure({ message: `${name} was switched but not loaded; run mcp.servers.refresh` })
@@ -460,8 +479,8 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               const selected = input.name === undefined ? stored : stored.filter(server => server.name === input.name)
               if (input.name !== undefined && selected.length === 0)
                 return yield* new McpServerNotFound({
-                  name: input.name,
-                  message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
+                  name: McpServerAsks.displayName(input.name),
+                  message: `no MCP server named ${McpServerAsks.displayName(input.name)}; mcp.servers.list shows the configured ones`,
                 })
 
               return selected.map(redactConfig)
@@ -492,16 +511,16 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               const removed = yield* store.remove(input.name)
               if (!removed)
                 return yield* new McpServerNotFound({
-                  name: input.name,
-                  message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
+                  name: McpServerAsks.displayName(input.name),
+                  message: `no MCP server named ${McpServerAsks.displayName(input.name)}; mcp.servers.list shows the configured ones`,
                 })
               yield* refreshKernel
 
               return { name: input.name, removed }
             }),
         }),
-        contribute(mcpServersDisable).impl({ name: 'store', run: input => switched(input.name, true) }),
-        contribute(mcpServersEnable).impl({ name: 'store', run: input => switched(input.name, false) }),
+        contribute(mcpServersDisable).impl({ name: 'store', run: input => switched(input, true) }),
+        contribute(mcpServersEnable).impl({ name: 'store', run: input => switched(input, false) }),
         // An agent's add or enable starts a program here: its own question, one card (`@notrecode/runtime-contracts/mcp-server-asks`).
         contribute(mcpServersAdd).admit({
           name: 'server-asks',
@@ -509,7 +528,17 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         }),
         contribute(mcpServersEnable).admit({
           name: 'server-asks',
-          guard: input => McpServerAsks.judgeServerEnable(readStored, mcpServersEnable.id, turnOperations)(input.name),
+          guard: input =>
+            Effect.gen(function* () {
+              const row = yield* Effect.option(store.selection(input.name))
+              if (Option.isNone(row)) return Verdict.deny('Cannot read the server. Check MCP servers and try again.')
+              const selected = row.value
+              selections.delete(input)
+              if (selected !== undefined) selections.set(input, selected)
+              const read: ReadStored = () =>
+                selected === undefined ? Effect.succeed(Option.none()) : Effect.map(decodeConfig(selected), Option.some)
+              return yield* McpServerAsks.judgeServerEnable(read, mcpServersEnable.id, turnOperations)(input.name)
+            }),
         }),
         contribute(mcpServersRefresh).impl({
           name: 'pool',
@@ -517,8 +546,8 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
             Effect.gen(function* () {
               if (input.name !== undefined && !(yield* store.has(input.name)))
                 return yield* new McpServerNotFound({
-                  name: input.name,
-                  message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
+                  name: McpServerAsks.displayName(input.name),
+                  message: `no MCP server named ${McpServerAsks.displayName(input.name)}; mcp.servers.list shows the configured ones`,
                 })
               yield* Effect.flatMap(poolFor, connections => connections.invalidate(input.name))
               yield* refreshKernel
@@ -532,12 +561,12 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               const server = (yield* store.all).find(each => each.name === input.name)
               if (server === undefined)
                 return yield* new McpServerNotFound({
-                  name: input.name,
-                  message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
+                  name: McpServerAsks.displayName(input.name),
+                  message: `no MCP server named ${McpServerAsks.displayName(input.name)}; mcp.servers.list shows the configured ones`,
                 })
               if (server.transport._tag !== 'Http')
                 return yield* new McpLoginFailed({
-                  name: input.name,
+                  name: McpServerAsks.displayName(input.name),
                   message: `${input.name} runs a local command, which has no sign-in`,
                   hint: `Pass its credentials as environment values: \`notre mcp add ${input.name} --replace --env NAME=secret:ALIAS -- <command>\`.`,
                 })
@@ -594,8 +623,8 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               const server = (yield* store.all).find(each => each.name === input.name)
               if (server === undefined)
                 return yield* new McpServerNotFound({
-                  name: input.name,
-                  message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
+                  name: McpServerAsks.displayName(input.name),
+                  message: `no MCP server named ${McpServerAsks.displayName(input.name)}; mcp.servers.list shows the configured ones`,
                 })
               const signedOut = yield* store.removeOauthClient(input.name)
               const reference = `secret:${ServerAliases.token(input.name)}`

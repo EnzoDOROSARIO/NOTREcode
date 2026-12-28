@@ -2,7 +2,7 @@ import { Cause, Context, Effect, Exit, Option, Schema, Stream } from 'effect'
 import { erase, type ErasedValue } from './erase.ts'
 import { type Band, bands, type ContributionSpec, type ObserveEvent, strengths, Verdict } from './contribution.ts'
 import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError, resolutionError } from './errors.ts'
-import { type ApprovalIssuerShape, CurrentApproval } from './approval.ts'
+import { type ApprovalGrant, type ApprovalIssuerShape, CurrentApproval } from './approval.ts'
 import { errorHints } from './hints.ts'
 import { DecisionLog, type PlanExplanation, type PlanStep } from './explain.ts'
 import { ContentHash } from './hash.ts'
@@ -14,6 +14,10 @@ import { isStreamingOperation } from './operation-kind.ts'
 // oxlint-disable-next-line typescript/no-explicit-any -- the registry stores contributions of every operation type
 type AnySpec = ContributionSpec<any, any, any, Kind>
 type SpecOf<P extends AnySpec['phase']> = Extract<AnySpec, { readonly phase: P }>
+
+// A described grant belongs to one invocation, including its second admission after prepare.
+// The issuer can still authenticate it inside the implementation.
+const claimedChanges = new WeakSet<ApprovalGrant>()
 
 export interface Registered<S extends AnySpec = AnySpec> {
   readonly id: string
@@ -363,9 +367,9 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
           Effect.forEach(observers, item => tapSafely(item, event), { discard: true }),
         )
 
-  const admit = (input: ErasedValue): Effect.Effect<void, OperationDenied | ApprovalRequired, Kernel> =>
+  const admit = (input: ErasedValue, previous?: ApprovalGrant): Effect.Effect<ApprovalGrant | undefined, OperationDenied | ApprovalRequired, Kernel> =>
     admits.length === 0
-      ? Effect.void
+      ? Effect.succeed(undefined)
       : Effect.gen(function* () {
           const verdicts = yield* judgeAll(input)
           const log = yield* DecisionLog
@@ -387,8 +391,10 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
           }
           if (worst?.verdict._tag === 'Ask') {
             const { change } = worst.verdict
-            const approvedBy = plan.approverOf(yield* CurrentApproval, { operationId: operation.id, input, change })
-            if (approvedBy !== undefined) {
+            const grant = yield* CurrentApproval
+            const approvedBy = plan.approverOf(grant, { operationId: operation.id, input, change })
+            if (approvedBy !== undefined && grant !== undefined && (grant === previous || !claimedChanges.has(grant))) {
+              if (change !== undefined) claimedChanges.add(grant)
               log.record({
                 operationId: operation.id,
                 contribution: worst.item.id,
@@ -396,7 +402,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
                 correlationId: current.correlationId,
                 approvedBy,
               })
-              return
+              return grant
             }
             yield* notify({ _tag: 'Asked', input, reason: worst.verdict.reason, by: worst.item.id })
             return yield* new ApprovalRequired({
@@ -408,11 +414,12 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
               ...(worst.verdict.covers === undefined ? {} : { covers: worst.verdict.covers }),
             })
           }
+          return undefined
         })
 
   const prepare = (input: ErasedValue) =>
     Effect.gen(function* () {
-      yield* admit(input)
+      const admitted = yield* admit(input)
       let current = input
       for (const item of preparers) {
         current = yield* item.spec.map(current)
@@ -424,7 +431,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
             hint: errorHints.preparedInput(item.id),
           })
       }
-      if (current !== input) yield* admit(current)
+      if (current !== input) yield* admit(current, admitted)
 
       return current
     })

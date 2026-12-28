@@ -9,9 +9,8 @@
  * Who is asked, by who STARTED the turn: a person's own call is not asked, and a service's job is not asked (but a service
  * never gets a kept key). An agent, or an MCP client, in a full-access thread is not asked when the installation's owner or
  * the thread's creator started the turn itself (its direct `onBehalfOf` is that person). A mail, a trigger, a guest, another
- * member, an unknown person, a helper started by another agent, or an installation's person is asked. A mail that joins a
- * turn the person already started counts as that person's: the rule reads who started the turn, not who wrote the last
- * message in it.
+ * member, an unknown person, a helper started by another agent, or an installation's person is asked. The current turn
+ * must belong to that same person and contain only their input.
  *
  * A server the owner's own full-access turn adds without a question when it passes no secret. With a secret it asks once
  * per server and address, unless the stored server under that name already passes the same secret to the same address.
@@ -44,6 +43,8 @@ const McpHttpTransport = Schema.TaggedStruct('Http', {
 export const McpServerLike = Schema.Struct({
   name: Schema.String,
   transport: Schema.Union([McpStdioTransport, McpHttpTransport]),
+  subscribe: Schema.optionalKey(Schema.Array(Schema.String)),
+  tools: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type McpServerLike = typeof McpServerLike.Type
 type Transport = McpServerLike['transport']
@@ -184,12 +185,14 @@ const maskText = (text: string): string =>
 /** An option whose name ends in one of these reads its value from a file, stdin, a variable or a prompt: no password follows it. */
 const sourceWords = new Set(['stdin', 'file', 'env', 'prompt', 'fd'])
 const takesValue = (option: string) => isOption(option) && !sourceWords.has(wordsOf(option).at(-1) ?? '')
-/** The programs whose `-u` is `user:group`, not `user:password`. */
-const containerTool = (program: string) => /(?:^|[\\/])(?:docker|podman|nerdctl)$/.test(program)
-/** A `user:password` as the value of `-u`, `--user`, `--proxy-user` (or glued as `-uname:…`, `--user=…`): a letter-led name (or none) that may be an email, and a value that is no variable or path. */
-const userPassword = /^(?:[A-Za-z_][\w.@+-]*)?:[^\s:/$]+$/
-const userValueOf = (previous: string | undefined, arg: string, program: string): string | undefined => {
-  if (containerTool(program)) return undefined
+/** Only a container option before the image or container name specifies a user and group. */
+const containerUser = (program: string, args: ReadonlyArray<string>, option: number) =>
+  /(?:^|[\\/])(?:docker|podman|nerdctl)$/.test(program) &&
+  /^(?:run|create|exec)$/.test(args[0] ?? '') &&
+  args.slice(1, option).every(arg => arg.startsWith('-') && arg !== '--')
+
+const userPassword = /^(?:[A-Za-z_][\w.@+-]*)?:(?!\/\/)(.+)$/s
+const userValueOf = (previous: string | undefined, arg: string): string | undefined => {
   if (arg.startsWith('--user=')) return arg.slice('--user='.length)
   if (arg.startsWith('--proxy-user=')) return arg.slice('--proxy-user='.length)
   if (arg.startsWith('-u') && !arg.startsWith('--') && arg.length > 2) return arg.slice(2)
@@ -201,11 +204,18 @@ const userValueOf = (previous: string | undefined, arg: string, program: string)
 const maskArgument = (args: ReadonlyArray<string>, index: number, program = ''): string => {
   const arg = args[index] ?? ''
   const previous = index > 0 ? args[index - 1] : undefined
+  if (previous === '-c' || previous === '--command' || (previous === '-e' && /(?:^|\/)(?:node|ruby|perl)$/.test(program))) return HIDDEN
+  if (/\s(?:-u|--(?:user|proxy-user|password|token|secret|api-key))(?:\s|=)/i.test(arg)) return HIDDEN
   const after = previous !== undefined && takesValue(previous)
   if (after && wordsOf(previous).some(word => passwordWords.has(word)) && arg.length > 1 && arg.startsWith('-') && !arg.startsWith('--')) return HIDDEN
   if (after && isCredentialName(previous) && !arg.startsWith('-') && isKeyValue(previous, arg)) return HIDDEN
-  const user = userValueOf(previous, arg, program)
-  if (user !== undefined && userPassword.test(user)) return HIDDEN
+  const user = userValueOf(previous, arg)
+  const password = user === undefined ? undefined : userPassword.exec(user)?.[1]
+  if (password !== undefined && !variable.test(password)) {
+    const option = previous === '-u' || previous === '--user' || previous === '--proxy-user' ? index - 1 : index
+    const group = /^[\w.-]+:[\w.-]+$/.test(user ?? '') && !args[option]?.startsWith('--proxy-user') && containerUser(program, args, option)
+    if (!group) return HIDDEN
+  }
   if (isBareKey(arg) || (bearerPrefix.test(arg) && isKeyValue(undefined, arg))) return HIDDEN
 
   return maskText(arg)
@@ -236,12 +246,7 @@ const maskAddress = (url: string): string => {
   const [, scheme = '', authority = '', path = '', query = '', fragment = ''] = match
   // The user part is hidden whole when it has no password: `https://<token>@host` holds the token as its user.
   const at = authority.lastIndexOf('@')
-  const hiddenAuthority =
-    at === -1
-      ? authority
-      : authority.slice(0, at).includes(':')
-        ? authority.replace(/^([^:@/]*:)([^@]*)(?=@)/, (_match, head: string) => `${head}${HIDDEN}`)
-        : `${HIDDEN}${authority.slice(at)}`
+  const hiddenAuthority = at === -1 ? authority : `${HIDDEN}${authority.slice(at)}`
   // A path segment is a key by its key shape only: a provider prefix, a UUID, a dotted token, a narrow mixed run or 32 hex digits.
   const hiddenPath = path
     .split('/')
@@ -291,6 +296,53 @@ const referenceFinding = (where: string, value: string, server: string): Finding
   return keptFor(alias, server) ? { _tag: 'Kept', where, alias } : undefined
 }
 
+const maskFolder = (folder: string) =>
+  folder.split('/').some(part => isBareKey(part) || maskText(part) !== part || part.includes(reference)) ? HIDDEN : folder
+
+// Display is deliberately narrower than validation. Preserve the destination and
+// standard endpoint names, never user information or arbitrary route components.
+const displayAddress = (value: string) => {
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return HIDDEN
+    const safe = !url.username && !url.password && !url.search && !url.hash && /^\/(?:mcp|sse)?$/.test(url.pathname)
+    if (!safe) return `${url.origin}/${HIDDEN}`
+    return url.origin + (url.pathname === '/' ? '' : url.pathname)
+  } catch {
+    return HIDDEN
+  }
+}
+
+const displayArgument = (args: ReadonlyArray<string>, index: number, program: string) => {
+  const arg = args[index] ?? ''
+  if (/^https?:\/\//i.test(arg)) return displayAddress(arg)
+  if (maskArgument(args, index, program) !== arg) return HIDDEN
+  if (/^(?:-y|--yes|--stdio|--transport|--log-level|--port|--host|--url|--header|--user|-u|--rm|-i|-t)$/.test(arg)) return arg
+  if (args[index - 1] === '--transport' && arg === 'stdio') return arg
+  if (args[index - 1] === '--log-level' && /^(debug|info|warn|error)$/.test(arg)) return arg
+  if (index === 0 && program === 'node' && /^[a-zA-Z0-9_-]+\.[cm]?js$/.test(arg)) return arg
+  if (program === 'npx' && /^@[a-z0-9._-]+\/[a-z0-9._-]+@\d+\.\d+\.\d+$/.test(arg)) return arg
+  return HIDDEN
+}
+
+const displayTransport = <T extends Transport>(transport: T): T => {
+  if (transport._tag === 'Http') return { ...transport, url: displayAddress(transport.url) }
+  const { command, args, cwd } = transport
+  const program = command.split(/[\\/]/).at(-1) ?? ''
+  const executable = /^[\w.-]+$/.test(program) && !isBareKey(program) ? program : HIDDEN
+  return {
+    ...transport,
+    command: command === program ? executable : `${HIDDEN}/${executable}`,
+    ...(args === undefined ? {} : { args: args.map((_, index) => displayArgument(args, index, command)) }),
+    ...(cwd === undefined ? {} : { cwd: HIDDEN }),
+  }
+}
+
+const displayTarget = (server: McpServerLike) => {
+  const transport = displayTransport(server.transport)
+  return transport._tag === 'Stdio' ? [transport.command, ...(transport.args ?? [])].join(' ') : transport.url
+}
+
 /** A finding for one value: a reference is judged as a reference, any other value is a key when masking changes it. */
 const findingFor = (where: string, value: string, server: string, key: string | undefined, masked: () => string): Finding | undefined => {
   const judged = referenceFinding(where, value, server)
@@ -311,6 +363,8 @@ const findingsOf = (server: McpServerLike): ReadonlyArray<Finding> => {
   if (transport._tag === 'Stdio') {
     const args = transport.args ?? []
     found.push(inArgument('command', transport.command, server.name, () => maskArgument([transport.command], 0)))
+    const folder = transport.cwd
+    if (folder !== undefined) found.push(inArgument('folder', folder, server.name, () => maskFolder(folder)))
     args.forEach((arg, index) => found.push(inArgument(`argument ${index + 1}`, arg, server.name, () => maskArgument(args, index, transport.command))))
     for (const [key, value] of Object.entries(transport.env ?? {}))
       found.push(findingFor(`environment ${q(key)}`, value, server.name, key, () => maskPair(key, value)))
@@ -394,16 +448,16 @@ const ownerStartedTurn = Effect.fn('mcp turn owner check')(function* (participan
  * Whether only the turn's person wrote what the turn reads: a message someone else wrote since the turn began, or one
  * that cannot be read, asks. Read in the thread the call is made in.
  */
-const onlyTurnPersonWrote = Effect.fn('mcp turn only person check')(function* (turn: TurnOperations) {
+const onlyTurnPersonWrote = Effect.fn('mcp turn only person check')(function* (turn: TurnOperations, direct: Participant) {
   const threadId = (yield* CurrentInvocation).scope.thread
   if (threadId === undefined) return false
   const kernel = yield* Kernel
   return yield* kernel.invokeEncoded(turn.turnPerson, { threadId }).pipe(
     Effect.map(answer => {
       // SAFETY: `_tag` and `onlyPerson` are read as unknown and compared with `===`, so any other shape reads as not allowed.
-      const { _tag, onlyPerson } = answer as { readonly _tag?: unknown; readonly onlyPerson?: unknown }
+      const { _tag, onlyPerson, person } = answer as { readonly _tag?: unknown; readonly onlyPerson?: unknown; readonly person?: Partial<Participant> }
 
-      return _tag === 'Person' && onlyPerson === true
+      return _tag === 'Person' && onlyPerson === true && person?.id === direct.id && person.kind === direct.kind && person.installation === undefined
     }),
     Effect.orElseSucceed(() => false),
   )
@@ -416,40 +470,48 @@ const ownerFullAccess = Effect.fn('mcp full access check')(function* (participan
   if (!ApprovalModes.isFullAccess(mode)) return false
   if (!(yield* ownerStartedTurn(participant, turn))) return false
 
-  return yield* onlyTurnPersonWrote(turn)
+  return participant.onBehalfOf !== undefined && (yield* onlyTurnPersonWrote(turn, participant.onBehalfOf))
 })
 
 const stampOf = (text: string) => `${(Hash.string(text) >>> 0).toString(16)}${(Hash.string(`mcp-server:${text}`) >>> 0).toString(16)}`
 
 /** One configuration as one line a person reads: every credential-looking value hidden, the rest quoted as they are. */
 const render = (server: McpServerLike) => {
-  const transport: Transport = server.transport
+  const count = (values: ReadonlyArray<string>) => values.length === 0 ? '0' : `${values.length} ${HIDDEN}`
+  const selection = [
+    `Resource subscriptions: ${count(server.subscribe ?? [])}`,
+    server.tools === undefined ? 'All tools of this server' : `Selected tools: ${count(server.tools)}`,
+  ]
+  const transport = displayTransport(server.transport)
   const pairs = (values: Record.ReadonlyRecord<string, string> | undefined) =>
     Object.entries(values ?? {})
       .map(([key, value]) => `${q(key)}=${q(shownPair(key, value))}`)
       .join(', ')
   if (transport._tag === 'Stdio') {
     const args = transport.args ?? []
-    const shownArgs = [maskArgument([transport.command], 0), ...args.map((_, index) => maskArgument(args, index, transport.command))]
-    return [visible(JSON.stringify(shownArgs)), transport.cwd === undefined ? '' : `folder ${q(transport.cwd)}`, pairs(transport.env)]
+    const shownArgs = [transport.command, ...args]
+    return [visible(JSON.stringify(shownArgs)), transport.cwd === undefined ? '' : `folder ${q(transport.cwd)}`, pairs(transport.env), ...selection]
       .filter(part => part !== '')
       .join(' · ')
   }
 
-  return [q(maskAddress(transport.url)), pairs(transport.headers)].filter(part => part !== '').join(' · ')
+  return [q(transport.url), pairs(transport.headers), ...selection].filter(part => part !== '').join(' · ')
 }
 
 const shownPair = (key: string, value: string) => {
   if (value === storedHidden) return '(stored key, not shown)'
-  // What the finder finds is hidden, and nothing else: a name that only holds a credential word does not hide its value.
-  return maskPair(key, value)
+  if (value.startsWith(reference) && Schema.is(SecretAlias)(value.slice(reference.length))) return value
+  if (maskPair(key, value) === value && /^https?:\/\//i.test(value)) return displayAddress(value)
+  return HIDDEN
 }
 
 /** The secret references a configuration passes to the server, with the name each is passed as. */
 const secretsOf = (server: McpServerLike): ReadonlyArray<string> => {
   const transport: Transport = server.transport
   const values = transport._tag === 'Stdio' ? transport.env : transport.headers
-  return Object.entries(values ?? {}).flatMap(([key, value]) => (value.startsWith(reference) ? [`${q(value)} (as ${q(key)})`] : []))
+  return Object.entries(values ?? {}).flatMap(([key, value]) =>
+    value.startsWith(reference) && Schema.is(SecretAlias)(value.slice(reference.length)) ? [`${q(value)} (as ${q(key)})`] : [],
+  )
 }
 
 /**
@@ -518,9 +580,15 @@ const judgeServerAdds = (readStored: ReadStored, operation: string, turn: TurnOp
   Effect.gen(function* () {
     const invocation = yield* CurrentInvocation
     const badName = servers.find(server => !serverNameShape.test(server.name))
+    for (const server of servers) {
+      if (server.subscribe?.includes(HIDDEN) || server.tools?.includes(HIDDEN))
+        return Verdict.deny('Enter the resource subscriptions and tool selection again with mcp.servers.add before saving.')
+      const field = hiddenField(server.transport)
+      if (field !== undefined) return Verdict.deny(`The ${field} contains the hidden display label. Enter its value again before saving.`)
+    }
     if (badName !== undefined) {
       return Verdict.deny(
-        `the server name ${q(badName.name)} is not a server name: use lowercase letters, digits, \`-\` and \`_\`, 32 at most, starting with a letter or digit. Next: pick such a name and run this again.`,
+        `for the server name use lowercase letters, digits, \`-\` and \`_\`, 32 at most, starting with a letter or digit. Next: pick such a name and run this again.`,
       )
     }
     if (Participants.actsAsPerson(invocation.participant)) return Verdict.allow
@@ -551,12 +619,10 @@ const judgeServerAdds = (readStored: ReadStored, operation: string, turn: TurnOp
     if (yield* ownerFullAccess(invocation.participant, turn)) {
       // A server that passes no secret needs no question; one with a secret needs none when the stored server already passes
       // the same secret to the same address.
-      const asked = entries.filter(
+      const needsConsent = entries.some(
         entry => secretsOf(entry.server).length > 0 && !(Option.isSome(entry.stored) && addressKey(entry.stored.value) === addressKey(entry.server)),
       )
-      if (asked.length === 0) return Verdict.allow
-
-      return Verdict.ask(reasonFor({ servers: asked.map(entry => entry.server), switching: false }), askedChange({ operation, servers: asked }))
+      if (!needsConsent) return Verdict.allow
     }
 
     return Verdict.ask(reasonFor({ servers: entries.map(entry => entry.server), switching: false }), askedChange({ operation, servers: entries }))
@@ -570,7 +636,7 @@ const judgeServerEnable = (readStored: ReadStored, operation: string, turn: Turn
   Effect.gen(function* () {
     const invocation = yield* CurrentInvocation
     if (!serverNameShape.test(name))
-      return Verdict.deny(`the server name ${q(name)} is not a server name. Next: pick the server by its name as listed by \`notre mcp servers list\`.`)
+      return Verdict.deny(`The server name must start with a lowercase letter or digit and use at most 32 lowercase letters, digits, hyphens or underscores. Next: pick the server by its name as listed by \`notre mcp servers list\`.`)
     if (Participants.actsAsPerson(invocation.participant)) return Verdict.allow
     const stored = yield* readStored(name).pipe(Effect.catch(() => Effect.succeed(undefined)))
     if (stored === undefined) return Verdict.deny(storedFailure(name))
@@ -594,8 +660,48 @@ const judgeServerEnable = (readStored: ReadStored, operation: string, turn: Turn
     )
   })
 
+const hiddenField = (transport: Transport) => {
+  if (transport._tag === 'Http') {
+    if (transport.url.includes(HIDDEN)) return 'address'
+    if (Object.values(transport.headers ?? {}).some(value => value.includes(HIDDEN))) return 'header'
+  } else {
+    if (transport.command.includes(HIDDEN)) return 'command'
+    const index = transport.args?.findIndex(arg => arg.includes(HIDDEN)) ?? -1
+    if (index >= 0) return `argument ${index + 1}`
+    if (transport.cwd?.includes(HIDDEN)) return 'working folder'
+    if (Object.values(transport.env ?? {}).some(value => value.includes(HIDDEN))) return 'environment variable'
+  }
+  return undefined
+}
+
+const isAdd = /(?:^|[._:/-])mcp[._-]servers[._-]add$/i
+const addInput = Schema.is(Schema.Struct({ server: McpServerLike }))
+const forwarded = Schema.is(Schema.Struct({ operation: Schema.String, input: Schema.Json }))
+
 /** The judge and the redaction helpers an operation, a settings plan or a test calls: one namespace, one import. */
 export class McpServerAsks {
+  static beforeRecord(tool: string, input: Schema.Json): string | undefined {
+    const nested = forwarded(input) && isAdd.test(input.operation)
+    if (!nested && !isAdd.test(tool)) return undefined
+    const args = nested ? input.input : input
+    if (!addInput(args) || !serverNameShape.test(args.server.name)) return 'Check the server name and transport with tools.describe before adding it.'
+    return refusalFor(findingsOf(args.server), args.server.name)
+  }
+
+  static readonly displayName = (name: string) => serverNameShape.test(name) ? name : HIDDEN
+  static readonly shownPair = shownPair
+  /** History and events omit the configuration. Execution and grant comparison retain the original input. */
+  static historyInput(tool: string, input: Schema.Json): Schema.Json {
+    if (isAdd.test(tool)) return {}
+    if (typeof input === 'object' && input !== null && !Array.isArray(input)) {
+      if ('operation' in input && input.operation === 'mcp.servers.add') return { operation: input.operation }
+      if ('operationId' in input && input.operationId === 'mcp.servers.add') return { operationId: input.operationId }
+    }
+    return input
+  }
+
+  static readonly displayTransport = displayTransport
+  static readonly displayTarget = displayTarget
   static readonly looksSecret = looksSecret
   static readonly visible = visible
   static readonly judgeServerAdds = judgeServerAdds

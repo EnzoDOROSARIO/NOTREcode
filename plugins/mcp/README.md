@@ -39,6 +39,10 @@ revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2
 
 For `mcp.servers.add`: a person's turn passes; an agent's add asks once, and a plain-text key is refused (a key is written as `secret:NAME`). Another server's keys and NOTREcode's own secrets are refused for an agent; a server's own key asks like any other secret. The full rule per case is in [plans/09](../../plans/09-decisions.md).
 
+Use secret references for sensitive values. In an agent turn, values NOTREcode does not recognise are hidden in cards, but kept in the run record.
+
+For hidden resource subscriptions or tool selections, use `mcp.servers.add` with the full configuration and `replace: true`. Edit sends the whole configuration and keeps the server name fixed. Enter hidden values again before saving. The label `(hidden)` is reserved and cannot be saved as a literal argument. To switch a server on or off without entering those values, use the switch in the list.
+
 Default marks (`defaultExposures`, on by default): `runtime.info`, `threads.list/get/search`, `messages.list`,
 `runs.list/get`, `inbox.list/counts`, `tools.list`, `mcp.servers.list`, `events.recent`, `threads.create`,
 `messages.send`; resources `notrecode://threads|runs|inbox|events` (read with the list query, updated by the watch
@@ -199,7 +203,7 @@ static per-channel allowlist would silently drop a new plugin's tools, so neithe
 ## Events and automations
 
 `events.watch` is the trigger seam: every MCP notification is an event `{ seq, at, source: 'mcp:<server>', type:
-'notifications/…', subject: <uri or null>, data }`, and any plugin can `events.publish`. The hub outlives generations
+'notifications/…', subject: null, data }`. Resource updates and remote log messages omit their payload. Any plugin can `events.publish`. The hub outlives generations
 and retains the last `retainEvents` events, so a watch passing `after` resumes gap-free across reloads.
 [`@notrecode/triggers`](../triggers/README.md)' `event` source subscribes with a filter (e.g.
 `{ sources: ['mcp:github'], types: ['notifications/resources/updated'] }`) and owns dedup and loop protection (plan 14

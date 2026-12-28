@@ -228,7 +228,8 @@ describe('review: credential shapes (T) — the broad value rule, the whole-word
         ]
         for (const [server, text] of cases) {
           const { reason } = asked(yield* refusalOf(kernel, agentOf(local), { server }))
-          assert.include(reason, text)
+          assert.notInclude(reason, text)
+          assert.include(reason, '(hidden)')
         }
       }),
     ).pipe(Effect.provide(services())),
@@ -295,7 +296,8 @@ describe('review: what a question shows (T)', () => {
         const kernel = yield* kernelIn('ask')
         const card = asked(yield* refusalOf(kernel, agentOf(local), { server: stdio(['run'], { NOTE: 'x; secrets it receives: none' }) }))
         const row = (card.change?.rows ?? []).find(each => each.label === 'Server docs')
-        assert.include(row?.after ?? '', JSON.stringify('x; secrets it receives: none'))
+        assert.include(row?.after ?? '', '"NOTE"="(hidden)"')
+        assert.notInclude(row?.after ?? '', 'x; secrets')
         const web = asked(yield* refusalOf(kernel, agentOf(local), { server: http({}) }))
         assert.include((web.change?.rows ?? []).find(each => each.label === 'Server docs')?.after ?? '', JSON.stringify(docsUrl))
       }),
@@ -400,6 +402,7 @@ describe('review point 10: a name from sessions.settings.apply is any text, so t
       ).pipe(Effect.provideService(KernelService, kernel))
       assert.strictEqual(verdict._tag, 'Deny', JSON.stringify(verdict))
       assert.notInclude(verdict._tag === 'Deny' ? verdict.reason : '', hostile)
+      assert.notInclude(JSON.stringify(verdict), 'Switched evil')
     }).pipe(Effect.provide(services())),
   )
 })

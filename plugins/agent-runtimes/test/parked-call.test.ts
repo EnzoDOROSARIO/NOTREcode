@@ -73,7 +73,7 @@ const stateOf = Effect.fn('state of')(function* (runId: string, state: string) {
 })
 
 /** One turn of `cli` whose call waits on the run's card, handed to `use`; the turn ends afterwards. */
-const parkedTurn = (cli: Cli, use: (parked: Parked) => Effect.Effect<void, unknown, Kernel>, asks?: ProposedChange, rows?: ReadonlyArray<object>) =>
+const parkedTurn = (cli: Cli, use: (parked: Parked) => Effect.Effect<void, unknown, Kernel>, asks?: ProposedChange, rows?: ReadonlyArray<object>, initial = call) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
     const fs = yield* FileSystem.FileSystem
@@ -107,7 +107,7 @@ const parkedTurn = (cli: Cli, use: (parked: Parked) => Effect.Effect<void, unkno
         const { runId } = yield* kernel.invoke(agentRun, { threadId, agent: cli })
         // A call finds its turn only once the turn listens, which no event says.
         const approved = yield* Effect.forkChild(
-          CardApprovals.approve({ threadId, call: Effect.succeed({ ...call, ...(asks === undefined ? {} : { change: asks }) }), ask }).pipe(
+          CardApprovals.approve({ threadId, call: Effect.succeed({ ...initial, ...(asks === undefined ? {} : { change: asks }) }), ask }).pipe(
             Effect.repeat({ while: grant => grant === undefined && !Deferred.isDoneUnsafe(told), schedule: Schedule.spaced('10 millis') }),
           ),
         )
@@ -131,6 +131,26 @@ const live = (name: string, test: Effect.Effect<void, unknown, NodeServices.Node
   it.live(name, () => Effect.scoped(test).pipe(Effect.provide(NodeServices.layer)), 20_000)
 
 describe.each<Cli>(['codex', 'claude-code'])('a call a %s turn made over MCP that needs a person', cli => {
+  live(
+    'a server change uses the reviewed description and a personal answer',
+    parkedTurn(
+      cli,
+      ({ runId, grant }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const { pendingApproval } = yield* kernel.invoke(runsGet, { runId })
+          const input = { runId, approval: pendingApproval?.key ?? '' }
+          assert.strictEqual((yield* kernel.invoke(runsApprove, input).pipe(byAnAgent, Effect.flip))._tag, 'OperationDenied')
+          assert.strictEqual((yield* kernel.invoke(runsReject, input).pipe(byAnAgent, Effect.flip))._tag, 'OperationDenied')
+          assert.notInclude(JSON.stringify(pendingApproval), 'private-value')
+          yield* kernel.invoke(runsApprove, input)
+          assert.strictEqual((yield* grant)?.person, true)
+        }),
+      { ...change, title: 'Add server', target: 'server:docs' },
+      undefined,
+      { ...call, operationId: 'mcp.servers.add', shown: { text: 'private-value' } },
+    ),
+  )
   live(
     'is shown on the run\u2019s card, and a person\u2019s yes covers that call with that input',
     parkedTurn(cli, ({ runId, grant, answer }) =>

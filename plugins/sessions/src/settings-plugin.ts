@@ -1,7 +1,6 @@
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { processState } from '@notrecode/kernel/process-state'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { WireError } from '@notrecode/kernel/errors'
 import { Host } from '@notrecode/host'
@@ -36,21 +35,6 @@ const turnOperations: TurnOperations = {
 
 const McpAddInput = Schema.Struct({ server: McpServerLike })
 
-// The MCP server adds the guard judged, per call: the apply adds only those, read again the same way. The record is a
-// fingerprint of the adds, keyed by the call (`callKeyOf`): a process-wide map, so the question and the yes that follows
-// it may run in different fibers. An apply takes its entry out when it runs. A refused question leaves no entry, and the
-// map keeps at most `judgedLimit` entries, the oldest going first; a missing entry skips the adds.
-const judgedAddsOf = () => processState({ key: 'sessions.settings.judged-adds', make: () => new Map<string, string>() })
-const judgedLimit = 32
-const rememberJudged = (key: string, fingerprint: string) => {
-  const judged = judgedAddsOf()
-  judged.delete(key)
-  judged.set(key, fingerprint)
-  for (const oldest of judged.keys()) {
-    if (judged.size <= judgedLimit) break
-    judged.delete(oldest)
-  }
-}
 const addsFingerprint = (items: ReadonlyArray<ImportItem>) => JSON.stringify(items.map(item => item.input))
 
 const decodeServers = Schema.decodeUnknownEffect(
@@ -247,26 +231,19 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
             : items.includes(item.id) && item.status !== 'same' && item.status !== 'unsupported' && item.status !== 'unavailable',
         )
 
-      // The call a judgement belongs to: who calls, in which thread and project, with which input. The correlation id is not
-      // part of it: a yes given later is a new call with the same participant, thread, project and input.
-      const callKeyOf = (input: typeof sessionsSettingsApply.input.Type) =>
-        Effect.gen(function* () {
-          const invocation = yield* CurrentInvocation
-          const project = yield* projectOf(input.project)
-
-          return JSON.stringify([invocation.participant.id, invocation.participant.kind, invocation.scope.thread ?? null, project ?? null, input])
-        })
+      // Admission runs again on approval. Keep the decision with that decoded input
+      // and consume it before preview can start another invocation.
+      const judgedAdds = new WeakMap<typeof sessionsSettingsApply.input.Type, string>()
 
       const apply = (input: typeof sessionsSettingsApply.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          const judged = judgedAdds.get(input)
+          judgedAdds.delete(input)
           const planned = yield* preview(input.project === undefined ? { source: input.source } : { source: input.source, project: input.project })
           const selected = new Set(selectedFor(planned.items, input.items).map(item => item.id))
           // The servers this apply would add must be the ones the guard judged; a file changed since then adds none of them.
           const adds = selectedFor(planned.items, input.items).filter(item => item.operation === 'mcp.servers.add' && item.input !== null)
-          const callKey = yield* callKeyOf(input)
-          const judged = judgedAddsOf().get(callKey)
-          judgedAddsOf().delete(callKey)
           const unchanged = judged !== undefined && judged === addsFingerprint(adds)
           const applied: Array<{ id: string; ok: boolean; error: string | null }> = []
           const skipped: Array<{ id: string; reason: string }> = []
@@ -336,10 +313,8 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
               `an MCP server in the settings plan for ${input.source} cannot be read, so it cannot be shown. Next: run \`notre sessions settings preview --source ${input.source}\` to see why, then apply again.`,
             )
           const servers = decoded.flatMap(server => (Option.isSome(server) ? [server.value] : []))
-          const callKey = yield* callKeyOf(input)
-          rememberJudged(callKey, addsFingerprint(adds))
           const verdict = yield* McpServerAsks.judgeServerAdds(readStored, sessionsSettingsApply.id, turnOperations)(servers)
-          if (verdict._tag === 'Deny') judgedAddsOf().delete(callKey)
+          if (verdict._tag !== 'Deny') judgedAdds.set(input, addsFingerprint(adds))
 
           return verdict
         })

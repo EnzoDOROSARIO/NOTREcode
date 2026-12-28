@@ -1284,7 +1284,14 @@ export const McpServersNoDeps = McpServersDef.make({
       ),
     ClickedEdit: ($, { name }) =>
       $.evolve({ busy: true, notice: '', error: '' }).run(LoadConfig.make({ name }), ...($.model.aliases.length === 0 ? [LoadAliases.make()] : [])),
-    LoadedConfig: ($, { report }) => $.evolve({ busy: false, screen: 'form', form: ServerModel.formOf(report), issues: [] }),
+    LoadedConfig: ($, { report }) => {
+      const form = ServerModel.formOf(report)
+      const hidden = form.plain.length > 0 || [form.url, form.commandLine, form.cwd].some(value => value.includes('(hidden)'))
+      const notice = form.subscribe?.includes('(hidden)') || form.tools?.includes('(hidden)')
+        ? 'To change hidden subscriptions or tools, use mcp.servers.add with the full configuration. Use the list to switch this server on or off.'
+        : hidden ? 'Enter the hidden values again before saving. To switch the server on or off, go back to the list.' : ''
+      return $.evolve({ busy: false, screen: 'form', form, issues: [], notice })
+    },
     ChangedField: ($, { field, value }) =>
       $.evolve({ form: { ...$.model.form, [field]: value }, issues: $.model.issues.filter(issue => issue.field !== field) }),
     ChoseTransport: ($, { transport }) => $.evolve({ form: { ...$.model.form, transport }, issues: [] }),

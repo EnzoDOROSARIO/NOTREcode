@@ -53,7 +53,10 @@ export const linesPlugin = (options: { readonly version?: string } = {}) =>
           Effect.gen(function* () {
             let appended = 0
             for (const line of input.lines) {
-              if (line.startsWith('deploy')) yield* awaitApproval(`${line} needs a human`)
+              if (line === 'deploy-selected') {
+                const request = { tool: 'fixture.append', input: { line }, agent: null, cwd: null, untilActivity: `line:${line}` }
+                yield* awaitApproval('Confirm this selection', { request })
+              } else if (line.startsWith('deploy')) yield* awaitApproval(`${line} needs a human`)
               const result = yield* activity(`line:${line}`, ({ idempotencyKey }) => invoke(fixtureAppend, { path: input.path, line, idempotencyKey }), {
                 output: AppendResult,
               })

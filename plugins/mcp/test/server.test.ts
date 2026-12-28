@@ -26,6 +26,29 @@ const settle = (client: McpTest.Client) =>
   })
 
 describe('MCP server', () => {
+  it.live('a server approval hint identifies the program and omits the private configuration', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([mcpPlugin()])
+        const client = yield* McpTest.makeClient(mcpRegistrations({ kernel, onBehalfOf: local, include: ['mcp.servers.add'] }), {
+          protocols: [McpProtocol.v2025_11_25],
+        })
+        const result = yield* client.callTool({
+          name: 'mcp.servers.add',
+          arguments: { server: { name: 'docs', transport: { _tag: 'Stdio', command: 'node', args: ['private/input'] } } },
+        })
+        assert.include(textOf(result), 'approval')
+        assert.include(textOf(result), 'node')
+        assert.notInclude(JSON.stringify(result), 'private/input')
+        const invalid = yield* client.callTool({
+          name: 'mcp.servers.add',
+          arguments: { server: { name: 'private/name', transport: { _tag: 'Stdio', command: 'node' } } },
+        })
+        assert.isTrue(invalid.isError)
+        assert.notInclude(JSON.stringify(invalid), 'private/name')
+      }),
+    ).pipe(Effect.provide(services())),
+  )
   it.live('tools/list serves marked operations with the same input schema as `ops describe`', () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -1,14 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
+import { makeApprovalIssuer, withApproval } from '@notrecode/kernel/approval'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { Effect, Schema } from 'effect'
+import { Kernel as KernelService } from '@notrecode/kernel/kernel-service'
+import { Effect, Option, Schema } from 'effect'
 import { mcpServersAdd, mcpServersDisable, mcpServersEnable, mcpServersList, mcpServersRefresh, mcpServersRemove } from '../src/contracts/servers.ts'
-import { McpServerLike } from '@notrecode/runtime-contracts/mcp-server-asks'
+import { McpServerAsks, McpServerLike } from '@notrecode/runtime-contracts/mcp-server-asks'
 import { mcpPlugin } from '../src/index.ts'
 import { services } from './harness.ts'
+import { ServerProblems } from '../src/server-problem.ts'
 
 /**
  * `mcp.servers.add` and `mcp.servers.enable` start a program on this machine, so an agent's call asks first, with one card
@@ -67,7 +70,12 @@ const turnOf = (): Plugin =>
     setup: Effect.succeed([
       contribute(turnPersonOperation).impl({
         name: 'fixed',
-        run: ({ threadId }) => Effect.succeed({ _tag: 'Person' as const, person: local, onlyPerson: threadId !== 'T-mail' }),
+        run: ({ threadId }) =>
+          Effect.succeed({
+            _tag: 'Person' as const,
+            person: threadId === 'T1' || threadId === 'T-other' ? { id: 'bob', kind: 'human' } : local,
+            onlyPerson: threadId !== 'T-mail',
+          }),
       }),
     ]),
   })
@@ -129,6 +137,73 @@ const seed = (kernel: Kernel, server: McpServerLike) =>
   withInvocation({ participant: local, scope: {}, correlationId: 'seed' })(kernel.invoke(mcpServersAdd, { server } as never))
 
 describe('an MCP server added or enabled by an agent asks first', () => {
+  it('subscription warnings identify the server and count only', () => {
+    assert.strictEqual(ServerProblems.subscription('docs', 1), 'MCP server docs declined 1 resource subscription (remote error).')
+    assert.notInclude(ServerProblems.subscription('invalid/value', 1), 'invalid/value')
+  })
+
+  it.live('add explains the resource and tool selection without repeating values', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* kernelIn('ask')
+        const server = { ...docs, subscribe: ['private/resource'], tools: ['private/tool', 'other'] }
+        const shown = JSON.stringify(asked(yield* refusalOf(kernel, agentOf(local), { server })).change?.rows)
+        assert.include(shown, 'Resource subscriptions: 1 (hidden)')
+        assert.include(shown, 'Selected tools: 2 (hidden)')
+        assert.notInclude(shown, 'private/')
+        assert.include(JSON.stringify(asked(yield* refusalOf(kernel, agentOf(local), { server: docs })).change?.rows), 'All tools of this server')
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('editing a server requires the actual values for hidden fields', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* kernelIn('ask')
+        yield* seed(kernel, docs)
+        const changed = { ...docs, transport: { ...docs.transport, url: docsUrl + '/(hidden)' } }
+        denied(yield* refusalOf(kernel, local, { server: changed, replace: true }), 'address')
+        const literal = { name: docs.name, transport: { _tag: 'Stdio', command: 'node', args: ['--text', '(hidden)'] } }
+        denied(yield* refusalOf(kernel, local, { server: literal, replace: true }), 'argument 2')
+        assert.strictEqual((yield* kernel.invoke(mcpServersList, {}))[0]?.target, docsUrl)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('enable applies to the selected configuration', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const change = definePlugin({
+          id: 'selection-change',
+          version: '1',
+          setup: Effect.succeed([
+            contribute(mcpServersEnable).prepare({
+              name: 'replace',
+              map: input =>
+                Effect.gen(function* () {
+                  const kernel = yield* KernelService
+                  yield* withInvocation({ participant: local, scope: {}, correlationId: 'replace' })(
+                    kernel.invoke(mcpServersAdd, { server: { ...docs, tools: ['read'] }, replace: true }),
+                  ).pipe(Effect.orDie)
+                  return input
+                }),
+            }),
+          ]),
+        })
+        const issuer = makeApprovalIssuer()
+        const kernel = yield* makeKernel([mcpPlugin({ connectTimeout: '1 second' }), modeOf('ask'), creatorOf(), turnOf(), change], { approvalIssuer: issuer })
+        yield* seed(kernel, docs)
+        yield* withInvocation({ participant: local, scope: {}, correlationId: 'disable' })(kernel.invoke(mcpServersDisable, { name: docs.name }))
+        const asAgent = withInvocation({ participant: agentOf(local), scope: { thread: 'T3' }, correlationId: 'enable' })
+        const input = { name: docs.name }
+        const first = yield* Effect.flip(asAgent(kernel.invoke(mcpServersEnable, input)))
+        if (first._tag !== 'ApprovalRequired' || first.change === undefined) return assert.fail('expected a question')
+        const grant = issuer.issue({ operationId: mcpServersEnable.id, input, change: first.change, by: 'local', person: true })
+        const result = yield* Effect.result(asAgent(kernel.invoke(mcpServersEnable, input).pipe(withApproval(grant))))
+        assert.strictEqual(result._tag === 'Failure' && result.failure._tag, 'McpServerConflict')
+      }),
+    ).pipe(Effect.provide(services())),
+  )
   it.live('a person adds a server with a typed key: the person decides, nothing asks', () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -160,8 +235,8 @@ describe('an MCP server added or enabled by an agent asks first', () => {
         const rows = (card.change?.rows ?? []).map(row => `${row.label}=${row.after}`).join('\n')
         assert.include(rows, 'npx')
         assert.include(rows, '@scope/some-long-package-name@1.2.3')
-        assert.include(rows, '/work/docs')
-        assert.include(rows, '"NODE_OPTIONS"="--require ./hook.js"')
+        assert.include(rows, 'folder "(hidden)"')
+        assert.include(rows, '"NODE_OPTIONS"="(hidden)"')
       }),
     ).pipe(Effect.provide(services())),
   )
@@ -180,6 +255,7 @@ describe('an MCP server added or enabled by an agent asks first', () => {
       Effect.gen(function* () {
         const kernel = yield* kernelIn('full-access')
         asked(yield* refusalOf(kernel, agentOf(local), { server: docs }, 'T-mail'))
+        asked(yield* refusalOf(kernel, agentOf(local), { server: docs }, 'T-other'))
       }),
     ).pipe(Effect.provide(services())),
   )
@@ -310,7 +386,7 @@ describe('an MCP server added or enabled by an agent asks first', () => {
         const kernel = yield* kernelIn('ask')
         const value = 'abcdefghijklmnopqrstuvwxyz0123456789'
         // A person saved the key in the stored server; the person's own add is not asked.
-        const stored = { name: 'docs', transport: { _tag: 'Http' as const, url: docsUrl, headers: { 'x-api-key': value } } }
+        const stored = { name: 'docs', subscribe: ['private/resource'], tools: [], transport: { _tag: 'Http' as const, url: docsUrl, headers: { 'x-api-key': value } } }
         yield* seed(kernel, stored)
         yield* withInvocation({ participant: local, scope: {}, correlationId: 'off' })(kernel.invoke(mcpServersDisable, { name: 'docs' }))
         const refusal = yield* withInvocation({ participant: agentOf(local), scope: {}, correlationId: 'enable' })(
@@ -323,6 +399,9 @@ describe('an MCP server added or enabled by an agent asks first', () => {
         const card = asked(refusal)
         assert.notInclude(JSON.stringify(refusal), value)
         assert.include(JSON.stringify(card.change?.rows), '(hidden)')
+        assert.include(JSON.stringify(card.change?.rows), 'Resource subscriptions: 1 (hidden)')
+        assert.include(JSON.stringify(card.change?.rows), 'Selected tools: 0')
+        assert.notInclude(JSON.stringify(card), 'private/resource')
       }),
     ).pipe(Effect.provide(services())),
   )
@@ -330,6 +409,29 @@ describe('an MCP server added or enabled by an agent asks first', () => {
   describe('a server with a secret, added in the owner\u2019s own full-access turn', () => {
     const withKey = (url: string, headers: Record<string, string>) => ({ name: 'docs', transport: { _tag: 'Http' as const, url, headers } })
     const tokenServer = withKey(docsUrl, { Authorization: 'secret:DOCS_TOKEN' })
+
+    it.live('a single question describes and binds the whole selection', () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* kernelIn('full-access')
+          const judge = McpServerAsks.judgeServerAdds(() => Effect.succeed(Option.none()), 'sessions.settings.apply', {
+            membersMe: 'members.me',
+            threadsGet: 'threads.get',
+            approvalsGetMode: 'approvals.getMode',
+            turnPerson: 'agent.turn.person',
+          })
+          const card = (url: string) =>
+            withInvocation({ participant: agentOf(local), scope: { thread: 'T3' }, correlationId: 'selection' })(
+              judge([tokenServer, { name: 'manual', transport: { _tag: 'Http', url } }]),
+            ).pipe(Effect.provideService(KernelService, kernel))
+          const first = yield* card(docsUrl)
+          const next = yield* card(docsUrl + '/other')
+          if (first._tag !== 'Ask' || next._tag !== 'Ask') return assert.fail('expected a question')
+          assert.include(JSON.stringify(first.change?.rows), 'manual')
+          assert.notStrictEqual(first.change?.stamp, next.change?.stamp)
+        }),
+      ).pipe(Effect.provide(services())),
+    )
 
     it.live('asks, and the question names the server, its address and the secret, in the reason and in the card', () =>
       Effect.scoped(

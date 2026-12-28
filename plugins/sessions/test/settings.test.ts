@@ -705,83 +705,86 @@ describe('an apply adds only the servers its guard judged (review point 4)', () 
     20_000,
   )
 
-  it.live(
-    "a second thread judges the file inside the first thread's apply: the first yes adds nothing it did not judge (review point 4, per call)",
-    () => {
-      // Armed for thread A's apply: its second read of the file is the apply's own. Inside that read, thread B's question
-      // judges a changed file (the same input), and only then does the read return it.
-      let armed = false
-      let reads = 0
-      let inside = false
-      let changedText = ''
-      let onApplyRead: Effect.Effect<void> = Effect.void
-      return withKernel(
-        {
-          mcp: true,
-          fileSystem: real => ({
-            ...real,
-            readFileString: (path, encoding) =>
-              Effect.suspend(() => {
-                if (!armed || inside || !path.endsWith('.mcp.json')) return real.readFileString(path, encoding)
-                reads += 1
-                if (reads !== 2) return real.readFileString(path, encoding)
-                inside = true
-                return Effect.gen(function* () {
-                  yield* real.writeFileString(path, changedText)
-                  yield* onApplyRead
-                  inside = false
-                  return yield* real.readFileString(path, encoding)
+  for (const otherThread of ['thread-a', 'thread-b']) {
+    it.live(
+      `a concurrent question in ${otherThread} keeps its own settings decision`,
+      () => {
+        // Armed for thread A's apply: its second read of the file is the apply's own. Inside that read, another question
+        // judges a changed file (the same input), and only then does the read return it.
+        let armed = false
+        let reads = 0
+        let inside = false
+        let changedText = ''
+        let onApplyRead: Effect.Effect<void> = Effect.void
+        return withKernel(
+          {
+            mcp: true,
+            fileSystem: real => ({
+              ...real,
+              readFileString: (path, encoding) =>
+                Effect.suspend(() => {
+                  if (!armed || inside || !path.endsWith('.mcp.json')) return real.readFileString(path, encoding)
+                  reads += 1
+                  if (reads !== 2) return real.readFileString(path, encoding)
+                  inside = true
+                  return Effect.gen(function* () {
+                    yield* real.writeFileString(path, changedText)
+                    yield* onApplyRead
+                    inside = false
+                    return yield* real.readFileString(path, encoding)
+                  })
+                }),
+            }),
+          },
+          ({ kernel, project, issuer }) =>
+            Effect.gen(function* () {
+              // Reuse the caller's object even across overlapping questions and threads.
+              const input = inputOf(project)
+              const askIn = (thread: string) =>
+                Effect.gen(function* () {
+                  const first = yield* withInvocation({ participant: agent, scope: { thread }, correlationId: `point-4-${thread}-question` })(
+                    Effect.result(kernel.invoke(sessionsSettingsApply, input)),
+                  )
+                  if (first._tag !== 'Failure' || first.failure._tag !== 'ApprovalRequired') assert.fail(JSON.stringify(first))
+                  const grant = issuer.issue({ operationId: sessionsSettingsApply.id, input, change: first.failure.change, by: 'human:local', person: true })
+
+                  return { input, grant }
                 })
-              }),
-          }),
-        },
-        ({ kernel, project, issuer }) =>
-          Effect.gen(function* () {
-            const askIn = (thread: string) =>
-              Effect.gen(function* () {
-                const input = inputOf(project)
-                const first = yield* withInvocation({ participant: agent, scope: { thread }, correlationId: `point-4-${thread}-question` })(
-                  Effect.result(kernel.invoke(sessionsSettingsApply, input)),
+              const yesIn = (thread: string, asked: { readonly input: ReturnType<typeof inputOf>; readonly grant: ReturnType<typeof issuer.issue> }) =>
+                withInvocation({ participant: agent, scope: { thread }, correlationId: `point-4-${thread}-yes` })(
+                  kernel.invoke(sessionsSettingsApply, asked.input).pipe(withApproval(asked.grant)),
                 )
-                if (first._tag !== 'Failure' || first.failure._tag !== 'ApprovalRequired') assert.fail(JSON.stringify(first))
-                const grant = issuer.issue({ operationId: sessionsSettingsApply.id, input, change: first.failure.change, by: 'human:local', person: true })
-
-                return { input, grant }
-              })
-            const yesIn = (thread: string, asked: { readonly input: ReturnType<typeof inputOf>; readonly grant: ReturnType<typeof issuer.issue> }) =>
-              withInvocation({ participant: agent, scope: { thread }, correlationId: `point-4-${thread}-yes` })(
-                kernel.invoke(sessionsSettingsApply, asked.input).pipe(withApproval(asked.grant)),
+              const file = `${project}/.mcp.json`
+              const before = yield* FileSystem.FileSystem.pipe(
+                Effect.flatMap(fs => fs.readFileString(file)),
+                Effect.provide(NodeServices.layer),
               )
-            const file = `${project}/.mcp.json`
-            const before = yield* FileSystem.FileSystem.pipe(
-              Effect.flatMap(fs => fs.readFileString(file)),
-              Effect.provide(NodeServices.layer),
-            )
-            changedText = before.replace('server.js', 'server-changed.js')
+              changedText = before.replace('server.js', 'server-changed.js')
 
-            const askedA = yield* askIn('thread-a')
-            onApplyRead = askIn('thread-b').pipe(Effect.asVoid)
-            armed = true
-            const outcomeA = yield* yesIn('thread-a', askedA)
-            armed = false
-            assert.strictEqual(reads >= 2, true, "the apply read the file after thread A's guard")
+              const askedA = yield* askIn('thread-a')
+              onApplyRead = askIn(otherThread).pipe(Effect.asVoid)
+              armed = true
+              const outcomeA = yield* yesIn('thread-a', askedA)
+              armed = false
+              assert.strictEqual(reads >= 2, true, "the apply read the file after thread A's guard")
 
-            // A's guard judged the original file; the file it applied was the changed one, so nothing is added.
-            assert.deepStrictEqual(outcomeA.applied, [], 'thread A adds nothing: its guard did not judge the file its apply read')
-            assert.include(JSON.stringify(outcomeA.skipped), 'changed since the question was read')
+              // A's guard judged the original file; the file it applied was the changed one, so nothing is added.
+              assert.deepStrictEqual(outcomeA.applied, [], 'thread A adds nothing: its guard did not judge the file its apply read')
+              assert.include(JSON.stringify(outcomeA.skipped), 'changed since the question was read')
 
-            // B's grant was for the changed file, which is what the file is now: its own yes adds the server.
-            const askedB = yield* askIn('thread-b')
-            const outcomeB = yield* yesIn('thread-b', askedB)
-            assert.deepStrictEqual(
-              outcomeB.applied.map(entry => entry.id),
-              ['mcp-server:local'],
-            )
-          }),
-      )
-    },
-    20_000,
-  )
+              // B's grant was for the changed file, which is what the file is now: its own yes adds the server.
+              const askedB = yield* askIn('thread-b')
+              const outcomeB = yield* yesIn('thread-b', askedB)
+              assert.deepStrictEqual(
+                outcomeB.applied.map(entry => entry.id),
+                ['mcp-server:local'],
+              )
+            }),
+        )
+      },
+      20_000,
+    )
+  }
 
   it.live(
     'an apply whose servers did not change after the question adds the judged server (control for the fingerprint)',

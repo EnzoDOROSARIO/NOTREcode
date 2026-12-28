@@ -196,6 +196,9 @@ type Checked = { readonly _tag: 'Valid'; readonly config: ServerConfig } | { rea
 const configOf = (form: ServerForm): Checked => {
   const name = form.name.trim()
   const issues: Array<FormIssue> = []
+  for (const field of form.transport === 'http' ? (['url'] as const) : (['commandLine', 'cwd'] as const)) {
+    if (form[field].includes('(hidden)')) issues.push({ field, message: 'Enter the hidden value again before saving.' })
+  }
   if (!serverName.test(name))
     issues.push({ field: 'name', message: 'Use up to 32 lowercase letters, digits, - or _: it prefixes the tools (mcp.<name>.<tool>).' })
   const references = Object.fromEntries(

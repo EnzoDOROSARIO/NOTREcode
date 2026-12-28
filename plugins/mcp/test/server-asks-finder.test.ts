@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
-import { mcpServersAdd, mcpServersDisable, mcpServersEnable } from '../src/contracts/servers.ts'
+import { mcpServersAdd, mcpServersConfig, mcpServersDisable, mcpServersEnable } from '../src/contracts/servers.ts'
 import { mcpPlugin } from '../src/index.ts'
 import { services } from './harness.ts'
 
@@ -105,6 +105,38 @@ const questionShows = (server: ReturnType<typeof stdio> | ReturnType<typeof http
   })
 
 describe('finder A: a key an agent may not write is refused, and a stored one is hidden', () => {
+  it.live('a connection error identifies the program without repeating its directory', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* kernelIn('ask')
+        const server = { name: 'absent', transport: { _tag: 'Stdio' as const, command: '/private-fixture/missing-tool' } }
+        const status = yield* withInvocation({ participant: local, scope: {}, correlationId: 'offline' })(kernel.invoke(mcpServersAdd, { server }))
+        assert.include(status.target, 'missing-tool')
+        assert.notInclude(JSON.stringify(status), 'private-fixture')
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+  it.live('the question and configuration report share the same display rules', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* kernelIn('ask')
+        const base = stdio(['sh', '-c', 'tool --password sample/value'])
+        const server = { ...base, transport: { ...base.transport, cwd: '/work/token=sample' }, subscribe: ['sample/path'], tools: ['sample/tool'] }
+        assert.notInclude(yield* questionShows(server), 'sample')
+        yield* withInvocation({ participant: local, scope: {}, correlationId: 'seed' })(kernel.invoke(mcpServersAdd, { server, replace: true }))
+        const report = yield* kernel.invoke(mcpServersConfig, { name: server.name })
+        assert.notInclude(JSON.stringify(report), 'sample')
+        assert.include(JSON.stringify(report), '"subscribe":["(hidden)"]')
+        assert.include(JSON.stringify(report), '"tools":["(hidden)"]')
+        const extra = stdio([], { CUSTOM: 'opaque-value' })
+        yield* withInvocation({ participant: local, scope: {}, correlationId: 'update' })(
+          kernel.invoke(mcpServersAdd, { server: extra, replace: true }),
+        )
+        const current = yield* kernel.invoke(mcpServersConfig, { name: extra.name })
+        assert.notInclude(JSON.stringify(current), 'opaque-value')
+      }),
+    ).pipe(Effect.provide(services())),
+  )
   // A1: an address inside an argument or an environment value.
   it.live('A1 an address with a key query or a provider path inside an argument is refused and hidden', () =>
     Effect.scoped(
@@ -231,13 +263,20 @@ describe('finder B: a name that ends in url, type, dir and the like is not a key
 })
 
 describe('finder C: what a question shows (C9)', () => {
-  // C9: the question hides exactly what the finder finds; a name that only contains a credential word is not hidden.
-  it.live('C9 a stored KEYCLOAK_URL and KEY_FILE path are shown, not hidden', () =>
+  it.live('C9 the card identifies the host and labels a private path', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const shown = yield* questionShows(stdio([], { KEYCLOAK_URL: 'https://id.example', KEY_FILE: '~/k.pem' }))
         assert.include(shown, 'https://id.example')
-        assert.include(shown, '~/k.pem')
+        assert.notInclude(shown, '~/k.pem')
+        assert.include(shown, '(hidden)')
+        const nested = yield* questionShows(stdio(['unfamiliar', 'private/value']))
+        assert.include(nested, 'tool')
+        assert.notInclude(nested, 'private')
+        const web = yield* questionShows(http('https://h.example/private/value?custom=unknown'))
+        assert.include(web, 'h.example')
+        assert.notInclude(web, 'private')
+        assert.notInclude(web, 'unknown')
       }),
     ).pipe(Effect.provide(services())),
   )
@@ -301,6 +340,10 @@ describe('user and stdin options: a user:password after -u or --user is a key; a
         refused(yield* answerOf(kernel, agentOf(local), 'add', { server: stdio(['--user=name:hunter2']) }))
         refused(yield* answerOf(kernel, agentOf(local), 'add', { server: stdio(['-uname:hunter2']) }))
         assert.notInclude(yield* questionShows(stdio(['-u', 'name:hunter2'])), 'hunter2')
+        for (const server of [stdio(['-u', 'name:sample/value']), dockerOf(['run', 'image', 'curl', '-u', 'name:sample'])]) {
+          refused(yield* answerOf(kernel, agentOf(local), 'add', { server }))
+          assert.notInclude(yield* questionShows(server), 'sample')
+        }
       }),
     ).pipe(Effect.provide(services())),
   )

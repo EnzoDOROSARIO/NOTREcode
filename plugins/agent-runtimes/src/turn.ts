@@ -1,6 +1,7 @@
 import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { countEvent, fullTextsNamedIn, markFirstRead } from './output-cap-counts.ts'
 import { launchOutputCap, OutputCapTrials } from './output-cap.ts'
+import { McpServerAsks } from '@notrecode/runtime-contracts/mcp-server-asks'
 import { Host } from '@notrecode/host'
 import { AskedHavingRead } from '@notrecode/agent-loop/question-contributions'
 import { type AgentEvent, liveGoalRounds } from '@notrecode/agent-loop/contracts'
@@ -202,7 +203,7 @@ const shownCallInput = 2000
 /** What the card says of a NOTREcode call: who wants it, the operation, its input and the guard's reason. */
 const parkedCallReason = (input: { readonly agent: string; readonly call: ParkedCall; readonly later: ReadonlyArray<{ readonly input: Schema.Json }> }) => {
   const shown = [input.call.shown, ...input.later.map(call => call.input)].map(each => {
-    const json = JSON.stringify(each)
+    const json = JSON.stringify(McpServerAsks.historyInput(input.call.operationId, each))
     return json.length <= shownCallInput ? json : `${json.slice(0, shownCallInput)}… (${json.length - shownCallInput} more characters)`
   })
   const asks = `${input.agent} wants to run ${input.call.operationId}`
@@ -249,7 +250,7 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
     Match.tags({
       Text: event => (event.text.trim() === '' ? undefined : { _tag: 'Text', text: event.text }),
       Reasoning: event => ({ _tag: 'Extension', kind: 'agent.reasoning', data: { text: event.text } }),
-      ToolCall: event => ({ _tag: 'ToolCall', callId: event.callId, tool: event.tool, input: event.input }),
+      ToolCall: event => ({ _tag: 'ToolCall', callId: event.callId, tool: event.tool, input: McpServerAsks.historyInput(event.tool, event.input) }),
       ToolResult: event => ({ _tag: 'ToolResult', callId: event.callId, output: event.output, isError: event.isError }),
       // Apart from the agent's own rows: the turn's subagent list reads it as that subagent's transcript.
       Subagent: event => ({ _tag: 'Extension', kind: subagentPartKind, data: { parent: event.parent, activity: event.activity } }),
@@ -935,7 +936,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 if (call === undefined) return undefined
                 const asked = {
                   tool: call.operationId,
-                  input: call.shown,
+                  input: call.change === undefined ? call.shown : McpServerAsks.historyInput(call.operationId, call.shown),
                   cwd: root.root,
                   agent: input.agent,
                   account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
@@ -1981,7 +1982,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             ahead.wrote(event)
             if (live) openCalls.add(event.callId)
             yield* effect(scope.progress({ key: event.callId, label: event.tool, phase: 'started', ...callBound(event.input) }))
-            yield* effect(deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input }))
+            const shown = McpServerAsks.historyInput(event.tool, event.input)
+            yield* effect(deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: shown }))
           }
           if (event._tag === 'ToolResult') {
             const interrupted = isInterruptedOutput(event.output)
