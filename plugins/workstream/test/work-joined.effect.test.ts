@@ -165,7 +165,10 @@ describe('the joined Workstreams list', () => {
         .toExist()
         .expect(Locator.attr('data-work-note', 'reading'))
         .toHaveText('Reading work files, Shared tasks…')
-        .resolve(LoadRows, WorkMessage.RowsLoaded({ source: 'task-collab', read: WorkSources.failedSource(tasks, 'Could not read Shared tasks. Try again.'), now }))
+        .resolve(
+          LoadRows,
+          WorkMessage.RowsLoaded({ source: 'task-collab', read: WorkSources.failedSource(tasks, 'Could not read Shared tasks. Try again.'), now }),
+        )
         .resolve(LoadBoard, WorkMessage.Failed({ message: 'The repository did not answer.' }))
         .expect(refunds)
         .toExist()

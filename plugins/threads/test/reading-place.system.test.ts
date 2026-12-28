@@ -33,10 +33,7 @@ const artifacts = `${import.meta.dirname}/../artifacts`
 const human = { id: 'local', kind: 'human', installation: null }
 const agent = { id: 'agent', kind: 'agent', installation: null }
 
-const viewports = [
-  { name: 'desktop', width: 1280, height: 800 } satisfies Viewport,
-  { name: 'phone', width: 390, height: 844, touch: true } satisfies Viewport,
-]
+const viewports = [{ name: 'desktop', width: 1280, height: 800 } satisfies Viewport, { name: 'phone', width: 390, height: 844, touch: true } satisfies Viewport]
 
 /**
  * A thread of `turns` short question-and-answer pairs `gap` ms apart. When `last` is given, the person's newest message is
@@ -220,13 +217,10 @@ const Recorded = Schema.Struct({
 
 /** The recorder's record, decoded from the page: a missing record fails the decode instead of reading as empty. */
 const recorded = (page: Page) =>
-  Effect.promise(() => page.evaluate(() => globalThis.__turnRecord)).pipe(
-    Effect.map(value => Schema.decodeUnknownSync(Recorded)(value)),
-  )
+  Effect.promise(() => page.evaluate(() => globalThis.__turnRecord)).pipe(Effect.map(value => Schema.decodeUnknownSync(Recorded)(value)))
 
 /** The thread's scroll offset: 0 at the newest message, negative as the reader goes up. */
-const scrollTop = (page: Page) =>
-  Effect.promise(() => page.evaluate(() => document.querySelector<HTMLElement>('[id^="thread-scroll"]')?.scrollTop ?? null))
+const scrollTop = (page: Page) => Effect.promise(() => page.evaluate(() => document.querySelector<HTMLElement>('[id^="thread-scroll"]')?.scrollTop ?? null))
 
 /** Browser scroll anchoring off, as Safari before 27 runs the page (the same setup as `reading-kept`). */
 const anchoringOff = (page: Page) =>
@@ -265,8 +259,7 @@ describe('web: the reading place while a thread moves', () => {
                 yield* anchoringOff(page)
                 yield* seeVisible(page, '[data-part="message-lines"]', 20_000)
               }
-              if (variant.middle)
-                yield* Effect.promise(() => page.locator('[data-part="message-lines"]').scrollIntoViewIfNeeded())
+              if (variant.middle) yield* Effect.promise(() => page.locator('[data-part="message-lines"]').scrollIntoViewIfNeeded())
               yield* Console.log(`A ${variant.name} ${viewport.name}: page open and text visible`)
 
               const before = yield* reading(page, [1, 8])
@@ -275,10 +268,7 @@ describe('web: the reading place while a thread moves', () => {
                 `A ${variant.name} ${viewport.name}: folded: line 1 at ${before.tops[0]}, line 8 at ${before.tops[1]} (line 8 inside the pane: ${before.inPane[1]}), control at ${before.control}, scrollTop ${scrollBefore}`,
               )
               assert.isNotNull(before.tops[1], `A ${variant.name} ${viewport.name}: line 8 is not in the folded text`)
-              assert.isTrue(
-                before.inPane[1],
-                `A ${variant.name} ${viewport.name}: line 8 is not inside the pane before the press (top ${before.tops[1]})`,
-              )
+              assert.isTrue(before.inPane[1], `A ${variant.name} ${viewport.name}: line 8 is not inside the pane before the press (top ${before.tops[1]})`)
               yield* paths.shoot(page, `reading-place/${variant.name}-${viewport.name}-folded.png`)
 
               yield* Effect.promise(() => page.locator('[data-part="message-lines"]').click())
@@ -342,9 +332,7 @@ describe('web: the reading place while a thread moves', () => {
             )
             yield* Console.log(`B ${viewport.name}: marks per frame: ${frames.map(frame => frame.marks).join(' ')}`)
             if (timedOut) {
-              assert.fail(
-                `B ${viewport.name}: nothing measured: the recorder ran out (last frame: ${end?.marks ?? 'none'} marks, top ${end?.top ?? 'none'})`,
-              )
+              assert.fail(`B ${viewport.name}: nothing measured: the recorder ran out (last frame: ${end?.marks ?? 'none'} marks, top ${end?.top ?? 'none'})`)
             }
             if (landing < 0 || at === undefined || at.top === null) {
               throw new Error(`B ${viewport.name}: the first turn never landed in the pane (${frames.length} frames)`)
