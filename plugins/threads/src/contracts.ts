@@ -560,13 +560,13 @@ export const threadsRename = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Rename a thread. Runs only when the user asked; renaming again restores the old title. With `expectedTitle`, writes only while the title is still exactly that one, in one statement, and leaves `updated_at` alone so the thread keeps its place in the list.',
+    'Rename a thread. Runs only when the user asked; renaming again restores the old title. With `expectedTitle`, writes only while the title is still that one, and the thread keeps its place in the list.',
   input: Schema.Struct({
     thread: Schema.String,
     title: Title,
     expectedTitle: Schema.optionalKey(Title).annotate({
       description:
-        'Write only while the thread still carries exactly this title; fails with ThreadTitleChanged (nothing written) when it does not, and keeps updated_at unchanged.',
+        'Write only while the thread still carries exactly this title, and keep `updated_at`; else ThreadTitleChanged, nothing written.',
     }),
   }),
   output: Thread,
