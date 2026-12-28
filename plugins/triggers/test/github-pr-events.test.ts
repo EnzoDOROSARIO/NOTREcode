@@ -220,7 +220,7 @@ const withKernel = <A, E>(
     return yield* body({ ...fixture, kernel })
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database)))
 
-const fast = { pullRequestEventSettle: '20 millis', pullRequestListenerRetryDelay: '1 hour' } as const
+const fast = { pullRequestEvents: 'auto', pullRequestEventSettle: '20 millis', pullRequestListenerRetryDelay: '1 hour' } as const
 
 const commentEvent = 'com.github.pull_request.comment.created.v1'
 
@@ -525,6 +525,41 @@ describe('github.pr event listening', () => {
     ),
   )
 
+  it.effect(
+    'without pullRequestEvents, no listener starts and the pull request is looked at every minute',
+    () => {
+      const gh = memoryGh(({ args }) => {
+        if (args[0] === 'pr' && args[1] === 'view') return { stdout: JSON.stringify(view('a1')) }
+        if (args[0] === 'event' && args[1] === 'listen') return { stderr: 'Listening for events.\n', ends: Effect.never }
+        return undefined
+      })
+
+      return Effect.gen(function* () {
+        const kernel = yield* makeKernel([
+          triggersPlugin({
+            reconcileInterval: '1 day',
+            restartDelay: '1 day',
+            pullRequestEventSettle: '20 millis',
+            pullRequestListenerRetryDelay: '1 hour',
+          }),
+        ]).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, gh.spawner))
+        yield* startSource(kernel, 'default-look-minute', { repo: 'acme/app', number: 12, gh: 'gh' })
+        yield* until(
+          Effect.sync(() => prViewCalls(gh.calls).length),
+          views => views >= 1,
+        )
+        assert.lengthOf(listenCalls(gh.calls), 0, 'no listener starts without pullRequestEvents')
+        yield* TestClock.adjust('1 minute')
+        assert.lengthOf(prViewCalls(gh.calls), 2, 'the next look is one minute later')
+        assert.lengthOf(listenCalls(gh.calls), 0, 'no listener starts at the next look either')
+        yield* TestClock.adjust('1 minute')
+        assert.lengthOf(prViewCalls(gh.calls), 3, 'it keeps looking every minute')
+        assert.lengthOf(listenCalls(gh.calls), 0)
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database)))
+    },
+    15_000,
+  )
+
   it.live('a burst of events during a look costs one more look, not one per event', () =>
     withKernel({ ...fast, pullRequestEventSettle: '60 millis' }, ctx =>
       Effect.gen(function* () {
@@ -704,7 +739,13 @@ describe('github.pr event listening', () => {
 
       return Effect.gen(function* () {
         const kernel = yield* makeKernel([
-          triggersPlugin({ reconcileInterval: '1 day', restartDelay: '1 day', pullRequestEventSettle: '20 millis', pullRequestListenerRetryDelay: '1 hour' }),
+          triggersPlugin({
+            reconcileInterval: '1 day',
+            restartDelay: '1 day',
+            pullRequestEvents: 'auto',
+            pullRequestEventSettle: '20 millis',
+            pullRequestListenerRetryDelay: '1 hour',
+          }),
         ]).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, gh.spawner))
         const { events } = yield* startSource(kernel, 'comment-minute', { repo: 'acme/app', number: 12, gh: 'gh' })
         yield* until(
@@ -739,7 +780,13 @@ describe('github.pr event listening', () => {
 
       return Effect.gen(function* () {
         const kernel = yield* makeKernel([
-          triggersPlugin({ reconcileInterval: '1 day', restartDelay: '1 day', pullRequestEventSettle: '20 millis', pullRequestListenerRetryDelay: '1 hour' }),
+          triggersPlugin({
+            reconcileInterval: '1 day',
+            restartDelay: '1 day',
+            pullRequestEvents: 'auto',
+            pullRequestEventSettle: '20 millis',
+            pullRequestListenerRetryDelay: '1 hour',
+          }),
         ]).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, gh.spawner))
         yield* startSource(kernel, 'merged-five-minutes', { repo: 'acme/app', number: 12, events: ['merged'], gh: 'gh' })
         yield* until(

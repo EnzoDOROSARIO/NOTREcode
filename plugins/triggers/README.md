@@ -65,8 +65,9 @@ matches the previous head; a rollup still running (`state: PENDING`, or a `statu
 and a legacy commit `StatusContext` (`state: SUCCESS | FAILURE | ERROR | PENDING`, no `status`/`conclusion`) counts like a
 check run's `conclusion`.
 
-`github.pr` looks with `gh pr view` and hears GitHub's pull request events at once through `gh event listen` while the
-pull request is open on `github.com` (gh 2.105.0 or later; `pullRequestEvents: off` only looks). One listener process
+`github.pr` looks with `gh pr view` every minute by default, or on `every`. With `pullRequestEvents: auto` it also
+hears GitHub's pull request events at once through `gh event listen` while the pull request is open on `github.com`
+(gh 2.105.0 or later). One listener process
 per gh executable, repository and pull request serves every trigger, and the last release stops it. Where gh or the
 account cannot listen, the source keeps polling; an event may arrive before `gh pr view` shows the change. A listener
 first asks for all six types, including `com.github.pull_request.comment.created.v1`; when gh refuses that one, or the
@@ -75,7 +76,7 @@ works. A run that did not hold waits longer each time, up to an hour. Comments a
 event, otherwise at the next look; REST commit statuses still come only from the look, and whether GitHub accepts the
 comment event is unproven ([plans/17 TR3](../../plans/17-verification-debt.md)). The subscription gh leaves behind is not
 deleted because another machine on the account may share it; GitHub expires it after 24 h. The first look is always
-`gh pr view`; while listening a trigger without `every` looks every minute when its wait includes comments (no `events`,
+`gh pr view`; with `auto` and while listening a trigger without `every` looks every minute when its wait includes comments (no `events`,
 or `comment` among them) and every 5 minutes otherwise (1 minute when checks are pending or an event just arrived), and
 keeps an explicit `every`.
 
@@ -133,7 +134,7 @@ fire until its `where` is changed.
 
 ```sh
 notre wake <thread> on timer 30m --message 'Check the deploy.'
-notre wake <thread> on pr astahmer/notrecode#12 --event merged     # gh pr view plus gh event listen; polled every few minutes
+notre wake <thread> on pr astahmer/notrecode#12 --event merged     # gh pr view every minute; with pullRequestEvents auto also gh event listen
 notre wake <thread> on script ./check.sh                         # each stdout line wakes the agent
 notre wake <thread> on poll 'gh run view 12' --match 'completed'   # once, when the output matches; without --match, on every change
 notre wake <thread> on run <runId>                               # when that run completes/fails
@@ -180,9 +181,9 @@ their file.
 
 Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: `maxDepth` (3), `reconcileIntervalMillis`
 (5000), `restartDelayMillis` (5000), `checkpointIntervalMillis` (5000: how far apart a source's saved positions are while it fires
-nothing), `quietLimitMillis` (86400000, a day: how long a one-time wait may see nothing move, or fail to look, before it ends), `supervise` (true: `notre serve` runs `triggers.run`), `pullRequestEvents` (`auto`: hears GitHub’s
-events through `gh event listen` where gh and the account allow it, and keeps looking besides every minute while a wait
-includes comments and every 5 minutes otherwise; `off`: only looks on the interval), `webhooks: { enabled, path }` (on,
+nothing), `quietLimitMillis` (86400000, a day: how long a one-time wait may see nothing move, or fail to look, before it ends), `supervise` (true: `notre serve` runs `triggers.run`), `pullRequestEvents` (`off`: looks every minute, or on `every`; `auto`: also hears GitHub’s
+events through `gh event listen` where gh 2.105.0 or later and the account allow it, and keeps looking besides every minute while a wait
+includes comments and every 5 minutes otherwise), `webhooks: { enabled, path }` (on,
 `/hooks/`).
 
 ## Design
@@ -266,14 +267,15 @@ does not verify a live GitHub account either.
    supervisor ran are not replayed.
 3. A `run` source without `runIds` starts "from now" on its first start; events between creation and that start are
    missed (runs with `runIds` replay their own journal and miss nothing).
-4. `github.pr` polls `gh` and hears events through `gh event listen` where gh and the account allow it; `gh event listen`
+4. `github.pr` looks every minute (or on `every`); with `pullRequestEvents: auto` it also hears events through `gh event listen`
+   where gh 2.105.0 or later and the account allow it; `gh event listen`
    is a public preview on github.com only. Comments are heard at once where GitHub sends
    `com.github.pull_request.comment.created.v1`, otherwise at the next look; REST commit statuses still come only from
-   the poll. Whether GitHub accepts that comment event is unproven, so a wait that includes comments looks every minute
+   the poll. Whether GitHub accepts that comment event is unproven, so with `auto` a wait that includes comments looks every minute
    until it is; that exception goes once the event is proven. A listener that asks for all six falls back to the five
    documented types when gh refuses it or its stream ends at once. A GitHub webhook trigger with the `github` preset is the push
    alternative; the subscription gh leaves behind is left on purpose, because another machine on the account may share
-   it, and GitHub expires it after 24 h. No Linear poller. A run against real GitHub is unproven ([plans/17 TR3](../../plans/17-verification-debt.md)).
+   it, and GitHub expires it after 24 h. No Linear poller. Listening is off by default; a run against real GitHub is unproven until a try with `auto` has run ([plans/17 TR3](../../plans/17-verification-debt.md)).
 5. The web thread has no wake menu since the DSH-parity composer (2026-12-02): wakes go through the CLI, MCP or an agent until the thread's reminders part lands.
 6. The `process` source needs the `processes` capability loaded in the supervising process; untested here (the supervisor
    tests in `plugins/processes` cover `processes.follow`).

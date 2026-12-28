@@ -87,7 +87,7 @@ import {
 import { ThreadWakes } from './thread-wakes.ts'
 import { TimeSchedule } from './time-schedule.ts'
 import { expandWake } from './wake.ts'
-import type { PullRequestEvents, ThreadAutomationsPlacement } from './settings.ts'
+import { defaultPullRequestEvents, type PullRequestEvents, type ThreadAutomationsPlacement } from './settings.ts'
 import { macLayer, verifyDelivery, WebhookConfig } from './webhook.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -119,7 +119,7 @@ export interface TriggersOptions {
   readonly serving?: Effect.Effect<boolean>
   /** Where a thread shows its armed automations (`threadAutomations` in `TriggersConfig`). Default both. */
   readonly threadAutomations?: ThreadAutomationsPlacement
-  /** How a `github.pr` source learns of changes (`pullRequestEvents` in `TriggersConfig`). Default auto. */
+  /** How a `github.pr` source learns of changes (`pullRequestEvents` in `TriggersConfig`). Default off. */
   readonly pullRequestEvents?: PullRequestEvents
   /** Pause before a `gh event listen` listener tries again after its process ended; doubles while it keeps failing, up to an hour. Default 1 minute. */
   readonly pullRequestListenerRetryDelay?: Duration.Input
@@ -1111,7 +1111,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         ...commandSources({
           spawner,
           listeners,
-          pullRequestEvents: options.pullRequestEvents ?? 'auto',
+          pullRequestEvents: options.pullRequestEvents ?? defaultPullRequestEvents,
           pullRequestEventSettle: options.pullRequestEventSettle ?? '1 second',
         }),
         ...ownSources,

@@ -197,7 +197,7 @@ const PrConfig = Schema.Struct({
   number: Schema.Int.check(Schema.isGreaterThan(0)),
   every: Schema.optionalKey(Schema.String).annotate({
     description:
-      'How often to look, default 1m; while gh event listen is listening, default 5m (1m when checks are pending, an event asked for a look, or the wait includes comments).',
+      'How often to look, default 1m; with `pullRequestEvents: auto` while gh event listen is listening, default 5m (1m when checks are pending, an event asked for a look, or the wait includes comments).',
   }),
   events: Schema.optionalKey(Schema.Array(Schema.Literals(['merged', 'closed', 'reopened', 'review', 'checks', 'comment', 'push']))),
   gh: Schema.optionalKey(Schema.String).annotate({ description: 'The gh executable (default `gh`), authenticated with `gh auth login`.' }),
@@ -423,7 +423,7 @@ export const commandSources = (input: {
     ...triggerSource({
       type: 'github.pr',
       description:
-        'A GitHub pull request changed, read with `gh pr view` and heard at once through `gh event listen` where gh and the account allow it: merged, closed, reopened, review, checks (settled), comment, push.',
+        'A GitHub pull request changed, read with `gh pr view` every minute; with `pullRequestEvents: auto` also heard through `gh event listen` (gh 2.105.0 or later, github.com): merged, closed, reopened, review, checks (settled), comment, push.',
       config: PrConfig,
       eventData: Schema.Struct({
         repo: Schema.String,
