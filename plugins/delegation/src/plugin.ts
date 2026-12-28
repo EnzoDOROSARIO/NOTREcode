@@ -46,6 +46,8 @@ import { SweepOwner } from './sweep-owner.ts'
 import { type FollowedChild, settledSteps } from './settled.ts'
 import { openFailures, openFailuresText, TurnRuns } from './open-failures.ts'
 import { SpentSweep } from './spent-sweep.ts'
+import { runAnswer } from './run-answer.ts'
+import { stepStampOf } from './step-stamp.ts'
 import { TimeLimits } from './time-limit.ts'
 import { ownCleanup } from '@notrecode/runtime-contracts/force-stop'
 import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
@@ -769,7 +771,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
       const answerIn = (messages: ReadonlyArray<Message>) => {
         const answer = messages.find(message => message.author.kind === 'agent' && textOf(message) !== '')
-        return answer === undefined ? null : { text: textOf(answer), at: answer.at }
+        return answer === undefined
+          ? null
+          : { text: textOf(answer), at: answer.at, run: Option.getOrNull(Option.map(stepStampOf(answer), stamp => stamp.runId)) }
       }
 
       const lastAnswer = (threadId: string) =>
@@ -1494,6 +1498,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   Effect.orElseSucceed(() => Option.none()),
                 )
               const ran = Option.getOrUndefined(Option.flatMap(run, detail => decodeRunAccount(detail.input)))
+              const startedAt = Option.getOrNull(Option.map(run, detail => detail.createdAt))
+              const state = Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state })
+              const answer = yield* lastAnswer(row.child_thread)
 
               return {
                 live,
@@ -1511,15 +1518,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 limitPromisedRun: row.limit_promised_run,
                 resolvedAt: row.resolved_at,
                 timeLimitHitAt: row.time_limit_hit_at,
-                startedAt: Option.getOrNull(Option.map(run, detail => detail.createdAt)),
+                startedAt,
                 failedAt: Option.match(run, { onNone: () => row.created_at, onSome: detail => detail.updatedAt }),
                 kind: Option.match(run, { onNone: () => '', onSome: detail => detail.kind }),
-                state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
+                state,
                 reason: Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason))),
                 runAccount: ran?.account ?? ran?.route?.account ?? ran?.execution?.account ?? null,
                 atLimit: Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(TimeLimits.ended(row, detail)))),
                 stoppedByCoordinator: Option.exists(run, detail => detail.stoppedBy?.thread === row.parent_thread),
-                text: yield* lastResult(row.child_thread),
+                text: runAnswer({ answer, run: Option.getOrNull(run) }),
               }
             }),
           )
@@ -1879,7 +1886,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return { childThreadId: input.childThreadId, resolvedAt }
         })
 
-      const timeLimits = new TimeLimits({ sql, byChild, starting, storage, lastResult, deliver, wakeReader })
+      const timeLimits = new TimeLimits({ sql, byChild, starting, storage, lastAnswer, deliver, wakeReader })
 
       const timeLimit = Effect.fn('agent time limit')(function* (input: typeof agentTimeLimit.input.Type) {
         const invocation = yield* CurrentInvocation
@@ -3053,7 +3060,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             Effect.mapError(storage('record limit notice')),
           )
           if (claimed.length === 0) return
-          const answer = ((yield* lastResult(row.child_thread)) ?? '(no answer)').slice(0, 2_000)
+          const answer = (runAnswer({ answer: yield* lastAnswer(row.child_thread), run }) ?? '(no answer)').slice(0, 2_000)
           const text = `Subagent failed after all:\n\n### ${row.title} — failed\nthread ${row.child_thread}\n\nIt stopped on a limit and the report said it would continue by itself, but the resume could not start, so it failed after all.\n\n${answer}`
           const results: DelegationResults = {
             children: [
@@ -3329,7 +3336,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           if (run.stoppedBy?.thread === row.parent_thread) return
           const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
           if (child.archivedAt !== null) return
-          const answer = ((yield* lastResult(row.child_thread)) ?? '(no answer)').slice(0, 2_000)
+          const answer = (runAnswer({ answer: yield* lastAnswer(row.child_thread), run }) ?? '(no answer)').slice(0, 2_000)
           const atLimit = TimeLimits.ended(row, run)
           const how = atLimit ?? `${run.state}${run.reason === null ? '' : ` (${run.reason})`}`
           const goOn = atLimit === null ? '' : `\n\n${TimeLimits.goOn}`
@@ -3721,7 +3728,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         // Releases a batch: a child's first model response is what makes its prefix a warm cache entry for its siblings.
         firstModelResponse(stagger),
         // Off by default: it adds prompt bytes where `delegation.report` already carries the same results.
-        ...(injectSettled ? [childSettled({ sql, result: lastResult })] : []),
+        ...(injectSettled ? [childSettled({ sql, lastAnswer })] : []),
         ...laterBriefs.contributions,
         // Its panel: one coordinator thread's children, with Open (that child's thread) and Stop (its run, behind a
         // confirm); its rows of the composer stack, the children still working; its cards and band beside the thread.
