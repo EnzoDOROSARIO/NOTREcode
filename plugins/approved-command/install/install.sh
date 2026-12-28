@@ -22,6 +22,8 @@ LIBEXEC=/usr/local/libexec
 HELPER=/usr/local/libexec/notrecode-approved-command
 REMOVE=/usr/local/libexec/notrecode-approved-command-remove
 ROOT=/etc/notrecode-approved-command
+PUBLIC=/usr/local/libexec/notrecode-approved-command.public
+PUBLIC_NEW=/usr/local/libexec/notrecode-approved-command.public.new
 SOCKET=/run/notrecode-approved-command.sock
 UNIT=/etc/systemd/system/notrecode-approved-command.service
 SOCKET_UNIT=/etc/systemd/system/notrecode-approved-command.socket
@@ -139,7 +141,7 @@ account_uid=$(id -u "$user" 2>/dev/null || true)
 [ "$account_uid" = "$uid" ] || die "--uid $uid is not $user's uid ($account_uid) on this machine"
 
 existing=
-for target in "$ROOT" "$HELPER" "$REMOVE" "$UNIT" "$SOCKET_UNIT" "$SOCKET"; do
+for target in "$ROOT" "$HELPER" "$REMOVE" "$UNIT" "$SOCKET_UNIT" "$SOCKET" "$PUBLIC" "$PUBLIC_NEW"; do
     if [ -e "$target" ] || [ -L "$target" ]; then
         existing=$target
         break
@@ -184,7 +186,7 @@ undo() {
         printf 'install.sh: undoing everything it did\n' >&2
         systemctl disable --now notrecode-approved-command.socket >/dev/null 2>&1 || true
         systemctl stop notrecode-approved-command.service >/dev/null 2>&1 || true
-        rm -f "$UNIT" "$SOCKET_UNIT" "$HELPER" "$REMOVE" "$SOCKET"
+        rm -f "$UNIT" "$SOCKET_UNIT" "$HELPER" "$REMOVE" "$SOCKET" "$PUBLIC" "$PUBLIC_NEW"
         if [ -L "$ROOT" ]; then
             rm -f -- "$ROOT"
         elif [ -d "$ROOT" ]; then
@@ -242,6 +244,19 @@ chmod 0644 "$SOCKET_UNIT"
 
 systemctl daemon-reload
 systemctl enable --now notrecode-approved-command.socket
+
+# What everyone may read: the three codes, the machine's name and the services. It holds no secret. It comes last and
+# in one step, so the file being there means the install was completed; whether the socket
+# runs now is a question for systemctl.
+{
+    printf '%s\n' "$codes"
+    printf 'machine: %s\n' "$machine"
+    for unit in $units; do printf 'unit: %s\n' "$unit"; done
+} > "$PUBLIC_NEW"
+chown root:root "$PUBLIC_NEW"
+chmod 0644 "$PUBLIC_NEW"
+sync "$PUBLIC_NEW"
+mv "$PUBLIC_NEW" "$PUBLIC"
 
 finished=1
 printf '%s\n' "$codes"

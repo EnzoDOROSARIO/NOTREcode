@@ -52,6 +52,13 @@ stdin is still open. If it cannot connect, it exits 1 with one line on stderr
 saying the helper is not installed or not running on this machine, and gives
 the next step: `systemctl status notrecode-approved-command.socket`.
 
+`services` also needs no root and only reads. It prints one JSON line,
+`{"v":1,"services":[{"unit":"a.service","ok":true},{"unit":"b.service","ok":false,"code":"...","message":"..."}]}`,
+with every running service and whether the checks below accept it now. It
+leaves out its own service and names `config.json` could not hold. An ordinary
+user sees less than root, so a service whose files sit in a closed folder is
+reported as `unit-unreadable` here although the helper could read them.
+
 ## The talk
 
 One JSON line per message, at most 64 KiB, one request per connection.
@@ -135,6 +142,14 @@ more than 40 links are refused. Folder records compare path, device, inode,
 owner, group and mode; file and link records compare those plus size, mode,
 mtime and ctime. The check runs when asked and again right before starting,
 and the two results must be identical.
+
+A program written without its folder (`ExecStartPre=udevadm settle`) is looked
+up in the folders systemd searches: `/usr/local/sbin`, `/usr/local/bin`,
+`/usr/sbin`, `/usr/bin`, `/sbin` and `/bin`. Every one of these folders and
+every match in them must pass the same rule, not only the first, and at least
+one match must be an executable file. Folders without a match are recorded, so
+a program that appears there before the start is a change. A unit that names a
+program this way and sets `ExecSearchPath` is refused.
 
 This check sees the unit file and the files its current `Exec*` lines name.
 It does not see files a service opens by itself, text inside

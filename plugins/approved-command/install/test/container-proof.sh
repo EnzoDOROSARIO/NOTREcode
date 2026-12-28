@@ -187,6 +187,16 @@ if [ "${1:-}" = "--inside" ]; then
         echo 'FAIL: the printed command left the private folder'
         exit 1
     }
+    stat -c 'public codes: %a %U %G %n' /usr/local/libexec/notrecode-approved-command.public
+    test "$(stat -c '%a %U %G' /usr/local/libexec/notrecode-approved-command.public)" = '644 root root'
+    { grep -E '^(machine-key|approver-key|machine-public-key): ' /tmp/install.log
+      printf 'machine: proof-machine\nunit: demo.service\n'; } > /tmp/public-expected.txt
+    /usr/sbin/runuser -u demo -- cat /usr/local/libexec/notrecode-approved-command.public > /tmp/public-read.txt
+    diff -u /tmp/public-expected.txt /tmp/public-read.txt || {
+        echo 'FAIL: the public codes are not the printed ones'
+        exit 1
+    }
+    test ! -e /usr/local/libexec/notrecode-approved-command.public.new
     echo 'ok: helper, units, key and socket are installed, and the private folder is gone'
 
     echo '--- 4. one approved restart through the stand-in signer'
@@ -402,6 +412,7 @@ SH
     }
     test ! -e /usr/local/libexec/notrecode-approved-command
     test ! -e /usr/local/libexec/notrecode-approved-command-remove
+    test ! -e /usr/local/libexec/notrecode-approved-command.public
     test ! -e /etc/systemd/system/notrecode-approved-command.socket
     test ! -e /etc/systemd/system/notrecode-approved-command.service
     test ! -e /run/notrecode-approved-command.sock

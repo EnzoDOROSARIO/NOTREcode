@@ -33,7 +33,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: approved-command serve | connect | init --machine <name> --uid <n> --approver <file> --unit <x.service>...")
+		return errors.New("usage: approved-command serve | connect | services | init --machine <name> --uid <n> --approver <file> --unit <x.service>...")
 	}
 	switch args[0] {
 	case "serve":
@@ -46,6 +46,11 @@ func run(args []string) error {
 			return errors.New("connect takes no arguments")
 		}
 		return runConnect(defaultSocket, os.Stdin, os.Stdout)
+	case "services":
+		if len(args) != 1 {
+			return errors.New("services takes no arguments")
+		}
+		return runServices(defaultSystemctl, defaultShowTimeout, os.Stdout)
 	case "init":
 		if os.Geteuid() != 0 {
 			return errors.New("init must run as root")
@@ -56,6 +61,6 @@ func run(args []string) error {
 		}
 		return runInit(defaultRoot, opts, os.Stdout)
 	default:
-		return fmt.Errorf("unknown mode %q; use serve, connect or init", args[0])
+		return fmt.Errorf("unknown mode %q; use serve, connect, services or init", args[0])
 	}
 }

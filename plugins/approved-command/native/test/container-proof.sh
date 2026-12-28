@@ -17,7 +17,7 @@ if [ "${1:-}" = "--inside" ]; then
 
   INIT_OUT=$(/usr/local/libexec/notrecode-approved-command init \
     --machine proof-machine --uid 4242 --approver /tmp/approver.pub.b64 \
-    --unit demo.service --unit userprog.service --unit tmparg.service --unit relservice.service)
+    --unit demo.service --unit barename.service --unit userprog.service --unit tmparg.service --unit relservice.service)
   printf '%s\n' "$INIT_OUT" | sed 's/^/init: /'
   printf '%s\n' "$INIT_OUT" | grep -q '^machine-key: '
   printf '%s\n' "$INIT_OUT" | grep -q '^approver-key: '
@@ -142,6 +142,24 @@ PY
   echo "demo pid after good approval via connect: $PID_AFTER_GOOD"
   test "$PID_BEFORE" != "$PID_AFTER_GOOD"
 
+  systemctl start barename.service
+  BARE_BEFORE=$(systemctl show -p MainPID --value barename.service)
+  systemctl show -p ExecStartPre -p ExecStart barename.service | cut -c1-80
+  BARE=$(/usr/sbin/runuser -u demo -- /usr/bin/python3 /tmp/proof-client.py barename.service good "proof program without its folder")
+  printf '%s\n' "$BARE" | sed 's/^/bare-name: /'
+  printf '%s\n' "$BARE" | grep -q 'RESULT refused=None started=True exit=0'
+  test "$BARE_BEFORE" != "$(systemctl show -p MainPID --value barename.service)"
+  echo "a unit naming its programs without their folder was restarted"
+
+  SERVICES=$(/usr/sbin/runuser -u demo -- /usr/local/libexec/notrecode-approved-command services)
+  printf 'services: %s\n' "$SERVICES"
+  printf '%s\n' "$SERVICES" | grep -q '{"unit":"demo.service","ok":true}'
+  printf '%s\n' "$SERVICES" | grep -q '{"unit":"barename.service","ok":true}'
+  if printf '%s\n' "$SERVICES" | grep -q 'notrecode-approved-command.service'; then
+    echo "services listed the helper itself"
+    exit 1
+  fi
+
   DROP=$(/usr/sbin/runuser -u demo -- /usr/bin/python3 /tmp/proof-client.py demo.service drop "proof dropped client")
   printf '%s\n' "$DROP" | sed 's/^/dropped-client: /'
   printf '%s\n' "$DROP" | grep -q 'RESULT refused=dropped started=False exit=None'
@@ -191,7 +209,7 @@ PY
   test "$PID_AFTER_WRONG" = "$PID_AFTER_GOOD"
   echo "demo was not restarted by the wrong signature"
 
-  systemctl stop demo.service >/dev/null 2>&1 || true
+  systemctl stop demo.service barename.service >/dev/null 2>&1 || true
   systemctl disable --now notrecode-approved-command.socket >/dev/null 2>&1 || true
   systemctl stop notrecode-approved-command.service >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/notrecode-approved-command.socket
@@ -257,6 +275,7 @@ RUN chmod 0755 /usr/local/libexec/notrecode-approved-command \
  && printf 'echo demo\n' > /opt/demo-folder/server.sh \
  && chown -R demo:demo /opt/demo-folder \
  && printf '[Unit]\nDescription=Demo service\n[Service]\nExecStart=/bin/sleep 300\n' > /etc/systemd/system/demo.service \
+ && printf '[Unit]\nDescription=Bare name demo\n[Service]\nExecStartPre=-true\nExecStart=sleep 300\n' > /etc/systemd/system/barename.service \
  && printf '[Unit]\nDescription=User program demo\n[Service]\nExecStart=/opt/demo-other/prog.sh\n' > /etc/systemd/system/userprog.service \
  && printf '[Unit]\nDescription=Temp script demo\n[Service]\nExecStart=/bin/bash /tmp/proof-tmp.sh\n' > /etc/systemd/system/tmparg.service \
  && printf '[Unit]\nDescription=Relative script demo\n[Service]\nWorkingDirectory=/opt/demo-folder\nExecStart=/bin/bash server.sh\n' > /etc/systemd/system/relservice.service

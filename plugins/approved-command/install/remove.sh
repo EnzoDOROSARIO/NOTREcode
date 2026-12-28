@@ -4,7 +4,7 @@
 #   sudo /usr/local/libexec/notrecode-approved-command-remove
 #
 # It stops and disables both units, then removes the unit files, the files the helper and installer created in
-# /etc/notrecode-approved-command, the socket, the helper and the installed removal program. It works after a
+# /etc/notrecode-approved-command, the socket, the helper, its public codes and the installed removal program. It works after a
 # half-finished install too, and says so when there is nothing left to remove. When systemd does not stop or disable
 # the units, it removes nothing and exits non-zero. Other files in the folder are kept, and links are removed as links,
 # never followed. It touches no other file: no sudo, no PAM, no password, no group.
@@ -15,6 +15,8 @@ LIBEXEC=/usr/local/libexec
 HELPER=/usr/local/libexec/notrecode-approved-command
 REMOVE=/usr/local/libexec/notrecode-approved-command-remove
 ROOT=/etc/notrecode-approved-command
+PUBLIC=/usr/local/libexec/notrecode-approved-command.public
+PUBLIC_NEW=/usr/local/libexec/notrecode-approved-command.public.new
 SOCKET=/run/notrecode-approved-command.sock
 UNIT=/etc/systemd/system/notrecode-approved-command.service
 SOCKET_UNIT=/etc/systemd/system/notrecode-approved-command.socket
@@ -27,7 +29,7 @@ die() {
 [ "$(id -u)" -eq 0 ] || die 'run it as root: sudo /usr/local/libexec/notrecode-approved-command-remove'
 
 found=0
-for target in "$ROOT" "$HELPER" "$REMOVE" "$UNIT" "$SOCKET_UNIT" "$SOCKET"; do
+for target in "$ROOT" "$HELPER" "$REMOVE" "$UNIT" "$SOCKET_UNIT" "$SOCKET" "$PUBLIC" "$PUBLIC_NEW"; do
     if [ -e "$target" ] || [ -L "$target" ]; then found=1; fi
 done
 
@@ -67,7 +69,7 @@ if [ -d /run/systemd/system ]; then
     fi
 fi
 
-rm -f -- "$UNIT" "$SOCKET_UNIT" "$SOCKET" "$HELPER"
+rm -f -- "$PUBLIC" "$PUBLIC_NEW" "$UNIT" "$SOCKET_UNIT" "$SOCKET" "$HELPER"
 
 root_kept=0
 if [ -L "$ROOT" ]; then

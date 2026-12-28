@@ -304,6 +304,7 @@ type showProps struct {
 	execPaths        []string
 	execSearchPaths  []string
 	execPrograms     []string
+	execNames        []string
 	execArgv         [][]string
 }
 
@@ -786,6 +787,7 @@ func parseExecProperty(props *showProps, value string) error {
 		haveProgram := false
 		var argv []string
 		haveArgv := false
+		seen := map[string]bool{}
 		fields, err := splitExecFields(block)
 		if err != nil {
 			return err
@@ -825,10 +827,13 @@ func parseExecProperty(props *showProps, value string) error {
 				}
 				argv = decodedArgv
 				haveArgv = true
-			default:
-				if key == "" {
-					return errors.New("empty exec key")
+			case "ignore_errors", "start_time", "stop_time", "pid", "code", "status":
+				if seen[key] {
+					return errors.New("exec block has a field twice")
 				}
+				seen[key] = true
+			default:
+				return errors.New("exec block has an unknown field")
 			}
 		}
 		if !haveProgram || program == "" {
@@ -837,10 +842,14 @@ func parseExecProperty(props *showProps, value string) error {
 		if !haveArgv || len(argv) == 0 {
 			return errors.New("exec block has no argv")
 		}
-		if !strings.HasPrefix(program, "/") {
-			return errors.New("exec path is not absolute")
+		switch {
+		case strings.HasPrefix(program, "/"):
+			props.execPrograms = append(props.execPrograms, program)
+		case validProgramName(program):
+			props.execNames = append(props.execNames, program)
+		default:
+			return errors.New("exec path is neither absolute nor a plain program name")
 		}
-		props.execPrograms = append(props.execPrograms, program)
 		props.execArgv = append(props.execArgv, argv)
 	}
 	return nil
@@ -1017,6 +1026,9 @@ func parseShowOutput(out string) (showProps, *refusal) {
 			return props, unitUnreadable("a path property is not absolute")
 		}
 	}
+	if len(props.execNames) > 0 && len(props.execSearchPaths) > 0 {
+		return props, unitUnreadable("the unit names a program without its folder and sets ExecSearchPath; write the full path of the program in the unit file")
+	}
 	return props, nil
 }
 
@@ -1033,16 +1045,20 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 }
 
 func runSystemctlShow(systemctlPath, unit string, timeout time.Duration) (string, *refusal) {
+	args := []string{"show"}
+	for _, p := range requestedProperties {
+		args = append(args, "--property="+p)
+	}
+	return runSystemctlRead(systemctlPath, timeout, append(args, unit))
+}
+
+// runSystemctlRead runs one reading systemctl command; args[0] is its verb.
+func runSystemctlRead(systemctlPath string, timeout time.Duration, args []string) (string, *refusal) {
 	if timeout <= 0 {
 		timeout = defaultShowTimeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	args := []string{"show"}
-	for _, p := range requestedProperties {
-		args = append(args, "--property="+p)
-	}
-	args = append(args, unit)
 	cmd := exec.CommandContext(ctx, systemctlPath, args...)
 	cmd.Dir = "/"
 	cmd.Stdin = nil
@@ -1053,12 +1069,53 @@ func runSystemctlShow(systemctlPath, unit string, timeout time.Duration) (string
 	cmd.Stderr = io.Discard
 	err := cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
-		return "", unitUnreadable("systemctl show took too long")
+		return "", unitUnreadable("systemctl " + args[0] + " took too long")
 	}
 	if err != nil {
-		return "", unitUnreadable("systemctl show failed")
+		return "", unitUnreadable("systemctl " + args[0] + " failed")
 	}
 	return buf.buf.String(), nil
+}
+
+// programFolders are the folders systemd searches for a program a unit names
+// without its folder: the longest list upstream systemd is built with. A
+// system built with fewer only makes the helper look at more than can run.
+// Only tests change it.
+var programFolders = []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"}
+
+func validProgramName(name string) bool {
+	if name == "" || len(name) > 255 || !(isAlnum(name[0]) || name[0] == '_') {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !(isAlnum(c) || c == '.' || c == '_' || c == '+' || c == '@' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// inspectProgramName checks a program named without its folder in every folder
+// systemd would search, not only in the first that has it: whichever match
+// runs, it was checked. A folder without the program is recorded as missing,
+// so a match that appears there before the start is a change.
+func inspectProgramName(name string, records map[string]fileRecord) *refusal {
+	found := false
+	for _, folder := range programFolders {
+		candidate := folder + "/" + name
+		if r := inspectPathMaybeMissing(candidate, records); r != nil {
+			return r
+		}
+		info, err := os.Stat(candidate)
+		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			found = true
+		}
+	}
+	if !found {
+		return unitUnreadable(fmt.Sprintf("the program %s is in none of the folders systemd searches", name))
+	}
+	return nil
 }
 
 func inspectExistingPath(path string, records map[string]fileRecord) *refusal {
@@ -1134,6 +1191,11 @@ func checkUnit(systemctlPath, unit string, timeout time.Duration) (unitCheck, *r
 		}
 		seen[p] = true
 		if r := inspectPath(p, records); r != nil {
+			return out, r
+		}
+	}
+	for _, name := range props.execNames {
+		if r := inspectProgramName(name, records); r != nil {
 			return out, r
 		}
 	}

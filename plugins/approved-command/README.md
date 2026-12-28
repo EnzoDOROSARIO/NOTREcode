@@ -36,6 +36,8 @@ Off by default: nothing runs until you set a machine up.
    the private folder from your home.
 3. **Compare the two codes.** The installer prints `approver-key`; it must equal the code `prepare` printed (the window's
    key's fingerprint). The installer also prints `machine-key` and `machine-public-key`.
+   The same three codes, the machine's name and its services stay readable for everyone in
+   `/usr/local/libexec/notrecode-approved-command.public`, which holds no secret; removal deletes it.
 4. **Add the machine to the window**: `notre approved-command add-machine --machine box --public-key <the
    machine-public-key line>`. The `code` it answers must equal the installer's `machine-key`. From now on the window
    checks every request claiming to be that machine against that key. To pin a new key under a name the window already
