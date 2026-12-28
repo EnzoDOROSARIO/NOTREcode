@@ -7,6 +7,8 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { vi } from 'vitest'
+import { UrlSearch } from '../src/ui/search-writer.ts'
 import { LoadThreadsPage, WaitSlowMore, MarkThread, ReadClock, RowPrefetch, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
 import { layoutUrl, ThreadLayout } from '../src/ui/list-url.ts'
 import { RememberListFolds } from '../src/ui/list-folds.ts'
@@ -211,11 +213,18 @@ describe('the thread list as a board', () => {
 
   it.effect('draws no board while a search replaces the rows with its hits', () =>
     Effect.gen(function* () {
+      // The search's address write is a real debounce timer (search-writer.ts): a fake clock lets the test run past it.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()))
       const s = yield* scene({ search: '/?p.threads.p1.layout=board' })
       s.type(Locator.attr('data-page-search', ''), 'nothing at all')
       // The query is the list's at once (the board is off before the search answers); the debounced search follows it.
       s.expect(Locator.attr('data-board', '')).toBeAbsent()
+      // The search ends the way a person ends it: clearing cancels the debounced write still pending and empties the address.
       s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [], notSearched: [] }))
+      s.keydown(Locator.attr('data-page-search', ''), 'Escape')
+      vi.advanceTimersByTime(UrlSearch.searchDelayMillis)
+      assert.notInclude(globalThis.location.search, 'nothing', 'the debounced search wrote its query into the page address after the search test')
     }),
   )
 
