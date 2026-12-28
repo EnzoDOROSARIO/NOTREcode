@@ -3248,6 +3248,32 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const posted = yield* deliver({ thread: row.parent_thread, text, results })
           yield* wakeReader({ thread: posted.thread, text, results })
         })
+      /** Tells and wakes the coordinator of a turn that finished after a reported failure or cancellation, so it reads the result. */
+      const tellLateCompleted = ({ run, row, earlier }: { readonly run: RunDetail; readonly row: Row; readonly earlier: 'failed' | 'cancelled' }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (run.stoppedBy?.thread === row.parent_thread) return
+          const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
+          if (child.archivedAt !== null) return
+          const answer = ((yield* lastResult(row.child_thread)) ?? '(no answer)').slice(0, 2_000)
+          const text = `Subagent went on by itself and finished:\n\n### ${row.title} — went on by itself and finished\nthread ${row.child_thread}\nrun ${run.runId} (${run.kind}), after its earlier turn ${earlier === 'failed' ? 'failed' : 'was cancelled'}\n\n${answer}`
+          const results: DelegationResults = {
+            children: [
+              {
+                threadId: row.child_thread,
+                runId: run.runId,
+                title: row.title,
+                state: 'completed',
+                text: answer,
+                ...(run.reason === null ? {} : { reason: run.reason }),
+              },
+            ],
+            resumed: [],
+            ...(row.parent_run === null ? {} : { turnRunId: row.parent_run }),
+          }
+          const posted = yield* deliver({ thread: row.parent_thread, text, results })
+          yield* wakeReader({ thread: posted.thread, text, results })
+        })
       /**
        * A child's run that failed or was cancelled after its delegated run already reported: its coordinator is told and
        * woken once per run. S1b's child (919494fe) reported `completed`, kept working in later turns, and its last turn
@@ -3263,6 +3289,31 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const row = found.value
           // An unreported row is the report trigger's (or the stalled sweep's) to tell; an archived child is closed for good.
           if (row.reported_at === null || row.run_id === runId || row.late_run === runId) return
+          if (run.state === 'completed') {
+            const lastReported = row.late_run ?? row.run_id
+            const last = yield* Effect.option(kernel.invoke(runsGet, { runId: lastReported }))
+            if (Option.isNone(last) || (last.value.state !== 'failed' && last.value.state !== 'cancelled')) return
+            const earlier = last.value.state
+            const claimed = yield* sql`UPDATE delegations SET late_run = ${runId}, late_after = ${cursor}, woken_at = NULL
+              WHERE child_thread = ${row.child_thread} AND (late_after IS NULL OR late_after < ${cursor}) RETURNING child_thread`.pipe(
+              Effect.mapError(storage('record late run')),
+            )
+            if (claimed.length === 0) return
+            const messages = yield* recentMessages(row.child_thread, () => true)
+            const mailed = yield* toldByMail({
+              parentId: row.parent_thread,
+              childId: row.child_thread,
+              since: run.createdAt,
+              messages,
+              anywhere: true,
+            })
+            if (mailed) {
+              yield* Effect.ignore(sql`UPDATE delegations SET woken_at = ${row.woken_at} WHERE child_thread = ${row.child_thread} AND late_run = ${runId}`)
+              return
+            }
+            yield* Effect.ensuring(tellLateCompleted({ run, row, earlier }), wakeTried(sql`child_thread = ${row.child_thread}`))
+            return
+          }
           // Another turn of the child took its place (a move to another CLI ends the one that waited): nothing ended.
           if (run.state === 'cancelled') {
             const live = yield* kernel.invoke(runsList, { threadId: run.threadId, states: ['queued', 'running', 'waiting', 'waitingApproval'], limit: 1 })
@@ -3288,7 +3339,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         )
         const from = saved[0] === undefined ? { fromNow: true } : { after: saved[0].after }
         yield* kernel.stream(runsWatch, from).pipe(
-          Stream.filter(event => event.event._tag === 'Lifecycle' && (event.event.state === 'failed' || event.event.state === 'cancelled')),
+          Stream.filter(
+            event =>
+              event.event._tag === 'Lifecycle' && (event.event.state === 'failed' || event.event.state === 'cancelled' || event.event.state === 'completed'),
+          ),
           // The report under way finishes; the next generation's follower goes on from the cursor it saved.
           Stream.haltWhen(handle.retired),
           Stream.runForEach(event =>

@@ -150,12 +150,19 @@ the child's queue, and the turn that reads it then reports like the others, unle
 anywhere in it.
 The new turn does not run under the time limit of work that ended and was reported; work that failed keeps its limit.
 
+A turn somebody else started (the child's finished background jobs, a person) after the coordinator was told the child
+failed or was cancelled is reported once when it completes, with its result: `went on by itself and finished`, also after
+a server restart. After a report of success such a completed turn stays silent. No second report is added when another
+path already reports that run (a brief from the coordinator) or when the child told its coordinator itself by mail.
+
 ## Open
 
 1. A child that needs approval parks in `waitingApproval`; the batch waits for it (the inbox shows the approval). A
    `waitingApproval` wake per child is possible with `wake: 'each'` and a custom trigger, not offered by default.
-2. A later turn of a child that somebody else started (a person, another thread) is reported only when it fails or is
-   cancelled (`Subagent ended again`). One the coordinator started itself reports like the first (see Later briefs).
+2. A later turn of a child that somebody else started (a person, another thread) is reported when it fails or is
+   cancelled (`Subagent ended again`), and when it completes after a reported failure (`went on by itself and finished`);
+   after a report of success a completed turn like that stays silent. One the coordinator started itself reports like
+   the first (see Later briefs).
 3. Remote delegation (a child on another installation or worker) is not wired: `agent.run` is local.
 4. `injectSettled` is a plugin option only: the settings registry key `delegation.injectSettled` needs the field in the
    entry's `DelegationConfig` (`plugins/delegation/src/builtin.ts`), which decides what
