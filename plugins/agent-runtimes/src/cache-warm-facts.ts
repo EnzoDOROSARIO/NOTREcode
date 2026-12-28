@@ -71,6 +71,8 @@ export const CacheWarmFacts = Schema.Struct({
   session: ExternalSpent,
   promptTokens: Schema.Int,
   compactAt: Schema.optionalKey(Schema.Int),
+  /** A wake turn's facts carry on those of the turn that started its CLI session: the run of that turn, whose input the appended text is read from. */
+  launchedBy: Schema.optionalKey(Schema.String),
   /** When the cache was last written or read, in epoch milliseconds. */
   cachedAt: Schema.Int,
 })

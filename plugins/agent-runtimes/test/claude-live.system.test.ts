@@ -34,7 +34,22 @@ import { SessionLines } from '../src/session-lines.ts'
 import { heldContinuation } from '../src/process.ts'
 import { steeredPartKind } from '../src/history.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from '../src/warm-unposted.ts'
-import { messagesOf, reapedAtEnd, scratch, session, sessionsOf, textOf, type Scratch, type SessionOptions } from './harness.ts'
+import {
+  filesOf,
+  messagesOf,
+  reapedAtEnd,
+  scratch,
+  session,
+  sessionKeeper,
+  sessionsOf,
+  shim,
+  textOf,
+  turn,
+  wakesNow,
+  wakesUntil,
+  type Scratch,
+  type SessionOptions,
+} from './harness.ts'
 // oxlint-disable-next-line no-restricted-imports -- a heap snapshot of this process: no Effect platform service takes one
 import { writeHeapSnapshot } from 'node:v8'
 
@@ -49,25 +64,6 @@ const timeout = 40_000
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
 
-/** A `claude` shim for this scratch home: the fake it runs, with the files it reads and writes. */
-const shim = (dirs: Scratch, fake: 'replay' | 'warm', environment: Readonly<Record<string, string>>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const script =
-      fake === 'replay'
-        ? yield* path.fromFileUrl(new URL('./fixtures/claude-live/fake-claude.mjs', import.meta.url))
-        : yield* path.fromFileUrl(new URL('./fixtures/fake-claude-warm.mjs', import.meta.url))
-    const file = path.join(path.dirname(dirs.home), 'claude')
-    const exports = Object.entries(environment)
-      .map(([name, value]) => `${name}='${value}' `)
-      .join('')
-    yield* fs.writeFileString(file, `#!/bin/sh\nexec env ${exports}'${process.execPath}' '${script}' "$@"\n`)
-    yield* fs.chmod(file, 0o755)
-
-    return file
-  })
-
 const spawnsOf = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -75,14 +71,6 @@ const spawnsOf = (file: string) =>
       Effect.map(text => text.split('\n').filter(Boolean)),
       Effect.orElseSucceed((): ReadonlyArray<string> => []),
     )
-  })
-
-const turn = (threadId: string, text: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
-    const run = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
-    return yield* kernel.invoke(runsGet, { runId: run.runId })
   })
 
 describe('warm Claude Code sessions', () => {
@@ -1283,37 +1271,6 @@ describe('background tasks of a warm Claude Code session', () => {
   )
 })
 
-/** What a thread's runs say about the wakes of its session: those not ended, and those put aside with the reason shown. */
-const wakesNow = (threadId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const runs = yield* kernel.invoke(runsList, { threadId, limit: 100 })
-    const wakes = runs.filter(run => run.runId.startsWith('wake-'))
-
-    return {
-      wakes,
-      open: wakes.filter(run => !RunStates.isTerminal(run.state)).map(run => run.runId),
-      aside: runs.flatMap(run => {
-        const reason = run.state === 'waiting' ? run.pendingWait?.reason : undefined
-        return reason?.label === 'Waiting for an earlier report to be posted' ? [reason.detail ?? ''] : []
-      }),
-      settled: runs.every(run => RunStates.isTerminal(run.state)),
-      all: runs.map(run => `${run.runId} ${run.state} ${run.pendingWait?.reason?.label ?? ''}`),
-    }
-  })
-
-const wakesUntil = (threadId: string, until: (now: Effect.Success<ReturnType<typeof wakesNow>>) => boolean) =>
-  wakesNow(threadId).pipe(
-    Effect.repeat({ schedule: Schedule.spaced('50 millis'), until }),
-    Effect.timeoutOption('20 seconds'),
-    Effect.flatMap(
-      Option.match({
-        onNone: () => Effect.flatMap(wakesNow(threadId), now => Effect.die(new Error(`the wakes never got there: ${now.all.join('; ')}`))),
-        onSome: Effect.succeed,
-      }),
-    ),
-  )
-
 /** Holds each wake just before it reads its session, so that every watcher of one report has fired before the first reads. */
 const holdsReaders = Effect.gen(function* () {
   const go = yield* Deferred.make<void>()
@@ -1932,25 +1889,6 @@ describe('a message that arrives as a warm Claude Code turn ends', () => {
   )
 })
 
-/** Files beside a scratch home the warm fake reads and writes. */
-const filesOf = (dirs: Scratch) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-
-    const beside = (name: string) => path.join(path.dirname(dirs.home), name)
-    return {
-      spawns: beside('spawns.log'),
-      gate: beside('gate'),
-      tasks: beside('task-gate'),
-      report: beside('report-gate'),
-      inputs: beside('inputs.log'),
-      tool: beside('tool.pid'),
-      profiles: beside('profiles.log'),
-      interrupts: beside('interrupts.log'),
-      backgrounds: beside('backgrounds.log'),
-    }
-  })
-
 /**
  * A server that dies mid-turn: the drive stops with the turn handed over (as a draining or killed server leaves it), the
  * run stays running and the warm session's keeper keeps its CLI.
@@ -1972,25 +1910,6 @@ const serverDiesMidTurn = (threadTitle: string, text: string) =>
     yield* Fiber.interrupt(drive)
 
     return { threadId: thread.id, runId }
-  })
-
-/** The warm session keeper of a home (one thread), once it runs. */
-const sessionKeeper = (home: string) =>
-  Effect.gen(function* () {
-    // The record appears once the session's keeper bound: wait for it, and never take a pending wake's file for it.
-    const [name] = yield* sessionsOf(home).pipe(
-      Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }),
-      Effect.timeout('10 seconds'),
-    )
-    const record = yield* KeeperClient.find({ home, runId: (name ?? '').slice(0, -'.json'.length) }).pipe(
-      Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => Option.exists(found, each => each.childPid !== null) }),
-      Effect.timeout('10 seconds'),
-    )
-    const live = Option.getOrThrow(record)
-    // A signal to process group 0 would be this test's own: no CLI pid is a failure, never a fallback.
-    if (live.childPid === null) return yield* Effect.die('the session keeper never named its CLI')
-
-    return { ...live, childPid: live.childPid }
   })
 
 describe('a warm Claude Code turn across a server crash', () => {

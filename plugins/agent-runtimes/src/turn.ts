@@ -95,8 +95,10 @@ import { cannotHold, planningNote } from './reading-hold.ts'
 import { cannotHoldToolList, heldToolList, warmSessionSignature } from './tool-list.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
-import { type CliCacheWarmer } from './cli-cache-warm.ts'
+import { type CliCacheWarmer, type PingUsage } from './cli-cache-warm.ts'
 import { type CacheWarmFacts } from './cache-warm-facts.ts'
+import { appendedAgain } from './cache-warm-restore.ts'
+import { launchFactsOf, wakeFactsOf } from './cache-warm-wake.ts'
 import { cacheWarmCall } from './cache-warm-call.ts'
 import { sha256Hex } from '@notrecode/transport/sha256'
 import {
@@ -573,8 +575,21 @@ export interface TurnDeps {
    * leaves it at the server's own priority, as on a platform with no `nice`.
    */
   readonly launchPriority: number | null
-  /** Keeps an idle session's prompt cache warm after a local turn (`claudeCacheWarmMs`); null for a CLI that has none. */
-  readonly cacheWarm: { readonly warmer: CliCacheWarmer; readonly lifetimeMs: number; readonly durationMs: number } | null
+  /**
+   * Keeps an idle session's prompt cache warm after a local turn (`claudeCacheWarmMs`); null for a CLI that has none.
+   * `call` is the one keep-warm call a restored wait makes (cache-warm-restored.ts): a wake turn arms its wait with the same
+   * call, so the live, the restored and the wake waits share one call builder.
+   */
+  readonly cacheWarm: {
+    readonly warmer: CliCacheWarmer
+    readonly lifetimeMs: number
+    readonly durationMs: number
+    readonly call: (turn: {
+      readonly facts: CacheWarmFacts
+      readonly appended: string
+      readonly call: number
+    }) => Effect.Effect<PingUsage | undefined, never, Kernel>
+  } | null
   /** Claude Code's warm sessions (`agent-runtimes.claudeSessions`): their limits, or null to run a CLI per turn. */
   readonly warmSessions: {
     readonly idleMs: number
@@ -2640,6 +2655,49 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             },
           }).pipe(withPlatform),
         )
+
+        // A wake (or a turn found again after a restart) that ended well arms its keep-warm wait the way a turn does: the facts of
+        // the turn that started its CLI session, carried on under this run (cache-warm-wake.ts), and the call a restored wait
+        // makes. A temporary thread keeps no wait, as on a live turn. Nothing is armed when no journaled launch matches.
+        const keepWarm = deps.cacheWarm
+        const carried = sessionId ?? input.sessionId ?? null
+        if (keepWarm !== null && !temporary && result.exitCode === 0 && result.signal === null && account !== null && carried !== null) {
+          const launch = yield* launchFactsOf({ agent: input.agent, threadId: input.threadId, runId, sessionId: carried, account }).pipe(
+            Effect.provideService(Kernel, kernel),
+          )
+          if (Option.isNone(launch)) {
+            yield* Effect.logInfo('a wake armed no keep-warm call: no journaled turn of its session and account', { threadId: input.threadId, runId })
+          } else {
+            const appended = yield* appendedAgain(input.agent, launch.value.launchedBy ?? launch.value.runId, input.threadId, launch.value).pipe(
+              Effect.provideService(Kernel, kernel),
+            )
+            if (Option.isSome(appended)) {
+              const size = yield* Ref.get(context)
+              const cachedAt = yield* Clock.currentTimeMillis
+              const facts = wakeFactsOf(launch.value, {
+                runId,
+                session: yield* Ref.get(lastReported),
+                promptTokens: size?.tokens,
+                compactAt: size?.compactAt,
+                cachedAt,
+              })
+              yield* scope.record(cacheWarmStep, facts)
+              let pings = 0
+              const ping = Effect.suspend(() => {
+                pings += 1
+                return keepWarm.call({ facts, appended: appended.value, call: pings }).pipe(Effect.provideService(Kernel, kernel))
+              })
+              yield* keepWarm.warmer.arm({
+                threadId: input.threadId,
+                ping,
+                lifetimeMs: keepWarm.lifetimeMs,
+                durationMs: keepWarm.durationMs,
+                promptTokens: facts.promptTokens,
+                compactAt: facts.compactAt,
+              })
+            }
+          }
+        }
 
         return { ...result, ranOn: 'local', account, failedAccounts: [] }
       }).pipe(Effect.scoped)

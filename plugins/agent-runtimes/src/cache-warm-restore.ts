@@ -18,10 +18,40 @@ const restoreStaggerMs = 10_000
 const restoreExpiryMarginMs = 60_000
 
 /** The error's tag for a log line: never its message, which can carry a path or a prompt. */
-const errorTag = (cause: Cause.Cause<unknown>) => {
+export const errorTag = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause)
   return typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' ? error._tag : 'defect'
 }
+
+/**
+ * The text the turn appended to the system prompt, derived again: its instructions from the stored input of `runId` (the
+ * turn that launched the CLI session, `facts.launchedBy` for a wake turn), the system text from the thread's latest stored
+ * session (as a wake turn takes it, not a fresh read). It must hash to the journaled `appendedHash`; a text that differs, or
+ * cannot be read, means no call, and the turn is skipped with a log line.
+ */
+export const appendedAgain = (agent: string, runId: string, threadId: string, facts: CacheWarmFacts) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const { input } = yield* kernel.invoke(runsGet, { runId })
+    const instructions =
+      typeof input === 'object' && input !== null && 'instructions' in input && typeof input.instructions === 'string' ? input.instructions : undefined
+    const known = yield* ExternalThreadHistory.latestSession({ threadId, read: [], agent })
+    const text = CacheWarmLaunch.appendedText(instructions, known?.instructions?.system)
+    const hash = text === '' ? null : yield* sha256Hex(text, globalThis.crypto?.subtle)
+    if (hash !== facts.appendedHash) {
+      yield* Effect.logWarning('a keep-warm call was skipped: the appended text of its turn changed', { runId })
+      return Option.none<string>()
+    }
+
+    return Option.some(text)
+  }).pipe(
+    Effect.catchCause(cause =>
+      Effect.as(
+        Effect.logWarning('a keep-warm call was skipped: the appended text of its turn cannot be read', { runId, error: errorTag(cause) }),
+        Option.none<string>(),
+      ),
+    ),
+  )
 
 /** A stored wait that is still alive: `made` calls went out since its turn, the last one (or the turn's write) at `lastAt`. */
 interface RestoredWait {
@@ -64,33 +94,8 @@ export interface RestoreOptions {
 export const restoreCacheWarm = Effect.fn('restore keep-warm calls')(function* (options: RestoreOptions) {
   const kernel = yield* Kernel
   const now = yield* Clock.currentTimeMillis
-  /**
-   * The text the turn appended to the system prompt, derived again: its instructions from the stored run input, the system
-   * text from the thread's latest stored session (as a wake turn takes it, not a fresh read). It must hash to the journaled
-   * `appendedHash`; a text that differs, or cannot be read, means no call, and the run is skipped with a log line.
-   */
-  const appendedAgain = (runId: string, threadId: string, facts: CacheWarmFacts) =>
-    Effect.gen(function* () {
-      const { input } = yield* kernel.invoke(runsGet, { runId })
-      const instructions =
-        typeof input === 'object' && input !== null && 'instructions' in input && typeof input.instructions === 'string' ? input.instructions : undefined
-      const known = yield* ExternalThreadHistory.latestSession({ threadId, read: [], agent: options.agent })
-      const text = CacheWarmLaunch.appendedText(instructions, known?.instructions?.system)
-      const hash = text === '' ? null : yield* sha256Hex(text, globalThis.crypto?.subtle)
-      if (hash !== facts.appendedHash) {
-        yield* Effect.logWarning('restore skipped a turn whose appended text changed', { runId })
-
-        return Option.none<string>()
-      }
-
-      return Option.some(text)
-    }).pipe(
-      Effect.catchCause(cause =>
-        Effect.as(Effect.logWarning('restore skipped a turn whose appended text cannot be read', { runId, error: errorTag(cause) }), Option.none<string>()),
-      ),
-    )
-  // `perThread: 1` reads only each thread's newest run. A wake turn (part C of the keep-warm brief) resumes a session without
-  // journaling facts, so until part C reads wake turns, a newer one hides the stored wait of its thread.
+  // `perThread: 1` reads only each thread's newest run: a wake turn journals its own facts (cache-warm-wake.ts), so the newest
+  // run of a thread is the one whose facts hold its wait.
   const listed = yield* kernel.invoke(runsList, { kind: externalTurnKindOf(options.agent), perThread: 1, limit: 1000 })
   // A run updated before the duration's start has a cache write before it too, so its wait has ended.
   const settled = listed.filter(run => run.threadId !== null && run.updatedAt >= now - options.durationMs && !activeStates.some(state => state === run.state))
@@ -131,7 +136,7 @@ export const restoreCacheWarm = Effect.fn('restore keep-warm calls')(function* (
     const lastAt = last?.at ?? facts.value.cachedAt
     const expiry = lastAt + options.lifetimeMs - restoreExpiryMarginMs
     if (now >= expiry) continue
-    const appended = yield* appendedAgain(run.runId, run.threadId, facts.value)
+    const appended = yield* appendedAgain(options.agent, facts.value.launchedBy ?? run.runId, run.threadId, facts.value)
     if (Option.isNone(appended)) continue
     restorable.push({ threadId: run.threadId, runId: run.runId, facts: facts.value, appended: appended.value, lastAt, made: callsMade.length, expiry })
   }

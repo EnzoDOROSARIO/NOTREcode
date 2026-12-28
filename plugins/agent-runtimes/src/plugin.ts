@@ -1380,6 +1380,24 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         return Effect.succeed(plainLaunch)
       }
       const localLaunch = keeperHome === null ? Effect.succeed(plainLaunch) : launchIn(keeperHome)
+      // The keep-warm call a restored wait and a wake turn both make (cache-warm-restored.ts): one builder, wired into the turn's deps.
+      const launchPriority = LaunchPriority.chosen(definition.launchPriority)
+      const mcpGateway = yield* McpGateway
+      const restoredCall = restoredCacheWarmCall({
+        agent: definition.id,
+        spawner,
+        path,
+        deps: Effect.map(currentCli, cli => ({
+          binary: cli.binary,
+          args: cli.args,
+          protocol,
+          localLaunch,
+          launchPriority,
+          keeperHome,
+          mcpGateway,
+          fileSystem,
+        })),
+      })
       const turnDeps: Omit<TurnDeps, 'binary' | 'args'> = {
         protocol,
         localLaunch,
@@ -1399,7 +1417,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         leftoverWaitMs: definition.antigravityWaitMs ?? leftoverDefaultWaitMs,
         keeperProgram: definition.keeperProgram,
         /** Ten by default on macOS and Linux (`agent-runtimes.processPriority`): the CLI and every command it starts. */
-        launchPriority: LaunchPriority.chosen(definition.launchPriority),
+        launchPriority,
         queueAdd: agentQueueAdd,
         onTaskLine: (turn, line) => outputs?.read(turn, line),
         onBackground: wake =>
@@ -1435,13 +1453,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 warmer: yield* makeCliCacheWarmer({ concurrency: 2, minPromptTokens: definition.claudeCacheWarmMinTokens ?? claudeCacheWarmMinPromptTokens }),
                 lifetimeMs: claudeCacheLifetimeMs,
                 durationMs: definition.claudeCacheWarmMs ?? claudeCacheWarmDefaultMs,
+                call: restoredCall,
               }
             : null,
         globalInstructions: definition.globalInstructions ?? true,
         waitForSignIn: definition.waitForSignIn === true,
         goOn: followQuota,
         followsLimits: resumeQuotaIn,
-        mcpGateway: yield* McpGateway,
+        mcpGateway,
         plainChatRoot: yield* PlainChatRoot,
         projectDocBytes: definition.codexProjectDocBytes,
         publish: event => publishAgentEvent(bus, event),
@@ -1787,32 +1806,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         const warm = turnDeps.cacheWarm
         yield* Effect.forkIn(
           Effect.flatMap(kernelHandle.ready, kernel => {
-            // The restored call and its deps read the kernel; the warmer's call takes no requirement, so the kernel is provided here.
+            // The restored call reads the kernel; the warmer's call takes no requirement, so the kernel is provided here.
             const withKernel = <A, E>(effect: Effect.Effect<A, E, Kernel>) => effect.pipe(Effect.provideService(Kernel, kernel))
-            const restoredCall = restoredCacheWarmCall({
-              agent: definition.id,
-              spawner,
-              path,
-              deps: withKernel(
-                Effect.map(currentCli, cli => ({
-                  binary: cli.binary,
-                  args: cli.args,
-                  protocol,
-                  localLaunch,
-                  launchPriority: turnDeps.launchPriority,
-                  keeperHome,
-                  mcpGateway: turnDeps.mcpGateway,
-                  fileSystem,
-                })),
-              ),
-            })
             return withKernel(
               restoreCacheWarm({
                 agent: definition.id,
                 warmer: warm.warmer,
                 lifetimeMs: warm.lifetimeMs,
                 durationMs: warm.durationMs,
-                call: turn => withKernel(restoredCall(turn)),
+                call: turn => withKernel(warm.call(turn)),
               }),
             )
           }).pipe(

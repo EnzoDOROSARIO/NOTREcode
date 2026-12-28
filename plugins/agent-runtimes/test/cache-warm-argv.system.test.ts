@@ -58,6 +58,8 @@ const argvCase = (
   tools = false,
   /** Off: the agent loop drops its questions operation, so the turn has no question card (`askQuestion` false). */
   questionsLoaded = true,
+  /** The runtime's options for the Claude policy: the turn and the ping both resolve the protocol with them. */
+  policy: Parameters<typeof ClaudeCliPolicy.apply>[1] = {},
 ) =>
   live(
     name,
@@ -78,7 +80,7 @@ const argvCase = (
             // The config built-in: the asking and preset turns set their thread's settings through config.set and agentPresets.set.
             config: true,
             // No launch niceness: the turn's command is the CLI itself, so the ping's launch can be compared with it.
-            runtimeOptions: { launchPriority: null },
+            runtimeOptions: { launchPriority: null, ...policy },
             mcpGateway: gateway,
             spawner: real_ => {
               real = real_
@@ -118,7 +120,7 @@ const argvCase = (
                 // The leading arguments the turn's launch added (the fake CLI's script), before the protocol's own.
                 args: argsOf(turn).slice(0, argsOf(turn).indexOf('-p')),
                 // The protocol the runtime resolves: the token-diet policy with the runtime's default options, as plugin.ts applies it.
-                protocol: ClaudeCliPolicy.apply(claudeCodeProtocol, {}),
+                protocol: ClaudeCliPolicy.apply(claudeCodeProtocol, policy),
                 localLaunch: Effect.succeed(plainLaunch),
                 launchPriority: null,
                 keeperHome: null,
@@ -139,6 +141,13 @@ const argvCase = (
             )
             const turnArgs = argsOf(turn).filter(argument => argument !== facts.sessionId)
             assert.deepStrictEqual(pingArgs, turnArgs, 'the ping runs the arguments the turn ran, bar the two allowed flags')
+            // The default policy always disallows the subagent tools: a turn that lists them is not the case this names.
+            const disallowedOf = (args: ReadonlyArray<string>) => args[args.indexOf('--disallowedTools') + 1] ?? ''
+            if (policy.claudeBuiltinSubagents === true)
+              assert.isFalse(
+                disallowedOf(turnArgs).split(',').includes('Agent') || disallowedOf(turnArgs).split(',').includes('Task'),
+                'the policy changed the turn: its disallowed list lacks the subagent tools the default one holds',
+              )
           }),
         )
       }),
@@ -181,6 +190,19 @@ describe('the keep-warm ping argv', () => {
     { askCall: true, askPermission: false, askQuestion: false },
     true,
     false,
+  )
+
+  // A non-default policy: the built-in subagents stay on, so the turn's disallowed list drops the subagent tools. The ping is
+  // resolved with the same options, so its arguments must still match the turn's.
+  argvCase(
+    'a turn with the built-in subagents on: the ping runs the same arguments under that policy, bar the two allowed flags',
+    () => Effect.void,
+    undefined,
+    false,
+    true,
+    {
+      claudeBuiltinSubagents: true,
+    },
   )
 })
 

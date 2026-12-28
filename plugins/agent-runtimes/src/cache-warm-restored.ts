@@ -27,7 +27,7 @@ export interface RestoredCallInput {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly path: Path.Path
   /** The launch values the plugin resolves per call (the CLI it runs now, its local launch, its keeper home). */
-  readonly deps: Effect.Effect<CacheWarmLaunchDeps>
+  readonly deps: Effect.Effect<CacheWarmLaunchDeps, never, Kernel>
 }
 
 /**
