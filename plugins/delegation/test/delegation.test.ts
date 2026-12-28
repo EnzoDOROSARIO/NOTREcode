@@ -2469,7 +2469,7 @@ describe.concurrent('a child that ends badly wakes the thread that delegated it'
               { task: 'Task: hold the line', agent: 'holder', title: 'held' },
             ])
             assert.include(yield* reportOn(parent, '### crash — failed'), 'scripted invalid request')
-            assert.include(yield* reportOn(parent, '### quota — failed'), 'quota is exhausted')
+            assert.include(yield* reportOn(parent, '### quota — stopped on a limit, continues by itself'), 'continues by itself at ')
             const held = made.children.find(child => child.title === 'held')
             yield* kernel.invoke(runsCancel, { runId: held?.runId ?? '', reason: 'the owner stopped it' })
             // A tool call that already runs finishes first, so the stop shows once the held one is let go.

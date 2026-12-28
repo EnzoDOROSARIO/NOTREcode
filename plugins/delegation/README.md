@@ -99,6 +99,23 @@ waited for the reset ends once the new one runs. Moves of one sweep go one after
 
 The rule is `src/spent-children.ts`, the reads and moves `src/spent-sweep.ts`.
 
+## A child stopped on a limit says it continues by itself
+
+When a child's turn ends on a spend or rate limit and the limit resume will start it again by itself, its one report to
+the coordinator says `stopped on a limit, continues by itself on <CLI>` when it moves now to a CLI with room, or
+`stopped on a limit, continues by itself at <time>` when it waits for the reset, and never says `failed`. The report
+and the sweep share one decision (`src/limit-resume.ts`, `LimitResume.planOf`), so they cannot disagree; with the resume
+off or the decision a skip, the report stays `failed` as before.
+
+The report also says that giving the work to another subagent that way cancels the resume: the resume does not start
+when the coordinator has since delegated another child with the same title (trimmed, case ignored) or whose task names
+the stopped child's thread (the full id or its first 8 characters), or when the stopped child was archived or stopped.
+The coordinator is then told once that the stopped child was not started again, why, which other subagent took the
+work (title and thread id), and that sending the stopped child a message starts it. If a promise made by the report
+cannot be kept because the resume could not start, the coordinator is told once that the child failed after all.
+When the resumed turn ends, its report says `went on by itself and finished` so the coordinator reads it as following the
+earlier report, not as a second job.
+
 ## A settled child reaches its coordinator's context (`injectSettled`, off by default)
 
 With `injectSettled` on, every child run that reached `completed`, `failed` or `cancelled` becomes one
