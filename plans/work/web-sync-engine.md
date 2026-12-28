@@ -15,7 +15,8 @@ audience: internal
 
 [The note](../../research/sync-engine-compare-2026-12-23.md) says keep ours, provisionally. The lines come from ask `n31anv3z`.
 
-- [ ] Finish the comparison: outside rounds, server time per read, and a repeat of the scroll-up case (backlog `fj1z`, ask n31anv3z) ^h4kq7wzt
+- [ ] Finish the comparison: outside rounds, server time per read, and a repeat of the scroll-up case (backlog `fj1z`, ask n31anv3z). Left: the outside rounds. ^h4kq7wzt
+  Measured on cachyos: the facts of the list's first page take 26 ms p95, three reads of 100 threads at the same moment 183 ms (run 22b93cc632302167). The other eight reads stay under 77 ms p95, also ten at once; ten `threads.facts` of 100 threads at once took 895 ms (run d3b7d60d2c24d059), before 6dced657f421 made that read cheaper. Scrolling up costs 2 calls and 43 kB per older page in two of three runs, 3 calls and 1,143 kB in the third (run 1d162ebd7574a386).
 - [x] A plugin stream that fails unexpectedly tells the page instead of leaving it waiting: reproduce it in a test, then fix `packages/transport/src/server.ts` (backlog `r3a8`, ask n31anv3z) ^c9vm3xdp
 
 ### What settles the three parts (council of 2026-12-24, provisional until measured)
@@ -62,7 +63,7 @@ is removed before the lead has seen the result. The numbers are judgements of th
 4. **Remove** when no view is old either way and they save less than 20 %. A view that is old with them is a fault to fix
    first.
 
-- [ ] Page catalogs: run the speed and permission cases above; keep at 50 ms faster with none outdated, else remove (ask n31anv3z) ^w5tcatgs
+- [x] Page catalogs: run the speed and permission cases above; keep at 50 ms faster with none outdated, else remove (ask n31anv3z). Kept: median 179 ms against 394 ms without them (run 482774b33777cbaf). Control run ad3cb02cb1ddc033: 20 switches, 0 of 4 kept answers outdated at one second; 100 permission changes, 0 outdated, but only 1 of them changed the answer. Limits: a client on the real kernel, not a browser, looked at one second after the change. ^w5tcatgs
 - [ ] Stored pages: count their use from 2026-12-24 05:11:42 CET (the access fix is live, server build f2ef3399) to 2027-01-07 05:11:42 CET with the access question in the time, remove the count that day, then run the speed and correctness cases above; keep at 20 % use, 200 ms faster and no wrong page; if they save nothing, remove them (ask n31anv3z) ^w5tpages
   How the owner reads the count on 2027-01-07. No page shows it, and a phone cannot show it by itself (its address bar
   cannot run the line below, the page's script policy refuses it): a phone needs a computer and a cable.
@@ -83,7 +84,7 @@ is removed before the lead has seen the result. The numbers are judgements of th
   up as a full one. A Safari tab (not an installed app) can lose its count after 7 days of Safari use without a visit to
   NOTREcode, so a late first day there may be a restart. The steps for phones come from the Apple, WebKit and Chrome
   guides and were not tried on a real phone.
-- [ ] Followed reads: run the second-device and replay cases above; keep when they prevent an old view or save 20 % of the reads, else remove (ask n31anv3z) ^w5tfresh
+- [ ] Followed reads: run the second-device and replay cases above; keep when they prevent an old view or save 20 % of the reads, else remove (ask n31anv3z). 27.2 % fewer calls (run 32073048a7083782), so the use part passes. Whether they prevent an old view has no number: three set-ups without a browser failed (runs 0e10931158f79719, e6549db7ac224514, 3cb45060c6f32e95). Followed reads stay as they are. ^w5tfresh
 
 ## What the page still asks twice (2026-12-26, ask 3d8knvx3)
 
@@ -96,9 +97,9 @@ Counted with `verification/bench/web-traffic/compare.ts repeats` on a scratch se
 - [ ] Opening a thread sends about 45 small reads, and more than half of what comes down is the envelopes around them. Joined updates (`net/line-2`) shorten the envelopes; measure again once they are on main, then decide whether one call for the thread's small reads is still worth it ^n7rjn5pd
 - [x] While a thread is open the page reads its context cards and its bands again every 30 seconds, and all 20 answers in five minutes were the same. The timers stay, because many cards and bands announce no change; the server now answers "not modified": 1,520 B instead of 12,460 B in five minutes with one agent at work (measured, 2026-12-26) ^n7rtck9d
 - [ ] During one turn the page reads the same thing again and gets the same answer: `agent.queue.list` 3 to 4 times, `threads.facts` 3 to 4 times, `ui.contextCards` twice (2.4 kB), `config.get` (1.5 kB). Name in each write's `invalidates` only what it changes ^n7rtrn6d
-- [ ] Some views send a read through `invokeById` without `readOnly: true`; the client takes it for a write and asks its other answers again. Seen in the code, cost not measured: the `src/ui` of agent-browser, bubblify, backlog, compositions, drafts (`cursor-overlay.ts`), drop, invites, launcher, inspect (`page-slots.ts`), config (`profiles.ts`, `history.ts`) and threads (`mention-*.ts`). Better than fixing each: the client knows from the operation list which ids only read ^n7rread7
-- [ ] `workspaces.status`, `.base` and `.changes` are refused for a thread without a workspace, 3 refusals and about 1.1 kB per switch: one of them could answer "none" and the other two not be asked. Which error it is was not checked ^n7rwksp8
-- [ ] A cold start asks `installation.updates`, `inbox.counts` and `projects.list` twice, about 1 kB together ^n7rcd9st
+- [x] Some views send a read through `invokeById` without `readOnly: true`; the client takes it for a write and asks its other answers again. Seen in the code, cost not measured: the `src/ui` of agent-browser, bubblify, backlog, compositions, drafts (`cursor-overlay.ts`), drop, invites, launcher, inspect (`page-slots.ts`), config (`profiles.ts`, `history.ts`) and threads (`mention-*.ts`). Better than fixing each: the client knows from the operation list which ids only read. Landed as 05919e3d0522. ^n7rread7
+- [x] `workspaces.status`, `.base` and `.changes` are refused for a thread without a workspace, 3 refusals and about 1.1 kB per switch: one of them could answer "none" and the other two not be asked. Which error it is was not checked. Landed as a1b28588569b. ^n7rwksp8
+- [ ] A cold start asks `installation.updates`, `inbox.counts` and `projects.list` twice, about 1 kB together. The change landed as 70826014015a; its effect is not proven, because no count of the calls at a cold start was made after it. ^n7rcd9st
 - [x] The offline page test failed at random, on main too: Playwright's `setOffline` returns before a service worker is cut off (3 of 16 switches let one more request through), so the reload got the live page instead of the kept copy. `goOffline` (`@notrecode/web-testing`) waits until the worker is refused; 16 of 16 reloads then showed the notice. The live page was empty only while it tried again (about 8 s), then said "This page could not start… Reload it once the server is back". ^n7bffnw3
 
 ## Open items from the byte work (2026-12-24)
