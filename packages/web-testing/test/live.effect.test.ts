@@ -271,5 +271,30 @@ describe('a page drawn in the test process', () => {
         delete process.env.LIVE_TEST_ACCOUNT_KEY
       }),
     )
+
+    it.effect('names an invented person, never the host login, and a test’s own env still wins', () =>
+      Effect.gen(function* () {
+        const { process } = globalThis
+        const host = { USER: process.env.USER, LOGNAME: process.env.LOGNAME }
+        process.env.USER = 'Host login'
+        process.env.LOGNAME = 'Host login'
+        const restore = Effect.sync(() => {
+          for (const [name, value] of Object.entries(host)) if (value === undefined) delete process.env[name]
+          else process.env[name] = value
+        })
+        yield* Effect.gen(function* () {
+          const first = yield* Scope.make()
+          yield* page('[]').pipe(Scope.provide(first))
+          assert.strictEqual(process.env.USER, 'Robin')
+          assert.strictEqual(process.env.LOGNAME, 'Robin')
+          yield* Scope.close(first, Exit.void)
+
+          const second = yield* Scope.make()
+          yield* page('[]', { env: { USER: 'Ada' } }).pipe(Scope.provide(second))
+          assert.strictEqual(process.env.USER, 'Ada')
+          yield* Scope.close(second, Exit.void)
+        }).pipe(Effect.ensuring(restore))
+      }),
+    )
   })
 })

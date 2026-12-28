@@ -66,7 +66,7 @@ export interface LiveOptions {
 
 /** What a server may read of this machine: where programs are, and the runner's own switches. No account, key or home. */
 const inherited =
-  /^(?:PATH|TMPDIR|TEMP|TMP|LANG|LC_\w+|TZ|USER|LOGNAME|SHELL|TERM|CI|NO_COLOR|FORCE_COLOR|NODE_\w+|VITEST\w*|TEST|DEV|PROD|MODE|SSR|BASE_URL|NIX_\w+|NOTRECODE_TEST_\w+)$/u
+  /^(?:PATH|TMPDIR|TEMP|TMP|LANG|LC_\w+|TZ|SHELL|TERM|CI|NO_COLOR|FORCE_COLOR|NODE_\w+|VITEST\w*|TEST|DEV|PROD|MODE|SSR|BASE_URL|NIX_\w+|NOTRECODE_TEST_\w+)$/u
 
 /**
  * The process's environment for the session's life: what `inherited` names, and `env`. The server runs in this process,

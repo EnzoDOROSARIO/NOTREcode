@@ -4,6 +4,7 @@ import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { checkout } from './checkout.ts'
 import { engine, launchBrowser } from './engine.ts'
+import { inventedPersonEnv } from './session-env.ts'
 import type { Viewport } from './viewports.ts'
 import { servedBundle, spawnNode } from '@notrecode/cli-testing/served'
 import { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervisor'
@@ -70,7 +71,7 @@ export const startServe = Effect.fn('serve start')(function* (options: {
     options.ownerPipe === true
       ? yield* Effect.map(Queue.unbounded<Uint8Array, Cause.Done>(), queue => ({ queue, close: Queue.end(queue).pipe(Effect.asVoid) }))
       : undefined
-  const base = { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0' }
+  const base = { ...inventedPersonEnv, ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0' }
   const env = owner === undefined ? base : { ...base, NOTRECODE_TEST_OWNER_PIPE: '1' }
   yield* stopSupervisorOnClose({ home: options.home })
   // The suites written against the Settings dialog keep it (a tab is the default), as the dev sessions do; and they drive
@@ -158,7 +159,7 @@ export const startServeThroughLauncher = Effect.fn('serve launcher start')(funct
     args: ['--input-type=module', '-e', launcherProgram, options.bundle, options.cwd],
     // The checkout whose `node_modules` the launcher imports `effect` from: a `--input-type=module` script resolves from its cwd.
     cwd: (yield* checkout).root,
-    env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_TEST_OWNER_PIPE: '1' },
+    env: { ...inventedPersonEnv, ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_TEST_OWNER_PIPE: '1' },
   })
   yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
   const ready = yield* announced(child, 'READY ')
