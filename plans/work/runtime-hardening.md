@@ -526,7 +526,7 @@ is given them, or for what their line names.
 - [ ] A thread's new account takes effect at the next pause of its session: NOTREcode itself ends the live CLI process between two turns, only with no background task running. Until then the thread says "moves to <account> after this session". Today the live process keeps its account (`keeperIdOf` in agent-runtimes), so a pin silently does nothing: seen 26 December, pinned 10:29, still on the old account at 10:47. Asked in lead mail 27763426. Recorded, not started. ^h6v2t9mk
 - [ ] **NOT STARTED** Measure our own loop on a subscription: memory per agent, time to a follow-up answer, share of the prompt read from cache, against the Codex CLI on five equal tasks. ^07fawetg
 - [ ] **DEFERRED** Kimi Code and Qwen allow their subscription by API key in other programs (Qwen only with a person at the keyboard). Recorded, nothing built: add them when somebody has such a plan. ^abxr5zng
-- [ ] **NOT STARTED** OpenCode Go is told which program is calling: it asks for a client name of our own and a stable session id, and the code sends only the session id (`plugins/models/src/opencode-go.ts`; read in the code, not from a request). ^z08djcc5
+- [x] OpenCode Go is told which program is calling: `user-agent: notrecode/<version>` beside the stable session id. Proof: `plugins/models/test/opencode-session.test.ts` against a fake server, red 0dbb501d86f3b27e (it received `node`), green d52c993efa4a21ab. The real address was not called. ^z08djcc5
 
 ## The runs timer loop (2026-12-28)
 
