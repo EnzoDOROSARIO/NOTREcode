@@ -23,6 +23,9 @@ picture, and Yes turns the words into a reference. It replaces the direction of 
 - [x] Repairs of the second review: a reference replaces the whole of `./src/retry.ts` and finds `.gitignore`, a press may ask about a third name, and Escape after a press gives the button back (ask `p8ysdm5p`). Fleet red `fbc358712504acf7`, `cda1185283ad0ad9`, `01957cb460e2566e`, desktop and phone green `1d583794f7eff1c3` ^dnrw27kq
 
 - [x] Recognise files in the chosen project and machine before the first send (ask `p8ysdm5p`). Fleet browser `b807a880c9b9b525` and unit `4e72ec7fe4557e78` cover project switching, access refusal and machine routing. ^dnprj27q
+- [x] Ask only when the words single out one thread or file (ask `v0mw3cj0`). Fleet unit `26f8b439b6f6a95e` (4 files, 48 tests), system `767b674c65802f08`, handover `26b852baaa20c394` on line `0785f35e815f`. ^dnrw28ka
+- [ ] Its own plugin, out of threads, with its own switch and setting (ask `v0mw3cj0`); starts when the reliable matcher is handed over. The setting gets a new name, with no reading of the old one. ^dnpg28ka
+- [ ] Files are marked by themselves, threads are asked about only on a press; this is the plugin's default. Reason, measured 2026-12-28 on 156 real messages against 2,188 thread titles: the old rules asked 44 thread questions, and none of the about 25 that were read was right; the new rules ask none; in these messages threads are named by a link, a mention or "this thread", almost never by title. Built with `dnpg28ka`. ^dnfp28kt
 
 The composer waits for preferences. A new draft reads file names from the selected project on its chosen machine. With no folder or an unavailable machine it can still name recent threads. The shared-word regression checks reuse of the ranked results across edits with 25 titles, without a timing claim.
 
@@ -46,12 +49,19 @@ The three asks stay open until parts and values work.
 `plugins/threads/src/ui/draft-names.ts`, with the file and thread drawer in `draft-drawer.ts`. The test sets are invented by two models, so they show the rules
 hold, not how the owner writes.
 
+Rules as of 2026-12-28: a file is marked by its own name (a path with a slash, or a name exactly one file has, typed letter for letter; a name shared by 2–4 files asks, 5 or more stay silent; a file name without a dot or slash counts only for `makefile`, `dockerfile`, `justfile`); a thread is named by the word "thread" next to one title's words (a walk back stops at an article or demonstrative and at any sign but a space or hyphen), or by a whole title of six words with three rare ones, or by one word that is the whole name of one title; the words of a title are never marked alone.
+
 | | Result |
 | --- | --- |
-| 200 drafts that name something | 184 right, 1 wrong, 44 missed (a draft can name several) |
-| 598 ordinary drafts | 3 marked: "date range", "search bar", "date picker" |
-| The same 598 with this repository's 18,757 files | 4 marked |
-| One letter, phone-sized browser slowed four times, 200 threads, 20,000 files | 0.4 ms in the middle, 1.2 ms at p95; the first letter 29 ms |
+| Set a, 200 ordinary drafts: wrong marks | main before 93; now 0 |
+| Set b, 200 ordinary drafts: wrong marks | main before 95; now 0 |
+| Set c, 100 drafts (reworded after its first run): wrong marks | main before 174; now 0 |
+| Set d, 100 fresh drafts: wrong marks | main before 31; now 0 (first run 1, `license → LICENSE`; the file rule changed after it) |
+| Named threads, 50 | main before 39 right, 12 wrong; now 36 right, 0 wrong |
+| Named files, 32 | main before 32 right, 0 wrong; now 32 right, 0 wrong |
+| Older naming set, 60 threads named mostly without the word "thread" | now 1 right, on purpose: a bare title without the word "thread" is no longer asked about |
+| Earlier numbers, before this change | 200 naming drafts 184 right, 1 wrong, 44 missed (one-word thread names; not re-run); ordinary repository check and bench not re-measured here |
+| One letter, phone-sized browser slowed four times, 200 threads, 20,000 files | not re-measured in this change: bench cannot start on the fleet through `test:remote`; last measured 0.4 ms in the middle, 1.2 ms at p95, first letter 29 ms |
 
 Numbers and command: [verification/bench/draft-names](../../verification/bench/draft-names/README.md).
 

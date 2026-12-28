@@ -26,14 +26,17 @@ describe('draft questions', () => {
     expect(DraftQuestions.forEditor(editor, 'a').asked.size).toBe(2)
     expect(DraftQuestions.forEditor(editor, 'b').asked.size).toBe(0)
   })
-  it('reuses ranked matches when editing after a shared title word', () => {
-    const names = new DraftNames({ files: [], parts: [], threads: Array.from({ length: 25 }, (_, i) => ({ id: String(i), label: 'Orchid migration ' + i })) })
+  // One title holds "orchid migration": one word alone names a thread only as the whole name of one title, so the reuse proof types two words.
+  // The other 24 titles hold other words.
+  it('reuses the matched names when editing after a shared title word', () => {
+    const others = Array.from({ length: 24 }, (_, i) => ({ id: String(i), label: 'Lilac migration ' + i }))
+    const names = new DraftNames({ files: [], parts: [], threads: [...others, { id: 'orchid', label: 'Orchid migration plan' }] })
     const options = (text: string) => names.read(text).flatMap(m => (m.kind === 'thread' ? [m.options] : []))[0]
-    const first = options('orchid thread now')
-    expect(first).toHaveLength(4)
-    expect(options('orchid thread today')).toBe(first)
+    const first = options('orchid migration thread now')
+    expect(first).toHaveLength(1)
+    expect(options('orchid migration thread today')).toBe(first)
     names.setThreads([])
-    expect(options('orchid thread today')).toBeUndefined()
+    expect(options('orchid migration thread today')).toBeUndefined()
   })
   it('reads a relative path and a dot file as one whole name', () => {
     const names = new DraftNames({ parts: [], threads: [], files: ['src/retry.ts', '.gitignore', '.github/workflows/ci.yml'] })

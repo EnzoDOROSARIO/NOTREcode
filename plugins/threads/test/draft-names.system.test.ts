@@ -5,9 +5,10 @@ import { composerValue, openSession, platform, press, scriptedTurns, seeGone, se
 
 /**
  * Words in a draft become real references while you type (plans/work/draft-names.md): the drawer joined to the message
- * box says which thread `billing page redesign` means and offers Yes and No, nothing moves the caret out of the text,
- * Escape silences the phrase, and Enter sends whether the drawer stands or not. A draft asks its question in the
- * default setting, without a click.
+ * box says which thread `billing page redesign thread` means and offers Yes and No, nothing moves the caret out of the
+ * text, Escape silences the phrase, and Enter sends whether the drawer stands or not. A draft asks its question in the
+ * default setting, without a click. A thread is named by the word "thread" after its words: the matcher no longer asks
+ * about a bare title, so each typed thread draft says "thread".
  *
  * The names this drafts against are invented ones the matcher's fixture already holds
  * (`test/fixtures/draft-names/catalogue.json`: `Billing page redesign`, `Retry failed webhooks`), so a drawer that
@@ -25,12 +26,12 @@ const viewports: ReadonlyArray<Viewport> = [
 
 /** The thread this test types inside: its own name is none of the matcher's words, so nothing is read as itself. */
 const home = 'Drafts I have not sent'
-/** Catalogue `t-redesign`, whose draft is `continue the billing page redesign`. */
+/** Catalogue `t-redesign`, whose draft is `continue the billing page redesign thread`. */
 const billing = 'Billing page redesign'
-const billingDraft = 'continue the billing page redesign'
-/** Catalogue `t-webhooks`, whose draft is `pick up where we left off on the webhook retries`. */
+const billingDraft = 'continue the billing page redesign thread'
+/** Catalogue `t-webhooks`, whose draft is `pick up where we left off on the webhook retries thread`. */
 const webhooks = 'Retry failed webhooks'
-const webhooksDraft = 'pick up where we left off on the webhook retries'
+const webhooksDraft = 'pick up where we left off on the webhook retries thread'
 
 const drawer = '[data-part="draft-names"]'
 const yes = '[data-draft-name="yes"]'
